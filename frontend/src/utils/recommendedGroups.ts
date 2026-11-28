@@ -64,3 +64,11 @@ export function storeGroupScope(scope: KeyGroupScope): void {
     // Storage may be unavailable; the choice then lasts for this page only.
   }
 }
+
+// Group-management order: sort_order ascending, then id ascending. This is the same order the
+// group list API already returns; sorting here keeps pickers correct even if a caller reorders.
+export function sortGroupsByAdminOrder<T extends { id: number; sort_order?: number | null }>(
+  groups: readonly T[]
+): T[] {
+  return [...groups].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id)
+}

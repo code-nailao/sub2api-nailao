@@ -7413,7 +7413,7 @@
           </div>
           <div class="space-y-5 p-6" data-test="key-recommended-settings">
             <div>
-              <GroupSelector v-model="form.key_recommended_group_ids" :groups="recommendedPickerGroups" :searchable="true" />
+              <RecommendedGroupPicker v-model="form.key_recommended_group_ids" :groups="recommendedPickerGroups" />
               <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                 {{ t('admin.settings.features.keyRecommendedGroups.groupsHint') }}
               </p>
@@ -9075,7 +9075,7 @@ import type { ProviderInstance } from "@/types/payment";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import Icon from "@/components/icons/Icon.vue";
 import Select, { type SelectOption } from "@/components/common/Select.vue";
-import GroupSelector from "@/components/common/GroupSelector.vue";
+import RecommendedGroupPicker from "@/components/common/RecommendedGroupPicker.vue";
 import {
   SITE_BILLING_MODES,
   SITE_BILLING_MODE_I18N_KEYS,

@@ -5906,7 +5906,7 @@
         "model_plaza_cn_note",
         "key_recommended_groups"
       ],
-      "sha256": "f2ec7110c69983e12f6a63461141845b8c05240410332dd502ae6c466b402f7b",
+      "sha256": "649525f7b176930b0b9cf61eb90e165ab7734cdb91fd6dad9e7e54a8c99c87c4",
       "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input."
     },
     {
@@ -6157,7 +6157,7 @@
       "features": [
         "key_recommended_groups"
       ],
-      "sha256": "a7443c03853948fdbd0020ecab8ba21c4c2e15d5c096cb3f9321c984eee6d2b9",
+      "sha256": "cef2418911751868d4ed7cd66728ca576c3b797aa796628b39629dbbf68b101d",
       "reason": "Unit tests for the recommended scope helpers."
     },
     {
@@ -6165,8 +6165,24 @@
       "features": [
         "key_recommended_groups"
       ],
-      "sha256": "6cf857917941528e2a94f462e6252cfce4ccdec5dbb51fdc2d9aac262a93135b",
+      "sha256": "cd7ac36b37a9b6ff6265d6983aaeb4f2f3b6fabddb423f72e400ce5646a549e5",
       "reason": "Pure helpers for the recommended scope: group intersection, scope choice, clearing a selection outside the scope and guarded local storage."
+    },
+    {
+      "path": "frontend/src/components/common/RecommendedGroupPicker.vue",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "670b5e34906ec8da15278c856db1556960760fc367a4f680e341c123844a394e",
+      "reason": "Single-column multi-select used only by the recommended-groups setting: follows the group-management order (sort_order, then id), shows the position on each row and drops the account count. The shared GroupSelector is left unchanged."
+    },
+    {
+      "path": "frontend/src/components/common/__tests__/RecommendedGroupPicker.spec.ts",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "f9e901fc8090b8fbc8f083e492e9a5e383be339b613b581b9fd8360bdb1e3687",
+      "reason": "Unit tests for the recommended-groups picker: order and position, quick successive ticks, search filter."
     }
   ],
   "scope": [

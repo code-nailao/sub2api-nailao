@@ -7,6 +7,7 @@ import {
   pickRecommendedGroups,
   readStoredGroupScope,
   resolveGroupScope,
+  sortGroupsByAdminOrder,
   storeGroupScope
 } from '../recommendedGroups'
 
@@ -90,5 +91,20 @@ describe('recommended group scope helpers', () => {
       throw new Error('blocked')
     })
     expect(() => storeGroupScope('all')).not.toThrow()
+  })
+})
+
+describe('sortGroupsByAdminOrder', () => {
+  it('orders by sort_order then id and does not mutate the input', () => {
+    const input = [
+      { id: 7, sort_order: 2 },
+      { id: 3, sort_order: 0 },
+      { id: 5, sort_order: 2 },
+      { id: 9, sort_order: -1 },
+      { id: 1 }
+    ]
+    const snapshot = input.map((group) => group.id)
+    expect(sortGroupsByAdminOrder(input).map((group) => group.id)).toEqual([9, 1, 3, 5, 7])
+    expect(input.map((group) => group.id)).toEqual(snapshot)
   })
 })
