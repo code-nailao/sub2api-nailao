@@ -11,6 +11,14 @@
 
 以下命令中的 `<host>` 是部署主机，`ghcr.io/<owner>/<image>@sha256:<digest>` 是本次发布的镜像（始终用 digest 固定）。
 
+## 发布前确认组件与版本
+
+开发完成、本机验收、合并、发布镜像和部署是不同状态。先按依赖顺序合并功能 PR，再从最新 `main` 准备版本号与 CHANGELOG 的发版 PR；合并后确认该提交的 CI，通过后才创建与 VERSION 一致的 tag。构建与发布流程见[发布与部署](../../docs/sources/DEPLOY.md#构建)。本机检查不能代替发布流程要求的同提交 CI。
+
+`release-images.json` 中的 Main 和 Portal 是**两个独立镜像**。核对清单的版本、源码提交及各组件 digest，分别用 `images.main` 和 `images.portal` 的仓库与摘要部署，不能共用一个 digest。默认发布范围包含二者，少数历史版本的范围由 `.github/release-tools/component-scopes.json` 固定；有 Portal 改动的版本必须包含 Portal 镜像。
+
+涉及 Main 设置字段和 Portal 页面一起变化时，先运行下文的 Main 发布，确认 `status` 与接口正常，再运行 [Portal 发布](#portal)并确认 `portal-status`。`deploy.py main` 不会更新 Portal 首页或内容编辑器。两次发布共用发布锁，顺序执行，不并发启动；其中一项失败时分别记录实际运行版本与恢复结果，不能把整组标成已上线。
+
 ## 每次发版
 
 用一个临时 systemd 单元运行，这样 SSH 断开也不会打断发版：
@@ -167,3 +175,15 @@ ssh <host> 'sudo -n /opt/sources-deploy/bin/deploy.py portal-status'
 ### 与 Main 共用发布锁
 
 `portal.json` 的 `lock_file` 应与 `main.json` 相同（`portal-adopt` 默认就是同一个文件），这样 Portal 和 Main 的发布不会同时进行；一方运行时另一方会立即报告锁被占用并退出，现场不变。
+
+## 内容生效验证与收尾
+
+镜像部署成功后，还要验证页面使用的持久内容。`home-default.json` 只用于没有首页状态的新安装；已有 Portal 会继续读取自己的草稿、已发布内容和历史。修改仓库默认内容不会覆盖已有首页，也不能通过删除状态目录让新默认值生效。
+
+首页内容有变更时，从主站的首页内容菜单进入 `/admin/home`，编辑对应分区，保存草稿、预览，再发布。重新进入编辑器确认保存结果，并从公开 `/public/home` 和主站首页回读已发布内容；只保存草稿不算上线。具体文案、模型名称和环境配置记录在私有运维仓库。
+
+首页价格区与创建密钥弹窗共用系统设置中的推荐分组。先在系统设置保存可用分组与标签，再检查 `/api/v1/settings/public` 的 `key_recommended_group_ids` 与 `key_recommended_label`，确认首页默认范围、显示全部分组切换及创建密钥弹窗一致；没有有效推荐分组时展示全部是预期降级。首页广场读取失败时会显示静态价格表，因此“首页能打开”不足以证明实时价格已接通。
+
+完成标准包括：Main 与 Portal 各自健康、Main 版本正确、新页面资源实际加载、主站菜单可进入编辑器、发布内容回读一致、手机宽度与深色模式正常。运行记录中区分合成数据、模拟接口和真实环境，也区分未运行、失败与通过。
+
+工具会排空并退役旧 Main serving，上一槽位和旧 Portal 保留供冷回滚；下次部署由工具复用目标槽位。不按版本号批量删除旧容器、镜像、静态资源或状态目录。额外清理前核对实际路由、内部调用和回退依赖，先保存私有运行证据。功能验收完成后再按[工作区规范](../../docs/sources/WORKSPACE.md#收尾与清理)收分支、工作区与本机预览服务。
