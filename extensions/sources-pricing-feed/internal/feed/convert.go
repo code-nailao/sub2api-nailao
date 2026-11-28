@@ -99,8 +99,7 @@ func convert(c Config, source plazaResponse, now time.Time) (Response, error) {
 		if !found || g.Exclusive || g.UserRate != nil {
 			return Response{}, fmt.Errorf("selected public group unavailable")
 		}
-		// v1 publishes base-context, standard-period token prices. A time-based
-		// schedule needs a separate explicit contract rather than a false flat quote.
+		// Group peak rules are not part of the published schedule contract.
 		if g.Peak {
 			return Response{}, fmt.Errorf("time-based group pricing is unsupported")
 		}
@@ -139,8 +138,13 @@ func convert(c Config, source plazaResponse, now time.Time) (Response, error) {
 					return Response{}, fmt.Errorf("conditional reasoning pricing is unsupported")
 				}
 			}
-			if raw := strings.TrimSpace(string(selected.TimePricing)); raw != "" && raw != "null" {
-				return Response{}, fmt.Errorf("time-based model pricing is unsupported")
+			schedule, err := parseSchedule(selected.TimePricing)
+			if err != nil {
+				return Response{}, err
+			}
+			modelFactor := new(big.Rat).Set(factor)
+			if schedule != nil {
+				modelFactor.Mul(modelFactor, schedule.multiplierAt(now))
 			}
 			p := selected.Pricing.prices
 			note := "基础上下文档价格。"
@@ -159,9 +163,12 @@ func convert(c Config, source plazaResponse, now time.Time) (Response, error) {
 					note = "基础上下文档价格；长上下文另按模型广场阶梯计费。"
 				}
 			}
+			if schedule != nil {
+				note += schedule.note(now)
+			}
 			vals := []*json.Number{p.Input, p.Output, p.CacheRead, p.CacheWrite, p.Cache1h}
 			for i, value := range vals {
-				vals[i], err = scale(value, factor)
+				vals[i], err = scale(value, modelFactor)
 				if err != nil {
 					return Response{}, err
 				}

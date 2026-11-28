@@ -1,6 +1,7 @@
 package feed
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,8 +24,9 @@ const (
 )
 
 type snapshot struct {
-	Config   string   `json:"config_fingerprint"`
-	Response Response `json:"response"`
+	Config   string         `json:"config_fingerprint"`
+	Response Response       `json:"response"`
+	Source   *plazaResponse `json:"source,omitempty"`
 }
 
 type Service struct {
@@ -38,6 +41,7 @@ type Service struct {
 	mu        sync.RWMutex
 	body      []byte
 	updatedAt time.Time
+	source    *plazaResponse
 }
 
 func New(c Config, dir string, logger *slog.Logger) (*Service, error) {
@@ -133,26 +137,50 @@ func (s *Service) Sync(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("source request cancelled")
 	}
-	stored := snapshot{Config: s.config.fingerprint(), Response: converted}
+	stored := snapshot{Config: s.config.fingerprint(), Response: converted, Source: &source}
 	if err := s.persist(stored); err != nil {
 		return fmt.Errorf("snapshot persistence failed")
 	}
-	s.publish(converted)
+	s.publish(converted, &source)
 	return nil
 }
 
-func (s *Service) publish(response Response) {
+func (s *Service) publish(response Response, sources ...*plazaResponse) {
 	body, _ := json.Marshal(response)
 	s.mu.Lock()
 	s.body, s.updatedAt = body, response.Data.UpdatedAt
+	s.source = nil
+	if len(sources) > 0 && selectedSourceHasSchedules(s.config, sources[0]) {
+		s.source = sources[0]
+	}
 	s.mu.Unlock()
 }
 
 func (s *Service) current() ([]byte, bool) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	age := s.now().Sub(s.updatedAt)
-	return s.body, len(s.body) > 0 && age >= -time.Second && age <= MaxStale
+	body, fetchedAt, source := s.body, s.updatedAt, s.source
+	s.mu.RUnlock()
+	now := s.now()
+	age := now.Sub(fetchedAt)
+	if len(body) == 0 || age < -time.Second || age > MaxStale {
+		return nil, false
+	}
+	if source == nil {
+		return body, true
+	}
+	response, err := convert(s.config, *source, now)
+	if err != nil {
+		return nil, false
+	}
+	// A real schedule boundary advances the public quote version without
+	// extending the source's freshness. Repeated GETs do not rewrite time.
+	quoteTime, err := scheduleQuoteTime(s.config, source, fetchedAt, now)
+	if err != nil {
+		return nil, false
+	}
+	response.Data.UpdatedAt = quoteTime
+	body, err = json.Marshal(response)
+	return body, err == nil
 }
 
 func (s *Service) Handler() http.Handler {
@@ -256,6 +284,25 @@ func (s *Service) restore() error {
 	if len(wanted) != 0 {
 		return fmt.Errorf("incomplete stored snapshot")
 	}
-	s.publish(r)
+	if value.Source != nil {
+		rebuilt, err := convert(s.config, *value.Source, r.Data.UpdatedAt)
+		if err != nil {
+			return fmt.Errorf("invalid stored source")
+		}
+		original, _ := json.Marshal(r)
+		checked, _ := json.Marshal(rebuilt)
+		if !bytes.Equal(original, checked) {
+			return fmt.Errorf("stored source and response differ")
+		}
+	} else {
+		// Legacy snapshots contain no schedule. A dynamic response cannot be
+		// restored without its source rule, or it would freeze a time slot.
+		for _, m := range r.Data.Models {
+			if strings.Contains(m.Note, "当前时段报价") {
+				return fmt.Errorf("stored schedule source missing")
+			}
+		}
+	}
+	s.publish(r, value.Source)
 	return nil
 }

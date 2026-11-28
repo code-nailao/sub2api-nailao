@@ -75,7 +75,7 @@ func (c Config) Validate() error {
 				return fmt.Errorf("model IDs must be concrete, non-empty and unique within each group")
 			}
 			if !supportedTextModel(model) {
-				return fmt.Errorf("only GPT, Codex and Claude text models are supported")
+				return fmt.Errorf("unsupported text model family or modality")
 			}
 			pairs[key] = true
 		}
@@ -83,15 +83,19 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// The plaza does not expose every provider's implicit schedules or modality
-// charges. Keep the first version within the text families whose base prices
-// it can represent; adding another provider needs an explicit pricing review.
+// Families are limited to reviewed text pricing. Media model names are refused
+// even when a source accidentally labels their prices as token-based.
 func supportedTextModel(model string) bool {
-	if !strings.HasPrefix(model, "gpt-") && !strings.HasPrefix(model, "claude-") && !strings.HasPrefix(model, "codex-") {
+	lower := strings.ToLower(model)
+	family := false
+	for _, prefix := range []string{"gpt-", "claude-", "codex-", "gemini-", "grok-", "glm-", "kimi-", "deepseek-"} {
+		family = family || strings.HasPrefix(lower, prefix)
+	}
+	if !family {
 		return false
 	}
-	for _, modality := range []string{"image", "audio", "realtime", "transcribe", "tts"} {
-		if strings.Contains(model, modality) {
+	for _, modality := range []string{"image", "audio", "realtime", "transcribe", "tts", "video", "imagine", "live", "banana", "-asr"} {
+		if strings.Contains(lower, modality) {
 			return false
 		}
 	}

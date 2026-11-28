@@ -337,7 +337,7 @@ func TestRedirectAndInvalidJSONDoNotReplaceSnapshot(t *testing.T) {
 }
 
 func TestUnsupportedPricingSemantics(t *testing.T) {
-	for _, model := range []string{"deepseek-v4-flash", "gpt-image-2.6-flare", "gpt-audio", "gpt-realtime"} {
+	for _, model := range []string{"unknown-text", "gpt-image-2.6-flare", "gpt-audio", "gpt-realtime"} {
 		c := testConfig()
 		c.Quotes[0].Models[0] = model
 		if c.Validate() == nil {
