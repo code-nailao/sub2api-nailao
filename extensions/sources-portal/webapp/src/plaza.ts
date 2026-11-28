@@ -421,5 +421,16 @@ export function segmentLabel(segment: string): string {
   return PLATFORM_LABEL[segment] ?? segment.charAt(0).toUpperCase() + segment.slice(1);
 }
 
-
-
+// Home pricing scope: the admin's recommended groups (the same list that narrows
+// the create-key dialog) decide which groups the public price list opens with.
+// An empty selection, or one that matches nothing in the public payload, keeps
+// every group so the section is never blank.
+export function restrictGroups(
+  groups: PlazaGroup[],
+  recommendedIds: readonly number[] | null | undefined,
+): PlazaGroup[] {
+  if (!Array.isArray(recommendedIds) || recommendedIds.length === 0) return groups;
+  const wanted = new Set(recommendedIds);
+  const picked = groups.filter((group) => wanted.has(group.id));
+  return picked.length > 0 ? picked : groups;
+}

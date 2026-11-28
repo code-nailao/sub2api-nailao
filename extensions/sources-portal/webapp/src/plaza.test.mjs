@@ -17,6 +17,7 @@ import {
   groupsForSegment,
   searchGroups,
   buildGroupView,
+  restrictGroups,
   sortSegments,
   segmentLabel,
 } from "./plaza.ts";
@@ -192,4 +193,17 @@ test("hidesOfficial: config price above catalog hides official", () => {
   pricey.pricing.input_price = 1e-4;
   const view = buildGroupView(group({ models: [pricey] }), true);
   assert.equal(view.language[0].tiers[0].official, null);
+});
+
+test("restrictGroups keeps only the recommended subset in payload order", () => {
+  const groups = [group({ id: 3 }), group({ id: 1 }), group({ id: 2 })];
+  assert.deepEqual(restrictGroups(groups, [1, 3]).map((g) => g.id), [3, 1]);
+});
+
+test("restrictGroups keeps every group when the list is empty or matches nothing", () => {
+  const groups = [group({ id: 1 }), group({ id: 2 })];
+  assert.deepEqual(restrictGroups(groups, []).map((g) => g.id), [1, 2]);
+  assert.deepEqual(restrictGroups(groups, undefined).map((g) => g.id), [1, 2]);
+  assert.deepEqual(restrictGroups(groups, [9]).map((g) => g.id), [1, 2]);
+  assert.deepEqual(restrictGroups(groups, [1, 2, 9]).map((g) => g.id), [1, 2]);
 });

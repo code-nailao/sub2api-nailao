@@ -53,10 +53,19 @@
               aria-label="搜索模型"
             />
           </div>
-          <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-dark-300">
-            <Toggle v-model="showOfficial" />
-            <span>显示官方价格</span>
-          </label>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label
+              v-if="recommendedScopeActive"
+              class="flex items-center gap-2 text-sm text-gray-600 dark:text-dark-300"
+            >
+              <Toggle v-model="showAllGroups" />
+              <span>显示全部分组</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-dark-300">
+              <Toggle v-model="showOfficial" />
+              <span>显示官方价格</span>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -162,6 +171,7 @@ import PlazaCell from "./PlazaCell.vue";
 import {
   buildGroupView,
   groupsForSegment,
+  restrictGroups,
   searchGroups,
   segmentLabel,
   unwrapPlaza,
@@ -179,7 +189,18 @@ const search = ref("");
 const showOfficial = ref(false);
 let controller: AbortController | null = null;
 
-const allGroups = computed<PlazaGroup[]>(() => data.value?.groups ?? []);
+const rawGroups = computed<PlazaGroup[]>(() => data.value?.groups ?? []);
+// The admin's recommended groups (shared with the create-key dialog) open the list;
+// a switch reveals everything. Without a usable recommendation the list is unchanged.
+const recommendedIds = ref<number[]>([]);
+const showAllGroups = ref(false);
+const recommendedGroups = computed(() => restrictGroups(rawGroups.value, recommendedIds.value));
+const recommendedScopeActive = computed(
+  () => recommendedGroups.value.length > 0 && recommendedGroups.value.length < rawGroups.value.length,
+);
+const allGroups = computed<PlazaGroup[]>(() =>
+  recommendedScopeActive.value && !showAllGroups.value ? recommendedGroups.value : rawGroups.value,
+);
 
 const platformTags = computed(() => ["all", ...visibleSegments(allGroups.value)]);
 const segmentGroups = computed(() => groupsForSegment(allGroups.value, platform.value));
@@ -223,7 +244,26 @@ async function fetchPlaza() {
   }
 }
 
-onMounted(fetchPlaza);
+async function fetchRecommended() {
+  // Older backends do not send this field; then every group is shown, as before.
+  try {
+    const res = await fetch("/api/v1/settings/public", { credentials: "omit" });
+    if (!res.ok) return;
+    const body = await res.json();
+    const payload = body && typeof body === "object" && "data" in body ? body.data : body;
+    const ids = payload?.key_recommended_group_ids;
+    if (Array.isArray(ids)) {
+      recommendedIds.value = ids.filter((id) => Number.isInteger(id) && id > 0);
+    }
+  } catch {
+    // Settings unavailable: keep the full list.
+  }
+}
+
+onMounted(() => {
+  void fetchRecommended();
+  void fetchPlaza();
+});
 onBeforeUnmount(() => controller?.abort());
 </script>
 
