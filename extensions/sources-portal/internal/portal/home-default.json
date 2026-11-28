@@ -254,7 +254,7 @@
       "contacts": true,
       "pricing": true,
       "features": true,
-      "stats": true
+      "stats": false
     },
     "primary_cta_url": "/dashboard"
   }
