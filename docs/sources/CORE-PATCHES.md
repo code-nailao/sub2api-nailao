@@ -59,6 +59,20 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `views/admin/ChannelsView.vue`：列表默认 `group_order`（升序），去掉 `DataTable` 的默认排序列属性；工具栏新增「按分组顺序」入口，点击后回到第一页并经 `clearSort` 清掉表头箭头；名称、状态、创建时间列排序仍走原有 `handleSort`。
 - 文案在 `i18n/locales/{zh,en}/admin/channels.ts`。测试见 `channel_repo_test.go`、`channel_repo_group_order_integration_test.go`、`DataTable.spec.ts`、`ChannelsView.groupOrder.spec.ts`。
 
+### 创建密钥推荐分组
+
+标签：`key_recommended_groups`。
+
+- `service/sources_key_recommended_groups.go`（新增）：推荐分组 ID 的解析与规整。英文逗号、中文逗号和空白都作分隔，去重保序，丢弃非正整数；结果恒为非 nil，公开设置在未配置时输出 `[]` 而不是 `null`。
+- `service/domain_constants.go`、`setting_parse.go`、`settings_view.go`、`setting_update.go`、`setting_public.go`，`handler/dto/settings.go`、`handler/setting_handler.go`：沿用模型广场说明文案的设置通路新增两个键 `key_recommended_group_ids`（逗号分隔的 ID 字符串，空即关闭）和 `key_recommended_label`（空即前端内置文案）。公开设置只多出 ID 数组和标签字符串，不带分组名称或倍率；后端不校验分组是否存在或可见。
+- `handler/admin/setting_handler.go`、`setting_handler_update.go`、`setting_handler_audit.go`：管理端以 `[]int64` 读写，更新请求用指针字段，缺省或 `null` 保持原值，空数组或空串清空；变更写入审计键。
+- `server/api_contract_test.go`：管理端设置的 golden 增加两个字段。
+- `frontend/src/views/user/KeysView.vue`：创建弹窗在「厂商」行上方显示分段切换；范围内的分组同时用于厂商卡片计数和分组下拉，切换范围时清掉不在新范围内的已选分组。编辑弹窗与列表筛选仍用全部分组。选择以 `keys.createGroupScope` 记在浏览器本地，读写都包 `try/catch`。
+- `frontend/src/utils/recommendedGroups.ts`（新增）：求交集、范围选择、范围外已选项清理和本地存储读写的纯函数。
+- `frontend/src/views/admin/SettingsView.vue`：功能页签新增一张卡片，复用 `GroupSelector` 多选推荐分组并提供标签输入框，是唯一的编辑入口。
+- `types/index.ts`、`stores/app.ts`、`api/admin/settings.ts`、`i18n/locales/{zh,en}/dashboard.ts`、`i18n/locales/{zh,en}/admin/settings.ts`：类型、默认值和文案。
+- 不改 `/groups/available`、分组可见与授权、密钥绑定校验、网关和计费；无数据库迁移，不改 Ent。
+
 ### 品牌与本地主题
 
 标签：`brand_build`、`brand_palette`、`local_theme_preferences`。

@@ -116,6 +116,11 @@ export default {
     nameLabel: '名称',
     namePlaceholder: '我的 API 密钥',
     groupLabel: '分组',
+    groupScope: {
+      aria: '分组范围',
+      recommendedDefault: '站长推荐',
+      all: '全部分组'
+    },
     providerLabel: '厂商',
     providers: {
       anthropic: 'Anthropic',

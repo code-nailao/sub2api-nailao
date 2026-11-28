@@ -400,6 +400,8 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		ModelPlazaDescription:   settings.ModelPlazaDescription,
 		ModelPlazaCNNote:        settings.ModelPlazaCNNote,
 		ModelPlazaCNPrefixes:    settings.ModelPlazaCNPrefixes,
+		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
+		KeyRecommendedLabel:     settings.KeyRecommendedLabel,
 
 		AffiliateEnabled: settings.AffiliateEnabled,
 

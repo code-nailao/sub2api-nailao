@@ -711,6 +711,111 @@ describe('user KeysView column settings', () => {
     })
   })
 
+  describe('recommended group scope', () => {
+    const scopeGroups = [
+      { id: 1, platform: 'anthropic' },
+      { id: 2, platform: 'openai' },
+      { id: 3, platform: 'kimi' },
+      { id: 4, platform: 'deepseek' },
+      { id: 5, platform: 'gemini' },
+    ].map((group) => ({ ...group, name: `Neutral group ${group.id}`, rate_multiplier: 1, subscription_type: 'standard' }))
+    const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent('[data-tour="key-form-group"]')
+    const optionIds = (wrapper: VueWrapper) => groupSelect(wrapper).props('options').map((option: { value: number }) => option.value)
+    const providerDisabled = (wrapper: VueWrapper, value: string) => wrapper.get<HTMLInputElement>(`input[name="key-provider"][value="${value}"]`).element.disabled
+    const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`input[name="key-provider"][value="${value}"]`).setValue()
+    const scopeButton = (wrapper: VueWrapper, scope: string) => wrapper.get(`[data-test="key-group-scope-${scope}"]`)
+    const openCreate = async (settings: Record<string, unknown> = {}) => {
+      getPublicSettings.mockResolvedValue(settings)
+      const wrapper = await mountView()
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      return wrapper
+    }
+    const recommendedSettings = { key_recommended_group_ids: [2, 4, 99], key_recommended_label: 'Starter picks' }
+
+    beforeEach(() => {
+      getAvailableGroups.mockResolvedValue(scopeGroups)
+    })
+
+    it('shows no toggle and the full list when nothing is recommended', async () => {
+      const wrapper = await openCreate({})
+      expect(wrapper.find('[data-test="key-group-scope"]').exists()).toBe(false)
+      expect(providerDisabled(wrapper, 'anthropic')).toBe(false)
+      expect(optionIds(wrapper)).toEqual([1])
+      await chooseProvider(wrapper, 'other')
+      expect(optionIds(wrapper)).toEqual([5])
+    })
+
+    it('defaults to the recommended scope and narrows providers and groups', async () => {
+      const wrapper = await openCreate(recommendedSettings)
+      expect(scopeButton(wrapper, 'recommended').text()).toBe('Starter picks')
+      expect(scopeButton(wrapper, 'all').text()).toBe('keys.groupScope.all')
+      expect(scopeButton(wrapper, 'recommended').attributes('aria-pressed')).toBe('true')
+      expect(providerDisabled(wrapper, 'anthropic')).toBe(true)
+      expect(providerDisabled(wrapper, 'openai')).toBe(false)
+      expect(providerDisabled(wrapper, 'domestic')).toBe(false)
+      expect(providerDisabled(wrapper, 'other')).toBe(true)
+      expect(optionIds(wrapper)).toEqual([2])
+      await chooseProvider(wrapper, 'domestic')
+      expect(optionIds(wrapper)).toEqual([4])
+    })
+
+    it('falls back to the built-in label when the admin label is empty', async () => {
+      const wrapper = await openCreate({ key_recommended_group_ids: [2], key_recommended_label: '' })
+      expect(scopeButton(wrapper, 'recommended').text()).toBe('keys.groupScope.recommendedDefault')
+    })
+
+    it('restores the full list on all groups and remembers the choice after a reload', async () => {
+      const wrapper = await openCreate(recommendedSettings)
+      await scopeButton(wrapper, 'all').trigger('click')
+      expect(scopeButton(wrapper, 'all').attributes('aria-pressed')).toBe('true')
+      expect(providerDisabled(wrapper, 'anthropic')).toBe(false)
+      expect(providerDisabled(wrapper, 'other')).toBe(false)
+      await chooseProvider(wrapper, 'anthropic')
+      expect(optionIds(wrapper)).toEqual([1])
+      expect(localStorage.getItem('keys.createGroupScope')).toBe('all')
+      wrapper.unmount()
+
+      const reopened = await openCreate(recommendedSettings)
+      expect(scopeButton(reopened, 'all').attributes('aria-pressed')).toBe('true')
+      expect(optionIds(reopened)).toEqual([1])
+    })
+
+    it('starts on all groups when that was stored earlier', async () => {
+      localStorage.setItem('keys.createGroupScope', 'all')
+      const wrapper = await openCreate(recommendedSettings)
+      expect(scopeButton(wrapper, 'all').attributes('aria-pressed')).toBe('true')
+      expect(providerDisabled(wrapper, 'anthropic')).toBe(false)
+    })
+
+    it('ignores configured IDs the user cannot use and hides the toggle when none remain', async () => {
+      const wrapper = await openCreate({ key_recommended_group_ids: [98, 99], key_recommended_label: 'Starter picks' })
+      expect(wrapper.find('[data-test="key-group-scope"]').exists()).toBe(false)
+      expect(providerDisabled(wrapper, 'anthropic')).toBe(false)
+      expect(optionIds(wrapper)).toEqual([1])
+    })
+
+    it('clears a selected group that falls outside the new scope', async () => {
+      const wrapper = await openCreate({ key_recommended_group_ids: [2], key_recommended_label: '' })
+      await scopeButton(wrapper, 'all').trigger('click')
+      await chooseProvider(wrapper, 'anthropic')
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
+      expect(groupSelect(wrapper).props('modelValue')).toBe(1)
+      await scopeButton(wrapper, 'recommended').trigger('click')
+      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
+      expect(optionIds(wrapper)).toEqual([2])
+    })
+
+    it('leaves the edit dialog and the list group filter on all groups', async () => {
+      getPublicSettings.mockResolvedValue({ key_recommended_group_ids: [2], key_recommended_label: '' })
+      const wrapper = await mountView()
+      expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toHaveLength(scopeGroups.length + 2)
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      expect(wrapper.find('[data-test="key-group-scope"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)
+      expect(optionIds(wrapper)).toHaveLength(scopeGroups.length)
+    })
+  })
+
   describe('native per-Key request tiers', () => {
     const speedGroup = (overrides: Record<string, unknown> = {}) => ({
       id: 42,

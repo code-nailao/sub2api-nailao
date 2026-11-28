@@ -7405,6 +7405,40 @@
         <div class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t('admin.settings.features.keyRecommendedGroups.title') }}
+            </h2>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.features.keyRecommendedGroups.description') }}
+            </p>
+          </div>
+          <div class="space-y-5 p-6" data-test="key-recommended-settings">
+            <div>
+              <GroupSelector v-model="form.key_recommended_group_ids" :groups="recommendedPickerGroups" :searchable="true" />
+              <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.settings.features.keyRecommendedGroups.groupsHint') }}
+              </p>
+            </div>
+            <div>
+              <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t('admin.settings.features.keyRecommendedGroups.label') }}
+              </label>
+              <p class="mb-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.settings.features.keyRecommendedGroups.labelHint') }}
+              </p>
+              <input
+                v-model="form.key_recommended_label"
+                type="text"
+                maxlength="20"
+                class="input"
+                :placeholder="t('admin.settings.features.keyRecommendedGroups.labelPlaceholder')"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('admin.settings.features.siteBillingMode.title') }}
             </h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -9041,6 +9075,7 @@ import type { ProviderInstance } from "@/types/payment";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import Icon from "@/components/icons/Icon.vue";
 import Select, { type SelectOption } from "@/components/common/Select.vue";
+import GroupSelector from "@/components/common/GroupSelector.vue";
 import {
   SITE_BILLING_MODES,
   SITE_BILLING_MODE_I18N_KEYS,
@@ -9217,6 +9252,8 @@ const adminApiKeyMasked = ref("");
 const adminApiKeyOperating = ref(false);
 const newAdminApiKey = ref("");
 const subscriptionGroups = ref<AdminGroup[]>([]);
+// Every group, for picking the groups recommended in the create-key dialog.
+const recommendedPickerGroups = ref<AdminGroup[]>([]);
 
 // Upstream billing probe state
 const upstreamBillingProbeLoading = ref(true);
@@ -10101,6 +10138,9 @@ const form = reactive<SettingsForm>({
   model_plaza_description: '',
   model_plaza_cn_note: '',
   model_plaza_cn_prefixes: '',
+  // Create-key dialog recommended groups
+  key_recommended_group_ids: [],
+  key_recommended_label: '',
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
   // Affiliate (邀请返利) feature switch
@@ -11272,6 +11312,7 @@ async function loadSettings() {
 async function loadSubscriptionGroups() {
   try {
     const groups = await adminAPI.groups.getAll();
+    recommendedPickerGroups.value = groups;
     subscriptionGroups.value = groups.filter(
       (group) =>
         group.subscription_type === "subscription" && group.status === "active",
@@ -11849,6 +11890,8 @@ async function saveSettings() {
       model_plaza_description: form.model_plaza_description,
       model_plaza_cn_note: form.model_plaza_cn_note,
       model_plaza_cn_prefixes: form.model_plaza_cn_prefixes,
+      key_recommended_group_ids: form.key_recommended_group_ids,
+      key_recommended_label: form.key_recommended_label,
       plugin_management_enabled: form.plugin_management_enabled,
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,

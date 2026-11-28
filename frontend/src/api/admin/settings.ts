@@ -753,6 +753,10 @@ export interface SystemSettings {
   model_plaza_description: string;
   model_plaza_cn_note: string;
   model_plaza_cn_prefixes: string;
+
+  // Create-key dialog recommended groups
+  key_recommended_group_ids: number[];
+  key_recommended_label: string;
   plugin_management_enabled: boolean;
 
   // Affiliate (邀请返利) feature switch
@@ -1069,6 +1073,10 @@ export interface UpdateSettingsRequest {
   model_plaza_description?: string;
   model_plaza_cn_note?: string;
   model_plaza_cn_prefixes?: string;
+
+  // Create-key dialog recommended groups
+  key_recommended_group_ids?: number[];
+  key_recommended_label?: string;
   plugin_management_enabled?: boolean;
 
   // Affiliate (邀请返利) feature switch

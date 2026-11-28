@@ -121,6 +121,7 @@ vi.mock("@/api", () => ({
 }));
 
 vi.mock("@/stores", () => ({
+  useAuthStore: () => ({ isSimpleMode: false }),
   useAppStore: () => ({
     showError,
     showSuccess,
@@ -723,6 +724,42 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     fetchPublicSettings.mockResolvedValue(undefined);
     adminSettingsFetch.mockResolvedValue(undefined);
+  });
+
+  it("loads and saves the recommended groups of the create-key dialog", async () => {
+    getSettings.mockResolvedValue({
+      ...baseSettingsResponse,
+      key_recommended_group_ids: [2, 5],
+      key_recommended_label: "Starter picks",
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    const vm = wrapper.vm as unknown as { form: Record<string, unknown>; saveSettings: () => Promise<void> };
+    expect(wrapper.find('[data-test="key-recommended-settings"]').exists()).toBe(true);
+    expect(vm.form.key_recommended_group_ids).toEqual([2, 5]);
+    expect(vm.form.key_recommended_label).toBe("Starter picks");
+    vm.form.key_recommended_group_ids = [5];
+    vm.form.key_recommended_label = "Team picks";
+    await vm.saveSettings();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      key_recommended_group_ids: [5],
+      key_recommended_label: "Team picks",
+    }));
+    wrapper.unmount();
+  });
+
+  it("defaults the recommended groups to empty and saves them as an empty list", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const vm = wrapper.vm as unknown as { form: Record<string, unknown>; saveSettings: () => Promise<void> };
+    expect(vm.form.key_recommended_group_ids).toEqual([]);
+    expect(vm.form.key_recommended_label).toBe("");
+    await vm.saveSettings();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      key_recommended_group_ids: [],
+      key_recommended_label: "",
+    }));
+    wrapper.unmount();
   });
 
   it("loads and saves hot channel monitor timing", async () => {

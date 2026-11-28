@@ -361,6 +361,10 @@ type SystemSettings struct {
 
 	// 允许终端用户在用量页查看自己的失败请求
 	AllowUserViewErrorRequests bool `json:"allow_user_view_error_requests"`
+
+	// Create-key dialog: groups the admin recommends to individual users
+	KeyRecommendedGroupIDs []int64 `json:"key_recommended_group_ids"`
+	KeyRecommendedLabel    string  `json:"key_recommended_label"`
 }
 
 type DefaultSubscriptionSetting struct {
@@ -455,6 +459,10 @@ type PublicSettings struct {
 	RiskControlEnabled bool `json:"risk_control_enabled"`
 
 	AllowUserViewErrorRequests bool `json:"allow_user_view_error_requests"`
+
+	// Create-key dialog: groups the admin recommends to individual users
+	KeyRecommendedGroupIDs []int64 `json:"key_recommended_group_ids"`
+	KeyRecommendedLabel    string  `json:"key_recommended_label"`
 }
 
 type LoginAgreementDocument struct {

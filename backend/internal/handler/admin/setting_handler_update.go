@@ -395,6 +395,10 @@ type UpdateSettingsRequest struct {
 	AuthSourceDingTalkPlatformQuotas map[string]*service.DefaultPlatformQuotaSetting `json:"auth_source_default_dingtalk_platform_quotas"`
 
 	AllowUserViewErrorRequests *bool `json:"allow_user_view_error_requests"`
+
+	// Create-key dialog recommended groups; nil keeps the stored value, an empty list or empty string clears it
+	KeyRecommendedGroupIDs *[]int64 `json:"key_recommended_group_ids"`
+	KeyRecommendedLabel    *string  `json:"key_recommended_label"`
 }
 
 // UpdateSettings 更新系统设置
@@ -2059,6 +2063,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaCNPrefixes
 		}(),
+		KeyRecommendedGroupIDs: func() []int64 {
+			if req.KeyRecommendedGroupIDs != nil {
+				return service.NormalizeKeyRecommendedGroupIDs(*req.KeyRecommendedGroupIDs)
+			}
+			return service.NormalizeKeyRecommendedGroupIDs(previousSettings.KeyRecommendedGroupIDs)
+		}(),
+		KeyRecommendedLabel: func() string {
+			if req.KeyRecommendedLabel != nil {
+				return service.NormalizeKeyRecommendedLabel(*req.KeyRecommendedLabel)
+			}
+			return previousSettings.KeyRecommendedLabel
+		}(),
 		PluginManagementEnabled: func() bool {
 			if req.PluginManagementEnabled != nil {
 				return *req.PluginManagementEnabled
@@ -2508,6 +2524,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ModelPlazaDescription:   updatedSettings.ModelPlazaDescription,
 		ModelPlazaCNNote:        updatedSettings.ModelPlazaCNNote,
 		ModelPlazaCNPrefixes:    updatedSettings.ModelPlazaCNPrefixes,
+		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(updatedSettings.KeyRecommendedGroupIDs),
+		KeyRecommendedLabel:     updatedSettings.KeyRecommendedLabel,
 		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
 
 		AffiliateEnabled: updatedSettings.AffiliateEnabled,

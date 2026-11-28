@@ -506,6 +506,27 @@
           />
         </div>
 
+        <div
+          v-if="!showEditModal && showGroupScopeToggle"
+          class="flex w-full rounded-lg bg-gray-100 p-1 dark:bg-dark-700"
+          role="group"
+          :aria-label="t('keys.groupScope.aria')"
+          data-test="key-group-scope"
+        >
+          <button
+            v-for="option in groupScopeOptions"
+            :key="option.value"
+            type="button"
+            class="min-w-0 flex-1 truncate rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+            :class="groupScope === option.value ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-500 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
+            :aria-pressed="groupScope === option.value"
+            :data-test="`key-group-scope-${option.value}`"
+            @click="selectGroupScope(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+
         <fieldset v-if="!showEditModal" data-tour="key-form-provider">
           <legend class="input-label">{{ t('keys.providerLabel') }}</legend>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -550,7 +571,7 @@
             </label>
           </div>
           <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400" aria-live="polite">
-            {{ groups.length === 0 ? t('common.noGroupsAvailable') : t(`keys.providerHints.${createProvider}`) }}
+            {{ createScopedGroups.length === 0 ? t('common.noGroupsAvailable') : t(`keys.providerHints.${createProvider}`) }}
           </p>
         </fieldset>
 
@@ -1262,6 +1283,15 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import {
+  groupsInScope,
+  keepSelectionInScope,
+  pickRecommendedGroups,
+  readStoredGroupScope,
+  resolveGroupScope,
+  storeGroupScope,
+  type KeyGroupScope
+} from '@/utils/recommendedGroups'
+import {
   CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
   type CcSwitchClientType
@@ -1585,16 +1615,37 @@ const groupOptions = computed(() =>
   }))
 )
 
+// Recommended-groups scope: only narrows what the create dialog shows, never grants access.
+const preferredGroupScope = ref<KeyGroupScope>(readStoredGroupScope())
+const recommendedGroupIds = computed(() => publicSettings.value?.key_recommended_group_ids)
+const recommendedGroups = computed(() => pickRecommendedGroups(groups.value, recommendedGroupIds.value))
+const showGroupScopeToggle = computed(() => recommendedGroups.value.length > 0)
+const groupScope = computed(() => resolveGroupScope(preferredGroupScope.value, recommendedGroups.value.length))
+const createScopedGroups = computed(() => groupsInScope(groups.value, recommendedGroupIds.value, preferredGroupScope.value))
+const createScopedGroupIds = computed(() => new Set(createScopedGroups.value.map((group) => group.id)))
+const recommendedScopeLabel = computed(() => publicSettings.value?.key_recommended_label?.trim() || t('keys.groupScope.recommendedDefault'))
+const groupScopeOptions = computed(() => [
+  { value: 'recommended' as KeyGroupScope, label: recommendedScopeLabel.value },
+  { value: 'all' as KeyGroupScope, label: t('keys.groupScope.all') }
+])
+
+const selectGroupScope = (scope: KeyGroupScope) => {
+  if (groupScope.value === scope) return
+  preferredGroupScope.value = scope
+  storeGroupScope(scope)
+  formData.value.group_id = keepSelectionInScope(formData.value.group_id, createScopedGroups.value)
+}
+
 const createProvider = ref<KeyGroupProvider>('anthropic')
 const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => ({
   value,
   label: t(`keys.providers.${value}`),
-  count: groups.value.filter((group) => getKeyGroupProvider(group.platform) === value).length
+  count: createScopedGroups.value.filter((group) => getKeyGroupProvider(group.platform) === value).length
 })))
 
 const formGroupOptions = computed(() => showEditModal.value
   ? groupOptions.value
-  : groupOptions.value.filter((group) => getKeyGroupProvider(group.platform) === createProvider.value)
+  : groupOptions.value.filter((group) => createScopedGroupIds.value.has(group.value) && getKeyGroupProvider(group.platform) === createProvider.value)
 )
 
 const selectCreateProvider = (provider: KeyGroupProvider) => {
