@@ -617,7 +617,7 @@ const experienceSectionRef = ref<HTMLElement | null>(null);
 const pricingSectionRef = ref<HTMLElement | null>(null);
 const statusSectionRef = ref<HTMLElement | null>(null);
 const { isVisible: experienceVisible } = useScrollReveal(experienceSectionRef);
-const { isVisible: pricingVisible } = useScrollReveal(pricingSectionRef);
+const { isVisible: pricingVisible } = useScrollReveal(pricingSectionRef, { threshold: 0 });
 const { isVisible: statusVisible } = useScrollReveal(statusSectionRef);
 const siteName = computed(() => props.config.site_name);
 const siteLogo = computed(() =>
