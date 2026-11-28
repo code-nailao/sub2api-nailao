@@ -161,7 +161,8 @@ Canvas 使用相同身份边界，先完成父窗口授权，再打开当前账�
 
 ```sh
 (cd extensions/sources-portal && go test -race -cover ./... && go vet ./...)
-(cd extensions/sources-portal && node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs settings.test.mjs)
+npm exec --yes --package=pnpm@9.15.9 -- pnpm --dir extensions/sources-portal/webapp install --frozen-lockfile
+(cd extensions/sources-portal && node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs settings.test.mjs webapp/src/plaza.test.mjs webapp/src/PricingPlaza.test.mjs)
 python3 scripts/sources_extensions/core_parity.py
 python3 scripts/sources_extensions/check_boundaries.py
 ```

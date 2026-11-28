@@ -219,6 +219,10 @@ function selectPlatform(seg: string) {
   platform.value = seg;
   activeGroupId.value = "all";
 }
+// 切回推荐分组后，当前平台可能已不在可选范围内。
+watch(platformTags, (tags) => {
+  if (!tags.includes(platform.value)) selectPlatform("all");
+});
 // 平台里不再有当前选中的分组时，重置为「全部分组」。
 watch(segmentGroups, (groups) => {
   if (activeGroupId.value !== "all" && !groups.some((g) => g.id === activeGroupId.value)) {
