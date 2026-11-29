@@ -7,10 +7,11 @@
       "features": [
         "brand_build",
         "media_engine_native_boundary",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "model_plaza_responsive_group_rows"
       ],
-      "sha256": "fc571462b98c657c9c9fda736b881d28197cba5c59b41524f600347e08298b75",
-      "reason": "Builds the container image with the fork's branding, and its image labels name this fork as the source, LGPL-3.0 as the licence and upstream Sub2API as the origin. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour."
+      "sha256": "31a8b3e00291c202d83b8085721b8b8c0e00f118c8745428057d516ed1c4524c",
+      "reason": "Builds the container image with the fork's branding, and its image labels name this fork as the source, LGPL-3.0 as the licence and upstream Sub2API as the origin. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Copies the dependency-free shared display layout helper into the frontend build context."
     },
     {
       "path": "backend/cmd/server/VERSION",
@@ -5261,30 +5262,26 @@
       "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
     },
     {
-      "path": "frontend/src/features/sources/model-plaza/PlazaModelTable.vue",
-      "features": [
-        "model_plaza_model_first"
-      ],
-      "sha256": "cc87432e4cd0836c7886f8bcb3e01f028f6cc953ce7e812f22c8cdbeb7e5a42a",
-      "reason": "One row per model with paid and official prices inline, multiplier column and group breakdown. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
-    },
-    {
       "path": "frontend/src/features/sources/model-plaza/PlazaToolbar.vue",
       "features": [
         "model_plaza_model_first",
-        "model_plaza_cn_note"
+        "model_plaza_cn_note",
+        "model_plaza_responsive_group_rows",
+        "shared_recommendation_scope"
       ],
-      "sha256": "f4c725e55a10d762803965126cb8b2b14bd7425f2a32d16a74a30f6f5124bd4b",
-      "reason": "Platform and group-rate selectors, result count, search and the low-profile export menu. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors."
+      "sha256": "b547e864a422aa88e1cab4f6a753e7679e8b51c2cae39a05f84266bea82222ed",
+      "reason": "Platform and group-rate selectors, result count, search and the low-profile export menu. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Uses measured full group-button widths to fold only when the complete list exceeds two rows; recomputes on layout, content and font changes and keeps the selected group accessible. Pricing, permissions and catalog order stay unchanged. Uses the same controlled recommendation scope component as the Portal homepage in the lower-right actions area; adjacent search and export actions stay independent."
     },
     {
       "path": "frontend/src/features/sources/model-plaza/SourcesModelPlazaContent.vue",
       "features": [
         "model_plaza_model_first",
-        "model_plaza_cn_note"
+        "model_plaza_cn_note",
+        "shared_recommendation_scope",
+        "shared_model_plaza_table"
       ],
-      "sha256": "ef3438a0e500d12a8afd311a32013c19448b5dcf66b893a3e5a9b53a83f401d1",
-      "reason": "Model-first plaza layout: platform tabs, group-rate lens, per-platform model sections, search. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors."
+      "sha256": "751453d398441c1e024e2f23d096dbda5ab8c8816f74d091d5729d7aef5af959",
+      "reason": "Model-first plaza layout: platform tabs, group-rate lens, per-platform model sections, search. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds optional recommended-group filtering by intersecting the already-visible API groups with public recommendation settings. Main keeps its initial all scope even when settings arrive asynchronously; only a user selection narrows it. Uses the shared model-plaza results and table components with Main translation and clipboard handling, preserving scope and selection behavior."
     },
     {
       "path": "frontend/src/features/sources/model-plaza/SourcesModelPlazaView.vue",
@@ -5315,10 +5312,11 @@
       "path": "frontend/src/features/sources/model-plaza/plazaDisplay.ts",
       "features": [
         "model_plaza_model_first",
-        "model_plaza_cn_note"
+        "model_plaza_cn_note",
+        "shared_model_plaza_table"
       ],
-      "sha256": "c51e326896b20a6a032b450546673a33705817091abb2952d3180dc5a3f717b4",
-      "reason": "Pure helpers that group the payload by model, pick the lowest-price group and compute paid prices. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors."
+      "sha256": "e54c8e75ff8ffb7327a024c6e607dec698417b2fede7839829cf8757935655a0",
+      "reason": "Pure helpers that group the payload by model, pick the lowest-price group and compute paid prices. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Re-exports the same display rules from sources-ui so Main and Portal use one implementation."
     },
     {
       "path": "frontend/src/features/sources/model-plaza/plazaExport.ts",
@@ -5497,10 +5495,11 @@
         "group_service_tier_pricing",
         "monitor_timing",
         "model_plaza_cn_note",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "shared_recommendation_scope"
       ],
-      "sha256": "e9dbd381f15d7e1ae3d511e99e24fda72882433479a3fb8ce799fcf54d7d8500",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card."
+      "sha256": "cfb36040d8e4689e768d2e0e483da8b176c4a66f46cc028cc2bfeab39ceb2673",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -5620,10 +5619,11 @@
         "group_service_tier_pricing",
         "monitor_timing",
         "model_plaza_cn_note",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "shared_recommendation_scope"
       ],
-      "sha256": "4918610676c2dfcfa6356ebbe8c89f9e8ed78562741530d7955fac98229e4f73",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card."
+      "sha256": "21d80432d455563d91d0d39100959f1f82a8cb164604b4e48595008fb3671c4e",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -6043,10 +6043,11 @@
       "path": "frontend/tailwind.config.js",
       "features": [
         "brand_palette",
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "shared_recommendation_scope"
       ],
-      "sha256": "d5e7687fe8a3c5587791d2994912b02e7cb6a3bc1ebf34dac927682c0cc39b38",
-      "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
+      "sha256": "0b865a76c232a3867bab19ad828099fe21c11e964cabd6e58a88177d81ad6a54",
+      "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Scans shared display components so their utility classes are included in the Main build."
     },
     {
       "path": "backend/internal/service/model_plaza_service_test.go",
@@ -6183,6 +6184,72 @@
       ],
       "sha256": "f9e901fc8090b8fbc8f083e492e9a5e383be339b613b581b9fd8360bdb1e3687",
       "reason": "Unit tests for the recommended-groups picker: order and position, quick successive ticks, search filter."
+    },
+    {
+      "path": "frontend/src/features/sources/model-plaza/__tests__/PlazaToolbar.spec.ts",
+      "features": [
+        "model_plaza_responsive_group_rows",
+        "shared_recommendation_scope"
+      ],
+      "sha256": "b14e448d7140ee5c9933ca98be122c4abf415f85c6ea81c0b4610ef513cf00ce",
+      "reason": "Tests the rendered model-plaza toolbar with measured dimensions: complete two-row lists, overflowing lists, expansion, resize, identical catalog refresh and observer cleanup. Provides the controlled recommendation properties while retaining measured two-row layout tests."
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "features": [
+        "shared_recommendation_scope"
+      ],
+      "sha256": "2d8fa9482b8b8c1ee6b76f3747fd203cbb873c179218252aa60e9a8f7ff7687f",
+      "reason": "Resolves Vue types from the owning frontend dependency tree for shared components outside the frontend source directory."
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "features": [
+        "shared_recommendation_scope"
+      ],
+      "sha256": "5761c34b9ba345a735fc9b4606bd8000a5ecb0a92bb8efd2955ef5e94fc9bc02",
+      "reason": "Deduplicates Vue to the owning frontend runtime when compiling shared components."
+    },
+    {
+      "path": "frontend/vitest.config.ts",
+      "features": [
+        "shared_recommendation_scope"
+      ],
+      "sha256": "6dd8d7649f05072c123b90cc5e6ec122cd6af7f170e2c9e0b751c86b215dc451",
+      "reason": "Uses the owning Vue runtime when testing shared components and Main integration."
+    },
+    {
+      "path": "frontend/src/features/sources/model-plaza/__tests__/RecommendedGroupScope.spec.ts",
+      "features": [
+        "shared_recommendation_scope"
+      ],
+      "sha256": "66a778e8913b62403f4eef8e4e66934bc305b2db659dd1d0d6611900c5eb1b32",
+      "reason": "Tests the actual shared controlled component: no automatic scope selection, explicit update events, configurable labels, hidden unavailable control, independent footer actions and keyboard semantics."
+    },
+    {
+      "path": "frontend/src/features/sources/model-plaza/__tests__/SourcesModelPlazaContent.spec.ts",
+      "features": [
+        "shared_recommendation_scope",
+        "shared_model_plaza_table"
+      ],
+      "sha256": "00fce50b6607323056beb7a4f0b080e8690a282cc9ad977dd2c18bdb5e3cb9d3",
+      "reason": "Tests real Main content, toolbar and shared recommendation control together: initial and delayed settings preserve all scope, clicks narrow and restore, unavailable IDs grant no access, and stale selections reset without clearing search. Stubs the shared results component while retaining the existing page-level scope integration checks."
+    },
+    {
+      "path": "frontend/src/utils/pricing.ts",
+      "features": [
+        "shared_model_plaza_table"
+      ],
+      "sha256": "a7b5a65499a8a3c284b735da5598d1e4825692bccbe0b6e279381ed5920a69a6",
+      "reason": "Keeps the upstream formatScaled implementation and re-exports the unchanged interval price resolver from sources-ui, shared by Main and the independent Portal build."
+    },
+    {
+      "path": "frontend/src/features/sources/model-plaza/__tests__/SharedPlazaTable.spec.ts",
+      "features": [
+        "shared_model_plaza_table"
+      ],
+      "sha256": "dad19fdd2f89de8ad8f885e74d1f596ea3cba4366fb64c78c5a9614cd92d09a9",
+      "reason": "Tests the real shared model table and results: official tiers align by token boundary, cache durations retain their prices, official visibility does not alter paid prices, independent image rates preserve units, group selection closes details, and copy events preserve the complete model ID."
     }
   ],
   "scope": [

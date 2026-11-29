@@ -21,6 +21,7 @@ type HomeContent struct {
 	LogoLight   string    `json:"logo_light"`
 	LogoDark    string    `json:"logo_dark"`
 	DocURL      string    `json:"doc_url"`
+	StatusURL   string    `json:"status_url,omitempty"`
 	WelfarePath string    `json:"welfare_path"`
 	Brand       HomeBrand `json:"brand"`
 }
@@ -125,7 +126,7 @@ func validateContent(c HomeContent) error {
 			if len(x) > 4096 {
 				return false
 			}
-			if key == "url" || key == "logo" || key == "qr_image" || key == "logo_light" || key == "logo_dark" || key == "doc_url" || key == "primary_cta_url" || key == "secondary_cta_url" {
+			if key == "url" || key == "logo" || key == "qr_image" || key == "logo_light" || key == "logo_dark" || key == "doc_url" || key == "status_url" || key == "primary_cta_url" || key == "secondary_cta_url" {
 				if x == "" {
 					return true
 				}

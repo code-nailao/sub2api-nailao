@@ -83,19 +83,19 @@
         "title": "模型矩阵",
         "links": [
           {
-            "label": "GPT 5.5",
+            "label": "gpt-6.2-astra",
             "url": "#pricing"
           },
           {
-            "label": "GPT 5.4",
+            "label": "claude-fable-5-5",
             "url": "#pricing"
           },
           {
-            "label": "GPT 5.4-mini",
+            "label": "gemini-4-neon",
             "url": "#pricing"
           },
           {
-            "label": "GPT Image 2",
+            "label": "grok-4.7",
             "url": "#pricing"
           }
         ]
@@ -254,7 +254,7 @@
       "contacts": true,
       "pricing": true,
       "features": true,
-      "stats": true
+      "stats": false
     },
     "primary_cta_url": "/dashboard"
   }

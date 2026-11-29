@@ -1,0 +1,239 @@
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import PlazaModelTable from '../../../../../../extensions/sources-ui/model-plaza/PlazaModelTable.vue'
+import PlazaResults from '../../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
+import { buildPlazaRows } from '../../../../../../extensions/sources-ui/model-plaza/plazaDisplay'
+import type {
+  ModelPlazaGroup,
+  PlazaModel,
+  UserPricingInterval,
+  UserSupportedModelPricing,
+} from '../../../../../../extensions/sources-ui/model-plaza/types'
+
+enableAutoUnmount(afterEach)
+
+function pricing(overrides: Partial<UserSupportedModelPricing> = {}): UserSupportedModelPricing {
+  return {
+    billing_mode: 'token',
+    input_price: 2e-6,
+    output_price: 4e-6,
+    cache_write_price: 1e-6,
+    cache_read_price: 5e-7,
+    image_input_price: null,
+    image_output_price: null,
+    per_request_price: null,
+    intervals: [],
+    ...overrides,
+  }
+}
+
+function model(overrides: Partial<PlazaModel> = {}): PlazaModel {
+  return {
+    name: 'sample-model',
+    platform: 'openai',
+    pricing: pricing(),
+    official_pricing: {
+      input_price: 10e-6,
+      output_price: 20e-6,
+      cache_write_price: 5e-6,
+      cache_read_price: 1e-6,
+    },
+    ...overrides,
+  }
+}
+
+function group(overrides: Partial<ModelPlazaGroup> = {}): ModelPlazaGroup {
+  return {
+    id: 1,
+    name: 'Primary',
+    description: '',
+    platform: 'openai',
+    subscription_type: 'standard',
+    rate_multiplier: 0.5,
+    peak_rate_enabled: false,
+    peak_start: '',
+    peak_end: '',
+    peak_rate_multiplier: 1,
+    is_exclusive: false,
+    image_rate_independent: false,
+    image_rate_multiplier: 1,
+    video_rate_independent: false,
+    video_rate_multiplier: 1,
+    long_context_pricing_enabled: true,
+    models: [model()],
+    ...overrides,
+  }
+}
+
+function interval(overrides: Partial<UserPricingInterval> = {}): UserPricingInterval {
+  return {
+    min_tokens: 0,
+    max_tokens: null,
+    input_price: null,
+    output_price: null,
+    cache_write_price: null,
+    cache_read_price: null,
+    per_request_price: null,
+    ...overrides,
+  }
+}
+
+function groupedRows() {
+  return buildPlazaRows([
+    group(),
+    group({ id: 2, name: 'Secondary', rate_multiplier: 0.25 }),
+  ], 'all')
+}
+
+describe('shared PlazaModelTable', () => {
+  it('aligns official tiers by min_tokens and keeps long-duration cache prices on their matching tier', () => {
+    const tiered = model({
+      pricing: pricing({ intervals: [
+        interval({ min_tokens: 200_000, input_price: 6e-6, cache_write_price: 3e-6, cache_write_1h_price: 4e-6, cache_write_12h_price: 5e-6 }),
+        interval({ max_tokens: 100_000, input_price: 2e-6, cache_write_price: 1e-6, cache_write_1h_price: 2e-6, cache_write_12h_price: 3e-6 }),
+        interval({ min_tokens: 100_000, max_tokens: 200_000, input_price: 4e-6, cache_write_price: 2e-6, cache_write_1h_price: 3e-6, cache_write_12h_price: 4e-6 }),
+      ] }),
+      official_pricing: {
+        input_price: 10e-6,
+        output_price: 20e-6,
+        cache_write_price: 5e-6,
+        cache_read_price: 1e-6,
+        intervals: [
+          interval({ min_tokens: 200_000, input_price: 30e-6 }),
+          interval({ max_tokens: 100_000, input_price: 10e-6 }),
+        ],
+      },
+    })
+    const wrapper = mount(PlazaModelTable, {
+      props: { rows: buildPlazaRows([group({ models: [tiered] })], 'all') },
+    })
+    const cells = wrapper.get('tbody tr').findAll('td')
+    const inputLines = cells[1].findAll(':scope > div')
+    expect(inputLines.map((line) => line.get('span.mr-1').text())).toEqual(['≤100K', '≤200K', '>200K'])
+    expect(inputLines.map((line) => line.get('span.font-semibold').text())).toEqual(['$1', '$2', '$3'])
+    expect(inputLines[0].text()).toContain('官方 $10')
+    expect(inputLines[1].text()).not.toContain('官方')
+    expect(inputLines[2].text()).toContain('官方 $30')
+
+    const cacheLines = cells[3].findAll(':scope > div')
+    expect(cacheLines.map((line) => line.get('span.font-semibold').text())).toEqual(['$0.5', '$1', '$1.5'])
+    expect(cacheLines[0].text()).toContain('1h $1 · 12h $1.5')
+    expect(cacheLines[1].text()).toContain('1h $1.5 · 12h $2')
+    expect(cacheLines[2].text()).toContain('1h $2 · 12h $2.5')
+  })
+
+  it.each(['token', 'image'] as const)('toggles official references without changing %s paid prices', async (mode) => {
+    const target = model({ pricing: pricing({ billing_mode: mode, per_request_price: 0.04 }) })
+    const wrapper = mount(PlazaModelTable, {
+      props: { rows: buildPlazaRows([group({ models: [target] })], 'all') },
+    })
+    const paidValues = () => wrapper.findAll('tbody span.font-semibold').map((node) => node.text())
+    const before = paidValues()
+    expect(wrapper.get('tbody').text()).toContain('官方')
+
+    await wrapper.setProps({ showOfficial: false })
+    expect(wrapper.get('tbody').text()).not.toContain('官方')
+    expect(paidValues()).toEqual(before)
+
+    await wrapper.setProps({ showOfficial: true })
+    expect(wrapper.get('tbody').text()).toContain('官方')
+    expect(paidValues()).toEqual(before)
+  })
+
+  it('uses the independent image rate and per-image units instead of the personal token rate', () => {
+    const image = model({
+      pricing: pricing({ billing_mode: 'image', per_request_price: 0.04 }),
+      official_pricing: null,
+    })
+    const wrapper = mount(PlazaModelTable, {
+      props: {
+        rows: buildPlazaRows([group({
+          models: [image],
+          user_rate_multiplier: 0.1,
+          image_rate_independent: true,
+          image_rate_multiplier: 2,
+        })], 'all'),
+      },
+    })
+    const price = wrapper.get('tbody td[colspan="4"]')
+    expect(price.get('span.font-semibold').text()).toBe('$0.08')
+    expect(price.text()).toContain('/ 张')
+    expect(wrapper.get('tbody .font-bold').text()).toBe('2x')
+    expect(wrapper.get('tbody').text()).toContain('按图片计费')
+  })
+
+  it('emits the selected group and closes the dropdown, then hides group controls in single-group mode', async () => {
+    const wrapper = mount(PlazaModelTable, { props: { rows: groupedRows(), showGroups: true } })
+    const details = wrapper.get<HTMLDetailsElement>('details')
+    details.element.open = true
+    expect(details.element.open).toBe(true)
+    expect(wrapper.get('tbody').text()).toContain('最低')
+
+    await details.get('button[title="切到「Secondary」的实付价"]').trigger('click')
+    expect(wrapper.emitted('select-group')).toEqual([[2]])
+    expect(details.element.open).toBe(false)
+
+    await wrapper.setProps({ showGroups: false, isGroupMode: true })
+    expect(wrapper.find('details').exists()).toBe(false)
+    expect(wrapper.get('thead').text()).not.toContain('可用分组')
+    expect(wrapper.get('tbody').text()).not.toContain('最低')
+  })
+
+  it('emits the complete model ID for copying without choosing a group', async () => {
+    const name = 'sample/vendor:model-v2-preview-2026'
+    const wrapper = mount(PlazaModelTable, {
+      props: { rows: buildPlazaRows([group({ models: [model({ name })] })], 'all') },
+    })
+    const copy = wrapper.get('tbody button[aria-label]')
+    expect(copy.attributes('aria-label')).toBe(`复制模型 ID ${name}`)
+    await copy.trigger('click')
+    expect(wrapper.emitted('copy-model')).toEqual([[name]])
+    expect(wrapper.emitted('select-group')).toBeUndefined()
+  })
+})
+
+describe('shared PlazaResults', () => {
+  it('renders section headings and notes, forwards display options, and relays actual table events', async () => {
+    const wrapper = mount(PlazaResults, {
+      props: {
+        sections: [{ platform: 'openai', label: 'OpenAI', note: '示例价格说明', rows: groupedRows() }],
+        showGroups: true,
+        showOfficial: false,
+      },
+    })
+    expect(wrapper.get('h2').text()).toBe('OpenAI')
+    expect(wrapper.get('header').text()).toContain('1 个模型')
+    expect(wrapper.get('header').text()).toContain('示例价格说明')
+    expect(wrapper.get('section').classes()).toContain('border-green-500/35')
+    expect(wrapper.get('tbody').text()).not.toContain('官方')
+
+    await wrapper.get('tbody button[aria-label]').trigger('click')
+    expect(wrapper.emitted('copy-model')).toEqual([['sample-model']])
+    await wrapper.get('details button[title="切到「Secondary」的实付价"]').trigger('click')
+    expect(wrapper.emitted('select-group')).toEqual([[2]])
+
+    await wrapper.setProps({ showOfficial: true, showGroups: false, isGroupMode: true })
+    expect(wrapper.get('tbody').text()).toContain('官方')
+    expect(wrapper.find('details').exists()).toBe(false)
+    expect(wrapper.get('tbody').text()).not.toContain('最低')
+  })
+
+  it('uses the supplied translator in both section headers and table controls', async () => {
+    const translate = (key: string, values?: Record<string, string | number>) => {
+      if (key === 'modelPlaza.section.models') return `${values?.count} models`
+      if (key === 'modelPlaza.table.copyModelId') return `Copy ${values?.model}`
+      return `translated:${key}`
+    }
+    const wrapper = mount(PlazaResults, {
+      props: {
+        sections: [{ platform: 'cn', label: 'Domestic', rows: groupedRows() }],
+        translate,
+      },
+    })
+    expect(wrapper.get('header').text()).toContain('1 models')
+    expect(wrapper.get('thead').text()).toContain('translated:modelPlaza.table.model')
+    expect(wrapper.get('tbody button[aria-label]').attributes('aria-label')).toBe('Copy sample-model')
+    await wrapper.get('tbody button[aria-label]').trigger('click')
+    expect(wrapper.emitted('copy-model')).toEqual([['sample-model']])
+  })
+})
