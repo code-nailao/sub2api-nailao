@@ -81,10 +81,10 @@ export default {
         },
         keyRecommendedGroups: {
           title: 'Recommended Groups for New Keys',
-          description: 'Pick the groups you recommend to individual users. The create-key dialog shows only these by default, with a switch to all groups. This only narrows what the dialog shows and grants no access; leave empty to turn it off.',
+          description: 'The homepage pricing section, model plaza and create-key dialog share this list. The homepage and new keys default to recommendations; the model plaza starts with all groups until the visitor selects recommendations. This only narrows the display and grants no access; leave empty to turn it off.',
           groupsHint: 'Multi-select. Groups a user cannot use are ignored; the switch is hidden when none are selected.',
           label: 'Switch label',
-          labelHint: 'Shown on the segmented switch in the create-key dialog. Leave empty to use the built-in text.',
+          labelHint: 'Shown on the recommendation control in homepage pricing, the model plaza and the create-key dialog. Leave empty to use the built-in text.',
           labelPlaceholder: 'Recommended'
         },
         pluginManagement: {

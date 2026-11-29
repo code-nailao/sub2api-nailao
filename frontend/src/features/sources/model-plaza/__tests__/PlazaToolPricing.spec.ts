@@ -9,6 +9,9 @@ import PlazaToolPricing from '../PlazaToolPricing.vue'
 import SourcesModelPlazaContent from '../SourcesModelPlazaContent.vue'
 import { buildPlazaToolRows } from '../plazaTools'
 
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: null }) }))
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
+
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: false }) }))
 
 const toolGroup: ModelPlazaGroup = {
@@ -64,7 +67,7 @@ describe('tool-only model plaza', () => {
   it('keeps the tools-only platform selectable and follows all filters', async () => {
     const wrapper = mount(SourcesModelPlazaContent, {
       props: { response: { description: '', groups: [toolGroup] }, loading: false },
-      global: { plugins: [i18n()], stubs: { PlazaToolbar: ToolbarStub, Icon: true, PlatformIcon: true, PlazaModelTable: true } }
+      global: { plugins: [i18n()], stubs: { PlazaToolbar: ToolbarStub, Icon: true, PlazaResults: true } }
     })
     const toolbar = wrapper.findComponent(ToolbarStub)
     expect(toolbar.props('platforms')).toEqual([{ platform: 'deepseek', count: 0 }])

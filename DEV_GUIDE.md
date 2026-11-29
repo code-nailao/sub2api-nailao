@@ -74,6 +74,24 @@ CI 中的后端单元测试使用 `scripts/sources_validation/unit.sh`：它把�
 
 集成测试先确认使用专用的数据库、Redis 和网络；真实支付、模型和 SMTP 出口默认不可达。给 interface 加方法后补全测试替身；Ent 生成物和 schema 一起提交，避免只交半套代码。
 
+### 独立模块与本机联调
+
+仓库根目录不是 Go 模块。Main 的 Go 命令在 `backend/` 执行，Portal 的 Go 命令在 `extensions/sources-portal/` 执行；不要从根目录运行 `go test ./extensions/sources-portal/...`。例如只检查首页与内容管理时，从仓库根执行：
+
+```sh
+(cd extensions/sources-portal && go test ./... -run 'Home|Content')
+(cd extensions/sources-portal && go build ./...)
+node extensions/sources-portal/webapp/src/plaza.test.mjs
+pnpm --dir extensions/sources-portal/webapp install --frozen-lockfile
+pnpm --dir extensions/sources-portal/webapp build
+```
+
+Portal 的 Go 构建不会构建 Vue 页面，页面改动须另跑上面的前端构建。Main 前端定向测试使用 `pnpm test:run <spec 路径...>`，按改动选择用例；成功的定向测试不等于全量测试通过。
+
+本机验收应覆盖主站入口：主站首页加载 Portal 首页，管理员从主站菜单进入首页内容编辑器，再检查系统设置和创建密钥弹窗。Main 与 Portal 使用同一个浏览器 origin；`/api/v1/*` 仍由 Main 应答，Portal 的路径见[同源部署](extensions/sources-portal/README.md#同源部署)。仅打开独立的 Portal 预览，不能证明主站登录、菜单与推荐分组已经联通。
+
+记录实际运行的提交、前端产物和数据来源。使用真实本地 Main 与合成分组时，明确说明数据是合成的；使用 [Portal 浏览器夹具](extensions/sources-portal/README.md#测试与回退)时，明确说明身份与接口是模拟的。验收中的服务保留到用户检查完成，再按本次记录的 PID 和资源归属清理，不能按端口或进程名批量结束其它任务。
+
 ## 二开检查
 
 ```sh

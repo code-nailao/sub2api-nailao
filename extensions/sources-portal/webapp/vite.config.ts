@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 export default defineConfig({
   plugins: [vue()],
+  resolve: { dedupe: ["vue"] },
   base: "/home-assets/",
   build: { outDir: "../internal/portal/homeweb", emptyOutDir: true, rollupOptions: { input: ["index.html", "intelligence.html"] } },
   server: {

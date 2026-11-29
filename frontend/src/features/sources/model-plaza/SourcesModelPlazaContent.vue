@@ -44,52 +44,25 @@
         :rows="filteredRows"
         :all-rows="allRows"
         :cn-group-ids="cnGroupIds"
+        :scope="selectedScope"
+        :recommendation-available="recommendation.available"
+        :recommendation-label="recommendationSettings.label"
         @update:platform="onPlatformChange"
         @update:group-id="onGroupChange"
         @update:search="searchQuery = $event"
+        @update:scope="selectedScope = $event"
       />
 
       <!-- 按平台分节的模型清单：一个模型只出现一次 -->
-      <div v-if="visibleSections.length > 0" class="space-y-5">
-        <section
-          v-for="section in visibleSections"
-          :key="section.platform"
-          class="overflow-hidden rounded-2xl border bg-white shadow-card dark:bg-dark-800/50"
-          :class="platformBorderStrongClass(section.platform)"
-        >
-          <header class="flex flex-wrap items-center gap-2 border-b border-gray-100 px-5 py-3 dark:border-dark-700/60">
-            <PlatformIcon
-              v-if="section.platform !== CN_SEGMENT"
-              :platform="section.platform as GroupPlatform"
-              size="sm"
-            />
-            <span
-              v-else
-              class="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-            >
-              <Icon name="cube" size="sm" />
-            </span>
-            <h2 class="text-base font-semibold text-gray-900 dark:text-white">
-              {{ segmentLabel(section.platform) }}
-            </h2>
-            <span class="text-xs text-gray-400 dark:text-dark-500">
-              {{ t('modelPlaza.section.models', { count: section.rows.length }) }}
-            </span>
-            <span
-              v-if="sectionNote(section.rows)"
-              class="text-xs text-emerald-600 dark:text-emerald-400"
-            >
-              {{ sectionNote(section.rows) }}
-            </span>
-          </header>
-          <PlazaModelTable
-            :rows="section.rows"
-            :show-groups="isAllGroups"
-            :is-group-mode="!isAllGroups"
-            @select-group="onGroupChange"
-          />
-        </section>
-      </div>
+      <PlazaResults
+        v-if="visibleSections.length > 0"
+        :sections="visibleSections"
+        :show-groups="isAllGroups"
+        :is-group-mode="!isAllGroups"
+        :translate="t"
+        @select-group="onGroupChange"
+        @copy-model="copyToClipboard"
+      />
       <div
         v-else-if="filteredToolRows.length === 0"
         class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
@@ -107,11 +80,11 @@ import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import Icon from '@/components/icons/Icon.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import PlazaToolbar from './PlazaToolbar.vue'
-import PlazaModelTable from './PlazaModelTable.vue'
 import PlazaToolPricing from './PlazaToolPricing.vue'
 import { buildPlazaToolRows, filterPlazaToolRows, type PlazaToolNames } from './plazaTools'
+import PlazaResults from '../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
+import { useClipboard } from '@/composables/useClipboard'
 import {
   buildPlazaRows,
   CN_SEGMENT,
@@ -124,8 +97,13 @@ import {
 } from './plazaDisplay'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
-import { platformBorderStrongClass, platformLabel } from '@/utils/platformColors'
-import type { GroupPlatform } from '@/types'
+import { useAppStore } from '@/stores/app'
+import {
+  readRecommendationSettings,
+  resolveRecommendationScope,
+  type RecommendationScope
+} from '../../../../../extensions/sources-ui/recommendationScope'
+import { platformLabel } from '@/utils/platformColors'
 
 const props = defineProps<{
   response: ModelPlazaResponse | null
@@ -136,15 +114,27 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const { copyToClipboard } = useClipboard()
 const authStore = useAuthStore()
+const appStore = useAppStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const searchQuery = ref('')
+// Main keeps its complete catalog until the user explicitly selects recommendations.
+const selectedScope = ref<RecommendationScope>('all')
 
 const searchActive = computed(() => searchQuery.value.trim() !== '')
-const groups = computed(() => props.response?.groups ?? [])
+// The page shell loads public settings; asynchronous updates do not change the chosen scope.
+const recommendationSettings = computed(() => readRecommendationSettings(
+  appStore.cachedPublicSettings,
+  t('keys.groupScope.recommendedDefault')
+))
+const recommendation = computed(() => resolveRecommendationScope(
+  props.response?.groups ?? [], recommendationSettings.value.ids, selectedScope.value
+))
+const groups = computed(() => recommendation.value.groups)
 const isAllGroups = computed(() => selectedGroupId.value === 'all')
 const selectedGroup = computed<ModelPlazaGroup | null>(() =>
   isAllGroups.value ? null : (groups.value.find((g) => g.id === selectedGroupId.value) ?? null)
@@ -226,6 +216,8 @@ const visibleSections = computed(() => {
   }
   return sortPlatforms([...bySegment.keys()]).map((platform) => ({
     platform,
+    label: segmentLabel(platform),
+    note: sectionNote(bySegment.get(platform) ?? []),
     rows: bySegment.get(platform) ?? []
   }))
 })

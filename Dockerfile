@@ -42,6 +42,7 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
 COPY frontend/ ./
 # Shared static brand tokens; no extension runtime is embedded into Sub.
 COPY extensions/sources-brand/ /app/extensions/sources-brand/
+COPY extensions/sources-ui/ /app/extensions/sources-ui/
 COPY docs/legal/ /app/docs/legal/
 RUN pnpm run build
 

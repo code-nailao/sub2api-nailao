@@ -4,8 +4,9 @@
 
 ## 已实现
 
-- 保留原首页非订阅 UI、3D 日历和动画；“前往福利中心”只导航到现有站内福利中心的自定义菜单页。
-- 管理员内容编辑、预览、草稿、发布、版本恢复和并发冲突检查；配置在扩展存储，不在 Main DB。
+- 保留原首页非订阅 UI、3D 日历和动画；“前往福利中心”只导航到现有站内福利中心的自定义菜单页。价格区同源读取公开模型广场，与主站共用模型结果区和表格；同一平台下的同名模型只显示一行，搜索只匹配模型名。未选单组时，按当前范围内首档输入实付价最低的分组展示整行报价；选中分组后展示该组报价。官方参考价默认显示，可关闭；缓存价格、阶梯与倍率使用同一套展示规则。共享实现见 [sources-ui](../sources-ui/README.md)。广场未开启或请求失败时回退静态价格表。
+- 首页默认从管理员推荐的分组中展示模型，主站模型广场默认展示全部可见分组；两处通过筛选区右下角的同一「推荐 / 全部分组」组件切换。后台在「系统设置 → 功能开关 → 创建密钥推荐分组」维护名单和自定义文字（留空为「站长推荐」）。只有推荐名单与公开可见分组存在交集时才显示范围按钮，名单覆盖全部可见分组时仍显示。筛选栏共用平台图标、按平台与模型名去重的计数、分组倍率和折叠规则：两行能放下时全显，超出才显示更多按钮，随窗口宽度重新计算，折叠时保留当前选中分组。
+- 管理员内容编辑、预览、草稿、发布、版本恢复和并发冲突检查；配置在扩展存储，不在 Main DB。首页顶部的「服务状态」和「文档」链接在「首页内容 → 基础信息」设置，保存草稿并发布后生效；服务状态支持站内路径、页内锚点或 HTTPS 地址，留空沿用首页服务区域，旧内容与历史版本保持兼容。
 - New API 账号个人访问令牌读取 `/api/user/self` 钱包；`/api/status` 读取单位而不发送PAT。误填模型sk Key拒绝。
 - 原生账号列表余额列与配置抽屉；来源独立加密保存，一来源可绑定多个账号，同站不同钱包分别保存。Main 只提供管理员只读 HMAC 身份标记，换模型 Key/地址需重新确认关联。USD/CNY/TOKENS/CUSTOM、30分钟轮询、5分钟错误退避、手动15秒防抖、最大并发2、保留最后成功值。低额/恢复 outbox 至少一次投递，接收端按事件ID去重。
 - 原版用户 API 发放普通、可见、可撤销的工作台 Key；每人/组30天有效。外部只保存Key ID/操作号，不保存用户JWT或Key。撤销/过期不补建；用户通过原版Key页面管理/续期。
@@ -161,7 +162,9 @@ Canvas 使用相同身份边界，先完成父窗口授权，再打开当前账�
 
 ```sh
 (cd extensions/sources-portal && go test -race -cover ./... && go vet ./...)
-(cd extensions/sources-portal && node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs settings.test.mjs)
+npm exec --yes --package=pnpm@9.15.9 -- pnpm --dir extensions/sources-portal/webapp install --frozen-lockfile
+(cd extensions/sources-portal && node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs settings.test.mjs webapp/src/plaza.test.mjs webapp/src/PricingPlaza.test.mjs)
+node --test extensions/sources-ui/model-plaza/plazaDisplay.test.mjs
 python3 scripts/sources_extensions/core_parity.py
 python3 scripts/sources_extensions/check_boundaries.py
 ```

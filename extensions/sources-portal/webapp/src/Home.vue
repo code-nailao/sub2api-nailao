@@ -48,7 +48,7 @@
             class="home-nav-link"
             >{{ t("home.nav.pricing") }}</a
           >
-          <a href="#status" class="home-nav-link">{{ t("home.nav.status") }}</a>
+          <a v-bind="statusLinkBinding" class="home-nav-link">{{ t("home.nav.status") }}</a>
           <a
             v-if="docUrl"
             :href="docUrl"
@@ -414,18 +414,6 @@
         <div class="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
           <div
             v-if="sectionVisible.features"
-            class="home-reveal-item mb-16 text-center"
-            :class="itemRevealClass(experienceVisible, 0)"
-          >
-            <h2
-              class="text-3xl font-bold tracking-normal text-slate-950 dark:text-white sm:text-4xl"
-            >
-              {{ brand.experience_title }}
-            </h2>
-          </div>
-
-          <div
-            v-if="sectionVisible.features"
             class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4"
           >
             <article
@@ -458,29 +446,6 @@
             </article>
           </div>
 
-          <div
-            v-if="sectionVisible.stats"
-            class="grid grid-cols-1 gap-12 border-t border-slate-200/70 pt-16 text-center dark:border-dark-700 md:grid-cols-3"
-            :class="sectionVisible.features ? 'mt-20' : ''"
-          >
-            <div
-              v-for="stat in compactStats"
-              :key="`${stat.value}-${stat.label}`"
-              class="home-reveal-item"
-              :class="itemRevealClass(experienceVisible, 3)"
-            >
-              <div
-                class="mb-4 text-[36px] font-bold tracking-normal text-slate-900 dark:text-white sm:text-[40px]"
-              >
-                {{ stat.value }}
-              </div>
-              <div
-                class="text-[14px] font-medium leading-relaxed text-slate-500 dark:text-dark-300 sm:text-[15px]"
-              >
-                {{ stat.label }}
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -500,19 +465,19 @@
           >
             {{ t("home.pricing.title") }}
           </h2>
-          <p
-            class="inline-block rounded-full border border-slate-100 bg-slate-50 px-4 py-2 text-xs tracking-wide text-slate-500 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-300"
-          >
-            {{ t("home.pricing.note") }}
-          </p>
         </div>
 
         <div
-          class="home-reveal-item overflow-hidden rounded-xl border border-slate-200/70 bg-[#F8F9FA] p-4 shadow-sm dark:border-dark-700 dark:bg-dark-900 sm:p-8"
+          class="home-reveal-item"
           :class="itemRevealClass(pricingVisible, 1)"
         >
-          <div class="overflow-x-auto">
-            <table class="w-full min-w-[900px] border-collapse text-left">
+          <PricingPlaza>
+            <template #fallback>
+              <div
+                class="overflow-hidden rounded-xl border border-slate-200/70 bg-[#F8F9FA] p-4 shadow-sm dark:border-dark-700 dark:bg-dark-900 sm:p-8"
+              >
+                <div class="overflow-x-auto">
+                  <table class="w-full min-w-[900px] border-collapse text-left">
               <thead>
                 <tr class="border-b border-slate-200/80 dark:border-dark-700">
                   <th
@@ -552,9 +517,12 @@
                     >
                   </td>
                 </tr>
-              </tbody>
-            </table>
-          </div>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </template>
+          </PricingPlaza>
         </div>
       </section>
     </main>
@@ -625,6 +593,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
+import PricingPlaza from "./PricingPlaza.vue";
 import { appearance } from "../../../sources-brand/appearance";
 import { useScrollReveal } from "./useScrollReveal";
 import type { HomeConfig } from "./types";
@@ -643,7 +612,7 @@ const experienceSectionRef = ref<HTMLElement | null>(null);
 const pricingSectionRef = ref<HTMLElement | null>(null);
 const statusSectionRef = ref<HTMLElement | null>(null);
 const { isVisible: experienceVisible } = useScrollReveal(experienceSectionRef);
-const { isVisible: pricingVisible } = useScrollReveal(pricingSectionRef);
+const { isVisible: pricingVisible } = useScrollReveal(pricingSectionRef, { threshold: 0 });
 const { isVisible: statusVisible } = useScrollReveal(statusSectionRef);
 const siteName = computed(() => props.config.site_name);
 const siteLogo = computed(() =>
@@ -654,10 +623,8 @@ const announcement = computed(() => brand.value.announcement);
 const highlights = computed(() => brand.value.highlights);
 const contacts = computed(() => brand.value.contacts);
 const sectionVisible = computed(() => brand.value.sections);
-const showExperienceSection = computed(
-  () => sectionVisible.value.features || sectionVisible.value.stats,
-);
-const compactStats = computed(() => brand.value.stats.slice(0, 3));
+// 体验区现在只剩 4 张功能卡：统计数字与标题已下线，但 stats 数据仍保留在存储里。
+const showExperienceSection = computed(() => sectionVisible.value.features);
 const visibleFooterGroups = computed(() => brand.value.footer_groups);
 const pricingHeadings = computed(() => brand.value.pricing_table.headings);
 const pricingRows = computed(() => brand.value.pricing_table.rows);
@@ -684,7 +651,6 @@ const text: Record<string, string> = {
   "home.switchToDark": "切换深色",
   "home.footer.allRightsReserved": "保留所有权利。",
   "home.pricing.title": "透明定价",
-  "home.pricing.note": "实际价格以控制台分组与模型价格为准",
 };
 const t = (key: string) => text[key] || key;
 function mainURL(path: string) {
@@ -702,6 +668,9 @@ const secondaryCtaBinding = computed(() =>
   linkBinding(brand.value.secondary_cta_url || "#pricing"),
 );
 const footerLinkBinding = linkBinding;
+const statusLinkBinding = computed(() =>
+  linkBinding(props.config.status_url || "#status"),
+);
 function openWelfare() {
   window.open(mainURL(props.config.welfare_path), "_top");
 }
