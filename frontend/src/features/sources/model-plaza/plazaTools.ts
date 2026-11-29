@@ -1,0 +1,53 @@
+import type { ModelPlazaGroup, PlazaTool, PlazaToolPricing } from '@/api/modelPlaza'
+import { groupSegment, isDomesticModel, type DomesticMatcher } from './plazaDisplay'
+
+export interface PlazaToolRow {
+  key: string
+  group: ModelPlazaGroup
+  pricing: PlazaToolPricing
+}
+
+export type PlazaToolNames = Record<PlazaTool, string>
+
+const toolUnits: Record<PlazaTool, PlazaToolPricing['unit']> = {
+  search: 'per_1k_requests',
+  fetch: 'per_1k_requests',
+  ocr: 'per_1k_pages',
+  asr: 'per_hour',
+  tts: 'per_10k_chars'
+}
+
+/** Keep tool quantities out of the token-model price and export pipeline. */
+export function buildPlazaToolRows(groups: ModelPlazaGroup[]): PlazaToolRow[] {
+  return groups.flatMap((group) => (group.tool_pricing ?? [])
+    .filter((pricing) =>
+      pricing.currency === 'CNY' &&
+      Object.prototype.hasOwnProperty.call(toolUnits, pricing.tool) &&
+      toolUnits[pricing.tool] === pricing.unit &&
+      Number.isFinite(pricing.price) && pricing.price >= 0
+    )
+    .map((pricing) => ({ key: `${group.id}:${pricing.tool}`, group, pricing })))
+}
+
+export function filterPlazaToolRows(
+  rows: PlazaToolRow[],
+  groupId: number | 'all',
+  platform: string,
+  search: string,
+  names: PlazaToolNames,
+  isDomestic: DomesticMatcher = isDomesticModel
+): PlazaToolRow[] {
+  const query = search.trim().toLowerCase()
+  return rows.filter(({ group, pricing }) =>
+    (groupId === 'all' || group.id === groupId) &&
+    (platform === 'all' || groupSegment(group, isDomestic) === platform) &&
+    (!query || `deepseek-${pricing.tool} ${names[pricing.tool]}`.toLowerCase().includes(query))
+  )
+}
+
+export function formatPlazaToolPrice(price: number): string {
+  return `¥${new Intl.NumberFormat('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 8
+  }).format(price)}`
+}

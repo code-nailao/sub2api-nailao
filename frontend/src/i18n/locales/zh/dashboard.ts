@@ -678,14 +678,14 @@ export default {
     loading: '加载中...',
     empty: '暂无可展示的分组',
     loadFailed: '加载模型广场失败',
-    noSearchResult: '没有匹配的模型',
+    noSearchResult: '没有匹配的模型或工具',
     anonymousHint: '登录后可查看你的专属分组与专属倍率',
     filters: {
       platformLabel: '平台',
       groupLabel: '分组',
       rateLabel: '倍率',
       modelLabel: '模型',
-      searchPlaceholder: '搜索模型名称',
+      searchPlaceholder: '搜索模型或工具',
       all: '全部',
       lowestSuffix: '最低价'
     },
@@ -701,6 +701,28 @@ export default {
     section: {
       models: '{count} 个模型',
       cnPricing: '按人民币定价，余额按 1:1 扣减'
+    },
+    tools: {
+      title: '工具价格',
+      count: '{count} 项报价',
+      tool: '工具',
+      price: '实付价格（人民币）',
+      group: '适用分组',
+      fixedPriceHint: '以下为最终固定单价，余额按 1:1 扣减，不再乘分组、专属或高峰倍率。模型 Token 费用另计。',
+      quantityHint: 'OCR 按成功识别页数计费；ASR 每次请求的音频时长向上取整到秒；TTS 每个汉字计 2 个字符，其他字符（含空格）计 1 个。',
+      names: {
+        search: '联网搜索 Search',
+        fetch: '网页抓取 Fetch',
+        ocr: '文字识别 OCR',
+        asr: '语音识别 ASR',
+        tts: '语音合成 TTS'
+      },
+      units: {
+        per_1k_requests: '/ 千次',
+        per_1k_pages: '/ 千页',
+        per_hour: '/ 小时',
+        per_10k_chars: '/ 万计费字符'
+      }
     },
     segments: {
       cn: '国模集合'

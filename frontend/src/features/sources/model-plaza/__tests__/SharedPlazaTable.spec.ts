@@ -1,5 +1,6 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import { h } from 'vue'
 import PlazaModelTable from '../../../../../../extensions/sources-ui/model-plaza/PlazaModelTable.vue'
 import PlazaResults from '../../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
 import { buildPlazaRows } from '../../../../../../extensions/sources-ui/model-plaza/plazaDisplay'
@@ -193,6 +194,28 @@ describe('shared PlazaModelTable', () => {
 })
 
 describe('shared PlazaResults', () => {
+  it('keeps an optional footer within its matching section and skips empty model tables', () => {
+    const wrapper = mount(PlazaResults, {
+      props: {
+        sections: [
+          { platform: 'deepseek', label: 'DeepSeek', rows: [] },
+          { platform: 'openai', label: 'OpenAI', rows: groupedRows() },
+        ],
+      },
+      slots: {
+        'section-footer': ({ section }: { section: { platform: string } }) => section.platform === 'deepseek'
+          ? h('p', { class: 'tool-footer' }, 'Tool details')
+          : null,
+      },
+    })
+    const sections = wrapper.findAll(':scope > section')
+    expect(sections[0].get('.tool-footer').text()).toBe('Tool details')
+    expect(sections[0].find('table').exists()).toBe(false)
+    expect(sections[0].text()).not.toContain('0 个模型')
+    expect(sections[1].find('.tool-footer').exists()).toBe(false)
+    expect(sections[1].find('table').exists()).toBe(true)
+  })
+
   it('renders section headings and notes, forwards display options, and relays actual table events', async () => {
     const wrapper = mount(PlazaResults, {
       props: {

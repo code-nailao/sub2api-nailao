@@ -77,7 +77,15 @@ type modelPlazaModel struct {
 	TimePricing *modelPlazaTimePricing `json:"time_pricing,omitempty"`
 }
 
-// modelPlazaGroup 广场分组条目（白名单字段）。
+// modelPlazaToolPricing contains only the final public price and billing unit.
+type modelPlazaToolPricing struct {
+	Tool     string  `json:"tool"`
+	Price    float64 `json:"price"`
+	Unit     string  `json:"unit"`
+	Currency string  `json:"currency"`
+}
+
+// modelPlazaGroup exposes only public pricing and group metadata.
 type modelPlazaGroup struct {
 	ID                              int64    `json:"id"`
 	Name                            string   `json:"name"`
@@ -100,8 +108,9 @@ type modelPlazaGroup struct {
 	VideoRateIndependent bool    `json:"video_rate_independent"`
 	VideoRateMultiplier  float64 `json:"video_rate_multiplier"`
 	// 分组是否启用长上下文阶梯计费；关闭时模型实付列只展示最低档/基础价。
-	LongContextPricingEnabled bool              `json:"long_context_pricing_enabled"`
-	Models                    []modelPlazaModel `json:"models"`
+	LongContextPricingEnabled bool                    `json:"long_context_pricing_enabled"`
+	Models                    []modelPlazaModel       `json:"models"`
+	ToolPricing               []modelPlazaToolPricing `json:"tool_pricing,omitempty"`
 }
 
 // modelPlazaResponse 广场页响应。
@@ -228,6 +237,12 @@ func toLocalizedModelPlazaGroups(visible []service.PlazaGroup, userRates map[int
 
 // toModelPlazaGroupDTO 将 service 层广场分组映射为白名单 DTO,并合并用户专属倍率。
 func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) modelPlazaGroup {
+	var toolPrices []modelPlazaToolPricing
+	for _, price := range g.ToolPricing {
+		toolPrices = append(toolPrices, modelPlazaToolPricing{
+			Tool: price.Tool, Price: price.Price, Unit: price.Unit, Currency: price.Currency,
+		})
+	}
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {
 		m := &g.Models[i]
@@ -260,6 +275,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		VideoRateMultiplier:             g.VideoRateMultiplier,
 		LongContextPricingEnabled:       g.LongContextPricingEnabled,
 		Models:                          models,
+		ToolPricing:                     toolPrices,
 	}
 	if rate, ok := userRates[g.ID]; ok {
 		dto.UserRateMultiplier = &rate

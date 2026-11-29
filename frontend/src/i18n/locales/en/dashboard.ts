@@ -673,14 +673,14 @@ export default {
     loading: 'Loading...',
     empty: 'No groups to display',
     loadFailed: 'Failed to load model plaza',
-    noSearchResult: 'No matching models',
+    noSearchResult: 'No matching models or tools',
     anonymousHint: 'Sign in to see your exclusive groups and personal rates',
     filters: {
       platformLabel: 'Platform',
       groupLabel: 'Group',
       rateLabel: 'Rate',
       modelLabel: 'Model',
-      searchPlaceholder: 'Search models',
+      searchPlaceholder: 'Search models or tools',
       all: 'All',
       lowestSuffix: 'lowest'
     },
@@ -696,6 +696,28 @@ export default {
     section: {
       models: '{count} models',
       cnPricing: 'Priced in CNY, charged 1:1 from balance'
+    },
+    tools: {
+      title: 'Tool pricing',
+      count: '{count} prices',
+      tool: 'Tool',
+      price: 'Your price (CNY)',
+      group: 'Group',
+      fixedPriceHint: 'Final fixed unit prices, charged 1:1 from balance. Group, personal and peak multipliers do not apply. Model tokens are billed separately.',
+      quantityHint: 'OCR bills successfully recognized pages. ASR rounds each request’s audio duration up to whole seconds. TTS counts each Han character as two; other characters, including spaces, count as one.',
+      names: {
+        search: 'Web search · Search',
+        fetch: 'Page retrieval · Fetch',
+        ocr: 'Text recognition · OCR',
+        asr: 'Speech recognition · ASR',
+        tts: 'Speech synthesis · TTS'
+      },
+      units: {
+        per_1k_requests: '/ 1,000 requests',
+        per_1k_pages: '/ 1,000 pages',
+        per_hour: '/ hour',
+        per_10k_chars: '/ 10,000 billable characters'
+      }
     },
     segments: {
       cn: 'Chinese models'

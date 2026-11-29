@@ -62,7 +62,14 @@
         :translate="t"
         @select-group="onGroupChange"
         @copy-model="copyToClipboard"
-      />
+      >
+        <template #section-footer="{ section }">
+          <PlazaToolPricing
+            :rows="toolsBySegment.get(section.platform) ?? []"
+            @select-group="onGroupChange"
+          />
+        </template>
+      </PlazaResults>
       <div
         v-else
         class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
@@ -80,6 +87,8 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import Icon from '@/components/icons/Icon.vue'
 import PlazaToolbar from './PlazaToolbar.vue'
+import PlazaToolPricing from './PlazaToolPricing.vue'
+import { buildPlazaToolRows, filterPlazaToolRows, type PlazaToolNames, type PlazaToolRow } from './plazaTools'
 import PlazaResults from '../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import {
@@ -148,6 +157,22 @@ const isDomestic = computed(() => createDomesticMatcher(props.response?.cn_prefi
 
 /** 未按平台、搜索过滤的行：用于计数与全量导出。 */
 const allRows = computed(() => buildPlazaRows(groups.value, 'all'))
+const allToolRows = computed(() => buildPlazaToolRows(groups.value))
+const toolNames = computed<PlazaToolNames>(() => ({
+  search: t('modelPlaza.tools.names.search'),
+  fetch: t('modelPlaza.tools.names.fetch'),
+  ocr: t('modelPlaza.tools.names.ocr'),
+  asr: t('modelPlaza.tools.names.asr'),
+  tts: t('modelPlaza.tools.names.tts')
+}))
+const filteredToolRows = computed(() => filterPlazaToolRows(
+  allToolRows.value,
+  selectedGroupId.value,
+  selectedPlatform.value,
+  searchQuery.value,
+  toolNames.value,
+  isDomestic.value
+))
 
 const cnGroupIds = computed(() =>
   groups.value
@@ -155,7 +180,10 @@ const cnGroupIds = computed(() =>
     .map((group) => group.id)
 )
 
-const segments = computed(() => [...new Set(allRows.value.map((row) => rowSegment(row, isDomestic.value)))])
+const segments = computed(() => [...new Set([
+  ...allRows.value.map((row) => rowSegment(row, isDomestic.value)),
+  ...allToolRows.value.map((row) => groupSegment(row.group, isDomestic.value))
+])])
 
 const platformTabs = computed(() => {
   const counts = new Map<string, number>()
@@ -184,6 +212,17 @@ const filteredRows = computed(() => {
   return list
 })
 
+const toolsBySegment = computed(() => {
+  const bySegment = new Map<string, PlazaToolRow[]>()
+  for (const row of filteredToolRows.value) {
+    const segment = groupSegment(row.group, isDomestic.value)
+    const list = bySegment.get(segment) ?? []
+    list.push(row)
+    bySegment.set(segment, list)
+  }
+  return bySegment
+})
+
 const visibleSections = computed(() => {
   const bySegment = new Map<string, PlazaRow[]>()
   for (const row of filteredRows.value) {
@@ -192,7 +231,8 @@ const visibleSections = computed(() => {
     list.push(row)
     bySegment.set(segment, list)
   }
-  return sortPlatforms([...bySegment.keys()]).map((platform) => ({
+  const visiblePlatforms = new Set([...bySegment.keys(), ...toolsBySegment.value.keys()])
+  return sortPlatforms([...visiblePlatforms]).map((platform) => ({
     platform,
     label: segmentLabel(platform),
     note: sectionNote(bySegment.get(platform) ?? []),
