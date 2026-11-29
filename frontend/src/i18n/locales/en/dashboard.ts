@@ -694,6 +694,8 @@ export default {
       lowestSuffix: 'lowest'
     },
     toolbar: {
+      showOfficial: 'Show official prices',
+      clearSearch: 'Clear search',
       summary: '{models} models · {groups} groups',
       personalRate: 'Personal rate; group default {rate}x',
       imageRate: 'Image rate {rate}x',
@@ -715,11 +717,11 @@ export default {
       fixedPriceHint: 'Final fixed unit prices, charged 1:1 from balance. Group, personal and peak multipliers do not apply. Model tokens are billed separately.',
       quantityHint: 'OCR bills successfully recognized pages. ASR rounds each request’s audio duration up to whole seconds. TTS counts each Han character as two; other characters, including spaces, count as one.',
       names: {
-        search: 'Web search · Search',
-        fetch: 'Page retrieval · Fetch',
-        ocr: 'Text recognition · OCR',
-        asr: 'Speech recognition · ASR',
-        tts: 'Speech synthesis · TTS'
+        search: 'deepseek-tools-search',
+        fetch: 'deepseek-tools-fetch',
+        ocr: 'deepseek-tools-ocr',
+        asr: 'deepseek-tools-asr',
+        tts: 'deepseek-tools-tts'
       },
       units: {
         per_1k_requests: '/ 1,000 requests',

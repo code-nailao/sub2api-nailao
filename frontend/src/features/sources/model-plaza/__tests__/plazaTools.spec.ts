@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModelPlazaGroup, PlazaToolPricing } from '@/api/modelPlaza'
 import { buildPlazaRows } from '../plazaDisplay'
 import { buildPlazaCsv } from '../plazaExport'
-import { buildPlazaToolRows, filterPlazaToolRows, formatPlazaToolPrice } from '../plazaTools'
+import { buildPlazaToolRows, filterPlazaToolRows, formatPlazaToolPrice } from '../../../../../../extensions/sources-ui/model-plaza/plazaTools'
 
 const names = {
   search: '联网搜索 Search', fetch: '网页抓取 Fetch', ocr: '文字识别 OCR',

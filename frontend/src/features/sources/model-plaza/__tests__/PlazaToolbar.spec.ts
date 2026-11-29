@@ -2,16 +2,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
-import PlazaToolbar from '../PlazaToolbar.vue'
-
-vi.mock('vue-i18n', () => ({
-  useI18n: () => ({
-    t: (key: string, values?: { count?: number }) =>
-      values?.count === undefined ? key : `${key}:${values.count}`
-  })
-}))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: null }) }))
-vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
+import PlazaToolbar from '../../../../../../extensions/sources-ui/model-plaza/PlazaToolbar.vue'
 
 function groups(count: number): ModelPlazaGroup[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -96,10 +87,11 @@ describe('PlazaToolbar measured group rows', () => {
     wrapper = mount(PlazaToolbar, {
       props: {
         platforms: [], groups: groups(count), platform: 'all', groupId: 'all', search: '',
-        modelCount: 0, totalModels: 0, group: null, rows: [], allRows: [], cnGroupIds: [],
+        modelCount: 0, totalModels: 0, group: null, cnGroupIds: [], showOfficial: true,
+        platformLabel: (platform: string) => platform,
+        translate: (key: string, values?: Record<string, string | number>) => values?.count === undefined ? key : `${key}:${values.count}`,
         scope: 'all', recommendationAvailable: false, recommendationLabel: 'Recommended'
-      },
-      global: { stubs: { Icon: true, PlatformIcon: true } }
+      }
     })
     const measure = wrapper.get<HTMLElement>('[data-selected-id]')
     measure.element.style.columnGap = '8px'

@@ -155,7 +155,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			VideoRateIndependent:            g.VideoRateIndependent,
 			VideoRateMultiplier:             g.VideoRateMultiplier,
 			LongContextPricingEnabled:       g.LongContextPricingEnabled,
-			ToolPricing:                     plazaToolPricing(g),
+			ToolPricing:                     ConfiguredDeepSeekToolPricing(g),
 		}
 		groupEnt[g.ID] = g
 		order = append(order, g.ID)

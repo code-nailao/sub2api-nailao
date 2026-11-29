@@ -5,12 +5,12 @@
     <div v-if="config.enabled" class="space-y-3">
       <p class="text-xs text-gray-500">{{ t('deepseekTools.priceHint') }}</p>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label class="input-label">{{ t('deepseekTools.searchPrice') }}<input v-model.number="searchPerCall" class="input mt-1" type="number" min="0" step="0.001" required /></label>
-        <label class="input-label">{{ t('deepseekTools.fetchPrice') }}<input v-model.number="fetchPerCall" class="input mt-1" type="number" min="0" step="0.001" required /></label>
+        <label class="input-label">{{ t('deepseekTools.searchPrice') }}<input v-model.number="searchPerCall" class="input mt-1" type="number" min="0" step="any" required /></label>
+        <label class="input-label">{{ t('deepseekTools.fetchPrice') }}<input v-model.number="fetchPerCall" class="input mt-1" type="number" min="0" step="any" required /></label>
       </div>
       <p class="text-xs text-gray-500">{{ t('deepseekTools.mediaPriceHint') }}</p>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label v-for="item in deepSeekMediaTools" :key="item.tool" class="input-label">{{ t(`deepseekTools.${item.tool}Price`) }}<input v-model.number="mediaPrices[item.tool].value" class="input mt-1" type="number" min="0" step="0.01" :placeholder="t('deepseekTools.notOffered')" /></label>
+        <label v-for="item in deepSeekMediaTools" :key="item.tool" class="input-label">{{ t(`deepseekTools.${item.tool}Price`) }}<input v-model.number="mediaPrices[item.tool].value" class="input mt-1" type="number" min="0" step="any" :placeholder="t('deepseekTools.notOffered')" /></label>
       </div>
       <label class="input-label">{{ t('deepseekTools.account') }}
         <select v-model="config.account_id" class="input mt-1">

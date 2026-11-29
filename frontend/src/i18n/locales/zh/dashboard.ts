@@ -699,6 +699,8 @@ export default {
       lowestSuffix: '最低价'
     },
     toolbar: {
+      showOfficial: '显示官方价格',
+      clearSearch: '清空搜索',
       summary: '共 {models} 个模型 · {groups} 个分组',
       personalRate: '专属倍率，分组原倍率 {rate}x',
       imageRate: '生图独立倍率 {rate}x',
@@ -720,11 +722,11 @@ export default {
       fixedPriceHint: '以下为最终固定单价，余额按 1:1 扣减，不再乘分组、专属或高峰倍率。模型 Token 费用另计。',
       quantityHint: 'OCR 按成功识别页数计费；ASR 每次请求的音频时长向上取整到秒；TTS 每个汉字计 2 个字符，其他字符（含空格）计 1 个。',
       names: {
-        search: '联网搜索 Search',
-        fetch: '网页抓取 Fetch',
-        ocr: '文字识别 OCR',
-        asr: '语音识别 ASR',
-        tts: '语音合成 TTS'
+        search: 'deepseek-tools-search',
+        fetch: 'deepseek-tools-fetch',
+        ocr: 'deepseek-tools-ocr',
+        asr: 'deepseek-tools-asr',
+        tts: 'deepseek-tools-tts'
       },
       units: {
         per_1k_requests: '/ 千次',
