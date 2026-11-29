@@ -774,8 +774,8 @@
       "features": [
         "deepseek_tool_discovery"
       ],
-      "sha256": "9014087bf9a4af598844debca61fbe1bc8b34d9a3e542624020b567674004c62",
-      "reason": "Verifies tool discovery eligibility, optional and free prices, deduplication, ordinary model preservation, allowlists, exact lookup and Codex isolation."
+      "sha256": "a396012638e6c3dbc3e39a5476211986ca4db2637553db6256d82907ef56c6ca",
+      "reason": "Verifies tool discovery eligibility, optional and free prices, deduplication, ordinary model preservation, allowlists, exact lookup and Codex isolation. Explicitly checks discovered model ID types before asserting ordered tool entries."
     },
     {
       "path": "backend/internal/handler/dto/deepseek_tools_test.go",

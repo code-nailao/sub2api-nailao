@@ -133,7 +133,9 @@ func TestDeepSeekModelsDiscoveryOptionalFreeAndDuplicateTools(t *testing.T) {
 	items := deepSeekDiscoveryTestList(t, deepSeekDiscoveryTestRequest(h, group, "", ""))
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
-		ids = append(ids, item["id"].(string))
+		id, ok := item["id"].(string)
+		require.True(t, ok, "model ID must be a string")
+		ids = append(ids, id)
 		if item["id"] == "deepseek-tools-search" {
 			require.Equal(t, "tool", item["type"])
 			require.Equal(t, "/v1/tools/search", item["endpoint"])
