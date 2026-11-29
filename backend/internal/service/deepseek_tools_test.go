@@ -93,6 +93,47 @@ func TestDeepSeekHostedOwnershipAndChoice(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestDeepSeekHostedToolInjectionKeepsOnlyDeclaredToolsWhenOff(t *testing.T) {
+	for _, protocol := range []struct {
+		name, clientTool, toolNamePath string
+	}{
+		{"chat", `{"type":"function","function":{"name":"client_fn","parameters":{"type":"object"}}}`, "function.name"},
+		{"responses", `{"type":"function","name":"client_fn","parameters":{"type":"object"}}`, "name"},
+		{"messages", `{"name":"client_fn","input_schema":{"type":"object"}}`, "name"},
+	} {
+		t.Run(protocol.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, explicit string
+				auto           bool
+				wantOwned      []string
+			}{
+				{"explicit search", `,{"type":"web_search"}`, false, []string{"search"}},
+				{"explicit fetch", `,{"type":"web_fetch"}`, false, []string{"fetch"}},
+				{"auto injection", "", true, []string{"search", "fetch"}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					body := []byte(`{"tools":[` + protocol.clientTool + tc.explicit + `]}`)
+					request, handled, err := prepareDeepSeekHosted(body, protocol.name, tc.auto)
+					require.NoError(t, err)
+					require.True(t, handled)
+
+					out, err := request.marshalModelRequest(context.Background())
+					require.NoError(t, err)
+					tools := gjson.GetBytes(out, "tools").Array()
+					require.Len(t, tools, len(tc.wantOwned)+1)
+					require.JSONEq(t, protocol.clientTool, tools[0].Raw)
+					require.NotContains(t, request.Owned, "client_fn")
+					owned := make([]string, 0, len(tc.wantOwned))
+					for _, tool := range tools[1:] {
+						owned = append(owned, request.Owned[tool.Get(protocol.toolNamePath).String()])
+					}
+					require.ElementsMatch(t, tc.wantOwned, owned)
+				})
+			}
+		})
+	}
+}
+
 func TestDeepSeekFixedToolsDoNotMultiply(t *testing.T) {
 	svc := &OpenAIGatewayService{billingService: newTestBillingService()}
 	for _, rate := range []float64{0, 0.35, 1, 9} {

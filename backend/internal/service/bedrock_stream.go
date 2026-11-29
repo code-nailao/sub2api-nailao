@@ -29,6 +29,7 @@ func (s *GatewayService) handleBedrockStreamingResponse(
 	account *Account,
 	startTime time.Time,
 	model string,
+	cacheTTLTarget string,
 ) (*streamingResult, error) {
 	w := c.Writer
 	flusher, ok := w.(http.Flusher)
@@ -148,6 +149,9 @@ func (s *GatewayService) handleBedrockStreamingResponse(
 
 			// 解析 SSE 事件数据提取 usage
 			parseSSEUsagePassthrough(string(sseData), usage)
+			if rewritten, changed := rewriteExplicitAnthropicSSECacheCreationLine(string(sseData), cacheTTLTarget, usage); changed {
+				sseData = []byte(rewritten)
+			}
 
 			// 确定 SSE event type
 			eventType := gjson.GetBytes(sseData, "type").String()

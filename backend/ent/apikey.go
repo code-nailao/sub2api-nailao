@@ -36,6 +36,8 @@ type APIKey struct {
 	GroupID *int64 `json:"group_id,omitempty"`
 	// DeepseekToolMode holds the value of the "deepseek_tool_mode" field.
 	DeepseekToolMode string `json:"deepseek_tool_mode,omitempty"`
+	// AnthropicCacheTTLMode holds the value of the "anthropic_cache_ttl_mode" field.
+	AnthropicCacheTTLMode string `json:"anthropic_cache_ttl_mode,omitempty"`
 	// RequestSpeedTier holds the value of the "request_speed_tier" field.
 	RequestSpeedTier *string `json:"request_speed_tier,omitempty"`
 	// Status holds the value of the "status" field.
@@ -131,7 +133,7 @@ func (*APIKey) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullFloat64)
 		case apikey.FieldID, apikey.FieldUserID, apikey.FieldGroupID:
 			values[i] = new(sql.NullInt64)
-		case apikey.FieldKey, apikey.FieldName, apikey.FieldDeepseekToolMode, apikey.FieldRequestSpeedTier, apikey.FieldStatus:
+		case apikey.FieldKey, apikey.FieldName, apikey.FieldDeepseekToolMode, apikey.FieldAnthropicCacheTTLMode, apikey.FieldRequestSpeedTier, apikey.FieldStatus:
 			values[i] = new(sql.NullString)
 		case apikey.FieldCreatedAt, apikey.FieldUpdatedAt, apikey.FieldDeletedAt, apikey.FieldLastUsedAt, apikey.FieldExpiresAt, apikey.FieldWindow5hStart, apikey.FieldWindow1dStart, apikey.FieldWindow7dStart:
 			values[i] = new(sql.NullTime)
@@ -205,6 +207,12 @@ func (_m *APIKey) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field deepseek_tool_mode", values[i])
 			} else if value.Valid {
 				_m.DeepseekToolMode = value.String
+			}
+		case apikey.FieldAnthropicCacheTTLMode:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field anthropic_cache_ttl_mode", values[i])
+			} else if value.Valid {
+				_m.AnthropicCacheTTLMode = value.String
 			}
 		case apikey.FieldRequestSpeedTier:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -396,6 +404,9 @@ func (_m *APIKey) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("deepseek_tool_mode=")
 	builder.WriteString(_m.DeepseekToolMode)
+	builder.WriteString(", ")
+	builder.WriteString("anthropic_cache_ttl_mode=")
+	builder.WriteString(_m.AnthropicCacheTTLMode)
 	builder.WriteString(", ")
 	if v := _m.RequestSpeedTier; v != nil {
 		builder.WriteString("request_speed_tier=")

@@ -193,7 +193,7 @@ func prepareDeepSeekHosted(body []byte, protocol string, auto bool) (*deepSeekHo
 		occupied[name] = true
 	}
 	for _, op := range []string{"search", "fetch"} {
-		if !auto && !operations[op] && (op != "fetch" || !operations["search"]) {
+		if !auto && !operations[op] {
 			continue
 		}
 		if limit, ok := r.Limits[op]; ok && limit == 0 {

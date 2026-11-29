@@ -218,6 +218,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		result, handleErr = s.handleCCBufferedFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
 	}
 
+	if result != nil {
+		result.anthropicCacheTTLTarget = anthropicKeyCacheTTLForWireBody(forwardedBody, anthropicRequestCacheTTLMode(c, account), account, mappedModel)
+	}
 	return result, handleErr
 }
 
