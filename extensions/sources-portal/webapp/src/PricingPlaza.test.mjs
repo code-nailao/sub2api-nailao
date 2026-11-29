@@ -32,11 +32,11 @@ const groups = [
   { id: 2, name: "Additional", platform: "anthropic", rate_multiplier: 1, models: [] },
 ];
 
-async function mountPlaza(t) {
+async function mountPlaza(t, { catalog = groups, recommended = [1] } = {}) {
   t.mock.method(globalThis, "fetch", async (path) => ({
     ok: true,
     json: async () => ({
-      data: path === "/api/v1/model-plaza" ? { groups } : { key_recommended_group_ids: [1] },
+      data: path === "/api/v1/model-plaza" ? { groups: catalog } : { key_recommended_group_ids: recommended },
     }),
   }));
   let state;
@@ -59,7 +59,6 @@ async function mountPlaza(t) {
   await new Promise(setImmediate);
   await nextTick();
   assert.equal(state.state.value, "ready");
-  assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [1]);
   return state;
 }
 
@@ -88,4 +87,55 @@ test("returning to recommended groups preserves a platform that remains availabl
   await nextTick();
   assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [1]);
   assert.equal(state.platform.value, "openai");
+});
+
+
+test("platform counts deduplicate repeated offerings and follow the recommendation scope", async (t) => {
+  const model = (name, platform) => ({ name, platform, pricing: null, official_pricing: null });
+  const catalog = [
+    { ...groups[0], models: [model("shared", "openai"), model("first", "openai")] },
+    { ...groups[0], id: 3, name: "Second", models: [model("shared", "openai"), model("second", "openai")] },
+    { ...groups[1], models: [model("shared", "anthropic")] },
+  ];
+  const state = await mountPlaza(t, { catalog });
+  assert.equal(state.totalModels.value, 2);
+  state.showAllGroups.value = true;
+  await nextTick();
+  assert.equal(state.totalModels.value, 4);
+  assert.deepEqual(state.platformTabs.value, [
+    { platform: "openai", count: 3 },
+    { platform: "anthropic", count: 1 },
+  ]);
+  state.selectGroup(3);
+  state.search.value = "second";
+  await nextTick();
+  assert.equal(state.totalModels.value, 4, "search/group filtering must not shrink the platform catalog counts");
+});
+
+test("group preview follows catalog order and keeps a selected later group visible after collapse", async (t) => {
+  const catalog = Array.from({ length: 8 }, (_, index) => ({
+    ...groups[0], id: index + 1, name: `Group ${index + 1}`, rate_multiplier: 0.8 - index / 100,
+  }));
+  const state = await mountPlaza(t, { catalog, recommended: [] });
+  assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [1, 2, 3, 4, 5, 6]);
+  assert.equal(state.hiddenGroupCount.value, 2);
+  state.groupsExpanded.value = true;
+  await nextTick();
+  assert.equal(state.visibleGroupTags.value.length, 8);
+  state.selectGroup(8);
+  state.groupsExpanded.value = false;
+  await nextTick();
+  assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [8, 1, 2, 3, 4, 5, 6]);
+  assert.equal(state.hiddenGroupCount.value, 1);
+  assert.equal(state.platform.value, "openai");
+  assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [8]);
+});
+
+test("changing platform collapses the group preview", async (t) => {
+  const state = await mountPlaza(t, { recommended: [] });
+  state.groupsExpanded.value = true;
+  state.selectPlatform("anthropic");
+  await nextTick();
+  assert.equal(state.groupsExpanded.value, false);
+  assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [2]);
 });

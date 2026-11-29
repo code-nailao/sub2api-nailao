@@ -409,7 +409,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   gemini: "Gemini",
   grok: "Grok",
   deepseek: "DeepSeek",
-  zhipu: "Zhipu",
+  zhipu: "Zhipu GLM",
   kimi: "Kimi",
   minimax: "MiniMax",
   composite: "Composite",

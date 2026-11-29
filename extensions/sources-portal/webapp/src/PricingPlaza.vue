@@ -17,42 +17,77 @@
     <!-- ready -->
     <div v-else>
       <!-- 工具栏 -->
-      <div class="mb-6 space-y-3">
-        <div class="flex flex-wrap gap-2">
+      <div class="mb-6 space-y-4 rounded-2xl border border-gray-200/70 bg-white p-4 shadow-sm dark:border-dark-700/60 dark:bg-dark-800/50">
+        <div class="flex flex-wrap items-center gap-1 rounded-2xl bg-gray-50/90 p-1.5 ring-1 ring-inset ring-gray-200/60 dark:bg-dark-900/40 dark:ring-dark-700/60">
           <button
-            v-for="seg in platformTags"
-            :key="seg"
             type="button"
-            class="plaza-tag"
-            :class="seg === platform ? 'plaza-tag-on' : 'plaza-tag-off'"
-            @click="selectPlatform(seg)"
+            class="segment"
+            :class="pillClass(platform === 'all')"
+            :aria-pressed="platform === 'all'"
+            @click="selectPlatform('all')"
           >
-            {{ segmentLabel(seg) }}
+            全部
+            <span class="count" :class="{ 'count-active': platform === 'all' }">{{ totalModels }}</span>
+          </button>
+          <button
+            v-for="item in platformTabs"
+            :key="item.platform"
+            type="button"
+            class="segment"
+            :class="pillClass(platform === item.platform)"
+            :aria-pressed="platform === item.platform"
+            @click="selectPlatform(item.platform)"
+          >
+            <PlazaPlatformIcon :platform="item.platform" />
+            {{ segmentLabel(item.platform) }}
+            <span class="count" :class="{ 'count-active': platform === item.platform }">{{ item.count }}</span>
           </button>
         </div>
-        <div v-if="groupTags.length > 1" class="flex flex-wrap gap-2">
-          <button
-            v-for="tag in groupTags"
-            :key="tag.id"
-            type="button"
-            class="plaza-tag plaza-tag-sm"
-            :class="tag.id === activeGroupId ? 'plaza-tag-on' : 'plaza-tag-off'"
-            @click="activeGroupId = tag.id"
-          >
-            {{ tag.name }}
-          </button>
+        <div class="flex items-start gap-2">
+          <span class="shrink-0 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">分组</span>
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="pill"
+              :class="pillClass(activeGroupId === 'all')"
+              :aria-pressed="activeGroupId === 'all'"
+              @click="selectGroup('all')"
+            >全部分组</button>
+            <button
+              v-for="group in visibleGroupTags"
+              :key="group.id"
+              type="button"
+              class="pill max-w-[min(16rem,100%)]"
+              :class="pillClass(activeGroupId === group.id)"
+              :aria-pressed="activeGroupId === group.id"
+              @click="selectGroup(group.id)"
+            >
+              <span class="min-w-0 truncate">{{ group.name }}</span>
+              <span class="font-mono text-[11px] opacity-75">{{ group.rate_multiplier }}x</span>
+            </button>
+            <button
+              v-if="hiddenGroupCount > 0 || groupsExpanded"
+              type="button"
+              class="rounded-xl px-3 py-1.5 text-[13px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-700/60 dark:hover:text-white"
+              :aria-expanded="groupsExpanded"
+              @click="groupsExpanded = !groupsExpanded"
+            >{{ groupsExpanded ? '收起分组' : `更多分组（${hiddenGroupCount}）` }}</button>
+          </div>
         </div>
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div class="relative w-full sm:max-w-xs">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-xs text-gray-400 dark:text-dark-500">{{ visibleModelCount }} 个模型 · {{ visibleGroups.length }} 个分组</p>
+          <div class="relative w-full sm:w-72">
             <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500" />
             <input
               v-model="search"
               type="search"
-              class="input pl-9"
-              :placeholder="'搜索全部分组中的模型'"
-              aria-label="搜索模型"
+              class="input rounded-full py-1.5 pl-9 pr-9 text-[13px]"
+              placeholder="搜索模型或分组"
+              aria-label="搜索模型或分组"
             />
           </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 pt-3 dark:border-dark-700/60">
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <label
               v-if="recommendedScopeActive"
@@ -166,6 +201,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Icon from "./Icon.vue";
+import PlazaPlatformIcon from "./PlazaPlatformIcon.vue";
 import Toggle from "./Toggle.vue";
 import PlazaCell from "./PlazaCell.vue";
 import {
@@ -203,22 +239,55 @@ const allGroups = computed<PlazaGroup[]>(() =>
 );
 
 const platformTags = computed(() => ["all", ...visibleSegments(allGroups.value)]);
+function modelCount(groups: PlazaGroup[]): number {
+  return new Set(groups.flatMap((group) => group.models.map((model) => `${model.platform}:${model.name}`))).size;
+}
+const totalModels = computed(() => modelCount(allGroups.value));
+const platformTabs = computed(() => platformTags.value.slice(1).map((platform) => ({
+  platform,
+  count: modelCount(groupsForSegment(allGroups.value, platform)),
+})));
 const segmentGroups = computed(() => groupsForSegment(allGroups.value, platform.value));
-const groupTags = computed(() => [
-  { id: "all" as const, name: "全部分组" },
-  ...segmentGroups.value.map((g) => ({ id: g.id, name: g.name })),
-]);
-const visibleGroups = computed(() => {
+const GROUP_PREVIEW_LIMIT = 6;
+const groupsExpanded = ref(false);
+const visibleGroupTags = computed(() => {
+  const groups = segmentGroups.value;
+  if (groupsExpanded.value || groups.length <= GROUP_PREVIEW_LIMIT) return groups;
+  const preview = groups.slice(0, GROUP_PREVIEW_LIMIT);
+  const selected = groups.find((group) => group.id === activeGroupId.value);
+  return selected && !preview.includes(selected) ? [selected, ...preview] : preview;
+});
+const hiddenGroupCount = computed(() => groupsExpanded.value
+  ? 0
+  : Math.max(0, segmentGroups.value.length - visibleGroupTags.value.length));
+const filteredGroups = computed(() => {
   let groups = segmentGroups.value;
   if (activeGroupId.value !== "all") groups = groups.filter((g) => g.id === activeGroupId.value);
-  groups = searchGroups(groups, search.value);
-  return groups.map((g) => buildGroupView(g, showOfficial.value));
+  return searchGroups(groups, search.value);
 });
+const visibleModelCount = computed(() => modelCount(filteredGroups.value));
+const visibleGroups = computed(() => filteredGroups.value.map((group) => buildGroupView(group, showOfficial.value)));
 
 function selectPlatform(seg: string) {
   platform.value = seg;
   activeGroupId.value = "all";
 }
+function selectGroup(id: number | "all") {
+  if (id === "all") {
+    activeGroupId.value = "all";
+    return;
+  }
+  const group = allGroups.value.find((group) => group.id === id);
+  if (!group) return;
+  platform.value = group.platform;
+  activeGroupId.value = id;
+}
+function pillClass(active: boolean): string {
+  return active
+    ? "bg-primary-50 text-primary-700 ring-1 ring-inset ring-primary-300/70 shadow-sm dark:bg-primary-500/15 dark:text-primary-200 dark:ring-primary-500/40"
+    : "text-gray-600 hover:bg-white hover:text-gray-900 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-white";
+}
+watch(platform, () => { groupsExpanded.value = false; });
 // 切回推荐分组后，当前平台可能已不在可选范围内。
 watch(platformTags, (tags) => {
   if (!tags.includes(platform.value)) selectPlatform("all");
@@ -272,18 +341,22 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 
 <style scoped>
-.plaza-tag {
-  @apply rounded-full px-3.5 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95;
+.pill {
+  @apply inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-[13px] font-medium transition;
 }
-.plaza-tag-sm {
-  @apply px-3 py-1 text-xs;
+.segment {
+  @apply inline-flex shrink-0 items-center gap-2 rounded-[10px] px-3.5 py-1.5 text-[13px] font-medium transition;
 }
-.plaza-tag-on {
-  @apply bg-primary-600 text-white shadow-sm shadow-primary-500/25 dark:bg-primary-500;
-  color: var(--color-primary-600-contrast);
+.count {
+  @apply rounded-md bg-gray-200/70 px-1.5 py-0.5 font-mono text-[11px] font-normal text-gray-500 dark:bg-dark-700 dark:text-dark-400;
 }
-.plaza-tag-off {
-  @apply border border-gray-200 bg-white text-gray-600 hover:border-primary-300 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-800 dark:text-dark-300 dark:hover:border-primary-700 dark:hover:text-primary-300;
+.count-active {
+  @apply bg-primary-100/80 text-primary-700 dark:bg-primary-500/20 dark:text-primary-200;
+}
+@media (max-width: 639px) {
+  .segment, .pill {
+    min-height: 44px;
+  }
 }
 .plaza-subhead {
   @apply flex items-center gap-2 px-5 pt-4 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-dark-400;
