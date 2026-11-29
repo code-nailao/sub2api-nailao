@@ -1,0 +1,65 @@
+<template>
+  <section
+    v-if="rows.length"
+    class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-dark-700/60 dark:bg-dark-800/50"
+    aria-labelledby="plaza-tool-pricing-title"
+  >
+    <header class="space-y-1.5 border-b border-gray-100 px-5 py-3 dark:border-dark-700/60">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 id="plaza-tool-pricing-title" class="text-base font-semibold text-gray-900 dark:text-white">
+          {{ t('modelPlaza.tools.title') }}
+        </h2>
+        <span class="text-xs text-gray-500 dark:text-dark-400">
+          {{ t('modelPlaza.tools.count', { count: rows.length }) }}
+        </span>
+      </div>
+      <p class="text-xs leading-5 text-gray-600 dark:text-dark-300">{{ t('modelPlaza.tools.fixedPriceHint') }}</p>
+    </header>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-900/30 dark:text-dark-400">
+          <tr>
+            <th scope="col" class="px-5 py-3 font-medium">{{ t('modelPlaza.tools.tool') }}</th>
+            <th scope="col" class="px-5 py-3 font-medium">{{ t('modelPlaza.tools.price') }}</th>
+            <th scope="col" class="px-5 py-3 font-medium">{{ t('modelPlaza.tools.group') }}</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100 dark:divide-dark-700/50">
+          <tr v-for="row in rows" :key="row.key">
+            <th scope="row" class="px-5 py-3 font-medium text-gray-800 dark:text-dark-100">
+              {{ t(`modelPlaza.tools.names.${row.pricing.tool}`) }}
+            </th>
+            <td class="px-5 py-3 text-gray-900 dark:text-white">
+              <span class="whitespace-nowrap font-mono font-semibold">{{ formatPlazaToolPrice(row.pricing.price) }}</span>
+              <span class="ml-1 whitespace-nowrap text-xs text-gray-500 dark:text-dark-400">{{ t(`modelPlaza.tools.units.${row.pricing.unit}`) }}</span>
+            </td>
+            <td class="px-5 py-2">
+              <button
+                type="button"
+                class="min-h-11 rounded-lg px-2 py-2 text-left text-xs font-medium text-primary-700 transition hover:bg-primary-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 dark:text-primary-300 dark:hover:bg-primary-500/10"
+                :aria-label="t('modelPlaza.table.jumpToGroup', { group: row.group.name })"
+                @click="$emit('select-group', row.group.id)"
+              >
+                {{ row.group.name }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-if="hasMediaTools" class="border-t border-gray-100 px-5 py-3 text-xs leading-5 text-gray-500 dark:border-dark-700/60 dark:text-dark-400">
+      {{ t('modelPlaza.tools.quantityHint') }}
+    </p>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { formatPlazaToolPrice, type PlazaToolRow } from './plazaTools'
+
+const props = defineProps<{ rows: PlazaToolRow[] }>()
+defineEmits<{ 'select-group': [groupId: number] }>()
+const { t } = useI18n()
+const hasMediaTools = computed(() => props.rows.some(({ pricing }) => ['ocr', 'asr', 'tts'].includes(pricing.tool)))
+</script>

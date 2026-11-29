@@ -91,11 +91,12 @@
         </section>
       </div>
       <div
-        v-else
+        v-else-if="filteredToolRows.length === 0"
         class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
       >
         {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
       </div>
+      <PlazaToolPricing :rows="filteredToolRows" @select-group="onGroupChange" />
     </template>
   </div>
 </template>
@@ -109,6 +110,8 @@ import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import PlazaToolbar from './PlazaToolbar.vue'
 import PlazaModelTable from './PlazaModelTable.vue'
+import PlazaToolPricing from './PlazaToolPricing.vue'
+import { buildPlazaToolRows, filterPlazaToolRows, type PlazaToolNames } from './plazaTools'
 import {
   buildPlazaRows,
   CN_SEGMENT,
@@ -158,6 +161,22 @@ const isDomestic = computed(() => createDomesticMatcher(props.response?.cn_prefi
 
 /** 未按平台、搜索过滤的行：用于计数与全量导出。 */
 const allRows = computed(() => buildPlazaRows(groups.value, 'all'))
+const allToolRows = computed(() => buildPlazaToolRows(groups.value))
+const toolNames = computed<PlazaToolNames>(() => ({
+  search: t('modelPlaza.tools.names.search'),
+  fetch: t('modelPlaza.tools.names.fetch'),
+  ocr: t('modelPlaza.tools.names.ocr'),
+  asr: t('modelPlaza.tools.names.asr'),
+  tts: t('modelPlaza.tools.names.tts')
+}))
+const filteredToolRows = computed(() => filterPlazaToolRows(
+  allToolRows.value,
+  selectedGroupId.value,
+  selectedPlatform.value,
+  searchQuery.value,
+  toolNames.value,
+  isDomestic.value
+))
 
 const cnGroupIds = computed(() =>
   groups.value
@@ -165,7 +184,10 @@ const cnGroupIds = computed(() =>
     .map((group) => group.id)
 )
 
-const segments = computed(() => [...new Set(allRows.value.map((row) => rowSegment(row, isDomestic.value)))])
+const segments = computed(() => [...new Set([
+  ...allRows.value.map((row) => rowSegment(row, isDomestic.value)),
+  ...allToolRows.value.map((row) => groupSegment(row.group, isDomestic.value))
+])])
 
 const platformTabs = computed(() => {
   const counts = new Map<string, number>()

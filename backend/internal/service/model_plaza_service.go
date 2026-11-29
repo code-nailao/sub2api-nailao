@@ -32,6 +32,15 @@ type PlazaModel struct {
 	TimePricing *TimePricingSchedule
 }
 
+// PlazaToolPricing is a final fixed tool price in its billing unit. Group,
+// user, peak and service-tier multipliers do not apply to these prices.
+type PlazaToolPricing struct {
+	Tool     string
+	Price    float64
+	Unit     string
+	Currency string
+}
+
 // PlazaGroup 模型广场中以分组为顶层的条目。
 //
 // 与 AvailableGroupRef 相比多了 Description 与 Models；Models 来自该分组关联渠道的
@@ -62,6 +71,7 @@ type PlazaGroup struct {
 	// LongContextPricingEnabled 分组是否按上下文长度应用阶梯价；关闭时模型展示的是最低档。
 	LongContextPricingEnabled bool
 	Models                    []PlazaModel
+	ToolPricing               []PlazaToolPricing
 }
 
 // ModelPlazaService 聚合模型广场数据。
@@ -102,7 +112,7 @@ func NewModelPlazaService(
 //   - token 模型的单价与阶梯按实收口径合成（见 ResolveContextPricingSchedule），
 //     图片计费模型的档位价按实收口径合成（见 plazaImageDisplayPricing）；
 //   - 每个模型附带官方参考价（查不到为 nil）；
-//   - 只返回 Models 非空的分组；分组保持分组管理的排序（仓库按 sort_order、id 返回，
+//   - 只返回有模型或已配置工具报价的分组；分组保持分组管理的排序（仓库按 sort_order、id 返回，
 //     这里是分组胶囊的顺序），组内模型按名称排序。
 //
 // 可见性过滤（专属分组）不在此层做，由 handler 按登录态裁剪。
@@ -145,6 +155,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			VideoRateIndependent:            g.VideoRateIndependent,
 			VideoRateMultiplier:             g.VideoRateMultiplier,
 			LongContextPricingEnabled:       g.LongContextPricingEnabled,
+			ToolPricing:                     plazaToolPricing(g),
 		}
 		groupEnt[g.ID] = g
 		order = append(order, g.ID)
@@ -206,7 +217,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	out := make([]PlazaGroup, 0, len(order))
 	for _, gid := range order {
 		pg := byGroup[gid]
-		if len(pg.Models) == 0 {
+		if len(pg.Models) == 0 && len(pg.ToolPricing) == 0 {
 			continue
 		}
 		sort.SliceStable(pg.Models, func(i, j int) bool {

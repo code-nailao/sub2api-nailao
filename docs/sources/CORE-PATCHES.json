@@ -627,6 +627,14 @@
       "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Tests for this behaviour."
     },
     {
+      "path": "backend/internal/handler/admin/setting_handler_key_recommended_groups_test.go",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "0425218adef207e6f1e64be12d1b70383bd664c8e97c3381501568e8af8045af",
+      "reason": "Tests that the recommended-group settings are kept when omitted or null, cleared by empty values and normalized on write."
+    },
+    {
       "path": "backend/internal/handler/admin/setting_handler_monitor_timing_test.go",
       "features": [
         "monitor_timing"
@@ -877,10 +885,11 @@
       "features": [
         "content_rejection_public_disclosure",
         "grok_content_rejection_billing",
-        "model_plaza_cn_note"
+        "model_plaza_cn_note",
+        "model_plaza_tool_pricing"
       ],
-      "sha256": "a9f1d32644a95b6301fc2c16e44896c6c66fd1f3a60fbfe075e3b01af2bba12c",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors."
+      "sha256": "c2fcbc504e7f44672ab2689fd7613719c3806c2755fb2f42421a02387dc56dad",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
       "path": "backend/internal/handler/model_plaza_handler_test.go",
@@ -889,6 +898,14 @@
       ],
       "sha256": "436d22303bf03140da18a09ed868a00ba0ec6ef7094d1f311026f80ce6ad694d",
       "reason": "Unit tests for the upstream model plaza handler; extended with the cn_prefixes split helper used by the Sources plaza payload (system settings → Model Plaza)."
+    },
+    {
+      "path": "backend/internal/handler/model_plaza_tools_test.go",
+      "features": [
+        "model_plaza_tool_pricing"
+      ],
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
+      "sha256": "12824a4736e27611aefc34ede527982cc228e0ff362f522ae9f7eaef18331353"
     },
     {
       "path": "backend/internal/handler/no_account_error.go",
@@ -968,6 +985,14 @@
         "cross_instance_payment_provider"
       ],
       "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Tests for this behaviour."
+    },
+    {
+      "path": "backend/internal/handler/setting_handler.go",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "8ff1cbb674561e53f7076d6c29afdd94811b7536664d016e3de90520854e27e7",
+      "reason": "Maps the recommended-group fields into the public settings response."
     },
     {
       "path": "backend/internal/handler/sources_media_engine.go",
@@ -1616,6 +1641,30 @@
       ],
       "sha256": "6408b7661e05096fabf93aa1ea94847dbd27fc7f987f17a4f55c935960d99aa0",
       "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Hides deleted and inactive groups in V2 dimensions and matrix rows while preserving their history in platform and model statistics."
+    },
+    {
+      "path": "backend/internal/repository/channel_repo.go",
+      "features": [
+        "admin_channel_list_group_order"
+      ],
+      "sha256": "b95c672c9c3e2050986ad459f1c16aabf775e9b85c65a8f23ba71d5ce58af8f0",
+      "reason": "Adds a group_order sort key to the admin channel list: an ascending-only ORDER BY and a LATERAL join that ranks channels by their eligible group's sort_order, both chosen from code constants by a sort-key whitelist and never built from request values. The join is appended only for group_order; count query, ListAll and the other sort keys are unchanged."
+    },
+    {
+      "path": "backend/internal/repository/channel_repo_group_order_integration_test.go",
+      "features": [
+        "admin_channel_list_group_order"
+      ],
+      "sha256": "8a66dd7932396c637575769c6b94705c07cb625f1bdd83f36e9995a79fa4046c",
+      "reason": "Integration tests (testcontainers PostgreSQL) for the admin channel list group_order: single and multi group representative selection from the same record, negative and duplicate sort_order, channels with no eligible group sorted last by id, disabled channels after active, pagination concatenation and total, search and status filters, reaction to group sort_order changes, and that ListAll stays ordered by channel id."
+    },
+    {
+      "path": "backend/internal/repository/channel_repo_test.go",
+      "features": [
+        "admin_channel_list_group_order"
+      ],
+      "sha256": "a60f7ccb24d27adfe8810b24d0986879ab53088c0a5eb4ca4b0a0ebd682cee2b",
+      "reason": "Unit tests that pin the group_order ORDER BY and JOIN fragments (ascending regardless of sort_order) and lock the unchanged output of the existing sort keys, empty and unknown values with no join."
     },
     {
       "path": "backend/internal/repository/concurrency_cache.go",
@@ -3242,10 +3291,35 @@
       "path": "backend/internal/service/model_plaza_service.go",
       "features": [
         "content_rejection_public_disclosure",
-        "grok_content_rejection_billing"
+        "grok_content_rejection_billing",
+        "model_plaza_tool_pricing"
       ],
-      "sha256": "effd0426e7966393be02f9fa2019789c6c001a43595d85551a07199958191f04",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible."
+      "sha256": "38f3153cffc3a530f469b79e6e65bf6c639b300907bc1e4517e56231c394a751",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
+    },
+    {
+      "path": "backend/internal/service/model_plaza_service_test.go",
+      "features": [
+        "model_plaza_model_first"
+      ],
+      "sha256": "620d92cd5a063da07cfc177c70a8e619eb2bf9d8fb325a11695632065a9fd5a5",
+      "reason": "Unit tests for the Sources model plaza service; covers group ordering, which keeps the group-management sort order returned by the repository instead of re-sorting by rate multiplier."
+    },
+    {
+      "path": "backend/internal/service/model_plaza_tools.go",
+      "features": [
+        "model_plaza_tool_pricing"
+      ],
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
+      "sha256": "1db2958a4440a6192e89e44f39fe247b3530c7497133d090afb114e41c277183"
+    },
+    {
+      "path": "backend/internal/service/model_plaza_tools_test.go",
+      "features": [
+        "model_plaza_tool_pricing"
+      ],
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
+      "sha256": "2aee1c818d3aaa06d7aaa648d3689177714fa3331fd76a88087ed9e73c4e9362"
     },
     {
       "path": "backend/internal/service/model_pricing_resolver.go",
@@ -3968,6 +4042,22 @@
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
     },
     {
+      "path": "backend/internal/service/sources_key_recommended_groups.go",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "1e1efd135b74265d7d623bbc122f3e52b618789fff9032257edd2f7e35555aa6",
+      "reason": "Parses, normalizes and formats the admin-set recommended group IDs for the create-key dialog (ASCII and Chinese commas and whitespace as separators, order-preserving dedupe, positive integers only, never nil)."
+    },
+    {
+      "path": "backend/internal/service/sources_key_recommended_groups_test.go",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "0106f7bb69241c463eb1b66ac6daa129e17239a846df1750ba26117f8237b81e",
+      "reason": "Unit tests for the recommended group ID parsing and for the public and admin settings defaults."
+    },
+    {
       "path": "backend/internal/service/sources_media_engine.go",
       "features": [
         "media_engine_admission_isolation",
@@ -4672,10 +4762,11 @@
       "features": [
         "content_rejection_public_disclosure",
         "grok_content_rejection_billing",
-        "model_plaza_cn_note"
+        "model_plaza_cn_note",
+        "model_plaza_tool_pricing"
       ],
-      "sha256": "9f7b77ec6d515ca8b9e149c87135f3553fc7c1a6362a09f75ef3448925cb7841",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors."
+      "sha256": "7ca975465922ed9c3ac6b48b1206c89f4e9cd58bfb90564cf58c2c88112e74c0",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
       "path": "frontend/src/api/pendingCharges.ts",
@@ -4890,6 +4981,14 @@
       "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials."
     },
     {
+      "path": "frontend/src/components/common/DataTable.vue",
+      "features": [
+        "admin_channel_list_group_order"
+      ],
+      "sha256": "8c4ae7b6cdb4ab502ba6cd27bfe6d44a37733e390bc76d1b358c2762efa73d6f",
+      "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged."
+    },
+    {
       "path": "frontend/src/components/common/PendingChargesNotice.vue",
       "features": [
         "content_rejection_public_disclosure",
@@ -4897,6 +4996,14 @@
       ],
       "sha256": "72b4343e8ad116996566c5af99f5a20da1bf670388cf36fba10dcda806b4f3d1",
       "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible."
+    },
+    {
+      "path": "frontend/src/components/common/RecommendedGroupPicker.vue",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "670b5e34906ec8da15278c856db1556960760fc367a4f680e341c123844a394e",
+      "reason": "Single-column multi-select used only by the recommended-groups setting: follows the group-management order (sort_order, then id), shows the position on each row and drops the account count. The shared GroupSelector is left unchanged."
     },
     {
       "path": "frontend/src/components/common/UpstreamRejectionNotice.vue",
@@ -4920,6 +5027,14 @@
       "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields."
     },
     {
+      "path": "frontend/src/components/common/__tests__/DataTable.spec.ts",
+      "features": [
+        "admin_channel_list_group_order"
+      ],
+      "sha256": "6c0fb9812d4c4fdc9c2ee349cbdef1e361fc4c7175274d4800e362e5b3c2d67c",
+      "reason": "Regression tests for clearSort(): it clears the active column, emits no sort event and does not persist, and the default sort behaviour is unchanged when it is not called."
+    },
+    {
       "path": "frontend/src/components/common/__tests__/PendingChargesNotice.spec.ts",
       "features": [
         "content_rejection_public_disclosure",
@@ -4927,6 +5042,14 @@
       ],
       "sha256": "1ade6d5ae6f8abc10c4eb39856f42852f4f864812490e9b272ea41d06a604d4d",
       "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour."
+    },
+    {
+      "path": "frontend/src/components/common/__tests__/RecommendedGroupPicker.spec.ts",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "f9e901fc8090b8fbc8f083e492e9a5e383be339b613b581b9fd8360bdb1e3687",
+      "reason": "Unit tests for the recommended-groups picker: order and position, quick successive ticks, search filter."
     },
     {
       "path": "frontend/src/components/common/__tests__/UpstreamRejectionNotice.spec.ts",
@@ -5269,6 +5392,14 @@
       "reason": "One row per model with paid and official prices inline, multiplier column and group breakdown. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
     },
     {
+      "path": "frontend/src/features/sources/model-plaza/PlazaToolPricing.vue",
+      "features": [
+        "model_plaza_tool_pricing"
+      ],
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
+      "sha256": "044fd3effdf6cbfbfb3c379975754508ee51c076a6aa2cfa2e2595070c4790dd"
+    },
+    {
       "path": "frontend/src/features/sources/model-plaza/PlazaToolbar.vue",
       "features": [
         "model_plaza_model_first",
@@ -5281,10 +5412,11 @@
       "path": "frontend/src/features/sources/model-plaza/SourcesModelPlazaContent.vue",
       "features": [
         "model_plaza_model_first",
-        "model_plaza_cn_note"
+        "model_plaza_cn_note",
+        "model_plaza_tool_pricing"
       ],
-      "sha256": "ef3438a0e500d12a8afd311a32013c19448b5dcf66b893a3e5a9b53a83f401d1",
-      "reason": "Model-first plaza layout: platform tabs, group-rate lens, per-platform model sections, search. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors."
+      "sha256": "d412756781ceb8f8bf777eb8737b58bf43e29673fe173e28949ed3ee7988ad0c",
+      "reason": "Model-first plaza layout: platform tabs, group-rate lens, per-platform model sections, search. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
       "path": "frontend/src/features/sources/model-plaza/SourcesModelPlazaView.vue",
@@ -5293,6 +5425,14 @@
       ],
       "sha256": "4b36debdbeaea6eab38f3a76f0cc540324be41c3d54d50257d6c5f88ffb03f3a",
       "reason": "Sources page shell that keeps the upstream embedded/standalone contract and loads the same data. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
+    },
+    {
+      "path": "frontend/src/features/sources/model-plaza/__tests__/PlazaToolPricing.spec.ts",
+      "features": [
+        "model_plaza_tool_pricing"
+      ],
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
+      "sha256": "6368854e8083e7adc9477efc4306836d7bf095da074c812e16f8a2a026ae168a"
     },
     {
       "path": "frontend/src/features/sources/model-plaza/__tests__/plazaDisplay.spec.ts",
@@ -5312,6 +5452,14 @@
       "reason": "Unit tests for the CSV export shape, tier rows and escaping. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
     },
     {
+      "path": "frontend/src/features/sources/model-plaza/__tests__/plazaTools.spec.ts",
+      "features": [
+        "model_plaza_tool_pricing"
+      ],
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
+      "sha256": "d98f5193b121c530a765c68f637476ba68d91654e09c61a6160b86fd6121d0d0"
+    },
+    {
       "path": "frontend/src/features/sources/model-plaza/plazaDisplay.ts",
       "features": [
         "model_plaza_model_first",
@@ -5327,6 +5475,14 @@
       ],
       "sha256": "38086ca6798c706aaa682965bcb3feb51eec8e18b9943ad5058851e2a500163a",
       "reason": "CSV export (current view or all groups) and the public JSON API address for downstream use. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
+    },
+    {
+      "path": "frontend/src/features/sources/model-plaza/plazaTools.ts",
+      "features": [
+        "model_plaza_tool_pricing"
+      ],
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
+      "sha256": "6ab300f3fb76a763af7b96bfef7effed4f69a684b08629a31c23dbd0d75f6baa"
     },
     {
       "path": "frontend/src/features/sources/monitor-v2-cards/ChannelCard.vue",
@@ -5525,10 +5681,11 @@
         "admin_cache_display",
         "group_service_tier_pricing",
         "model_plaza_model_first",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "model_plaza_tool_pricing"
       ],
-      "sha256": "3efa179d7862b52dcf19f6dcae1cb10d5903588fa2fa9e2f99799b250821a851",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch."
+      "sha256": "4f5847c28e7e408e6a6a97943ba3dc1054f6727483fc9464476eebc7640b803f",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
       "path": "frontend/src/i18n/locales/en/deepseekTools.ts",
@@ -5648,10 +5805,11 @@
         "admin_cache_display",
         "group_service_tier_pricing",
         "model_plaza_model_first",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "model_plaza_tool_pricing"
       ],
-      "sha256": "c69e3f894aea2324682e453bc1fa8d1125fd34fbda934b6ea81485c0d9c058a4",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch."
+      "sha256": "967a01e19db22d014f7907c46ee465258b18399b58cc55d8f4de64b4522de1ad",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
       "path": "frontend/src/i18n/locales/zh/deepseekTools.ts",
@@ -5737,6 +5895,14 @@
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
     },
     {
+      "path": "frontend/src/stores/app.ts",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "f602341a537b27c28dde477028ce7d0f892248fccfba72fa2ebd5479a5694e25",
+      "reason": "Adds the recommended-group defaults to the public settings fallback."
+    },
+    {
       "path": "frontend/src/types/index.ts",
       "features": [
         "content_rejection_public_disclosure",
@@ -5794,6 +5960,14 @@
       "reason": "Embeds the separate intelligence-test page as a same-origin, credential-free frame with appearance and session hooks; gateway, billing and background behaviour are unchanged. Tests for this behaviour."
     },
     {
+      "path": "frontend/src/utils/__tests__/recommendedGroups.spec.ts",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "cef2418911751868d4ed7cd66728ca576c3b797aa796628b39629dbbf68b101d",
+      "reason": "Unit tests for the recommended scope helpers."
+    },
+    {
       "path": "frontend/src/utils/__tests__/studio-embed.spec.ts",
       "features": [
         "studio_compact_host_shell"
@@ -5835,6 +6009,14 @@
       ],
       "sha256": "c30f5a64e882465967c91fa87b457eaeb1092dedafc50033656878ce68934c59",
       "reason": "Embeds the separate intelligence-test page as a same-origin, credential-free frame with appearance and session hooks; gateway, billing and background behaviour are unchanged."
+    },
+    {
+      "path": "frontend/src/utils/recommendedGroups.ts",
+      "features": [
+        "key_recommended_groups"
+      ],
+      "sha256": "cd7ac36b37a9b6ff6265d6983aaeb4f2f3b6fabddb423f72e400ce5646a549e5",
+      "reason": "Pure helpers for the recommended scope: group intersection, scope choice, clearing a selection outside the scope and guarded local storage."
     },
     {
       "path": "frontend/src/utils/studio-embed.ts",
@@ -5886,6 +6068,14 @@
       "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration."
     },
     {
+      "path": "frontend/src/views/admin/ChannelsView.vue",
+      "features": [
+        "admin_channel_list_group_order"
+      ],
+      "sha256": "c14dd87d15d9133cd8d8bf83fcd71baec6b96994391f90a987d0d9c4f7ae4099",
+      "reason": "Defaults the admin channel list to the group_order ordering (ascending) and adds a toolbar button to restore it, which resets to the first page and clears the table header sort arrows via the table's clearSort. The name, status and created_at column sorting stays available."
+    },
+    {
       "path": "frontend/src/views/admin/GroupsView.vue",
       "features": [
         "content_rejection_public_disclosure",
@@ -5916,6 +6106,14 @@
       ],
       "sha256": "fcd404477890b65c035439e13e0133ca0983ea6f9c92d42a0b6d7b23b3f61560",
       "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/ChannelsView.groupOrder.spec.ts",
+      "features": [
+        "admin_channel_list_group_order"
+      ],
+      "sha256": "b03c50381bac42acab8f1f5e5c8e5178f6780f469e015bf66ed43b3a75a0fa1a",
+      "reason": "Tests that the admin channel list requests sort_by=group_order on first load and that the toolbar button restores group_order, resets the page to the first and calls the table's clearSort after a column sort."
     },
     {
       "path": "frontend/src/views/admin/__tests__/GroupsView.duplicate.spec.ts",
@@ -6047,142 +6245,6 @@
       ],
       "sha256": "d5e7687fe8a3c5587791d2994912b02e7cb6a3bc1ebf34dac927682c0cc39b38",
       "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
-    },
-    {
-      "path": "backend/internal/service/model_plaza_service_test.go",
-      "features": [
-        "model_plaza_model_first"
-      ],
-      "sha256": "620d92cd5a063da07cfc177c70a8e619eb2bf9d8fb325a11695632065a9fd5a5",
-      "reason": "Unit tests for the Sources model plaza service; covers group ordering, which keeps the group-management sort order returned by the repository instead of re-sorting by rate multiplier."
-    },
-    {
-      "path": "backend/internal/repository/channel_repo.go",
-      "features": [
-        "admin_channel_list_group_order"
-      ],
-      "sha256": "b95c672c9c3e2050986ad459f1c16aabf775e9b85c65a8f23ba71d5ce58af8f0",
-      "reason": "Adds a group_order sort key to the admin channel list: an ascending-only ORDER BY and a LATERAL join that ranks channels by their eligible group's sort_order, both chosen from code constants by a sort-key whitelist and never built from request values. The join is appended only for group_order; count query, ListAll and the other sort keys are unchanged."
-    },
-    {
-      "path": "backend/internal/repository/channel_repo_test.go",
-      "features": [
-        "admin_channel_list_group_order"
-      ],
-      "sha256": "a60f7ccb24d27adfe8810b24d0986879ab53088c0a5eb4ca4b0a0ebd682cee2b",
-      "reason": "Unit tests that pin the group_order ORDER BY and JOIN fragments (ascending regardless of sort_order) and lock the unchanged output of the existing sort keys, empty and unknown values with no join."
-    },
-    {
-      "path": "backend/internal/repository/channel_repo_group_order_integration_test.go",
-      "features": [
-        "admin_channel_list_group_order"
-      ],
-      "sha256": "8a66dd7932396c637575769c6b94705c07cb625f1bdd83f36e9995a79fa4046c",
-      "reason": "Integration tests (testcontainers PostgreSQL) for the admin channel list group_order: single and multi group representative selection from the same record, negative and duplicate sort_order, channels with no eligible group sorted last by id, disabled channels after active, pagination concatenation and total, search and status filters, reaction to group sort_order changes, and that ListAll stays ordered by channel id."
-    },
-    {
-      "path": "frontend/src/components/common/DataTable.vue",
-      "features": [
-        "admin_channel_list_group_order"
-      ],
-      "sha256": "8c4ae7b6cdb4ab502ba6cd27bfe6d44a37733e390bc76d1b358c2762efa73d6f",
-      "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged."
-    },
-    {
-      "path": "frontend/src/components/common/__tests__/DataTable.spec.ts",
-      "features": [
-        "admin_channel_list_group_order"
-      ],
-      "sha256": "6c0fb9812d4c4fdc9c2ee349cbdef1e361fc4c7175274d4800e362e5b3c2d67c",
-      "reason": "Regression tests for clearSort(): it clears the active column, emits no sort event and does not persist, and the default sort behaviour is unchanged when it is not called."
-    },
-    {
-      "path": "frontend/src/views/admin/ChannelsView.vue",
-      "features": [
-        "admin_channel_list_group_order"
-      ],
-      "sha256": "c14dd87d15d9133cd8d8bf83fcd71baec6b96994391f90a987d0d9c4f7ae4099",
-      "reason": "Defaults the admin channel list to the group_order ordering (ascending) and adds a toolbar button to restore it, which resets to the first page and clears the table header sort arrows via the table's clearSort. The name, status and created_at column sorting stays available."
-    },
-    {
-      "path": "frontend/src/views/admin/__tests__/ChannelsView.groupOrder.spec.ts",
-      "features": [
-        "admin_channel_list_group_order"
-      ],
-      "sha256": "b03c50381bac42acab8f1f5e5c8e5178f6780f469e015bf66ed43b3a75a0fa1a",
-      "reason": "Tests that the admin channel list requests sort_by=group_order on first load and that the toolbar button restores group_order, resets the page to the first and calls the table's clearSort after a column sort."
-    },
-    {
-      "path": "backend/internal/handler/admin/setting_handler_key_recommended_groups_test.go",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "0425218adef207e6f1e64be12d1b70383bd664c8e97c3381501568e8af8045af",
-      "reason": "Tests that the recommended-group settings are kept when omitted or null, cleared by empty values and normalized on write."
-    },
-    {
-      "path": "backend/internal/handler/setting_handler.go",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "8ff1cbb674561e53f7076d6c29afdd94811b7536664d016e3de90520854e27e7",
-      "reason": "Maps the recommended-group fields into the public settings response."
-    },
-    {
-      "path": "backend/internal/service/sources_key_recommended_groups.go",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "1e1efd135b74265d7d623bbc122f3e52b618789fff9032257edd2f7e35555aa6",
-      "reason": "Parses, normalizes and formats the admin-set recommended group IDs for the create-key dialog (ASCII and Chinese commas and whitespace as separators, order-preserving dedupe, positive integers only, never nil)."
-    },
-    {
-      "path": "backend/internal/service/sources_key_recommended_groups_test.go",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "0106f7bb69241c463eb1b66ac6daa129e17239a846df1750ba26117f8237b81e",
-      "reason": "Unit tests for the recommended group ID parsing and for the public and admin settings defaults."
-    },
-    {
-      "path": "frontend/src/stores/app.ts",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "f602341a537b27c28dde477028ce7d0f892248fccfba72fa2ebd5479a5694e25",
-      "reason": "Adds the recommended-group defaults to the public settings fallback."
-    },
-    {
-      "path": "frontend/src/utils/__tests__/recommendedGroups.spec.ts",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "cef2418911751868d4ed7cd66728ca576c3b797aa796628b39629dbbf68b101d",
-      "reason": "Unit tests for the recommended scope helpers."
-    },
-    {
-      "path": "frontend/src/utils/recommendedGroups.ts",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "cd7ac36b37a9b6ff6265d6983aaeb4f2f3b6fabddb423f72e400ce5646a549e5",
-      "reason": "Pure helpers for the recommended scope: group intersection, scope choice, clearing a selection outside the scope and guarded local storage."
-    },
-    {
-      "path": "frontend/src/components/common/RecommendedGroupPicker.vue",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "670b5e34906ec8da15278c856db1556960760fc367a4f680e341c123844a394e",
-      "reason": "Single-column multi-select used only by the recommended-groups setting: follows the group-management order (sort_order, then id), shows the position on each row and drops the account count. The shared GroupSelector is left unchanged."
-    },
-    {
-      "path": "frontend/src/components/common/__tests__/RecommendedGroupPicker.spec.ts",
-      "features": [
-        "key_recommended_groups"
-      ],
-      "sha256": "f9e901fc8090b8fbc8f083e492e9a5e383be339b613b581b9fd8360bdb1e3687",
-      "reason": "Unit tests for the recommended-groups picker: order and position, quick successive ticks, search filter."
     }
   ],
   "scope": [

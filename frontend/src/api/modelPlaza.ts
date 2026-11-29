@@ -56,6 +56,16 @@ export interface PlazaModel {
   time_pricing?: PlazaTimePricing
 }
 
+export type PlazaTool = 'search' | 'fetch' | 'ocr' | 'asr' | 'tts'
+
+/** Final customer price in CNY; no group, personal or peak multiplier applies. */
+export interface PlazaToolPricing {
+  tool: PlazaTool
+  price: number
+  unit: 'per_1k_requests' | 'per_1k_pages' | 'per_hour' | 'per_10k_chars'
+  currency: 'CNY'
+}
+
 export interface ModelPlazaGroup {
   id: number
   name: string
@@ -83,6 +93,8 @@ export interface ModelPlazaGroup {
   /** 分组是否启用长上下文阶梯计费；false 时实付列只展示最低档，官方阶梯仅供参考。 */
   long_context_pricing_enabled: boolean
   models: PlazaModel[]
+  /** Omitted when the group does not offer fixed-price tools. */
+  tool_pricing?: PlazaToolPricing[]
 }
 
 export interface ModelPlazaResponse {
