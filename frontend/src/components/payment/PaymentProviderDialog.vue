@@ -70,6 +70,24 @@
         </div>
       </div>
 
+      <div v-if="nameableTypes.length" class="space-y-2">
+        <p class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.settings.payment.methodDisplayNames') }}</p>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.methodDisplayNamesHint') }}</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div v-for="method in nameableTypes" :key="method.value">
+            <label :for="`payment-name-${method.value}`" class="input-label">{{ method.label }}</label>
+            <input
+              :id="`payment-name-${method.value}`"
+              v-model="methodDisplayNames[method.value]"
+              type="text"
+              maxlength="60"
+              class="input"
+              :placeholder="t(`payment.methods.${method.value}`, method.label)"
+            />
+          </div>
+        </div>
+      </div>
+
       <div v-if="form.provider_key === 'easypay'" class="space-y-3 rounded-lg border border-gray-100 p-3 dark:border-dark-700">
         <div class="flex items-center justify-between gap-3">
           <div>
@@ -413,6 +431,7 @@ const returnBaseUrl = ref('')
 const limitsExpanded = ref(false)
 const visibleFields = reactive<Record<string, boolean>>({})
 const easyPayCustomMethods = reactive<EasyPayCustomMethod[]>([])
+const methodDisplayNames = reactive<Record<string, string>>({})
 
 // --- Computed ---
 const defaultBaseUrl = typeof window !== 'undefined' ? window.location.origin : ''
@@ -555,6 +574,10 @@ const limitableTypes = computed(() => {
   })
 })
 
+const nameableTypes = computed(() => limitableTypes.value.filter(method =>
+  form.provider_key !== 'easypay' || PROVIDER_SUPPORTED_TYPES.easypay.includes(method.value),
+))
+
 // --- Methods ---
 function isTypeSelected(type: string): boolean {
   return form.supported_types.includes(type)
@@ -599,6 +622,7 @@ function onKeyChange() {
 
 function clearConfig() {
   Object.keys(config).forEach(k => delete config[k])
+  Object.keys(methodDisplayNames).forEach(k => delete methodDisplayNames[k])
   Object.keys(limits).forEach(k => delete limits[k])
   Object.keys(visibleFields).forEach(k => delete visibleFields[k])
   notifyBaseUrl.value = ''
@@ -702,6 +726,11 @@ function handleSave() {
   if (form.provider_key === 'easypay') {
     filteredConfig.customMethods = serializeEasyPayCustomMethods(normalizedEasyPayCustomMethods())
   }
+  filteredConfig.methodDisplayNames = JSON.stringify(Object.fromEntries(
+    limitableTypes.value
+      .map(method => [method.value, (methodDisplayNames[method.value] || '').trim()])
+      .filter(([, name]) => name),
+  ))
 
   // Inject computed callback URLs (each URL = independent base + fixed path)
   // If base URL is empty, auto-fill with current domain
@@ -819,6 +848,17 @@ function loadProvider(provider: ProviderInstance) {
     for (const [k, v] of Object.entries(provider.config)) {
       // Skip notifyUrl/returnUrl — they are derived from callbackBaseUrl
       if (k === 'notifyUrl' || k === 'returnUrl') continue
+      if (k === 'methodDisplayNames') {
+        try {
+          const names: unknown = JSON.parse(v)
+          if (names && typeof names === 'object' && !Array.isArray(names)) {
+            for (const [type, name] of Object.entries(names)) {
+              if (typeof name === 'string') methodDisplayNames[type] = name
+            }
+          }
+        } catch { /* Missing or invalid names fall back to the default labels. */ }
+        continue
+      }
       if (k === 'customMethods' && provider.provider_key === 'easypay') {
         easyPayCustomMethods.push(...parseEasyPayCustomMethods(v))
         continue

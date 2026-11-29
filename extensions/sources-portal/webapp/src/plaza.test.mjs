@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { segmentLabel, unwrapPlaza } from "./plaza.ts";
+import { unwrapPlaza } from "./plaza.ts";
 import { buildPlazaRows } from "../../../sources-ui/model-plaza/plazaDisplay.ts";
 
 const catalog = {
@@ -48,11 +48,4 @@ test("public text normalization does not invent additional groups", () => {
   assert.equal(parsed.description, "");
   assert.deepEqual(parsed.cn_prefixes, ["local"]);
   assert.equal(parsed.groups.length, 1);
-});
-
-test("segment labels cover the shared domestic section and unknown platforms", () => {
-  assert.equal(segmentLabel("all"), "全部");
-  assert.equal(segmentLabel("cn"), "国模集合");
-  assert.equal(segmentLabel("openai"), "OpenAI");
-  assert.equal(segmentLabel("custom"), "Custom");
 });

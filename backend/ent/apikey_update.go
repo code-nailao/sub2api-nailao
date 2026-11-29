@@ -134,6 +134,20 @@ func (_u *APIKeyUpdate) SetNillableDeepseekToolMode(v *string) *APIKeyUpdate {
 	return _u
 }
 
+// SetAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field.
+func (_u *APIKeyUpdate) SetAnthropicCacheTTLMode(v string) *APIKeyUpdate {
+	_u.mutation.SetAnthropicCacheTTLMode(v)
+	return _u
+}
+
+// SetNillableAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field if the given value is not nil.
+func (_u *APIKeyUpdate) SetNillableAnthropicCacheTTLMode(v *string) *APIKeyUpdate {
+	if v != nil {
+		_u.SetAnthropicCacheTTLMode(*v)
+	}
+	return _u
+}
+
 // SetRequestSpeedTier sets the "request_speed_tier" field.
 func (_u *APIKeyUpdate) SetRequestSpeedTier(v string) *APIKeyUpdate {
 	_u.mutation.SetRequestSpeedTier(v)
@@ -589,6 +603,11 @@ func (_u *APIKeyUpdate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "APIKey.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.AnthropicCacheTTLMode(); ok {
+		if err := apikey.AnthropicCacheTTLModeValidator(v); err != nil {
+			return &ValidationError{Name: "anthropic_cache_ttl_mode", err: fmt.Errorf(`ent: validator failed for field "APIKey.anthropic_cache_ttl_mode": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := apikey.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "APIKey.status": %w`, err)}
@@ -629,6 +648,9 @@ func (_u *APIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.DeepseekToolMode(); ok {
 		_spec.SetField(apikey.FieldDeepseekToolMode, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AnthropicCacheTTLMode(); ok {
+		_spec.SetField(apikey.FieldAnthropicCacheTTLMode, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.RequestSpeedTier(); ok {
 		_spec.SetField(apikey.FieldRequestSpeedTier, field.TypeString, value)
@@ -960,6 +982,20 @@ func (_u *APIKeyUpdateOne) SetDeepseekToolMode(v string) *APIKeyUpdateOne {
 func (_u *APIKeyUpdateOne) SetNillableDeepseekToolMode(v *string) *APIKeyUpdateOne {
 	if v != nil {
 		_u.SetDeepseekToolMode(*v)
+	}
+	return _u
+}
+
+// SetAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field.
+func (_u *APIKeyUpdateOne) SetAnthropicCacheTTLMode(v string) *APIKeyUpdateOne {
+	_u.mutation.SetAnthropicCacheTTLMode(v)
+	return _u
+}
+
+// SetNillableAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field if the given value is not nil.
+func (_u *APIKeyUpdateOne) SetNillableAnthropicCacheTTLMode(v *string) *APIKeyUpdateOne {
+	if v != nil {
+		_u.SetAnthropicCacheTTLMode(*v)
 	}
 	return _u
 }
@@ -1432,6 +1468,11 @@ func (_u *APIKeyUpdateOne) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "APIKey.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.AnthropicCacheTTLMode(); ok {
+		if err := apikey.AnthropicCacheTTLModeValidator(v); err != nil {
+			return &ValidationError{Name: "anthropic_cache_ttl_mode", err: fmt.Errorf(`ent: validator failed for field "APIKey.anthropic_cache_ttl_mode": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := apikey.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "APIKey.status": %w`, err)}
@@ -1489,6 +1530,9 @@ func (_u *APIKeyUpdateOne) sqlSave(ctx context.Context) (_node *APIKey, err erro
 	}
 	if value, ok := _u.mutation.DeepseekToolMode(); ok {
 		_spec.SetField(apikey.FieldDeepseekToolMode, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AnthropicCacheTTLMode(); ok {
+		_spec.SetField(apikey.FieldAnthropicCacheTTLMode, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.RequestSpeedTier(); ok {
 		_spec.SetField(apikey.FieldRequestSpeedTier, field.TypeString, value)

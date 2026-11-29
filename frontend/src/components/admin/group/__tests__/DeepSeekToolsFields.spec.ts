@@ -57,6 +57,55 @@ describe('DeepSeek group tool settings', () => {
     expect(config.value.fetch_price_per_1k).toBe(6)
     wrapper.unmount()
   })
+  it('keeps fractional prices valid and preserves the API values when reopening', async () => {
+    const first = fixture()
+    await first.wrapper.find('input[type=checkbox]').setValue(true)
+    const inputs = first.wrapper.findAll('input[type=number]')
+    const values = ['0.0017', '0.0019', '0.4567', '0.321', '0.7654']
+    for (const [index, value] of values.entries()) {
+      await inputs[index].setValue(value)
+      const input = inputs[index].element as HTMLInputElement
+      expect(input.validity.stepMismatch).toBe(false)
+      expect(input.checkValidity()).toBe(true)
+      expect(input.value).toBe(value)
+    }
+    const saved = JSON.parse(JSON.stringify({ search: first.search.value, config: first.config.value }))
+    expect(saved.search).toBe(1.7)
+    expect(saved.config.fetch_price_per_1k).toBe(1.9)
+    expect(saved.config.ocr_price_per_1k_pages).toBe(0.4567)
+    expect(saved.config.asr_price_per_hour).toBe(0.321)
+    expect(saved.config.tts_price_per_10k_chars).toBe(0.7654)
+    first.wrapper.unmount()
+
+    const reopened = fixture(saved.search, saved.config.fetch_price_per_1k)
+    reopened.config.value = saved.config
+    await nextTick()
+    expect(reopened.wrapper.findAll('input[type=number]').map(el => (el.element as HTMLInputElement).value)).toEqual(values)
+    reopened.wrapper.unmount()
+  })
+  it('retains nonnegative validation, required web prices and optional empty media prices', async () => {
+    const { wrapper, config, search } = fixture()
+    await wrapper.find('input[type=checkbox]').setValue(true)
+    const inputs = wrapper.findAll('input[type=number]')
+    for (const field of inputs) {
+      await field.setValue('-0.0001')
+      expect((field.element as HTMLInputElement).validity.rangeUnderflow).toBe(true)
+      await field.setValue('0')
+      expect((field.element as HTMLInputElement).checkValidity()).toBe(true)
+    }
+    expect(search.value).toBe(0)
+    expect(config.value.fetch_price_per_1k).toBe(0)
+    for (const [index, field] of inputs.entries()) {
+      await field.setValue('')
+      expect((field.element as HTMLInputElement).checkValidity()).toBe(index >= 2)
+    }
+    expect(search.value).toBe(null)
+    expect(config.value.fetch_price_per_1k).toBe(null)
+    expect(config.value.ocr_price_per_1k_pages).toBe(null)
+    expect(config.value.asr_price_per_hour).toBe(null)
+    expect(config.value.tts_price_per_10k_chars).toBe(null)
+    wrapper.unmount()
+  })
   it('disables tool policy when the group stops using standard billing', async () => {
     const { wrapper, config, eligible } = fixture()
     await wrapper.find('input[type=checkbox]').setValue(true)

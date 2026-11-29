@@ -67,9 +67,13 @@ export async function create(
   expiresInDays?: number,
   rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
   deepSeekToolMode?: CreateApiKeyRequest['deepseek_tool_mode'],
-  requestSpeedTier?: CreateApiKeyRequest['request_speed_tier']
+  requestSpeedTier?: CreateApiKeyRequest['request_speed_tier'],
+  anthropicCacheTtlMode?: CreateApiKeyRequest['anthropic_cache_ttl_mode']
 ): Promise<ApiKey> {
   const payload: CreateApiKeyRequest = { name, ...(deepSeekToolMode ? { deepseek_tool_mode: deepSeekToolMode } : {}) }
+  if (anthropicCacheTtlMode !== undefined) {
+    payload.anthropic_cache_ttl_mode = anthropicCacheTtlMode
+  }
   if (requestSpeedTier !== undefined) {
     payload.request_speed_tier = requestSpeedTier
   }

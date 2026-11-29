@@ -225,6 +225,9 @@ func (s *GatewayService) ForwardAsResponses(
 		result, handleErr = s.handleResponsesBufferedStreamingResponse(resp, c, originalModel, mappedModel, reasoningEffort, startTime, clientToolMapping)
 	}
 
+	if result != nil {
+		result.anthropicCacheTTLTarget = anthropicKeyCacheTTLForWireBody(forwardedBody, anthropicRequestCacheTTLMode(c, account), account, mappedModel)
+	}
 	return result, handleErr
 }
 

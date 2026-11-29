@@ -765,7 +765,10 @@ export interface CompositeRouteDecision {
   reason?: string
 }
 
+export type AnthropicCacheTtlMode = 'inherit' | 'off' | '1h' | '5m'
+
 export interface ApiKey {
+  anthropic_cache_ttl_mode?: AnthropicCacheTtlMode
   request_speed_tier?: RequestSpeedTier | null
   deepseek_tool_mode?: 'inherit' | 'enabled' | 'disabled'
   id: number
@@ -800,6 +803,7 @@ export interface ApiKey {
 }
 
 export interface CreateApiKeyRequest {
+  anthropic_cache_ttl_mode?: AnthropicCacheTtlMode
   request_speed_tier?: RequestSpeedTier | null
   deepseek_tool_mode?: 'inherit' | 'enabled' | 'disabled'
   name: string
@@ -815,6 +819,7 @@ export interface CreateApiKeyRequest {
 }
 
 export interface UpdateApiKeyRequest {
+  anthropic_cache_ttl_mode?: AnthropicCacheTtlMode
   request_speed_tier?: RequestSpeedTier | null
   deepseek_tool_mode?: 'inherit' | 'enabled' | 'disabled'
   name?: string

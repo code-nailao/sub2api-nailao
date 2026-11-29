@@ -72,7 +72,7 @@ func TestPlazaToolPricing_EligibilityAndOptionalPrices(t *testing.T) {
 			require.Empty(t, groups, "an unoffered tools-only group should not be listed")
 		})
 	}
-	require.Nil(t, plazaToolPricing(nil))
+	require.Nil(t, ConfiguredDeepSeekToolPricing(nil))
 	group := plazaToolTestGroup()
 	group.DeepSeekTools.OCRPricePer1KPages = nil
 	group.DeepSeekTools.ASRPricePerHour = testPtrFloat64(0)
@@ -83,7 +83,7 @@ func TestPlazaToolPricing_EligibilityAndOptionalPrices(t *testing.T) {
 		{Tool: DeepSeekToolSearch, Unit: "per_1k_requests", Currency: "CNY"},
 		{Tool: DeepSeekToolFetch, Unit: "per_1k_requests", Currency: "CNY"},
 		{Tool: DeepSeekToolASR, Unit: "per_hour", Currency: "CNY"},
-	}, plazaToolPricing(&group), "nil is unoffered, but explicit zero is free")
+	}, ConfiguredDeepSeekToolPricing(&group), "nil is unoffered, but explicit zero is free")
 }
 
 func TestListPlazaGroups_ToolPricesDoNotChangeModelsOrOrder(t *testing.T) {

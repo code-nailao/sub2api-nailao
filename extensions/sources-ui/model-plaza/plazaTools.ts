@@ -1,4 +1,4 @@
-import type { ModelPlazaGroup, PlazaTool, PlazaToolPricing } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, PlazaTool, PlazaToolPricing } from './types'
 import { groupSegment, isDomesticModel, type DomesticMatcher } from './plazaDisplay'
 
 export interface PlazaToolRow {

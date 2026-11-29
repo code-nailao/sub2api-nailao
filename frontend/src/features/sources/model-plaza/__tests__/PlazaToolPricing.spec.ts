@@ -5,9 +5,9 @@ import { defineComponent } from 'vue'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import en from '@/i18n/locales/en/dashboard'
 import zh from '@/i18n/locales/zh/dashboard'
-import PlazaToolPricing from '../PlazaToolPricing.vue'
+import PlazaToolPricing from '../../../../../../extensions/sources-ui/model-plaza/PlazaToolPricing.vue'
 import SourcesModelPlazaContent from '../SourcesModelPlazaContent.vue'
-import { buildPlazaToolRows } from '../plazaTools'
+import { buildPlazaToolRows } from '../../../../../../extensions/sources-ui/model-plaza/plazaTools'
 import PlazaResults from '../../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
 
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: null }) }))
@@ -34,7 +34,8 @@ function i18n(locale = 'zh') {
 describe('PlazaToolPricing', () => {
   it('renders final currency, unit, free prices and quantity rules in both languages', () => {
     for (const locale of ['zh', 'en']) {
-      const wrapper = mount(PlazaToolPricing, { props: { rows: buildPlazaToolRows([toolGroup]) }, global: { plugins: [i18n(locale)] } })
+      const { t } = i18n(locale).global
+      const wrapper = mount(PlazaToolPricing, { props: { rows: buildPlazaToolRows([toolGroup]), translate: t } })
       expect(wrapper.text()).toContain('¥0.987')
       expect(wrapper.text()).toContain('¥0.00')
       expect(wrapper.text()).toContain(locale === 'zh' ? '/ 小时' : '/ hour')
@@ -46,14 +47,14 @@ describe('PlazaToolPricing', () => {
   })
 
   it('selects an offering group without making a request or changing its price', async () => {
-    const wrapper = mount(PlazaToolPricing, { props: { rows: buildPlazaToolRows([toolGroup]) }, global: { plugins: [i18n()] } })
+    const wrapper = mount(PlazaToolPricing, { props: { rows: buildPlazaToolRows([toolGroup]) } })
     await wrapper.find('button').trigger('click')
     expect(wrapper.emitted('select-group')).toEqual([[10]])
     expect(wrapper.text()).toContain('¥0.987')
   })
 
   it('does not render an empty tool section', () => {
-    const wrapper = mount(PlazaToolPricing, { props: { rows: [] }, global: { plugins: [i18n()] } })
+    const wrapper = mount(PlazaToolPricing, { props: { rows: [] } })
     expect(wrapper.find('section').exists()).toBe(false)
   })
 })
@@ -82,20 +83,20 @@ describe('tool-only model plaza', () => {
     expect(toolbar.props('platforms')).toEqual([{ platform: 'deepseek', count: 0 }])
     expect(toolbar.props('modelCount')).toBe(0)
     expect(toolbar.props('totalModels')).toBe(0)
-    expect(wrapper.text()).toContain('语音识别 ASR')
+    expect(wrapper.text()).toContain('deepseek-tools-asr')
     expect(wrapper.text()).not.toContain('暂无可展示')
     expect(wrapper.findAll('table')).toHaveLength(1)
     expect(wrapper.get('h2').text()).toBe('DeepSeek')
     expect(wrapper.get('h3').text()).toBe('工具价格')
     expect(wrapper.text()).not.toContain('0 个模型')
 
-    toolbar.vm.$emit('update:search', 'ASR')
+    toolbar.vm.$emit('update:search', 'deepseek-tools-asr')
     await wrapper.vm.$nextTick()
     expect(wrapper.findComponent(PlazaToolPricing).props('rows')).toHaveLength(1)
 
     toolbar.vm.$emit('update:platform', 'openai')
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).not.toContain('语音识别 ASR')
+    expect(wrapper.text()).not.toContain('deepseek-tools-asr')
 
     toolbar.vm.$emit('update:groupId', 10)
     await wrapper.vm.$nextTick()

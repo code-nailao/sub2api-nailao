@@ -108,53 +108,54 @@ const (
 // APIKeyMutation represents an operation that mutates the APIKey nodes in the graph.
 type APIKeyMutation struct {
 	config
-	op                 Op
-	typ                string
-	id                 *int64
-	created_at         *time.Time
-	updated_at         *time.Time
-	deleted_at         *time.Time
-	key                *string
-	name               *string
-	deepseek_tool_mode *string
-	request_speed_tier *string
-	status             *string
-	last_used_at       *time.Time
-	ip_whitelist       *[]string
-	appendip_whitelist []string
-	ip_blacklist       *[]string
-	appendip_blacklist []string
-	quota              *float64
-	addquota           *float64
-	quota_used         *float64
-	addquota_used      *float64
-	expires_at         *time.Time
-	rate_limit_5h      *float64
-	addrate_limit_5h   *float64
-	rate_limit_1d      *float64
-	addrate_limit_1d   *float64
-	rate_limit_7d      *float64
-	addrate_limit_7d   *float64
-	usage_5h           *float64
-	addusage_5h        *float64
-	usage_1d           *float64
-	addusage_1d        *float64
-	usage_7d           *float64
-	addusage_7d        *float64
-	window_5h_start    *time.Time
-	window_1d_start    *time.Time
-	window_7d_start    *time.Time
-	clearedFields      map[string]struct{}
-	user               *int64
-	cleareduser        bool
-	group              *int64
-	clearedgroup       bool
-	usage_logs         map[int64]struct{}
-	removedusage_logs  map[int64]struct{}
-	clearedusage_logs  bool
-	done               bool
-	oldValue           func(context.Context) (*APIKey, error)
-	predicates         []predicate.APIKey
+	op                       Op
+	typ                      string
+	id                       *int64
+	created_at               *time.Time
+	updated_at               *time.Time
+	deleted_at               *time.Time
+	key                      *string
+	name                     *string
+	deepseek_tool_mode       *string
+	anthropic_cache_ttl_mode *string
+	request_speed_tier       *string
+	status                   *string
+	last_used_at             *time.Time
+	ip_whitelist             *[]string
+	appendip_whitelist       []string
+	ip_blacklist             *[]string
+	appendip_blacklist       []string
+	quota                    *float64
+	addquota                 *float64
+	quota_used               *float64
+	addquota_used            *float64
+	expires_at               *time.Time
+	rate_limit_5h            *float64
+	addrate_limit_5h         *float64
+	rate_limit_1d            *float64
+	addrate_limit_1d         *float64
+	rate_limit_7d            *float64
+	addrate_limit_7d         *float64
+	usage_5h                 *float64
+	addusage_5h              *float64
+	usage_1d                 *float64
+	addusage_1d              *float64
+	usage_7d                 *float64
+	addusage_7d              *float64
+	window_5h_start          *time.Time
+	window_1d_start          *time.Time
+	window_7d_start          *time.Time
+	clearedFields            map[string]struct{}
+	user                     *int64
+	cleareduser              bool
+	group                    *int64
+	clearedgroup             bool
+	usage_logs               map[int64]struct{}
+	removedusage_logs        map[int64]struct{}
+	clearedusage_logs        bool
+	done                     bool
+	oldValue                 func(context.Context) (*APIKey, error)
+	predicates               []predicate.APIKey
 }
 
 var _ ent.Mutation = (*APIKeyMutation)(nil)
@@ -567,6 +568,42 @@ func (m *APIKeyMutation) OldDeepseekToolMode(ctx context.Context) (v string, err
 // ResetDeepseekToolMode resets all changes to the "deepseek_tool_mode" field.
 func (m *APIKeyMutation) ResetDeepseekToolMode() {
 	m.deepseek_tool_mode = nil
+}
+
+// SetAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field.
+func (m *APIKeyMutation) SetAnthropicCacheTTLMode(s string) {
+	m.anthropic_cache_ttl_mode = &s
+}
+
+// AnthropicCacheTTLMode returns the value of the "anthropic_cache_ttl_mode" field in the mutation.
+func (m *APIKeyMutation) AnthropicCacheTTLMode() (r string, exists bool) {
+	v := m.anthropic_cache_ttl_mode
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAnthropicCacheTTLMode returns the old "anthropic_cache_ttl_mode" field's value of the APIKey entity.
+// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APIKeyMutation) OldAnthropicCacheTTLMode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAnthropicCacheTTLMode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAnthropicCacheTTLMode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAnthropicCacheTTLMode: %w", err)
+	}
+	return oldValue.AnthropicCacheTTLMode, nil
+}
+
+// ResetAnthropicCacheTTLMode resets all changes to the "anthropic_cache_ttl_mode" field.
+func (m *APIKeyMutation) ResetAnthropicCacheTTLMode() {
+	m.anthropic_cache_ttl_mode = nil
 }
 
 // SetRequestSpeedTier sets the "request_speed_tier" field.
@@ -1619,7 +1656,7 @@ func (m *APIKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 26)
 	if m.created_at != nil {
 		fields = append(fields, apikey.FieldCreatedAt)
 	}
@@ -1643,6 +1680,9 @@ func (m *APIKeyMutation) Fields() []string {
 	}
 	if m.deepseek_tool_mode != nil {
 		fields = append(fields, apikey.FieldDeepseekToolMode)
+	}
+	if m.anthropic_cache_ttl_mode != nil {
+		fields = append(fields, apikey.FieldAnthropicCacheTTLMode)
 	}
 	if m.request_speed_tier != nil {
 		fields = append(fields, apikey.FieldRequestSpeedTier)
@@ -1719,6 +1759,8 @@ func (m *APIKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.GroupID()
 	case apikey.FieldDeepseekToolMode:
 		return m.DeepseekToolMode()
+	case apikey.FieldAnthropicCacheTTLMode:
+		return m.AnthropicCacheTTLMode()
 	case apikey.FieldRequestSpeedTier:
 		return m.RequestSpeedTier()
 	case apikey.FieldStatus:
@@ -1778,6 +1820,8 @@ func (m *APIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldGroupID(ctx)
 	case apikey.FieldDeepseekToolMode:
 		return m.OldDeepseekToolMode(ctx)
+	case apikey.FieldAnthropicCacheTTLMode:
+		return m.OldAnthropicCacheTTLMode(ctx)
 	case apikey.FieldRequestSpeedTier:
 		return m.OldRequestSpeedTier(ctx)
 	case apikey.FieldStatus:
@@ -1876,6 +1920,13 @@ func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDeepseekToolMode(v)
+		return nil
+	case apikey.FieldAnthropicCacheTTLMode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAnthropicCacheTTLMode(v)
 		return nil
 	case apikey.FieldRequestSpeedTier:
 		v, ok := value.(string)
@@ -2230,6 +2281,9 @@ func (m *APIKeyMutation) ResetField(name string) error {
 		return nil
 	case apikey.FieldDeepseekToolMode:
 		m.ResetDeepseekToolMode()
+		return nil
+	case apikey.FieldAnthropicCacheTTLMode:
+		m.ResetAnthropicCacheTTLMode()
 		return nil
 	case apikey.FieldRequestSpeedTier:
 		m.ResetRequestSpeedTier()

@@ -62,7 +62,7 @@ func (s *GatewayService) forwardBedrock(
 	account *Account,
 	parsed *ParsedRequest,
 	startTime time.Time,
-) (*ForwardResult, error) {
+) (result *ForwardResult, err error) {
 	reqModel := parsed.Model
 	reqStream := parsed.Stream
 	body := parsed.Body.Bytes()
@@ -87,6 +87,8 @@ func (s *GatewayService) forwardBedrock(
 		return nil, err
 	}
 
+	cacheTTLMode := anthropicRequestCacheTTLMode(c, account)
+	body = applyAnthropicKeyCacheTTL(body, cacheTTLMode, account, mappedModel)
 	bedrockBody, err := PrepareBedrockRequestBodyWithTokens(body, mappedModel, betaTokens, false)
 	if err != nil {
 		return nil, fmt.Errorf("prepare bedrock request body: %w", err)
@@ -142,8 +144,14 @@ func (s *GatewayService) forwardBedrock(
 	var usage *ClaudeUsage
 	var firstTokenMs *int
 	var clientDisconnect bool
+	cacheTTLTarget := anthropicKeyCacheTTLForWireBody(bedrockBody, cacheTTLMode, account, mappedModel)
+	defer func() {
+		if result != nil {
+			result.anthropicCacheTTLTarget = cacheTTLTarget
+		}
+	}()
 	if reqStream {
-		streamResult, err := s.handleBedrockStreamingResponse(ctx, resp, c, account, startTime, reqModel)
+		streamResult, err := s.handleBedrockStreamingResponse(ctx, resp, c, account, startTime, reqModel, cacheTTLTarget)
 		if err != nil {
 			// 流中断时保留已观测到的 usage 与错误一起返回，handler 照常提交 usage 记录。
 			if partial := partialStreamUsageResult(c, resp, streamResult, reqModel, mappedModel, startTime, err); partial != nil {
@@ -155,7 +163,7 @@ func (s *GatewayService) forwardBedrock(
 		firstTokenMs = streamResult.firstTokenMs
 		clientDisconnect = streamResult.clientDisconnect
 	} else {
-		usage, err = s.handleBedrockNonStreamingResponse(ctx, resp, c, account)
+		usage, err = s.handleBedrockNonStreamingResponse(ctx, resp, c, cacheTTLTarget)
 		if err != nil {
 			return nil, err
 		}
@@ -400,7 +408,7 @@ func (s *GatewayService) handleBedrockNonStreamingResponse(
 	ctx context.Context,
 	resp *http.Response,
 	c *gin.Context,
-	account *Account,
+	cacheTTLTarget string,
 ) (*ClaudeUsage, error) {
 	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, anthropicTooLargeError)
 	if err != nil {
@@ -412,6 +420,9 @@ func (s *GatewayService) handleBedrockNonStreamingResponse(
 	body = transformBedrockInvocationMetrics(body)
 
 	usage := parseClaudeUsageFromResponseBody(body)
+	if cacheTTLTarget != "" {
+		body = rewriteAnthropicCacheCreationBody(body, usage, cacheTTLTarget, true)
+	}
 
 	c.Header("Content-Type", "application/json")
 	if v := resp.Header.Get("x-amzn-requestid"); v != "" {

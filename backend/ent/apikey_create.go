@@ -113,6 +113,20 @@ func (_c *APIKeyCreate) SetNillableDeepseekToolMode(v *string) *APIKeyCreate {
 	return _c
 }
 
+// SetAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field.
+func (_c *APIKeyCreate) SetAnthropicCacheTTLMode(v string) *APIKeyCreate {
+	_c.mutation.SetAnthropicCacheTTLMode(v)
+	return _c
+}
+
+// SetNillableAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field if the given value is not nil.
+func (_c *APIKeyCreate) SetNillableAnthropicCacheTTLMode(v *string) *APIKeyCreate {
+	if v != nil {
+		_c.SetAnthropicCacheTTLMode(*v)
+	}
+	return _c
+}
+
 // SetRequestSpeedTier sets the "request_speed_tier" field.
 func (_c *APIKeyCreate) SetRequestSpeedTier(v string) *APIKeyCreate {
 	_c.mutation.SetRequestSpeedTier(v)
@@ -415,6 +429,10 @@ func (_c *APIKeyCreate) defaults() error {
 		v := apikey.DefaultDeepseekToolMode
 		_c.mutation.SetDeepseekToolMode(v)
 	}
+	if _, ok := _c.mutation.AnthropicCacheTTLMode(); !ok {
+		v := apikey.DefaultAnthropicCacheTTLMode
+		_c.mutation.SetAnthropicCacheTTLMode(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := apikey.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -483,6 +501,14 @@ func (_c *APIKeyCreate) check() error {
 	}
 	if _, ok := _c.mutation.DeepseekToolMode(); !ok {
 		return &ValidationError{Name: "deepseek_tool_mode", err: errors.New(`ent: missing required field "APIKey.deepseek_tool_mode"`)}
+	}
+	if _, ok := _c.mutation.AnthropicCacheTTLMode(); !ok {
+		return &ValidationError{Name: "anthropic_cache_ttl_mode", err: errors.New(`ent: missing required field "APIKey.anthropic_cache_ttl_mode"`)}
+	}
+	if v, ok := _c.mutation.AnthropicCacheTTLMode(); ok {
+		if err := apikey.AnthropicCacheTTLModeValidator(v); err != nil {
+			return &ValidationError{Name: "anthropic_cache_ttl_mode", err: fmt.Errorf(`ent: validator failed for field "APIKey.anthropic_cache_ttl_mode": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "APIKey.status"`)}
@@ -569,6 +595,10 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DeepseekToolMode(); ok {
 		_spec.SetField(apikey.FieldDeepseekToolMode, field.TypeString, value)
 		_node.DeepseekToolMode = value
+	}
+	if value, ok := _c.mutation.AnthropicCacheTTLMode(); ok {
+		_spec.SetField(apikey.FieldAnthropicCacheTTLMode, field.TypeString, value)
+		_node.AnthropicCacheTTLMode = value
 	}
 	if value, ok := _c.mutation.RequestSpeedTier(); ok {
 		_spec.SetField(apikey.FieldRequestSpeedTier, field.TypeString, value)
@@ -833,6 +863,18 @@ func (u *APIKeyUpsert) SetDeepseekToolMode(v string) *APIKeyUpsert {
 // UpdateDeepseekToolMode sets the "deepseek_tool_mode" field to the value that was provided on create.
 func (u *APIKeyUpsert) UpdateDeepseekToolMode() *APIKeyUpsert {
 	u.SetExcluded(apikey.FieldDeepseekToolMode)
+	return u
+}
+
+// SetAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field.
+func (u *APIKeyUpsert) SetAnthropicCacheTTLMode(v string) *APIKeyUpsert {
+	u.Set(apikey.FieldAnthropicCacheTTLMode, v)
+	return u
+}
+
+// UpdateAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateAnthropicCacheTTLMode() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldAnthropicCacheTTLMode)
 	return u
 }
 
@@ -1290,6 +1332,20 @@ func (u *APIKeyUpsertOne) SetDeepseekToolMode(v string) *APIKeyUpsertOne {
 func (u *APIKeyUpsertOne) UpdateDeepseekToolMode() *APIKeyUpsertOne {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.UpdateDeepseekToolMode()
+	})
+}
+
+// SetAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field.
+func (u *APIKeyUpsertOne) SetAnthropicCacheTTLMode(v string) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetAnthropicCacheTTLMode(v)
+	})
+}
+
+// UpdateAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateAnthropicCacheTTLMode() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateAnthropicCacheTTLMode()
 	})
 }
 
@@ -1963,6 +2019,20 @@ func (u *APIKeyUpsertBulk) SetDeepseekToolMode(v string) *APIKeyUpsertBulk {
 func (u *APIKeyUpsertBulk) UpdateDeepseekToolMode() *APIKeyUpsertBulk {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.UpdateDeepseekToolMode()
+	})
+}
+
+// SetAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field.
+func (u *APIKeyUpsertBulk) SetAnthropicCacheTTLMode(v string) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetAnthropicCacheTTLMode(v)
+	})
+}
+
+// UpdateAnthropicCacheTTLMode sets the "anthropic_cache_ttl_mode" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateAnthropicCacheTTLMode() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateAnthropicCacheTTLMode()
 	})
 }
 

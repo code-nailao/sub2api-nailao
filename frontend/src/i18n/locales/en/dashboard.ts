@@ -268,6 +268,15 @@ export default {
         hint: 'Config path: ~/.config/opencode/opencode.json (or opencode.jsonc), create if not exists. Use default providers (openai/anthropic/google) or custom provider_id. API Key can be configured directly or via /connect command. This is an example, adjust models and options as needed.',
       },
     },
+    moreSettings: 'More settings',
+    anthropicCacheTtl: {
+      label: 'Cache TTL',
+      hint: 'Off leaves the cache duration unchanged. A forced duration applies to both requests and billing.',
+      inherit: 'Follow global settings',
+      off: 'Off (no injection)',
+      fiveMinutes: 'Force 5 minutes',
+      oneHour: 'Force 1 hour'
+    },
     customKeyLabel: 'Custom Key',
     customKeyPlaceholder: 'Enter your custom key (min 16 chars)',
     customKeyHint: 'Only letters, numbers, underscores and hyphens allowed. Minimum 16 characters.',
@@ -685,6 +694,8 @@ export default {
       lowestSuffix: 'lowest'
     },
     toolbar: {
+      showOfficial: 'Show official prices',
+      clearSearch: 'Clear search',
       summary: '{models} models · {groups} groups',
       personalRate: 'Personal rate; group default {rate}x',
       imageRate: 'Image rate {rate}x',
@@ -706,11 +717,11 @@ export default {
       fixedPriceHint: 'Final fixed unit prices, charged 1:1 from balance. Group, personal and peak multipliers do not apply. Model tokens are billed separately.',
       quantityHint: 'OCR bills successfully recognized pages. ASR rounds each request’s audio duration up to whole seconds. TTS counts each Han character as two; other characters, including spaces, count as one.',
       names: {
-        search: 'Web search · Search',
-        fetch: 'Page retrieval · Fetch',
-        ocr: 'Text recognition · OCR',
-        asr: 'Speech recognition · ASR',
-        tts: 'Speech synthesis · TTS'
+        search: 'deepseek-tools-search',
+        fetch: 'deepseek-tools-fetch',
+        ocr: 'deepseek-tools-ocr',
+        asr: 'deepseek-tools-asr',
+        tts: 'deepseek-tools-tts'
       },
       units: {
         per_1k_requests: '/ 1,000 requests',
