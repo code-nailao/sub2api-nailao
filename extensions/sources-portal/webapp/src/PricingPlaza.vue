@@ -1,6 +1,4 @@
-<!-- 首页价格区：同源读取公开模型广场接口，渲染平台/分组标签、搜索、官方价开关与
-     每个分组一张卡片（语言 / 生图 / 视频各自表头）。请求中 / 成功 / 失败三态；
-     失败或空数据时静默回退到父组件通过 #fallback 提供的静态价格表。 -->
+<!-- 首页与 Main 共用模型视角、最低价展示和表格；推荐范围只收窄公开可见目录。 -->
 <template>
   <div>
     <!-- loading -->
@@ -54,7 +52,7 @@
                 :class="pillClass(activeGroupId === 'all')"
                 :aria-pressed="activeGroupId === 'all'"
                 @click="selectGroup('all')"
-              >全部分组</button>
+              >全部分组 <span class="text-[11px] font-normal opacity-70">最低价</span></button>
               <button
                 v-for="group in visibleGroupTags"
                 :key="group.id"
@@ -66,7 +64,7 @@
                 @click="selectGroup(group.id)"
               >
                 <span class="min-w-0 truncate">{{ group.name }}</span>
-                <span class="font-mono text-[11px] opacity-75">{{ group.rate_multiplier }}x</span>
+                <span class="font-mono text-[11px] opacity-75">{{ effectiveRate(group) }}x</span>
               </button>
               <button
                 v-if="groupLayout?.canCollapse"
@@ -84,25 +82,25 @@
               aria-hidden="true" inert
               class="pointer-events-none invisible absolute inset-x-0 top-0 flex h-0 flex-wrap items-center gap-1.5 overflow-hidden"
             >
-              <span data-row-leading class="pill">全部分组</span>
+              <span data-row-leading class="pill">全部分组 <span class="text-[11px] font-normal opacity-70">最低价</span></span>
               <span v-for="item in segmentGroups" :key="item.id" :data-row-id="item.id" class="pill max-w-[min(16rem,100%)]">
                 <span class="min-w-0 truncate">{{ item.name }}</span>
-                <span class="font-mono text-[11px] opacity-75">{{ item.rate_multiplier }}x</span>
+                <span class="font-mono text-[11px] opacity-75">{{ effectiveRate(item) }}x</span>
               </span>
               <span data-row-more class="absolute left-0 top-0 w-max rounded-xl px-3 py-1.5 text-[13px] font-medium"></span>
             </div>
           </div>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="text-xs text-gray-400 dark:text-dark-500">{{ visibleModelCount }} 个模型 · {{ visibleGroups.length }} 个分组</p>
+          <p class="text-xs text-gray-400 dark:text-dark-500">{{ filteredRows.length }} 个模型 · {{ allGroups.length }} 个分组</p>
           <div class="relative w-full sm:w-72">
             <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500" />
             <input
               v-model="search"
               type="search"
               class="input rounded-full py-1.5 pl-9 pr-9 text-[13px]"
-              placeholder="搜索模型或分组"
-              aria-label="搜索模型或分组"
+              placeholder="搜索模型"
+              aria-label="搜索模型"
             />
           </div>
         </div>
@@ -122,95 +120,18 @@
         </div>
       </div>
 
-      <!-- 无结果 -->
-      <div v-if="visibleGroups.length === 0" class="card p-10 text-center text-sm text-gray-500 dark:text-dark-400">
+      <p v-if="copyStatus" role="status" aria-live="polite" class="mb-3 text-sm text-gray-600 dark:text-dark-300">{{ copyStatus }}</p>
+      <PlazaResults
+        v-if="visibleSections.length > 0"
+        :sections="visibleSections"
+        :show-groups="activeGroupId === 'all'"
+        :is-group-mode="activeGroupId !== 'all'"
+        :show-official="showOfficial"
+        @select-group="selectGroup"
+        @copy-model="copyModel"
+      />
+      <div v-else class="card p-10 text-center text-sm text-gray-500 dark:text-dark-400">
         没有匹配的模型，换个关键字或分组试试。
-      </div>
-
-      <!-- 分组卡片 -->
-      <div v-else class="space-y-6">
-        <section v-for="view in visibleGroups" :key="view.id" class="card overflow-hidden">
-          <header class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-dark-700">
-            <div class="min-w-0">
-              <h3 class="truncate text-base font-semibold text-gray-900 dark:text-white">{{ view.name }}</h3>
-              <p v-if="view.description" class="mt-0.5 truncate text-xs text-gray-500 dark:text-dark-400">{{ view.description }}</p>
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <span class="badge badge-gray">{{ view.modelCount }} 个模型</span>
-              <span class="badge badge-primary font-mono">倍率 {{ view.rateLabel }}</span>
-            </div>
-          </header>
-
-          <!-- 语言模型 -->
-          <div v-if="view.language.length" class="plaza-subhead">
-            语言模型 <span class="plaza-unit">每 100 万 tokens</span>
-          </div>
-          <div v-if="view.language.length" class="table-container !rounded-none !border-x-0 !border-t-0">
-            <table class="table min-w-[760px] tabular-nums">
-              <thead>
-                <tr>
-                  <th class="w-[26%]">模型</th>
-                  <th class="w-[14%]">上下文</th>
-                  <th class="plaza-num-head">输入</th>
-                  <th class="plaza-num-head">输出</th>
-                  <th class="plaza-num-head">缓存写入</th>
-                  <th class="plaza-num-head">缓存读取</th>
-                </tr>
-              </thead>
-              <tbody>
-                <template v-for="m in view.language" :key="m.key">
-                  <tr v-for="(tier, ti) in m.tiers" :key="m.key + ti" class="align-top">
-                    <td v-if="ti === 0" :rowspan="m.tiers.length" class="align-middle">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="break-words font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
-                        <span v-for="b in m.badges" :key="b" class="plaza-badge-mini">{{ b }}</span>
-                      </div>
-                    </td>
-                    <td class="font-mono text-xs text-gray-500 dark:text-dark-400">{{ tier.context || '—' }}</td>
-                    <td class="plaza-num"><PlazaCell :paid="tier.input" :official="tier.official?.input" /></td>
-                    <td class="plaza-num"><PlazaCell :paid="tier.output" :official="tier.official?.output" /></td>
-                    <td class="plaza-num"><PlazaCell :paid="tier.cacheWrite" :extra="tier.cacheExtra" :official="tier.official?.cacheWrite" /></td>
-                    <td class="plaza-num"><PlazaCell :paid="tier.cacheRead" :official="tier.official?.cacheRead" /></td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- 生图模型 -->
-          <div v-if="view.image.length" class="plaza-subhead">生图模型 <span class="plaza-unit">每张</span></div>
-          <div v-if="view.image.length" class="table-container !rounded-none !border-x-0 !border-t-0">
-            <table class="table min-w-[420px] tabular-nums">
-              <thead><tr><th class="w-[70%]">模型</th><th class="plaza-num-head">价格</th></tr></thead>
-              <tbody>
-                <tr v-for="m in view.image" :key="m.key">
-                  <td>
-                    <span class="font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
-                    <span v-for="b in m.badges" :key="b" class="plaza-badge-mini ml-1.5">{{ b }}</span>
-                  </td>
-                  <td class="plaza-num"><PlazaCell :paid="m.price" :official="m.official" /></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- 视频模型 -->
-          <div v-if="view.video.length" class="plaza-subhead">视频模型 <span class="plaza-unit">每条</span></div>
-          <div v-if="view.video.length" class="table-container !rounded-none !border-x-0 !border-t-0">
-            <table class="table min-w-[420px] tabular-nums">
-              <thead><tr><th class="w-[70%]">模型</th><th class="plaza-num-head">价格</th></tr></thead>
-              <tbody>
-                <tr v-for="m in view.video" :key="m.key">
-                  <td>
-                    <span class="font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
-                    <span v-for="b in m.badges" :key="b" class="plaza-badge-mini ml-1.5">{{ b }}</span>
-                  </td>
-                  <td class="plaza-num"><PlazaCell :paid="m.price" :official="m.official" /></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
       </div>
     </div>
   </div>
@@ -222,19 +143,14 @@ import { observeGroupRows, type GroupRowsLayout } from "../../../sources-ui/obse
 import RecommendedGroupScope from "../../../sources-ui/RecommendedGroupScope.vue";
 import { readRecommendationSettings, resolveRecommendationScope, type RecommendationScope } from "../../../sources-ui/recommendationScope";
 import Icon from "./Icon.vue";
-import PlazaPlatformIcon from "./PlazaPlatformIcon.vue";
+import PlazaPlatformIcon from "../../../sources-ui/model-plaza/PlazaPlatformIcon.vue";
+import PlazaResults from "../../../sources-ui/model-plaza/PlazaResults.vue";
 import Toggle from "./Toggle.vue";
-import PlazaCell from "./PlazaCell.vue";
 import {
-  buildGroupView,
-  groupsForSegment,
-  searchGroups,
-  segmentLabel,
-  unwrapPlaza,
-  visibleSegments,
-  type PlazaData,
-  type PlazaGroup,
-} from "./plaza";
+  buildPlazaRows, CN_SEGMENT, createDomesticMatcher, effectiveRate, groupSegment,
+  isDomesticSection, rowSegment, sortPlatforms, type PlazaRow,
+} from "../../../sources-ui/model-plaza/plazaDisplay";
+import { segmentLabel, unwrapPlaza, type PlazaData, type PlazaGroup } from "./plaza";
 
 type State = "loading" | "ready" | "fallback";
 const state = ref<State>("loading");
@@ -242,7 +158,9 @@ const data = ref<PlazaData | null>(null);
 const platform = ref("all");
 const activeGroupId = ref<number | "all">("all");
 const search = ref("");
-const showOfficial = ref(false);
+const showOfficial = ref(true);
+const copyStatus = ref("");
+let copyAttempt = 0;
 let controller: AbortController | null = null;
 
 const rawGroups = computed<PlazaGroup[]>(() => data.value?.groups ?? []);
@@ -259,16 +177,25 @@ const recommendation = computed(() => resolveRecommendationScope(rawGroups.value
 const recommendedScopeActive = computed(() => recommendation.value.available);
 const allGroups = computed<PlazaGroup[]>(() => recommendation.value.groups);
 
-const platformTags = computed(() => ["all", ...visibleSegments(allGroups.value)]);
-function modelCount(groups: PlazaGroup[]): number {
-  return new Set(groups.flatMap((group) => group.models.map((model) => `${model.platform}:${model.name}`))).size;
-}
-const totalModels = computed(() => modelCount(allGroups.value));
-const platformTabs = computed(() => platformTags.value.slice(1).map((platform) => ({
-  platform,
-  count: modelCount(groupsForSegment(allGroups.value, platform)),
-})));
-const segmentGroups = computed(() => groupsForSegment(allGroups.value, platform.value));
+const isDomestic = computed(() => createDomesticMatcher(data.value?.cn_prefixes));
+const allRows = computed(() => buildPlazaRows(allGroups.value, "all"));
+const totalModels = computed(() => allRows.value.length);
+const platformTabs = computed(() => {
+  const counts = new Map<string, number>();
+  for (const row of allRows.value) {
+    const segment = rowSegment(row, isDomestic.value);
+    counts.set(segment, (counts.get(segment) ?? 0) + 1);
+  }
+  return sortPlatforms([...counts.keys()]).map((platform) => ({ platform, count: counts.get(platform) ?? 0 }));
+});
+const platformTags = computed(() => ["all", ...platformTabs.value.map((tab) => tab.platform)]);
+const cnGroupIds = computed(() => new Set(allGroups.value
+  .filter((group) => groupSegment(group, isDomestic.value) === CN_SEGMENT).map((group) => group.id)));
+const segmentGroups = computed(() => {
+  if (platform.value === "all") return allGroups.value;
+  if (platform.value === CN_SEGMENT) return allGroups.value.filter((group) => cnGroupIds.value.has(group.id));
+  return allGroups.value.filter((group) => group.platform === platform.value && !cnGroupIds.value.has(group.id));
+});
 const groupRowRef = ref<HTMLElement | null>(null);
 const groupMeasureRef = ref<HTMLElement | null>(null);
 const groupLayout = ref<GroupRowsLayout | null>(null);
@@ -295,17 +222,38 @@ const visibleGroupTags = computed(() => {
   });
 });
 const hiddenGroupCount = computed(() => groupLayout.value?.hiddenCount ?? 0);
-const filteredGroups = computed(() => {
-  let groups = segmentGroups.value;
-  if (activeGroupId.value !== "all") groups = groups.filter((g) => g.id === activeGroupId.value);
-  return searchGroups(groups, search.value);
+const rows = computed(() => buildPlazaRows(allGroups.value, activeGroupId.value));
+const filteredRows = computed(() => {
+  let list = rows.value;
+  if (platform.value !== "all") list = list.filter((row) => rowSegment(row, isDomestic.value) === platform.value);
+  const query = search.value.trim().toLowerCase();
+  if (query) list = list.filter((row) => row.name.toLowerCase().includes(query));
+  return list;
 });
-const visibleModelCount = computed(() => modelCount(filteredGroups.value));
-const visibleGroups = computed(() => filteredGroups.value.map((group) => buildGroupView(group, showOfficial.value)));
+const visibleSections = computed(() => {
+  const bySegment = new Map<string, PlazaRow[]>();
+  for (const row of filteredRows.value) {
+    const segment = rowSegment(row, isDomestic.value);
+    const list = bySegment.get(segment) ?? [];
+    list.push(row);
+    bySegment.set(segment, list);
+  }
+  return sortPlatforms([...bySegment.keys()]).map((platform) => {
+    const rows = bySegment.get(platform) ?? [];
+    return {
+      platform, label: segmentLabel(platform), rows,
+      note: isDomesticSection(rows, isDomestic.value)
+        ? data.value?.cn_note?.trim() || "按人民币定价，余额按 1:1 扣减" : "",
+    };
+  });
+});
 
-function selectPlatform(seg: string) {
-  platform.value = seg;
-  activeGroupId.value = "all";
+function selectPlatform(segment: string) {
+  platform.value = segment;
+  if (activeGroupId.value !== "all") {
+    const group = allGroups.value.find((group) => group.id === activeGroupId.value);
+    if (!group || (segment !== "all" && groupSegment(group, isDomestic.value) !== segment)) activeGroupId.value = "all";
+  }
 }
 function selectGroup(id: number | "all") {
   if (id === "all") {
@@ -314,8 +262,18 @@ function selectGroup(id: number | "all") {
   }
   const group = allGroups.value.find((group) => group.id === id);
   if (!group) return;
-  platform.value = group.platform;
+  platform.value = groupSegment(group, isDomestic.value);
   activeGroupId.value = id;
+}
+async function copyModel(name: string) {
+  const attempt = ++copyAttempt;
+  copyStatus.value = "";
+  try {
+    await navigator.clipboard.writeText(name);
+    if (attempt === copyAttempt) copyStatus.value = `已复制模型名称：${name}`;
+  } catch {
+    if (attempt === copyAttempt) copyStatus.value = "复制失败，请手动选择模型名称复制。";
+  }
 }
 function pillClass(active: boolean): string {
   return active
@@ -391,20 +349,5 @@ onBeforeUnmount(() => controller?.abort());
   .segment, .pill {
     min-height: 44px;
   }
-}
-.plaza-subhead {
-  @apply flex items-center gap-2 px-5 pt-4 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-dark-400;
-}
-.plaza-unit {
-  @apply font-normal normal-case text-gray-400 dark:text-dark-500;
-}
-.plaza-num-head {
-  @apply text-right;
-}
-.plaza-num {
-  @apply text-right font-mono;
-}
-.plaza-badge-mini {
-  @apply inline-flex rounded-md bg-gray-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-gray-500 dark:bg-dark-700/70 dark:text-dark-300;
 }
 </style>

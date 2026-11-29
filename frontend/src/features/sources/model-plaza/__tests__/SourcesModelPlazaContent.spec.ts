@@ -53,7 +53,7 @@ describe('Main model plaza recommendation scope', () => {
   function mountContent() {
     wrapper = mount(SourcesModelPlazaContent, {
       props: { response: { description: '', groups: catalog }, loading: false },
-      global: { stubs: { Icon: true, PlatformIcon: true, PlazaModelTable: true } }
+      global: { stubs: { Icon: true, PlazaResults: true } }
     })
     return wrapper
   }

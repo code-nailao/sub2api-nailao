@@ -25,3 +25,20 @@ node --test extensions/sources-ui/recommendationScope.test.mjs
 ```
 
 Main’s `RecommendedGroupScope.spec.ts` checks the shared component and `SourcesModelPlazaContent.spec.ts` checks its complete page integration, including initial and asynchronously configured `all` scope.
+
+## Shared model results and prices
+
+`model-plaza/PlazaResults.vue` and `model-plaza/PlazaModelTable.vue` render the same model results on Main and the Portal homepage. `plazaDisplay.ts` supplies their shared model and price selection rules; `pricing.ts` resolves interval price overrides and multipliers. Platform icons and table labels also live in this directory. Pages still own API loading, the selected scope and the recommendation control described above.
+
+Models are deduplicated by platform and model name. Search matches model names only. Within the current scope, the default row uses the offering with the lowest first-tier input price after its multiplier. All prices in that row come from that same offering; output and cache prices are not separately minimized across groups. Selecting a group uses that group's offering instead. Official reference prices are shown by default (the homepage has a visibility toggle); both pages share cache prices, price tiers and multiplier display.
+
+Main starts with all visible groups, while Portal starts with the recommended scope when available. Sharing the table does not change either default, the backend recommendation settings or the lower-right scope control.
+
+Run the shared display checks from the repository root:
+
+```sh
+node --test extensions/sources-ui/model-plaza/plazaDisplay.test.mjs
+pnpm --dir frontend test:run src/features/sources/model-plaza/__tests__/SharedPlazaTable.spec.ts
+```
+
+Verify both pages in the browser after changing the shared components, including scope changes, a selected group, official-price visibility, search, cache tiers and narrow screens.
