@@ -912,6 +912,8 @@ export default {
         addCustomMethod: '添加方式',
         customMethodType: '支付方式',
         customMethodUpstreamType: '上游 type',
+        methodDisplayNames: '支付方式名称',
+        methodDisplayNamesHint: '留空使用默认名称，仅影响充值页显示。同一方式有多个实例时，使用排序最靠前的非空名称。',
         customMethodDisplayName: '显示名称',
         customMethodDisplayNamePlaceholder: '如：信用卡',
         stripeWebhookHint: '请在 Stripe Dashboard 中将以下地址配置为 Webhook 端点：',

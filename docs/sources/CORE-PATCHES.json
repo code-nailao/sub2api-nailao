@@ -3929,12 +3929,21 @@
       ]
     },
     {
+      "path": "backend/internal/service/payment_config_limits.go",
+      "features": [
+        "payment_method_display_names"
+      ],
+      "sha256": "0b42798ca0e72d3bd5e24319dcf650f7a593ecec8871a63950127b98628c7e30",
+      "reason": "Uses the fork’s payment display name resolver in the existing method limits response, preserving provider selection, currency and limit behavior."
+    },
+    {
       "path": "backend/internal/service/payment_config_providers.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_display_names"
       ],
-      "sha256": "da04a0cf9d62f7da09104879c342da4043c3e736866e6eee0c57e444e2808497",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "d35b83271d1e7b370971f1abbd2681c7effa0b43788a55274522a76e859a9cc8",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Validates submitted display names against the provider’s supported methods on create and update while retaining omitted values from older clients."
     },
     {
       "path": "backend/internal/service/payment_config_service_test.go",
@@ -4307,6 +4316,22 @@
       ],
       "sha256": "7a0a6b97566f1b7adb10d43b37e2931e584665d1b583295a5eb49876b6b2f128",
       "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+    },
+    {
+      "path": "backend/internal/service/sources_payment_method_names.go",
+      "features": [
+        "payment_method_display_names"
+      ],
+      "sha256": "09314249c8bbcf9b86674768621c9da10d78b30140d485d0b1f30804a4395940",
+      "reason": "Validates and resolves per-instance presentation names from existing payment configuration. Uses explicit names by instance sort order and ID, then legacy EasyPay custom names."
+    },
+    {
+      "path": "backend/internal/service/sources_payment_method_names_test.go",
+      "features": [
+        "payment_method_display_names"
+      ],
+      "sha256": "e54f8f2a0904c09a3178c84396134bc66d252dd678c392dbed3f63accf1eb4e1",
+      "reason": "Covers editing and clearing labels on a native provider, stable precedence, legacy fallback and validation of the public method keys and label length."
     },
     {
       "path": "backend/internal/service/sources_runtime_test.go",
@@ -5302,19 +5327,28 @@
     {
       "path": "frontend/src/components/payment/PaymentMethodSelector.vue",
       "features": [
-        "mobile_payment_labels",
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_display_names"
       ],
-      "sha256": "f787c6e0d9569ef12feacd5ae4f4a2a02533a1d2ef0dac6af0c479a2e6d90ffe",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Shows full blockchain network names in the payment method selector on mobile screens."
+      "sha256": "8d968984ff3d5595d648c87b20dfae59651d3f3eb67d0279ba2203ebd5dfba2a",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Keeps the icon and short payment label on one line in a responsive grid, with the full configured label available on the button."
     },
     {
       "path": "frontend/src/components/payment/PaymentProviderDialog.vue",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_display_names"
       ],
-      "sha256": "e8d203bb6fa0b89d5c7306fad600fe6ccba880b19868f3c2d25205f51e5bcb67",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "030cd4556425c3c7a314a167674bcd96a99535b82f586a27728bd7d5660eba78",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Edits and clears names for a provider’s selected methods, with one public Stripe name and the existing EasyPay custom editor preserved."
+    },
+    {
+      "path": "frontend/src/components/payment/PaymentProviderList.vue",
+      "features": [
+        "payment_method_display_names"
+      ],
+      "sha256": "fbb5bc95d69e0c56dc8482c9aa0a4013a10fe812d2d535b5e70ce5f0ce81645d",
+      "reason": "Enables the native USDT provider card for editing when a supported network is globally enabled."
     },
     {
       "path": "frontend/src/components/payment/PaymentStatusPanel.vue",
@@ -5327,11 +5361,27 @@
     {
       "path": "frontend/src/components/payment/__tests__/PaymentMethodSelector.spec.ts",
       "features": [
-        "mobile_payment_labels",
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_display_names"
       ],
-      "sha256": "cb6b8a6f57ee89b555065cd23847c98c8185773d9c1009ef79366af7bb6dc3d6",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Shows full blockchain network names in the payment method selector on mobile screens. Tests for this behaviour."
+      "sha256": "b2b4ce06eb5de3233aba465cdf9fb94d6773e051457789c16d4df693f166444a",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Checks that the responsive method grid retains configured labels and selection behavior."
+    },
+    {
+      "path": "frontend/src/components/payment/__tests__/PaymentProviderDialog.spec.ts",
+      "features": [
+        "payment_method_display_names"
+      ],
+      "sha256": "3efe291a42801346cf662d72e94176bf0f9cc4998d79ccf7c35aa5cdad633ab6",
+      "reason": "Exercises loading, saving and clearing per-method names without changing method identifiers, and the single Stripe naming option."
+    },
+    {
+      "path": "frontend/src/components/payment/__tests__/PaymentProviderList.spec.ts",
+      "features": [
+        "payment_method_display_names"
+      ],
+      "sha256": "aca7618b59f423ad84d699c4d200b6989d12f2617b26b3300d7a3f46a04e45cb",
+      "reason": "Exercises native USDT card editability and forwarding of the edit action when a supported network is enabled."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentStatusPanel.spec.ts",
@@ -5859,10 +5909,11 @@
         "monitor_timing",
         "model_plaza_cn_note",
         "key_recommended_groups",
-        "shared_recommendation_scope"
+        "shared_recommendation_scope",
+        "payment_method_display_names"
       ],
-      "sha256": "cfb36040d8e4689e768d2e0e483da8b176c4a66f46cc028cc2bfeab39ceb2673",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza."
+      "sha256": "e47117e043448710cb5fda2272e59ff19823e59b4959f1360a31df14c2858409",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -5923,10 +5974,11 @@
     {
       "path": "frontend/src/i18n/locales/en/misc.ts",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_display_names"
       ],
-      "sha256": "12cde657f7ee6be3ec3ab4347dfc93352b1fa7d564250747541222dbda7eecda",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings."
+      "sha256": "dec7fbeee05fdd3390f3e5ae1c275736c940f336201addcf16d50741d733ae91",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/pendingCharges.ts",
@@ -5989,10 +6041,11 @@
         "monitor_timing",
         "model_plaza_cn_note",
         "key_recommended_groups",
-        "shared_recommendation_scope"
+        "shared_recommendation_scope",
+        "payment_method_display_names"
       ],
-      "sha256": "21d80432d455563d91d0d39100959f1f82a8cb164604b4e48595008fb3671c4e",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups."
+      "sha256": "081f4bc45f29a68fc7d4abd92c7c4ab33ef475ffb543528b645d1c2db6408d6c",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -6053,10 +6106,11 @@
     {
       "path": "frontend/src/i18n/locales/zh/misc.ts",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_display_names"
       ],
-      "sha256": "ee8cddee065d05d8d775190cd61f5c51379862c6c4a431f95edd5c7ca9943f5d",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings."
+      "sha256": "427618e742a55b7872dd3c75defedd3d1e98c4dca110172247707e33d40af2c2",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/pendingCharges.ts",

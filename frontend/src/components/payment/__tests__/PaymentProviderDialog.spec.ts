@@ -96,6 +96,43 @@ function mountDialog(options: { editing?: ProviderInstance | null } = {}) {
   })
 }
 
+describe('PaymentProviderDialog display names', () => {
+  it('loads, saves and clears labels without changing payment types', async () => {
+    const provider = providerFactory({
+      provider_key: 'bepusdt',
+      name: 'USDT',
+      config: { apiBase: 'https://pay.example.com', methodDisplayNames: '{"usdt_arbitrum":"Custom USDT"}' },
+      supported_types: ['usdt_arbitrum', 'usdt_tron'],
+    })
+    const wrapper = mountDialog({ editing: provider })
+    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    await nextTick()
+    const input = wrapper.get<HTMLInputElement>('#payment-name-usdt_arbitrum')
+    expect(input.element.value).toBe('Custom USDT')
+    await input.setValue('  USDT-Arbitrum  ')
+    await wrapper.get('form').trigger('submit')
+    const first = wrapper.emitted('save')?.[0]?.[0] as { supported_types: string[]; config: Record<string, string> }
+    expect(first.supported_types).toEqual(provider.supported_types)
+    expect(JSON.parse(first.config.methodDisplayNames)).toEqual({ usdt_arbitrum: 'USDT-Arbitrum' })
+    await input.setValue('')
+    await wrapper.get('form').trigger('submit')
+    const cleared = wrapper.emitted('save')?.[1]?.[0] as { config: Record<string, string> }
+    expect(cleared.config.methodDisplayNames).toBe('{}')
+    wrapper.unmount()
+  })
+
+  it('offers the public Stripe label rather than its internal card methods', async () => {
+    const provider = providerFactory({ provider_key: 'stripe', name: 'Stripe', supported_types: ['card', 'link'] })
+    const wrapper = mountDialog({ editing: provider })
+    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    await nextTick()
+    expect(wrapper.find('#payment-name-stripe').exists()).toBe(true)
+    expect(wrapper.find('#payment-name-card').exists()).toBe(false)
+    expect(wrapper.find('#payment-name-link').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
 describe('PaymentProviderDialog callback URLs', () => {
   it.each([
     ['https://notify.example.com/', 'https://return.example.com///', 'https://notify.example.com', 'https://return.example.com'],
