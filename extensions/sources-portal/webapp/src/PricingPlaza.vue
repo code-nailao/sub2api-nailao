@@ -18,6 +18,27 @@
     <div v-else>
       <!-- 工具栏 -->
       <div class="mb-6 space-y-4 rounded-2xl border border-gray-200/70 bg-white p-4 shadow-sm dark:border-dark-700/60 dark:bg-dark-800/50">
+        <div
+          v-if="recommendedScopeActive"
+          role="group"
+          aria-label="分组范围"
+          class="inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-gray-50/90 p-1.5 ring-1 ring-inset ring-gray-200/60 dark:bg-dark-900/40 dark:ring-dark-700/60"
+        >
+          <button
+            type="button"
+            class="pill max-w-full break-words"
+            :class="pillClass(!showAllGroups)"
+            :aria-pressed="!showAllGroups"
+            @click="showAllGroups = false"
+          >{{ recommendedLabel }}</button>
+          <button
+            type="button"
+            class="pill"
+            :class="pillClass(showAllGroups)"
+            :aria-pressed="showAllGroups"
+            @click="showAllGroups = true"
+          >全部分组</button>
+        </div>
         <div class="flex flex-wrap items-center gap-1 rounded-2xl bg-gray-50/90 p-1.5 ring-1 ring-inset ring-gray-200/60 dark:bg-dark-900/40 dark:ring-dark-700/60">
           <button
             type="button"
@@ -88,19 +109,10 @@
           </div>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 pt-3 dark:border-dark-700/60">
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <label
-              v-if="recommendedScopeActive"
-              class="flex items-center gap-2 text-sm text-gray-600 dark:text-dark-300"
-            >
-              <Toggle v-model="showAllGroups" />
-              <span>显示全部分组</span>
-            </label>
-            <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-dark-300">
-              <Toggle v-model="showOfficial" />
-              <span>显示官方价格</span>
-            </label>
-          </div>
+          <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-dark-300">
+            <Toggle v-model="showOfficial" />
+            <span>显示官方价格</span>
+          </label>
         </div>
       </div>
 
@@ -227,12 +239,13 @@ let controller: AbortController | null = null;
 
 const rawGroups = computed<PlazaGroup[]>(() => data.value?.groups ?? []);
 // The admin's recommended groups (shared with the create-key dialog) open the list;
-// a switch reveals everything. Without a usable recommendation the list is unchanged.
+// the scope buttons reveal everything. Without a usable recommendation the list is unchanged.
 const recommendedIds = ref<number[]>([]);
+const recommendedLabel = ref("站长推荐");
 const showAllGroups = ref(false);
 const recommendedGroups = computed(() => restrictGroups(rawGroups.value, recommendedIds.value));
 const recommendedScopeActive = computed(
-  () => recommendedGroups.value.length > 0 && recommendedGroups.value.length < rawGroups.value.length,
+  () => rawGroups.value.some((group) => recommendedIds.value.includes(group.id)),
 );
 const allGroups = computed<PlazaGroup[]>(() =>
   recommendedScopeActive.value && !showAllGroups.value ? recommendedGroups.value : rawGroups.value,
@@ -328,6 +341,8 @@ async function fetchRecommended() {
     if (Array.isArray(ids)) {
       recommendedIds.value = ids.filter((id) => Number.isInteger(id) && id > 0);
     }
+    const label = payload?.key_recommended_label;
+    recommendedLabel.value = typeof label === "string" && label.trim() ? label.trim() : "站长推荐";
   } catch {
     // Settings unavailable: keep the full list.
   }

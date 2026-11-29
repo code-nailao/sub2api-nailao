@@ -32,11 +32,14 @@ const groups = [
   { id: 2, name: "Additional", platform: "anthropic", rate_multiplier: 1, models: [] },
 ];
 
-async function mountPlaza(t, { catalog = groups, recommended = [1] } = {}) {
+async function mountPlaza(t, { catalog = groups, recommended = [1], label } = {}) {
   t.mock.method(globalThis, "fetch", async (path) => ({
     ok: true,
     json: async () => ({
-      data: path === "/api/v1/model-plaza" ? { groups: catalog } : { key_recommended_group_ids: recommended },
+      data: path === "/api/v1/model-plaza" ? { groups: catalog } : {
+        key_recommended_group_ids: recommended,
+        key_recommended_label: label,
+      },
     }),
   }));
   let state;
@@ -138,4 +141,54 @@ test("changing platform collapses the group preview", async (t) => {
   await nextTick();
   assert.equal(state.groupsExpanded.value, false);
   assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [2]);
+});
+
+test("uses the configured scope label and preserves search while clearing an unavailable selection", async (t) => {
+  const catalog = groups.map((group) => ({ ...group, name: `Shared ${group.name}` }));
+  const state = await mountPlaza(t, { catalog, label: "  自用推荐  " });
+  assert.equal(state.recommendedLabel.value, "自用推荐");
+  assert.equal(state.recommendedScopeActive.value, true);
+  assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [1]);
+
+  state.showAllGroups.value = true;
+  state.search.value = "Shared";
+  await nextTick();
+  state.selectGroup(2);
+  await nextTick();
+  assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [2]);
+
+  state.showAllGroups.value = false;
+  await nextTick();
+  assert.equal(state.search.value, "Shared");
+  assert.equal(state.platform.value, "all");
+  assert.equal(state.activeGroupId.value, "all");
+  assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [1]);
+});
+
+test("uses the create-key default label for missing, blank or non-string settings", async (t) => {
+  for (const label of [undefined, "", "  ", null, 42]) {
+    await t.test(`label ${JSON.stringify(label)}`, async (t) => {
+      const state = await mountPlaza(t, { label });
+      assert.equal(state.recommendedLabel.value, "站长推荐");
+    });
+  }
+});
+
+test("keeps the recommendation scope available when it covers every visible group", async (t) => {
+  const state = await mountPlaza(t, { recommended: [1, 2] });
+  assert.equal(state.recommendedScopeActive.value, true);
+  assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [1, 2]);
+  state.showAllGroups.value = true;
+  await nextTick();
+  assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [1, 2]);
+});
+
+test("falls back to all groups without a recommendation that matches the public catalog", async (t) => {
+  for (const recommended of [[], [999]]) {
+    await t.test(`recommended ${JSON.stringify(recommended)}`, async (t) => {
+      const state = await mountPlaza(t, { recommended });
+      assert.equal(state.recommendedScopeActive.value, false);
+      assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [1, 2]);
+    });
+  }
 });
