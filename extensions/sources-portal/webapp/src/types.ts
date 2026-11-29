@@ -3,6 +3,7 @@ export interface HomeConfig {
   logo_light: string;
   logo_dark: string;
   doc_url: string;
+  status_url?: string;
   welfare_path: string;
   brand: {
     sections: {

@@ -363,7 +363,7 @@ function addPricingRow() {
           <header>
             <h2 class="text-base font-semibold">基础信息</h2>
             <p class="text-xs text-slate-500">
-              站点名称、Logo 与首页各区域的显示开关。
+              站点名称、Logo、导航链接与首页各区域的显示开关。
             </p>
           </header>
           <div class="grid gap-4 sm:grid-cols-2">
@@ -388,6 +388,16 @@ function addPricingRow() {
                 class="input"
                 aria-label="文档地址"
               />
+            </label>
+            <label class="block">
+              <span class="input-label">服务状态地址</span>
+              <input
+                v-model="config!.status_url"
+                class="input"
+                placeholder="/monitor"
+                aria-label="服务状态地址"
+              />
+              <span class="input-hint">支持站内路径、页内锚点或 HTTPS 地址；留空跳转首页服务区域。</span>
             </label>
             <label class="block">
               <span class="input-label">站内福利中心路径</span>

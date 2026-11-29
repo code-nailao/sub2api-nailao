@@ -17,7 +17,7 @@
 
 | 能力 | 相对原版的改动 | 入口 / 说明 |
 | --- | --- | --- |
-| 品牌、主题、首页 | Sources 品牌；8 套本地色板和深浅色，首页与控制台同源同步；独立首页与内容编辑器；价格区同源读取公开模型广场，与主站共用模型表格、价格展示和搜索规则，默认从管理员推荐分组中展示模型，可一键切换全部分组；推荐按钮与创建密钥弹窗共用后台名单和文字，首页和模型广场使用同一右下角切换组件；分组筛选在两行内能放下时全显，超过两行才折叠；接口不可用时回退静态价格表；福利按钮只导航 | `extensions/sources-brand`、`extensions/sources-portal`、`extensions/sources-ui`、`frontend/src/features/sources/`；[主题偏好](docs/sources/THEME-PREFERENCES.md) |
+| 品牌、主题、首页 | Sources 品牌；8 套本地色板和深浅色，首页与控制台同源同步；独立首页与内容编辑器，顶部服务状态与文档链接可在后台配置并发布；价格区同源读取公开模型广场，与主站共用模型表格、价格展示和搜索规则，默认从管理员推荐分组中展示模型，可一键切换全部分组；推荐按钮与创建密钥弹窗共用后台名单和文字，首页和模型广场使用同一右下角切换组件；分组筛选在两行内能放下时全显，超过两行才折叠；接口不可用时回退静态价格表；福利按钮只导航 | `extensions/sources-brand`、`extensions/sources-portal`、`extensions/sources-ui`、`frontend/src/features/sources/`；[主题偏好](docs/sources/THEME-PREFERENCES.md) |
 | API 域名的主站提示 | 直接用浏览器打开 API 域名时，404 JSON 的错误信息里附带主站地址；状态码、类型和模型接口不变 | `deploy/nginx/sub2api-api-only-locations.conf` |
 | 公开价格适配器 | 独立服务读取已有模型广场，只发布显式选择的模型与分组；支持多模型族文本报价，将价格转换为人民币并输出标准价格 JSON；显式分时规则在本地按当前时段计算，报价版本在调价边界推进，源快照限时有效；不持有登录凭据、不参与主站计费 | [独立价格服务](extensions/sources-pricing-feed/README.md) |
 | 上游账号余额 | 账号列表增加上游钱包余额列和配置抽屉；支持 New API 个人访问令牌和 Sub2API 复用账号 Key 两种来源；来源加密存于 Portal；凭据、地址或代理变化需要重新确认关联；查询失败不显示为 0；只改模型映射等元数据时保留已验证的绑定和快照 | `account_wallet*`、`features/sources/balances`、Portal；[上游余额](docs/sources/UPSTREAM-BALANCE.md) |

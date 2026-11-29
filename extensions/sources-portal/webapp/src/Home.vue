@@ -48,7 +48,7 @@
             class="home-nav-link"
             >{{ t("home.nav.pricing") }}</a
           >
-          <a href="#status" class="home-nav-link">{{ t("home.nav.status") }}</a>
+          <a v-bind="statusLinkBinding" class="home-nav-link">{{ t("home.nav.status") }}</a>
           <a
             v-if="docUrl"
             :href="docUrl"
@@ -465,11 +465,6 @@
           >
             {{ t("home.pricing.title") }}
           </h2>
-          <p
-            class="inline-block rounded-full border border-slate-100 bg-slate-50 px-4 py-2 text-xs tracking-wide text-slate-500 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-300"
-          >
-            {{ t("home.pricing.note") }}
-          </p>
         </div>
 
         <div
@@ -656,7 +651,6 @@ const text: Record<string, string> = {
   "home.switchToDark": "切换深色",
   "home.footer.allRightsReserved": "保留所有权利。",
   "home.pricing.title": "透明定价",
-  "home.pricing.note": "实际价格以控制台分组与模型价格为准",
 };
 const t = (key: string) => text[key] || key;
 function mainURL(path: string) {
@@ -674,6 +668,9 @@ const secondaryCtaBinding = computed(() =>
   linkBinding(brand.value.secondary_cta_url || "#pricing"),
 );
 const footerLinkBinding = linkBinding;
+const statusLinkBinding = computed(() =>
+  linkBinding(props.config.status_url || "#status"),
+);
 function openWelfare() {
   window.open(mainURL(props.config.welfare_path), "_top");
 }
