@@ -289,7 +289,7 @@ jobs:
         run: npm exec --yes --package=pnpm@9.15.9 -- pnpm --dir extensions/sources-portal/webapp install --frozen-lockfile
       - name: Portal page script tests
         working-directory: extensions/sources-portal
-        run: node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs settings.test.mjs webapp/src/plaza.test.mjs webapp/src/PricingPlaza.test.mjs ../sources-ui/groupRows.test.mjs
+        run: node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs settings.test.mjs webapp/src/plaza.test.mjs webapp/src/PricingPlaza.test.mjs ../sources-ui/groupRows.test.mjs ../sources-ui/recommendationScope.test.mjs
       - name: Fetch and verify the fixed upstream baseline
         run: python3 scripts/sources_extensions/fetch_baseline.py
       - uses: actions/setup-go@v6

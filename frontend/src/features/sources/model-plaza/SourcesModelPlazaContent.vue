@@ -44,9 +44,13 @@
         :rows="filteredRows"
         :all-rows="allRows"
         :cn-group-ids="cnGroupIds"
+        :scope="selectedScope"
+        :recommendation-available="recommendation.available"
+        :recommendation-label="recommendationSettings.label"
         @update:platform="onPlatformChange"
         @update:group-id="onGroupChange"
         @update:search="searchQuery = $event"
+        @update:scope="selectedScope = $event"
       />
 
       <!-- 按平台分节的模型清单：一个模型只出现一次 -->
@@ -121,6 +125,12 @@ import {
 } from './plazaDisplay'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
+import {
+  readRecommendationSettings,
+  resolveRecommendationScope,
+  type RecommendationScope
+} from '../../../../../extensions/sources-ui/recommendationScope'
 import { platformBorderStrongClass, platformLabel } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
 
@@ -134,14 +144,25 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const authStore = useAuthStore()
+const appStore = useAppStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const searchQuery = ref('')
+// Main keeps its complete catalog until the user explicitly selects recommendations.
+const selectedScope = ref<RecommendationScope>('all')
 
 const searchActive = computed(() => searchQuery.value.trim() !== '')
-const groups = computed(() => props.response?.groups ?? [])
+// The page shell loads public settings; asynchronous updates do not change the chosen scope.
+const recommendationSettings = computed(() => readRecommendationSettings(
+  appStore.cachedPublicSettings,
+  t('keys.groupScope.recommendedDefault')
+))
+const recommendation = computed(() => resolveRecommendationScope(
+  props.response?.groups ?? [], recommendationSettings.value.ids, selectedScope.value
+))
+const groups = computed(() => recommendation.value.groups)
 const isAllGroups = computed(() => selectedGroupId.value === 'all')
 const selectedGroup = computed<ModelPlazaGroup | null>(() =>
   isAllGroups.value ? null : (groups.value.find((g) => g.id === selectedGroupId.value) ?? null)

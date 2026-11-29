@@ -1,7 +1,7 @@
 import sourcesBrand from '../../sources-brand/tokens.mjs'
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ["./index.html", "./src/**/*.{vue,js,ts,jsx,tsx}"],
+  content: ["./index.html", "./src/**/*.{vue,js,ts,jsx,tsx}", "../../sources-ui/**/*.{vue,ts}"],
   darkMode: "class",
   theme: {
     extend: {

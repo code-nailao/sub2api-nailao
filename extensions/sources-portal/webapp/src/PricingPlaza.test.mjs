@@ -25,7 +25,9 @@ const compiled = compileScript(descriptor, { id: "pricing-plaza-regression" });
 const javascript = ts.transpileModule(compiled.content, {
   compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
 }).outputText.replace(/from (["'])([^"']+)\1/g, (_, quote, specifier) => {
-  const target = specifier.endsWith("/observeGroupRows")
+  const target = specifier.endsWith("/recommendationScope")
+    ? new URL("../../../sources-ui/recommendationScope.ts", import.meta.url).href
+    : specifier.endsWith("/observeGroupRows")
     ? observerModule
     : specifier.endsWith(".vue")
     ? "data:text/javascript,export default {}"

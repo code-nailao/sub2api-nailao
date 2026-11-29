@@ -91,65 +91,76 @@
       <p class="text-xs text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.toolbar.summary', { models: modelCount, groups: groups.length }) }}
       </p>
-      <div class="flex items-center gap-1.5">
-        <div class="relative w-full sm:w-72">
-          <Icon name="search" size="sm" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500" />
-          <input
-            :value="search"
-            type="text"
-            :placeholder="t('modelPlaza.filters.searchPlaceholder')"
-            class="input rounded-full py-1.5 pl-9 pr-9 text-[13px]"
-            @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
-          />
-          <button
-            v-if="search"
-            type="button"
-            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 dark:text-dark-500 dark:hover:text-gray-300"
-            @click="$emit('update:search', '')"
-          >
-            <Icon name="x" size="xs" class="h-3.5 w-3.5" />
-          </button>
-        </div>
+      <RecommendedGroupScope
+        :model-value="scope"
+        :available="recommendationAvailable"
+        :label="recommendationLabel"
+        :all-label="t('keys.groupScope.all')"
+        :aria-label="t('keys.groupScope.aria')"
+        @update:model-value="$emit('update:scope', $event)"
+      >
+        <template #footer-controls>
+          <div class="flex min-w-0 items-center gap-1.5">
+            <div class="relative w-full sm:w-72">
+              <Icon name="search" size="sm" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500" />
+              <input
+                :value="search"
+                type="text"
+                :placeholder="t('modelPlaza.filters.searchPlaceholder')"
+                class="input rounded-full py-1.5 pl-9 pr-9 text-[13px]"
+                @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
+              />
+              <button
+                v-if="search"
+                type="button"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 dark:text-dark-500 dark:hover:text-gray-300"
+                @click="$emit('update:search', '')"
+              >
+                <Icon name="x" size="xs" class="h-3.5 w-3.5" />
+              </button>
+            </div>
 
-        <details ref="exportMenu" class="group relative">
-          <summary
-            class="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-dark-500 dark:hover:bg-dark-700/60 dark:hover:text-dark-200 [&::-webkit-details-marker]:hidden"
-            :title="t('modelPlaza.export.title')"
-            :aria-label="t('modelPlaza.export.title')"
-          >
-            <Icon name="download" size="sm" />
-          </summary>
-          <div class="absolute right-0 z-30 mt-1 w-72 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg dark:border-dark-700 dark:bg-dark-800">
-            <button
-              type="button"
-              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-gray-700 transition-colors hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-700/60"
-              @click="exportCsv('view')"
-            >
-              <Icon name="download" size="xs" class="h-3.5 w-3.5 text-gray-400 dark:text-dark-500" />
-              {{ t('modelPlaza.export.view') }}
-            </button>
-            <button
-              type="button"
-              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-gray-700 transition-colors hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-700/60"
-              @click="exportCsv('all-groups')"
-            >
-              <Icon name="download" size="xs" class="h-3.5 w-3.5 text-gray-400 dark:text-dark-500" />
-              {{ t('modelPlaza.export.allGroups') }}
-            </button>
-            <button
-              type="button"
-              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-gray-700 transition-colors hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-700/60"
-              @click="copyApi"
-            >
-              <Icon name="link" size="xs" class="h-3.5 w-3.5 text-gray-400 dark:text-dark-500" />
-              {{ t('modelPlaza.export.copyApi') }}
-            </button>
-            <p class="mt-1 border-t border-gray-100 px-2.5 pb-1 pt-2 font-mono text-[10px] leading-4 text-gray-400 dark:border-dark-700 dark:text-dark-500">
-              GET {{ apiUrl }}
-            </p>
+            <details ref="exportMenu" class="group relative">
+              <summary
+                class="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-dark-500 dark:hover:bg-dark-700/60 dark:hover:text-dark-200 [&::-webkit-details-marker]:hidden"
+                :title="t('modelPlaza.export.title')"
+                :aria-label="t('modelPlaza.export.title')"
+              >
+                <Icon name="download" size="sm" />
+              </summary>
+              <div class="absolute right-0 z-30 mt-1 w-72 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg dark:border-dark-700 dark:bg-dark-800">
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-gray-700 transition-colors hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-700/60"
+                  @click="exportCsv('view')"
+                >
+                  <Icon name="download" size="xs" class="h-3.5 w-3.5 text-gray-400 dark:text-dark-500" />
+                  {{ t('modelPlaza.export.view') }}
+                </button>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-gray-700 transition-colors hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-700/60"
+                  @click="exportCsv('all-groups')"
+                >
+                  <Icon name="download" size="xs" class="h-3.5 w-3.5 text-gray-400 dark:text-dark-500" />
+                  {{ t('modelPlaza.export.allGroups') }}
+                </button>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-gray-700 transition-colors hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-700/60"
+                  @click="copyApi"
+                >
+                  <Icon name="link" size="xs" class="h-3.5 w-3.5 text-gray-400 dark:text-dark-500" />
+                  {{ t('modelPlaza.export.copyApi') }}
+                </button>
+                <p class="mt-1 border-t border-gray-100 px-2.5 pb-1 pt-2 font-mono text-[10px] leading-4 text-gray-400 dark:border-dark-700 dark:text-dark-500">
+                  GET {{ apiUrl }}
+                </p>
+              </div>
+            </details>
           </div>
-        </details>
-      </div>
+        </template>
+      </RecommendedGroupScope>
     </div>
 
     <!-- 选中分组后的口径说明：倍率、高峰、生图独立倍率 -->
@@ -195,6 +206,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { observeGroupRows, type GroupRowsLayout } from '../../../../../extensions/sources-ui/observeGroupRows'
+import RecommendedGroupScope from '../../../../../extensions/sources-ui/RecommendedGroupScope.vue'
+import type { RecommendationScope } from '../../../../../extensions/sources-ui/recommendationScope'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -222,12 +235,16 @@ const props = defineProps<{
   allRows: PlazaRow[]
   /** 归入国模集合的分组 id，由当前前缀配置决定。 */
   cnGroupIds: number[]
+  scope: RecommendationScope
+  recommendationAvailable: boolean
+  recommendationLabel: string
 }>()
 
 defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
   'update:search': [value: string]
+  'update:scope': [value: RecommendationScope]
 }>()
 
 const { t } = useI18n()

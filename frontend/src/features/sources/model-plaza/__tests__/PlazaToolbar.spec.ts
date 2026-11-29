@@ -96,7 +96,8 @@ describe('PlazaToolbar measured group rows', () => {
     wrapper = mount(PlazaToolbar, {
       props: {
         platforms: [], groups: groups(count), platform: 'all', groupId: 'all', search: '',
-        modelCount: 0, totalModels: 0, group: null, rows: [], allRows: [], cnGroupIds: []
+        modelCount: 0, totalModels: 0, group: null, rows: [], allRows: [], cnGroupIds: [],
+        scope: 'all', recommendationAvailable: false, recommendationLabel: 'Recommended'
       },
       global: { stubs: { Icon: true, PlatformIcon: true } }
     })

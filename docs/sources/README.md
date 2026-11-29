@@ -24,7 +24,7 @@
 
 ## 扩展模块
 
-- [extensions/sources-ui](../../extensions/sources-ui/README.md)：首页与模型广场共用的分组折叠布局。
+- [extensions/sources-ui](../../extensions/sources-ui/README.md)：首页与模型广场共用的推荐切换组件和分组折叠布局。
 
 - [extensions/sources-pricing-feed](../../extensions/sources-pricing-feed/README.md)：只读公开价格适配、多模型族文本与显式分时报价、持久源快照。
 - [extensions/sources-portal](../../extensions/sources-portal/README.md)：首页、余额、工作台授权与智商检测服务。
