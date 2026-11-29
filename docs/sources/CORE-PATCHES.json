@@ -7,10 +7,11 @@
       "features": [
         "brand_build",
         "media_engine_native_boundary",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "model_plaza_responsive_group_rows"
       ],
-      "sha256": "fc571462b98c657c9c9fda736b881d28197cba5c59b41524f600347e08298b75",
-      "reason": "Builds the container image with the fork's branding, and its image labels name this fork as the source, LGPL-3.0 as the licence and upstream Sub2API as the origin. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour."
+      "sha256": "31a8b3e00291c202d83b8085721b8b8c0e00f118c8745428057d516ed1c4524c",
+      "reason": "Builds the container image with the fork's branding, and its image labels name this fork as the source, LGPL-3.0 as the licence and upstream Sub2API as the origin. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Copies the dependency-free shared display layout helper into the frontend build context."
     },
     {
       "path": "backend/cmd/server/VERSION",
@@ -5272,10 +5273,11 @@
       "path": "frontend/src/features/sources/model-plaza/PlazaToolbar.vue",
       "features": [
         "model_plaza_model_first",
-        "model_plaza_cn_note"
+        "model_plaza_cn_note",
+        "model_plaza_responsive_group_rows"
       ],
-      "sha256": "f4c725e55a10d762803965126cb8b2b14bd7425f2a32d16a74a30f6f5124bd4b",
-      "reason": "Platform and group-rate selectors, result count, search and the low-profile export menu. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors."
+      "sha256": "181be107a8f1b8599ed287fdd7244932d6af32cbad162dd908e6b7ee99aea85b",
+      "reason": "Platform and group-rate selectors, result count, search and the low-profile export menu. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Uses measured full group-button widths to fold only when the complete list exceeds two rows; recomputes on layout, content and font changes and keeps the selected group accessible. Pricing, permissions and catalog order stay unchanged."
     },
     {
       "path": "frontend/src/features/sources/model-plaza/SourcesModelPlazaContent.vue",
@@ -6183,6 +6185,14 @@
       ],
       "sha256": "f9e901fc8090b8fbc8f083e492e9a5e383be339b613b581b9fd8360bdb1e3687",
       "reason": "Unit tests for the recommended-groups picker: order and position, quick successive ticks, search filter."
+    },
+    {
+      "path": "frontend/src/features/sources/model-plaza/__tests__/PlazaToolbar.spec.ts",
+      "features": [
+        "model_plaza_responsive_group_rows"
+      ],
+      "sha256": "52d91c736420f88b22adbe3c687d238b49de713e4709568f6fa78b3ec6375ad9",
+      "reason": "Tests the rendered model-plaza toolbar with measured dimensions: complete two-row lists, overflowing lists, expansion, resize, identical catalog refresh and observer cleanup."
     }
   ],
   "scope": [

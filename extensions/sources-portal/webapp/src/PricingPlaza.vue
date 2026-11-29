@@ -66,33 +66,52 @@
         </div>
         <div class="flex items-start gap-2">
           <span class="shrink-0 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">分组</span>
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              class="pill"
-              :class="pillClass(activeGroupId === 'all')"
-              :aria-pressed="activeGroupId === 'all'"
-              @click="selectGroup('all')"
-            >全部分组</button>
-            <button
-              v-for="group in visibleGroupTags"
-              :key="group.id"
-              type="button"
-              class="pill max-w-[min(16rem,100%)]"
-              :class="pillClass(activeGroupId === group.id)"
-              :aria-pressed="activeGroupId === group.id"
-              @click="selectGroup(group.id)"
+          <div ref="groupRowRef" class="relative min-w-0 flex-1">
+            <div id="home-group-options" data-group-options class="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                class="pill order-first"
+                data-group-all
+                :class="pillClass(activeGroupId === 'all')"
+                :aria-pressed="activeGroupId === 'all'"
+                @click="selectGroup('all')"
+              >全部分组</button>
+              <button
+                v-for="group in visibleGroupTags"
+                :key="group.id"
+                type="button"
+                class="pill max-w-[min(16rem,100%)]"
+                :data-group-choice="group.id"
+                :class="pillClass(activeGroupId === group.id)"
+                :aria-pressed="activeGroupId === group.id"
+                @click="selectGroup(group.id)"
+              >
+                <span class="min-w-0 truncate">{{ group.name }}</span>
+                <span class="font-mono text-[11px] opacity-75">{{ group.rate_multiplier }}x</span>
+              </button>
+              <button
+                v-if="groupLayout?.canCollapse"
+                data-row-toggle
+                :class="{ '-order-1': !groupsExpanded && groupLayout?.controlBeforeGroups }"
+                aria-controls="home-group-options"
+                type="button"
+                class="rounded-xl px-3 py-1.5 text-[13px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-700/60 dark:hover:text-white"
+                :aria-expanded="groupsExpanded"
+                @click="groupsExpanded = !groupsExpanded"
+              >{{ groupsExpanded ? '收起分组' : `更多分组（${hiddenGroupCount}）` }}</button>
+            </div>
+            <div
+              ref="groupMeasureRef" :data-selected-id="activeGroupId"
+              aria-hidden="true" inert
+              class="pointer-events-none invisible absolute inset-x-0 top-0 flex h-0 flex-wrap items-center gap-1.5 overflow-hidden"
             >
-              <span class="min-w-0 truncate">{{ group.name }}</span>
-              <span class="font-mono text-[11px] opacity-75">{{ group.rate_multiplier }}x</span>
-            </button>
-            <button
-              v-if="hiddenGroupCount > 0 || groupsExpanded"
-              type="button"
-              class="rounded-xl px-3 py-1.5 text-[13px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-700/60 dark:hover:text-white"
-              :aria-expanded="groupsExpanded"
-              @click="groupsExpanded = !groupsExpanded"
-            >{{ groupsExpanded ? '收起分组' : `更多分组（${hiddenGroupCount}）` }}</button>
+              <span data-row-leading class="pill">全部分组</span>
+              <span v-for="item in segmentGroups" :key="item.id" :data-row-id="item.id" class="pill max-w-[min(16rem,100%)]">
+                <span class="min-w-0 truncate">{{ item.name }}</span>
+                <span class="font-mono text-[11px] opacity-75">{{ item.rate_multiplier }}x</span>
+              </span>
+              <span data-row-more class="absolute left-0 top-0 w-max rounded-xl px-3 py-1.5 text-[13px] font-medium"></span>
+            </div>
           </div>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -211,7 +230,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { observeGroupRows, type GroupRowsLayout } from "../../../sources-ui/observeGroupRows";
 import Icon from "./Icon.vue";
 import PlazaPlatformIcon from "./PlazaPlatformIcon.vue";
 import Toggle from "./Toggle.vue";
@@ -261,18 +281,32 @@ const platformTabs = computed(() => platformTags.value.slice(1).map((platform) =
   count: modelCount(groupsForSegment(allGroups.value, platform)),
 })));
 const segmentGroups = computed(() => groupsForSegment(allGroups.value, platform.value));
-const GROUP_PREVIEW_LIMIT = 6;
+const groupRowRef = ref<HTMLElement | null>(null);
+const groupMeasureRef = ref<HTMLElement | null>(null);
+const groupLayout = ref<GroupRowsLayout | null>(null);
 const groupsExpanded = ref(false);
+watch([groupRowRef, groupMeasureRef], ([container, measure], _previous, onCleanup) => {
+  if (!container || !measure) return;
+  onCleanup(observeGroupRows(container, measure, (count) => `更多分组（${count}）`, (layout) => {
+    const active = container.ownerDocument.activeElement as HTMLElement | null;
+    const focused = active && container.contains(active) ? active : null;
+    const lostToggle = focused?.hasAttribute("data-row-toggle") && !layout.canCollapse;
+    const lostGroup = !groupsExpanded.value && focused?.hasAttribute("data-group-choice") &&
+      !layout.visibleIds.includes(Number(focused.dataset.groupChoice));
+    groupLayout.value = layout;
+    if (!layout.canCollapse) groupsExpanded.value = false;
+    if (lostToggle || lostGroup) void nextTick(() => container.querySelector<HTMLButtonElement>("[data-group-all]")?.focus());
+  }));
+}, { flush: "post" });
 const visibleGroupTags = computed(() => {
   const groups = segmentGroups.value;
-  if (groupsExpanded.value || groups.length <= GROUP_PREVIEW_LIMIT) return groups;
-  const preview = groups.slice(0, GROUP_PREVIEW_LIMIT);
-  const selected = groups.find((group) => group.id === activeGroupId.value);
-  return selected && !preview.includes(selected) ? [selected, ...preview] : preview;
+  if (groupsExpanded.value || !groupLayout.value?.canCollapse) return groups;
+  return groupLayout.value.visibleIds.flatMap((id) => {
+    const group = groups.find((item) => item.id === id);
+    return group ? [group] : [];
+  });
 });
-const hiddenGroupCount = computed(() => groupsExpanded.value
-  ? 0
-  : Math.max(0, segmentGroups.value.length - visibleGroupTags.value.length));
+const hiddenGroupCount = computed(() => groupLayout.value?.hiddenCount ?? 0);
 const filteredGroups = computed(() => {
   let groups = segmentGroups.value;
   if (activeGroupId.value !== "all") groups = groups.filter((g) => g.id === activeGroupId.value);

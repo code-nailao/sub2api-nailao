@@ -10,13 +10,24 @@ import ts from "typescript";
 // Execute the component's actual setup and watchers with Vue's renderer. Child
 // visuals and the template are irrelevant to this state transition; no DOM or
 // duplicate filtering implementation is needed.
+const rowsModule = new URL("../../../sources-ui/groupRows.ts", import.meta.url).href;
+const observerSource = (await readFile(new URL("../../../sources-ui/observeGroupRows.ts", import.meta.url), "utf8"))
+  .replace("'./groupRows'", JSON.stringify(rowsModule));
+const observerJS = ts.transpileModule(observerSource, {
+  compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
+}).outputText;
+const observerModule = `data:text/javascript;base64,${Buffer.from(observerJS).toString("base64")}`;
+const { fitGroupRows } = await import(rowsModule);
+
 const source = await readFile(new URL("./PricingPlaza.vue", import.meta.url), "utf8");
 const { descriptor } = parse(source, { filename: "PricingPlaza.vue" });
 const compiled = compileScript(descriptor, { id: "pricing-plaza-regression" });
 const javascript = ts.transpileModule(compiled.content, {
   compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
 }).outputText.replace(/from (["'])([^"']+)\1/g, (_, quote, specifier) => {
-  const target = specifier.endsWith(".vue")
+  const target = specifier.endsWith("/observeGroupRows")
+    ? observerModule
+    : specifier.endsWith(".vue")
     ? "data:text/javascript,export default {}"
     : specifier === "./plaza"
       ? new URL("./plaza.ts", import.meta.url).href
@@ -115,22 +126,29 @@ test("platform counts deduplicate repeated offerings and follow the recommendati
   assert.equal(state.totalModels.value, 4, "search/group filtering must not shrink the platform catalog counts");
 });
 
-test("group preview follows catalog order and keeps a selected later group visible after collapse", async (t) => {
+test("group preview consumes measured layout and keeps selection separate from catalog visibility", async (t) => {
   const catalog = Array.from({ length: 8 }, (_, index) => ({
     ...groups[0], id: index + 1, name: `Group ${index + 1}`, rate_multiplier: 0.8 - index / 100,
   }));
   const state = await mountPlaza(t, { catalog, recommended: [] });
-  assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [1, 2, 3, 4, 5, 6]);
-  assert.equal(state.hiddenGroupCount.value, 2);
+  assert.equal(state.visibleGroupTags.value.length, 8, "unmeasured lists must not be truncated");
+  const input = { width: 300, gap: 8, leadingWidth: 60,
+    groups: catalog.map((group) => ({ id: group.id, width: 70 })),
+    selectedId: "all", moreWidth: () => 90 };
+  state.groupLayout.value = fitGroupRows(input);
+  await nextTick();
+  assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [1, 2, 3, 4, 5]);
+  assert.equal(state.hiddenGroupCount.value, 3);
+  assert.equal(state.visibleGroups.value.length, 8, "folding the controls must not filter the results");
   state.groupsExpanded.value = true;
   await nextTick();
   assert.equal(state.visibleGroupTags.value.length, 8);
   state.selectGroup(8);
+  await nextTick();
+  state.groupLayout.value = fitGroupRows({ ...input, selectedId: 8 });
   state.groupsExpanded.value = false;
   await nextTick();
-  assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [8, 1, 2, 3, 4, 5, 6]);
-  assert.equal(state.hiddenGroupCount.value, 1);
-  assert.equal(state.platform.value, "openai");
+  assert.deepEqual(state.visibleGroupTags.value.map((group) => group.id), [8, 1, 2, 3, 4]);
   assert.deepEqual(state.visibleGroups.value.map((group) => group.id), [8]);
 });
 

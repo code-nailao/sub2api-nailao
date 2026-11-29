@@ -36,30 +36,53 @@
       <span class="shrink-0 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.groupLabel') }}
       </span>
-      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-        <button type="button" class="pill" :class="pillClass(groupId === 'all')" @click="$emit('update:groupId', 'all')">
-          {{ t('modelPlaza.filters.all') }}
-          <span class="text-[11px] font-normal opacity-70">{{ t('modelPlaza.filters.lowestSuffix') }}</span>
-        </button>
-        <button
-          v-for="group in visibleGroups"
-          :key="group.id"
-          type="button"
-          class="pill max-w-[16rem]"
-          :class="pillClass(groupId === group.id)"
-          @click="$emit('update:groupId', group.id)"
+      <div ref="groupRowRef" class="relative min-w-0 flex-1">
+        <div id="plaza-group-options" data-group-options class="flex flex-wrap items-center gap-1.5">
+          <button data-group-all type="button" class="pill order-first" :class="pillClass(groupId === 'all')" @click="$emit('update:groupId', 'all')">
+            {{ t('modelPlaza.filters.all') }}
+            <span class="text-[11px] font-normal opacity-70">{{ t('modelPlaza.filters.lowestSuffix') }}</span>
+          </button>
+          <button
+            v-for="group in visibleGroups"
+            :key="group.id"
+            type="button"
+            class="pill max-w-[min(16rem,100%)]"
+            :data-group-choice="group.id"
+            :class="pillClass(groupId === group.id)"
+            @click="$emit('update:groupId', group.id)"
+          >
+            <span class="min-w-0 truncate">{{ group.name }}</span>
+            <span class="font-mono text-[11px] opacity-75">{{ effectiveRate(group) }}x</span>
+          </button>
+          <button
+            v-if="groupLayout?.canCollapse"
+            data-row-toggle
+            :class="{ '-order-1': !groupsExpanded && groupLayout?.controlBeforeGroups }"
+            :aria-expanded="groupsExpanded"
+            aria-controls="plaza-group-options"
+            type="button"
+            class="rounded-xl px-3 py-1.5 text-[13px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-700/60 dark:hover:text-white"
+            @click="toggleGroups"
+          >
+            {{ groupsExpanded ? t('modelPlaza.toolbar.collapseGroups') : t('modelPlaza.toolbar.moreGroups', { count: hiddenGroupCount }) }}
+          </button>
+        </div>
+        <div
+          ref="groupMeasureRef"
+          :data-selected-id="groupId"
+          aria-hidden="true" inert
+          class="pointer-events-none invisible absolute inset-x-0 top-0 flex h-0 flex-wrap items-center gap-1.5 overflow-hidden"
         >
-          <span class="min-w-0 truncate">{{ group.name }}</span>
-          <span class="font-mono text-[11px] opacity-75">{{ effectiveRate(group) }}x</span>
-        </button>
-        <button
-          v-if="hiddenGroupCount > 0 || groupsExpanded"
-          type="button"
-          class="rounded-xl px-3 py-1.5 text-[13px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-700/60 dark:hover:text-white"
-          @click="toggleGroups"
-        >
-          {{ groupsExpanded ? t('modelPlaza.toolbar.collapseGroups') : t('modelPlaza.toolbar.moreGroups', { count: hiddenGroupCount }) }}
-        </button>
+          <span data-row-leading class="pill">
+            {{ t('modelPlaza.filters.all') }}
+            <span class="text-[11px] font-normal opacity-70">{{ t('modelPlaza.filters.lowestSuffix') }}</span>
+          </span>
+          <span v-for="item in filteredGroups" :key="item.id" :data-row-id="item.id" class="pill max-w-[min(16rem,100%)]">
+            <span class="min-w-0 truncate">{{ item.name }}</span>
+            <span class="font-mono text-[11px] opacity-75">{{ effectiveRate(item) }}x</span>
+          </span>
+          <span data-row-more class="absolute left-0 top-0 w-max rounded-xl px-3 py-1.5 text-[13px] font-medium"></span>
+        </div>
       </div>
     </div>
 
@@ -170,7 +193,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { observeGroupRows, type GroupRowsLayout } from '../../../../../extensions/sources-ui/observeGroupRows'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -212,9 +236,26 @@ const { copyToClipboard } = useClipboard()
 const exportMenu = ref<HTMLDetailsElement | null>(null)
 const apiUrl = plazaApiUrl()
 
-/** 分组条只展示倍率最低的几个。 */
-const GROUP_PREVIEW_LIMIT = 6
+const groupRowRef = ref<HTMLElement | null>(null)
+const groupMeasureRef = ref<HTMLElement | null>(null)
+const groupLayout = ref<GroupRowsLayout | null>(null)
 const groupsExpanded = ref(false)
+
+watch([groupRowRef, groupMeasureRef], ([container, measure], _previous, onCleanup) => {
+  if (!container || !measure) return
+  onCleanup(observeGroupRows(container, measure,
+    (count) => t('modelPlaza.toolbar.moreGroups', { count }),
+    (layout) => {
+      const active = container.ownerDocument.activeElement as HTMLElement | null
+      const focused = active && container.contains(active) ? active : null
+      const lostToggle = focused?.hasAttribute('data-row-toggle') && !layout.canCollapse
+      const lostGroup = !groupsExpanded.value && focused?.hasAttribute('data-group-choice') &&
+        !layout.visibleIds.includes(Number(focused.dataset.groupChoice))
+      groupLayout.value = layout
+      if (!layout.canCollapse) groupsExpanded.value = false
+      if (lostToggle || lostGroup) void nextTick(() => container.querySelector<HTMLButtonElement>('[data-group-all]')?.focus())
+    }))
+}, { flush: 'post' })
 
 const filteredGroups = computed(() => {
   if (props.platform === 'all') return props.groups
@@ -228,16 +269,13 @@ const filteredGroups = computed(() => {
 
 const visibleGroups = computed(() => {
   const list = filteredGroups.value
-  if (groupsExpanded.value || list.length <= GROUP_PREVIEW_LIMIT) return list
-  const preview = list.slice(0, GROUP_PREVIEW_LIMIT)
-  const selected = list.find((g) => g.id === props.groupId)
-  // 选中的分组不在预览里时补到最前。
-  return selected && !preview.includes(selected) ? [selected, ...preview] : preview
+  if (groupsExpanded.value || !groupLayout.value?.canCollapse) return list
+  return groupLayout.value.visibleIds.flatMap((id) => {
+    const group = list.find((item) => item.id === id)
+    return group ? [group] : []
+  })
 })
-
-const hiddenGroupCount = computed(() =>
-  groupsExpanded.value ? 0 : Math.max(0, filteredGroups.value.length - visibleGroups.value.length)
-)
+const hiddenGroupCount = computed(() => groupLayout.value?.hiddenCount ?? 0)
 
 /** 倍率换算成节省百分比。 */
 const savedPercent = computed(() => {
