@@ -118,6 +118,8 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		ModelPlazaEnabled:       settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:   settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled: settings.PluginManagementEnabled,
+		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
+		KeyRecommendedLabel:     settings.KeyRecommendedLabel,
 
 		AffiliateEnabled: settings.AffiliateEnabled,
 

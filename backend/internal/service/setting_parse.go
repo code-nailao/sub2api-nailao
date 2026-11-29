@@ -216,6 +216,10 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyModelPlazaCNPrefixes:    "",
 		SettingKeyPluginManagementEnabled: "false",
 
+		// Create-key dialog recommended groups (empty = feature off)
+		SettingKeyKeyRecommendedGroupIDs: "",
+		SettingKeyKeyRecommendedLabel:    "",
+
 		// Affiliate (邀请返利) feature (default disabled; opt-in)
 		SettingKeyAffiliateEnabled:              "false",
 		SettingKeyAffiliateAdminRechargeEnabled: strconv.FormatBool(AdminRechargeRebateEnabledDefault),
@@ -845,6 +849,8 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.ModelPlazaCNNote = settings[SettingKeyModelPlazaCNNote]
 	result.ModelPlazaCNPrefixes = settings[SettingKeyModelPlazaCNPrefixes]
 	result.PluginManagementEnabled = settings[SettingKeyPluginManagementEnabled] == "true"
+	result.KeyRecommendedGroupIDs = ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs])
+	result.KeyRecommendedLabel = NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel])
 
 	// Affiliate (邀请返利) feature (default: disabled; strict true)
 	result.AffiliateEnabled = settings[SettingKeyAffiliateEnabled] == "true"

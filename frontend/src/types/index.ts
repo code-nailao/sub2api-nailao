@@ -283,6 +283,10 @@ export interface PublicSettings {
   payment_balance_disabled: boolean
   model_plaza_enabled: boolean
   model_plaza_require_auth: boolean
+  /** Create-key dialog: admin-recommended group IDs; empty means the feature is off. */
+  key_recommended_group_ids?: number[]
+  /** Label of the recommended-scope switch; empty means the built-in text. */
+  key_recommended_label?: string
   plugin_management_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean

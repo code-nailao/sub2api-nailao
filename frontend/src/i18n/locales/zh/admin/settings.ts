@@ -79,6 +79,14 @@ export default {
           cnPrefixes: '国产模型识别前缀',
           cnPrefixesHint: '逗号分隔，不区分大小写；模型名以此开头即归入「国模集合」并显示上面的说明。新增国产模型只需加前缀，无需改代码。留空使用占位符所示的内置列表。',
         },
+        keyRecommendedGroups: {
+          title: '创建密钥推荐分组',
+          description: '为个人用户挑出一批推荐分组：用户创建密钥时默认只看到这些分组，需要时可切换到「全部分组」。只缩小创建弹窗的展示范围，不授予任何权限；留空即关闭。',
+          groupsHint: '多选。用户无权使用的分组会被自动忽略；一个都不选则不显示切换。',
+          label: '切换标签文字',
+          labelHint: '显示在创建密钥弹窗的分段切换上。留空使用默认文案「站长推荐」。',
+          labelPlaceholder: '站长推荐'
+        },
         pluginManagement: {
           title: '插件管理',
           description: '控制管理员侧边栏是否显示插件管理入口。此开关不控制插件运行状态。',

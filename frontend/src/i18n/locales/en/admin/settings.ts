@@ -79,6 +79,14 @@ export default {
           cnPrefixes: 'Domestic model prefixes',
           cnPrefixesHint: 'Comma-separated, case-insensitive. A model whose name starts with one of these joins the CN collection and shows the note above; adding a new domestic model needs no code change. Leave empty for the built-in list shown in the placeholder.',
         },
+        keyRecommendedGroups: {
+          title: 'Recommended Groups for New Keys',
+          description: 'Pick the groups you recommend to individual users. The create-key dialog shows only these by default, with a switch to all groups. This only narrows what the dialog shows and grants no access; leave empty to turn it off.',
+          groupsHint: 'Multi-select. Groups a user cannot use are ignored; the switch is hidden when none are selected.',
+          label: 'Switch label',
+          labelHint: 'Shown on the segmented switch in the create-key dialog. Leave empty to use the built-in text.',
+          labelPlaceholder: 'Recommended'
+        },
         pluginManagement: {
           title: 'Plugin Management',
           description: 'Controls whether the plugin management entry appears in the admin sidebar. This switch does not control plugin runtime state.',

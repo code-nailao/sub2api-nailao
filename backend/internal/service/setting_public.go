@@ -239,6 +239,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeySubscriptionEnabled,
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
+		SettingKeyKeyRecommendedGroupIDs,
+		SettingKeyKeyRecommendedLabel,
 		SettingKeyPluginManagementEnabled,
 		SettingKeyAffiliateEnabled,
 		SettingKeyRiskControlEnabled,
@@ -373,6 +375,9 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
 		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
+
+		KeyRecommendedGroupIDs: ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs]),
+		KeyRecommendedLabel:    NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel]),
 
 		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
 
@@ -663,6 +668,10 @@ type PublicSettingsInjectionPayload struct {
 	AffiliateEnabled              bool `json:"affiliate_enabled"`
 	RiskControlEnabled            bool `json:"risk_control_enabled"`
 	AllowUserViewErrorRequests    bool `json:"allow_user_view_error_requests"`
+
+	// Create-key dialog: groups the admin recommends to individual users
+	KeyRecommendedGroupIDs []int64 `json:"key_recommended_group_ids"`
+	KeyRecommendedLabel    string  `json:"key_recommended_label"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -745,6 +754,8 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ModelPlazaEnabled:                    settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:                settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:              settings.PluginManagementEnabled,
+		KeyRecommendedGroupIDs:               NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
+		KeyRecommendedLabel:                  settings.KeyRecommendedLabel,
 		AffiliateEnabled:                     settings.AffiliateEnabled,
 		RiskControlEnabled:                   settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:           settings.AllowUserViewErrorRequests,

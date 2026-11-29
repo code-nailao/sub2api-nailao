@@ -567,6 +567,14 @@ const (
 	// prefixes that mark a model as domestic. Empty = frontend built-in list.
 	SettingKeyModelPlazaCNPrefixes = "model_plaza_cn_prefixes"
 
+	// SettingKeyKeyRecommendedGroupIDs stores the comma-separated IDs of the groups the admin
+	// recommends to individual users in the create-key dialog. Empty = feature off.
+	SettingKeyKeyRecommendedGroupIDs = "key_recommended_group_ids"
+
+	// SettingKeyKeyRecommendedLabel is the label of the recommended-scope switch in that
+	// dialog. Empty = frontend built-in text.
+	SettingKeyKeyRecommendedLabel = "key_recommended_label"
+
 	// SettingKeyPluginManagementEnabled controls sidebar visibility only; it does
 	// not stop or otherwise change already loaded plugin runtimes.
 	SettingKeyPluginManagementEnabled = "plugin_management_enabled"

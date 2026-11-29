@@ -116,6 +116,11 @@ export default {
     nameLabel: 'Name',
     namePlaceholder: 'My API Key',
     groupLabel: 'Group',
+    groupScope: {
+      aria: 'Group scope',
+      recommendedDefault: 'Recommended',
+      all: 'All groups'
+    },
     providerLabel: 'Provider',
     providers: {
       anthropic: 'Anthropic',
