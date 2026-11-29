@@ -19,23 +19,3 @@ export function unwrapPlaza(raw: unknown): PlazaData | null {
     groups: groups as PlazaGroup[],
   };
 }
-
-/** 平台段的展示名：已知平台用规范大小写，其余首字母大写。 */
-const PLATFORM_LABEL: Record<string, string> = {
-  cn: "国模集合",
-  openai: "OpenAI",
-  anthropic: "Anthropic",
-  gemini: "Gemini",
-  grok: "Grok",
-  deepseek: "DeepSeek",
-  zhipu: "Zhipu GLM",
-  kimi: "Kimi",
-  minimax: "MiniMax",
-  composite: "Composite",
-  antigravity: "Antigravity",
-};
-
-export function segmentLabel(segment: string): string {
-  if (segment === "all") return "全部";
-  return PLATFORM_LABEL[segment] ?? segment.charAt(0).toUpperCase() + segment.slice(1);
-}

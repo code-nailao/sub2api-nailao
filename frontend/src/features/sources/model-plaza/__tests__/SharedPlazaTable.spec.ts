@@ -1,8 +1,10 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import PlazaModelTable from '../../../../../../extensions/sources-ui/model-plaza/PlazaModelTable.vue'
+import ModelPlaza from '../../../../../../extensions/sources-ui/model-plaza/ModelPlaza.vue'
 import PlazaResults from '../../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
+import PricingPlaza from '../../../../../../extensions/sources-portal/webapp/src/PricingPlaza.vue'
 import { buildPlazaRows } from '../../../../../../extensions/sources-ui/model-plaza/plazaDisplay'
 import type {
   ModelPlazaGroup,
@@ -258,5 +260,119 @@ describe('shared PlazaResults', () => {
     expect(wrapper.get('tbody button[aria-label]').attributes('aria-label')).toBe('Copy sample-model')
     await wrapper.get('tbody button[aria-label]').trigger('click')
     expect(wrapper.emitted('copy-model')).toEqual([['sample-model']])
+  })
+})
+
+describe('Portal model plaza integration', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows selected group details independently of search results and hides them when selection is cleared', async () => {
+    const selected = group({
+      name: 'Full group name shown without truncation',
+      description: 'Selected group description',
+      image_rate_independent: true,
+      image_rate_multiplier: 0.25,
+      peak_rate_enabled: true,
+      peak_start: '14:00',
+      peak_end: '18:00',
+      peak_rate_multiplier: 2,
+    })
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => ({ data: path === '/api/v1/model-plaza'
+        ? { groups: [selected] }
+        : { server_utc_offset: '+08:00' } }),
+    })))
+
+    const wrapper = mount(PricingPlaza)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(selected.description)
+
+    await wrapper.get('button[data-group-choice]').trigger('click')
+    const summary = wrapper.get('[data-plaza-group-summary]')
+    expect(summary.text()).toContain(selected.name)
+    expect(summary.text()).toContain('×0.5')
+    expect(summary.text()).toContain(selected.description)
+    expect(summary.text()).toContain('生图独立倍率 0.25x')
+    expect(summary.text()).toContain('高峰时段 14:00-18:00')
+    expect(summary.text()).toContain('UTC+08:00')
+
+    await wrapper.get('input[type="text"]').setValue('missing-model')
+    expect(wrapper.text()).toContain('没有匹配的模型')
+    expect(wrapper.get('[data-plaza-group-summary]').text()).toContain(selected.description)
+
+    await wrapper.get('button[data-group-all]').trigger('click')
+    expect(wrapper.text()).not.toContain(selected.description)
+  })
+
+  it('drops group details when a platform or recommendation change excludes the selection', async () => {
+    const recommended = group({ id: 1 })
+    const other = group({ id: 2, platform: 'anthropic', description: 'Other group details' })
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => ({ data: path === '/api/v1/model-plaza'
+        ? { groups: [recommended, other] }
+        : { key_recommended_group_ids: [recommended.id] } }),
+    })))
+
+    const wrapper = mount(PricingPlaza)
+    await flushPromises()
+    const [recommendedScope, allScope] = wrapper.get('[role="group"]').findAll('button')
+    const allPlatforms = wrapper.get('button.segment:first-child')
+    expect(recommendedScope.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('button[data-group-choice="2"]').exists()).toBe(false)
+    await wrapper.get('button[data-group-choice="1"]').trigger('click')
+    expect(wrapper.get('[data-plaza-group-summary]').text()).toContain(recommended.name)
+    await allScope.trigger('click')
+    expect(wrapper.get('[data-plaza-group-summary]').text()).toContain(recommended.name)
+    await allPlatforms.trigger('click')
+    const selectOtherGroup = () => wrapper.get('button[data-group-choice="2"]').trigger('click')
+    await selectOtherGroup()
+    expect(wrapper.get('[data-plaza-group-summary]').text()).toContain(other.description)
+
+    const openaiTab = wrapper.findAll('button').find((button) => button.text().startsWith('OpenAI'))
+    await openaiTab?.trigger('click')
+    expect(wrapper.find('[data-plaza-group-summary]').exists()).toBe(false)
+
+    await allPlatforms.trigger('click')
+    await selectOtherGroup()
+    expect(wrapper.get('[data-plaza-group-summary]').text()).toContain(other.description)
+
+    await recommendedScope.trigger('click')
+    expect(wrapper.find('[data-plaza-group-summary]').exists()).toBe(false)
+    expect(wrapper.find('button[data-group-choice="2"]').exists()).toBe(false)
+  })
+
+  it('uses shared model and tool filters, and toggles only the official price references', async () => {
+    const catalog = [group({
+      platform: 'deepseek',
+      models: [model({ platform: 'deepseek' })],
+      tool_pricing: [{ tool: 'asr', price: 0.75, unit: 'per_hour', currency: 'CNY' }],
+    })]
+    const fetch = vi.fn(async (path: string, _options: RequestInit) => ({
+      ok: true,
+      json: async () => ({ data: path === '/api/v1/model-plaza' ? { groups: catalog } : {} }),
+    }))
+    vi.stubGlobal('fetch', fetch)
+
+    const wrapper = mount(PricingPlaza)
+    await flushPromises()
+    expect(wrapper.findComponent(ModelPlaza).exists()).toBe(true)
+    expect(fetch.mock.calls).toEqual([
+      ['/api/v1/settings/public', expect.objectContaining({ credentials: 'omit' })],
+      ['/api/v1/model-plaza', expect.objectContaining({ credentials: 'omit' })],
+    ])
+    expect(wrapper.find('summary[aria-label]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('官方 $10')
+    expect(wrapper.text()).toContain('¥0.75')
+    await wrapper.get<HTMLInputElement>('[role="switch"]').setValue(false)
+    expect(wrapper.text()).not.toContain('官方 $10')
+    expect(wrapper.text()).toContain('$1')
+    expect(wrapper.text()).toContain('¥0.75')
+
+    await wrapper.get('input[type="text"]').setValue('deepseek-tools-asr')
+    expect(wrapper.text()).not.toContain('sample-model')
+    expect(wrapper.text()).toContain('¥0.75')
+    expect(wrapper.findAll('table')).toHaveLength(1)
   })
 })

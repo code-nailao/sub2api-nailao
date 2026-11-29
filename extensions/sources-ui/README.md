@@ -2,7 +2,7 @@
 
 `groupRows.ts` fits the measured widths of group buttons within two rows. It shows the complete list when it fits, and reserves space for the expand control only when necessary. The selected group remains visible. `observeGroupRows.ts` observes an inert, complete measurement row and recalculates on container, content, and font changes; it never measures an already collapsed list.
 
-Main model plaza and Portal homepage both consume these layout helpers. The layout helpers have no Vue, API, database, pricing or permission dependencies. Each page owns its rendered controls and lifecycle cleanup. The measurement row must use the same dimensions and typography as those controls, be `aria-hidden` and `inert`, and must not use `display: none`.
+The shared model plaza toolbar uses these layout helpers, which have no Vue, API, database, pricing or permission dependencies. The toolbar owns its rendered controls and lifecycle cleanup. The measurement row must use the same dimensions and typography as those controls, be `aria-hidden` and `inert`, and must not use `display: none`.
 
 Run the pure layout checks from the repository root:
 
@@ -16,7 +16,7 @@ Main component coverage is in `frontend/src/features/sources/model-plaza/__tests
 
 `RecommendedGroupScope.vue` is the same Vue component in both builds, placed in the lower-right actions area. It receives a controlled `modelValue`, availability and labels; it has no initial selection, storage, network request or permission logic. The `footer-controls` slot keeps adjacent page actions independent.
 
-`recommendationScope.ts` parses the public settings and intersects recommended IDs with each page’s already-visible API groups without changing order or granting access. Main owns an initial `all` scope; configuration arriving later does not change that selection. Portal retains its initial recommended scope. Empty or non-matching recommendations show all groups and hide the control.
+`recommendationScope.ts` parses the public settings and intersects recommended IDs with each page’s already-visible API groups without changing order or granting access. Main passes `all` as its initial scope and keeps it when configuration arrives later. Portal passes `recommended`. Empty or non-matching recommendations show all visible groups and hide the control. Switching from recommended to all keeps the selected group if it is still valid.
 
 The builds resolve Vue from their own dependency tree and scan this directory for Tailwind classes. No runtime code is imported from the other app.
 
@@ -26,13 +26,13 @@ node --test extensions/sources-ui/recommendationScope.test.mjs
 
 Main’s `RecommendedGroupScope.spec.ts` checks the shared component and `SourcesModelPlazaContent.spec.ts` checks its complete page integration, including initial and asynchronously configured `all` scope.
 
-## Shared model results and prices
+## Shared model plaza
 
-`model-plaza/PlazaResults.vue` and `model-plaza/PlazaModelTable.vue` render the same model results on Main and the Portal homepage. `plazaDisplay.ts` supplies their shared model and price selection rules; `pricing.ts` resolves interval price overrides and multipliers. Platform icons and table labels also live in this directory. Pages still own API loading, the selected scope and the recommendation control described above.
+Main’s `SourcesModelPlazaContent.vue` and Portal’s `PricingPlaza.vue` both render `model-plaza/ModelPlaza.vue`. It owns platform and group filtering, search, recommendation scope, the group summary, model results, tool prices and the official reference price toggle. The host pages provide data and the server UTC offset and handle their own loading and Markdown: Portal loads the public catalog, and Main loads the public or signed-in catalog. Main also uses the `actions` slot for CSV exports and the public JSON address.
 
-Models are deduplicated by platform and model name. Search matches model names only. Within the current scope, the default row uses the offering with the lowest first-tier input price after its multiplier. All prices in that row come from that same offering; output and cache prices are not separately minimized across groups. Selecting a group uses that group's offering instead. Official reference prices are shown by default (the homepage has a visibility toggle); both pages share cache prices, price tiers and multiplier display.
+Models are deduplicated by platform and model name. The search matches model names for model rows and tool names for tool prices. Without a specific group selected, each model row uses the offering with the lowest first-tier input price after its multiplier. All prices in that row come from the same offering. Selecting a group uses that group’s offering instead. Both pages show official reference prices by default and let users hide them. `plazaDisplay.ts` supplies the model display rules; `pricing.ts` resolves interval price overrides and multipliers. Tool prices follow the same platform, group and search filters and use the final prices from the group without a model multiplier.
 
-Main starts with all visible groups, while Portal starts with the recommended scope when available. Sharing the table does not change either default, the backend recommendation settings or the lower-right scope control.
+`PlazaGroupSummary.vue` displays the selected group’s full name, effective multiplier, description and pricing notes. The summary stays visible while that group remains selected and valid, even when search returns no matches. Clearing the selection or changing a filter that invalidates the group hides the summary.
 
 Run the shared display checks from the repository root:
 
@@ -41,4 +41,4 @@ node --test extensions/sources-ui/model-plaza/plazaDisplay.test.mjs
 pnpm --dir frontend test:run src/features/sources/model-plaza/__tests__/SharedPlazaTable.spec.ts
 ```
 
-Verify both pages in the browser after changing the shared components, including scope changes, a selected group, official-price visibility, search, cache tiers and narrow screens.
+Verify both pages in the browser after changing the shared components, including scope changes that retain or invalidate a selected group, official price visibility on both pages, model and tool search, cache tiers and narrow screens.

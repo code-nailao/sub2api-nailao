@@ -55,12 +55,12 @@
 
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { translatePlazaTable, type PlazaTranslate } from './tableMessages'
 import { formatPlazaToolPrice, type PlazaToolRow } from './plazaTools'
 
-const props = defineProps<{ rows: PlazaToolRow[] }>()
+const props = defineProps<{ rows: PlazaToolRow[]; translate?: PlazaTranslate }>()
 defineEmits<{ 'select-group': [groupId: number] }>()
-const { t } = useI18n()
+const t: PlazaTranslate = (key, values) => (props.translate ?? translatePlazaTable)(key, values)
 const titleId = useId()
 const hasMediaTools = computed(() => props.rows.some(({ pricing }) => ['ocr', 'asr', 'tts'].includes(pricing.tool)))
 </script>

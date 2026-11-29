@@ -1,9 +1,10 @@
 package service
 
-// plazaToolPricing publishes configured prices, not live supplier availability.
+// ConfiguredDeepSeekToolPricing publishes configured prices, not live supplier availability.
+// Model discovery and the plaza share this projection of the billing configuration.
 // Reuse the billing configuration gate and price lookup so an unpriced tool is
 // omitted while an explicitly free tool remains visible.
-func plazaToolPricing(group *Group) []PlazaToolPricing {
+func ConfiguredDeepSeekToolPricing(group *Group) []PlazaToolPricing {
 	if group == nil || !group.DeepSeekTools.Enabled {
 		return nil
 	}

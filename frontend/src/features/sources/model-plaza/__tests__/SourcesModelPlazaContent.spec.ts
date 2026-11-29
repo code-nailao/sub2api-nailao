@@ -3,7 +3,8 @@ import { nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
 import SourcesModelPlazaContent from '../SourcesModelPlazaContent.vue'
-import PlazaToolbar from '../PlazaToolbar.vue'
+import PlazaToolbar from '../../../../../../extensions/sources-ui/model-plaza/PlazaToolbar.vue'
+import PlazaExportMenu from '../PlazaExportMenu.vue'
 import RecommendedGroupScope from '../../../../../../extensions/sources-ui/RecommendedGroupScope.vue'
 
 const { appState } = vi.hoisted(() => ({
@@ -75,6 +76,18 @@ describe('Main model plaza recommendation scope', () => {
     expect(scope.get('button[aria-pressed="true"]').text()).toBe('全部分组')
   })
 
+  it('defaults to official prices and switches references without changing its export rows', async () => {
+    const content = mountContent()
+    const officialSwitch = content.get<HTMLInputElement>('[role="switch"]')
+    const exportMenu = content.getComponent(PlazaExportMenu)
+    expect(officialSwitch.element.checked).toBe(true)
+    expect(content.getComponent({ name: 'PlazaResults' }).props('showOfficial')).toBe(true)
+    await officialSwitch.setValue(false)
+    expect(content.getComponent({ name: 'PlazaResults' }).props('showOfficial')).toBe(false)
+    expect(exportMenu.props('rows')).toHaveLength(2)
+    expect(exportMenu.find('summary').exists()).toBe(true)
+  })
+
   it('keeps the complete catalog when recommendation settings arrive asynchronously', async () => {
     const content = mountContent()
     expect(content.find('[role="group"][aria-label="分组范围"]').exists()).toBe(false)
@@ -92,17 +105,18 @@ describe('Main model plaza recommendation scope', () => {
     const content = mountContent()
     const toolbar = content.getComponent(PlazaToolbar)
     const scope = content.getComponent(RecommendedGroupScope)
+    const exportMenu = content.getComponent(PlazaExportMenu)
     await scope.get('button[aria-pressed="false"]').trigger('click')
     expect(toolbar.props('scope')).toBe('recommended')
     expect(toolbar.props('groups')).toEqual([catalog[0]])
     expect(toolbar.props('totalModels')).toBe(1)
-    expect(toolbar.props('allRows').map((row) => row.name)).toEqual(['model-1'])
-    expect(toolbar.props('rows').map((row) => row.name)).toEqual(['model-1'])
+    expect(exportMenu.props('allRows').map((row) => row.name)).toEqual(['model-1'])
+    expect(exportMenu.props('rows').map((row) => row.name)).toEqual(['model-1'])
     expect(scope.get('button[aria-pressed="true"]').text()).toBe('自用推荐')
     await scope.get('button[aria-pressed="false"]').trigger('click')
     expect(toolbar.props('scope')).toBe('all')
     expect(toolbar.props('groups')).toEqual(catalog)
-    expect(toolbar.props('allRows')).toHaveLength(2)
+    expect(exportMenu.props('allRows')).toHaveLength(2)
   })
 
   it('clears a group and platform that leave scope while preserving the search query', async () => {
@@ -117,7 +131,7 @@ describe('Main model plaza recommendation scope', () => {
     expect(toolbar.props('groupId')).toBe('all')
     expect(toolbar.props('platform')).toBe('all')
     expect(toolbar.props('search')).toBe('model')
-    expect(toolbar.props('rows').map((row) => row.name)).toEqual(['model-1'])
+    expect(content.getComponent(PlazaExportMenu).props('rows').map((row) => row.name)).toEqual(['model-1'])
   })
 
   it.each([{ ids: [] }, { ids: [999] }])('hides recommendations with no visible match: $ids', ({ ids }) => {
