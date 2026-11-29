@@ -917,6 +917,8 @@ export default {
         addCustomMethod: 'Add method',
         customMethodType: 'Payment type',
         customMethodUpstreamType: 'Upstream type',
+        methodDisplayNames: 'Payment method names',
+        methodDisplayNamesHint: 'Leave blank for the default label. Only affects the recharge page. When multiple instances offer a method, the first non-empty name in sort order is used.',
         customMethodDisplayName: 'Display name',
         customMethodDisplayNamePlaceholder: 'e.g. Credit card',
         stripeWebhookHint: 'Configure the following URL as a Webhook endpoint in Stripe Dashboard:',
