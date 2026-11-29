@@ -2,12 +2,13 @@ import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import type { ModelPlazaGroup } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import en from '@/i18n/locales/en/dashboard'
 import zh from '@/i18n/locales/zh/dashboard'
 import PlazaToolPricing from '../PlazaToolPricing.vue'
 import SourcesModelPlazaContent from '../SourcesModelPlazaContent.vue'
 import { buildPlazaToolRows } from '../plazaTools'
+import PlazaResults from '../../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
 
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: null }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
@@ -63,18 +64,30 @@ const ToolbarStub = defineComponent({
   template: '<div class="toolbar-stub" />'
 })
 
+function model(name: string, platform: string): PlazaModel {
+  return { name, platform, pricing: null, official_pricing: null }
+}
+
+function mountContent(groups: ModelPlazaGroup[]) {
+  return mount(SourcesModelPlazaContent, {
+    props: { response: { description: '', groups }, loading: false },
+    global: { plugins: [i18n()], stubs: { PlazaToolbar: ToolbarStub, Icon: true } }
+  })
+}
+
 describe('tool-only model plaza', () => {
   it('keeps the tools-only platform selectable and follows all filters', async () => {
-    const wrapper = mount(SourcesModelPlazaContent, {
-      props: { response: { description: '', groups: [toolGroup] }, loading: false },
-      global: { plugins: [i18n()], stubs: { PlazaToolbar: ToolbarStub, Icon: true, PlazaResults: true } }
-    })
+    const wrapper = mountContent([toolGroup])
     const toolbar = wrapper.findComponent(ToolbarStub)
     expect(toolbar.props('platforms')).toEqual([{ platform: 'deepseek', count: 0 }])
     expect(toolbar.props('modelCount')).toBe(0)
     expect(toolbar.props('totalModels')).toBe(0)
     expect(wrapper.text()).toContain('语音识别 ASR')
     expect(wrapper.text()).not.toContain('暂无可展示')
+    expect(wrapper.findAll('table')).toHaveLength(1)
+    expect(wrapper.get('h2').text()).toBe('DeepSeek')
+    expect(wrapper.get('h3').text()).toBe('工具价格')
+    expect(wrapper.text()).not.toContain('0 个模型')
 
     toolbar.vm.$emit('update:search', 'ASR')
     await wrapper.vm.$nextTick()
@@ -92,5 +105,25 @@ describe('tool-only model plaza', () => {
     await wrapper.setProps({ response: { description: '', groups: [{ ...toolGroup, tool_pricing: undefined }] } })
     expect(wrapper.text()).not.toContain('¥0.987')
     expect(toolbar.props('platform')).toBe('all')
+  })
+
+  it('places tools inside DeepSeek, after its models and before GLM and Kimi', () => {
+    const wrapper = mountContent([
+      { ...toolGroup, models: [model('deepseek-example', 'deepseek')] },
+      { ...toolGroup, id: 20, name: 'GLM group', platform: 'zhipu', models: [model('glm-example', 'zhipu')], tool_pricing: undefined },
+      { ...toolGroup, id: 30, name: 'Kimi group', platform: 'kimi', models: [model('kimi-example', 'kimi')], tool_pricing: undefined }
+    ])
+    const results = wrapper.getComponent(PlazaResults)
+    const sections = results.findAll(':scope > section')
+    expect(sections.map(section => section.get('h2').text())).toEqual(['DeepSeek', 'Zhipu GLM', 'Kimi'])
+    const deepseek = sections[0]
+    const toolSection = deepseek.get('section')
+    expect(toolSection.get('h3').text()).toBe('工具价格')
+    expect(toolSection.classes()).not.toContain('rounded-2xl')
+    expect(deepseek.findAll('table')).toHaveLength(2)
+    expect(deepseek.text().indexOf('deepseek-example')).toBeLessThan(deepseek.text().indexOf('工具价格'))
+    expect(sections[1].find('h3').exists()).toBe(false)
+    expect(sections[2].find('h3').exists()).toBe(false)
+    expect(results.findAllComponents(PlazaToolPricing).filter(component => component.find('section').exists())).toHaveLength(1)
   })
 })

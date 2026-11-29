@@ -703,7 +703,7 @@ export default {
       cnPricing: '按人民币定价，余额按 1:1 扣减'
     },
     tools: {
-      title: 'DeepSeek 工具价格',
+      title: '工具价格',
       count: '{count} 项报价',
       tool: '工具',
       price: '实付价格（人民币）',

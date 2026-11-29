@@ -21,7 +21,7 @@
           </svg>
         </span>
         <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ section.label }}</h2>
-        <span class="text-xs text-gray-400 dark:text-dark-500">
+        <span v-if="section.rows.length > 0" class="text-xs text-gray-400 dark:text-dark-500">
           {{ t('modelPlaza.section.models', { count: section.rows.length }) }}
         </span>
         <span v-if="section.note" class="text-xs text-emerald-600 dark:text-emerald-400">
@@ -29,6 +29,7 @@
         </span>
       </header>
       <PlazaModelTable
+        v-if="section.rows.length > 0"
         :rows="section.rows"
         :show-groups="showGroups"
         :is-group-mode="isGroupMode"
@@ -37,6 +38,7 @@
         @select-group="$emit('select-group', $event)"
         @copy-model="$emit('copy-model', $event)"
       />
+      <slot name="section-footer" :section="section" />
     </section>
   </div>
 </template>

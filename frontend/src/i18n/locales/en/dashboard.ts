@@ -698,7 +698,7 @@ export default {
       cnPricing: 'Priced in CNY, charged 1:1 from balance'
     },
     tools: {
-      title: 'DeepSeek tool pricing',
+      title: 'Tool pricing',
       count: '{count} prices',
       tool: 'Tool',
       price: 'Your price (CNY)',

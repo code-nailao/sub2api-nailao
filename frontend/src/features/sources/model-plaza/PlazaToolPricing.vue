@@ -1,14 +1,14 @@
 <template>
   <section
     v-if="rows.length"
-    class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-dark-700/60 dark:bg-dark-800/50"
-    aria-labelledby="plaza-tool-pricing-title"
+    class="border-t border-gray-100 dark:border-dark-700/60"
+    :aria-labelledby="titleId"
   >
     <header class="space-y-1.5 border-b border-gray-100 px-5 py-3 dark:border-dark-700/60">
       <div class="flex flex-wrap items-center gap-2">
-        <h2 id="plaza-tool-pricing-title" class="text-base font-semibold text-gray-900 dark:text-white">
+        <h3 :id="titleId" class="text-sm font-semibold text-gray-900 dark:text-white">
           {{ t('modelPlaza.tools.title') }}
-        </h2>
+        </h3>
         <span class="text-xs text-gray-500 dark:text-dark-400">
           {{ t('modelPlaza.tools.count', { count: rows.length }) }}
         </span>
@@ -54,12 +54,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatPlazaToolPrice, type PlazaToolRow } from './plazaTools'
 
 const props = defineProps<{ rows: PlazaToolRow[] }>()
 defineEmits<{ 'select-group': [groupId: number] }>()
 const { t } = useI18n()
+const titleId = useId()
 const hasMediaTools = computed(() => props.rows.some(({ pricing }) => ['ocr', 'asr', 'tts'].includes(pricing.tool)))
 </script>

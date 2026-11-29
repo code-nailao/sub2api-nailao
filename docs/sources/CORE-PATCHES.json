@@ -5284,7 +5284,7 @@
         "shared_model_plaza_table",
         "model_plaza_tool_pricing"
       ],
-      "sha256": "131daa40eee82315bd294d8b956d63cd4e4a9f00398aa37703d7faf0234479be",
+      "sha256": "e75087d49315f7201f822fef302fd6f7aa8ae842403c45a38d00b64fb169b1ce",
       "reason": "Model-first plaza layout: platform tabs, group-rate lens, per-platform model sections, search. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds optional recommended-group filtering by intersecting the already-visible API groups with public recommendation settings. Main keeps its initial all scope even when settings arrive asynchronously; only a user selection narrows it. Uses the shared model-plaza results and table components with Main translation and clipboard handling, preserving scope and selection behavior. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
@@ -5531,7 +5531,7 @@
         "key_recommended_groups",
         "model_plaza_tool_pricing"
       ],
-      "sha256": "4f5847c28e7e408e6a6a97943ba3dc1054f6727483fc9464476eebc7640b803f",
+      "sha256": "3eaccac641d7087ed73c3ba83ca71206f1aa7bfb6b9627a932e27c2bf623887a",
       "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
@@ -5656,7 +5656,7 @@
         "key_recommended_groups",
         "model_plaza_tool_pricing"
       ],
-      "sha256": "967a01e19db22d014f7907c46ee465258b18399b58cc55d8f4de64b4522de1ad",
+      "sha256": "e3d020271bd4d22ec20b031be16055a18f044acd270c16979b9bddb844659b4b",
       "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers."
     },
     {
@@ -6252,10 +6252,11 @@
     {
       "path": "frontend/src/features/sources/model-plaza/__tests__/SharedPlazaTable.spec.ts",
       "features": [
-        "shared_model_plaza_table"
+        "shared_model_plaza_table",
+        "deepseek_tool_plaza_pricing"
       ],
-      "sha256": "dad19fdd2f89de8ad8f885e74d1f596ea3cba4366fb64c78c5a9614cd92d09a9",
-      "reason": "Tests the real shared model table and results: official tiers align by token boundary, cache durations retain their prices, official visibility does not alter paid prices, independent image rates preserve units, group selection closes details, and copy events preserve the complete model ID."
+      "sha256": "1002b289e731d71341e99d6cf01640ab6690c505351c949c7bbf0fe1b9c8312f",
+      "reason": "Tests the real shared model table and results: official tiers align by token boundary, cache durations retain their prices, official visibility does not alter paid prices, independent image rates preserve units, group selection closes details, and copy events preserve the complete model ID. Verifies the optional per-platform footer and tool-only section without an empty model table."
     },
     {
       "path": "backend/internal/handler/model_plaza_tools_test.go",
@@ -6287,7 +6288,7 @@
         "model_plaza_tool_pricing"
       ],
       "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
-      "sha256": "044fd3effdf6cbfbfb3c379975754508ee51c076a6aa2cfa2e2595070c4790dd"
+      "sha256": "5483ed257cf014a2a63cd7d127f8e115143cddd71a452482ac6ac67a8116714a"
     },
     {
       "path": "frontend/src/features/sources/model-plaza/__tests__/PlazaToolPricing.spec.ts",
@@ -6295,7 +6296,7 @@
         "model_plaza_tool_pricing"
       ],
       "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers.",
-      "sha256": "623bfe9d93e3e2b62e67d250fc6e9fcaed4c2691825217a2cbe863d5b0e032b8"
+      "sha256": "238b1d04d957c7f98b5dea3f6e94a1a8d7fe898951d8efd775f7b047c74e91bb"
     },
     {
       "path": "frontend/src/features/sources/model-plaza/__tests__/plazaTools.spec.ts",

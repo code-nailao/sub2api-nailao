@@ -62,14 +62,20 @@
         :translate="t"
         @select-group="onGroupChange"
         @copy-model="copyToClipboard"
-      />
+      >
+        <template #section-footer="{ section }">
+          <PlazaToolPricing
+            :rows="toolsBySegment.get(section.platform) ?? []"
+            @select-group="onGroupChange"
+          />
+        </template>
+      </PlazaResults>
       <div
-        v-else-if="filteredToolRows.length === 0"
+        v-else
         class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
       >
         {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
       </div>
-      <PlazaToolPricing :rows="filteredToolRows" @select-group="onGroupChange" />
     </template>
   </div>
 </template>
@@ -82,7 +88,7 @@ import DOMPurify from 'dompurify'
 import Icon from '@/components/icons/Icon.vue'
 import PlazaToolbar from './PlazaToolbar.vue'
 import PlazaToolPricing from './PlazaToolPricing.vue'
-import { buildPlazaToolRows, filterPlazaToolRows, type PlazaToolNames } from './plazaTools'
+import { buildPlazaToolRows, filterPlazaToolRows, type PlazaToolNames, type PlazaToolRow } from './plazaTools'
 import PlazaResults from '../../../../../extensions/sources-ui/model-plaza/PlazaResults.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import {
@@ -206,6 +212,17 @@ const filteredRows = computed(() => {
   return list
 })
 
+const toolsBySegment = computed(() => {
+  const bySegment = new Map<string, PlazaToolRow[]>()
+  for (const row of filteredToolRows.value) {
+    const segment = groupSegment(row.group, isDomestic.value)
+    const list = bySegment.get(segment) ?? []
+    list.push(row)
+    bySegment.set(segment, list)
+  }
+  return bySegment
+})
+
 const visibleSections = computed(() => {
   const bySegment = new Map<string, PlazaRow[]>()
   for (const row of filteredRows.value) {
@@ -214,7 +231,8 @@ const visibleSections = computed(() => {
     list.push(row)
     bySegment.set(segment, list)
   }
-  return sortPlatforms([...bySegment.keys()]).map((platform) => ({
+  const visiblePlatforms = new Set([...bySegment.keys(), ...toolsBySegment.value.keys()])
+  return sortPlatforms([...visiblePlatforms]).map((platform) => ({
     platform,
     label: segmentLabel(platform),
     note: sectionNote(bySegment.get(platform) ?? []),
