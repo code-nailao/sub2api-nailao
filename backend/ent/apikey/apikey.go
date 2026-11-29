@@ -31,6 +31,8 @@ const (
 	FieldGroupID = "group_id"
 	// FieldDeepseekToolMode holds the string denoting the deepseek_tool_mode field in the database.
 	FieldDeepseekToolMode = "deepseek_tool_mode"
+	// FieldAnthropicCacheTTLMode holds the string denoting the anthropic_cache_ttl_mode field in the database.
+	FieldAnthropicCacheTTLMode = "anthropic_cache_ttl_mode"
 	// FieldRequestSpeedTier holds the string denoting the request_speed_tier field in the database.
 	FieldRequestSpeedTier = "request_speed_tier"
 	// FieldStatus holds the string denoting the status field in the database.
@@ -107,6 +109,7 @@ var Columns = []string{
 	FieldName,
 	FieldGroupID,
 	FieldDeepseekToolMode,
+	FieldAnthropicCacheTTLMode,
 	FieldRequestSpeedTier,
 	FieldStatus,
 	FieldLastUsedAt,
@@ -156,6 +159,10 @@ var (
 	NameValidator func(string) error
 	// DefaultDeepseekToolMode holds the default value on creation for the "deepseek_tool_mode" field.
 	DefaultDeepseekToolMode string
+	// DefaultAnthropicCacheTTLMode holds the default value on creation for the "anthropic_cache_ttl_mode" field.
+	DefaultAnthropicCacheTTLMode string
+	// AnthropicCacheTTLModeValidator is a validator for the "anthropic_cache_ttl_mode" field. It is called by the builders before save.
+	AnthropicCacheTTLModeValidator func(string) error
 	// DefaultStatus holds the default value on creation for the "status" field.
 	DefaultStatus string
 	// StatusValidator is a validator for the "status" field. It is called by the builders before save.
@@ -224,6 +231,11 @@ func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
 // ByDeepseekToolMode orders the results by the deepseek_tool_mode field.
 func ByDeepseekToolMode(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDeepseekToolMode, opts...).ToFunc()
+}
+
+// ByAnthropicCacheTTLMode orders the results by the anthropic_cache_ttl_mode field.
+func ByAnthropicCacheTTLMode(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAnthropicCacheTTLMode, opts...).ToFunc()
 }
 
 // ByRequestSpeedTier orders the results by the request_speed_tier field.

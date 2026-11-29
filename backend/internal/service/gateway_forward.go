@@ -353,7 +353,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		logger.LegacyPrintf("service.gateway", "Model mapping applied: %s -> %s (account: %s, source=%s)", originalModel, mappedModel, account.Name, mappingSource)
 	}
 
-	if s.shouldInjectAnthropicCacheTTL1h(ctx, account) {
+	if anthropicRequestCacheTTLMode(c, account) == anthropicCacheTTLInherit && s.shouldInjectAnthropicCacheTTL1h(ctx, account) {
 		if err := replaceBody(injectAnthropicCacheControlTTL1h(body)); err != nil {
 			return nil, err
 		}
@@ -843,6 +843,13 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	}
 
 	// 处理正常响应
+	cacheTTLTarget := anthropicKeyCacheTTLForWireBody(lastWireBody, anthropicRequestCacheTTLMode(c, account), account, reqModel)
+	ctx = withAnthropicWireCacheTTL(ctx, cacheTTLTarget)
+	defer func() {
+		if result != nil {
+			result.anthropicCacheTTLTarget = cacheTTLTarget
+		}
+	}()
 
 	if !bytes.Equal(lastWireBody, body) {
 		// 成功后再同步最终 wire body，避免失败重试从已签名 CCH 的 body 继续派生。

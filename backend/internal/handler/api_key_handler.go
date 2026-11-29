@@ -33,15 +33,16 @@ func NewAPIKeyHandler(apiKeyService *service.APIKeyService) *APIKeyHandler {
 
 // CreateAPIKeyRequest represents the create API key request payload
 type CreateAPIKeyRequest struct {
-	RequestSpeedTier *string  `json:"request_speed_tier"`
-	DeepSeekToolMode string   `json:"deepseek_tool_mode"`
-	Name             string   `json:"name" binding:"required"`
-	GroupID          *int64   `json:"group_id"`        // nullable
-	CustomKey        *string  `json:"custom_key"`      // 可选的自定义key
-	IPWhitelist      []string `json:"ip_whitelist"`    // IP 白名单
-	IPBlacklist      []string `json:"ip_blacklist"`    // IP 黑名单
-	Quota            *float64 `json:"quota"`           // 配额限制 (USD)
-	ExpiresInDays    *int     `json:"expires_in_days"` // 过期天数
+	RequestSpeedTier      *string  `json:"request_speed_tier"`
+	DeepSeekToolMode      string   `json:"deepseek_tool_mode"`
+	AnthropicCacheTTLMode string   `json:"anthropic_cache_ttl_mode"`
+	Name                  string   `json:"name" binding:"required"`
+	GroupID               *int64   `json:"group_id"`        // nullable
+	CustomKey             *string  `json:"custom_key"`      // 可选的自定义key
+	IPWhitelist           []string `json:"ip_whitelist"`    // IP 白名单
+	IPBlacklist           []string `json:"ip_blacklist"`    // IP 黑名单
+	Quota                 *float64 `json:"quota"`           // 配额限制 (USD)
+	ExpiresInDays         *int     `json:"expires_in_days"` // 过期天数
 
 	// Rate limit fields (0 = unlimited)
 	RateLimit5h *float64 `json:"rate_limit_5h"`
@@ -51,17 +52,18 @@ type CreateAPIKeyRequest struct {
 
 // UpdateAPIKeyRequest represents the update API key request payload
 type UpdateAPIKeyRequest struct {
-	RequestSpeedTier    *string   `json:"request_speed_tier"`
-	RequestSpeedTierSet bool      `json:"-"`
-	DeepSeekToolMode    *string   `json:"deepseek_tool_mode"`
-	Name                string    `json:"name"`
-	GroupID             *int64    `json:"group_id"`
-	Status              string    `json:"status" binding:"omitempty,oneof=active inactive"`
-	IPWhitelist         *[]string `json:"ip_whitelist"` // IP 白名单（nil 不修改，空数组清空）
-	IPBlacklist         *[]string `json:"ip_blacklist"` // IP 黑名单（nil 不修改，空数组清空）
-	Quota               *float64  `json:"quota"`        // 配额限制 (USD), 0=无限制
-	ExpiresAt           *string   `json:"expires_at"`   // 过期时间 (ISO 8601)
-	ResetQuota          *bool     `json:"reset_quota"`  // 重置已用配额
+	RequestSpeedTier      *string   `json:"request_speed_tier"`
+	RequestSpeedTierSet   bool      `json:"-"`
+	DeepSeekToolMode      *string   `json:"deepseek_tool_mode"`
+	AnthropicCacheTTLMode *string   `json:"anthropic_cache_ttl_mode"`
+	Name                  string    `json:"name"`
+	GroupID               *int64    `json:"group_id"`
+	Status                string    `json:"status" binding:"omitempty,oneof=active inactive"`
+	IPWhitelist           *[]string `json:"ip_whitelist"` // IP 白名单（nil 不修改，空数组清空）
+	IPBlacklist           *[]string `json:"ip_blacklist"` // IP 黑名单（nil 不修改，空数组清空）
+	Quota                 *float64  `json:"quota"`        // 配额限制 (USD), 0=无限制
+	ExpiresAt             *string   `json:"expires_at"`   // 过期时间 (ISO 8601)
+	ResetQuota            *bool     `json:"reset_quota"`  // 重置已用配额
 
 	// Rate limit fields (nil = no change, 0 = unlimited)
 	RateLimit5h         *float64 `json:"rate_limit_5h"`
@@ -219,14 +221,15 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 	}
 
 	svcReq := service.CreateAPIKeyRequest{
-		Name:             req.Name,
-		DeepSeekToolMode: req.DeepSeekToolMode,
-		RequestSpeedTier: req.RequestSpeedTier,
-		GroupID:          req.GroupID,
-		CustomKey:        req.CustomKey,
-		IPWhitelist:      req.IPWhitelist,
-		IPBlacklist:      req.IPBlacklist,
-		ExpiresInDays:    req.ExpiresInDays,
+		Name:                  req.Name,
+		DeepSeekToolMode:      req.DeepSeekToolMode,
+		AnthropicCacheTTLMode: req.AnthropicCacheTTLMode,
+		RequestSpeedTier:      req.RequestSpeedTier,
+		GroupID:               req.GroupID,
+		CustomKey:             req.CustomKey,
+		IPWhitelist:           req.IPWhitelist,
+		IPBlacklist:           req.IPBlacklist,
+		ExpiresInDays:         req.ExpiresInDays,
 	}
 	if req.Quota != nil {
 		svcReq.Quota = *req.Quota
@@ -291,6 +294,7 @@ func (h *APIKeyHandler) Update(c *gin.Context) {
 		svcReq.Name = &req.Name
 	}
 	svcReq.DeepSeekToolMode = req.DeepSeekToolMode
+	svcReq.AnthropicCacheTTLMode = req.AnthropicCacheTTLMode
 	svcReq.GroupID = req.GroupID
 	if req.Status != "" {
 		svcReq.Status = &req.Status

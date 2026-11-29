@@ -45,6 +45,7 @@ func (APIKey) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 		field.String("deepseek_tool_mode").Default("inherit"),
+		field.String("anthropic_cache_ttl_mode").MaxLen(16).Default("inherit"),
 		field.String("request_speed_tier").Optional().Nillable(),
 		field.String("status").
 			MaxLen(20).

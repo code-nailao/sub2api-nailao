@@ -29,7 +29,7 @@
           </div>
 
           <!-- Body -->
-          <div ref="modalBodyRef" class="modal-body">
+          <div ref="modalBodyRef" class="modal-body" :class="bodyClass">
             <slot></slot>
           </div>
 
@@ -71,6 +71,7 @@ interface Props {
   showCloseButton?: boolean
   zIndex?: number
   placement?: 'center' | 'right'
+  bodyClass?: string
 }
 
 interface Emits {

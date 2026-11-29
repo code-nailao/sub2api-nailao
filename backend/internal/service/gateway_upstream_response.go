@@ -909,6 +909,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 
 	pendingEventLines := make([]string, 0, 4)
 
+	cacheTTLMode := anthropicRequestCacheTTLMode(c, account)
+	wireCacheTTL := anthropicWireCacheTTLFromContext(ctx)
 	processSSEEvent := func(lines []string) ([]string, string, *sseUsagePatch, error) {
 		if len(lines) == 0 {
 			return nil, "", nil, nil
@@ -1032,9 +1034,13 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 
-		// Cache TTL Override: 重写 SSE 事件中的 cache_creation 分类。
-		// 账号级设置优先；全局 1h 请求注入开启时，默认把 usage 计费归回 5m。
-		if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok {
+		// For an explicit mode, assemble usage from the upstream counters before
+		// rewriting the wire event. Later SSE deltas may omit some counters.
+		overrideTarget, explicit := s.resolveAnthropicKeyCacheTTLUsageTarget(ctx, cacheTTLMode, account, wireCacheTTL)
+		if explicit {
+			mergeSSEUsagePatch(usage, s.extractSSEUsagePatch(event))
+			eventChanged = rewriteExplicitAnthropicSSECacheCreation(event, overrideTarget, *usage) || eventChanged
+		} else if overrideTarget != "" {
 			if eventType == "message_start" {
 				if msg, ok := event["message"].(map[string]any); ok {
 					if u, ok := msg["usage"].(map[string]any); ok {
@@ -1066,7 +1072,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 
-		usagePatch := s.extractSSEUsagePatch(event)
+		var usagePatch *sseUsagePatch
+		if !explicit {
+			usagePatch = s.extractSSEUsagePatch(event)
+		}
 		if anthropicStreamEventIsTerminal(eventName, dataLine) {
 			sawTerminalEvent = true
 		}
@@ -1538,18 +1547,8 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 		}
 	}
 
-	// Cache TTL Override: 重写 non-streaming 响应中的 cache_creation 分类。
-	// 账号级设置优先；全局 1h 请求注入开启时，默认把 usage 计费归回 5m。
-	if overrideTarget, ok := s.resolveCacheTTLUsageOverrideTarget(ctx, account); ok {
-		if changed := applyCacheTTLOverride(&response.Usage, overrideTarget); changed && gjson.GetBytes(body, "usage.cache_creation").IsObject() {
-			// 同步更新 body JSON 中的嵌套 cache_creation 对象
-			if newBody, err := sjson.SetBytes(body, "usage.cache_creation.ephemeral_5m_input_tokens", response.Usage.CacheCreation5mTokens); err == nil {
-				body = newBody
-			}
-			if newBody, err := sjson.SetBytes(body, "usage.cache_creation.ephemeral_1h_input_tokens", response.Usage.CacheCreation1hTokens); err == nil {
-				body = newBody
-			}
-		}
+	if target, explicit := s.resolveAnthropicKeyCacheTTLUsageTarget(ctx, anthropicRequestCacheTTLMode(c, account), account, anthropicWireCacheTTLFromContext(ctx)); target != "" {
+		body = rewriteAnthropicCacheCreationBody(body, &response.Usage, target, explicit)
 	}
 
 	// 如果有模型映射，替换响应中的model字段

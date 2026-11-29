@@ -816,6 +816,270 @@ describe('user KeysView column settings', () => {
     })
   })
 
+  describe('DeepSeek Key tool injection', () => {
+    const deepSeekGroup = {
+      id: 42, name: 'DeepSeek', platform: 'deepseek', subscription_type: 'standard',
+      deepseek_tools: { enabled: true, auto_inject: true },
+    }
+    const otherGroup = { id: 43, name: 'Kimi', platform: 'kimi', subscription_type: 'standard' }
+    const selectGroup = async (wrapper: VueWrapper, id: number) => {
+      wrapper.findComponent('[data-tour="key-form-group"]').vm.$emit('update:modelValue', id)
+      await nextTick()
+    }
+    const switchSelector = '[role="switch"][aria-labelledby="key-form-deepseek-tool-injection-label"]'
+    const injectionSwitch = (wrapper: VueWrapper) => wrapper.get(switchSelector)
+    const seedKey = (overrides: Partial<ApiKey>) => {
+      const key = { ...createApiKey(), group_id: deepSeekGroup.id, ...overrides }
+      listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+      updateKey.mockResolvedValue(key)
+    }
+    const openCreate = async () => {
+      const wrapper = await mountView()
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      await wrapper.get('[data-tour="key-form-name"]').setValue('New project key')
+      return wrapper
+    }
+    const submit = async (wrapper: VueWrapper) => {
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      getAvailableGroups.mockResolvedValue([deepSeekGroup, otherGroup])
+      vi.mocked(keysAPI.create).mockResolvedValue(createApiKey())
+    })
+
+    it('follows the group by default and keeps DeepSeek injection in collapsed more settings', async () => {
+      const wrapper = await openCreate()
+      expect(wrapper.find(switchSelector).exists()).toBe(false)
+      await selectGroup(wrapper, deepSeekGroup.id)
+      expect(wrapper.get('[data-test="key-more-settings-toggle"]').attributes('aria-expanded')).toBe('false')
+      expect(wrapper.get<HTMLElement>('#key-more-settings-panel').element.style.display).toBe('none')
+      await wrapper.get('[data-test="key-more-settings-toggle"]').trigger('click')
+      expect(wrapper.get<HTMLElement>('#key-more-settings-panel').element.style.display).toBe('')
+      expect(injectionSwitch(wrapper).attributes('aria-checked')).toBe('true')
+      await submit(wrapper)
+      expect(keysAPI.create).toHaveBeenCalledOnce()
+      expect(vi.mocked(keysAPI.create).mock.calls[0][8]).toBe('inherit')
+      wrapper.unmount()
+    })
+
+    it('shows inherited injection off when the group tools are disabled or automatic injection is off', async () => {
+      const disabledTools = { ...deepSeekGroup, deepseek_tools: { enabled: false, auto_inject: true } }
+      const manualTools = { ...deepSeekGroup, id: 43, deepseek_tools: { enabled: true, auto_inject: false } }
+      getAvailableGroups.mockResolvedValue([disabledTools, manualTools, { ...deepSeekGroup, id: 44 }])
+      const wrapper = await openCreate()
+      await selectGroup(wrapper, 42)
+      expect(injectionSwitch(wrapper).attributes('aria-checked')).toBe('false')
+      await selectGroup(wrapper, 43)
+      expect(injectionSwitch(wrapper).attributes('aria-checked')).toBe('false')
+      await selectGroup(wrapper, 44)
+      expect(injectionSwitch(wrapper).attributes('aria-checked')).toBe('true')
+      wrapper.unmount()
+    })
+
+    it('locks injection off when the group disables tools without changing the saved Key override', async () => {
+      seedKey({ deepseek_tool_mode: 'enabled' })
+      getAvailableGroups.mockResolvedValue([{
+        ...deepSeekGroup,
+        deepseek_tools: { enabled: false, auto_inject: true },
+      }])
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      expect(injectionSwitch(wrapper).attributes('aria-checked')).toBe('false')
+      expect(injectionSwitch(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.get('#key-form-deepseek-tool-injection-hint').text()).toBe('deepseekTools.keyGroupDisabled')
+      wrapper.getComponent({ name: 'Toggle' }).vm.$emit('update:modelValue', false)
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Renamed key')
+      await submit(wrapper)
+      expect(updateKey).toHaveBeenCalledOnce()
+      expect(updateKey.mock.calls[0][1]).toMatchObject({ name: 'Renamed key' })
+      expect(updateKey.mock.calls[0][1]).not.toHaveProperty('deepseek_tool_mode')
+      wrapper.unmount()
+    })
+
+    it('hides and omits the mode when switching to another platform before creating', async () => {
+      const wrapper = await openCreate()
+      await selectGroup(wrapper, deepSeekGroup.id)
+      await wrapper.get('[data-test="key-more-settings-toggle"]').trigger('click')
+      await injectionSwitch(wrapper).trigger('click')
+      await selectGroup(wrapper, otherGroup.id)
+      expect(wrapper.find(switchSelector).exists()).toBe(false)
+      await submit(wrapper)
+      expect(keysAPI.create).toHaveBeenCalledOnce()
+      expect(vi.mocked(keysAPI.create).mock.calls[0][1]).toBe(otherGroup.id)
+      expect(vi.mocked(keysAPI.create).mock.calls[0][8]).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it.each([[undefined, true], ['inherit', true], ['enabled', true], ['disabled', false]] as const)(
+      'displays and preserves the existing %s mode when only the name changes', async (existingMode, checked) => {
+        seedKey({ deepseek_tool_mode: existingMode })
+        const wrapper = await mountView()
+        await getButtonByText(wrapper, 'common.edit').trigger('click')
+        expect(injectionSwitch(wrapper).attributes('aria-checked')).toBe(String(checked))
+        await wrapper.get('[data-tour="key-form-name"]').setValue('Renamed key')
+        await submit(wrapper)
+        expect(updateKey).toHaveBeenCalledOnce()
+        expect(updateKey.mock.calls[0][1]).toMatchObject({ name: 'Renamed key' })
+        expect(updateKey.mock.calls[0][1]).not.toHaveProperty('deepseek_tool_mode')
+        wrapper.unmount()
+      },
+    )
+
+    it.each([['inherit', 'disabled'], ['disabled', 'enabled']] as const)(
+      'changes %s to %s on toggle', async (existingMode, newMode) => {
+        seedKey({ deepseek_tool_mode: existingMode })
+        const wrapper = await mountView()
+        await getButtonByText(wrapper, 'common.edit').trigger('click')
+        const disclosure = wrapper.get('[data-test="key-more-settings-toggle"]')
+        if (disclosure.attributes('aria-expanded') === 'false') await disclosure.trigger('click')
+        await injectionSwitch(wrapper).trigger('click')
+        expect(injectionSwitch(wrapper).attributes('aria-checked')).toBe(String(newMode === 'enabled'))
+        await submit(wrapper)
+        expect(updateKey).toHaveBeenCalledOnce()
+        expect(updateKey.mock.calls[0][1]).toMatchObject({ deepseek_tool_mode: newMode })
+        wrapper.unmount()
+      },
+    )
+  })
+
+  describe('Key more settings and Anthropic cache TTL', () => {
+    const anthropicGroup = { id: 42, name: 'Anthropic', platform: 'anthropic', subscription_type: 'standard' }
+    const ordinaryGroup = { id: 43, name: 'Anthropic by name only', platform: 'openai', subscription_type: 'standard' }
+    const disclosure = (wrapper: VueWrapper) => wrapper.get('[data-test="key-more-settings-toggle"]')
+    const ttl = '#key-form-anthropic-cache-ttl'
+    const selectTtl = async (wrapper: VueWrapper, value: string) => {
+      wrapper.getComponent(ttl).vm.$emit('update:modelValue', value)
+      await nextTick()
+    }
+    const selectGroup = async (wrapper: VueWrapper, id: number) => {
+      wrapper.findComponent('[data-tour="key-form-group"]').vm.$emit('update:modelValue', id)
+      await nextTick()
+    }
+    const openCreate = async () => {
+      const wrapper = await mountView()
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Project key')
+      return wrapper
+    }
+    const openEdit = async (groupId: number) => {
+      const key: ApiKey = { ...createApiKey(), group_id: groupId, anthropic_cache_ttl_mode: '1h' }
+      listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+      updateKey.mockResolvedValue(key)
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      return wrapper
+    }
+    const submit = async (wrapper: VueWrapper) => {
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      getAvailableGroups.mockResolvedValue([anthropicGroup, ordinaryGroup])
+      vi.mocked(keysAPI.create).mockResolvedValue(createApiKey())
+    })
+
+    it('keeps advanced fields collapsed and retains the chosen TTL on reopening', async () => {
+      const wrapper = await openCreate()
+      await selectGroup(wrapper, anthropicGroup.id)
+      expect(disclosure(wrapper).attributes('aria-expanded')).toBe('false')
+      const panel = wrapper.get<HTMLElement>('#key-more-settings-panel')
+      expect(panel.element.style.display).toBe('none')
+      await disclosure(wrapper).trigger('click')
+      expect(panel.element.style.display).toBe('')
+      const selector = wrapper.getComponent(ttl)
+      expect(selector.props('modelValue')).toBe('inherit')
+      expect(selector.props('options').map((option: { value: string }) => option.value)).toEqual(['inherit', 'off', '5m', '1h'])
+      await selectTtl(wrapper, '5m')
+      await disclosure(wrapper).trigger('click')
+      await disclosure(wrapper).trigger('click')
+      expect(selector.props('modelValue')).toBe('5m')
+      await submit(wrapper)
+      expect(vi.mocked(keysAPI.create).mock.calls[0][10]).toBe('5m')
+      wrapper.unmount()
+    })
+
+    it('omits the draft TTL when the selected group is not Anthropic', async () => {
+      const wrapper = await openCreate()
+      await selectGroup(wrapper, anthropicGroup.id)
+      await disclosure(wrapper).trigger('click')
+      await selectTtl(wrapper, 'off')
+      await wrapper.get('[data-tour="key-form-provider"] input[value="openai"]').setValue()
+      await selectGroup(wrapper, ordinaryGroup.id)
+      expect(wrapper.find(ttl).exists()).toBe(false)
+      await submit(wrapper)
+      expect(vi.mocked(keysAPI.create).mock.calls[0][1]).toBe(ordinaryGroup.id)
+      expect(vi.mocked(keysAPI.create).mock.calls[0][10]).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('opens advanced settings for a saved TTL and can follow global settings explicitly', async () => {
+      const wrapper = await openEdit(anthropicGroup.id)
+      expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
+      expect(wrapper.getComponent(ttl).props('modelValue')).toBe('1h')
+      await selectTtl(wrapper, 'inherit')
+      await submit(wrapper)
+      expect(updateKey.mock.calls[0][1]).toMatchObject({ anthropic_cache_ttl_mode: 'inherit' })
+      wrapper.unmount()
+    })
+
+    it('inherits by default for a new Anthropic Key and resets the next draft to inherit', async () => {
+      const wrapper = await openCreate()
+      await selectGroup(wrapper, anthropicGroup.id)
+      await submit(wrapper)
+      expect(vi.mocked(keysAPI.create).mock.calls[0][10]).toBe('inherit')
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      await selectGroup(wrapper, anthropicGroup.id)
+      await selectTtl(wrapper, '1h')
+      await wrapper.get('[data-test="close-dialog"]').trigger('click')
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      await selectGroup(wrapper, anthropicGroup.id)
+      expect(wrapper.getComponent(ttl).props('modelValue')).toBe('inherit')
+      wrapper.unmount()
+    })
+
+    it('preserves an existing inherited TTL when saving unrelated Key settings', async () => {
+      const key: ApiKey = { ...createApiKey(), group_id: anthropicGroup.id, anthropic_cache_ttl_mode: 'inherit' }
+      listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+      updateKey.mockResolvedValue(key)
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      expect(wrapper.getComponent(ttl).props('modelValue')).toBe('inherit')
+      await submit(wrapper)
+      expect(updateKey.mock.calls[0][1]).not.toHaveProperty('anthropic_cache_ttl_mode')
+      wrapper.unmount()
+    })
+
+    it('leaves a stored TTL untouched when editing a non-Anthropic Key', async () => {
+      const wrapper = await openEdit(ordinaryGroup.id)
+      expect(disclosure(wrapper).attributes('aria-expanded')).toBe('false')
+      await disclosure(wrapper).trigger('click')
+      expect(wrapper.find(ttl).exists()).toBe(false)
+      await submit(wrapper)
+      expect(updateKey.mock.calls[0][1]).not.toHaveProperty('anthropic_cache_ttl_mode')
+      wrapper.unmount()
+    })
+
+    it('reopens more settings to show a custom-Key validation error with the draft intact', async () => {
+      const wrapper = await openCreate()
+      await selectGroup(wrapper, anthropicGroup.id)
+      await disclosure(wrapper).trigger('click')
+      await wrapper.get('[role="switch"][aria-labelledby="key-form-custom-key-label"]').trigger('click')
+      const input = wrapper.get<HTMLInputElement>('input[aria-labelledby="key-form-custom-key-label"]')
+      await input.setValue('too-short')
+      await disclosure(wrapper).trigger('click')
+      await submit(wrapper)
+      expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
+      expect(input.element.value).toBe('too-short')
+      expect(input.attributes('aria-invalid')).toBe('true')
+      expect(wrapper.get('#key-form-custom-key-description').text()).toBe('keys.customKeyTooShort')
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+  })
+
   describe('native per-Key request tiers', () => {
     const speedGroup = (overrides: Record<string, unknown> = {}) => ({
       id: 42,

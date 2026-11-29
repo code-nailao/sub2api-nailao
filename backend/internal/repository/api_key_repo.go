@@ -75,6 +75,9 @@ func (r *apiKeyRepository) createAPIKeyRecord(ctx context.Context, client *dbent
 	if key.DeepSeekToolMode != "" {
 		builder.SetDeepseekToolMode(key.DeepSeekToolMode)
 	}
+	if key.AnthropicCacheTTLMode != "" {
+		builder.SetAnthropicCacheTTLMode(key.AnthropicCacheTTLMode)
+	}
 	if len(key.IPWhitelist) > 0 {
 		builder.SetIPWhitelist(key.IPWhitelist)
 	}
@@ -152,6 +155,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 			apikey.FieldID,
 			apikey.FieldUserID,
 			apikey.FieldDeepseekToolMode,
+			apikey.FieldAnthropicCacheTTLMode,
 			apikey.FieldGroupID,
 			apikey.FieldRequestSpeedTier,
 			apikey.FieldName,
@@ -349,6 +353,9 @@ func (r *apiKeyRepository) updateAPIKeyRecord(ctx context.Context, key *service.
 		SetUpdatedAt(now)
 	if fields.DeepSeekToolMode {
 		builder.SetDeepseekToolMode(key.DeepSeekToolMode)
+	}
+	if fields.AnthropicCacheTTLMode {
+		builder.SetAnthropicCacheTTLMode(key.AnthropicCacheTTLMode)
 	}
 	if fields.RequestSpeedTier {
 		if key.RequestSpeedTier == nil {
@@ -994,31 +1001,32 @@ func apiKeyEntityToService(m *dbent.APIKey) *service.APIKey {
 		return nil
 	}
 	out := &service.APIKey{
-		ID:               m.ID,
-		UserID:           m.UserID,
-		Key:              m.Key,
-		Name:             m.Name,
-		Status:           m.Status,
-		IPWhitelist:      m.IPWhitelist,
-		IPBlacklist:      m.IPBlacklist,
-		LastUsedAt:       m.LastUsedAt,
-		CreatedAt:        m.CreatedAt,
-		UpdatedAt:        m.UpdatedAt,
-		DeepSeekToolMode: m.DeepseekToolMode,
-		GroupID:          m.GroupID,
-		RequestSpeedTier: m.RequestSpeedTier,
-		Quota:            m.Quota,
-		QuotaUsed:        m.QuotaUsed,
-		ExpiresAt:        m.ExpiresAt,
-		RateLimit5h:      m.RateLimit5h,
-		RateLimit1d:      m.RateLimit1d,
-		RateLimit7d:      m.RateLimit7d,
-		Usage5h:          m.Usage5h,
-		Usage1d:          m.Usage1d,
-		Usage7d:          m.Usage7d,
-		Window5hStart:    m.Window5hStart,
-		Window1dStart:    m.Window1dStart,
-		Window7dStart:    m.Window7dStart,
+		ID:                    m.ID,
+		UserID:                m.UserID,
+		Key:                   m.Key,
+		Name:                  m.Name,
+		Status:                m.Status,
+		IPWhitelist:           m.IPWhitelist,
+		IPBlacklist:           m.IPBlacklist,
+		LastUsedAt:            m.LastUsedAt,
+		CreatedAt:             m.CreatedAt,
+		UpdatedAt:             m.UpdatedAt,
+		DeepSeekToolMode:      m.DeepseekToolMode,
+		AnthropicCacheTTLMode: m.AnthropicCacheTTLMode,
+		GroupID:               m.GroupID,
+		RequestSpeedTier:      m.RequestSpeedTier,
+		Quota:                 m.Quota,
+		QuotaUsed:             m.QuotaUsed,
+		ExpiresAt:             m.ExpiresAt,
+		RateLimit5h:           m.RateLimit5h,
+		RateLimit1d:           m.RateLimit1d,
+		RateLimit7d:           m.RateLimit7d,
+		Usage5h:               m.Usage5h,
+		Usage1d:               m.Usage1d,
+		Usage7d:               m.Usage7d,
+		Window5hStart:         m.Window5hStart,
+		Window1dStart:         m.Window1dStart,
+		Window7dStart:         m.Window7dStart,
 	}
 	if m.Edges.User != nil {
 		out.User = userEntityToService(m.Edges.User)
