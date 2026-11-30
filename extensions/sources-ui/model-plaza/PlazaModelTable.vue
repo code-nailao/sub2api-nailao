@@ -18,7 +18,7 @@
           <th colspan="4" class="pt-2 text-center">
             <div class="border-b border-gray-200 pb-2 dark:border-dark-700">
               {{ t('modelPlaza.table.paidPrice') }}
-              <span class="ml-1 font-normal normal-case text-gray-400 dark:text-dark-500">{{ t('modelPlaza.table.unitPerMillion') }}</span>
+              <span class="ml-1 font-normal normal-case text-gray-400 dark:text-dark-500">{{ tableUnit }}</span>
             </div>
           </th>
           <th rowspan="2" class="border-l border-gray-100 py-2.5 text-center align-middle dark:border-dark-700/60">
@@ -98,7 +98,7 @@
                 :key="idx"
                 class="mb-1.5 last:mb-0"
               >
-                <div class="whitespace-nowrap leading-5">
+                <div v-if="line.paid" class="whitespace-nowrap leading-5">
                   <span
                     v-if="line.label"
                     class="mr-1 font-sans text-[11px] font-normal text-gray-400 dark:text-dark-500"
@@ -112,10 +112,12 @@
                   {{ line.extra }}
                 </div>
                 <div
-                  v-if="line.official"
+                  v-if="line.official || line.officialExtra"
+                  :title="officialHint(row)"
                   class="whitespace-nowrap font-mono text-[10px] leading-4 text-gray-400 dark:text-dark-500"
                 >
                   {{ t('modelPlaza.table.officialShort') }} {{ line.official }}
+                  <span v-if="line.officialExtra" class="ml-1">{{ line.officialExtra }}</span>
                 </div>
               </div>
             </td>
@@ -129,11 +131,11 @@
               </span>
               <span class="text-xs text-gray-400 dark:text-dark-500">{{ perUnitSuffix(row.primary.model) }}</span>
               <span
-                v-if="showOfficial && row.official?.input_price != null && !hidesOfficial(row)"
+                v-if="showOfficial && row.official?.input_price != null"
                 class="font-mono text-[10px] text-gray-400 dark:text-dark-500"
               >
-                {{ t('modelPlaza.table.officialShort') }} {{ officialPrice(row.official.input_price) }}
-                <span class="font-sans">{{ t('modelPlaza.table.unitPerMillion') }}</span>
+                {{ t('modelPlaza.table.officialShort') }} {{ officialPrice(row.official.input_price, officialCurrency(row.official)) }}
+                <span class="font-sans">{{ t('modelPlaza.table.unitPerMillionNeutral') }}</span>
               </span>
             </div>
           </td>
@@ -147,7 +149,7 @@
               {{ row.primary.group.rate_multiplier }}x
             </div>
             <div class="font-bold text-primary-600 dark:text-primary-400">{{ offeringRate(row.primary) }}x</div>
-            <div v-if="!isGroupMode && row.offerings.length > 1" class="mt-0.5 font-sans text-[10px] font-normal text-gray-400 dark:text-dark-500">
+            <div v-if="!isGroupMode && row.offerings.length > 1 && hasComparableOfferings(row)" class="mt-0.5 font-sans text-[10px] font-normal text-gray-400 dark:text-dark-500">
               {{ t('modelPlaza.table.lowest') }}
             </div>
           </td>
@@ -192,6 +194,10 @@ import {
 import type { PlazaModel, PlazaTimePricingPeriod, UserPricingInterval } from './types'
 import {
   billingMode,
+  pricingCurrency,
+  officialCurrency,
+  currencySymbol,
+  hasComparableOfferings,
   formatTimeWindow,
   offeringRate,
   officialIntervals,
@@ -254,24 +260,38 @@ interface CellLine {
   paid: string
   extra: string
   official: string
+  officialExtra?: string
 }
 
 const sortedRows = computed(() => sortPlazaRows(props.rows))
 
-/** 同一档位的官方价：按 min_tokens 对齐，不按下标，避免两侧档位数量不一致时错位。 */
-function officialAt(model: PlazaModel, iv: UserPricingInterval): UserPricingInterval | null {
-  return officialIntervals(model).find((o) => o.min_tokens === iv.min_tokens) ?? null
+const tableUnit = computed(() => {
+  const currencies = new Set(props.rows.map((row) => pricingCurrency(row.primary.model)))
+  if (currencies.size === 1 && currencies.has('CREDIT')) return t('modelPlaza.table.creditUnitPerMillion')
+  return `${currencies.size === 1 ? currencySymbol([...currencies][0]) + ' ' : ''}${t('modelPlaza.table.unitPerMillionNeutral')}`
+})
+
+/** Only matching tier sets share rows; all other reference tiers get their own labelled lines. */
+function referenceTiersAlign(model: PlazaModel): boolean {
+  const paid = tokenIntervals(model)
+  const reference = officialIntervals(model)
+  return paid.length > 0 && paid.length === reference.length && paid.every((tier, index) =>
+    tier.min_tokens === reference[index].min_tokens && tier.max_tokens === reference[index].max_tokens,
+  )
 }
 
-/**
- * 配置价高于目录价时隐藏官方参考价：这类行的定价口径（按人民币配置）
- * 与美元目录价不可比，并排显示会被读成「比官方还贵」。
- */
-function hidesOfficial(row: PlazaRow): boolean {
-  const model = row.primary.model
-  const base = tokenIntervals(model)[0]?.input_price ?? model.pricing?.input_price
-  const official = model.official_pricing?.input_price
-  return base != null && official != null && base > official
+function officialHint(row: PlazaRow): string {
+  const reference = row.official
+  return [reference?.basis, reference?.verified_at, reference?.source_url].filter(Boolean).join(' · ')
+}
+
+function officialCacheExtra(source: Pick<UserPricingInterval, 'cache_write_1h_price' | 'cache_write_12h_price'> | null | undefined, row: PlazaRow): string {
+  if (!source) return ''
+  const currency = officialCurrency(row.official)
+  return [
+    source.cache_write_1h_price != null ? `1h ${officialPrice(source.cache_write_1h_price, currency)}` : '',
+    source.cache_write_12h_price != null ? `12h ${officialPrice(source.cache_write_12h_price, currency)}` : '',
+  ].filter(Boolean).join(' · ')
 }
 
 /** 缓存写入的长时段单价：1h / 12h 只在配置了独立价格时展示。 */
@@ -288,30 +308,31 @@ function extraCache(
 
 function cellLines(row: PlazaRow, column: PriceColumn): CellLine[] {
   const model = row.primary.model
-  const showOfficial = props.showOfficial && !hidesOfficial(row)
   const intervals = tokenIntervals(model)
-  if (intervals.length > 0) {
-    return intervals.map((iv) => {
-      const official = showOfficial ? officialAt(model, iv) : null
-      return {
-        // 档位标签只放在输入列，其余列空着即与同一档位对齐。
-        label: column.priceKey === 'input_price' ? tierLabel(iv) : '',
-        paid: paidPrice(iv[column.priceKey], row.primary),
-        extra: column.priceKey === 'cache_write_price' ? extraCache(iv, row.primary) : '',
-        official: official ? officialPrice(official[column.priceKey]) : ''
-      }
-    })
-  }
-  const pricing = model.pricing
-  const official = showOfficial ? row.official : null
-  return [
-    {
-      label: '',
+  const references = props.showOfficial ? officialIntervals(model) : []
+  const separateReferences = references.length > 0 && !referenceTiersAlign(model)
+  const paidLines: CellLine[] = (intervals.length ? intervals : [model.pricing]).map((pricing, index) => {
+    const official = !props.showOfficial || separateReferences ? null
+      : references.length ? references[index] : row.official
+    return {
+      label: intervals.length && column.priceKey === 'input_price' ? tierLabel(intervals[index]) : '',
       paid: paidPrice(pricing?.[column.priceKey], row.primary),
       extra: column.priceKey === 'cache_write_price' ? extraCache(pricing, row.primary) : '',
-      official: official?.[column.officialKey] != null ? officialPrice(official[column.officialKey]) : ''
+      official: official?.[column.officialKey] != null ? officialPrice(official[column.officialKey], officialCurrency(row.official)) : '',
+      officialExtra: column.priceKey === 'cache_write_price' ? officialCacheExtra(official, row) : '',
     }
-  ]
+  })
+  if (separateReferences) {
+    for (const reference of references) {
+      const value = reference[column.officialKey]
+      paidLines.push({
+        label: '', paid: '', extra: '',
+        official: `${tierLabel(reference)} ${officialPrice(value, officialCurrency(row.official))}`,
+        officialExtra: column.priceKey === 'cache_write_price' ? officialCacheExtra(reference, row) : '',
+      })
+    }
+  }
+  return paidLines
 }
 
 function billingModeLabel(model: PlazaModel): string {
@@ -355,7 +376,7 @@ function rateFormula(row: PlazaRow): string {
   const base = first ? first.input_price : model.pricing?.input_price
   if (base == null) return ''
   return t('modelPlaza.table.rateFormula', {
-    base: officialPrice(base),
+    base: officialPrice(base, pricingCurrency(model)),
     rate: offeringRate(row.primary),
     paid: paidPrice(base, row.primary)
   })

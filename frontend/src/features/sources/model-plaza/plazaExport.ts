@@ -1,159 +1,344 @@
-/**
- * 模型广场的导出：把当前口径整理成 CSV，或给出可直接对接的公开 JSON 地址。
- *
- * CSV 面向表格/脚本导入，价格一律输出为美元原始数值（每百万 token 或每张/每次），
- * 不输出带货币符号的展示字符串；多档上下文每个档位一行。
- */
-
+/** Price exports use the already-authorized plaza response, never an admin endpoint. */
 import { resolveIntervalPrices } from '@/utils/pricing'
+import type {
+  ModelPlazaResponse, PlazaModel, PlazaOfficialPricing, PriceCurrency, UserPricingInterval
+} from '../../../../../extensions/sources-ui/model-plaza/types'
+import { buildPlazaToolRows, type PlazaToolRow } from '../../../../../extensions/sources-ui/model-plaza/plazaTools'
 import {
-  BILLING_MODE_TOKEN,
-  type BillingMode
-} from '@/constants/channel'
-import type { UserPricingInterval } from '@/api/channels'
-import {
-  billingMode,
-  offeringRate,
-  officialIntervals,
-  sortByContext,
-  tierLabel,
-  type PlazaOffering,
-  type PlazaRow
+  billingMode, buildPlazaRows, currencySymbol, effectiveRate, offeringRate,
+  officialCurrency, officialIntervals, pricingCurrency, resolveOfficialInterval, sortByContext, tierLabel,
+  type PlazaOffering, type PlazaRow
 } from './plazaDisplay'
 
 const PER_MILLION = 1_000_000
 
+// Keep the original columns in place; integrations may still read them by position.
 const HEADER = [
-  'platform',
-  'model',
-  'group',
-  'group_rate',
-  'effective_rate',
-  'billing_mode',
-  'context_tier',
-  'input_paid',
-  'output_paid',
-  'cache_write_paid',
-  'cache_write_1h_paid',
-  'cache_write_12h_paid',
-  'cache_read_paid',
-  'input_official',
-  'output_official',
-  'cache_write_official',
-  'cache_read_official',
-  'unit'
+  'platform', 'model', 'group', 'group_rate', 'effective_rate', 'billing_mode', 'context_tier',
+  'input_paid', 'output_paid', 'cache_write_paid', 'cache_write_1h_paid', 'cache_write_12h_paid',
+  'cache_read_paid', 'input_official', 'output_official', 'cache_write_official', 'cache_read_official', 'unit',
+  'row_kind', 'currency', 'official_currency', 'official_unit', 'group_id',
+  'input_base', 'output_base', 'cache_write_base', 'cache_write_1h_base', 'cache_write_12h_base', 'cache_read_base',
+  'image_input_base', 'image_output_base', 'image_input_paid', 'image_output_paid',
+  'cache_write_1h_official', 'cache_write_12h_official', 'image_input_official', 'image_output_official',
+  'per_request_base', 'per_request_paid', 'tool_price', 'min_tokens', 'max_tokens',
+  'long_context_basis', 'long_context_pricing_enabled', 'time_pricing',
+  'peak_rate_enabled', 'peak_start', 'peak_end', 'peak_rate_multiplier',
+  'image_rate_independent', 'image_rate_multiplier', 'video_rate_independent', 'video_rate_multiplier',
+  'reasoning_effort_multipliers', 'official_source_url', 'official_basis', 'official_verified_at', 'price_basis'
 ] as const
 
-/** 去浮点噪声后输出原始数值，空值输出空串。 */
-function num(value: number | null | undefined, scale = PER_MILLION): string {
+type Column = typeof HEADER[number]
+type ExportRow = Record<Column, string>
+type PriceKey = 'input_price' | 'output_price' | 'cache_write_price' | 'cache_write_1h_price' |
+  'cache_write_12h_price' | 'cache_read_price' | 'image_input_price' | 'image_output_price'
+type Prices = Partial<Record<PriceKey, number | null>>
+const PRICE_KEYS: PriceKey[] = [
+  'input_price', 'output_price', 'cache_write_price', 'cache_write_1h_price', 'cache_write_12h_price',
+  'cache_read_price', 'image_input_price', 'image_output_price'
+]
+
+/** Format real zero as zero; keep missing prices empty and remove floating-point display noise. */
+function num(value: number | null | undefined, scale = 1): string {
   if (value == null || !Number.isFinite(value)) return ''
-  const scaled = value * scale
-  return String(Number(scaled.toPrecision(12)))
+  return String(Number((value * scale).toPrecision(12)))
 }
 
-function modeLabel(mode: BillingMode): string {
-  if (mode === BILLING_MODE_TOKEN) return 'token'
-  return mode
+function emptyRow(): ExportRow {
+  return Object.fromEntries(HEADER.map(key => [key, ''])) as ExportRow
 }
 
-function unitOf(mode: BillingMode): string {
-  return mode === BILLING_MODE_TOKEN ? 'usd_per_1m_tokens' : 'usd_per_unit'
+function tokenUnit(currency: string): string { return `${currency.toLowerCase()}_per_1m_tokens` }
+function requestUnit(currency: string, mode: string): string {
+  return `${currency.toLowerCase()}_${mode === 'image' ? 'per_image' : mode === 'video' ? 'per_video' : 'per_request'}`
+}
+function priceColumn(key: PriceKey, kind: 'base' | 'paid' | 'official'): Column {
+  return `${key.replace(/_price$/, '')}_${kind}` as Column
+}
+function fillPrices(row: ExportRow, source: Prices | null | undefined, kind: 'base' | 'paid' | 'official', multiplier = 1) {
+  for (const key of PRICE_KEYS) row[priceColumn(key, kind)] = num(source?.[key], PER_MILLION * multiplier)
+}
+
+function modelRow(offering: PlazaOffering): ExportRow {
+  const { model, group } = offering
+  const row = emptyRow()
+  Object.assign(row, {
+    platform: model.platform, model: model.name, group: group.name, group_id: String(group.id),
+    group_rate: num(group.rate_multiplier), effective_rate: num(offeringRate(offering)),
+    billing_mode: billingMode(model), row_kind: 'model', currency: pricingCurrency(model),
+    official_currency: model.official_pricing ? officialCurrency(model.official_pricing) : '',
+    official_unit: model.official_pricing ? tokenUnit(officialCurrency(model.official_pricing)) : '',
+    long_context_basis: model.long_context_basis ?? '',
+    long_context_pricing_enabled: String(group.long_context_pricing_enabled),
+    time_pricing: model.time_pricing ? JSON.stringify(model.time_pricing) : '',
+    peak_rate_enabled: String(group.peak_rate_enabled), peak_start: group.peak_start, peak_end: group.peak_end,
+    peak_rate_multiplier: num(group.peak_rate_multiplier),
+    image_rate_independent: String(group.image_rate_independent), image_rate_multiplier: num(group.image_rate_multiplier),
+    video_rate_independent: String(group.video_rate_independent), video_rate_multiplier: num(group.video_rate_multiplier),
+    reasoning_effort_multipliers: model.pricing?.reasoning_effort_multipliers ? JSON.stringify(model.pricing.reasoning_effort_multipliers) : '',
+    official_source_url: model.official_pricing?.source_url ?? '', official_basis: model.official_pricing?.basis ?? '',
+    official_verified_at: model.official_pricing?.verified_at ?? '',
+    price_basis: 'standard_period; apply conditional time/peak/reasoning multipliers when applicable'
+  })
+  return row
+}
+
+/** Interval image prices follow the same explicit-zero / null-fallback rule. */
+function resolveExportInterval(interval: UserPricingInterval, base: Prices | null): UserPricingInterval & Prices {
+  const image = interval as UserPricingInterval & Prices
+  return {
+    ...base,
+    ...resolveIntervalPrices(interval, { input_price: null, output_price: null, cache_write_price: null, cache_read_price: null, ...base }),
+    image_input_price: image.image_input_price ?? base?.image_input_price ?? null,
+    image_output_price: image.image_output_price ?? base?.image_output_price ?? null
+  }
+}
+
+function resolvedOfficial(model: PlazaModel, interval: UserPricingInterval | null): Prices | null {
+  const official = model.official_pricing
+  if (!official) return null
+  const intervals = officialIntervals(model)
+  if (!intervals.length) return official
+  if (!interval) return null
+  const matching = intervals.find(iv => iv.min_tokens === interval.min_tokens && iv.max_tokens === interval.max_tokens)
+  return matching ? resolveOfficialInterval(matching, official) : null
+}
+
+function tokenRow(offering: PlazaOffering, interval: UserPricingInterval | null): ExportRow {
+  const row = modelRow(offering)
+  const model = offering.model
+  const base: Prices | null = interval ? resolveExportInterval(interval, model.pricing) : model.pricing
+  row.unit = tokenUnit(row.currency)
+  row.context_tier = interval ? tierLabel(interval) : ''
+  row.min_tokens = interval ? num(interval.min_tokens) : ''
+  row.max_tokens = interval ? num(interval.max_tokens) : ''
+  fillPrices(row, base, 'base')
+  fillPrices(row, base, 'paid', offeringRate(offering))
+  fillPrices(row, resolvedOfficial(model, interval), 'official')
+  return row
+}
+
+function requestRow(offering: PlazaOffering, interval: UserPricingInterval | null): ExportRow {
+  const row = modelRow(offering)
+  const model = offering.model
+  // A token input price must never be relabeled as a per-request price.
+  const value = interval?.per_request_price ?? model.pricing?.per_request_price
+  row.unit = requestUnit(row.currency, billingMode(model))
+  row.context_tier = interval?.tier_label ?? ''
+  row.min_tokens = interval ? num(interval.min_tokens) : ''
+  row.max_tokens = interval ? num(interval.max_tokens) : ''
+  row.per_request_base = num(value)
+  row.per_request_paid = num(value == null ? null : value * offeringRate(offering))
+  row.input_paid = row.per_request_paid // original CSV column, unit is explicit
+  // Official model references are per-token even when the channel charges per request.
+  if (!officialIntervals(model).length) fillPrices(row, model.official_pricing, 'official')
+  return row
+}
+
+function unmatchedOfficialRows(offering: PlazaOffering, matched: UserPricingInterval[]): ExportRow[] {
+  const official = offering.model.official_pricing
+  if (!official) return []
+  return officialIntervals(offering.model)
+    .filter(iv => !matched.some(m => m.min_tokens === iv.min_tokens && m.max_tokens === iv.max_tokens))
+    .map(iv => {
+      const row = modelRow(offering)
+      row.row_kind = 'official_reference'
+      row.currency = officialCurrency(official)
+      row.unit = tokenUnit(row.currency)
+      row.effective_rate = ''
+      row.context_tier = tierLabel(iv)
+      row.min_tokens = num(iv.min_tokens)
+      row.max_tokens = num(iv.max_tokens)
+      row.price_basis = 'official_reference_only; not a customer charge'
+      fillPrices(row, resolveOfficialInterval(iv, official), 'official')
+      return row
+    })
+}
+
+function offeringRows(offering: PlazaOffering): ExportRow[] {
+  const model = offering.model
+  const p = model.pricing
+  const intervals = sortByContext(p?.intervals ?? [])
+  if (billingMode(model) !== 'token') {
+    const rows = intervals.length ? intervals.map(iv => requestRow(offering, iv)) : [requestRow(offering, null)]
+    return [...rows, ...unmatchedOfficialRows(offering, [])]
+  }
+  const resolved = p ? intervals.map(iv => resolveExportInterval(iv, p)) : []
+  return [
+    ...(resolved.length ? resolved.map(iv => tokenRow(offering, iv)) : [tokenRow(offering, null)]),
+    ...unmatchedOfficialRows(offering, resolved)
+  ]
+}
+
+function toolRow({ group, pricing }: PlazaToolRow): ExportRow {
+  const row = emptyRow()
+  Object.assign(row, {
+    platform: group.platform, model: `deepseek-tools-${pricing.tool}`, group: group.name, group_id: String(group.id),
+    group_rate: num(group.rate_multiplier), effective_rate: '1', billing_mode: 'tool', row_kind: 'tool',
+    currency: pricing.currency, unit: `${pricing.currency.toLowerCase()}_${pricing.unit}`, tool_price: num(pricing.price),
+    price_basis: 'final_fixed_price; no group/personal/time/peak/reasoning multiplier'
+  })
+  return row
+}
+
+function exportRows(rows: PlazaRow[], mode: 'view' | 'all-groups', tools: PlazaToolRow[] = []): ExportRow[] {
+  return [
+    ...rows.flatMap(row => (mode === 'all-groups' ? row.offerings : [row.primary]).flatMap(offeringRows)),
+    ...tools.map(toolRow)
+  ]
 }
 
 function escapeCell(value: string): string {
-  if (!/[",\n\r]/.test(value)) return value
-  return `"${value.replace(/"/g, '""')}"`
+  // Prevent spreadsheet formula evaluation for user-editable group names/descriptions.
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
-function tokenRow(offering: PlazaOffering, interval: UserPricingInterval | null): string[] {
-  const model = offering.model
-  const pricing = model.pricing
-  const rate = offeringRate(offering)
-  const official = officialIntervals(model)
-  const officialAt = interval
-    ? official.find((iv) => iv.min_tokens === interval.min_tokens && iv.max_tokens === interval.max_tokens) ?? null
-    : null
-  const base = interval ?? pricing
+/** CSV values are per-million tokens, per explicit request tier, or the tool's own unit. */
+export function buildPlazaCsv(rows: PlazaRow[], mode: 'view' | 'all-groups', tools: PlazaToolRow[] = []): string {
+  const lines = [[...HEADER], ...exportRows(rows, mode, tools).map(row => HEADER.map(key => row[key]))]
+  return '\uFEFF' + lines.map(cells => cells.map(escapeCell).join(',')).join('\r\n')
+}
+
+export interface PlazaExportOptions { generatedAt?: string; sourceUrl?: string }
+
+/** Source prices stay per-token; price_rows are normalized for spreadsheet/downstream use. */
+export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: PlazaExportOptions = {}) {
+  const groups = response.groups.map(group => ({
+    ...group,
+    models: group.models.map(model => ({
+      ...model,
+      pricing_currency: pricingCurrency(model),
+      official_pricing: model.official_pricing ? { ...model.official_pricing, currency: officialCurrency(model.official_pricing) } : null
+    }))
+  }))
+  return {
+    schema_version: 1,
+    generated_at: options.generatedAt ?? new Date().toISOString(),
+    source_url: options.sourceUrl ?? '',
+    scope: 'all_visible_groups',
+    conventions: {
+      source_token_price_unit: 'per_token',
+      normalized_token_price_unit: 'per_1m_tokens',
+      currency_conversion_applied: false,
+      credit_unit: 'CREDIT is the site balance unit ($), not USD. No currency conversion is performed; recharge conversion follows the site rules.',
+      customer_price_basis: 'standard_period; base price multiplied once by the effective group/personal or independent media rate',
+      conditional_pricing: 'Apply time_pricing, peak and reasoning rules only when their conditions match; this is not a live-time quote.',
+      official_price_basis: 'Independent reference only; never a replacement for channel base prices or customer charges.',
+      missing_price: 'null in source; empty string in price_rows; zero is an explicit price',
+      service_tiers: 'Fast/Flex/Ultra Fast prices are not supplied by this public response. Do not infer 1x or free pricing; obtain the service-tier policy separately.',
+      fixed_tools: 'Prices are final in each tool unit; do not apply any model/group/personal/time/peak multiplier.',
+      source_of_truth: 'groups preserve the complete authorized public response; price_rows are a normalized convenience view'
+    },
+    description: response.description,
+    cn_note: response.cn_note ?? '',
+    groups,
+    price_rows: exportRows(buildPlazaRows(groups, 'all'), 'all-groups', buildPlazaToolRows(groups))
+  }
+}
+
+export function buildPlazaJson(response: ModelPlazaResponse, options: PlazaExportOptions = {}): string {
+  return JSON.stringify(buildPlazaPriceDocument(response, options), null, 2) + '\n'
+}
+
+function md(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\\/g, '\\\\').replace(/[|`*_\[\]]/g, '\\$&').replace(/\r?\n/g, '<br>')
+}
+function money(value: number | null | undefined, currency: PriceCurrency, scale = PER_MILLION): string {
+  const n = num(value, scale)
+  return n === '' ? '—' : `${currencySymbol(currency)}${n}`
+}
+function priceCells(p: Prices | null | undefined, currency: PriceCurrency, multiplier = 1): string[] {
+  return PRICE_KEYS.map(key => money(p?.[key], currency, PER_MILLION * multiplier))
+}
+function priceTable(title: string, prices: Prices | null, intervals: UserPricingInterval[], currency: PriceCurrency, multiplier = 1, official?: PlazaOfficialPricing): string[] {
+  const head = ['档位', '输入', '输出', '缓存写入', '写入 1h', '写入 12h', '缓存读取', '图片输入', '图片输出']
+  const entries = intervals.length ? intervals.map(iv => ({
+    label: tierLabel(iv), prices: official ? resolveOfficialInterval(iv, official) : resolveExportInterval(iv, prices)
+  })) : [{ label: '基础档', prices }]
   return [
-    model.platform,
-    model.name,
-    offering.group.name,
-    String(offering.group.rate_multiplier),
-    String(rate),
-    'token',
-    interval ? tierLabel(interval) : '',
-    num(base?.input_price == null ? null : base.input_price * rate),
-    num(base?.output_price == null ? null : base.output_price * rate),
-    num(base?.cache_write_price == null ? null : base.cache_write_price * rate),
-    num(base?.cache_write_1h_price == null ? null : base.cache_write_1h_price * rate),
-    num(base?.cache_write_12h_price == null ? null : base.cache_write_12h_price * rate),
-    num(base?.cache_read_price == null ? null : base.cache_read_price * rate),
-    num(officialAt?.input_price ?? model.official_pricing?.input_price),
-    num(officialAt?.output_price ?? model.official_pricing?.output_price),
-    num(officialAt?.cache_write_price ?? model.official_pricing?.cache_write_price),
-    num(officialAt?.cache_read_price ?? model.official_pricing?.cache_read_price),
-    unitOf(BILLING_MODE_TOKEN)
+    `**${title}（${currency} / 百万 Token）**`, '',
+    `| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`,
+    ...entries.map(entry => `| ${[md(entry.label), ...priceCells(entry.prices, currency, multiplier)].join(' | ')} |`), ''
   ]
 }
 
-function requestRow(offering: PlazaOffering): string[] {
-  const model = offering.model
-  const pricing = model.pricing
-  const rate = offeringRate(offering)
-  const mode = billingMode(model)
-  const unitPrice = pricing?.per_request_price ?? pricing?.image_input_price ?? pricing?.input_price
-  return [
-    model.platform,
-    model.name,
-    offering.group.name,
-    String(offering.group.rate_multiplier),
-    String(rate),
-    modeLabel(mode),
-    '',
-    unitPrice == null ? '' : num(unitPrice * rate, 1),
-    '',
-    '',
-    '',
-    '',
-    '',
-    num(model.official_pricing?.input_price),
-    num(model.official_pricing?.output_price),
-    num(model.official_pricing?.cache_write_price),
-    num(model.official_pricing?.cache_read_price),
-    unitOf(mode)
+/** Readable complete guide. Raw JSON alongside it preserves rules without lossy prose conversion. */
+export function buildPlazaMarkdown(response: ModelPlazaResponse, options: PlazaExportOptions = {}): string {
+  const generatedAt = options.generatedAt ?? new Date().toISOString()
+  const lines = [
+    '# 模型价目与下游配置说明', '', `生成时间：${md(generatedAt)}`, '',
+    '范围：当前账号可见的全部分组、模型和工具。页面的推荐、搜索、分组筛选不缩减本文件。', '',
+    '- 渠道基础价 × 生效倍率 = 标准时段实付价；专属倍率优先，图片和视频可使用各自独立倍率。',
+    '- CREDIT 为站内余额单位（$），不表示美元，不做汇率换算，充值折算依站点规则；未注明币种的旧报价同样按 CREDIT 处理。',
+    '- 官方参考价独立列示，不是渠道基础价，也不参与客户扣费。CNY 为人民币、USD 为美元；明确标注的币种原样保留。',
+    '- Token 表格单位为百万 Token。按次、图片、视频与工具使用各自单位，不能混用。',
+    '- 以下实付价为标准时段、未触发额外条件的价格。存在分时、高峰或推理倍率时，按对应条件叠加，不要重复乘分组倍率。',
+    '- “—”表示没有提供价格，0 表示明确零价。未提供的价格或服务档位请勿猜为免费。',
+    '- Fast / Flex / Ultra Fast 的价格或倍率未由此公开响应提供，不能据此认定为 1 倍或免费；使用这些档位前需另行确认。',
+    '- 完整 JSON 的 groups 保留本次公开响应提供的原始每 Token 价格和规则；price_rows 为每百万 Token 等单位的整理视图。', ''
   ]
-}
+  if (options.sourceUrl) lines.push(`数据接口：${md(options.sourceUrl)}`, '')
+  if (response.description.trim()) lines.push('## 站点价格说明', '', md(response.description), '')
+  if (response.cn_note?.trim()) lines.push(`国模说明：${md(response.cn_note)}`, '')
 
-function offeringRows(offering: PlazaOffering): string[][] {
-  const model = offering.model
-  if (billingMode(model) !== BILLING_MODE_TOKEN) return [requestRow(offering)]
-  const pricing = model.pricing
-  if (!pricing) {
-    return [[
-      model.platform, model.name, offering.group.name, String(offering.group.rate_multiplier),
-      String(offeringRate(offering)), 'token', '', '', '', '', '', '', '', '', '', '', '', 'usd_per_1m_tokens'
-    ]]
+  for (const group of response.groups) {
+    lines.push(`## ${md(group.name)}`, '', `平台：${md(group.platform)}；分组 ID：${group.id}；分组倍率：${num(group.rate_multiplier)}；当前生效倍率：${num(effectiveRate(group))}。`, '')
+    if (group.description) lines.push(md(group.description), '')
+    if (group.image_rate_independent) lines.push(`图片独立倍率：${num(group.image_rate_multiplier)}。`, '')
+    if (group.video_rate_independent) lines.push(`视频独立倍率：${num(group.video_rate_multiplier)}。`, '')
+    if (group.peak_rate_enabled) lines.push(`高峰规则：${md(group.peak_start)}–${md(group.peak_end)}，叠加 ×${num(group.peak_rate_multiplier)}（站点时区，以接口配置为准）。`, '')
+    if (group.upstream_rejection_billing_enabled) lines.push(`上游明确拒绝固定费用：${num(group.upstream_rejection_price)} 余额单位；独立于正常 Token 费用。`, '')
+
+    for (const model of group.models) {
+      const currency = pricingCurrency(model)
+      const offering: PlazaOffering = { group, model, rate: effectiveRate(group), personal: group.user_rate_multiplier != null }
+      const rate = offeringRate(offering)
+      const p = model.pricing
+      lines.push(`### ${md(model.name)}`, '', `计费：${billingMode(model)}；币种：${currency}；本模型生效倍率：${num(rate)}。`, '')
+      if (billingMode(model) === 'token') {
+        lines.push(...priceTable('渠道基础价', p, p?.intervals ?? [], currency))
+        lines.push(...priceTable('标准时段实付价', p, p?.intervals ?? [], currency, rate))
+        if ((p?.intervals.length ?? 0) > 0) lines.push(`上下文计价：${model.long_context_basis === 'marginal' ? '仅超出部分按高档计价' : '按所在档位对整单计价'}；区间边界以 JSON 的 min_tokens / max_tokens 为准。`, '')
+      } else {
+        const entries = p?.intervals.length ? p.intervals : [null]
+        const unit = billingMode(model) === 'image' ? '张' : billingMode(model) === 'video' ? '个视频' : '次'
+        lines.push(`| 档位 | 基础价（${currency}/${unit}） | 标准时段实付价 |`, '| --- | --- | --- |')
+        for (const iv of entries) {
+          const value = iv?.per_request_price ?? p?.per_request_price
+          lines.push(`| ${md(iv?.tier_label ?? '基础档')} | ${money(value, currency, 1)} | ${money(value, currency, rate)} |`)
+        }
+        lines.push('')
+      }
+      if (model.time_pricing?.periods.length) {
+        lines.push(`分时规则（${md(model.time_pricing.timezone)}，${model.time_pricing.weekdays_only ? '仅工作日' : '每天'}）：`, '')
+        for (const period of model.time_pricing.periods) lines.push(`- ${md(period.start_time)}–${md(period.end_time)}：×${num(period.multiplier)}`)
+        lines.push('')
+      }
+      if (p?.reasoning_effort_multipliers && Object.keys(p.reasoning_effort_multipliers).length) {
+        lines.push(`推理等级倍率：${Object.entries(p.reasoning_effort_multipliers).map(([level, value]) => `${md(level)} ×${num(value)}`).join('；')}。`, '')
+      }
+      const official = model.official_pricing
+      if (official) {
+        lines.push(...priceTable('官方参考价（独立参考，不用于扣费）', official, official.intervals ?? [], officialCurrency(official), 1, official))
+        if (official.source_url) lines.push(`参考来源：${md(official.source_url)}`, '')
+        if (official.basis) lines.push(`参考口径：${md(official.basis)}`, '')
+        if (official.verified_at) lines.push(`核验日期：${md(official.verified_at)}`, '')
+      } else lines.push('官方参考价：未提供。', '')
+    }
+    const tools = buildPlazaToolRows([group])
+    if (tools.length) {
+      lines.push('### 工具固定价', '', '以下价格不乘分组、专属、高峰或模型分时倍率。模型 Token 费用另计。', '', '| 工具 | 固定价格 | 单位 |', '| --- | --- | --- |')
+      for (const { pricing } of tools) lines.push(`| deepseek-tools-${pricing.tool} | ${money(pricing.price, pricing.currency, 1)} | ${pricing.unit} |`)
+      lines.push('', 'OCR 按成功识别页数；ASR 时长向上取整到秒；TTS 每个汉字计 2 个字符，其他字符（含空格）计 1 个。', '')
+    }
   }
-  const intervals = sortByContext(pricing.intervals ?? []).map((iv) => resolveIntervalPrices(iv, pricing))
-  if (intervals.length === 0) return [tokenRow(offering, null)]
-  return intervals.map((iv) => tokenRow(offering, iv))
+  return lines.join('\n')
 }
 
-/**
- * @param rows 当前视图的行
- * @param mode 'view' 每行只导出口径分组；'all-groups' 导出每个分组各一行
- */
-export function buildPlazaCsv(rows: PlazaRow[], mode: 'view' | 'all-groups'): string {
-  const lines: string[][] = [[...HEADER]]
-  for (const row of rows) {
-    const offerings = mode === 'all-groups' ? row.offerings : [row.primary]
-    for (const offering of offerings) lines.push(...offeringRows(offering))
-  }
-  return '﻿' + lines.map((cells) => cells.map(escapeCell).join(',')).join('\r\n')
-}
-
-export function downloadCsv(filename: string, content: string) {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
+export function downloadText(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mime })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -164,7 +349,10 @@ export function downloadCsv(filename: string, content: string) {
   URL.revokeObjectURL(url)
 }
 
-/** 公开 JSON 接口：匿名可用，带 token 时返回个人专属倍率。 */
+export function downloadCsv(filename: string, content: string) {
+  downloadText(filename, content, 'text/csv;charset=utf-8')
+}
+
 export function plazaApiUrl(): string {
   return `${window.location.origin}/api/v1/model-plaza`
 }

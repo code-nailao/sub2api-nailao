@@ -7356,6 +7356,8 @@
               <Toggle v-model="form.model_plaza_require_auth" />
             </div>
 
+            <PlazaReferencePricesEditor v-if="form.model_plaza_enabled" />
+
             <div v-if="form.model_plaza_enabled">
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t('admin.settings.features.modelPlaza.priceDescription') }}
@@ -9116,6 +9118,7 @@ import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSi
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
 import { DEFAULT_DOMESTIC_PREFIXES } from "@/features/sources/model-plaza/plazaDisplay";
+import PlazaReferencePricesEditor from "@/features/sources/model-plaza/PlazaReferencePricesEditor.vue";
 
 /** 内置国产模型前缀，作为设置项的占位提示。 */
 const domesticPrefixPlaceholder = DEFAULT_DOMESTIC_PREFIXES.join(", ");

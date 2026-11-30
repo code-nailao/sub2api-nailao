@@ -9,6 +9,11 @@ import {
   isDomesticModel,
   isDomesticSection,
   offeringRate,
+  officialPrice,
+  officialIntervals,
+  pricingCurrency,
+  hasComparableOfferings,
+  sortPlazaRows,
   paidPrice,
   rowSegment,
   sortPlatforms,
@@ -165,6 +170,54 @@ describe('paidPrice / offeringRate', () => {
 
     expect(paidPrice(2.948069751e-6, offering)).toBe('$2.94807')
     expect(paidPrice(5e-6 * PER_MILLION, { ...offering, rate: 1 / PER_MILLION })).toBe('$5')
+  })
+})
+
+describe('price currencies', () => {
+  it('formats CNY prices without an exchange-rate conversion and preserves explicit USD', () => {
+    const cn = model({ name: 'glm-test', pricing_currency: 'CNY' })
+    const offer: PlazaOffering = { group: group(), model: cn, rate: 0.1, personal: false }
+    expect(paidPrice(8e-6, offer)).toBe('¥0.8')
+    expect(paidPrice(0, offer)).toBe('¥0')
+    expect(paidPrice(null, offer)).toBe('-')
+    expect(officialPrice(8e-6, 'CNY')).toBe('¥8')
+    expect(officialPrice(1.4e-6)).toBe('$1.4')
+    expect(pricingCurrency({ ...cn, pricing_currency: 'USD' })).toBe('USD')
+    expect(pricingCurrency(model({ name: 'glm-test' }))).toBe('CREDIT')
+    expect(pricingCurrency(model({ name: 'foreign-test' }))).toBe('CREDIT')
+  })
+
+  it('resolves official intervals only from same-name reference fields', () => {
+    const reference = model({ official_pricing: {
+      currency: 'CNY', input_price: 10e-6, output_price: 20e-6, cache_write_price: 4e-6,
+      cache_write_1h_price: 8e-6, cache_read_price: 1e-6, image_input_price: 12e-6,
+      intervals: [{ min_tokens: 0, max_tokens: null, input_price: null, output_price: 0,
+        cache_write_price: 6e-6, cache_read_price: null, per_request_price: null, input_multiplier: 5 }],
+    } })
+    const tier = officialIntervals(reference)[0]
+    expect(tier.input_price).toBe(10e-6)
+    expect(tier.output_price).toBe(0)
+    expect(tier.cache_write_price).toBe(6e-6)
+    expect(tier.cache_write_1h_price).toBe(8e-6)
+    expect(tier.cache_write_12h_price).toBeNull()
+    expect(tier.image_input_price).toBe(12e-6)
+  })
+
+  it('never chooses a cheaper-looking amount in another currency', () => {
+    const rows = buildPlazaRows([
+      group({ id: 1, rate_multiplier: 1, models: [model({ pricing_currency: 'CNY' })] }),
+      group({ id: 2, rate_multiplier: 0.1, models: [model({ pricing_currency: 'USD' })] }),
+    ], 'all')
+    expect(rows[0].primary.group.id).toBe(1)
+    expect(hasComparableOfferings(rows[0])).toBe(false)
+  })
+
+  it('does not sort mixed official currencies as comparable numeric amounts', () => {
+    const rows = buildPlazaRows([group({ models: [
+      model({ name: 'a-model', official_pricing: { currency: 'CNY', input_price: null, output_price: 100e-6, cache_write_price: null, cache_read_price: null } }),
+      model({ name: 'z-model', official_pricing: { currency: 'USD', input_price: null, output_price: 1e-6, cache_write_price: null, cache_read_price: null } }),
+    ] })], 'all')
+    expect(sortPlazaRows(rows).map((row) => row.name)).toEqual(['a-model', 'z-model'])
   })
 })
 

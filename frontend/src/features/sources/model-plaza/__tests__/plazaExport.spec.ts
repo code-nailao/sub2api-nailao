@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
+import type { UserPricingInterval } from '../../../../../../extensions/sources-ui/model-plaza/types'
 import { buildPlazaRows } from '../plazaDisplay'
-import { buildPlazaCsv } from '../plazaExport'
+import { buildPlazaCsv, buildPlazaJson, buildPlazaMarkdown } from '../plazaExport'
+import { buildPlazaToolRows } from '../../../../../../extensions/sources-ui/model-plaza/plazaTools'
 
 function model(overrides: Partial<PlazaModel> = {}): PlazaModel {
   return {
@@ -136,5 +138,167 @@ describe('buildPlazaCsv', () => {
 
   it('starts with a BOM so Excel reads UTF-8', () => {
     expect(buildPlazaCsv([], 'view').startsWith('\uFEFF')).toBe(true)
+  })
+})
+
+function records(csv: string): Record<string, string>[] {
+  const [header, ...rows] = linesOf(csv)
+  return rows.map(row => Object.fromEntries(header.map((key, i) => [key, row[i]])))
+}
+
+describe('complete price export', () => {
+  it.each([undefined, 'CREDIT', 'CNY', 'USD'] as const)('keeps numeric prices unchanged for %s and defaults legacy responses to credit', (currency) => {
+    const m = model({ pricing_currency: currency, name: 'glm-test', pricing: { ...model().pricing!, intervals: [] } })
+    const response = { description: '', groups: [group({ models: [m], rate_multiplier: 0.2 })] }
+    const [row] = records(buildPlazaCsv(buildPlazaRows(response.groups, 'all'), 'all-groups'))
+    expect(row.currency).toBe(currency ?? 'CREDIT')
+    expect(row.unit).toBe(`${(currency ?? 'CREDIT').toLowerCase()}_per_1m_tokens`)
+    expect(row.input_base).toBe('5')
+    expect(row.input_paid).toBe('1')
+    const json = JSON.parse(buildPlazaJson(response))
+    expect(json.groups[0].models[0].pricing_currency).toBe(currency ?? 'CREDIT')
+    expect(json.groups[0].models[0].pricing.input_price).toBe(5e-6)
+    expect(json.conventions.credit_unit).toContain('not USD')
+    expect(buildPlazaMarkdown(response)).toContain('不表示美元，不做汇率换算，充值折算依站点规则')
+  })
+
+  it('does not derive official 1h or 12h cache prices from a 5m interval price', () => {
+    const iv = { ...model().pricing!.intervals[0], cache_write_price: 3e-6, cache_write_1h_price: null,
+      cache_write_12h_price: null, input_price: null, input_multiplier: 9 }
+    const extra = { ...iv, min_tokens: 500000, max_tokens: null, tier_label: 'unmatched-reference' }
+    const m = model({ official_pricing: { input_price: 1e-6, output_price: 2e-6,
+      cache_write_price: null, cache_write_1h_price: null, cache_write_12h_price: null,
+      cache_read_price: null, intervals: [iv, extra] } })
+    const response = { description: '', groups: [group({ models: [m] })] }
+    const rows = records(buildPlazaCsv(buildPlazaRows(response.groups, 'all'), 'all-groups'))
+    const refs = rows.filter(row => row.cache_write_official !== '')
+    expect(refs).toHaveLength(2)
+    expect(refs.every(row => row.cache_write_official === '3' && row.cache_write_1h_official === '' && row.cache_write_12h_official === '')).toBe(true)
+    expect(refs.every(row => row.input_official === '1')).toBe(true)
+    const markdown = buildPlazaMarkdown(response)
+    expect(markdown).toContain('$3 | — | —')
+    const json = JSON.parse(buildPlazaJson(response))
+    expect(json.price_rows.filter((row: Record<string, string>) => row.cache_write_official === '3').every((row: Record<string, string>) => row.cache_write_1h_official === '')).toBe(true)
+  })
+
+  it('keeps CNY customer prices and USD references separate, preserving zero and missing values', () => {
+    const m = model({
+      name: 'domestic-test', pricing_currency: 'CNY',
+      pricing: { ...model().pricing!, intervals: [], input_price: 2e-6, output_price: 0, cache_write_price: null,
+        cache_write_1h_price: 4e-6, cache_write_12h_price: 8e-6, image_input_price: 3e-6 },
+      official_pricing: { currency: 'USD', input_price: 0.5e-6, output_price: 2e-6, cache_write_price: null,
+        cache_read_price: 0, cache_write_1h_price: 1e-6, source_url: 'https://example.com/prices' }
+    })
+    const [row] = records(buildPlazaCsv(buildPlazaRows([group({ rate_multiplier: 0.2, models: [m] })], 'all'), 'all-groups'))
+    expect(row.currency).toBe('CNY')
+    expect(row.unit).toBe('cny_per_1m_tokens')
+    expect(row.official_currency).toBe('USD')
+    expect(row.official_unit).toBe('usd_per_1m_tokens')
+    expect(row.input_base).toBe('2')
+    expect(row.input_paid).toBe('0.4')
+    expect(row.output_paid).toBe('0')
+    expect(row.cache_write_paid).toBe('')
+    expect(row.cache_read_official).toBe('0')
+    expect(row.cache_write_12h_paid).toBe('1.6')
+    expect(row.image_input_paid).toBe('0.6')
+  })
+
+  it('does not invent a matching official tier and includes mismatched official tiers separately', () => {
+    const m = model({ official_pricing: { currency: 'USD', input_price: 2e-6, output_price: 4e-6,
+      cache_read_price: null, cache_write_price: null,
+      intervals: [{ min_tokens: 0, max_tokens: 1000, input_price: 2e-6, output_price: 4e-6,
+        cache_read_price: null, cache_write_price: null, per_request_price: null }]
+    } })
+    const rows = records(buildPlazaCsv(buildPlazaRows([group({ models: [m] })], 'all'), 'all-groups'))
+    expect(rows.filter(row => row.row_kind === 'model').every(row => row.input_official === '')).toBe(true)
+    expect(rows.filter(row => row.row_kind === 'official_reference')).toMatchObject([
+      { input_official: '2', max_tokens: '1000', input_paid: '', price_basis: 'official_reference_only; not a customer charge' }
+    ])
+  })
+
+  it.each(['image', 'video'] as const)('exports every %s tier with its independent multiplier', (mode) => {
+    const m = model({ pricing: { ...model().pricing!, billing_mode: mode, per_request_price: null,
+      image_input_price: 99, intervals: [
+        { min_tokens: 0, max_tokens: null, tier_label: 'small', input_price: null, output_price: null,
+          cache_write_price: null, cache_read_price: null, per_request_price: 0 },
+        { min_tokens: 0, max_tokens: null, tier_label: 'large', input_price: null, output_price: null,
+          cache_write_price: null, cache_read_price: null, per_request_price: 0.5 }
+      ] } })
+    const g = group({ models: [m], rate_multiplier: 0.1, image_rate_independent: true, image_rate_multiplier: 3,
+      video_rate_independent: true, video_rate_multiplier: 4 })
+    const rows = records(buildPlazaCsv(buildPlazaRows([g], 'all'), 'all-groups'))
+    expect(rows.map(row => row.context_tier)).toEqual(['small', 'large'])
+    expect(rows.every(row => row.unit === `credit_per_${mode}`)).toBe(true)
+    expect(rows.map(row => row.per_request_paid)).toEqual(['0', mode === 'image' ? '1.5' : '2'])
+    expect(rows.every(row => row.input_base === '')).toBe(true)
+    const missing = model({ pricing: { ...m.pricing!, intervals: [], per_request_price: null } })
+    expect(records(buildPlazaCsv(buildPlazaRows([group({ models: [missing] })], 'all'), 'all-groups'))[0].per_request_paid).toBe('')
+  })
+
+  it('preserves interval image prices with explicit zero and null fallback in all formats', () => {
+    const imageTier: UserPricingInterval & { image_input_price: number | null; image_output_price: number | null } = {
+      min_tokens: 0, max_tokens: 272000, tier_label: 'image-tier', input_price: 2e-6, output_price: 4e-6,
+      cache_write_price: null, cache_read_price: null, per_request_price: null,
+      image_input_price: 0, image_output_price: null
+    }
+    const extraTier = { ...imageTier, min_tokens: 500000, max_tokens: null, tier_label: 'extra-tier', image_input_price: 9e-6 }
+    const m = model({ official_pricing: {
+      currency: 'CNY', input_price: 1e-6, output_price: 2e-6, image_input_price: 5e-6, image_output_price: 7e-6,
+      cache_write_price: null, cache_read_price: null, intervals: [imageTier, extraTier]
+    } })
+    const response = { description: '', groups: [group({ models: [m] })] }
+    const rows = records(buildPlazaCsv(buildPlazaRows(response.groups, 'all'), 'all-groups'))
+    expect(rows.find(row => row.context_tier === '≤272K')).toMatchObject({ image_input_official: '0', image_output_official: '7' })
+    expect(rows.find(row => row.row_kind === 'official_reference')).toMatchObject({ image_input_official: '9', image_output_official: '7' })
+    const json = JSON.parse(buildPlazaJson(response))
+    expect(json.groups[0].models[0].official_pricing.intervals[0].image_output_price).toBeNull()
+    expect(json.conventions.service_tiers).toContain('Do not infer 1x')
+    const markdown = buildPlazaMarkdown(response)
+    expect(markdown).toContain('¥0 | ¥7')
+    expect(markdown).toContain('¥9 | ¥7')
+    expect(markdown).toContain('Fast / Flex / Ultra Fast')
+  })
+
+  it('exports fixed tool prices in their own units without multiplying group or personal rates', () => {
+    const g = group({ rate_multiplier: 0.1, user_rate_multiplier: 0.05, peak_rate_enabled: true, peak_rate_multiplier: 3,
+      models: [], tool_pricing: [
+        { tool: 'search', price: 1.5, unit: 'per_1k_requests', currency: 'CNY' },
+        { tool: 'asr', price: 0.234, unit: 'per_hour', currency: 'CNY' }
+      ] })
+    const rows = records(buildPlazaCsv([], 'all-groups', buildPlazaToolRows([g])))
+    expect(rows).toMatchObject([
+      { model: 'deepseek-tools-search', effective_rate: '1', tool_price: '1.5', unit: 'cny_per_1k_requests' },
+      { model: 'deepseek-tools-asr', effective_rate: '1', tool_price: '0.234', unit: 'cny_per_hour' }
+    ])
+  })
+
+  it('preserves complete source rules in JSON and explains them in Markdown without mutating input', () => {
+    const m = model({ time_pricing: { timezone: 'Asia/Shanghai', weekdays_only: true,
+      periods: [{ start_time: '09:00', end_time: '12:00', multiplier: 2 }] }, long_context_basis: 'marginal',
+      pricing: { ...model().pricing!, reasoning_effort_multipliers: { high: 1.5 } },
+      official_pricing: { currency: 'CNY', input_price: 7e-6, output_price: 9e-6, cache_read_price: null,
+        cache_write_price: 0, cache_write_1h_price: 14e-6, basis: 'Reference | basis' }
+    })
+    const response = { description: 'Example <script>unsafe</script>', groups: [group({ name: '=Test|Group', models: [m] }),
+      group({ id: 2, name: 'Tools only', models: [], tool_pricing: [{ tool: 'tts' as const, price: 0.9, unit: 'per_10k_chars' as const, currency: 'CNY' as const }] })] }
+    const before = JSON.stringify(response)
+    const opts = { generatedAt: '2026-01-01T00:00:00Z', sourceUrl: 'https://example.com/api/v1/model-plaza' }
+    const json = JSON.parse(buildPlazaJson(response, opts))
+    expect(json.scope).toBe('all_visible_groups')
+    expect(json.groups).toHaveLength(2)
+    expect(json.groups[0].models[0].time_pricing).toEqual(m.time_pricing)
+    expect(json.groups[0].models[0].pricing.intervals).toEqual(m.pricing!.intervals)
+    expect(json.price_rows.find((r: Record<string, string>) => r.row_kind === 'tool').tool_price).toBe('0.9')
+    expect(json.conventions.currency_conversion_applied).toBe(false)
+    const markdown = buildPlazaMarkdown(response, opts)
+    expect(markdown).toContain('=Test\\|Group')
+    expect(markdown).toContain('Tools only')
+    expect(markdown).toContain('deepseek-tools-tts')
+    expect(markdown).toContain('09:00–12:00：×2')
+    expect(markdown).toContain('high ×1.5')
+    expect(markdown).toContain('仅超出部分按高档计价')
+    expect(markdown).not.toContain('<script>')
+    expect(JSON.stringify(response)).toBe(before)
+    expect(records(buildPlazaCsv(buildPlazaRows(response.groups, 'all'), 'all-groups'))[0].group).toBe("'=Test|Group")
   })
 })

@@ -14,6 +14,7 @@
 - [CORE-PATCHES.md](CORE-PATCHES.md)：原版核心文件补丁的分组说明；机器清单为 [CORE-PATCHES.json](CORE-PATCHES.json)。
 - [DEPLOY.md](DEPLOY.md)：固定 A/B 槽位发布、唯一后台交接、自动守护与回滚。
 - [EXTENSIONS.md](EXTENSIONS.md)：从旧私有分支迁移时的保留与退出范围。
+- [MODEL-PLAZA-PRICING.md](MODEL-PLAZA-PRICING.md)：独立币种参考价、管理员维护和完整价格下载。
 - [MEDIA-ENGINE.md](MEDIA-ENGINE.md)：媒体引擎持久图片任务的状态机、资金边界与运行配置。
 - [PARITY.md](PARITY.md)：保留能力的逐项验收场景。
 - [PAYMENT-IMPLEMENTATION.md](PAYMENT-IMPLEMENTATION.md)：原生 BEpusdt 支付、唯一付款凭证与旧单恢复。

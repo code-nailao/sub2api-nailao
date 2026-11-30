@@ -74,6 +74,8 @@ export const tableMessages: Record<string, string> = {
   'modelPlaza.table.cacheWrite1hShort': '1h',
   'modelPlaza.table.cacheWrite12hShort': '12h',
   'modelPlaza.table.unitPerMillion': '$ / 1M token',
+  'modelPlaza.table.unitPerMillionNeutral': '/ 1M token',
+  'modelPlaza.table.creditUnitPerMillion': '余额 / 1M token',
   'modelPlaza.table.perUnitRequest': '/ 次',
   'modelPlaza.table.perUnitImage': '/ 张',
   'modelPlaza.table.perRequest': '按次计费',

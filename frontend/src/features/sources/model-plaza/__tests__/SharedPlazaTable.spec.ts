@@ -89,7 +89,7 @@ function groupedRows() {
 }
 
 describe('shared PlazaModelTable', () => {
-  it('aligns official tiers by min_tokens and keeps long-duration cache prices on their matching tier', () => {
+  it('aligns matching official tiers and keeps long-duration cache prices on their matching tier', () => {
     const tiered = model({
       pricing: pricing({ intervals: [
         interval({ min_tokens: 200_000, input_price: 6e-6, cache_write_price: 3e-6, cache_write_1h_price: 4e-6, cache_write_12h_price: 5e-6 }),
@@ -104,6 +104,7 @@ describe('shared PlazaModelTable', () => {
         intervals: [
           interval({ min_tokens: 200_000, input_price: 30e-6 }),
           interval({ max_tokens: 100_000, input_price: 10e-6 }),
+          interval({ min_tokens: 100_000, max_tokens: 200_000, input_price: 20e-6 }),
         ],
       },
     })
@@ -115,7 +116,7 @@ describe('shared PlazaModelTable', () => {
     expect(inputLines.map((line) => line.get('span.mr-1').text())).toEqual(['≤100K', '≤200K', '>200K'])
     expect(inputLines.map((line) => line.get('span.font-semibold').text())).toEqual(['$1', '$2', '$3'])
     expect(inputLines[0].text()).toContain('官方 $10')
-    expect(inputLines[1].text()).not.toContain('官方')
+    expect(inputLines[1].text()).toContain('官方 $20')
     expect(inputLines[2].text()).toContain('官方 $30')
 
     const cacheLines = cells[3].findAll(':scope > div')
@@ -123,6 +124,55 @@ describe('shared PlazaModelTable', () => {
     expect(cacheLines[0].text()).toContain('1h $1 · 12h $1.5')
     expect(cacheLines[1].text()).toContain('1h $1.5 · 12h $2')
     expect(cacheLines[2].text()).toContain('1h $2 · 12h $2.5')
+  })
+
+  it('shows a flat official reference for every paid context tier', () => {
+    const target = model({ pricing_currency: 'CREDIT', pricing: pricing({ intervals: [
+      interval({ max_tokens: 100_000, input_price: 2e-6 }),
+      interval({ min_tokens: 100_000, input_price: 4e-6 }),
+    ] }), official_pricing: { currency: 'CNY', input_price: 10e-6, output_price: 20e-6,
+      cache_write_price: 0, cache_read_price: null, intervals: [] } })
+    const wrapper = mount(PlazaModelTable, { props: { rows: buildPlazaRows([group({ models: [target] })], 'all') } })
+    expect(wrapper.get('thead').text()).toContain('余额 / 1M token')
+    const input = wrapper.get('tbody tr').findAll('td')[1]
+    expect(input.findAll(':scope > div').map(line => line.text())).toEqual([
+      expect.stringContaining('官方 ¥10'), expect.stringContaining('官方 ¥10'),
+    ])
+  })
+
+  it('shows all official context tiers beneath a flat paid price', async () => {
+    const target = model({ pricing_currency: 'CREDIT', official_pricing: { currency: 'CNY',
+      input_price: 10e-6, output_price: 20e-6, cache_write_price: 4e-6, cache_write_1h_price: 8e-6,
+      cache_read_price: null, intervals: [
+        interval({ max_tokens: 100_000, cache_write_price: 5e-6 }),
+        interval({ min_tokens: 100_000, input_price: 30e-6, cache_write_price: 6e-6 }),
+      ] } })
+    const wrapper = mount(PlazaModelTable, { props: { rows: buildPlazaRows([group({ models: [target] })], 'all') } })
+    const cells = wrapper.get('tbody tr').findAll('td')
+    expect(cells[1].text()).toContain('官方 ≤100K ¥10')
+    expect(cells[1].text()).toContain('官方 >100K ¥30')
+    expect(cells[3].text()).toContain('1h ¥8')
+    expect(cells[3].text()).not.toContain('1h ¥5')
+    const paid = cells[1].get('.font-semibold').text()
+    await wrapper.setProps({ showOfficial: false })
+    expect(cells[1].text()).not.toContain('官方')
+    expect(cells[1].get('.font-semibold').text()).toBe(paid)
+  })
+
+  it('shows differing official boundaries independently instead of dropping unmatched tiers', () => {
+    const target = model({ pricing: pricing({ intervals: [
+      interval({ max_tokens: 80_000, input_price: 2e-6 }),
+      interval({ min_tokens: 80_000, input_price: 4e-6 }),
+    ] }), official_pricing: { currency: 'CNY', input_price: 10e-6, output_price: 20e-6,
+      cache_write_price: null, cache_read_price: null, intervals: [
+        interval({ max_tokens: 100_000 }), interval({ min_tokens: 100_000, input_price: 30e-6 }),
+      ] } })
+    const wrapper = mount(PlazaModelTable, { props: { rows: buildPlazaRows([group({ models: [target] })], 'all') } })
+    const input = wrapper.get('tbody tr').findAll('td')[1]
+    expect(input.text()).toContain('≤80K$1')
+    expect(input.text()).toContain('>80K$2')
+    expect(input.text()).toContain('官方 ≤100K ¥10')
+    expect(input.text()).toContain('官方 >100K ¥30')
   })
 
   it.each(['token', 'image'] as const)('toggles official references without changing %s paid prices', async (mode) => {
@@ -141,6 +191,41 @@ describe('shared PlazaModelTable', () => {
     await wrapper.setProps({ showOfficial: true })
     expect(wrapper.get('tbody').text()).toContain('官方')
     expect(paidValues()).toEqual(before)
+  })
+
+  it('shows configured CNY official prices even when the channel base price is higher', () => {
+    const target = model({
+      pricing_currency: 'CNY',
+      pricing: pricing({ input_price: 20e-6, cache_write_price: 0 }),
+      official_pricing: { currency: 'CNY', input_price: 10e-6, output_price: 20e-6, cache_write_price: 0,
+        cache_write_1h_price: 8e-6, cache_write_12h_price: 12e-6, cache_read_price: null, basis: 'Reference basis' },
+    })
+    const wrapper = mount(PlazaModelTable, { props: { rows: buildPlazaRows([group({ models: [target] })], 'all') } })
+    expect(wrapper.get('thead').text()).toContain('¥ / 1M token')
+    const cells = wrapper.get('tbody tr').findAll('td')
+    expect(cells[1].text()).toContain('¥10')
+    expect(cells[1].text()).toContain('官方 ¥10')
+    expect(cells[3].text()).toContain('官方 ¥0')
+    expect(cells[3].text()).toContain('1h ¥8 · 12h ¥12')
+    expect(cells[4].text()).not.toContain('官方')
+    expect(cells[1].get('[title="Reference basis"]').exists()).toBe(true)
+  })
+
+  it('keeps USD references explicitly USD next to CNY paid prices', () => {
+    const target = model({ pricing_currency: 'CNY' })
+    const wrapper = mount(PlazaModelTable, { props: { rows: buildPlazaRows([group({ models: [target] })], 'all') } })
+    const cells = wrapper.get('tbody tr').findAll('td')
+    expect(cells[1].get('span.font-semibold').text()).toBe('¥1')
+    expect(cells[1].text()).toContain('官方 $10')
+  })
+
+  it('does not show the lowest badge for offerings with different currencies', () => {
+    const rows = buildPlazaRows([
+      group({ id: 1, models: [model({ pricing_currency: 'CNY' })] }),
+      group({ id: 2, models: [model({ pricing_currency: 'USD' })] }),
+    ], 'all')
+    const wrapper = mount(PlazaModelTable, { props: { rows, showGroups: true } })
+    expect(wrapper.get('tbody').text()).not.toContain('最低')
   })
 
   it('uses the independent image rate and per-image units instead of the personal token rate', () => {

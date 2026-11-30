@@ -15,7 +15,7 @@ import {
   type BillingMode
 } from './types.ts'
 import type { UserPricingInterval } from './types.ts'
-import type { ModelPlazaGroup, PlazaModel, PlazaTimePricingPeriod } from './types.ts'
+import type { ModelPlazaGroup, PlazaModel, PlazaOfficialPricing, PlazaTimePricingPeriod, PriceCurrency, OfficialPriceCurrency } from './types.ts'
 
 export const PER_MILLION = 1_000_000
 
@@ -165,8 +165,24 @@ export function tokenIntervals(model: PlazaModel): UserPricingInterval[] {
   return sortByContext(pricing.intervals ?? []).map((iv) => resolveIntervalPrices(iv, pricing))
 }
 
+/** Reference tiers inherit only the same field from their own reference card. */
+export function resolveOfficialInterval(interval: UserPricingInterval, base: PlazaOfficialPricing): UserPricingInterval {
+  return {
+    ...interval,
+    input_price: interval.input_price ?? base.input_price ?? null,
+    output_price: interval.output_price ?? base.output_price ?? null,
+    cache_write_price: interval.cache_write_price ?? base.cache_write_price ?? null,
+    cache_write_1h_price: interval.cache_write_1h_price ?? base.cache_write_1h_price ?? null,
+    cache_write_12h_price: interval.cache_write_12h_price ?? base.cache_write_12h_price ?? null,
+    cache_read_price: interval.cache_read_price ?? base.cache_read_price ?? null,
+    image_input_price: interval.image_input_price ?? base.image_input_price ?? null,
+    image_output_price: interval.image_output_price ?? base.image_output_price ?? null,
+  }
+}
+
 export function officialIntervals(model: PlazaModel): UserPricingInterval[] {
-  return sortByContext(model.official_pricing?.intervals ?? [])
+  const reference = model.official_pricing
+  return reference ? sortByContext(reference.intervals ?? []).map((interval) => resolveOfficialInterval(interval, reference)) : []
 }
 
 export function sortByContext(intervals: UserPricingInterval[]): UserPricingInterval[] {
@@ -209,28 +225,45 @@ function trimZero(n: number): string {
   return String(Math.round(n * 100) / 100)
 }
 
-/** 美元价格：保留 6 位有效数字，去掉目录价的长尾小数。 */
-function formatUsd(scaled: number): string {
+/** 币种来自报价数据；不依据价格高低或模型名称换算。 */
+export function pricingCurrency(model: PlazaModel): PriceCurrency {
+  return model.pricing_currency ?? 'CREDIT'
+}
+
+export function officialCurrency(pricing: PlazaOfficialPricing | null | undefined): OfficialPriceCurrency {
+  return pricing?.currency === 'CNY' ? 'CNY' : 'USD'
+}
+
+export function currencySymbol(currency: PriceCurrency): string {
+  return currency === 'CNY' ? '¥' : '$'
+}
+
+/** 保留 6 位有效数字，去掉浮点噪声，零值仍为有效价格。 */
+function formatMoney(scaled: number, currency: PriceCurrency): string {
   if (!Number.isFinite(scaled)) return '-'
-  if (scaled === 0) return '$0'
-  return `$${Number(scaled.toPrecision(6))}`
+  return `${currencySymbol(currency)}${Number(scaled.toPrecision(6))}`
 }
 
 /** 实付单价：单价 × 该分组对该模型的生效倍率。 */
 export function paidPrice(value: number | null | undefined, offering: PlazaOffering): string {
   if (value == null) return '-'
-  return formatUsd(value * offeringRate(offering) * PER_MILLION)
+  return formatMoney(value * offeringRate(offering) * PER_MILLION, pricingCurrency(offering.model))
 }
 
 /** 实付按次/按张单价（不换算为百万 token）。 */
 export function paidRequestPrice(value: number | null | undefined, offering: PlazaOffering): string {
   if (value == null) return '-'
-  return formatUsd(value * offeringRate(offering))
+  return formatMoney(value * offeringRate(offering), pricingCurrency(offering.model))
 }
 
-export function officialPrice(value: number | null | undefined): string {
+export function officialPrice(value: number | null | undefined, currency: PriceCurrency = 'USD'): string {
   if (value == null) return '-'
-  return formatUsd(value * PER_MILLION)
+  return formatMoney(value * PER_MILLION, currency)
+}
+
+/** 不同币种没有汇率约定时，不能标记某一分组为最低价。 */
+export function hasComparableOfferings(row: PlazaRow): boolean {
+  return row.offerings.every((offering) => pricingCurrency(offering.model) === pricingCurrency(row.primary.model))
 }
 
 /** 用于选出「最低价分组」的可比数值：token 取首档输入价，按次/按张取请求价。 */
@@ -279,8 +312,10 @@ export function buildPlazaRows(
       }
       existing.offerings.push(offering)
       if (!existing.official && model.official_pricing) existing.official = model.official_pricing
-      if (comparablePrice(offering) < comparablePrice(existing.primary)) {
+      if (pricingCurrency(offering.model) === pricingCurrency(existing.primary.model) &&
+          comparablePrice(offering) < comparablePrice(existing.primary)) {
         existing.primary = offering
+        existing.official = model.official_pricing
       }
     }
   }
@@ -301,6 +336,8 @@ export function sortPlazaRows(rows: PlazaRow[]): PlazaRow[] {
     if (ta !== tb) return ta ? -1 : 1
     const pa = a.official?.output_price ?? null
     const pb = b.official?.output_price ?? null
+    const currencyOrder = officialCurrency(a.official).localeCompare(officialCurrency(b.official))
+    if (currencyOrder !== 0) return currencyOrder
     if (pa != null && pb != null && pa !== pb) return pb - pa
     if (pa != null && pb == null) return -1
     if (pa == null && pb != null) return 1

@@ -38,16 +38,29 @@ func NewModelPlazaHandler(
 	}
 }
 
-// modelPlazaOfficialPricing 官方参考价（USD per token，与计费目录同源）。
+// modelPlazaOfficialPricing is display-only pricing in its declared currency per token.
 type modelPlazaOfficialPricing struct {
+	Currency           string   `json:"currency"`
+	SourceURL          string   `json:"source_url,omitempty"`
+	Basis              string   `json:"basis,omitempty"`
+	VerifiedAt         string   `json:"verified_at,omitempty"`
 	InputPrice         *float64 `json:"input_price"`
 	OutputPrice        *float64 `json:"output_price"`
 	CacheWritePrice    *float64 `json:"cache_write_price"`
 	CacheWrite1hPrice  *float64 `json:"cache_write_1h_price,omitempty"`
 	CacheWrite12hPrice *float64 `json:"cache_write_12h_price,omitempty"`
 	CacheReadPrice     *float64 `json:"cache_read_price"`
+	ImageInputPrice    *float64 `json:"image_input_price,omitempty"`
+	ImageOutputPrice   *float64 `json:"image_output_price,omitempty"`
 	// Intervals 官方长上下文阶梯，仅多档模型给出。
-	Intervals []userPricingIntervalDTO `json:"intervals,omitempty"`
+	Intervals []modelPlazaReferenceIntervalDTO `json:"intervals,omitempty"`
+}
+
+// Reference intervals can describe image-token prices independently of text.
+type modelPlazaReferenceIntervalDTO struct {
+	userPricingIntervalDTO
+	ImageInputPrice  *float64 `json:"image_input_price,omitempty"`
+	ImageOutputPrice *float64 `json:"image_output_price,omitempty"`
 }
 
 // modelPlazaTimePricingPeriod 分时倍率时段（配置时区当天 [start, end)）。
@@ -69,6 +82,7 @@ type modelPlazaTimePricing struct {
 type modelPlazaModel struct {
 	Name            string                     `json:"name"`
 	Platform        string                     `json:"platform"`
+	PricingCurrency string                     `json:"pricing_currency"`
 	Pricing         *userSupportedModelPricing `json:"pricing"`
 	OfficialPricing *modelPlazaOfficialPricing `json:"official_pricing"`
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
@@ -171,6 +185,12 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
+	references, err := h.settingService.GetModelPlazaReferencePrices(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	applyModelPlazaReferences(out, references)
 	response.Success(c, modelPlazaResponse{
 		Description: rt.Description,
 		CNNote:      rt.CNNote,
@@ -249,6 +269,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		models = append(models, modelPlazaModel{
 			Name:             m.Name,
 			Platform:         m.Platform,
+			PricingCurrency:  "CREDIT",
 			Pricing:          toUserPricing(m.Pricing),
 			OfficialPricing:  toModelPlazaOfficialPricing(m.OfficialPricing),
 			LongContextBasis: string(m.LongContextBasis),
@@ -305,12 +326,21 @@ func toModelPlazaOfficialPricing(p *service.PlazaOfficialPricing) *modelPlazaOff
 		return nil
 	}
 	return &modelPlazaOfficialPricing{
+		Currency:           "USD",
 		InputPrice:         p.InputPrice,
 		OutputPrice:        p.OutputPrice,
 		CacheWritePrice:    p.CacheWritePrice,
 		CacheWrite1hPrice:  p.CacheWrite1hPrice,
 		CacheWrite12hPrice: p.CacheWrite12hPrice,
 		CacheReadPrice:     p.CacheReadPrice,
-		Intervals:          toUserPricingIntervals(p.Intervals),
+		Intervals:          toModelPlazaReferenceIntervals(p.Intervals),
 	}
+}
+
+func toModelPlazaReferenceIntervals(intervals []service.PricingInterval) []modelPlazaReferenceIntervalDTO {
+	var out []modelPlazaReferenceIntervalDTO
+	for _, interval := range toUserPricingIntervals(intervals) {
+		out = append(out, modelPlazaReferenceIntervalDTO{userPricingIntervalDTO: interval})
+	}
+	return out
 }

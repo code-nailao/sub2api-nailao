@@ -100,7 +100,7 @@ describe('Main model plaza recommendation scope', () => {
     expect(content.getComponent(RecommendedGroupScope).get('button[aria-pressed="true"]').text()).toBe('全部分组')
   })
 
-  it('narrows only after clicking recommendations, scopes counts and export rows, and restores all', async () => {
+  it('narrows the view after clicking recommendations while complete exports keep every authorized group', async () => {
     recommend([1, 999], '  自用推荐  ')
     const content = mountContent()
     const toolbar = content.getComponent(PlazaToolbar)
@@ -110,7 +110,8 @@ describe('Main model plaza recommendation scope', () => {
     expect(toolbar.props('scope')).toBe('recommended')
     expect(toolbar.props('groups')).toEqual([catalog[0]])
     expect(toolbar.props('totalModels')).toBe(1)
-    expect(exportMenu.props('allRows').map((row) => row.name)).toEqual(['model-1'])
+    expect(exportMenu.props('allRows').map((row) => row.name).sort()).toEqual(['model-1', 'model-2'])
+    expect(exportMenu.props('response').groups).toEqual(catalog)
     expect(exportMenu.props('rows').map((row) => row.name)).toEqual(['model-1'])
     expect(scope.get('button[aria-pressed="true"]').text()).toBe('自用推荐')
     await scope.get('button[aria-pressed="false"]').trigger('click')
