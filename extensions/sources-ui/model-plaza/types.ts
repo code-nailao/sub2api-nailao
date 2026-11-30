@@ -19,6 +19,8 @@ export interface UserPricingInterval {
   cache_write_1h_price?: number | null
   cache_write_12h_price?: number | null
   cache_read_price: number | null
+  image_input_price?: number | null
+  image_output_price?: number | null
   input_multiplier?: number | null
   output_multiplier?: number | null
   cache_write_multiplier?: number | null
@@ -41,8 +43,18 @@ export interface UserSupportedModelPricing {
   intervals: UserPricingInterval[]
 }
 
-/** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
+export type OfficialPriceCurrency = 'CNY' | 'USD'
+export type PriceCurrency = OfficialPriceCurrency | 'CREDIT'
+
+/** 官方参考价，单价为每 Token；币种独立于渠道售价。 */
 export interface PlazaOfficialPricing {
+  /** 旧响应未注明时仍为系统目录 USD，不按模型名猜币种。 */
+  currency?: OfficialPriceCurrency
+  source_url?: string
+  basis?: string
+  verified_at?: string
+  image_input_price?: number | null
+  image_output_price?: number | null
   input_price: number | null
   output_price: number | null
   /** 5m 缓存写入（= LiteLLM cache_creation）。 */
@@ -79,6 +91,8 @@ export interface PlazaTimePricing {
 }
 
 export interface PlazaModel {
+  /** 实际扣费单位；旧响应视为站内余额 CREDIT，不按模型分类推断币种。 */
+  pricing_currency?: PriceCurrency
   name: string
   platform: string
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */

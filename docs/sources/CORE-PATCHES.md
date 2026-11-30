@@ -23,6 +23,14 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### 模型广场参考价与完整下载
+
+标签：`model_plaza_reference_prices`、`model_plaza_complete_price_export`。
+
+参考价使用独立 settings 文档，完整管理员通过专用 GET/PUT 维护。服务层校验精确平台和模型、CNY/USD 币种、可空价格及连续阶梯；数据库条件更新与首次插入保护配合文档 revision，避免并发覆盖。公开处理器在原有可见性过滤之后整卡替换参考字段，实际金额保持原值并标为 CREDIT，不按模型名推断币种，不进入计费或调度。
+
+系统设置只挂载独立编辑器，输入按每百万 Token 转换。共享展示保留参考价的独立币种、空值与缓存时长；参考阶梯只继承同名字段。完整 CSV、Markdown 和 JSON 使用已经授权的全部响应，不受推荐或页面筛选影响，保留条件价格及工具单位，不猜测接口未提供的服务档位价格。边界与操作说明见 [模型广场参考价与下载](MODEL-PLAZA-PRICING.md)。
+
 ### 进程角色、唯一后台与发布命令
 
 标签：`native_process_lifecycle`、`live_instance_concurrency_preservation`、`media_engine_admission_isolation`、`release_handoff_p1`、`release_handoff_p2`、`native_startup077`、`release_validation`、`background_handoff_read_only`。

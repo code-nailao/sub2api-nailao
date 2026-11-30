@@ -52,6 +52,24 @@ func TestConvertExactPricesAndStableNames(t *testing.T) {
 	}
 }
 
+func TestReferenceCurrencyMetadataDoesNotChangeQuotes(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	before, err := convert(testConfig(), source(t, testSource), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withReference := strings.Replace(testSource, `"name":"gpt-example",`, `"name":"gpt-example","pricing_currency":"CREDIT","official_pricing":{"currency":"CNY","input_price":99,"output_price":0,"intervals":[]},`, 1)
+	after, err := convert(testConfig(), source(t, withReference), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(before)
+	b, _ := json.Marshal(after)
+	if string(a) != string(b) {
+		t.Fatal("display-only currency and reference prices changed the external quote")
+	}
+}
+
 func TestConvertBaseContextTier(t *testing.T) {
 	s := source(t, testSource)
 	one, two := json.Number("0.000001"), json.Number("0.000004")

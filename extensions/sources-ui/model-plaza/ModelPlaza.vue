@@ -24,7 +24,15 @@
       @update:show-official="showOfficial = $event"
     >
       <template v-if="$slots.actions" #actions>
-        <slot name="actions" :rows="filteredRows" :all-rows="allRows" :filename-scope="selectedGroup?.name ?? selectedPlatform" />
+        <slot
+          name="actions"
+          :rows="filteredRows"
+          :all-rows="exportRows"
+          :tool-rows="filteredToolRows"
+          :all-tool-rows="exportToolRows"
+          :response="response"
+          :filename-scope="selectedGroup?.name ?? selectedPlatform"
+        />
       </template>
     </PlazaToolbar>
 
@@ -107,7 +115,11 @@ const selectedGroup = computed<ModelPlazaGroup | null>(() =>
 /** 国产模型识别前缀由管理员配置，留空时前端回退内置列表。 */
 const isDomestic = computed(() => createDomesticMatcher(props.response?.cn_prefixes))
 
-/** 未按平台、搜索过滤的行：用于计数与全量导出。 */
+/** 完整导出只用已授权的原始响应，不受推荐范围、搜索或分组筛选影响。 */
+const exportRows = computed(() => buildPlazaRows(props.response?.groups ?? [], 'all'))
+const exportToolRows = computed(() => buildPlazaToolRows(props.response?.groups ?? []))
+
+/** 当前推荐范围内未按平台、搜索过滤的行：用于界面计数。 */
 const allRows = computed(() => buildPlazaRows(groups.value, 'all'))
 const allToolRows = computed(() => buildPlazaToolRows(groups.value))
 const toolNames = computed<PlazaToolNames>(() => ({
