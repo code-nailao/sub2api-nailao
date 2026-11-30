@@ -1008,6 +1008,22 @@
       "reason": "Verifies a native Anthropic 408 sends the retry header at the wire boundary, with and without a queue heartbeat, and only submits once."
     },
     {
+      "path": "backend/internal/handler/openai_images.go",
+      "sha256": "17e044c4dca4fd60c5f2edd245bae0fa2a4e5ee4d9c3746a8200589a5a9a1e35",
+      "features": [
+        "image_result_confirmation"
+      ],
+      "reason": "Sets the no-retry header before a nonstream image heartbeat can commit the response, so an unconfirmed paid submission is not replayed by clients."
+    },
+    {
+      "path": "backend/internal/handler/openai_images_result_billing_test.go",
+      "sha256": "d14af30954c8ed3fc31b7d5526cdcf81e716eae46295e2a380d8d50e4af8812d",
+      "features": [
+        "image_result_confirmation"
+      ],
+      "reason": "Exercises the real Images handler, forwarding and monetary command path with synthetic persistence and upstreams: terminal errors never settle or fail over, confirmed images without token usage settle once, and heartbeat errors keep the no-retry wire header."
+    },
+    {
       "path": "backend/internal/handler/payment_webhook_handler.go",
       "features": [
         "cross_instance_payment_provider",
@@ -3719,11 +3735,12 @@
     },
     {
       "path": "backend/internal/service/openai_images.go",
-      "sha256": "35cc38d0142e11fefa6dd7ade33da82fb57d9fcde087f13765a8940c78ed1b33",
+      "sha256": "12f2013db3dc12b0ce4010d6dfed3aa2a8a214c6ce88e4abdcc228998e786806",
       "features": [
-        "paid_submission_no_replay"
+        "paid_submission_no_replay",
+        "image_result_confirmation"
       ],
-      "reason": "Keeps OpenAI Images API key submissions from switching accounts on a 408 when acceptance cannot be determined."
+      "reason": "Keeps OpenAI Images API key submissions from switching accounts on a 408 when acceptance cannot be determined. Checks synchronous Images output before response backfill and requested-count fallback; rejects error envelopes and unconfirmed results through the existing terminal image-error path without billing or failover."
     },
     {
       "path": "backend/internal/service/openai_images_responses.go",
@@ -4310,6 +4327,22 @@
       ],
       "sha256": "64c851fd7ded0adc4f620be66863fb3c96e4f0ee3db14c47c52bceae533c4cc8",
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour."
+    },
+    {
+      "path": "backend/internal/service/sources_openai_image_result.go",
+      "sha256": "7c70e81f766059a16447770e57ab7f3aa463d5c775e7ee2603826d67a03a863a",
+      "features": [
+        "image_result_confirmation"
+      ],
+      "reason": "Confirms synchronous Images results using the existing output counter after checking error envelopes and image-field types; unconfirmed results return a sanitized terminal error without replay."
+    },
+    {
+      "path": "backend/internal/service/sources_openai_image_result_test.go",
+      "sha256": "71f4c0b9867752728fda0858e2067541bc063237a0732cd0c0173154c9289358",
+      "features": [
+        "image_result_confirmation"
+      ],
+      "reason": "Covers successful HTTP error envelopes, accepted and empty results, malformed image fields, valid images without token usage, URL backfill, error sanitization, heartbeat responses and confirmed streaming partial output."
     },
     {
       "path": "backend/internal/service/sources_payment_contract_test.go",

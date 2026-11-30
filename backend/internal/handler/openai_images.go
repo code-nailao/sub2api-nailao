@@ -254,6 +254,9 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		if !parsed.Stream && !jsonKeepaliveStarted {
+			// A heartbeat may commit HTTP 200 before an uncertain image result arrives.
+			// Tell clients not to replay a paid submission before headers are flushed.
+			c.Header("X-Should-Retry", "false")
 			stopJSONKeepalive = service.StartOpenAIImagesJSONKeepalive(c, h.openAIImagesJSONKeepaliveInterval())
 			jsonKeepaliveStarted = true
 		}
