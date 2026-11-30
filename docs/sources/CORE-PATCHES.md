@@ -165,7 +165,7 @@ GPT-6.2 价卡的 Ultrafast 倍率留空时，按本仓库既有售价固定为 
 
 工具发现与对话入口（`deepseek_models.go`、`gateway_handler.go`、`gateway_service.go`、`group_model_allowlist.go`）：专用 DeepSeek 分组的普通模型目录和 Codex 清单不返回五个独立工具标签 `deepseek-tools-{search,fetch,ocr,asr,tts}`，普通模型详情也不返回这些标签。普通目录合并可调度账号的映射和无映射账号所支持的内置模型，再应用分组白名单；白名单不能通过通配映射重新引入这些标签。HTTP 对话与相关 token 计数入口发现这些 `model` 值时，在调度和计费前按入口协议返回 404，提示对应的 `POST /v1/tools/*`，不受白名单开关影响。标签匹配忽略大小写与首尾空白，不占用其他 DeepSeek 别名；其他平台及 Composite 仍使用原有目录与入口规则。
 
-广场工具行保留英文 ID、固定售价与适用分组，显示独立调用端点和可展开的 cURL，无实际凭据；搜索与抓取另提示用可用模型在对话 `tools` 中声明。接入文档见 [DeepSeek 工具](DEEPSEEK-TOOLS.md)。
+广场工具行保留英文 ID、固定售价与适用分组，显示独立调用端点和可展开的 cURL，无实际凭据；表头用两条简短提示说明接口调用方式与固定计费规则。对话内联网等完整接入说明见下载文档和 [DeepSeek 工具](DEEPSEEK-TOOLS.md)。
 
 强制工具调用（`deepseek_forced_tool_choice.go`，在 `openai_gateway_cc_pipeline.go` 的 Chat Completions 共用出站点调用一次）：DeepSeek 默认开启思考，并在思考开启时拒绝强制的 `tool_choice`（`required` 或指定函数）。对这类请求关闭思考并去掉 `reasoning_effort`，保留客户端要求的工具调用；`auto`、`none`、未设置以及其他上游的请求字节不变。三种入站协议都经过这个出站点。
 

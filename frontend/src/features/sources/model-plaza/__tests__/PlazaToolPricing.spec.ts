@@ -39,10 +39,10 @@ describe('PlazaToolPricing', () => {
       expect(wrapper.text()).toContain('¥0.987')
       expect(wrapper.text()).toContain('¥0.00')
       expect(wrapper.text()).toContain(locale === 'zh' ? '/ 小时' : '/ hour')
-      expect(wrapper.text()).toContain(locale === 'zh' ? '不再乘分组' : 'multipliers do not apply')
+      expect(wrapper.text()).toContain(locale === 'zh' ? '不叠加倍率' : 'without multipliers')
       expect(wrapper.text()).toContain(locale === 'zh' ? '汉字计 2' : 'Han character as two')
       expect(wrapper.text()).toContain(locale === 'zh' ? '不能填入 model' : 'cannot be used as model values')
-      expect(wrapper.text()).toContain(locale === 'zh' ? '声明搜索（web_search）或抓取（web_fetch）' : 'declare search (web_search) or fetch (web_fetch)')
+      expect(wrapper.findAll('header p')).toHaveLength(2)
       expect(wrapper.text()).not.toContain('modelPlaza.tools.')
       wrapper.unmount()
     }

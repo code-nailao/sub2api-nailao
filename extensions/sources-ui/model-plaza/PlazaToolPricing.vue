@@ -14,7 +14,6 @@
         </span>
       </div>
       <p class="text-xs leading-5 text-gray-600 dark:text-dark-300">{{ t('modelPlaza.tools.apiHint') }}</p>
-      <p v-if="hasWebTools" class="text-xs leading-5 text-gray-600 dark:text-dark-300">{{ t('modelPlaza.tools.hostedHint') }}</p>
       <p class="text-xs leading-5 text-gray-600 dark:text-dark-300">{{ t('modelPlaza.tools.fixedPriceHint') }}</p>
     </header>
     <div class="overflow-x-auto">
@@ -83,6 +82,5 @@ defineEmits<{ 'select-group': [groupId: number] }>()
 const t: PlazaTranslate = (key, values) => (props.translate ?? translatePlazaTable)(key, values)
 const titleId = useId()
 const openExampleKey = ref<string | null>(null)
-const hasWebTools = computed(() => props.rows.some(({ pricing }) => pricing.tool === 'search' || pricing.tool === 'fetch'))
 const hasMediaTools = computed(() => props.rows.some(({ pricing }) => ['ocr', 'asr', 'tts'].includes(pricing.tool)))
 </script>
