@@ -755,7 +755,9 @@ export default {
       tool: 'Tool',
       price: 'Your price (CNY)',
       group: 'Group',
-      fixedPriceHint: 'Final fixed unit prices, charged 1:1 from balance. Group, personal and peak multipliers do not apply. Model tokens are billed separately.',
+      apiHint: 'Usage: Call the endpoints below with an API key for the listed group. Tool IDs identify tools, not models.',
+      requestExample: 'View cURL request example',
+      fixedPriceHint: 'Billing: Listed prices are final, deducted 1:1 from balance without any multipliers. Model tokens are billed separately.',
       quantityHint: 'OCR bills successfully recognized pages. ASR rounds each request’s audio duration up to whole seconds. TTS counts each Han character as two; other characters, including spaces, count as one.',
       names: {
         search: 'deepseek-tools-search',

@@ -18,7 +18,7 @@ import (
 // 保证校验发生在合成路由改写与调度之前，且只看客户端书写的公开模型名。
 //
 // 行为：
-//   - 快速路径：未绑定分组或白名单未开启时直接放行，不读请求体。
+//   - 快速路径：未绑定分组，或白名单未开启且无需排除 DeepSeek 工具时，直接放行。
 //   - Responses WebSocket 入口跳过（首帧与后续 turn 由 ResponsesWebSocket 逐帧
 //     校验）；Grok Realtime 的升级请求模型固定在查询参数里，仍走中间件校验，
 //     其他路由伪造 Upgrade 头不得绕过校验。
@@ -31,12 +31,13 @@ import (
 func GroupModelAllowlist() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		apiKey, ok := GetAPIKeyFromContext(c)
-		if !ok || apiKey == nil || apiKey.Group == nil || !apiKey.Group.ModelAllowlistEnabled() {
+		if !ok || apiKey == nil || apiKey.Group == nil || c.Request == nil {
 			c.Next()
 			return
 		}
 		allowlist := apiKey.Group.ModelAllowlist
-		if c.Request == nil {
+		checkDeepSeekTools := isDeepSeekChatModelRequest(c, apiKey.Group)
+		if !allowlist.Enabled && !checkDeepSeekTools {
 			c.Next()
 			return
 		}
@@ -60,6 +61,14 @@ func GroupModelAllowlist() gin.HandlerFunc {
 					return
 				}
 				models = candidates
+				if checkDeepSeekTools {
+					for _, candidate := range candidates {
+						if operation := service.DeepSeekToolOperationForModelLabel(candidate); operation != "" {
+							rejectUnavailableGroupModel(c, fmt.Sprintf("Model %q is a standalone tool. Use POST /v1/tools/%s", candidate, operation))
+							return
+						}
+					}
+				}
 			}
 			if len(models) == 0 {
 				// Grok Realtime 升级请求把模型固定在查询参数里。
@@ -81,10 +90,31 @@ func GroupModelAllowlist() gin.HandlerFunc {
 			return
 		}
 
-		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
-		MarkIngressRejected(c, IngressRejectModelNotAllowed)
-		groupModelAllowlistErrorWriter(c)(c, http.StatusNotFound, fmt.Sprintf("Model %q is not available for this group", blocked))
-		c.Abort()
+		rejectUnavailableGroupModel(c, fmt.Sprintf("Model %q is not available for this group", blocked))
+	}
+}
+
+func rejectUnavailableGroupModel(c *gin.Context, message string) {
+	service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
+	MarkIngressRejected(c, IngressRejectModelNotAllowed)
+	groupModelAllowlistErrorWriter(c)(c, http.StatusNotFound, message)
+	c.Abort()
+}
+
+func isDeepSeekChatModelRequest(c *gin.Context, group *service.Group) bool {
+	if group.Platform != service.PlatformDeepseek || c.Request.Method != http.MethodPost {
+		return false
+	}
+	if forced, ok := GetForcePlatformFromContext(c); ok && strings.TrimSpace(forced) != "" && strings.TrimSpace(forced) != service.PlatformDeepseek {
+		return false
+	}
+	switch c.FullPath() {
+	case "/v1/chat/completions", "/chat/completions", "/v1/messages", "/v1/messages/count_tokens", "/messages/count_tokens",
+		"/v1/responses", "/responses", "/backend-api/codex/responses",
+		"/v1/responses/*subpath", "/responses/*subpath", "/backend-api/codex/responses/*subpath":
+		return true
+	default:
+		return false
 	}
 }
 

@@ -169,3 +169,71 @@ func TestDeepSeekChatIngressRejectsOnceBeforeToolHandling(t *testing.T) {
 	require.Contains(t, response.Error.Message, `"tools"`)
 	require.ErrorIs(t, dec.Decode(&response), io.EOF)
 }
+
+func TestDeepSeekChatIngressRejectsStandaloneToolLabels(t *testing.T) {
+	for _, tc := range []struct {
+		path, operation, model string
+		whitelist              []string
+		anthropic              bool
+	}{
+		{"/v1/chat/completions", "search", "deepseek-tools-search", nil, false},
+		{"/chat/completions", "fetch", " DEEPSEEK-TOOLS-FETCH ", []string{"deepseek-*"}, false},
+		{"/v1/responses", "ocr", "deepseek-tools-ocr", []string{"deepseek-flash"}, false},
+		{"/responses", "asr", "deepseek-tools-asr", nil, false},
+		{"/backend-api/codex/responses", "tts", "deepseek-tools-tts", nil, false},
+		{"/v1/messages", "tts", "deepseek-tools-tts", []string{"deepseek-tools-tts"}, true},
+		{"/v1/messages/count_tokens", "asr", "deepseek-tools-asr", nil, true},
+		{"/messages/count_tokens", "fetch", "deepseek-tools-fetch", nil, true},
+		{"/v1/responses/input_tokens", "search", "deepseek-tools-search", nil, false},
+		{"/responses/compact", "search", "deepseek-tools-search", nil, false},
+		{"/backend-api/codex/responses/compact", "search", "deepseek-tools-search", nil, false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			router := newGatewayRoutesTestRouterWithGroup(allowlistGroup(service.PlatformDeepseek, tc.whitelist != nil, tc.whitelist...))
+			body, err := json.Marshal(map[string]string{"model": tc.model})
+			require.NoError(t, err)
+			w := requestDeepSeekChatIngress(router, tc.path, string(body))
+			require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+			var response struct {
+				Type  string
+				Error struct{ Type, Code, Message string }
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+			if tc.anthropic {
+				require.Equal(t, "error", response.Type)
+				require.Equal(t, "not_found_error", response.Error.Type)
+			} else {
+				require.Equal(t, "invalid_request_error", response.Error.Type)
+				require.Equal(t, "model_not_found", response.Error.Code)
+			}
+			require.Contains(t, response.Error.Message, "POST /v1/tools/"+tc.operation)
+		})
+	}
+}
+
+func TestDeepSeekChatIngressDoesNotTreatOtherModelsAsTools(t *testing.T) {
+	for _, tc := range []struct{ path, platform, model string }{
+		{"/v1/chat/completions", service.PlatformDeepseek, "deepseek-flash"},
+		{"/v1/chat/completions", service.PlatformDeepseek, "deepseek-fetch"},
+		{"/v1/chat/completions", service.PlatformDeepseek, "deepseek-tools-experimental"},
+		{"/v1/chat/completions", service.PlatformOpenAI, "deepseek-tools-search"},
+		{"/antigravity/v1/messages", service.PlatformDeepseek, "deepseek-tools-search"},
+	} {
+		t.Run(tc.path+"/"+tc.platform+"/"+tc.model, func(t *testing.T) {
+			router := newGatewayRoutesTestRouterWithGroup(allowlistGroup(tc.platform, false))
+			// The duplicated field proves that a normal request reaches the existing
+			// validator, before this router fixture needs real forwarding services.
+			w := requestDeepSeekChatIngress(router, tc.path, `{"model":"`+tc.model+`","stream":false,"stream":false}`)
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), "more than once")
+		})
+	}
+}
+
+func requestDeepSeekChatIngress(router *gin.Engine, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
+}

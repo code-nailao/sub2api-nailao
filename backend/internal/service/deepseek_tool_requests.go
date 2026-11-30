@@ -56,6 +56,16 @@ func IsDeepSeekToolOperation(operation string) bool {
 	return false
 }
 
+// DeepSeekToolOperationForModelLabel recognizes the five standalone tool labels
+// previously exposed by model discovery. Other DeepSeek account aliases are not reserved.
+func DeepSeekToolOperationForModelLabel(model string) string {
+	operation, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(model)), "deepseek-tools-")
+	if ok && IsDeepSeekToolOperation(operation) {
+		return operation
+	}
+	return ""
+}
+
 // DeepSeekToolMaxBody is the request body cap for one standalone tool.
 func DeepSeekToolMaxBody(operation string) int64 {
 	switch operation {

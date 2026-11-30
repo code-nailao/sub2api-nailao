@@ -1,9 +1,9 @@
 /** Price exports use the already-authorized plaza response, never an admin endpoint. */
 import { resolveIntervalPrices } from '@/utils/pricing'
 import type {
-  ModelPlazaResponse, PlazaModel, PlazaOfficialPricing, PriceCurrency, UserPricingInterval
+  ModelPlazaResponse, PlazaModel, PlazaOfficialPricing, PlazaTool, PriceCurrency, UserPricingInterval
 } from '../../../../../extensions/sources-ui/model-plaza/types'
-import { buildPlazaToolRows, type PlazaToolRow } from '../../../../../extensions/sources-ui/model-plaza/plazaTools'
+import { buildPlazaToolRows, plazaToolCurl, plazaToolRequest, type PlazaToolRow } from '../../../../../extensions/sources-ui/model-plaza/plazaTools'
 import {
   billingMode, buildPlazaRows, currencySymbol, effectiveRate, offeringRate,
   officialCurrency, officialIntervals, pricingCurrency, resolveOfficialInterval, sortByContext, tierLabel,
@@ -25,7 +25,8 @@ const HEADER = [
   'long_context_basis', 'long_context_pricing_enabled', 'time_pricing',
   'peak_rate_enabled', 'peak_start', 'peak_end', 'peak_rate_multiplier',
   'image_rate_independent', 'image_rate_multiplier', 'video_rate_independent', 'video_rate_multiplier',
-  'reasoning_effort_multipliers', 'official_source_url', 'official_basis', 'official_verified_at', 'price_basis'
+  'reasoning_effort_multipliers', 'official_source_url', 'official_basis', 'official_verified_at', 'price_basis',
+  'tool_method', 'tool_endpoint'
 ] as const
 
 type Column = typeof HEADER[number]
@@ -172,11 +173,13 @@ function offeringRows(offering: PlazaOffering): ExportRow[] {
 
 function toolRow({ group, pricing }: PlazaToolRow): ExportRow {
   const row = emptyRow()
+  const { method, endpoint } = plazaToolRequest(pricing.tool)
   Object.assign(row, {
     platform: group.platform, model: `deepseek-tools-${pricing.tool}`, group: group.name, group_id: String(group.id),
     group_rate: num(group.rate_multiplier), effective_rate: '1', billing_mode: 'tool', row_kind: 'tool',
     currency: pricing.currency, unit: `${pricing.currency.toLowerCase()}_${pricing.unit}`, tool_price: num(pricing.price),
-    price_basis: 'final_fixed_price; no group/personal/time/peak/reasoning multiplier'
+    price_basis: 'final_fixed_price; no group/personal/time/peak/reasoning multiplier',
+    tool_method: method, tool_endpoint: endpoint
   })
   return row
 }
@@ -200,6 +203,81 @@ export function buildPlazaCsv(rows: PlazaRow[], mode: 'view' | 'all-groups', too
   return '\uFEFF' + lines.map(cells => cells.map(escapeCell).join(',')).join('\r\n')
 }
 
+const TOOL_INPUTS: Record<PlazaTool, {
+  content_type: 'application/json' | 'multipart/form-data'
+  fields: { name: string; required: boolean; constraints: string }[]
+}> = {
+  search: { content_type: 'application/json', fields: [
+    { name: 'query', required: true, constraints: '1–128 字符，不可为空白' },
+    { name: 'count', required: false, constraints: '整数 1–50，默认 10' }
+  ] },
+  fetch: { content_type: 'application/json', fields: [
+    { name: 'url', required: true, constraints: '不带凭据的公网 HTTP/HTTPS URL，最多 8192 字节' }
+  ] },
+  ocr: { content_type: 'multipart/form-data', fields: [
+    { name: 'file', required: true, constraints: 'PDF、Word、PowerPoint 或图片，文件最大 100 MiB' },
+    { name: 'purpose', required: true, constraints: '固定为 text_recognition' }
+  ] },
+  asr: { content_type: 'multipart/form-data', fields: [
+    { name: 'file', required: true, constraints: '16 位 PCM WAV 或 Ogg Opus，最长 120 秒，文件最大 8 MiB' }
+  ] },
+  tts: { content_type: 'application/json', fields: [
+    { name: 'text', required: true, constraints: '不可为空白，最多 10000 个计费字符；汉字计 2，其他字符计 1' },
+    { name: 'format', required: false, constraints: 'wav 或 pcm；成功时返回音频' },
+    { name: 'voice_id', required: false, constraints: '非空白字符串，最多 128 字节' }
+  ] }
+}
+
+function toolIntegration(rows: PlazaToolRow[]) {
+  return {
+    authorization: 'Bearer $YOUR_API_KEY',
+    base_url: '$YOUR_MAIN_ORIGIN',
+    tools: [...new Set(rows.map(({ pricing }) => pricing.tool))].map(tool => ({
+      tool,
+      id: `deepseek-tools-${tool}`,
+      ...plazaToolRequest(tool),
+      ...TOOL_INPUTS[tool],
+      example: { language: 'sh', code: plazaToolCurl(tool) }
+    }))
+  }
+}
+
+function toolIntegrationMarkdown(integration: ReturnType<typeof toolIntegration>): string[] {
+  if (integration.tools.length === 0) return []
+  const webTypes = integration.tools.flatMap(({ tool }) =>
+    tool === 'search' ? ['web_search'] : tool === 'fetch' ? ['web_fetch'] : [])
+  const lines = [
+    '## DeepSeek 工具接入', '',
+    '独立工具接口使用 `Authorization: Bearer $YOUR_API_KEY`。`YOUR_MAIN_ORIGIN` 是不带 `/v1` 的站点地址，`YOUR_API_KEY` 是提供该工具的分组 Key；请将它们设为本地环境变量。工具 ID 用于识别报价，不能填入 `model`。直接调用下方接口时无需传 `model`。', '',
+    '对话请求应选择该 Key 可用的真实模型。Key 上的「DeepSeek 工具注入」开关只控制对话是否自动添加联网工具；关闭后仍可显式声明分组已启用的联网工具，也不影响独立接口。', ''
+  ]
+  if (webTypes.length) {
+    const chatExample = {
+      model: 'YOUR_DEEPSEEK_MODEL_ID',
+      messages: [{ role: 'user', content: webTypes.includes('web_search') ? '查找 Vue 的官方文档' : '读取 https://YOUR_PUBLIC_PAGE 的内容' }],
+      tools: [{ type: webTypes[0] }]
+    }
+    lines.push(
+      `对话联网可在请求的 \`tools\` 中声明本次报价所列类型：${webTypes.map(type => `\`${type}\``).join('、')}。以下是 \`POST /v1/chat/completions\` 的 JSON 请求体，请替换其中的模型 ID：`, '',
+      '```json', JSON.stringify(chatExample, null, 2), '```', ''
+    )
+  }
+  if (integration.tools.some(({ tool }) => tool === 'fetch')) {
+    lines.push('抓取示例中的 `YOUR_PUBLIC_PAGE` 请换成目标公网地址，保留 `https://` 或改用 `http://`。', '')
+  }
+  if (integration.tools.some(({ content_type }) => content_type === 'multipart/form-data')) {
+    lines.push('上传示例中的文件名请换成本地路径；`curl -F` 会自动设置 multipart 类型与边界。', '')
+  }
+  for (const { id, method, endpoint, content_type, fields, example } of integration.tools) {
+    lines.push(`### ${id}`, '', `\`${method} ${endpoint}\` · \`${content_type}\``, '')
+    for (const { name, required, constraints } of fields) {
+      lines.push(`- \`${name}\`（${required ? '必填' : '可选'}）：${constraints}。`)
+    }
+    lines.push('', '```sh', example.code, '```', '')
+  }
+  return lines
+}
+
 export interface PlazaExportOptions { generatedAt?: string; sourceUrl?: string }
 
 /** Source prices stay per-token; price_rows are normalized for spreadsheet/downstream use. */
@@ -212,6 +290,7 @@ export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: P
       official_pricing: model.official_pricing ? { ...model.official_pricing, currency: officialCurrency(model.official_pricing) } : null
     }))
   }))
+  const tools = buildPlazaToolRows(groups)
   return {
     schema_version: 1,
     generated_at: options.generatedAt ?? new Date().toISOString(),
@@ -228,12 +307,14 @@ export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: P
       missing_price: 'null in source; empty string in price_rows; zero is an explicit price',
       service_tiers: 'Fast/Flex/Ultra Fast prices are not supplied by this public response. Do not infer 1x or free pricing; obtain the service-tier policy separately.',
       fixed_tools: 'Prices are final in each tool unit; do not apply any model/group/personal/time/peak multiplier.',
+      tool_requests: 'Rows with row_kind=tool list tool IDs in the model column for compatibility. Call tool_method/tool_endpoint instead of passing the ID as a model.',
       source_of_truth: 'groups preserve the complete authorized public response; price_rows are a normalized convenience view'
     },
     description: response.description,
     cn_note: response.cn_note ?? '',
     groups,
-    price_rows: exportRows(buildPlazaRows(groups, 'all'), 'all-groups', buildPlazaToolRows(groups))
+    price_rows: exportRows(buildPlazaRows(groups, 'all'), 'all-groups', tools),
+    ...(tools.length ? { tool_integration: toolIntegration(tools) } : {})
   }
 }
 
@@ -282,6 +363,7 @@ export function buildPlazaMarkdown(response: ModelPlazaResponse, options: PlazaE
   if (options.sourceUrl) lines.push(`数据接口：${md(options.sourceUrl)}`, '')
   if (response.description.trim()) lines.push('## 站点价格说明', '', md(response.description), '')
   if (response.cn_note?.trim()) lines.push(`国模说明：${md(response.cn_note)}`, '')
+  lines.push(...toolIntegrationMarkdown(toolIntegration(buildPlazaToolRows(response.groups))))
 
   for (const group of response.groups) {
     lines.push(`## ${md(group.name)}`, '', `平台：${md(group.platform)}；分组 ID：${group.id}；分组倍率：${num(group.rate_multiplier)}；当前生效倍率：${num(effectiveRate(group))}。`, '')
@@ -329,8 +411,11 @@ export function buildPlazaMarkdown(response: ModelPlazaResponse, options: PlazaE
     }
     const tools = buildPlazaToolRows([group])
     if (tools.length) {
-      lines.push('### 工具固定价', '', '以下价格不乘分组、专属、高峰或模型分时倍率。模型 Token 费用另计。', '', '| 工具 | 固定价格 | 单位 |', '| --- | --- | --- |')
-      for (const { pricing } of tools) lines.push(`| deepseek-tools-${pricing.tool} | ${money(pricing.price, pricing.currency, 1)} | ${pricing.unit} |`)
+      lines.push('### 工具固定价', '', '工具 ID 不能填入 `model`。直接调用下方工具接口。以下价格不乘分组、专属、高峰或模型分时倍率。模型 Token 费用另计。', '', '| 工具 | 固定价格 | 单位 | 工具接口 |', '| --- | --- | --- | --- |')
+      for (const { pricing } of tools) {
+        const { method, endpoint } = plazaToolRequest(pricing.tool)
+        lines.push(`| deepseek-tools-${pricing.tool} | ${money(pricing.price, pricing.currency, 1)} | ${pricing.unit} | \`${method} ${endpoint}\` |`)
+      }
       lines.push('', 'OCR 按成功识别页数；ASR 时长向上取整到秒；TTS 每个汉字计 2 个字符，其他字符（含空格）计 1 个。', '')
     }
   }

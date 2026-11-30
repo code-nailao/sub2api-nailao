@@ -17,6 +17,28 @@ const toolUnits: Record<PlazaTool, PlazaToolPricing['unit']> = {
   tts: 'per_10k_chars'
 }
 
+const jsonHeader = `  -H 'Content-Type: application/json'`
+const toolRequestArgs: Record<PlazaTool, string[]> = {
+  search: [jsonHeader, `  -d '{"query":"Vue documentation","count":3}'`],
+  fetch: [jsonHeader, `  -d '{"url":"https://YOUR_PUBLIC_PAGE"}'`],
+  ocr: ["  -F 'file=@document.pdf'", "  -F 'purpose=text_recognition'"],
+  asr: ["  -F 'file=@audio.wav'"],
+  tts: [jsonHeader, `  -d '{"text":"Hello","format":"wav"}'`, '  --fail --output speech.wav']
+}
+
+export function plazaToolRequest(tool: PlazaTool) {
+  return { method: 'POST', endpoint: `/v1/tools/${tool}` } as const
+}
+
+export function plazaToolCurl(tool: PlazaTool): string {
+  const { method, endpoint } = plazaToolRequest(tool)
+  return [
+    `curl -X ${method} "$YOUR_MAIN_ORIGIN${endpoint}"`,
+    '  -H "Authorization: Bearer $YOUR_API_KEY"',
+    ...toolRequestArgs[tool]
+  ].join(' \\\n')
+}
+
 /** Keep tool quantities out of the token-model price and export pipeline. */
 export function buildPlazaToolRows(groups: ModelPlazaGroup[]): PlazaToolRow[] {
   return groups.flatMap((group) => (group.tool_pricing ?? [])
