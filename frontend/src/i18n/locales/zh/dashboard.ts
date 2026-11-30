@@ -760,9 +760,9 @@ export default {
       tool: '工具',
       price: '实付价格（人民币）',
       group: '适用分组',
-      apiHint: '使用分组 Key 调用下方接口，工具 ID 不能填入 model。',
+      apiHint: '调用：用所属分组的 API Key 直接请求下方接口；工具 ID 只是工具标识，不是模型名。',
       requestExample: '查看 cURL 请求示例',
-      fixedPriceHint: '工具按标价扣费，不叠加倍率；模型 Token 另计。',
+      fixedPriceHint: '计费：表内即最终单价，余额 1:1 扣减，不叠加任何倍率；模型 Token 另计。',
       quantityHint: 'OCR 按成功识别页数计费；ASR 每次请求的音频时长向上取整到秒；TTS 每个汉字计 2 个字符，其他字符（含空格）计 1 个。',
       names: {
         search: 'deepseek-tools-search',

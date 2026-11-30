@@ -39,9 +39,9 @@ describe('PlazaToolPricing', () => {
       expect(wrapper.text()).toContain('¥0.987')
       expect(wrapper.text()).toContain('¥0.00')
       expect(wrapper.text()).toContain(locale === 'zh' ? '/ 小时' : '/ hour')
-      expect(wrapper.text()).toContain(locale === 'zh' ? '不叠加倍率' : 'without multipliers')
+      expect(wrapper.text()).toContain(locale === 'zh' ? '不叠加任何倍率' : 'without any multipliers')
       expect(wrapper.text()).toContain(locale === 'zh' ? '汉字计 2' : 'Han character as two')
-      expect(wrapper.text()).toContain(locale === 'zh' ? '不能填入 model' : 'cannot be used as model values')
+      expect(wrapper.text()).toContain(locale === 'zh' ? '不是模型名' : 'not models')
       expect(wrapper.findAll('header p')).toHaveLength(2)
       expect(wrapper.text()).not.toContain('modelPlaza.tools.')
       wrapper.unmount()
@@ -59,7 +59,7 @@ describe('PlazaToolPricing', () => {
       ]
     }
     const wrapper = mount(PlazaToolPricing, { attachTo: document.body, props: { rows: buildPlazaToolRows([group]) } })
-    expect(wrapper.text()).toContain('不能填入 model')
+    expect(wrapper.text()).toContain('不是模型名')
     expect(wrapper.findAll('button[aria-expanded=false]')).toHaveLength(5)
     expect(wrapper.findAll('pre').some(example => example.isVisible())).toBe(false)
 
