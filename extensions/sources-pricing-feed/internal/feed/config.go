@@ -14,9 +14,10 @@ import (
 )
 
 type Quote struct {
-	GroupID   int64    `json:"group_id"`
-	GroupName string   `json:"group_name"`
-	Models    []string `json:"models"`
+	GroupID      int64        `json:"group_id"`
+	GroupName    string       `json:"group_name"`
+	Models       []string     `json:"models"`
+	ModelAliases modelAliases `json:"model_aliases,omitempty"`
 }
 
 type Config struct {
@@ -78,6 +79,9 @@ func (c Config) Validate() error {
 				return fmt.Errorf("unsupported text model family or modality")
 			}
 			pairs[key] = true
+		}
+		if err := q.validateAliases(); err != nil {
+			return err
 		}
 	}
 	return nil
