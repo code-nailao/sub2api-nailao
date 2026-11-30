@@ -1055,6 +1055,15 @@ func (s *OpenAIGatewayService) handleOpenAIImagesNonStreamingResponse(
 	if err != nil {
 		return OpenAIUsage{}, 0, nil, err
 	}
+	if resultErr := sourcesOpenAIImageResultError(s.redactAgentIdentitySensitiveBody(ctx, account, body), resp.Header); resultErr != nil {
+		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+		setOpsUpstreamError(c, resp.StatusCode, resultErr.Message, "")
+		c.Header("Content-Type", "application/json; charset=utf-8")
+		c.Header("Content-Encoding", "")
+		c.Header("X-Should-Retry", "false")
+		writeOpenAIImagesUpstreamErrorResponse(c, resultErr)
+		return OpenAIUsage{}, 0, nil, resultErr
+	}
 	body = s.backfillOpenAIImagesB64JSON(ctx, account, parsed, body)
 	responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
 	contentType := "application/json"
