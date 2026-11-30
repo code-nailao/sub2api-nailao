@@ -265,6 +265,9 @@ func (s *Service) restore() error {
 		for _, model := range q.Models {
 			wanted[q.GroupName+"\x00"+model] = true
 		}
+		for alias := range q.ModelAliases {
+			wanted[q.GroupName+"\x00"+alias] = true
+		}
 	}
 	for _, m := range r.Data.Models {
 		key := m.Group + "\x00" + m.Name
@@ -295,6 +298,13 @@ func (s *Service) restore() error {
 			return fmt.Errorf("stored source and response differ")
 		}
 	} else {
+		// Alias-enabled snapshots were introduced with source persistence.
+		// Require that source so every alias is checked against its origin.
+		for _, q := range s.config.Quotes {
+			if len(q.ModelAliases) > 0 {
+				return fmt.Errorf("stored alias source missing")
+			}
+		}
 		// Legacy snapshots contain no schedule. A dynamic response cannot be
 		// restored without its source rule, or it would freeze a time slot.
 		for _, m := range r.Data.Models {

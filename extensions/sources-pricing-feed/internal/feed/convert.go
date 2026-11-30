@@ -182,6 +182,11 @@ func convert(c Config, source plazaResponse, now time.Time) (Response, error) {
 			})
 		}
 	}
+	models, err := appendModelAliases(c, out.Data.Models)
+	if err != nil {
+		return Response{}, err
+	}
+	out.Data.Models = models
 	return out, nil
 }
 
