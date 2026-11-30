@@ -1193,6 +1193,12 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
+	if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformDeepseek && platform == service.PlatformDeepseek {
+		models := h.gatewayService.GetAvailableDeepSeekModels(c.Request.Context(), groupID)
+		writeModelsList(c, platform, deepSeekDiscoveryModelIDs(apiKey.Group, models))
+		return
+	}
+
 	// Get available models from account configurations for the selected group platform.
 	availableModels := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
 	if platform == service.PlatformAnthropic {
@@ -1210,9 +1216,6 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		if len(availableModels) > 0 || len(expanded) > len(source) || (group != nil && group.ModelAllowlistEnabled()) {
 			availableModels = expanded
 		}
-	}
-	if apiKey != nil && writeDeepSeekToolModelsList(c, apiKey.Group, platform, availableModels) {
-		return
 	}
 	if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
 		source := modelListingSource(platform, availableModels, defaultModelIDsForPlatform(platform))
@@ -1263,6 +1266,9 @@ func (h *GatewayHandler) CodexModels(c *gin.Context) {
 	}
 	modelIDs := h.codexModelIDsForGroup(c.Request.Context(), apiKey.Group, forcedPlatform)
 	modelIDs = service.FilterCodexModelIDsForGroup(modelIDs, apiKey.Group)
+	if apiKey.Group.Platform == service.PlatformDeepseek && (forcedPlatform == "" || forcedPlatform == service.PlatformDeepseek) {
+		modelIDs = withoutDeepSeekToolModelIDs(modelIDs)
+	}
 	body, err := h.gatewayService.BuildCodexModelsManifestForGroup(
 		c.Request.Context(),
 		apiKey.Group,

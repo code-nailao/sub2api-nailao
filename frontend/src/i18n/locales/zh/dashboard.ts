@@ -760,6 +760,9 @@ export default {
       tool: '工具',
       price: '实付价格（人民币）',
       group: '适用分组',
+      apiHint: '工具 ID 仅用于识别报价，不能填入 model。直接调用下方接口，使用对应分组的 API Key。',
+      hostedHint: '对话联网请选真实模型，并在 tools 中声明搜索（web_search）或抓取（web_fetch）。',
+      requestExample: '查看 cURL 请求示例',
       fixedPriceHint: '以下为最终固定单价，余额按 1:1 扣减，不再乘分组、专属或高峰倍率。模型 Token 费用另计。',
       quantityHint: 'OCR 按成功识别页数计费；ASR 每次请求的音频时长向上取整到秒；TTS 每个汉字计 2 个字符，其他字符（含空格）计 1 个。',
       names: {

@@ -29,7 +29,7 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 参考价使用独立 settings 文档，完整管理员通过专用 GET/PUT 维护。服务层校验精确平台和模型、CNY/USD 币种、可空价格及连续阶梯；数据库条件更新与首次插入保护配合文档 revision，避免并发覆盖。公开处理器在原有可见性过滤之后整卡替换参考字段，实际金额保持原值并标为 CREDIT，不按模型名推断币种，不进入计费或调度。
 
-系统设置只挂载独立编辑器，输入按每百万 Token 转换。共享展示保留参考价的独立币种、空值与缓存时长；参考阶梯只继承同名字段。完整 CSV、Markdown 和 JSON 使用已经授权的全部响应，不受推荐或页面筛选影响，保留条件价格及工具单位，不猜测接口未提供的服务档位价格。边界与操作说明见 [模型广场参考价与下载](MODEL-PLAZA-PRICING.md)。
+系统设置只挂载独立编辑器，输入按每百万 Token 转换。共享展示保留参考价的独立币种、空值与缓存时长；参考阶梯只继承同名字段。完整 CSV、Markdown 和 JSON 使用已经授权的全部响应，不受推荐或页面筛选影响，保留条件价格及工具单位，不猜测接口未提供的服务档位价格。CSV 与 JSON 的价格行追加 `tool_method`、`tool_endpoint`；工具行仍以 `row_kind: tool` 标记，沿用 `model` 列保存英文工具 ID。完整 Markdown 对本次可见工具只生成一份去重的接入说明，各分组价格表保留工具接口；完整 JSON 在有工具时增加结构化 `tool_integration`，包含接口、请求格式、字段约束和示例。边界与操作说明见 [模型广场参考价与下载](MODEL-PLAZA-PRICING.md)。
 
 ### 进程角色、唯一后台与发布命令
 
@@ -138,7 +138,7 @@ GPT-6.2 价卡的 Ultrafast 倍率留空时，按本仓库既有售价固定为 
 
 ### DeepSeek 联网工具
 
-标签：`deepseek_tools`、`deepseek_builtin_tools`、`deepseek_tool_compat`、`deepseek_tool_endpoints`、`deepseek_in_chat_tool_types`。
+标签：`deepseek_tools`、`deepseek_builtin_tools`、`deepseek_tool_compat`、`deepseek_tool_endpoints`、`deepseek_in_chat_tool_types`、`deepseek_tool_discovery`。
 
 托管工具执行器：保留客户端 `stream`，复用现有协议事件转换器实时转发公开文本，内部工具调用留在执行器内；首字在有效内容写出后记录。工具名在请求之间保持稳定。工具失败时降级为不联网回答。逐轮确认用量，预留、结算和去重沿用原有路径，客户端断开后不再启动新工具。
 
@@ -162,6 +162,10 @@ GPT-6.2 价卡的 Ultrafast 倍率留空时，按本仓库既有售价固定为 
 - 账号：在本分组可调度、启用了工具的 DeepSeek API Key 账号中用原生调度器选择，`account_id` 仍可固定。列表来自调度快照的精简投影，是否提供工具按每个账号的完整记录判断。只有供应商在转发任何内容之前明确拒绝（401、402、403、404、405、429、500、503 或请求无法构建；一个账号开关同时启用五个工具，上游缺少某个工具时返回 404/405）才换下一个账号，每次尝试使用独立的 journal 条目，账号槽位在每次尝试结束时释放；发出后连接失败、502、504，以及 200 之后响应体被截断、过大或无法解析，都视为结果可能已完成，不重发、不计费并告知客户端不要自动重试。对话内托管工具的选号不变：不固定账号时只使用自身提供工具的模型账号，否则工具不可用（走已有的放行逻辑）。
 - 超时与断开：Search/Fetch 60 秒，ASR 5 分钟，OCR 10 分钟，TTS 15 分钟；OCR 与 ASR 在客户端断开后让供应商调用完成并计费，用户并发槽位也持有到处理结束，不随断开释放；TTS 随客户端断开取消上游。OCR 在等待期间转发供应商发送的前导空白以保持连接，并在结算后再发送结果；TTS 音频直接流式转发（音频长度只随音频本身发出），开始收到音频后客户端断开或网关自己的截止时间到达仍按输入字符计费，只有供应商中途中断不计费。
 - 未扣费结束的 journal 条目（换账号、被拒、失败）保持 pending，到截止时间后由后台恢复任务按“无用量”关闭，与现有失败路径相同；现有接口不能在不写用量行的情况下提前关闭它们。
+
+工具发现与对话入口（`deepseek_models.go`、`gateway_handler.go`、`gateway_service.go`、`group_model_allowlist.go`）：专用 DeepSeek 分组的普通模型目录和 Codex 清单不返回五个独立工具标签 `deepseek-tools-{search,fetch,ocr,asr,tts}`，普通模型详情也不返回这些标签。普通目录合并可调度账号的映射和无映射账号所支持的内置模型，再应用分组白名单；白名单不能通过通配映射重新引入这些标签。HTTP 对话与相关 token 计数入口发现这些 `model` 值时，在调度和计费前按入口协议返回 404，提示对应的 `POST /v1/tools/*`，不受白名单开关影响。标签匹配忽略大小写与首尾空白，不占用其他 DeepSeek 别名；其他平台及 Composite 仍使用原有目录与入口规则。
+
+广场工具行保留英文 ID、固定售价与适用分组，显示独立调用端点和可展开的 cURL，无实际凭据；搜索与抓取另提示用可用模型在对话 `tools` 中声明。接入文档见 [DeepSeek 工具](DEEPSEEK-TOOLS.md)。
 
 强制工具调用（`deepseek_forced_tool_choice.go`，在 `openai_gateway_cc_pipeline.go` 的 Chat Completions 共用出站点调用一次）：DeepSeek 默认开启思考，并在思考开启时拒绝强制的 `tool_choice`（`required` 或指定函数）。对这类请求关闭思考并去掉 `reasoning_effort`，保留客户端要求的工具调用；`auto`、`none`、未设置以及其他上游的请求字节不变。三种入站协议都经过这个出站点。
 

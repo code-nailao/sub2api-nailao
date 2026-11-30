@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, PlazaModel, PlazaToolPricing } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '../../../../../../extensions/sources-ui/model-plaza/types'
 import { buildPlazaRows } from '../plazaDisplay'
 import { buildPlazaCsv, buildPlazaJson, buildPlazaMarkdown } from '../plazaExport'
@@ -267,9 +267,70 @@ describe('complete price export', () => {
       ] })
     const rows = records(buildPlazaCsv([], 'all-groups', buildPlazaToolRows([g])))
     expect(rows).toMatchObject([
-      { model: 'deepseek-tools-search', effective_rate: '1', tool_price: '1.5', unit: 'cny_per_1k_requests' },
-      { model: 'deepseek-tools-asr', effective_rate: '1', tool_price: '0.234', unit: 'cny_per_hour' }
+      { model: 'deepseek-tools-search', effective_rate: '1', tool_price: '1.5', unit: 'cny_per_1k_requests', tool_method: 'POST', tool_endpoint: '/v1/tools/search' },
+      { model: 'deepseek-tools-asr', effective_rate: '1', tool_price: '0.234', unit: 'cny_per_hour', tool_method: 'POST', tool_endpoint: '/v1/tools/asr' }
     ])
+  })
+
+  const integrationPrices: PlazaToolPricing[] = [
+    { tool: 'search', price: 0, unit: 'per_1k_requests', currency: 'CNY' },
+    { tool: 'fetch', price: 0, unit: 'per_1k_requests', currency: 'CNY' },
+    { tool: 'ocr', price: 0, unit: 'per_1k_pages', currency: 'CNY' },
+    { tool: 'asr', price: 0, unit: 'per_hour', currency: 'CNY' },
+    { tool: 'tts', price: 0, unit: 'per_10k_chars', currency: 'CNY' }
+  ]
+
+  it('omits the tool integration guide when no tool is offered', () => {
+    const response = { description: '', groups: [group()] }
+    expect(JSON.parse(buildPlazaJson(response))).not.toHaveProperty('tool_integration')
+    expect(buildPlazaMarkdown(response)).not.toContain('## DeepSeek 工具接入')
+  })
+
+  it('exports one credential-free call example per offered tool across groups', () => {
+    const response = { description: '', groups: [
+      group({ id: 1, models: [], tool_pricing: integrationPrices }),
+      group({ id: 2, models: [], tool_pricing: [integrationPrices[2]] })
+    ] }
+    const { tool_integration: guide } = JSON.parse(buildPlazaJson(response))
+    const markdown = buildPlazaMarkdown(response)
+    expect(guide.authorization).toBe('Bearer $YOUR_API_KEY')
+    expect(guide.base_url).toBe('$YOUR_MAIN_ORIGIN')
+    expect(guide.tools.map(({ tool }: { tool: string }) => tool)).toEqual(['search', 'fetch', 'ocr', 'asr', 'tts'])
+    expect(markdown.match(/^## DeepSeek 工具接入$/gm)).toHaveLength(1)
+    expect(markdown).toContain('真实模型')
+    expect(markdown).toContain('「DeepSeek 工具注入」开关只控制对话是否自动添加联网工具')
+    expect(markdown).toContain('最多 10000 个计费字符')
+
+    const expected = [
+      ['application/json', ['query'], '"count":3'],
+      ['application/json', ['url'], '"url":"https://YOUR_PUBLIC_PAGE"'],
+      ['multipart/form-data', ['file', 'purpose'], "-F 'purpose=text_recognition'"],
+      ['multipart/form-data', ['file'], "-F 'file=@audio.wav'"],
+      ['application/json', ['text'], '--output speech.wav']
+    ] as const
+    for (const [index, [content_type, required, argument]] of expected.entries()) {
+      const { tool } = integrationPrices[index]
+      const spec = guide.tools[index]
+      expect(spec).toMatchObject({ id: `deepseek-tools-${tool}`, method: 'POST', endpoint: `/v1/tools/${tool}`, content_type })
+      expect(spec.fields.filter((field: { required: boolean }) => field.required).map((field: { name: string }) => field.name)).toEqual(required)
+      expect(spec.example.code).toContain(`curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/${tool}"`)
+      expect(spec.example.code).toContain(argument)
+      expect(spec.example.code.match(/Authorization: Bearer [^"\n]+/g)).toEqual(['Authorization: Bearer $YOUR_API_KEY'])
+      expect(markdown.split(spec.example.code)).toHaveLength(2)
+    }
+  })
+
+  it('limits the guide and conversation example to the tools in the visible response', () => {
+    const response = { description: '', groups: [group({ models: [], tool_pricing: [integrationPrices[1]] })] }
+    const { tool_integration: guide } = JSON.parse(buildPlazaJson(response))
+    expect(guide.tools).toHaveLength(1)
+    expect(guide.tools[0].tool).toBe('fetch')
+    const markdown = buildPlazaMarkdown(response)
+    expect(markdown).toContain('"type": "web_fetch"')
+    expect(markdown).not.toContain('web_search')
+    expect(markdown).not.toContain('/v1/tools/ocr')
+    expect(markdown).not.toContain('/v1/tools/asr')
+    expect(markdown).not.toContain('/v1/tools/tts')
   })
 
   it('preserves complete source rules in JSON and explains them in Markdown without mutating input', () => {
@@ -288,12 +349,17 @@ describe('complete price export', () => {
     expect(json.groups).toHaveLength(2)
     expect(json.groups[0].models[0].time_pricing).toEqual(m.time_pricing)
     expect(json.groups[0].models[0].pricing.intervals).toEqual(m.pricing!.intervals)
-    expect(json.price_rows.find((r: Record<string, string>) => r.row_kind === 'tool').tool_price).toBe('0.9')
+    expect(json.price_rows.find((r: Record<string, string>) => r.row_kind === 'tool')).toMatchObject({
+      tool_price: '0.9', tool_method: 'POST', tool_endpoint: '/v1/tools/tts'
+    })
+    expect(json.price_rows.find((r: Record<string, string>) => r.row_kind === 'model').tool_endpoint).toBe('')
     expect(json.conventions.currency_conversion_applied).toBe(false)
     const markdown = buildPlazaMarkdown(response, opts)
     expect(markdown).toContain('=Test\\|Group')
     expect(markdown).toContain('Tools only')
     expect(markdown).toContain('deepseek-tools-tts')
+    expect(markdown).toContain('`POST /v1/tools/tts`')
+    expect(markdown).toContain('工具 ID 不能填入 `model`')
     expect(markdown).toContain('09:00–12:00：×2')
     expect(markdown).toContain('high ×1.5')
     expect(markdown).toContain('仅超出部分按高档计价')

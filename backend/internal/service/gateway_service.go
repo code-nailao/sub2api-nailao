@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1481,13 +1482,38 @@ func mixedListingModelAllowed(groupPlatform, model string) bool {
 	return groupPlatform == PlatformGemini && isAntigravityGeminiModel(model)
 }
 
+type availableModelCatalog struct {
+	modelIDs            []string
+	hasUnmappedDeepSeek bool
+}
+
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
+	return s.getAvailableModelCatalog(ctx, groupID, platform).modelIDs
+}
+
+// GetAvailableDeepSeekModels lists a dedicated DeepSeek group's mappings and
+// any defaults supported by its schedulable unmapped accounts.
+// Composite discovery continues to use mappings only.
+func (s *GatewayService) GetAvailableDeepSeekModels(ctx context.Context, groupID *int64) []string {
+	catalog := s.getAvailableModelCatalog(ctx, groupID, PlatformDeepseek)
+	if catalog.hasUnmappedDeepSeek {
+		for _, id := range deepseekServableModels {
+			if !slices.Contains(catalog.modelIDs, id) {
+				catalog.modelIDs = append(catalog.modelIDs, id)
+			}
+		}
+	}
+	return catalog.modelIDs
+}
+
+func (s *GatewayService) getAvailableModelCatalog(ctx context.Context, groupID *int64, platform string) availableModelCatalog {
 	cacheKey := modelsListCacheKey(groupID, platform)
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
-			if models, ok := cached.([]string); ok {
+			if catalog, ok := cached.(availableModelCatalog); ok {
 				modelsListCacheHitTotal.Add(1)
-				return cloneStringSlice(models)
+				catalog.modelIDs = cloneStringSlice(catalog.modelIDs)
+				return catalog
 			}
 		}
 	}
@@ -1503,7 +1529,7 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	}
 
 	if err != nil || len(accounts) == 0 {
-		return nil
+		return availableModelCatalog{}
 	}
 
 	// Filter by platform if specified. Mixed scheduling (a gemini group routing
@@ -1521,7 +1547,7 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 
 	// Collect unique models from all accounts
 	modelSet := make(map[string]struct{})
-	hasAnyMapping := false
+	var catalog availableModelCatalog
 
 	for _, acc := range accounts {
 		// Default passthrough accepts models independently of model_mapping, so a
@@ -1534,6 +1560,9 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 		}
 
 		mapping := acc.GetModelMapping()
+		if platform == PlatformDeepseek && acc.Platform == PlatformDeepseek && len(mapping) == 0 {
+			catalog.hasUnmappedDeepSeek = true
+		}
 		for model := range mapping {
 			// Accounts pulled in through mixed scheduling only contribute the
 			// models that belong to the listing platform (e.g. an antigravity
@@ -1542,23 +1571,22 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 				continue
 			}
 			modelSet[model] = struct{}{}
-			hasAnyMapping = true
 		}
 	}
 
-	// If no account has model_mapping, return nil (use default)
-	if !hasAnyMapping && platform == PlatformOpenAI {
+	// Keep account-specific OpenAI defaults if retirement rules changed the catalog.
+	if len(modelSet) == 0 && platform == PlatformOpenAI {
 		models := filterRetiredOpenAIModelIDs(accounts, openai.DefaultModelIDs())
 		if len(models) != len(openai.DefaultModels) {
-			return models
+			return availableModelCatalog{modelIDs: models}
 		}
 	}
-	if !hasAnyMapping {
+	if len(modelSet) == 0 {
 		if s.modelsListCache != nil {
-			s.modelsListCache.Set(cacheKey, []string(nil), s.modelsListCacheTTL)
+			s.modelsListCache.Set(cacheKey, catalog, s.modelsListCacheTTL)
 			modelsListCacheStoreTotal.Add(1)
 		}
-		return nil
+		return catalog
 	}
 
 	// Convert to slice
@@ -1574,15 +1602,17 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 		// nil means "use defaults" to listing callers; an empty filtered catalog
 		// must remain authoritative instead of resurrecting retired defaults.
 		if len(models) == 0 {
-			return models
+			return availableModelCatalog{modelIDs: models}
 		}
 	}
 
 	if s.modelsListCache != nil {
-		s.modelsListCache.Set(cacheKey, cloneStringSlice(models), s.modelsListCacheTTL)
+		catalog.modelIDs = cloneStringSlice(models)
+		s.modelsListCache.Set(cacheKey, catalog, s.modelsListCacheTTL)
 		modelsListCacheStoreTotal.Add(1)
 	}
-	return cloneStringSlice(models)
+	catalog.modelIDs = models
+	return catalog
 }
 
 func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, groupID int64, model string) (CompositeModelOwnership, error) {

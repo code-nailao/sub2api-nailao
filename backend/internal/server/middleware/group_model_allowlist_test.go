@@ -500,3 +500,29 @@ func TestGroupModelAllowlistDuplicateIdenticalModelsAllowed(t *testing.T) {
 		t.Fatalf("expected handler to run once, got %v", *calls)
 	}
 }
+
+func TestDeepSeekChatModelAdmissionKeepsNormalRequestBody(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	key := &service.APIKey{Group: &service.Group{Platform: service.PlatformDeepseek}}
+	body := []byte(" {\n  \"model\":\"deepseek-flash\", \"messages\": []\n }\n")
+	router.POST("/v1/chat/completions", func(c *gin.Context) {
+		c.Set(string(ContextKeyAPIKey), key)
+		c.Request.Body = httputil.NewPrereadBody(body)
+		c.Next()
+	}, GroupModelAllowlist(), func(c *gin.Context) {
+		preread, err := httputil.ReadRequestBodyWithPrealloc(c.Request)
+		if err != nil || !bytes.Equal(body, preread) || &body[0] != &preread[0] {
+			t.Errorf("middleware did not preserve the same request buffer: %q (%v)", preread, err)
+		}
+		readback, err := io.ReadAll(c.Request.Body)
+		if err != nil || !bytes.Equal(body, readback) {
+			t.Errorf("middleware did not rewind the request body: %q (%v)", readback, err)
+		}
+		c.Status(http.StatusNoContent)
+	})
+	w := doJSON(t, router, http.MethodPost, "/v1/chat/completions", string(body))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected normal request to reach the next handler, got %d: %s", w.Code, w.Body.String())
+	}
+}

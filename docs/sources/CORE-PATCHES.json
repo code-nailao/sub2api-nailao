@@ -766,16 +766,16 @@
       "features": [
         "deepseek_tool_discovery"
       ],
-      "sha256": "225690d67fa253409a403e7a3edd388d54bd7af5daafaa7e4cf9182ffeb0b40c",
-      "reason": "Adds configured standalone tools to ordinary DeepSeek model discovery with endpoint metadata, existing allowlist and detail lookup semantics; does not alter execution permissions or the Codex catalog."
+      "sha256": "1622ab3de162b01524d97c147f0fbca5824ec564486c7c5d4c99e3117809af26",
+      "reason": "Filters the five reserved standalone DeepSeek tool labels before applying the dedicated group’s ordinary model allowlist and again afterward, so a wildcard mapping cannot restore a tool label. Provides the shared filter for Codex while keeping ordinary aliases."
     },
     {
       "path": "backend/internal/handler/deepseek_models_test.go",
       "features": [
         "deepseek_tool_discovery"
       ],
-      "sha256": "a396012638e6c3dbc3e39a5476211986ca4db2637553db6256d82907ef56c6ca",
-      "reason": "Verifies tool discovery eligibility, optional and free prices, deduplication, ordinary model preservation, allowlists, exact lookup and Codex isolation. Explicitly checks discovered model ID types before asserting ordered tool entries."
+      "sha256": "4d1f649ad4aed30a4d0664d95b3794ebe6d0cec3d8570f5a9936b1ab97ebcece",
+      "reason": "Verifies that dedicated DeepSeek ordinary discovery, exact lookup and Codex discovery exclude standalone tool labels while preserving ordinary aliases. Covers wildcard and exact allowlists, empty lists, schedulable unmapped defaults merged with mapped IDs without changing the mapping-only view from the same cache, and other platform isolation."
     },
     {
       "path": "backend/internal/handler/dto/deepseek_tools_test.go",
@@ -865,8 +865,8 @@
       "features": [
         "deepseek_tool_discovery"
       ],
-      "sha256": "553226e2d9d57995a084b3aeeb3a2edc90e6ba3fcb27eb6d446bb20d76317b15",
-      "reason": "Invokes the DeepSeek standalone tool discovery projection only from the ordinary model listing handler."
+      "sha256": "44af84e5dda7c4e9b1dfd29189c508656e83786c5f378aeb6bfc9cd38b82eb9a",
+      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths."
     },
     {
       "path": "backend/internal/handler/gateway_helper.go",
@@ -2236,6 +2236,22 @@
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour."
     },
     {
+      "path": "backend/internal/server/middleware/group_model_allowlist.go",
+      "sha256": "b71047da4910a8d3e7b47325cfdb7b054bd5d6b0ea9294cdd04f35b3fe13e32a",
+      "reason": "Rejects the five reserved standalone DeepSeek tool labels supplied as model values on dedicated DeepSeek HTTP conversation and token-count routes before routing and billing, even when the allowlist is off. Uses the route’s existing 404 error format and names the corresponding standalone POST endpoint. Reuses the existing request buffer and leaves other platforms and ordinary model aliases on their existing paths.",
+      "features": [
+        "deepseek_tool_discovery"
+      ]
+    },
+    {
+      "path": "backend/internal/server/middleware/group_model_allowlist_test.go",
+      "sha256": "617eff2deedbba1e774450caa1a11c17d7ae4a7a97467c6de8e1c3397365b22d",
+      "reason": "Tests that the new dedicated DeepSeek admission check passes an ordinary chat model with the same preread buffer and leaves the original request bytes readable downstream.",
+      "features": [
+        "deepseek_tool_discovery"
+      ]
+    },
+    {
       "path": "backend/internal/server/middleware/request_field_conflict.go",
       "features": [
         "deepseek_in_chat_tool_types"
@@ -2298,11 +2314,12 @@
     },
     {
       "path": "backend/internal/server/routes/sources_deepseek_ingress_test.go",
-      "sha256": "674edc51df6ac34fd1a9dd2f62d7a120d7105338b809749da645a95453cdaf42",
+      "sha256": "c4d5298d3e4fbc77a1ccef50d0c270aed66bd6bb37e83f55d5bc202643140eee",
       "features": [
-        "deepseek_tool_endpoints"
+        "deepseek_tool_endpoints",
+        "deepseek_tool_discovery"
       ],
-      "reason": "Covers one ingress rejection on the actual Chat and standalone tool routes, allowed OCR and ASR uploads, and tool eligibility and size checks before prereading."
+      "reason": "Covers one ingress rejection on the actual Chat and standalone tool routes, allowed OCR and ASR uploads, and tool eligibility and size checks before prereading. Verifies that reserved standalone labels are rejected by actual DeepSeek Chat, Responses, Codex Responses, Messages and token-count routes with the appropriate 404 format and endpoint guidance, and that normal models and other platforms retain existing ingress handling."
     },
     {
       "path": "backend/internal/server/routes/upstream_rejection_user_routes_test.go",
@@ -2963,10 +2980,11 @@
     {
       "path": "backend/internal/service/deepseek_tool_requests.go",
       "features": [
-        "deepseek_tool_endpoints"
+        "deepseek_tool_endpoints",
+        "deepseek_tool_discovery"
       ],
-      "sha256": "a888f32e43383cb3a18fdcca32995d90808610c4745e56281085a05be6080c09",
-      "reason": "Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields."
+      "sha256": "7d9963e2aff1350002d075db8893dd0b60165449837cd334b971d2d62bd601d2",
+      "reason": "Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Recognizes only the five reserved standalone tool labels after trimming whitespace and folding case, giving model discovery and admission the same label-to-operation mapping."
     },
     {
       "path": "backend/internal/service/deepseek_tools.go",
@@ -3200,10 +3218,11 @@
       "path": "backend/internal/service/gateway_service.go",
       "features": [
         "upstream_022_request_speed_gateway",
-        "key_anthropic_cache_ttl"
+        "key_anthropic_cache_ttl",
+        "deepseek_tool_discovery"
       ],
-      "sha256": "7ca60154352e1b6f7113a4dff96c692293a01f0d876ae467225390d9a0c28bae",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Adds an internal forward-result field for the cache TTL actually present on the accepted upstream request."
+      "sha256": "283f0f179866e54f533472c0b69993bf519fc39557fd6b184bfc775a6cf7c776",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Adds an internal forward-result field for the cache TTL actually present on the accepted upstream request. Records whether a dedicated DeepSeek catalog has a schedulable account without a model mapping and merges the supported built-in IDs with the configured mappings for ordinary dedicated DeepSeek discovery. The shared catalog cache still provides the mapping-only projection to Composite and other existing callers."
     },
     {
       "path": "backend/internal/service/gateway_thinking_filter_precheck_test.go",
@@ -3425,7 +3444,7 @@
         "model_plaza_tool_pricing",
         "deepseek_tool_discovery"
       ],
-      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Exports the configured tool price projection for shared use by the plaza and model discovery; retains the existing billing configuration validation.",
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Exports the configured tool price projection used by the plaza; retains the existing billing configuration validation.",
       "sha256": "8a2b906a0fbcddfbbc90c754cc795046b139cb1eaf7eb1d4d5f954d1fa17f19b"
     },
     {
@@ -5656,8 +5675,8 @@
         "deepseek_tool_discovery",
         "shared_model_plaza_component"
       ],
-      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Checks stable English tool identifiers and full identifier search in the model plaza. Tests the shared tool pricing component, stable English identifiers, translation injection and tool-only sections.",
-      "sha256": "7e0f160baf03c4e36dc4acc171980b97129027c07db225cca4f9fb4eb7f741f4"
+      "reason": "Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Checks stable English tool identifiers and full identifier search in the model plaza. Tests the shared tool pricing component, stable English identifiers, translation injection and tool-only sections. Checks tool endpoint labels and folded cURL examples with placeholders, including translated integration guidance and all five request shapes.",
+      "sha256": "6a9689ee5ec6378beaf3d2b625c6a43d04bc021288d99dc5e5d4fcadb6339b9e"
     },
     {
       "path": "frontend/src/features/sources/model-plaza/__tests__/PlazaToolbar.spec.ts",
@@ -5714,10 +5733,11 @@
       "path": "frontend/src/features/sources/model-plaza/__tests__/plazaExport.spec.ts",
       "features": [
         "model_plaza_model_first",
-        "model_plaza_complete_price_export"
+        "model_plaza_complete_price_export",
+        "deepseek_tool_discovery"
       ],
-      "sha256": "968750b5d83adce89fb22632178b6b409f778a3d3ef9210ef20cb0ff260039ca",
-      "reason": "Unit tests for the CSV export shape, tier rows and escaping. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Tests complete authorized exports, distinct CREDIT/CNY/USD units, nullable and zero prices, image/video tiers, tool-only groups, fixed tool units, unmatched reference tiers and absence of inferred cache-duration or service-tier prices."
+      "sha256": "e1fa2353f93d38050999aefe37eae94c5d4713143e0d292f8e8c9aad3ff064a5",
+      "reason": "Unit tests for the CSV export shape, tier rows and escaping. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Tests complete authorized exports, distinct CREDIT/CNY/USD units, nullable and zero prices, image/video tiers, tool-only groups, fixed tool units, unmatched reference tiers and absence of inferred cache-duration or service-tier prices. Tests appended tool method and endpoint values, omission of the guide with no tools, and one visible-tool integration guide in Markdown and JSON with deduplicated entries, request fields and credential placeholders."
     },
     {
       "path": "frontend/src/features/sources/model-plaza/__tests__/plazaTools.spec.ts",
@@ -5742,10 +5762,11 @@
       "path": "frontend/src/features/sources/model-plaza/plazaExport.ts",
       "features": [
         "model_plaza_model_first",
-        "model_plaza_complete_price_export"
+        "model_plaza_complete_price_export",
+        "deepseek_tool_discovery"
       ],
-      "sha256": "09d7289e204ff7a5b43db035e2f8e7154c3761b80877b12bf6e9fe152620a7b8",
-      "reason": "CSV export (current view or all groups) and the public JSON API address for downstream use. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Exports all visible model/group prices as CSV, Markdown and JSON, separating customer CREDIT amounts from independent references, preserving cache/image/tier/conditional rules and tool units, and explicitly documenting unsupported service-tier projections without changing billing."
+      "sha256": "a3650c0285112ae0e7b3a88bed769213aeacb0fe691d5be26fe4c67ed1da73f9",
+      "reason": "CSV export (current view or all groups) and the public JSON API address for downstream use. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Exports all visible model/group prices as CSV, Markdown and JSON, separating customer CREDIT amounts from independent references, preserving cache/image/tier/conditional rules and tool units, and explicitly documenting unsupported service-tier projections without changing billing. Appends tool_method and tool_endpoint to normalized CSV and JSON price rows while retaining the tool ID in the compatibility model field. Adds one deduplicated Markdown integration section and structured JSON tool_integration for the tools in the authorized response, with request fields, limitations and cURL examples using placeholders."
     },
     {
       "path": "frontend/src/features/sources/monitor-v2-cards/ChannelCard.vue",
@@ -5954,8 +5975,8 @@
         "shared_model_plaza_component",
         "model_plaza_reference_prices"
       ],
-      "sha256": "e39a1544f1adfa24dc5ed5d806b52be26cb1e06927b3c88db243fef6dc759616",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units."
+      "sha256": "8013f02320a18a01d4acc64a0f6f7ed0e18966e115391ef8e2fdbadf44ee673e",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English guidance for the distinction between standalone tool IDs and hosted tools requested with a chat model, plus the cURL disclosure label."
     },
     {
       "path": "frontend/src/i18n/locales/en/deepseekTools.ts",
@@ -6087,8 +6108,8 @@
         "shared_model_plaza_component",
         "model_plaza_reference_prices"
       ],
-      "sha256": "25782109498c5993bc6dddad4f3b666889373b220ad2a4e55b102e063684b12b",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units."
+      "sha256": "5bb177d490436f6642aa56c182277b826c71f72467c522ccf06c6ef57b2b8b76",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese guidance for the distinction between standalone tool IDs and hosted tools requested with a chat model, plus the cURL disclosure label."
     },
     {
       "path": "frontend/src/i18n/locales/zh/deepseekTools.ts",

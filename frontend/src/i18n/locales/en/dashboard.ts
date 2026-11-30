@@ -755,6 +755,9 @@ export default {
       tool: 'Tool',
       price: 'Your price (CNY)',
       group: 'Group',
+      apiHint: 'These tool IDs identify prices and cannot be used as model values. Call the endpoints below with an API key for the listed group.',
+      hostedHint: 'To use the web in a conversation, select a real model and declare search (web_search) or fetch (web_fetch) in tools.',
+      requestExample: 'View cURL request example',
       fixedPriceHint: 'Final fixed unit prices, charged 1:1 from balance. Group, personal and peak multipliers do not apply. Model tokens are billed separately.',
       quantityHint: 'OCR bills successfully recognized pages. ASR rounds each request’s audio duration up to whole seconds. TTS counts each Han character as two; other characters, including spaces, count as one.',
       names: {

@@ -41,14 +41,55 @@ describe('PlazaToolPricing', () => {
       expect(wrapper.text()).toContain(locale === 'zh' ? '/ 小时' : '/ hour')
       expect(wrapper.text()).toContain(locale === 'zh' ? '不再乘分组' : 'multipliers do not apply')
       expect(wrapper.text()).toContain(locale === 'zh' ? '汉字计 2' : 'Han character as two')
+      expect(wrapper.text()).toContain(locale === 'zh' ? '不能填入 model' : 'cannot be used as model values')
+      expect(wrapper.text()).toContain(locale === 'zh' ? '声明搜索（web_search）或抓取（web_fetch）' : 'declare search (web_search) or fetch (web_fetch)')
       expect(wrapper.text()).not.toContain('modelPlaza.tools.')
       wrapper.unmount()
     }
   })
 
+  it('shows each tool ID and endpoint with a folded standalone request in the shared default locale', async () => {
+    const group: ModelPlazaGroup = {
+      ...toolGroup,
+      tool_pricing: [
+        ...toolGroup.tool_pricing!,
+        { tool: 'fetch', price: 0, unit: 'per_1k_requests', currency: 'CNY' },
+        { tool: 'ocr', price: 0, unit: 'per_1k_pages', currency: 'CNY' },
+        { tool: 'tts', price: 0, unit: 'per_10k_chars', currency: 'CNY' }
+      ]
+    }
+    const wrapper = mount(PlazaToolPricing, { attachTo: document.body, props: { rows: buildPlazaToolRows([group]) } })
+    expect(wrapper.text()).toContain('不能填入 model')
+    expect(wrapper.findAll('button[aria-expanded=false]')).toHaveLength(5)
+    expect(wrapper.findAll('pre').some(example => example.isVisible())).toBe(false)
+
+    const requestFields = {
+      search: ['application/json', `'{"query":"Vue documentation","count":3}'`],
+      fetch: ['application/json', `'{"url":"https://YOUR_PUBLIC_PAGE"}'`],
+      ocr: ["-F 'file=@document.pdf'", "-F 'purpose=text_recognition'"],
+      asr: ["-F 'file=@audio.wav'"],
+      tts: ['application/json', `'{"text":"Hello","format":"wav"}'`, '--output speech.wav']
+    }
+    for (const [tool, fields] of Object.entries(requestFields)) {
+      const row = wrapper.findAll('tbody tr').find(row => row.find('th > code').exists() && row.get('th > code').text() === `deepseek-tools-${tool}`)!
+      const toggle = row.get('button[aria-expanded]')
+      expect(toggle.get('code').text()).toBe(`POST /v1/tools/${tool}`)
+      await toggle.trigger('click')
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      const examples = wrapper.findAll('pre').filter(example => example.isVisible())
+      expect(examples).toHaveLength(1)
+      const curl = examples[0].text()
+      expect(curl).toContain(`curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/${tool}"`)
+      expect(curl).toContain('Authorization: Bearer $YOUR_API_KEY')
+      expect(curl).not.toContain('"model"')
+      for (const field of fields) expect(curl).toContain(field)
+    }
+    wrapper.unmount()
+  })
+
   it('selects an offering group without making a request or changing its price', async () => {
     const wrapper = mount(PlazaToolPricing, { props: { rows: buildPlazaToolRows([toolGroup]) } })
-    await wrapper.find('button').trigger('click')
+    await wrapper.get('button[aria-label]').trigger('click')
     expect(wrapper.emitted('select-group')).toEqual([[10]])
     expect(wrapper.text()).toContain('¥0.987')
   })
