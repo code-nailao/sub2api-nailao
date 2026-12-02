@@ -46,12 +46,12 @@
 | Portal 启动校验 | 正常启动与只读检查共用配置校验，在打开状态前校验监听地址、配置文件类型和状态目录。正常启动绑定监听地址后才创建缺失的目录或执行启动恢复。只读检查要求状态目录已存在。只读检查对监听地址只验证格式。比较源时按协议、主机和端口比较，规范化 ASCII 大小写、标准默认端口和等价 IPv6 写法。工作台与画布必须使用独立的 HTTPS 源，可使用符合格式的私网与回环地址。登记文件须是可读普通文件，接受 `[]`，拒绝 `null` | `extensions/sources-portal/cmd/portal`；[Portal 说明](extensions/sources-portal/README.md) |
 | 智商检测计划 | Portal 内的定时模型检测：管理员写、用户只读，可见性、排序、删除；兼容不限期、不限总额的 Key；Key 失效时可暂停计划 | `extensions/sources-portal` |
 | serving / 唯一后台 | 进程分为接流（serving）和后台（background）两种角色，后台唯一性由文件锁保证；正常排空；`-migrate-only` 迁移入口；管理 MCP 与 OAuth 回调归后台；后台退出时等待在途 OAuth 刷新保存。管理入口复用 OpenAI OAuth 刷新锁及条件写入。受限 OpenAI 入口在 PostgreSQL 会话上先等待范围锁，再在独立时限内提交凭据条件写入。HTTP 取消和锁等待不会用掉保存时限；后台交接期间旧后台只读排空，停后台服务时仍应答管理读请求（写、MCP、WebSocket 升级返回 503），最后才关闭监听；探测类任务快速取消且不记假失败；启动致命错误直接写 stderr；发布用一次性命令 `-list-pending-migrations`、`-check-startup`、`-export-web-assets` | `internal/processrole`、`cmd/server/sources_*.go`；[发布与部署](docs/sources/DEPLOY.md) |
-| Main 单实例接流 | 发布、回滚和路由纠偏统一生成唯一 serving，无 Nginx backup；保留 A/B 版本回滚与唯一后台。提供只读路由预览和受发布锁、实例健康及状态一致性保护的路由同步；不修改应用请求超时或重试。兼容阶段仍保留 standby 生命周期和内部别名，移除前需独立迁移与排空验收 | `deploy/sources/deploy.py`；[部署工具](deploy/sources/README.md) |
+| Main 单实例接流 | 每槽只保留 serving 与唯一 background；发布、回滚和路由同步统一生成唯一 serving，无 Nginx backup。旧状态显式迁移至精确身份清单，迁移不改变容器；遗留容器默认仅排空停止，验收后另行显式删除。继续支持 A/B 版本回滚；应用请求超时与重试规则不变。 | [`deploy.py`](deploy/sources/deploy.py)、[`legacy_standby.py`](deploy/sources/legacy_standby.py)；[部署工具](deploy/sources/README.md) |
 | Portal 退出交接 | 关闭时取消只读余额查询，包括同步刷新；退出取消不写假失败，余额记录、检查计划和告警状态保持原样；日志显示在途 HTTP 请求、后台等待、检测当前轮次与排空耗时；已接受的写入和已开始的检测提交或轮询保存完成后才释放状态目录文件锁，不强杀、不重放结果未知的付费请求 | `extensions/sources-portal/cmd/portal/lifecycle.go`、Portal Service；[Portal 说明](extensions/sources-portal/README.md) |
 | 日志保留归属 | 外部日志保留归属开关（默认关闭）；开启后拒绝原生用量清理；管理员统计在明细删除后仍保留汇总 | `external_log_cleanup.go`、retention 统计；开关只表示归属，不会触发删除 |
 | 备份时限与磁盘 | 备份总时限两小时，租约与截止时间隔离；完整 gzip 只生成一次，各分片按偏移直接从该文件上传，不再另存分片临时文件，避免两倍磁盘占用。发版和手动回滚的预检默认避开正在创建的定时备份，交接定期查询状态，失败后在当前等待期限内退避重试。已开始的创建沿用原执行期限，成功完成后保存记录。S3 连通性测试在 Endpoint 和 Access Key ID 匹配时可复用密钥。显式配置 Endpoint 时可以改变签名 Region，省略 Endpoint 时要求 Region 匹配。保持路径式寻址时可以换桶，其他情况要求桶名一致。根地址或路径式 Endpoint 允许增减一个等价的尾斜杠 | 原备份服务、[发布与部署](docs/sources/DEPLOY.md) |
 | 依赖安全与协议兼容 | 已登记的安全依赖升级、图片解码修复和上游兼容修复 | 核心清单中的 `dependency_security`、`image_decoder_security`、`upstream_compatibility` 标签 |
-| 切流前暂停 | Main 发布可在新主备就绪后暂停，旧版本继续承接正式流量和后台任务。维护者可查看暂停时长、候选就绪状态和预览新实例，复检健康后继续发布，或放弃并移除候选实例。状态和监测可识别发布进程异常退出后遗留的步骤 | [部署工具](deploy/sources/README.md)、[暂停发布](docs/sources/DEPLOY.md#暂停发布) |
+| 切流前暂停 | Main 发布可在新 serving 就绪后暂停，旧版本继续承接正式流量和后台任务。维护者可查看暂停时长、候选就绪状态和预览新实例，复检健康后继续发布，或放弃并移除候选实例。状态和监测可识别发布进程异常退出后遗留的步骤 | [部署工具](deploy/sources/README.md)、[暂停发布](docs/sources/DEPLOY.md#暂停发布) |
 
 ## 已撤销的能力
 

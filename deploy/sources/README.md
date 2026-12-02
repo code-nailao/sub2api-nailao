@@ -5,6 +5,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `deploy.py` | 唯一的发布入口：`main <image>`、`rollback`、`status`、`watch`、`adopt`，以及 Main 路由预览和同步 `route [--sync]` |
+| `legacy_standby.py` | 显式旧状态迁移和遗留容器退役，由 `migrate-state`、`retire-legacy` 调用 |
 | `portal.py` | Portal 的发布逻辑，由 `deploy.py` 的 `portal <image>`、`portal-rollback`、`portal-status`、`portal-adopt` 调用（见下文“Portal”） |
 | `migration_lint.py` | CI 检查：新迁移只能扩展结构，破坏性变更必须放进带 `contract` 的迁移 |
 | `sources-main-watch.service` | 常驻监测（只写 journal，第一版不推送） |
@@ -23,7 +24,7 @@
 
 `sources_main_serving` 只写当前目标槽位的一个 serving，显式使用 `max_fails=0`，不写 `backup`。单后端 upstream 不会因为被动失败计数而被摘除；单个请求仍可能超时或连接失败。唯一 serving 故障时没有同槽备用自动接管，A/B 发布、守护回滚和后台唯一性继续保留。各 location 的重试、超时、HTTP 协议和缓冲设置不由这项路由变更修改；`sources_main_admin` 与 Portal 的 upstream 不变。
 
-这一阶段仍兼容原有 standby 容器与状态记录，但它不再是 Nginx 的备用后端。standby 可能仍被内部共享别名引用，不得仅凭新路由不含其端口就删除。
+旧 standby 可能仍被内部共享别名或已有连接引用。它不再是 Nginx 备用后端，退役前仍需按[迁移与退役说明](LEGACY-STATE.md)核对依赖。
 
 `deploy.py route` 只预览当前状态对应的路由；`deploy.py route --sync` 是受发布锁保护的写操作，仅同步 serving 块，不切换应用版本或后台。同步前重新核对状态、当前路由、容器身份与健康；未完成的发布、缺失或歧义的路由及槽位不一致会阻止同步。内容已一致时不 reload。
 
@@ -49,17 +50,17 @@ ssh <host> 'sudo -n journalctl -fu sources-deploy'
 | 迁移 | 用新镜像执行待执行迁移（带 `contract` 的需要 `--allow-contract`） | 退出；迁移只增不删，旧版本继续服务 |
 | 启动检查 | `-check-startup`：用生产配置构造全部依赖 | 退出，没有创建任何容器 |
 | 静态资源 | `-export-web-assets`：把新版本资源追加到固定目录（不删除、不覆盖） | 退出 |
-| 启动新 serving | 目标槽位的主、备两个容器，等待就绪 | 删除新容器，退出 |
+| 启动新 serving | 目标槽位的单个 serving 容器，等待就绪 | 删除新容器，退出 |
 | 后台交接 | 旧后台收到一次 SIGTERM。支持只读排空的旧后台继续提供普通管理读接口，旧版本可能中断管理读。工具定期复查定时备份状态，查询失败时退避重试。Docker 确认旧后台退出或容器已移除后，新后台才启动并持锁就绪 | 发送 SIGTERM 返回失败后，Docker 和运行态查询共用 30 秒确认窗口。确认发出停止信号后，若常规等待和适用的备份等待均已到期，则用同一个 30 秒窗口确认退出并尝试恢复。到期仍无法恢复时，工具保留失败原因并释放发布锁 |
 | 切流 | 重写 `00-sources-main-upstreams.conf`，`nginx -t`，reload 一次 | `nginx -t` 失败：恢复原文件，把后台交还旧版本 |
 | 守护 | 5 分钟：新主实例就绪、无重启和 OOM、内存不超过上限 70% 且 30 秒内涨幅不超过 4GiB、公网健康、Nginx 连不上新端口的次数 | 流量切回旧槽位，后台交还旧版本，新 serving 停止并保留供排查 |
 | 退役 | 旧 serving 重启策略改为 `no`，排空，发 SIGTERM，不等待 | — |
 
-每次正式运行在 `history.jsonl` 追加一行，记录结果和各步骤耗时；失败的演练不写记录。`--dry-run` 是全局参数，写在子命令之前（`deploy.py --dry-run main <镜像>`），只打印会执行的变更命令；只读的步骤（列出迁移、启动检查）照常执行。有待执行迁移时演练不执行迁移，因此跳过启动检查并在输出中说明；两个环境的配置在正式运行中迁移之后、创建任何容器之前才校验。公网健康预检在演练中同样执行。
+每次正式运行在 `history.jsonl` 追加一行，记录结果和各步骤耗时；失败的演练不写记录。`--dry-run` 是全局参数，写在子命令之前（`deploy.py --dry-run main <镜像>`），不会执行发布变更，但仍会创建用于列出迁移和启动检查的一次性容器。有待执行迁移时演练不执行迁移，因此跳过启动检查并在输出中说明；两个环境的配置在正式运行中迁移之后、创建任何容器之前才校验。公网健康预检在演练中同样执行。
 
 公网健康请求带固定的 `User-Agent`，因为公网入口前的部分边缘防护会拒绝 urllib 的默认标识。预检时公网健康不是 200 就停止，现场不变，错误里写明看到的状态码（0 表示没有响应）。只有在当前版本已经让公网健康失败、要向前发布修复时，才加 `--allow-public-health-failure`（`deploy.py main --allow-public-health-failure <镜像>`）：预检只打印警告，守护照常要求切流后返回 200。`rollback` 不做这项预检。
 
-两个槽位 A、B 轮流使用，容器名固定为 `sources-main-{a,b}-{serving,standby,background}`。发到某个槽位时，那里原有的容器（上上个版本）会被删除，所以始终只保留一个可回滚的上一版本。
+两个槽位 A、B 轮流使用，容器名固定为 `sources-main-{a,b}-{serving,background}`。发到某个槽位时，那里原有的容器（上上个版本）会被删除，所以始终只保留一个可回滚的上一版本。
 
 ## 回滚和查看状态
 
@@ -81,13 +82,13 @@ ssh <host> 'sudo -n /opt/sources-deploy/bin/deploy.py status'
 
 ## 首次接入
 
-在一台已经运行着 Main（serving、备用 serving、后台各一个容器）的主机上接入本工具。每步都可单独回退。
+在一台已经运行着 Main（serving、后台各一个容器）的主机上接入本工具。每步都可单独回退。
 
-1. **安装工具**：把本目录复制到 `/opt/sources-deploy/bin/`，只有 root 可写。
+1. **安装工具**：把同一提交的 `deploy.py`、`portal.py`、`legacy_standby.py` 一起安装到 `/opt/sources-deploy/bin/`，只有 root 可写。
 2. **记录现状**：
 
    ```bash
-   sudo -n /opt/sources-deploy/bin/deploy.py adopt --serving <主容器> --standby <备容器> --background <后台容器> \
+   sudo -n /opt/sources-deploy/bin/deploy.py adopt --serving <主容器> --background <后台容器> \
      --public-health-url https://example.com/health
    ```
 
@@ -96,13 +97,19 @@ ssh <host> 'sudo -n /opt/sources-deploy/bin/deploy.py status'
 4. **常驻监测**：安装并启用 `sources-main-watch.service`，停用此前按版本命名的监测服务。
 5. **第一次正式发版**：`deploy.py main <image>`，它会把 `legacy` 槽位换到 A 槽位。旧容器在确认没有依赖后手动删除。
 
+## 旧 standby 状态迁移
+
+旧状态在新的发布、回滚或暂停恢复前必须运行 `migrate-state`。它持有同一发布锁，拒绝任何未结束的操作，保存原状态和精确遗留身份清单；不改变容器。旧 `slots.*.standby` 配置可继续读取，新槽位只创建 serving 与 background。`status` / `watch` 始终只读。
+
+遗留容器通过 `retire-legacy --container-id <RECORDED_ID>` 逐个处理，默认只停止并保留；验收后才可另加 `--remove` 删除。运行中容器需要实际外部路由、真实 reload 的 worker 代际、Docker 共享别名脱离、内部调用和完整排空计数证据。不能按名称通配符清理，也不能通过清理失败回滚健康的新服务。命令、证据字段及回退边界见 [旧状态迁移](LEGACY-STATE.md)。
+
 ## 已知限制
 
 - 手机推送第一版不做，监测结果只写 journal。
 
 ## 内部调用方使用稳定别名
 
-正式接流的 serving 容器（主和备）在它所在的每个网络上带 `main.json` 中 `serving_alias` 指定的固定别名。旧版本容器退役停止后，会从这个名字的解析结果里消失。因此同一 Docker 网络内的调用方（例如 Portal）应使用旧版和新版共用的别名。暂停实例在 `resume` 校验通过之后才注册共享别名。
+正式接流的 serving 容器在它所在的每个网络上带 `main.json` 中 `serving_alias` 指定的固定别名。旧版本容器退役停止后，会从这个名字的解析结果里消失。因此同一 Docker 网络内的调用方（例如 Portal）应使用旧版和新版共用的别名。暂停实例在 `resume` 校验通过之后才注册共享别名。
 
 `adopt` 只登记旧容器。调用方应在第一次正式发版之后再切换到别名，并在确认旧地址不再有连接后再退役旧容器。
 
