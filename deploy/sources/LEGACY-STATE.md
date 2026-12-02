@@ -33,8 +33,8 @@ python3 deploy/sources/deploy.py --config <MAIN_CONFIG> retire-legacy \
 运行中容器必须满足以下条件才会收到 SIGTERM：
 
 - 精确 ID、镜像 ID、loopback 端口与清单一致，且不再属于活动部署角色。排空中若进程代际变更，旧证据不可复用。
-- 当前单 serving upstream 与成功的 `route --sync` 回执匹配，完整 Nginx 配置不再引用旧端口、名字、地址或别名。另有同一 master、同一配置下真实 reload 的前后 worker 代际证据；所有旧 PID 都已自然退出，当前 worker 的身份和启动时间与证据一致。工具不会执行 reload 或中断 Nginx worker 来补证据。
-- drain 和 TERM 前，两次实时读取 Docker 容器及其网络的端点记录，确认旧容器 ID 不再发布当前或迁移时记录的 `serving_alias`。只要任何附加网络仍把共享别名注册到旧容器、或 Docker 的两份端点记录不一致，就保留容器。工具不会替调用方改入口或断开 Docker 网络。
+- 当前单 serving upstream 与成功的 `route --sync` 回执匹配，完整 Nginx 配置不再引用旧端口、名字、地址或别名。比较 DNS 名时忽略大小写和末尾的根域点。另有同一 master、同一配置下真实 reload 的前后 worker 代际证据；所有旧 PID 都已自然退出，当前 worker 的身份和启动时间与证据一致。工具不会执行 reload 或中断 Nginx worker 来补证据。
+- drain 和 TERM 前，两次实时读取 Docker 容器及其网络的端点记录，只允许旧容器发布由已核对的容器名或完整、短 ID 推导出的身份名称；hostname 也须匹配自身身份。发现当前或记录的 `serving_alias`、任何未识别的额外名称，或两份 Docker 端点记录不一致时，保留容器。工具不会替调用方改入口或断开 Docker 网络。
 - 人工核实真实外部入口和内部调用均已脱离旧实例，包括缓存地址或已有长连接。一次健康响应、零活动计数、仅检查 `nginx -T`，或者同步命令的空操作回执，都不能证明真实流量已经脱离。
 - runtime 为普通 `serving` 且不持有后台锁。发出 drain 后须为 `draining=true`、`ready=false`，`active_http`、`hijacked`、`active_images`、`unresolved_images` 都为零。如有 admission，`active`、`pending_legacy` 须为零，`switching`、`faulted` 须为 false。未知字段不会按零处理。
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import hashlib
+import ipaddress
 import json
 import re
 import subprocess
@@ -218,32 +219,56 @@ def _docker_endpoints(info: dict[str, Any]) -> dict[str, Any]:
     return endpoints
 
 
+def _dns_name(name: str) -> str:
+    return name.casefold().rstrip(".")
+
+
+def _identity_dns_names(info: dict[str, Any]) -> set[str]:
+    return {_dns_name(info["Name"].lstrip("/")), info["Id"], info["Id"][:12]}
+
+
 def _shared_aliases(deployer: deploy.Deployer, entry: dict[str, Any]) -> set[str]:
-    return {alias.rstrip(".").casefold() for alias in (deployer.cfg.serving_alias, entry.get("serving_alias")) if alias}
+    return {_dns_name(alias) for alias in (deployer.cfg.serving_alias, entry.get("serving_alias")) if alias}
 
 
-def _reject_shared_alias(info: dict[str, Any], aliases: set[str]) -> None:
-    if not aliases:
-        return
-    for endpoint in _docker_endpoints(info).values():
-        if "Aliases" not in endpoint and "DNSNames" not in endpoint:
+def _docker_hostname(info: dict[str, Any]) -> str:
+    name = (info.get("Config") or {}).get("Hostname")
+    if name is not None and not isinstance(name, str):
+        raise deploy.DeployError("Docker container hostname could not be verified")
+    return _dns_name(name) if name else ""
+
+
+def _reported_dns_names(endpoint: dict[str, Any]) -> set[str]:
+    if "Aliases" not in endpoint and "DNSNames" not in endpoint:
+        raise deploy.DeployError("Docker endpoint DNS aliases could not be verified")
+    result = set()
+    for key in ("Aliases", "DNSNames"):
+        values = endpoint.get(key)
+        if values is not None and (not isinstance(values, list) or not all(isinstance(v, str) for v in values)):
             raise deploy.DeployError("Docker endpoint DNS aliases could not be verified")
-        names = [info["Name"].lstrip("/"), (info.get("Config") or {}).get("Hostname") or ""]
-        for key in ("Aliases", "DNSNames"):
-            values = endpoint.get(key)
-            if values is not None and (not isinstance(values, list) or not all(isinstance(v, str) for v in values)):
-                raise deploy.DeployError("Docker endpoint DNS aliases could not be verified")
-            names.extend(values or [])
-        if aliases.intersection(name.rstrip(".").casefold() for name in names):
+        result.update(_dns_name(value) for value in values or [])
+    return result
+
+
+def _reject_legacy_aliases(info: dict[str, Any], shared: set[str]) -> None:
+    identity_names = _identity_dns_names(info)
+    hostname = _docker_hostname(info)
+    for endpoint in _docker_endpoints(info).values():
+        names = identity_names | _reported_dns_names(endpoint)
+        # Older Docker inspect may not report DNSNames. A custom hostname is
+        # not proof of identity, even if it is configured on this container.
+        if hostname:
+            names.add(hostname)
+        if names & shared:
             raise deploy.DeployError("legacy container still publishes the shared serving alias; retained")
+        if names - identity_names:
+            raise deploy.DeployError("legacy container still publishes a non-identity Docker alias; retained")
 
 
-def _verify_shared_alias_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dict[str, Any],
-                                  deadline: float) -> None:
+def _verify_legacy_aliases_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dict[str, Any],
+                                    deadline: float) -> None:
     aliases = _shared_aliases(deployer, entry)
-    if not aliases:
-        return
-    _reject_shared_alias(info, aliases)
+    _reject_legacy_aliases(info, aliases)
     endpoints = _docker_endpoints(info)
     names = set(endpoints) | set(deployer.cfg.networks)
     result = deployer.ops.run(["docker", "network", "inspect", *sorted(names)], mutate=False,
@@ -270,7 +295,7 @@ def _verify_shared_alias_detached(deployer: deploy.Deployer, entry: dict[str, An
     if (fresh is None or not fresh["State"]["Running"]
             or fresh["State"].get("StartedAt") != info["State"].get("StartedAt")):
         raise deploy.DeployError("legacy process changed during Docker network verification; retained")
-    _reject_shared_alias(fresh, aliases)
+    _reject_legacy_aliases(fresh, aliases)
     if _docker_endpoints(fresh) != endpoints:
         raise deploy.DeployError("legacy Docker endpoints changed during verification; retained")
 
@@ -378,6 +403,37 @@ def _verify_nginx_reload(ops: deploy.Ops, proof: Any, dump: str, master: int, wo
         raise deploy.DeployError("current Nginx worker generation does not match the observed reload; retained")
 
 
+def _references_legacy_endpoint(config: str, port: int, info: dict[str, Any]) -> bool:
+    # A DNS host may have different casing or a final root label. Keep the
+    # token boundaries so, e.g., another domain with that prefix is distinct.
+    bare = re.sub(r"#[^\n]*", "", config).casefold()
+    if re.search(rf":{port}(?!\d)", bare):
+        return True
+    names = _identity_dns_names(info)
+    hostname = _docker_hostname(info)
+    if hostname:
+        names.add(hostname)
+    addresses_v6 = set()
+    for endpoint in _docker_endpoints(info).values():
+        names.update(_reported_dns_names(endpoint))
+        if endpoint.get("IPAddress"):
+            names.add(endpoint["IPAddress"])
+        if endpoint.get("GlobalIPv6Address"):
+            address = _dns_name(endpoint["GlobalIPv6Address"])
+            names.add(address)
+            addresses_v6.add(ipaddress.IPv6Address(address.split("%", 1)[0]))
+    if any(re.search(rf"(?<![\w.-]){re.escape(name)}\.*(?![\w.-])", bare) for name in names if name):
+        return True
+    if addresses_v6:
+        for address in re.findall(r"\[([0-9a-f:.]+)(?:%[^\]\s]+)?\]", bare):
+            try:
+                if ipaddress.IPv6Address(address) in addresses_v6:
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
 def _verify_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dict[str, Any],
                      evidence_file: str | None, deadline: float, *, remove: bool = False) -> dict[str, Any]:
     cfg, ops = deployer.cfg, deployer.ops
@@ -395,14 +451,7 @@ def _verify_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dic
         raise deploy.DeployError("cannot verify the configured Nginx route")
     # This checks the on-disk config, not the route inside a live worker.
     # Catch explicit endpoints; indirect variables or other ingresses need the human evidence below.
-    bare = re.sub(r"#[^\n]*", "", text + "\n" + dump)
-    endpoints = {entry["name"]}
-    for network in _network_snapshot(info).values():
-        endpoints.update(network["aliases"])
-        endpoints.update(network["dns_names"])
-        endpoints.update((network["address"], network["address_v6"]))
-    if (re.search(rf":{entry['port']}(?!\d)", bare)
-            or any(re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w.-])", bare) for host in endpoints if host)):
+    if _references_legacy_endpoint(text + "\n" + dump, entry["port"], info):
         raise deploy.DeployError("legacy port, address or alias is still referenced by Nginx")
     processes = ops.run(["ps", "-eo", "pid=,ppid=,args="], mutate=False,
                         timeout=_remaining(deployer, deadline)).stdout
@@ -573,10 +622,10 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             _record_stopped(deployer, entry, info)
             return
         else:
-            _reject_shared_alias(info, _shared_aliases(deployer, entry))
+            _reject_legacy_aliases(info, _shared_aliases(deployer, entry))
             evidence = _verify_detached(deployer, entry, info, evidence_file, deadline)
             if ops.dry_run:
-                _verify_shared_alias_detached(deployer, entry, info, deadline)
+                _verify_legacy_aliases_detached(deployer, entry, info, deadline)
                 ops.log("DRY-RUN would verify runtime drain, wait for activity to finish, then TERM and retain this ID")
                 return
             token = ops.read_text(entry["runtime_token_file"]).strip()
@@ -590,7 +639,7 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             if (checked is None or not checked["State"]["Running"]
                     or checked["State"].get("StartedAt") != info["State"]["StartedAt"]):
                 raise deploy.DeployError("legacy process changed while reading runtime; drain not sent")
-            _verify_shared_alias_detached(deployer, entry, checked, deadline)
+            _verify_legacy_aliases_detached(deployer, entry, checked, deadline)
             _record(deployer, entry, phase="drain_requested", instance_id=instance,
                     process_started_at=info["State"]["StartedAt"], verification=evidence, last_error=None)
             code, runtime = ops.http_json(f"http://127.0.0.1:{entry['port']}/internal/sources/drain", token=token,
@@ -617,7 +666,7 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             if not info["State"]["Running"]:
                 _record_stopped(deployer, entry, info)
                 return
-            _verify_shared_alias_detached(deployer, entry, info, deadline)
+            _verify_legacy_aliases_detached(deployer, entry, info, deadline)
             latest_evidence = _verify_detached(deployer, entry, info, evidence_file, deadline)
             if latest_evidence != evidence:
                 raise deploy.DeployError("legacy retirement evidence or Nginx workers changed before TERM; retained for retry")
@@ -627,7 +676,7 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             info = _identity(deployer, entry, deadline)
             if info is None or not info["State"]["Running"] or not _restart_disabled(info):
                 raise deploy.DeployError("legacy process or restart policy changed before TERM; retained for retry")
-            _reject_shared_alias(info, _shared_aliases(deployer, entry))
+            _reject_legacy_aliases(info, _shared_aliases(deployer, entry))
             if hashlib.sha256(ops.read_text(deployer.cfg.upstream_file).encode()).hexdigest() != evidence["upstream_sha256"]:
                 raise deploy.DeployError("upstream changed before TERM; retained for retry")
             _record(deployer, entry, phase="term_requested", last_runtime=_activity(runtime))

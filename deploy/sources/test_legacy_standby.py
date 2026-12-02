@@ -49,12 +49,12 @@ class LegacyOps(deploy.Ops):
             "Id": cid, "Name": "/" + name, "Image": "sha256:" + hashlib.sha256(image_ref.encode()).hexdigest(),
             "State": {"Running": running, "Restarting": False,
                       "StartedAt": "2026-01-01T00:00:00Z", "Status": "running" if running else "exited"},
-            "Config": {"Image": image_ref},
+            "Config": {"Image": image_ref, "Hostname": cid[:12]},
             "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}, "NetworkMode": "example-network",
                            "PortBindings": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]}},
             "NetworkSettings": {"Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]},
                                 "Networks": {"example-network": {
-                "Aliases": [name, "example-serving"], "DNSNames": [name], "IPAddress": "192.0.2.10",
+                "Aliases": [name], "DNSNames": [name, cid[:12]], "IPAddress": "192.0.2.10",
                 "NetworkID": "synthetic-network-id", "EndpointID": f"endpoint-{name}"}}},
             "port": port,
         }
@@ -506,16 +506,54 @@ class LegacyStandbyTest(unittest.TestCase):
         self.assertEqual([], self.ops.drain_requests)
         self.assertEqual([], self.mutations())
 
-    def test_alias_reattach_after_drain_blocks_term_even_with_idle_runtime(self):
+    def test_alias_renamed_before_migration_still_blocks_retirement(self):
+        old_alias = self.cfg.serving_alias
+        self.cfg.serving_alias = "different-serving"
+        endpoint = self.ops.containers[self.name]["NetworkSettings"]["Networks"]["example-network"]
+        endpoint["Aliases"] = [self.name, old_alias]
+        self.migrate()
+        with self.assertRaisesRegex(deploy.DeployError, "non-identity .* alias"):
+            self.retire()
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_nginx_reference_to_legacy_name_alias_or_address_blocks_retirement(self):
+        self.migrate()
+        endpoint = self.ops.containers[self.name]["NetworkSettings"]["Networks"]["example-network"]
+        endpoint["GlobalIPv6Address"] = "2001:db8::f"
+        hosts = (self.name.upper(), self.name + ".", self.name.upper() + ".", self.cid[:12].upper() + ".",
+                 endpoint["IPAddress"], "[2001:0DB8:0:0:0:0:0:000F]")
+        for host in hosts:
+            with self.subTest(host=host):
+                self.ops.nginx_dump = self.route + f"location /example {{ proxy_pass http://{host}:8080; }}\n"
+                with self.assertRaisesRegex(deploy.DeployError, "still referenced by Nginx"):
+                    self.retire()
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_custom_hostname_blocks_retirement_with_no_configured_alias(self):
+        self.cfg.serving_alias = ""
+        info = self.ops.containers[self.name]
+        info["Config"]["Hostname"] = "old-service-name"
+        # Older Docker may not include DNSNames. A custom hostname still
+        # cannot be assumed to be unrelated to service discovery.
+        del info["NetworkSettings"]["Networks"]["example-network"]["DNSNames"]
+        self.migrate()
+        with self.assertRaisesRegex(deploy.DeployError, "non-identity .* alias"):
+            self.retire()
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_extra_alias_reattach_after_drain_blocks_term_even_with_idle_runtime(self):
         self.migrate()
 
         def attach(args):
             if args[:2] == ["docker", "update"]:
                 endpoint = self.ops.containers[self.name]["NetworkSettings"]["Networks"]["example-network"]
-                endpoint["DNSNames"].append(self.cfg.serving_alias.upper() + ".")
+                endpoint["DNSNames"].append("PREVIOUS-UNRECORDED-SERVING.")
 
         self.ops.command_hook = attach
-        with self.assertRaisesRegex(deploy.DeployError, "shared serving alias"):
+        with self.assertRaisesRegex(deploy.DeployError, "non-identity .* alias"):
             self.retire()
         self.assertEqual(1, len(self.ops.drain_requests))
         self.assert_no_signal_or_remove()
@@ -568,6 +606,12 @@ class LegacyStandbyTest(unittest.TestCase):
 
     def test_default_retirement_drains_then_stops_and_retains_exact_id(self):
         self.migrate()
+        info = self.ops.containers[self.name]
+        info["Config"]["Hostname"] = self.name.upper() + "."
+        info["NetworkSettings"]["Networks"]["example-network"]["DNSNames"].append(self.cid.upper() + ".")
+        # A different domain whose first label happens to match the container
+        # name is not a direct reference to the old endpoint.
+        self.ops.nginx_dump = self.route + f"location /example {{ proxy_pass http://{self.name}.example:8080; }}\n"
         self.retire()
         self.assertEqual("stopped", self.entry()["phase"])
         self.assertFalse(self.ops.containers[self.name]["State"]["Running"])
@@ -705,7 +749,7 @@ class LegacyStandbyTest(unittest.TestCase):
                 elif mode == "route-mismatch":
                     self.ops.nginx_dump = self.route.replace(":12001", ":12011")
                 elif mode in ("direct-legacy-port", "legacy-alias", "legacy-ip"):
-                    direct = {"direct-legacy-port": "localhost:12002", "legacy-alias": "example-serving:8080",
+                    direct = {"direct-legacy-port": "localhost:12002", "legacy-alias": f"{self.cid[:12]}:8080",
                               "legacy-ip": "192.0.2.10:8080"}[mode]
                     self.ops.nginx_dump = self.route + f"location /example {{ proxy_pass http://{direct}; }}\n"
                 else:
