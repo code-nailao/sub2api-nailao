@@ -293,10 +293,25 @@ class DeployTest(unittest.TestCase):
     def upstreams_for(self, view):
         return deploy.render_upstreams(*(view["ports"][role] for role in deploy.ROLES))
 
+    def legacy_dual_upstreams(self, view):
+        # Deliberately not built by the current renderer: this is input from
+        # an installed older release, including its passive failure policy.
+        ports = view["ports"]
+        return ("upstream sources_main_serving {\n"
+                "    zone sources_main_serving 64k;\n"
+                f"    server 127.0.0.1:{ports['serving']} max_fails=1 fail_timeout=5s;\n"
+                f"    server 127.0.0.1:{ports['standby']} backup max_fails=1 fail_timeout=5s;\n"
+                "}\n\nupstream sources_main_admin {\n"
+                "    zone sources_main_admin 64k;\n"
+                f"    server 127.0.0.1:{ports['background']};\n"
+                "}\n")
+
     def test_render_upstreams_uses_fixed_names(self):
         text = deploy.render_upstreams(9401, 9402, 9403)
         self.assertIn("upstream sources_main_serving", text)
-        self.assertIn("server 127.0.0.1:9402 backup", text)
+        self.assertIn("server 127.0.0.1:9401 max_fails=0;", text)
+        self.assertNotIn("backup", text)
+        self.assertNotIn("127.0.0.1:9402", text)
         self.assertIn("upstream sources_main_admin", text)
         self.assertIn("server 127.0.0.1:9403;", text)
 
@@ -310,7 +325,7 @@ class DeployTest(unittest.TestCase):
         byte for byte."""
         text = deploy.render_upstreams(9401, 9402, 9403)
         updated = deploy.replace_serving(text, [9411])
-        self.assertIn("server 127.0.0.1:9411 max_fails=1 fail_timeout=5s;", updated)
+        self.assertIn("server 127.0.0.1:9411 max_fails=0;", updated)
         self.assertNotIn("127.0.0.1:9402", updated)
         self.assertIn("server 127.0.0.1:9403;", updated)
         self.assertEqual(text.split("upstream sources_main_admin")[1],
@@ -318,10 +333,85 @@ class DeployTest(unittest.TestCase):
         with self.assertRaisesRegex(deploy.DeployError, "no serving upstream"):
             deploy.replace_serving("upstream sources_main_admin {\n}\n", [9411])
 
+    def test_replacing_a_legacy_dual_route_drops_the_backup_argument(self):
+        before = self.legacy_dual_upstreams(LEGACY)
+        after = deploy.replace_serving(before, [9401, 9402])
+        self.assertEqual(([9401], LEGACY["ports"]["background"]), deploy.loaded_upstream_ports(after))
+        self.assertNotIn("backup", after)
+        self.assertIn("max_fails=0;", after)
+        self.assertEqual(before.split("upstream sources_main_admin", 1)[1],
+                         after.split("upstream sources_main_admin", 1)[1])
+
+    def test_legacy_dual_route_correction_removes_backup_when_admin_fails(self):
+        before = self.legacy_dual_upstreams(LEGACY)
+        self.ops.files[self.cfg.upstream_file] = self.ops.loaded_upstreams = before
+        candidate = self.cfg.slot_view("a")
+        name = candidate["containers"]["background"]
+        self.ops.add(name, candidate["ports"]["background"])
+        self.ops.containers[name]["role"] = "background"
+        self.ops.containers["old-bg"]["State"].update(Running=False, Status="exited")
+        deployer = deploy.Deployer(self.cfg, self.ops)
+        verification = deployer.verify_loaded_route((LEGACY, candidate))
+        self.assertFalse(verification.clean)
+        self.assertTrue(deployer.correct_loaded_route((LEGACY, candidate), verification.findings,
+                                                     note="legacy correction"))
+        after = self.ops.loaded_upstreams
+        self.assertEqual(([LEGACY["ports"]["serving"]], candidate["ports"]["background"]),
+                         deploy.loaded_upstream_ports(after))
+        self.assertNotIn("backup", after)
+        self.assertIn("max_fails=0;", after)
+
+    def test_legacy_dual_route_correction_never_promotes_standby(self):
+        before = self.legacy_dual_upstreams(LEGACY)
+        self.ops.files[self.cfg.upstream_file] = self.ops.loaded_upstreams = before
+        self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
+        deployer = deploy.Deployer(self.cfg, self.ops)
+        verification = deployer.verify_loaded_route((LEGACY,))
+        self.assertFalse(verification.clean)
+        self.assertTrue(deployer.probe_role(LEGACY, "standby").usable)
+        commands = len(self.ops.commands)
+        self.assertFalse(deployer.correct_loaded_route((LEGACY,), verification.findings,
+                                                      note="legacy primary lost"))
+        self.assertEqual(before, self.ops.loaded_upstreams)
+        self.assertEqual(before, self.ops.files[self.cfg.upstream_file])
+        self.assertEqual([], self.ops.commands[commands:])
+        self.assertTrue(any(i["role"] == "serving" for i in self.state()["route_findings"]))
+
+    def test_first_upstream_write_requires_a_fresh_background_probe(self):
+        self.ops.files.pop(self.cfg.upstream_file)
+        age_of = deploy.RouteSnapshot.age_of
+
+        def stale_background(snapshot, ops, slot, role):
+            if role == "background":
+                return deploy.SNAPSHOT_TTL_SECONDS + 1
+            return age_of(snapshot, ops, slot, role)
+
+        with mock.patch.object(deploy.RouteSnapshot, "age_of", stale_background):
+            with self.assertRaisesRegex(deploy.RouteUnverified, "background.*TTL"):
+                deploy.Deployer(self.cfg, self.ops).publish_serving(LEGACY)
+        self.assertNotIn(self.cfg.upstream_file, self.ops.files)
+        self.assertFalse(any(c[1:] in (["-t"], ["-s", "reload"]) for c in self.ops.commands))
+
+    def test_dry_run_publishes_one_primary_and_preserves_existing_admin(self):
+        before = self.legacy_dual_upstreams(LEGACY)
+        self.ops.files[self.cfg.upstream_file] = self.ops.loaded_upstreams = before
+        self.ops.dry_run = True
+        target = self.cfg.slot_view("a")
+        outcome = deploy.Deployer(self.cfg, self.ops).publish_serving(target)
+        self.assertEqual(([target["ports"]["serving"]], LEGACY["ports"]["background"]),
+                         deploy.loaded_upstream_ports(outcome.text))
+        self.assertEqual(before.split("upstream sources_main_admin", 1)[1],
+                         outcome.text.split("upstream sources_main_admin", 1)[1])
+        self.assertNotIn("backup", outcome.text)
+        self.assertIn("max_fails=0;", outcome.text)
+        self.assertEqual(before, self.ops.files[self.cfg.upstream_file])
+        self.assertEqual(before, self.ops.loaded_upstreams)
+        self.assertTrue(all(command[0] == "DRY" for command in self.ops.commands))
+
     def test_admin_only_write_leaves_the_loaded_serving_block_alone(self):
         text = deploy.render_upstreams(9401, 9402, 9403)
         updated = deploy.replace_admin_port(text, 9413)
-        self.assertEqual(([9401, 9402], 9413), deploy.loaded_upstream_ports(updated))
+        self.assertEqual(([9401], 9413), deploy.loaded_upstream_ports(updated))
         self.assertEqual(text.replace("127.0.0.1:9403;", "127.0.0.1:9413;"), updated)
 
     def test_nginx_readiness_reports_version_named_upstreams(self):
@@ -964,31 +1054,31 @@ class DeployTest(unittest.TestCase):
         self.assertEqual("failed", progress["phase"])
         self.assertIn("verify slot legacy's serving containers", progress["failed"])
 
-    def test_guard_rollback_records_a_standby_that_exits_after_the_route_is_written(self):
+    def test_guard_rollback_records_the_primary_that_exits_after_the_route_is_written(self):
         """Invariant 2: a role that was probed into the route and then exits is
         found again in the same round, with slot, role and time, and progress
         is not cleared."""
         self.ops.memory_after_switch = 20 * GIB
         write = self.ops.write_file_atomic
 
-        def stop_standby_after_write(path, text, **kw):
+        def stop_primary_after_write(path, text, **kw):
             result = write(path, text, **kw)
             if path == self.cfg.upstream_file and f"127.0.0.1:{LEGACY['ports']['serving']} max_fails" in text:
-                self.ops.containers["old-spare"]["State"].update(Running=False, Status="exited")
+                self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
             return result
 
-        with mock.patch.object(self.ops, "write_file_atomic", stop_standby_after_write):
+        with mock.patch.object(self.ops, "write_file_atomic", stop_primary_after_write):
             with self.assertRaisesRegex(deploy.FallbackFailed, "before clearing in_progress"):
                 self.deploy()
 
         progress = self.state()["in_progress"]
         self.assertEqual("failed", progress["phase"])
         issues = progress["route_issues"]
-        self.assertTrue(any(i["slot"] == "legacy" and i["role"] == "standby" and i.get("found_at")
+        self.assertTrue(any(i["slot"] == "legacy" and i["role"] == "serving" and i.get("found_at")
                             for i in issues), issues)
         self.assertEqual(progress, deploy.status(self.cfg, self.ops)["in_progress"])
         self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails",
-                      self.ops.files[self.cfg.upstream_file], "healthy primary still serves")
+                      self.ops.files[self.cfg.upstream_file], "the failed primary remains visible for manual recovery")
         alerts = deploy.watch_once(self.cfg, self.ops, {})
         self.assertTrue(any(a["alert"] == ["in_progress"] and a.get("route_issues") for a in alerts), alerts)
 
@@ -1002,13 +1092,13 @@ class DeployTest(unittest.TestCase):
         def stop_after_write(path, text, **kw):
             result = write(path, text, **kw)
             if path == self.cfg.upstream_file and f"127.0.0.1:{LEGACY['ports']['serving']} max_fails" in text:
-                self.ops.containers["old-spare"]["State"].update(Running=False, Status="exited")
+                self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
             return result
 
         def restart_during_retirement(args, **kw):
             result = run(args, **kw)
             if args == ["docker", "kill", "--signal=TERM", candidate_serving]:
-                self.ops.containers["old-spare"]["State"].update(Running=True, Status="running")
+                self.ops.containers["old-serving"]["State"].update(Running=True, Status="running")
             return result
 
         with mock.patch.object(self.ops, "write_file_atomic", stop_after_write), \
@@ -1016,11 +1106,11 @@ class DeployTest(unittest.TestCase):
             with self.assertRaisesRegex(deploy.FallbackFailed, "before clearing in_progress"):
                 self.deploy()
 
-        self.assertTrue(self.ops.containers["old-spare"]["State"]["Running"],
+        self.assertTrue(self.ops.containers["old-serving"]["State"]["Running"],
                         "the role is back, but nobody verified the route since it dropped")
         progress = self.state()["in_progress"]
         self.assertEqual("failed", progress["phase"])
-        recorded = [i for i in progress["route_issues"] if i["slot"] == "legacy" and i["role"] == "standby"]
+        recorded = [i for i in progress["route_issues"] if i["slot"] == "legacy" and i["role"] == "serving"]
         self.assertEqual(1, len(recorded))
         self.assertTrue(recorded[0]["found_at"])
         alerts = deploy.watch_once(self.cfg, self.ops, {})
@@ -1077,21 +1167,27 @@ class DeployTest(unittest.TestCase):
         self.assertIsNone(self.state()["in_progress"],
                           "the rollback completed; the missing backup is not an unfinished recovery")
 
-    def test_route_write_includes_a_standby_only_after_it_answers_again(self):
-        """Invariant 4: usability is a probe result, not a property. The same
-        slot is excluded and then included across two writes."""
+    def test_route_write_never_includes_or_probes_a_standby(self):
+        """Neither a stopped nor a healthy standby is a routing candidate."""
         deployer = deploy.Deployer(self.cfg, self.ops)
-        self.ops.containers["old-spare"]["State"].update(Running=False, Status="exited")
-        omitted = deployer.publish_serving(LEGACY)
-        self.assertFalse(omitted.probes["standby"].usable)
-        self.assertEqual("stopped", omitted.probes["standby"].outcome)
-        self.assertNotIn(f"127.0.0.1:{LEGACY['ports']['standby']}", deployer.current_upstreams())
+        probe = deployer.probe_role
+        checked = []
 
-        self.ops.containers["old-spare"]["State"].update(Running=True, Status="running")
-        included = deployer.publish_serving(LEGACY)
-        self.assertTrue(included.probes["standby"].usable)
-        self.assertEqual("answers", included.probes["standby"].outcome)
-        self.assertIn(f"127.0.0.1:{LEGACY['ports']['standby']} backup", deployer.current_upstreams())
+        def record(view, role, **kwargs):
+            checked.append(role)
+            return probe(view, role, **kwargs)
+
+        with mock.patch.object(deployer, "probe_role", record):
+            for running in (False, True):
+                with self.subTest(running=running):
+                    self.ops.containers["old-spare"]["State"].update(Running=running)
+                    outcome = deployer.publish_serving(LEGACY)
+                    self.assertEqual({"serving"}, set(outcome.probes))
+                    self.assertTrue(outcome.probes["serving"].usable)
+                    self.assertEqual([LEGACY["ports"]["serving"]],
+                                     deploy.loaded_upstream_ports(deployer.current_upstreams())[0])
+                    self.assertNotIn("backup", deployer.current_upstreams())
+        self.assertNotIn("standby", checked)
 
     def test_guard_rollback_names_the_probe_that_justified_the_admin_move(self):
         """Invariant 5: every admin move states which probe allowed it."""
@@ -1162,11 +1258,9 @@ class DeployTest(unittest.TestCase):
         self.assertIsNone(self.state()["in_progress"])
         self.assertEqual("ok", self.history()[-1]["result"])
 
-    def test_manual_rollback_corrects_a_written_role_that_exits(self):
-        """A#2 and B#8: the previous primary exits after the rollback route is
-        loaded. The same round drops it, the route holds on the remaining
-        roles, and the finding stays visible in status after in_progress is
-        cleared."""
+    def test_manual_rollback_reports_a_written_primary_that_exits_without_promoting_standby(self):
+        """A primary lost after switching requires manual recovery. A healthy
+        standby cannot silently take its place or clear the failure."""
         self.deploy()
         current_serving = self.cfg.container("a", "serving")
         run = self.ops.run
@@ -1180,11 +1274,12 @@ class DeployTest(unittest.TestCase):
             return result
 
         with mock.patch.object(self.ops, "run", stop_primary_during_retirement):
-            deploy.Deployer(self.cfg, self.ops).rollback()
-        self.assertIsNone(self.state()["in_progress"])
-        self.assertEqual("legacy", self.state()["current"]["slot"])
+            with self.assertRaisesRegex(deploy.FallbackFailed, "before clearing in_progress"):
+                deploy.Deployer(self.cfg, self.ops).rollback()
+        self.assertIsNotNone(self.state()["in_progress"])
+        self.assertTrue(self.ops.containers["old-spare"]["State"]["Running"])
         report = deploy.status(self.cfg, self.ops)
-        self.assertEqual([LEGACY["ports"]["standby"]], report["loaded_route"]["serving_ports"])
+        self.assertEqual([LEGACY["ports"]["serving"]], report["loaded_route"]["serving_ports"])
         found = [i for i in report["route_findings"]
                  if i["slot"] == "legacy" and i["role"] == "serving" and i.get("found_at")]
         self.assertEqual(1, len(found), report["route_findings"])
@@ -1526,6 +1621,9 @@ class DeployTest(unittest.TestCase):
         written = set()
         for text in run["writes"]:
             ports, admin = deploy.loaded_upstream_ports(text)
+            self.assertEqual(1, len(ports), f"{label}: a write had more than one serving endpoint")
+            self.assertNotIn("backup", text, f"{label}: a write reintroduced a backup")
+            self.assertIn("max_fails=0;", text, f"{label}: a write restored passive exclusion")
             written.update(ports)
             if admin is not None:
                 written.add(admin)
@@ -1549,8 +1647,8 @@ class DeployTest(unittest.TestCase):
                 self.fail(f"{label}: the loaded route still names slot {view['slot']} standby "
                           f"port {probe.port}, which does not answer")
             if r == "serving":
-                replaceable = any(deployer.probe_role(other, "standby").usable
-                                  for other in views.values() if other["slot"] == view["slot"])
+                # A healthy standby is deliberately not eligible for routing.
+                replaceable = False
             else:
                 replaceable = any(deployer.probe_role(other, "background").usable
                                   for other in views.values() if other["slot"] != view["slot"])
@@ -1833,11 +1931,8 @@ class DeployTest(unittest.TestCase):
                             f"background port {port}: {progress.get('admin_route')}")
             return
         if role == "standby":
-            if view["ports"]["serving"] not in final_ports:
-                return  # the flow moved to another slot; this slot's backup is not a member
-            self.assertTrue(named, f"{label}: the route serves from slot {slot} without standby port "
-                                   f"{port}, and status keeps no record of the exclusion: {progress}")
-            return
+            self.assertNotIn(port, final_ports, f"{label}: standby was reintroduced into the route")
+            return  # Standby is no longer a route candidate or an exclusion finding.
         # A serving primary is never merely excluded: either it is written, or
         # the write was refused and the run says which role stopped it.
         if view["ports"]["serving"] in final_ports:
@@ -2085,17 +2180,15 @@ docker kill --signal=TERM old-spare
 
         return mock.patch.object(self.ops, "http_json", probe)
 
-    def test_rollback_prewrite_serving_exits_during_standby_probe(self):
-        """Invariant 1: the rollback's serving write probes the standby first
-        and the primary last, so a primary that exits during the standby probe
-        is not written."""
+    def test_rollback_prewrite_serving_exits_during_its_probe(self):
+        """A primary that exits during its route probe is never written."""
         self.ops.memory_after_switch = 20 * GIB
         target = self.cfg.slot_view("a")
 
         def stop_primary():
             self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
 
-        with self.stop_during_probe(stop_primary, port=LEGACY["ports"]["standby"], step="guard"):
+        with self.stop_during_probe(stop_primary, port=LEGACY["ports"]["serving"], step="guard"):
             with self.assertRaisesRegex(deploy.FallbackFailed, "rollback service route was not written"):
                 self.deploy()
         self.assertEqual(self.upstreams_for(target), self.ops.loaded_upstreams,
@@ -2106,18 +2199,18 @@ docker kill --signal=TERM old-spare
         self.assertEqual("failed", progress["phase"])
         self.assertIn("slot legacy's serving containers", progress["failed"])
 
-    def test_rollback_prewrite_standby_exits_during_its_own_probe(self):
-        """Invariant 3: a standby that exits while it is probed is simply not
-        written; the primary still takes traffic."""
+    def test_rollback_prewrite_standby_exit_does_not_affect_the_primary(self):
+        """Standby can exit during the primary probe without affecting routing."""
         self.ops.memory_after_switch = 20 * GIB
         target = self.cfg.slot_view("a")
 
         def stop_standby():
             self.ops.containers["old-spare"]["State"].update(Running=False, Status="exited")
 
-        with self.stop_during_probe(stop_standby, port=LEGACY["ports"]["standby"], step="guard"):
+        with self.stop_during_probe(stop_standby, port=LEGACY["ports"]["serving"], step="guard"):
             with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
                 self.deploy()
+        self.assertFalse(self.ops.containers["old-spare"]["State"]["Running"])
         upstream = self.ops.files[self.cfg.upstream_file]
         self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails", upstream)
         self.assertNotIn(f"127.0.0.1:{LEGACY['ports']['standby']}", upstream)
@@ -2182,10 +2275,8 @@ docker kill --signal=TERM old-spare
                               if f"127.0.0.1:{target['ports']['background']};" in text],
                          "a background that stopped before the write was not written")
 
-    def test_normal_release_does_not_write_a_primary_that_stopped_during_the_standby_probe(self):
-        """A#1: the serving write probes the standby first and the primary
-        last, so a primary that exits during the standby probe is found by its
-        own probe and the write is refused."""
+    def test_normal_release_does_not_write_a_primary_that_stopped_during_its_probe(self):
+        """The route's own primary probe detects an exit before any write."""
         target = self.cfg.slot_view("a")
         writes: list[str] = []
         write, http_json = self.ops.write_file_atomic, self.ops.http_json
@@ -2196,20 +2287,20 @@ docker kill --signal=TERM old-spare
                 writes.append(text)
             return write(path, text, **kw)
 
-        def stop_primary_during_standby_probe(url, **kw):
+        def stop_primary_during_its_probe(url, **kw):
             if (not fired
-                    and url.startswith(f"http://127.0.0.1:{target['ports']['standby']}/internal/sources/runtime")
+                    and url.startswith(f"http://127.0.0.1:{target['ports']['serving']}/internal/sources/runtime")
                     and (self.state().get("in_progress") or {}).get("step") == "switch"):
                 fired.append(1)
                 self.ops.containers[target["containers"]["serving"]]["State"].update(
                     Running=False, Status="exited")
             return http_json(url, **kw)
 
-        with mock.patch.object(self.ops, "http_json", stop_primary_during_standby_probe), \
+        with mock.patch.object(self.ops, "http_json", stop_primary_during_its_probe), \
                 mock.patch.object(self.ops, "write_file_atomic", record):
             with self.assertRaisesRegex(deploy.DeployError, "not writing the service route"):
                 self.deploy()
-        self.assertTrue(fired, "the standby was not probed before the primary")
+        self.assertTrue(fired, "the primary route probe was not exercised")
         self.assertEqual([], [text for text in writes
                               if f"127.0.0.1:{target['ports']['serving']}" in text],
                          "a primary that stopped before the write was written into the route")
@@ -2281,7 +2372,7 @@ docker kill --signal=TERM old-spare
         self.assertTrue(admin["at"])
         self.assertEqual(9403, route["admin_move"]["port"])
         self.assertEqual("answers", route["admin_move"]["probe"]["outcome"])
-        self.assertEqual([9401, 9402], route["serving"]["written"])
+        self.assertEqual([9401], route["serving"]["written"])
         log = "\n".join(self.ops.logs)
         self.assertIn("admin route written: slot a port 9403", log)
 
@@ -3910,7 +4001,7 @@ docker kill --signal=TERM old-spare
                         (serving_ports, running, self.state()["in_progress"]))
         # The failed second write must put the route back on the previous
         # release, not leave the candidate serving a half-written file.
-        self.assertEqual([LEGACY["ports"]["serving"], LEGACY["ports"]["standby"]], serving_ports)
+        self.assertEqual([LEGACY["ports"]["serving"]], serving_ports)
 
     def test_correction_does_not_name_an_admin_that_failed_its_fresh_probe(self):
         """A correction is built from its own snapshot; an admin the snapshot
@@ -4033,7 +4124,7 @@ docker kill --signal=TERM old-spare
                                  "a hang must be reported as a deploy failure, not leak the raw timeout")
         self.assertIn("previous file restored", str(caught.exception))
         serving_ports, admin_port = deploy.loaded_upstream_ports(upstream.read_text())
-        self.assertEqual([LEGACY["ports"]["serving"], LEGACY["ports"]["standby"]], serving_ports,
+        self.assertEqual([LEGACY["ports"]["serving"]], serving_ports,
                          "the disk kept a route Nginx never loaded")
         self.assertEqual(LEGACY["ports"]["background"], admin_port)
         # The route is back on the previous release, so the state may be clean;
@@ -4113,14 +4204,13 @@ docker kill --signal=TERM old-spare
             return real_http(url, **kwargs)
 
         with mock.patch.object(self.ops, "http_json", http_json):
-            try:
-                if automatic:
+            if automatic:
+                with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
                     self.deploy()
-                else:
-                    deploy.Deployer(self.cfg, self.ops).rollback()
-            except deploy.DeployError:
-                pass
-        self.assertTrue(fired, "the slow standby probe never ran")
+            else:
+                deploy.Deployer(self.cfg, self.ops).rollback()
+        self.assertFalse(fired, "route publication must not probe the standby")
+        self.assertIsNone(self.state()["in_progress"])
         self.assertEqual(200, real_http(f"http://127.0.0.1:{primary_port}/health")[0])
         ports = deploy.loaded_upstream_ports(self.ops.loaded_upstreams)[0]
         self.assertEqual([primary_port], ports,
@@ -4155,14 +4245,13 @@ docker kill --signal=TERM old-spare
             return real_http(url, **kwargs)
 
         with mock.patch.object(self.ops, "http_json", http_json):
-            try:
-                if automatic:
+            if automatic:
+                with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
                     self.deploy()
-                else:
-                    deploy.Deployer(self.cfg, self.ops).rollback()
-            except deploy.DeployError:
-                pass
-        self.assertTrue(fired, "the slow standby probe never ran")
+            else:
+                deploy.Deployer(self.cfg, self.ops).rollback()
+        self.assertFalse(fired, "route publication must not probe the standby")
+        self.assertIsNone(self.state()["in_progress"])
         ports = deploy.loaded_upstream_ports(self.ops.loaded_upstreams)[0]
         self.assertEqual([primary_port], ports,
                          "a standby older than the TTL kept traffic off the healthy old primary")
