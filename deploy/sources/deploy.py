@@ -10,6 +10,8 @@ One command replaces Main serving and the unique background with one image:
     deploy.py route [--sync]   preview or reconcile the current serving route
     deploy.py rollback         return to the previous slot's containers
     deploy.py status           current/previous slot and container health
+    deploy.py migrate-state    preserve and migrate old standby identities
+    deploy.py retire-legacy ... explicitly stop/retain or remove one legacy ID
     deploy.py watch            resident sampler for systemd (journal only)
     deploy.py adopt ...        one-time: record running legacy containers
     deploy.py portal ...       the Portal (portal.py): portal <image>,
@@ -52,8 +54,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, NoReturn
 
 DEFAULT_CONFIG = "/opt/sources-deploy/main.json"
-ROLES = ("serving", "standby", "background")
-SERVING_ROLES = ("serving", "standby")
+ROLES = ("serving", "background")
+SERVING_ROLES = ("serving",)
 PENDING_PREFIX = "SOURCES_PENDING_MIGRATIONS"
 CHECK_PREFIX = "SOURCES_STARTUP_CHECK_OK"
 ASSETS_PREFIX = "SOURCES_WEB_ASSETS_EXPORTED"
@@ -78,10 +80,8 @@ RUNTIME_STATUS_TIMEOUT_SECONDS = 5
 # snapshot may sit around before a write refuses to use it. Both are checked by
 # the write entry itself (`install_from`), not by its callers.
 PROBE_BUDGET_SECONDS = 12.0
-# Time kept back for the last pair of a snapshot. The standby is probed
-# before the primary so the primary is the freshest at the write; without a
-# reserve a hung standby can spend the whole budget and leave the primary
-# unchecked, which turns "no backup" into "no rollback at all".
+# Time kept back for the final pair of a multi-endpoint snapshot. An earlier
+# endpoint must not consume the whole budget before serving can be checked.
 PROBE_RESERVE_SECONDS = 8.0
 SNAPSHOT_TTL_SECONDS = 30.0
 # `nginx -t` and a reload are local commands; the 600s default is for image and
@@ -201,9 +201,8 @@ class Config:
     lock_file: str
     public_health_url: str
     cgroup_memory_path: str
-    # Stable DNS name of the current release's serving containers on every
-    # network. Internal clients (Portal) use it instead of a container IP, so
-    # Main releases never leave them pinned to a retired container.
+    # Stable DNS name used by internal clients instead of a container IP.
+    # Existing connections or cached addresses can outlive a route switch.
     serving_alias: str = "sources-main-serving"
     min_host_available_gib: float = 8.0
     ready_timeout: int = 120
@@ -428,9 +427,7 @@ class Ops:
 # Nginx
 
 
-def render_upstreams(serving_port: int, standby_port: int | None, background_port: int) -> str:
-    # Keep the argument until old state/container lifecycle support is removed.
-    # A standby must never be put back in the shared serving upstream.
+def render_upstreams(serving_port: int, background_port: int) -> str:
     return f"""# Managed by deploy/sources/deploy.py; rewritten on every switch. Do not edit.
 upstream sources_main_serving {{
     zone sources_main_serving 64k;
@@ -598,7 +595,7 @@ class RouteSnapshot:
     def age_of(self, ops: "Ops", slot: str, role: str) -> float | None:
         """How long ago this pair answered, or None when it was not checked.
 
-        Age is per pair, not per snapshot: a standby that took 30s must not
+        Age is per pair, not per snapshot: an earlier endpoint that took 30s must not
         make a primary probed a second ago look stale."""
         taken = self.times.get((slot, role))
         return None if taken is None else ops.monotonic() - taken
@@ -790,7 +787,7 @@ class Deployer:
             if deadline is not None and self.ops.monotonic() >= deadline:
                 return result(False, "timeout", "no runtime answer within the probe budget")
             return result(False, "no answer", "runtime request was refused or reset")
-        if runtime.get("role") not in ("serving", "standby"):
+        if runtime.get("role") != "serving":
             return result(False, "wrong role", f"runtime reports role {runtime.get('role')!r}")
         if not runtime.get("ready"):
             return result(False, "not ready", "runtime reports ready=false")
@@ -1151,7 +1148,7 @@ class Deployer:
         from an unusable role - no role is known to be broken, so the
         candidate containers are kept. `nginx -t` and the reload run after the
         rename with their own short timeout, so they cannot extend the TTL."""
-        # A role the write does not depend on may go unchecked: a standby the
+        # A role the write does not depend on may go unchecked: an endpoint the
         # budget did not reach simply stays out of the route. Only a role the
         # caller needs can block the write.
         blocking = ([pair for pair in snapshot.exhausted if pair in required]
@@ -1165,7 +1162,7 @@ class Deployer:
                 f"{detail} could be checked; the loaded route is unchanged and the candidate containers "
                 "are kept")
         # The TTL applies per pair, not to the moment the round started: a
-        # standby that took 30s answering must not make a primary probed a
+        # endpoint that took 30s answering must not make a primary probed a
         # second ago look stale. Only the pairs this write rests on can expire
         # it; an optional pair that went stale is dropped by its caller.
         needed = required if required is not None else set(snapshot.probes)
@@ -1337,7 +1334,6 @@ class Deployer:
         serving_probes = [by_port[p] for p in serving_ports if p in by_port]
         primary = next((p for p in serving_probes if p.role == "serving"),
                        serving_probes[0] if serving_probes else None)
-        backup = next((p for p in serving_probes if p.role == "standby"), None)
         serving_slot = primary.slot if primary else self.admin_port_slot(admin_port, views)
         admin_probe = by_port.get(admin_port) if admin_port is not None else None
         budget_missed = any(f["kind"] == "probe_budget_exhausted" and f["role"] == "background"
@@ -1356,7 +1352,7 @@ class Deployer:
         serving_route = {
             "at": verification.at_text, "note": note, "slot": serving_slot,
             "primary": primary.record() if primary else None,
-            "backup": backup.record() if backup else None,
+            "backup": None,
             "written": [p.port for p in serving_probes if p.usable],
             "excluded": [p.record() for p in serving_probes if not p.usable],
         }
@@ -1437,7 +1433,7 @@ class Deployer:
         if self.ops.dry_run:
             existing = self.current_upstreams()
             text = (replace_serving(existing, [serving["ports"]["serving"]]) if existing is not None
-                    else render_upstreams(serving["ports"]["serving"], None,
+                    else render_upstreams(serving["ports"]["serving"],
                                           serving["ports"]["background"]))
             self.ops.write_file_atomic(self.cfg.upstream_file, text)
             self.ops.run([self.cfg.nginx_bin, "-t"], mutate=True, check=False)
@@ -1475,7 +1471,7 @@ class Deployer:
                                 "probe": admin_probe.record()}
 
             def build(_current: str) -> str:
-                return render_upstreams(primary.port, None, admin_probe.port)
+                return render_upstreams(primary.port, admin_probe.port)
         else:
             def build(current: str) -> str:
                 return replace_serving(current, ports)
@@ -1660,7 +1656,7 @@ class Deployer:
         """What still has to keep in_progress.
 
         A role a write found unusable before writing it is a candidate that
-        was left out (a standby) or a reason the write was refused; only a
+        was left out or a reason the write was refused; only a
         finding about a role the loaded route names, or a role that was
         written and has since dropped out, is unfinished recovery. What an
         earlier run left in the state file counts while the loaded route still
@@ -1886,6 +1882,10 @@ class Deployer:
         if not reuse:
             running = []
             for role, name in target.containers.items():
+                if any(item.get("name") == name or item.get("port") == target.ports[role]
+                       for item in state.get("legacy_standby") or [] if item.get("phase") not in ("missing", "removed")):
+                    problems.append(f"target {role} conflicts with a recorded legacy standby")
+                    continue
                 info = self.ops.inspect(name)
                 if info and info.get("State", {}).get("Running"):
                     running.append(name)
@@ -2310,8 +2310,8 @@ class Deployer:
         try:
             # Serving goes back first. Admin stays on the background that
             # still answers (the candidate's while it drains) until the
-            # previous background is ready to take over. The primary and the
-            # standby are probed here, immediately before the write.
+            # previous background is ready to take over. The serving endpoint
+            # is probed here, immediately before the write.
             self.switch_to(previous, admin=target.view(), admin_required=False,
                            note=f"guard rollback serving after: {reason}")
         except RouteRefused as err:
@@ -2657,6 +2657,7 @@ class Deployer:
                allow_public_health_failure: bool = False,
                allow_running_backup: bool = False, *, hold_before_switch: bool = False) -> None:
         state = load_state(self.cfg)
+        legacy_module().require_migrated(state)
         self.require_no_hold(state)
         if state.get("in_progress"):
             raise DeployError(f"a previous deploy did not finish: {json.dumps(state['in_progress'])}; "
@@ -2903,6 +2904,7 @@ class Deployer:
 
     def resume(self) -> None:
         state = load_state(self.cfg)
+        legacy_module().require_migrated(state)
         held, target = self.held_target(state)
         current = state["current"]
         try:
@@ -2949,6 +2951,7 @@ class Deployer:
 
     def abort(self) -> None:
         state = load_state(self.cfg)
+        legacy_module().require_migrated(state)
         held, target = self.held_target(state, aborting=True)
         if self.upstream_fingerprint() != held["upstream_fingerprint"]:
             raise DeployError("upstream file changed during pause. Confirm the current routing before aborting")
@@ -2997,6 +3000,7 @@ class Deployer:
 
     def rollback(self, allow_running_backup: bool = False) -> None:
         state = load_state(self.cfg)
+        legacy_module().require_migrated(state)
         self.require_no_hold(state)
         current, previous = state.get("current"), state.get("previous")
         if not current or not previous:
@@ -3005,55 +3009,16 @@ class Deployer:
         for role in ("serving", "background"):
             if not self.ops.inspect(previous["containers"][role]):
                 raise DeployError(f"previous container {previous['containers'][role]} no longer exists")
-        # The previous standby only decides whether it is written as a backup.
-        # A container that is missing, will not start or never becomes ready
-        # must not keep a healthy previous primary from serving; the route
-        # write probes it again and leaves it out while it does not answer.
-        # "Cannot read its state" is treated like "not there": an unreadable
-        # standby must not stop a healthy previous primary from serving. The
-        # route write probes it again and leaves it out while it does not answer.
-        try:
-            standby_skipped = not self.ops.inspect(previous["containers"]["standby"])
-        except (DeployError, OSError, subprocess.SubprocessError) as err:
-            standby_skipped = True
-            self.log(f"   previous standby {previous['containers']['standby']} could not be inspected "
-                     f"({err}); the rollback will serve from the primary only")
         target = Target.from_view(previous, self.cfg.runtime_token_file)
         record: dict[str, Any] = {"started_at": now(), "action": "rollback", "image": target.image, "slot": target.slot}
         try:
             with self.step("start previous serving"):
-                for role in SERVING_ROLES:
-                    if role == "standby" and standby_skipped:
-                        self.log(f"   previous standby {target.containers[role]} is missing; "
-                                 "the rollback will serve from the primary only")
-                        continue
-                    # Both calls belong to "start this role". A standby whose
-                    # restart policy cannot be set is as absent as one that
-                    # will not start: it must not keep a healthy previous
-                    # primary from taking traffic.
-                    try:
-                        self.ops.run(["docker", "update", "--restart=unless-stopped",
-                                      target.containers[role]], mutate=True)
-                        self.ops.run(["docker", "start", target.containers[role]], mutate=True)
-                    except (DeployError, OSError, subprocess.SubprocessError) as err:
-                        if role != "standby":
-                            raise
-                        standby_skipped = True
-                        self.log(f"   previous standby {target.containers[role]} did not start ({err}); "
-                                 "the rollback will serve from the primary only")
+                self.ops.run(["docker", "update", "--restart=unless-stopped",
+                              target.containers["serving"]], mutate=True)
+                self.ops.run(["docker", "start", target.containers["serving"]], mutate=True)
                 if not self.ops.dry_run:
-                    for role in SERVING_ROLES:
-                        if role == "standby" and standby_skipped:
-                            continue
-                        try:
-                            self.wait_ready(target.ports[role], self.token_for(previous, role), "serving",
-                                            self.cfg.ready_timeout)
-                        except (DeployError, OSError) as err:
-                            if role != "standby":
-                                raise
-                            standby_skipped = True
-                            self.log(f"   previous standby {target.containers[role]} did not become ready "
-                                     f"({err}); the rollback serves from the primary only")
+                    self.wait_ready(target.ports["serving"], self.token_for(previous, "serving"),
+                                    "serving", self.cfg.ready_timeout)
             self._finish_switch(state, current, target, record, create_background=False)
         except DeployError as err:
             failure: DeployError = err
@@ -3352,6 +3317,13 @@ class Deployer:
             save_state(self.cfg, fresh)
 
 
+def legacy_module():
+    # Keep CLI execution and imports on the same DeployError/Ops definitions.
+    sys.modules.setdefault("deploy", sys.modules[__name__])
+    import legacy_standby
+    return legacy_standby
+
+
 # --------------------------------------------------------------------------
 # Status, watch and adopt
 
@@ -3360,7 +3332,11 @@ def observe_release(cfg: Config) -> tuple[dict[str, Any], bool]:
     """Read release state and confirm an unfinished step has no lock owner."""
     state = load_state(cfg)
     progress = state.get("in_progress") or {}
-    if not progress or progress.get("phase") == "held" or progress.get("failed") or progress.get("reason"):
+    checking_release = (progress and progress.get("phase") != "held"
+                        and not (progress.get("failed") or progress.get("reason")))
+    checking_retirement = any(item.get("phase") in legacy_module().TRANSIENT_PHASES and not item.get("last_error")
+                              for item in state.get("legacy_standby") or [])
+    if not checking_release and not checking_retirement:
         return state, False
     try:
         lock = Path(cfg.lock_file).open("rb")
@@ -3387,7 +3363,7 @@ def held_containers(cfg: Config, ops: Ops, held: dict[str, Any], *, probe_health
     deployer = Deployer(cfg, ops)
     containers = {}
     view = held["target"]
-    for role in SERVING_ROLES:
+    for role in held.get("containers", {}):
         name = view["containers"][role]
         info, missing = deployer.inspect_or_missing(name)
         entry: dict[str, Any] = {"name": name, "health": None, "ready": False}
@@ -3414,6 +3390,8 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
     serving_ports, admin_port = deployer.loaded_route_ports()
     report: dict[str, Any] = {
         "in_progress": progress,
+        "migration_required": legacy_module().needs_migration(state),
+        "legacy_standby": state.get("legacy_standby") or [],
         # What Nginx was last told, read from the file rather than assumed.
         "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port},
         # The probe that justified the last route write; survives a successful
@@ -3482,6 +3460,13 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress") or {}
     alerts: list[dict[str, Any]] = []
+    for entry in state.get("legacy_standby") or []:
+        reason = entry.get("last_error")
+        if not reason and lock_free and entry.get("phase") in legacy_module().TRANSIENT_PHASES:
+            reason = "legacy retirement lost the release lock before completion; inspect 'status'"
+        if reason:
+            alerts.append({"alert": ["legacy_retirement_incomplete"], "at": now(),
+                           "container_id": entry.get("container_id"), "phase": entry.get("phase"), "reason": reason})
     if progress.get("phase") == "route-sync":
         if lock_free or progress.get("failed"):
             alerts.append({"alert": ["route_sync_incomplete"], "at": now(), "phase": "route-sync",
@@ -3494,7 +3479,7 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     elif progress.get("failed"):
         alerts.append({"alert": ["release_incomplete"], "at": now(), "step": progress.get("step"),
                        "reason": progress["failed"]})
-    elif lock_free and progress.get("phase") != "held":
+    elif progress and lock_free and progress.get("phase") != "held":
         alerts.append({"alert": ["release_incomplete"], "at": now(), "phase": "interrupted",
                        "step": progress.get("step"), "reason": RELEASE_INTERRUPTED})
     views: dict[str, dict[str, Any]] = {}
@@ -3591,13 +3576,15 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     return alerts
 
 
-def adopt(cfg_path: str, ops: Ops, serving: str, standby: str, background: str, work_dir: str,
+def adopt(cfg_path: str, ops: Ops, serving: str, standby: str | None, background: str, work_dir: str,
           public_health_url: str) -> None:
     """Record running legacy containers as the current release and derive
     the fixed configuration from them. Secrets go to root-only env files and
     are never printed. Durable state paths are referenced in place;
     per-release inputs are copied under work_dir."""
-    names = {"serving": serving, "standby": standby, "background": background}
+    names = {"serving": serving, "background": background}
+    if standby:
+        names["standby"] = standby  # Compatibility input; migrate explicitly before publishing.
     infos = {}
     for role, name in names.items():
         info = ops.inspect(name)
@@ -3651,8 +3638,8 @@ def adopt(cfg_path: str, ops: Ops, serving: str, standby: str, background: str, 
     common = [m for m in serving_mounts if m in background_mounts and not m.get("per_container_copy")]
     host = infos["serving"]["HostConfig"]
     config = {
-        "slots": {"a": {"serving": 9401, "standby": 9402, "background": 9403},
-                  "b": {"serving": 9411, "standby": 9412, "background": 9413}},
+        "slots": {"a": {"serving": 9401, "background": 9403},
+                  "b": {"serving": 9411, "background": 9413}},
         "name_prefix": "sources-main",
         "networks": sorted(infos["serving"]["NetworkSettings"]["Networks"].keys()),
         "user": infos["serving"]["Config"].get("User") or "1001:1001",
@@ -3708,7 +3695,7 @@ def main(argv: list[str] | None = None) -> int:
     p_main = sub.add_parser("main", help="deploy an image to Main serving and background")
     p_main.add_argument("image", help="image reference, preferably pinned by digest")
     p_main.add_argument("--hold-before-switch", action="store_true",
-                        help="pause after the new serving instances are ready")
+                        help="pause after the new serving instance is ready")
     p_main.add_argument("--allow-contract", action="store_true", help="allow pending migrations marked 'contract'")
     p_main.add_argument("--allow-public-health-failure", action="store_true",
                         help="warn instead of stopping when the public health check fails before the switch "
@@ -3719,15 +3706,21 @@ def main(argv: list[str] | None = None) -> int:
     p_rollback.add_argument("--allow-running-backup", action="store_true",
                             help="roll back while a scheduled backup is running")
     sub.add_parser("resume", help="verify a paused release and continue switching")
-    sub.add_parser("abort", help="stop and remove the paused release's serving instances")
+    sub.add_parser("abort", help="stop and remove the paused release's serving instance")
     sub.add_parser("status", help="show current and previous release")
+    sub.add_parser("migrate-state", help="explicitly migrate old standby state without changing containers")
+    p_retire = sub.add_parser("retire-legacy", help="drain and stop one recorded legacy standby; retain by default")
+    p_retire.add_argument("--container-id", required=True, help="exact ID from status.legacy_standby")
+    p_retire.add_argument("--evidence-file", help="private JSON attesting external routes and internal-client verification")
+    p_retire.add_argument("--remove", action="store_true", help="explicitly remove a previously stopped legacy container")
+    p_retire.add_argument("--timeout", type=int, default=300, help="bounded retirement wait in seconds")
     p_route = sub.add_parser("route", help="preview the current release's single serving route")
     p_route.add_argument("--sync", action="store_true",
                          help="validate the current endpoints and reconcile the serving route under the release lock")
     sub.add_parser("watch", help="resident sampler; one JSON line per alert")
     p_adopt = sub.add_parser("adopt", help="one-time: record running legacy containers")
     p_adopt.add_argument("--serving", required=True)
-    p_adopt.add_argument("--standby", required=True)
+    p_adopt.add_argument("--standby", help="deprecated: inventory an existing standby for explicit migration")
     p_adopt.add_argument("--background", required=True)
     p_adopt.add_argument("--work-dir", default="/opt/sources-deploy/main")
     p_adopt.add_argument("--public-health-url", required=True,
@@ -3778,6 +3771,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "route" and (not args.sync or args.dry_run):
             print(json.dumps(Deployer(cfg, ops).route(sync=args.sync), indent=2))
             return 0
+        if args.command == "migrate-state" and args.dry_run:
+            legacy_module().migrate_state(Deployer(cfg, ops))
+            return 0
         if args.command == "watch":
             history: dict[str, list[tuple[float, int]]] = {}
             while True:
@@ -3786,7 +3782,12 @@ def main(argv: list[str] | None = None) -> int:
                 ops.sleep(cfg.guard_interval)
         with release_lock(cfg.lock_file):
             deployer = Deployer(cfg, ops)
-            if args.command == "main":
+            if args.command == "migrate-state":
+                legacy_module().migrate_state(deployer)
+            elif args.command == "retire-legacy":
+                legacy_module().retire_legacy(deployer, args.container_id, evidence_file=args.evidence_file,
+                                              remove=args.remove, timeout=args.timeout)
+            elif args.command == "main":
                 deployer.deploy(args.image, allow_contract=args.allow_contract,
                                 allow_public_health_failure=args.allow_public_health_failure,
                                 allow_running_backup=args.allow_running_backup,

@@ -232,8 +232,8 @@ class FakeOps(deploy.Ops):
 
 def make_config(tmp: Path) -> deploy.Config:
     return deploy.Config(
-        slots={"a": {"serving": 9401, "standby": 9402, "background": 9403},
-               "b": {"serving": 9411, "standby": 9412, "background": 9413}},
+        slots={"a": {"serving": 9401, "background": 9403},
+               "b": {"serving": 9411, "background": 9413}},
         name_prefix="sources-main", networks=["app-data", "app-upstream"],
         user="1001:1001", memory="24g", cpus="12", pids_limit=4096, log_max_size="10m", log_max_file="3",
         env_files={"serving": "/opt/x/serving.env", "background": "/opt/x/background.env"},
@@ -252,9 +252,9 @@ def make_config(tmp: Path) -> deploy.Config:
 
 
 LEGACY = {"slot": "legacy", "image": "old@sha256:1", "deployed_at": None,
-          "containers": {"serving": "old-serving", "standby": "old-spare", "background": "old-bg"},
-          "ports": {"serving": 9426, "standby": 9428, "background": 9430},
-          "runtime_token_files": {"serving": "/legacy/s/runtime.token", "standby": "/legacy/s/runtime.token",
+          "containers": {"serving": "old-serving", "background": "old-bg"},
+          "ports": {"serving": 9426, "background": 9430},
+          "runtime_token_files": {"serving": "/legacy/s/runtime.token",
                                   "background": "/legacy/bg/runtime.token"}}
 
 
@@ -291,7 +291,7 @@ class DeployTest(unittest.TestCase):
         deploy.Deployer(self.cfg, self.ops).deploy(image, **kw)
 
     def upstreams_for(self, view):
-        return deploy.render_upstreams(*(view["ports"][role] for role in deploy.ROLES))
+        return deploy.render_upstreams(view["ports"]["serving"], view["ports"]["background"])
 
     def legacy_dual_upstreams(self, view):
         # Deliberately not built by the current renderer: this is input from
@@ -300,14 +300,14 @@ class DeployTest(unittest.TestCase):
         return ("upstream sources_main_serving {\n"
                 "    zone sources_main_serving 64k;\n"
                 f"    server 127.0.0.1:{ports['serving']} max_fails=1 fail_timeout=5s;\n"
-                f"    server 127.0.0.1:{ports['standby']} backup max_fails=1 fail_timeout=5s;\n"
+                "    server 127.0.0.1:9428 backup max_fails=1 fail_timeout=5s;\n"
                 "}\n\nupstream sources_main_admin {\n"
                 "    zone sources_main_admin 64k;\n"
                 f"    server 127.0.0.1:{ports['background']};\n"
                 "}\n")
 
     def test_render_upstreams_uses_fixed_names(self):
-        text = deploy.render_upstreams(9401, 9402, 9403)
+        text = deploy.render_upstreams(9401, 9403)
         self.assertIn("upstream sources_main_serving", text)
         self.assertIn("server 127.0.0.1:9401 max_fails=0;", text)
         self.assertNotIn("backup", text)
@@ -316,14 +316,14 @@ class DeployTest(unittest.TestCase):
         self.assertIn("server 127.0.0.1:9403;", text)
 
     def test_render_upstreams_omits_a_backup_that_is_not_written(self):
-        text = deploy.render_upstreams(9401, None, 9403)
+        text = deploy.render_upstreams(9401, 9403)
         self.assertNotIn("backup", text)
         self.assertEqual(([9401], 9403), deploy.loaded_upstream_ports(text))
 
     def test_replace_serving_changes_only_the_serving_block(self):
         """One write names one block: the admin block and the header survive
         byte for byte."""
-        text = deploy.render_upstreams(9401, 9402, 9403)
+        text = deploy.render_upstreams(9401, 9403)
         updated = deploy.replace_serving(text, [9411])
         self.assertIn("server 127.0.0.1:9411 max_fails=0;", updated)
         self.assertNotIn("127.0.0.1:9402", updated)
@@ -368,7 +368,6 @@ class DeployTest(unittest.TestCase):
         deployer = deploy.Deployer(self.cfg, self.ops)
         verification = deployer.verify_loaded_route((LEGACY,))
         self.assertFalse(verification.clean)
-        self.assertTrue(deployer.probe_role(LEGACY, "standby").usable)
         commands = len(self.ops.commands)
         self.assertFalse(deployer.correct_loaded_route((LEGACY,), verification.findings,
                                                       note="legacy primary lost"))
@@ -409,7 +408,7 @@ class DeployTest(unittest.TestCase):
         self.assertTrue(all(command[0] == "DRY" for command in self.ops.commands))
 
     def test_admin_only_write_leaves_the_loaded_serving_block_alone(self):
-        text = deploy.render_upstreams(9401, 9402, 9403)
+        text = deploy.render_upstreams(9401, 9403)
         updated = deploy.replace_admin_port(text, 9413)
         self.assertEqual(([9401], 9413), deploy.loaded_upstream_ports(updated))
         self.assertEqual(text.replace("127.0.0.1:9403;", "127.0.0.1:9413;"), updated)
@@ -427,7 +426,7 @@ class DeployTest(unittest.TestCase):
         self.assertEqual("new@sha256:2", state["current"]["image"])
         self.assertEqual("legacy", state["previous"]["slot"])
         self.assertIsNone(state["in_progress"])
-        self.assertEqual(["sources-main-a-serving", "sources-main-a-standby", "sources-main-a-background"],
+        self.assertEqual(["sources-main-a-serving", "sources-main-a-background"],
                          self.created())
         self.assertEqual([["-list-pending-migrations"], ["-migrate-only", "001_add.sql"], ["-check-startup"],
                           ["-check-startup"], ["-export-web-assets", "/export"]], self.ops.oneoffs)
@@ -448,47 +447,31 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(["pull image", "preflight", "migrate", "startup check", "export assets", "start serving",
                           "background handoff", "switch", "guard", "retire previous serving"], steps)
 
-    def test_main_without_hold_preserves_the_baseline_command_sequence(self):
-        # Captured on the pre-hold baseline with this fixture, first from
-        # legacy and then between fixed slots. Include Docker inspect calls.
-        baseline = (
-            "58117aa3fa340e1d466a7f8479ae5f5edd1234874a318c1ecab335f7e7d37b81",
-            "6744365c378d13dc26b97acb463ca1026fc453433b078e5f2a9cf9239cedecf3",
-        )
-        inspect = self.ops.inspect
-
-        def record_inspect(name, *, timeout=30):
-            self.ops.commands.append(["docker", "inspect", name])
-            return inspect(name, timeout=timeout)
-
-        with mock.patch.object(self.ops, "inspect", record_inspect), \
-                mock.patch.object(deploy, "now", return_value="2020-01-01T00:00:00+00:00"):
-            for image, expected in zip(("new@sha256:2", "other@sha256:3"), baseline):
-                with self.subTest(image=image):
-                    self.ops.commands.clear()
-                    self.deploy(image=image)
-                    commands = [
-                        [re.sub(r"oneoff-\d+-\d+", "oneoff", arg.replace(self._tmp.name, "<TMP>")) for arg in args]
-                        for args in self.ops.commands
-                    ]
-                    # Since the route is written as two upstream blocks, a
-                    # successful release has one more `nginx -t` + reload pair
-                    # than the baseline: the admin block's own (approved
-                    # 2026-11-24). Remove exactly that pair - the second of the
-                    # two back-to-back write pairs - and every remaining call
-                    # must match the baseline byte for byte.
-                    pairs = [i for i, c in enumerate(commands)
-                             if c[1:] == ["-t"] and i + 1 < len(commands)
-                             and commands[i + 1][1:] == ["-s", "reload"]]
-                    self.assertEqual(2, len(pairs), commands)
-                    self.assertEqual(pairs[0] + 2, pairs[1],
-                                     "the serving and admin writes are back to back")
-                    self.assertEqual(["/usr/sbin/nginx -t", "/usr/sbin/nginx -s reload"],
-                                     [" ".join(commands[i]) for i in (pairs[1], pairs[1] + 1)])
-                    reduced = commands[:pairs[1]] + commands[pairs[1] + 2:]
-                    self.assertEqual(69, len(reduced))
-                    self.assertEqual(expected, hashlib.sha256(json.dumps(reduced).encode()).hexdigest(),
-                                     reduced)
+    def test_main_without_hold_preserves_handoff_order_across_both_slots(self):
+        for image in ("new@sha256:2", "other@sha256:3"):
+            with self.subTest(image=image):
+                previous = self.state()["current"]
+                self.ops.commands.clear()
+                self.deploy(image=image)
+                current = self.state()["current"]
+                commands = self.ops.commands
+                self.assertEqual([current["containers"]["serving"], current["containers"]["background"]],
+                                 self.created())
+                self.assertFalse(any("standby" in part for command in commands for part in command))
+                old_background = previous["containers"]["background"]
+                term = commands.index(["docker", "kill", "--signal=TERM", old_background])
+                start = commands.index(["docker", "start", current["containers"]["background"]])
+                checks = [i for i, command in enumerate(commands) if command[1:] == ["-t"]]
+                reloads = [i for i, command in enumerate(commands) if command[1:] == ["-s", "reload"]]
+                self.assertEqual(2, len(checks))
+                self.assertEqual([i + 1 for i in checks], reloads)
+                self.assertEqual(checks[0] + 2, checks[1])
+                retire = commands.index(["docker", "kill", "--signal=TERM", previous["containers"]["serving"]])
+                self.assertLess(term, start)
+                self.assertLess(start, checks[0])
+                self.assertLess(reloads[-1], retire)
+                self.assertEqual(("serving", "background"), deploy.ROLES)
+                self.assertIsNone(self.state()["in_progress"])
 
     def test_containers_run_the_binary_directly_like_production(self):
         self.deploy()
@@ -499,7 +482,7 @@ class DeployTest(unittest.TestCase):
 
     def test_serving_containers_share_a_stable_alias_on_every_network(self):
         self.deploy()
-        for role in ("serving", "standby"):
+        for role in ("serving",):
             name = f"sources-main-a-{role}"
             create = next(c for c in self.ops.commands if c[:2] == ["docker", "create"] and name in c)
             aliases = [create[i + 1] for i, a in enumerate(create) if a == "--network-alias"]
@@ -547,10 +530,10 @@ class DeployTest(unittest.TestCase):
         self.assertIn("ip_local_reserved_ports", str(ctx.exception))
         self.assertEqual([], self.created())
         self.ops.files["/proc/sys/net/ipv4/ip_local_reserved_ports"] = "9400-9404,9410-9414\n"
-        self.ops.busy_ports = {9402}
+        self.ops.busy_ports = {9401}
         with self.assertRaises(deploy.DeployError) as ctx:
             self.deploy()
-        self.assertIn("ports [9402] are already in use", str(ctx.exception))
+        self.assertIn("ports [9401] are already in use", str(ctx.exception))
         self.ops.busy_ports = set()
         self.deploy()
         self.assertEqual("a", self.state()["current"]["slot"])
@@ -1152,23 +1135,8 @@ class DeployTest(unittest.TestCase):
         self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails",
                       self.ops.files[self.cfg.upstream_file], "user traffic still reaches the healthy primary")
 
-    def test_guard_rollback_serves_from_the_previous_primary_when_its_standby_is_down(self):
-        """Invariant 3: the standby only decides whether it is written. The
-        primary alone brings traffic back."""
-        self.ops.containers["old-spare"]["State"].update(Running=False, Status="exited")
-        self.ops.memory_after_switch = 20 * GIB
-        with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
-            self.deploy()
-        upstream = self.ops.files[self.cfg.upstream_file]
-        self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails", upstream)
-        self.assertNotIn(f"127.0.0.1:{LEGACY['ports']['standby']}", upstream,
-                         "a standby that did not answer is not written as a backup")
-        self.assertEqual(upstream, self.ops.loaded_upstreams)
-        self.assertIsNone(self.state()["in_progress"],
-                          "the rollback completed; the missing backup is not an unfinished recovery")
 
-    def test_route_write_never_includes_or_probes_a_standby(self):
-        """Neither a stopped nor a healthy standby is a routing candidate."""
+    def test_route_write_probes_only_the_serving_role(self):
         deployer = deploy.Deployer(self.cfg, self.ops)
         probe = deployer.probe_role
         checked = []
@@ -1178,15 +1146,12 @@ class DeployTest(unittest.TestCase):
             return probe(view, role, **kwargs)
 
         with mock.patch.object(deployer, "probe_role", record):
-            for running in (False, True):
-                with self.subTest(running=running):
-                    self.ops.containers["old-spare"]["State"].update(Running=running)
-                    outcome = deployer.publish_serving(LEGACY)
-                    self.assertEqual({"serving"}, set(outcome.probes))
-                    self.assertTrue(outcome.probes["serving"].usable)
-                    self.assertEqual([LEGACY["ports"]["serving"]],
-                                     deploy.loaded_upstream_ports(deployer.current_upstreams())[0])
-                    self.assertNotIn("backup", deployer.current_upstreams())
+            outcome = deployer.publish_serving(LEGACY)
+        self.assertEqual({"serving"}, set(outcome.probes))
+        self.assertTrue(outcome.probes["serving"].usable)
+        self.assertEqual([LEGACY["ports"]["serving"]],
+                         deploy.loaded_upstream_ports(deployer.current_upstreams())[0])
+        self.assertNotIn("backup", deployer.current_upstreams())
         self.assertNotIn("standby", checked)
 
     def test_guard_rollback_names_the_probe_that_justified_the_admin_move(self):
@@ -1225,8 +1190,8 @@ class DeployTest(unittest.TestCase):
         self.assertEqual("timeout", timed_out.outcome)
         self.assertIn("probe timeout", timed_out.detail)
 
-        self.ops.containers["old-spare"]["State"].update(Running=False, Status="exited")
-        stopped = deployer.probe_role(LEGACY, "standby")
+        self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
+        stopped = deployer.probe_role(LEGACY, "serving")
         self.assertFalse(stopped.usable)
         self.assertEqual("stopped", stopped.outcome)
 
@@ -1258,9 +1223,8 @@ class DeployTest(unittest.TestCase):
         self.assertIsNone(self.state()["in_progress"])
         self.assertEqual("ok", self.history()[-1]["result"])
 
-    def test_manual_rollback_reports_a_written_primary_that_exits_without_promoting_standby(self):
-        """A primary lost after switching requires manual recovery. A healthy
-        standby cannot silently take its place or clear the failure."""
+    def test_manual_rollback_reports_a_written_primary_that_exits(self):
+        """A primary lost after switching leaves a visible recovery failure."""
         self.deploy()
         current_serving = self.cfg.container("a", "serving")
         run = self.ops.run
@@ -1277,7 +1241,6 @@ class DeployTest(unittest.TestCase):
             with self.assertRaisesRegex(deploy.FallbackFailed, "before clearing in_progress"):
                 deploy.Deployer(self.cfg, self.ops).rollback()
         self.assertIsNotNone(self.state()["in_progress"])
-        self.assertTrue(self.ops.containers["old-spare"]["State"]["Running"])
         report = deploy.status(self.cfg, self.ops)
         self.assertEqual([LEGACY["ports"]["serving"]], report["loaded_route"]["serving_ports"])
         found = [i for i in report["route_findings"]
@@ -1310,15 +1273,16 @@ class DeployTest(unittest.TestCase):
         only a caller that needs that pair refuses the write."""
         deployer = deploy.Deployer(self.cfg, self.ops)
         before = self.ops.files[self.cfg.upstream_file]
-        snapshot = deployer.snapshot_now([(LEGACY, "standby"), (LEGACY, "serving")],
+        candidate = self.cfg.slot_view("a")
+        snapshot = deployer.snapshot_now([(candidate, "serving"), (LEGACY, "serving")],
                                          budget=0.0, note="budget test")
         self.assertTrue(snapshot.incomplete)
-        self.assertIsNone(snapshot.probe("legacy", "standby"))
+        self.assertIsNone(snapshot.probe("a", "serving"))
         self.assertIsNotNone(snapshot.probe("legacy", "serving"),
                              "the pair the write rests on must keep its window")
         issues = self.state()["in_progress"]["route_issues"]
         self.assertEqual({"probe_budget_exhausted"}, {i["kind"] for i in issues}, issues)
-        self.assertEqual({"standby"}, {i["role"] for i in issues}, issues)
+        self.assertEqual({("a", "serving")}, {(i["slot"], i["role"]) for i in issues}, issues)
         self.assertIn("was not checked", deploy.describe_route_issues(issues))
         # Anything else in the snapshot missing still refuses a write that
         # does not say what it needs.
@@ -1331,8 +1295,8 @@ class DeployTest(unittest.TestCase):
             deployer.finish_ok(deploy.Verification(snapshot.taken_at, "2020-01-01T00:00:00+00:00", snapshot),
                                action="test")
         # A caller that only needs the pair it probed may write without the
-        # unchecked one: the standby staying out of the route is not a reason
-        # to leave traffic where it is.
+        # unchecked candidate: the other slot staying out of the route does
+        # not prevent this slot from serving.
         deployer.install_from(snapshot, lambda text: deploy.replace_serving(text, [LEGACY["ports"]["serving"]]),
                               required={("legacy", "serving")})
 
@@ -1430,8 +1394,7 @@ class DeployTest(unittest.TestCase):
         after = self.ops.commands[refused_at[0]:]
         self.assertFalse(any(c[:2] == ["docker", "rm"] and name in c
                              for c in after
-                             for name in (self.cfg.container("a", "serving"),
-                                          self.cfg.container("a", "standby"))),
+                             for name in (self.cfg.container("a", "serving"),)),
                          "a refused write went through the rm cleanup path")
         self.assertEqual("failed", self.state()["in_progress"]["phase"])
 
@@ -1456,25 +1419,6 @@ class DeployTest(unittest.TestCase):
                          "an admin block that already matches was reloaded")
         self.assertEqual("verified", self.state()["in_progress"]["admin_route"]["source"])
 
-    def test_manual_rollback_skips_a_standby_whose_restart_policy_update_fails(self):
-        """A#3: a standby whose restart policy cannot be set is as absent as
-        one that will not start. It must not keep a healthy previous primary
-        from taking traffic."""
-        self.deploy()
-        run = self.ops.run
-
-        def fail_update(args, **kw):
-            if args == ["docker", "update", "--restart=unless-stopped", "old-spare"]:
-                raise deploy.DeployError("fixture: standby disappeared")
-            return run(args, **kw)
-
-        with mock.patch.object(self.ops, "run", fail_update):
-            deploy.Deployer(self.cfg, self.ops).rollback()
-        upstream = self.ops.files[self.cfg.upstream_file]
-        self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails", upstream)
-        self.assertNotIn(f"127.0.0.1:{LEGACY['ports']['standby']}", upstream)
-        self.assertEqual("legacy", self.state()["current"]["slot"])
-        self.assertIsNone(self.state()["in_progress"])
 
     def test_status_reports_an_unchecked_container_as_unknown_not_missing(self):
         """B#11: Docker's failed inspect is "unknown"; only a confirmed listing
@@ -1483,13 +1427,13 @@ class DeployTest(unittest.TestCase):
         inspect = self.ops.inspect
 
         def denied(name, **kw):
-            if name == "sources-main-a-standby":
+            if name == "sources-main-a-serving":
                 return None
             return inspect(name, **kw)
 
         with mock.patch.object(self.ops, "inspect", denied):
             report = deploy.status(self.cfg, self.ops)
-        self.assertEqual("unknown", report["current"]["containers"]["standby"]["status"])
+        self.assertEqual("unknown", report["current"]["containers"]["serving"]["status"])
 
     def test_watch_names_an_inactive_slot_it_could_not_inspect(self):
         """B#11: a retired slot is skipped only when Docker confirms its
@@ -1642,12 +1586,8 @@ class DeployTest(unittest.TestCase):
                 if not probe.usable:
                     dead.append((view, "background", probe))
         for view, r, probe in dead:
-            if r == "standby":
-                # A backup is always droppable: it never has to be replaced.
-                self.fail(f"{label}: the loaded route still names slot {view['slot']} standby "
-                          f"port {probe.port}, which does not answer")
             if r == "serving":
-                # A healthy standby is deliberately not eligible for routing.
+                # Another slot is not silently promoted inside one upstream.
                 replaceable = False
             else:
                 replaceable = any(deployer.probe_role(other, "background").usable
@@ -1838,8 +1778,8 @@ class DeployTest(unittest.TestCase):
                 # The role this write depends on most - the serving primary,
                 # the admin target - is probed last, so its answer must be
                 # taken after the role stopped. A role probed earlier inside
-                # the same snapshot (the standby) keeps the accepted residual:
-                # it can stop while the primary is probed, and the post-write
+                # the same snapshot keeps the accepted residual: it can stop
+                # while another required role is probed, and the post-write
                 # verification of this same round has to find it.
                 self.assertGreaterEqual(
                     last, run["index"],
@@ -1930,9 +1870,6 @@ class DeployTest(unittest.TestCase):
                             f"{label}: no admin owner was recorded after excluding slot {slot} "
                             f"background port {port}: {progress.get('admin_route')}")
             return
-        if role == "standby":
-            self.assertNotIn(port, final_ports, f"{label}: standby was reintroduced into the route")
-            return  # Standby is no longer a route candidate or an exclusion finding.
         # A serving primary is never merely excluded: either it is written, or
         # the write was refused and the run says which role stopped it.
         if view["ports"]["serving"] in final_ports:
@@ -1985,7 +1922,7 @@ class DeployTest(unittest.TestCase):
                             f"{final_admin}, but neither status nor the log states the move")
 
     def test_property_every_role_and_probe_point_keeps_the_route_truthful(self):
-        """The acceptance sweep: for 服务主, 备用, 后台 and 管理入口, at every
+        """The acceptance sweep: for 服务主, 后台 and 管理入口, at every
         probe point each flow takes, stop that role and run the whole flow
         (normal release, guard rollback, manual rollback). The final upstream
         file must name no role that stopped answering, unless nothing could
@@ -1995,8 +1932,10 @@ class DeployTest(unittest.TestCase):
         failures = []
         checked = 0
         admin_checked = 0
+        coverage = set()
         for flow in self.PROPERTY_FLOWS:
             for slot, role, index, after in self.property_sweep_scenarios(flow):
+                coverage.add((flow, role, after))
                 case = self.property_fresh()
                 try:
                     run = case.property_run_at(flow, slot, role, index, after)
@@ -2020,7 +1959,10 @@ class DeployTest(unittest.TestCase):
                             failures.append(str(err))
                 finally:
                     case.tearDown()
-        self.assertGreaterEqual(checked, 800, "the sweep checked too few role/probe points")
+        self.assertEqual({(flow, role, after) for flow in self.PROPERTY_FLOWS
+                          for role in ("serving", "background", "admin") for after in (False, True)},
+                         coverage, "the sweep must cover each remaining role before and after probes")
+        self.assertGreaterEqual(checked, 600, "the two-role sweep checked too few probe points")
         self.assertGreaterEqual(admin_checked, 100, "the admin entry was checked too rarely")
         if failures:
             self.fail(f"{len(failures)} route decisions out of {checked + admin_checked} "
@@ -2041,14 +1983,14 @@ class DeployTest(unittest.TestCase):
         inspect = self.ops.inspect
 
         def timeout(name, **kw):
-            if name == "sources-main-a-standby":
+            if name == "sources-main-a-serving":
                 raise subprocess.TimeoutExpired(["docker", "inspect", name], 30)
             return inspect(name, **kw)
 
         with mock.patch.object(self.ops, "inspect", timeout):
             alerts = deploy.watch_once(self.cfg, self.ops, {})
         self.assertTrue(any(a.get("alert") == ["docker_inspect_failed"] and a.get("slot") == "a"
-                            and a.get("role") == "standby" for a in alerts), alerts)
+                            and a.get("role") == "serving" for a in alerts), alerts)
 
     # -- review round: probe ordering, retirement and admin evidence ----------
     BASE_SUCCESS_COMMANDS = """\
@@ -2056,7 +1998,6 @@ docker image inspect new@sha256:2
 docker pull new@sha256:2
 /usr/sbin/nginx -T
 inspector sources-main-a-serving
-inspector sources-main-a-standby
 inspector sources-main-a-background
 docker create --name sources-main-oneoff-<pid>-<t> --user 1001:1001 --entrypoint /app/sub2api --network app-data --label com.sources.deploy.role=oneoff --env-file /opt/x/background.env -e SOURCES_PROCESS_ROLE=background --mount type=bind,source=/state/main,target=/app/data new@sha256:2 -list-pending-migrations
 docker network connect app-upstream sources-main-oneoff-<pid>-<t>
@@ -2082,7 +2023,6 @@ docker start --attach sources-main-oneoff-<pid>-<t>
 docker rm -f sources-main-oneoff-<pid>-<t>
 cp -Rn <tmp>/work/assets-staging/. /opt/sources-web/main/assets/
 docker rm -f sources-main-a-serving
-docker rm -f sources-main-a-standby
 docker rm -f sources-main-a-background
 rm -rf <tmp>/work/containers/sources-main-a-serving/pricing-cache
 mkdir -p <tmp>/work/containers/sources-main-a-serving
@@ -2090,12 +2030,6 @@ cp -a /opt/x/inputs/serving/pricing-cache <tmp>/work/containers/sources-main-a-s
 docker create --name sources-main-a-serving --hostname sources-main-a-serving --user 1001:1001 --entrypoint /app/sub2api --restart unless-stopped --memory 24g --cpus 12 --pids-limit 4096 --log-opt max-size=10m --log-opt max-file=3 --publish 127.0.0.1:9401:8080 --network app-data --network-alias sources-main-a-serving --network-alias sources-main-serving --label com.sources.deploy.slot=a --label com.sources.deploy.role=serving --label com.sources.deploy.created=<ts> --env-file /opt/x/serving.env -e SOURCES_PROCESS_ROLE=serving --mount type=bind,source=/state/main,target=/app/data --mount type=bind,source=<tmp>/work/containers/sources-main-a-serving/pricing-cache,target=/runtime/pricing-cache new@sha256:2
 docker network connect --alias sources-main-a-serving --alias sources-main-serving app-upstream sources-main-a-serving
 docker start sources-main-a-serving
-rm -rf <tmp>/work/containers/sources-main-a-standby/pricing-cache
-mkdir -p <tmp>/work/containers/sources-main-a-standby
-cp -a /opt/x/inputs/serving/pricing-cache <tmp>/work/containers/sources-main-a-standby/pricing-cache
-docker create --name sources-main-a-standby --hostname sources-main-a-standby --user 1001:1001 --entrypoint /app/sub2api --restart unless-stopped --memory 24g --cpus 12 --pids-limit 4096 --log-opt max-size=10m --log-opt max-file=3 --publish 127.0.0.1:9402:8080 --network app-data --network-alias sources-main-a-standby --network-alias sources-main-serving --label com.sources.deploy.slot=a --label com.sources.deploy.role=standby --label com.sources.deploy.created=<ts> --env-file /opt/x/serving.env -e SOURCES_PROCESS_ROLE=serving --mount type=bind,source=/state/main,target=/app/data --mount type=bind,source=<tmp>/work/containers/sources-main-a-standby/pricing-cache,target=/runtime/pricing-cache new@sha256:2
-docker network connect --alias sources-main-a-standby --alias sources-main-serving app-upstream sources-main-a-standby
-docker start sources-main-a-standby
 inspector old-bg
 docker create --name sources-main-a-background --hostname sources-main-a-background --user 1001:1001 --entrypoint /app/sub2api --restart unless-stopped --memory 24g --cpus 12 --pids-limit 4096 --log-opt max-size=10m --log-opt max-file=3 --publish 127.0.0.1:9403:8080 --network app-data --network-alias sources-main-a-background --label com.sources.deploy.slot=a --label com.sources.deploy.role=background --label com.sources.deploy.created=<ts> --env-file /opt/x/background.env -e SOURCES_PROCESS_ROLE=background --mount type=bind,source=/state/main,target=/app/data new@sha256:2
 docker network connect --alias sources-main-a-background app-upstream sources-main-a-background
@@ -2118,9 +2052,6 @@ inspector sources-main-a-serving
 inspector old-serving
 docker update --restart=no old-serving
 docker kill --signal=TERM old-serving
-inspector old-spare
-docker update --restart=no old-spare
-docker kill --signal=TERM old-spare
 """
 
     def normalised_commands(self):
@@ -2145,14 +2076,13 @@ docker kill --signal=TERM old-spare
         return lines
 
     def test_success_command_sequence_matches_base(self):
-        """A successful release runs the baseline commands, in order, with one
-        documented difference.
+        """A successful two-role release preserves the reviewed command order.
 
         The route is now written as two upstream blocks - serving, then admin -
         so each block is validated and reloaded on its own. That is exactly one
         more `nginx -t` + `nginx -s reload` pair, the admin write's own
-        (approved 2026-11-24). Every other call is unchanged, in the same order,
-        with no probe-specific `docker inspect`.
+        The baseline excludes the removed standby role; every remaining
+        call stays in order, with no probe-specific `docker inspect`.
         """
         base = self.BASE_SUCCESS_COMMANDS.splitlines()
         reloads = [i for i, line in enumerate(base) if line == "/usr/sbin/nginx -s reload"]
@@ -2199,49 +2129,17 @@ docker kill --signal=TERM old-spare
         self.assertEqual("failed", progress["phase"])
         self.assertIn("slot legacy's serving containers", progress["failed"])
 
-    def test_rollback_prewrite_standby_exit_does_not_affect_the_primary(self):
-        """Standby can exit during the primary probe without affecting routing."""
-        self.ops.memory_after_switch = 20 * GIB
-        target = self.cfg.slot_view("a")
 
-        def stop_standby():
-            self.ops.containers["old-spare"]["State"].update(Running=False, Status="exited")
-
-        with self.stop_during_probe(stop_standby, port=LEGACY["ports"]["serving"], step="guard"):
-            with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
-                self.deploy()
-        self.assertFalse(self.ops.containers["old-spare"]["State"]["Running"])
-        upstream = self.ops.files[self.cfg.upstream_file]
-        self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails", upstream)
-        self.assertNotIn(f"127.0.0.1:{LEGACY['ports']['standby']}", upstream)
-        self.assertIsNone(self.state()["in_progress"])
-
-    def test_manual_rollback_accepts_healthy_primary_without_standby(self):
-        """Invariant 3: a missing standby does not block returning to a healthy
-        previous primary."""
+    def test_manual_rollback_starts_only_the_previous_serving(self):
         self.deploy()
-        self.ops.containers.pop("old-spare")
+        self.ops.commands.clear()
         deploy.Deployer(self.cfg, self.ops).rollback()
-        upstream = self.ops.files[self.cfg.upstream_file]
-        self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails", upstream)
-        self.assertNotIn(f"127.0.0.1:{LEGACY['ports']['standby']}", upstream)
+        starts = [command[-1] for command in self.ops.commands if command[:2] == ["docker", "start"]]
+        self.assertEqual(["old-serving", "old-bg"], starts)
+        self.assertEqual(self.upstreams_for(LEGACY), self.ops.files[self.cfg.upstream_file])
         self.assertEqual("legacy", self.state()["current"]["slot"])
         self.assertIsNone(self.state()["in_progress"])
 
-    def test_manual_rollback_serves_from_the_primary_when_its_standby_never_becomes_ready(self):
-        """Invariant 3: the standby only decides whether it is written. A
-        container that exists but never becomes ready must not keep a healthy
-        previous primary from serving."""
-        self.deploy()
-        self.ops.unready_ports.add(LEGACY["ports"]["standby"])
-        deploy.Deployer(self.cfg, self.ops).rollback()
-        upstream = self.ops.files[self.cfg.upstream_file]
-        self.assertIn(f"127.0.0.1:{LEGACY['ports']['serving']} max_fails", upstream)
-        self.assertNotIn(f"127.0.0.1:{LEGACY['ports']['standby']}", upstream,
-                         "a standby that never became ready is not written as a backup")
-        self.assertEqual("legacy", self.state()["current"]["slot"])
-        self.assertIsNone(self.state()["in_progress"])
-        self.assertIn("did not become ready", "\n".join(self.ops.logs))
 
     def test_normal_release_does_not_write_a_background_that_stopped_before_the_write(self):
         """Invariant 1: the admin target has no fallback inside the file, so it
@@ -3601,7 +3499,6 @@ docker kill --signal=TERM old-spare
         previous_bg = current["containers"]["background"]
         candidate_bg = self.cfg.container("a", "background")
         candidate_serving = self.cfg.container("a", "serving")
-        candidate_standby = self.cfg.container("a", "standby")
         cleanup = ["docker", "update", "--restart=no"] if guard_failure else ["docker", "rm", "-f"]
         self.cfg.background_exit_timeout = 2
         self.ops.drain_seconds[candidate_bg] = 8
@@ -3617,7 +3514,7 @@ docker kill --signal=TERM old-spare
             nonlocal term_at
             if args == ["docker", "kill", "--signal=TERM", candidate_bg]:
                 term_at = self.ops.clock
-            if term_at is not None and args[:3] == cleanup and args[-1] in (candidate_serving, candidate_standby):
+            if term_at is not None and args[:3] == cleanup and args[-1] == candidate_serving:
                 cleanup_attempts.append(args[-1])
                 if args[-1] == candidate_serving:
                     self.assertTrue(self.ops.inspect(previous_bg)["State"]["Running"])
@@ -3642,7 +3539,7 @@ docker kill --signal=TERM old-spare
         self.assertFalse(self.ops.containers[candidate_bg]["State"]["Running"])
         if guard_failure:
             ports = current["ports"]
-            self.assertEqual(deploy.render_upstreams(ports["serving"], ports["standby"], ports["background"]),
+            self.assertEqual(deploy.render_upstreams(ports["serving"], ports["background"]),
                              self.ops.files[self.cfg.upstream_file])
             self.assertIn(candidate_serving, self.ops.containers)
         else:
@@ -3659,7 +3556,6 @@ docker kill --signal=TERM old-spare
         previous_bg = current["containers"]["background"]
         candidate_bg = self.cfg.container("a", "background")
         candidate_serving = self.cfg.container("a", "serving")
-        candidate_standby = self.cfg.container("a", "standby")
         self.cfg.background_exit_timeout = 2
         self.ops.drain_seconds[candidate_bg] = 8
         self.ops.memory_after_switch = 20 * GIB
@@ -3694,13 +3590,11 @@ docker kill --signal=TERM old-spare
             progress = self.state()["in_progress"]
             if removed:
                 self.assertIsNone(progress)
-                self.assertFalse(self.ops.containers[candidate_standby]["State"]["Running"])
             else:
                 self.assertIsNotNone(progress, "an unreadable serving state must leave a failure record")
                 self.assertIn("Incomplete serving cleanup", progress["failed"])
                 self.assertIn(candidate_serving, progress["failed"])
                 self.assertTrue(self.ops.containers[candidate_serving]["State"]["Running"])
-                self.assertTrue(self.ops.containers[candidate_standby]["State"]["Running"])
         self.assertTrue(self.ops.containers[previous_bg]["State"]["Running"])
         self.assertFalse(self.ops.containers[candidate_bg]["State"]["Running"])
         self.assertEqual(1, len(lists))
@@ -3916,7 +3810,7 @@ docker kill --signal=TERM old-spare
         reasons = {a["name"]: a["alert"] for a in alerts}
         self.assertEqual(["active_http"], reasons["old-serving"])
         self.assertEqual(["memory"], reasons["old-bg"])
-        self.assertNotIn("old-spare", reasons)
+        self.assertEqual({"old-serving", "old-bg"}, set(reasons))
 
     def test_adopt_writes_config_and_never_logs_secrets(self):
         ops = FakeOps(self.tmp)
@@ -3933,13 +3827,12 @@ docker kill --signal=TERM old-spare
         env = [f"DATABASE_PASSWORD={SECRET}", "PATH=/bin", "SOURCES_PROCESS_ROLE=serving",
                "SOURCES_MEDIA_ENGINE_ADMISSION_STATE_FILE=/runtime/admission/state.json", "TZ=Asia/Shanghai"]
         ops.add("old-serving", 9426, env=env, mounts=mounts)
-        ops.add("old-spare", 9428, env=env, mounts=mounts)
         ops.add("old-bg", 9430, env=env, mounts=bg_mounts)
         work = self.tmp / "adopt"
         cfg_path = str(self.tmp / "main.json")
         ops.write_file_atomic = lambda path, text, mode=0o644: Path(path).parent.mkdir(parents=True, exist_ok=True) \
             or Path(path).write_text(text)
-        deploy.adopt(cfg_path, ops, "old-serving", "old-spare", "old-bg", str(work),
+        deploy.adopt(cfg_path, ops, "old-serving", None, "old-bg", str(work),
                      "https://example.com/health")
 
         self.assertNotIn(SECRET, "\n".join(ops.logs))
@@ -4059,22 +3952,6 @@ docker kill --signal=TERM old-spare
                          "the admin move's evidence still names the previous move")
         self.assertEqual("legacy", route["admin_move"]["slot"])
 
-    def test_a_rollback_survives_an_unreadable_old_standby(self):
-        """A3: the old standby only decides whether it is written. Failing to
-        read its state must not stop traffic from returning to the old primary."""
-        self.deploy()
-        inspect = self.ops.inspect
-
-        def timeout(name, **kwargs):
-            if name == "old-spare":
-                from subprocess import TimeoutExpired
-                raise TimeoutExpired(["docker", "inspect", name], 30)
-            return inspect(name, **kwargs)
-
-        with mock.patch.object(self.ops, "inspect", timeout):
-            deploy.Deployer(self.cfg, self.ops).rollback()
-        serving_ports, _ = deploy.loaded_upstream_ports(self.ops.loaded_upstreams)
-        self.assertEqual([LEGACY["ports"]["serving"]], serving_ports)
 
     def test_watch_names_a_current_container_docker_confirms_is_gone(self):
         """A current-slot container that Docker confirms does not exist is an
@@ -4082,7 +3959,7 @@ docker kill --signal=TERM old-spare
         container that is not there."""
         self.deploy()
         current = self.state()["current"]
-        name = current["containers"]["standby"]
+        name = current["containers"]["serving"]
         self.ops.containers.pop(name, None)
         alerts = deploy.watch_once(self.cfg, self.ops, {})
         named = [a for a in alerts if a.get("name") == name]
@@ -4131,26 +4008,6 @@ docker kill --signal=TERM old-spare
         # what must not happen is the run looking successful.
         self.assertEqual("failed", self.history()[-1]["result"])
 
-    def test_a_rollback_survives_an_unreadable_old_standby_token(self):
-        """A3: the old standby's token file is unreadable, so its readiness
-        cannot be checked. That is "skip the standby", not "stop the rollback"."""
-        self.deploy()
-        previous = self.state()["previous"]
-        previous.setdefault("runtime_token_files", {})["standby"] = "/fixture/standby.token"
-        state = self.state()
-        state["previous"] = previous
-        deploy.save_state(self.cfg, state)
-        read_text = self.ops.read_text
-
-        def unreadable(path):
-            if path == "/fixture/standby.token":
-                raise PermissionError("fixture: old standby runtime token cannot be read")
-            return read_text(path)
-
-        with mock.patch.object(self.ops, "read_text", unreadable):
-            deploy.Deployer(self.cfg, self.ops).rollback()
-        self.assertEqual([LEGACY["ports"]["serving"]],
-                         deploy.loaded_upstream_ports(self.ops.loaded_upstreams)[0])
 
 
     def test_an_unanswered_reload_keeps_the_candidate_that_may_be_serving(self):
@@ -4181,86 +4038,12 @@ docker kill --signal=TERM old-spare
                          "status must describe the route that was written, not a stale file")
 
 
-    def assert_a_slow_old_standby_does_not_block_the_old_primary(self, *, automatic):
-        if automatic:
-            self.ops.memory_after_switch = 20 * GIB
-        else:
-            self.deploy()
-        standby_port = LEGACY["ports"]["standby"]
-        primary_port = LEGACY["ports"]["serving"]
-        real_http = self.ops.http_json
-        fired = []
-
-        def http_json(url, **kwargs):
-            progress = self.state().get("in_progress") or {}
-            step = "guard" if automatic else "switch"
-            if (not fired and progress.get("step") == step
-                    and url == f"http://127.0.0.1:{standby_port}/internal/sources/runtime"):
-                fired.append(True)
-                # A standby response that runs to the snapshot deadline: the
-                # shared budget is gone by the time the primary is reached.
-                self.ops.clock += deploy.PROBE_BUDGET_SECONDS
-                return 0, None
-            return real_http(url, **kwargs)
-
-        with mock.patch.object(self.ops, "http_json", http_json):
-            if automatic:
-                with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
-                    self.deploy()
-            else:
-                deploy.Deployer(self.cfg, self.ops).rollback()
-        self.assertFalse(fired, "route publication must not probe the standby")
-        self.assertIsNone(self.state()["in_progress"])
-        self.assertEqual(200, real_http(f"http://127.0.0.1:{primary_port}/health")[0])
-        ports = deploy.loaded_upstream_ports(self.ops.loaded_upstreams)[0]
-        self.assertEqual([primary_port], ports,
-                         "a slow standby kept traffic off the healthy old primary")
-
-    def test_guard_rollback_slow_old_standby_does_not_block_healthy_primary(self):
-        self.assert_a_slow_old_standby_does_not_block_the_old_primary(automatic=True)
-
-    def test_manual_rollback_slow_old_standby_does_not_block_healthy_primary(self):
-        self.assert_a_slow_old_standby_does_not_block_the_old_primary(automatic=False)
 
 
-    def assert_a_standby_past_the_ttl_does_not_block_the_old_primary(self, *, automatic):
-        if automatic:
-            self.ops.memory_after_switch = 20 * GIB
-        else:
-            self.deploy()
-        standby_port = LEGACY["ports"]["standby"]
-        primary_port = LEGACY["ports"]["serving"]
-        real_http = self.ops.http_json
-        fired = []
 
-        def http_json(url, **kwargs):
-            progress = self.state().get("in_progress") or {}
-            step = "guard" if automatic else "switch"
-            if (not fired and progress.get("step") == step
-                    and url == f"http://127.0.0.1:{standby_port}/health"):
-                fired.append(True)
-                # Long enough that this pair answers past the snapshot TTL.
-                self.ops.clock += deploy.SNAPSHOT_TTL_SECONDS + 1
-                return 0, None
-            return real_http(url, **kwargs)
 
-        with mock.patch.object(self.ops, "http_json", http_json):
-            if automatic:
-                with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
-                    self.deploy()
-            else:
-                deploy.Deployer(self.cfg, self.ops).rollback()
-        self.assertFalse(fired, "route publication must not probe the standby")
-        self.assertIsNone(self.state()["in_progress"])
-        ports = deploy.loaded_upstream_ports(self.ops.loaded_upstreams)[0]
-        self.assertEqual([primary_port], ports,
-                         "a standby older than the TTL kept traffic off the healthy old primary")
 
-    def test_guard_rollback_standby_past_the_ttl_does_not_block_healthy_primary(self):
-        self.assert_a_standby_past_the_ttl_does_not_block_the_old_primary(automatic=True)
 
-    def test_manual_rollback_standby_past_the_ttl_does_not_block_healthy_primary(self):
-        self.assert_a_standby_past_the_ttl_does_not_block_the_old_primary(automatic=False)
 
     def test_rebuilding_a_missing_upstream_file_records_the_admin_move(self):
         """A4: creating the file also names an admin upstream, so the move must
@@ -4334,7 +4117,7 @@ class HoldTest(unittest.TestCase):
         for role, name in LEGACY["containers"].items():
             self.ops.add(name, LEGACY["ports"][role])
             self.ops.containers[name]["role"] = "background" if role == "background" else "serving"
-        self.upstream = deploy.render_upstreams(*(LEGACY["ports"][role] for role in deploy.ROLES))
+        self.upstream = deploy.render_upstreams(LEGACY["ports"]["serving"], LEGACY["ports"]["background"])
         self.ops.files[self.cfg.upstream_file] = self.upstream
         for path in self.cfg.env_files.values():
             self.ops.files[path] = "SETTING=placeholder\n"
@@ -4412,16 +4195,16 @@ class HoldTest(unittest.TestCase):
         reload = self.ops.mutations.index([self.cfg.nginx_bin, "-s", "reload"])
         self.assertLess(term, start)
         self.assertLess(start, reload)
-        self.assertEqual(deploy.render_upstreams(*(current["ports"][role] for role in deploy.ROLES)),
+        self.assertEqual(deploy.render_upstreams(current["ports"]["serving"], current["ports"]["background"]),
                          self.ops.files[self.cfg.upstream_file])
         history = [json.loads(line) for line in Path(self.cfg.history_file).read_text().splitlines()]
         self.assertEqual(["held", "ok"], [line["result"] for line in history])
         self.assertEqual(["background handoff", "switch", "guard", "retire previous serving"],
                          [entry["step"] for entry in history[-1]["steps"][-4:]])
 
-    def test_resume_rejects_unhealthy_standby_before_changing_anything(self):
+    def test_resume_rejects_unhealthy_serving_before_changing_anything(self):
         held = self.hold()
-        port = held["target"]["ports"]["standby"]
+        port = held["target"]["ports"]["serving"]
         state_file = Path(self.cfg.state_file)
         saved = state_file.read_bytes()
         http = self.ops.http_json
@@ -4436,7 +4219,7 @@ class HoldTest(unittest.TestCase):
             result, error = self.cli("resume")
         self.assertEqual(1, result)
         self.assertIn("Pause retained", error)
-        self.assertIn("held standby is unhealthy", error)
+        self.assertIn("held serving is unhealthy", error)
         self.assertEqual([], self.ops.mutations)
         self.assertEqual(saved, state_file.read_bytes())
         self.assertEqual(self.upstream, self.ops.files[self.cfg.upstream_file])
@@ -4459,12 +4242,12 @@ class HoldTest(unittest.TestCase):
                 self.assertEqual([], self.ops.mutations)
                 self.assertEqual(held, self.state()["in_progress"])
 
-    def test_hold_requires_both_candidates_to_answer_health_before_exiting_successfully(self):
-        standby_port = self.cfg.slots["a"]["standby"]
+    def test_hold_requires_the_candidate_to_answer_health_before_exiting_successfully(self):
+        serving_port = self.cfg.slots["a"]["serving"]
         http = self.ops.http_json
 
         def unhealthy(url, **kwargs):
-            if url.endswith(f":{standby_port}/health"):
+            if url.endswith(f":{serving_port}/health"):
                 return 503, None
             return http(url, **kwargs)
 
@@ -4479,21 +4262,21 @@ class HoldTest(unittest.TestCase):
 
     def test_abort_reports_and_retries_partial_cleanup_by_container_id(self):
         held = self.hold()
-        standby = held["target"]["containers"]["standby"]
+        serving = held["target"]["containers"]["serving"]
         run = self.ops.run
 
         def fail_removal(args, **kwargs):
-            if args == ["docker", "rm", held["containers"]["standby"]]:
+            if args == ["docker", "rm", held["containers"]["serving"]]:
                 raise deploy.DeployError("fixture removal failed")
             return run(args, **kwargs)
 
         with mock.patch.object(self.ops, "run", side_effect=fail_removal):
             result, error = self.cli("abort")
         self.assertEqual(1, result)
-        self.assertIn("phase=aborting, serving=missing, standby=exited", error)
+        self.assertIn("phase=aborting, serving=exited", error)
         self.assertEqual("aborting", self.state()["in_progress"]["phase"])
         self.assertIn("fixture removal failed", self.state()["in_progress"]["reason"])
-        self.assertEqual("exited", deploy.status(self.cfg, self.ops)["in_progress"]["live_containers"]["standby"]["status"])
+        self.assertEqual("exited", deploy.status(self.cfg, self.ops)["in_progress"]["live_containers"]["serving"]["status"])
         self.assertIn(["abort_incomplete"], [a["alert"] for a in deploy.watch_once(self.cfg, self.ops, {})])
         self.assertIn("Retry 'abort'", self.cli("resume")[1])
         self.assertEqual((0, ""), self.cli("abort"))
@@ -4502,8 +4285,8 @@ class HoldTest(unittest.TestCase):
         self.assertEqual(LEGACY, self.state()["current"])
         self.assertEqual(self.upstream, self.ops.files[self.cfg.upstream_file])
         self.assertTrue(self.ops.migrated)
-        self.assertIn(["docker", "rm", held["containers"]["standby"]], self.ops.mutations)
-        self.assertNotIn(standby, self.ops.containers)
+        self.assertIn(["docker", "rm", held["containers"]["serving"]], self.ops.mutations)
+        self.assertNotIn(serving, self.ops.containers)
 
     def test_abort_leaves_a_replacement_container_alone(self):
         held = self.hold()
@@ -4549,7 +4332,7 @@ class HoldTest(unittest.TestCase):
             self.assertTrue(candidate["ready"])
             self.assertEqual(200, candidate["health"])
 
-        port = held["target"]["ports"]["standby"]
+        port = held["target"]["ports"]["serving"]
         http = self.ops.http_json
 
         def unhealthy(url, **kwargs):
@@ -4560,21 +4343,20 @@ class HoldTest(unittest.TestCase):
         with mock.patch.object(self.ops, "http_json", side_effect=unhealthy):
             paused = deploy.status(self.cfg, self.ops)["in_progress"]
         self.assertEqual("held", paused["phase"])
-        self.assertTrue(paused["live_containers"]["serving"]["ready"])
-        standby = paused["live_containers"]["standby"]
-        self.assertEqual("running", standby["status"])
-        self.assertFalse(standby["ready"])
-        self.assertEqual(503, standby["health"])
-        self.assertIn("standby", paused["warning"])
+        serving = paused["live_containers"]["serving"]
+        self.assertEqual("running", serving["status"])
+        self.assertFalse(serving["ready"])
+        self.assertEqual(503, serving["health"])
+        self.assertIn("serving", paused["warning"])
         self.assertIn("'abort'", paused["warning"])
         self.assertEqual(held, self.state()["in_progress"])
 
         # A successful /health alone does not prove the expected serving role.
         candidate = self.ops.by_port(port)
         with mock.patch.dict(candidate, {"role": "background"}):
-            standby = deploy.status(self.cfg, self.ops)["in_progress"]["live_containers"]["standby"]
-        self.assertEqual(200, standby["health"])
-        self.assertFalse(standby["ready"])
+            serving = deploy.status(self.cfg, self.ops)["in_progress"]["live_containers"]["serving"]
+        self.assertEqual(200, serving["health"])
+        self.assertFalse(serving["ready"])
 
     def test_reports_release_interrupted_after_resume_releases_its_lock(self):
         held = self.hold()

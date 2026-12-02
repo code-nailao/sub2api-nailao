@@ -44,6 +44,11 @@ class RouteSyncTest(unittest.TestCase):
         self.ops = FakeOps(self.tmp)
         self.ops.upstream_file = self.cfg.upstream_file
         self.current = copy.deepcopy(LEGACY)
+        # Route reconciliation must remain usable before explicit state migration.
+        # Keep this old topology independent of the normal two-role fixture.
+        self.current["containers"]["standby"] = "old-spare"
+        self.current["ports"]["standby"] = 9428
+        self.current["runtime_token_files"]["standby"] = "/legacy/s/runtime.token"
         for role, name in self.current["containers"].items():
             self.ops.add(name, self.current["ports"][role])
             self.ops.containers[name]["role"] = "background" if role == "background" else "serving"
