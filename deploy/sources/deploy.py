@@ -1245,6 +1245,12 @@ class Deployer:
         self._loaded = text
         self._last_write_at = self.ops.monotonic()
 
+    def install_upstreams(self, text: str) -> None:
+        """Bridge for an older Portal module during a tool directory upgrade."""
+        if isinstance(self.cfg, Config) or not getattr(self.cfg, "upstream_name", None):
+            raise RouteRefused("Main route writes require a verified route snapshot")
+        self._install(text)
+
     def current_upstreams(self) -> str | None:
         try:
             return self.ops.read_text(self.cfg.upstream_file)

@@ -25,6 +25,7 @@ class LegacyOps(deploy.Ops):
         self.commands = []
         self.writes = []
         self.containers = {}
+        self.images = {}
         self.runtime = {}
         self.runtime_reads = 0
         self.drain_requests = []
@@ -38,6 +39,9 @@ class LegacyOps(deploy.Ops):
         self.nginx_dump = None
         self.upstream_file = None
         self.processes = "101 1 nginx: master process nginx\n102 101 nginx: worker process\n"
+        self.boot_id = "synthetic-boot"
+        self.proc = {101: (1, 50), 102: (101, 250)}
+        self.network_members_override = None
 
     def add(self, name, port, *, running=True, image_ref="example/image@sha256:old"):
         cid = hashlib.sha256(name.encode()).hexdigest()
@@ -50,7 +54,8 @@ class LegacyOps(deploy.Ops):
                            "PortBindings": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]}},
             "NetworkSettings": {"Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]},
                                 "Networks": {"example-network": {
-                "Aliases": [name, "example-serving"], "IPAddress": "192.0.2.10"}}},
+                "Aliases": [name, "example-serving"], "DNSNames": [name], "IPAddress": "192.0.2.10",
+                "NetworkID": "synthetic-network-id", "EndpointID": f"endpoint-{name}"}}},
             "port": port,
         }
         self.runtime[name] = {"instance_id": "instance-" + name, "role": "serving",
@@ -82,7 +87,20 @@ class LegacyOps(deploy.Ops):
         if self.dry_run and mutate:
             return subprocess.CompletedProcess(args, 0, "", "")
         output = ""
-        if args[:3] == ["docker", "container", "ls"]:
+        if args[:3] == ["docker", "image", "inspect"]:
+            image = self.images.get(args[-1])
+            return subprocess.CompletedProcess(args, 0 if image else 1, (image or "") + "\n", "")
+        if args[:3] == ["docker", "network", "inspect"]:
+            containers = {}
+            for name, info in self.containers.items():
+                endpoint = info["NetworkSettings"]["Networks"].get("example-network")
+                if info["State"]["Running"] and endpoint:
+                    containers[info["Id"]] = {"Name": name, "EndpointID": endpoint["EndpointID"]}
+            if self.network_members_override is not None:
+                containers = self.network_members_override
+            output = json.dumps([{"Name": name, "Id": "synthetic-network-id", "Containers": containers}
+                                 for name in args[3:]])
+        elif args[:3] == ["docker", "container", "ls"]:
             output = "\n".join(c["Id"] if args[-1] == "{{.ID}}" else name
                                for name, c in self.containers.items())
         elif args[:2] == ["docker", "update"]:
@@ -129,6 +147,18 @@ class LegacyOps(deploy.Ops):
             if self.runtime_hook:
                 self.runtime_hook(name, self.runtime_reads)
         return 200, copy.deepcopy(runtime)
+
+    def read_text(self, path):
+        if path == "/proc/sys/kernel/random/boot_id":
+            return self.boot_id + "\n"
+        if path.startswith("/proc/") and path.endswith("/stat"):
+            pid = int(path.split("/")[2])
+            if pid not in self.proc:
+                raise FileNotFoundError(path)
+            parent, ticks = self.proc[pid]
+            fields = ["S", str(parent), *(["0"] * 17), str(ticks)]
+            return f"{pid} (nginx (synthetic)) " + " ".join(fields) + "\n"
+        return super().read_text(path)
 
     def write_file_atomic(self, path, text, mode=0o644):
         self.writes.append(path)
@@ -183,7 +213,7 @@ class LegacyStandbyTest(unittest.TestCase):
                           "slots": {"a": self.current, "b": self.previous}, "in_progress": None,
                           "last_route": {"serving": {"backup": {"port": 12002}}},
                           "last_route_sync": {"result": "ok", "slot": "a", "after_sha256": self.route_hash(),
-                                              "finished_at": deploy.now()}}
+                                              "finished_at": deploy.now(), "changed": False}}
         deploy.save_state(self.cfg, self.old_state)
 
     def view(self, slot):
@@ -207,8 +237,15 @@ class LegacyStandbyTest(unittest.TestCase):
         legacy.migrate_state(self.deployer)
 
     def evidence(self, **overrides):
+        checked = dt.datetime.now(dt.timezone.utc).isoformat()
+        dump = self.ops.nginx_dump if self.ops.nginx_dump is not None else Path(self.cfg.upstream_file).read_text()
         payload = {"container_id": self.cid, "image_id": self.ops.containers[self.name]["Image"],
-                   "upstream_sha256": self.route_hash(), "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                   "upstream_sha256": self.route_hash(), "checked_at": checked,
+                   "nginx_reload": {"observed": True, "note": "Synthetic reload accepted and observed",
+                                    "observed_at": checked, "config_sha256": hashlib.sha256(dump.encode()).hexdigest(),
+                                    "boot_id": "synthetic-boot", "master_pid": 101, "master_started_ticks": 50,
+                                    "reload_started_ticks": 200, "before_workers": {"103": 100},
+                                    "after_workers": {"102": 250}},
                    "external_routes_verified": True,
                    "external_routes_note": "Synthetic ingress routes to the single serving instance.",
                    "internal_clients_verified": True,
@@ -392,6 +429,25 @@ class LegacyStandbyTest(unittest.TestCase):
                 self.ops.containers[self.name] = saved
                 self.ops.inspect_unknown.clear()
 
+    def test_migration_resolves_recorded_ref_for_container_created_by_image_id(self):
+        item = self.ops.containers[self.name]
+        item["Config"]["Image"] = item["Image"]
+        self.ops.images[self.current["image"]] = item["Image"]
+        self.migrate()
+        self.assertEqual(item["Image"], self.entry()["image_id"])
+        self.assertEqual(self.current["image"], self.entry()["image_ref"])
+        self.assertEqual([], self.mutations())
+
+    def test_migration_refuses_a_recorded_ref_that_resolves_to_different_image_id(self):
+        item = self.ops.containers[self.name]
+        item["Config"]["Image"] = item["Image"]
+        self.ops.images[self.current["image"]] = "sha256:" + "9" * 64
+        before = Path(self.cfg.state_file).read_bytes()
+        with self.assertRaisesRegex(deploy.DeployError, "does not match the recorded release"):
+            self.migrate()
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        self.assertEqual([], self.mutations())
+
     def test_inconsistent_duplicate_reference_refuses_migration(self):
         state = self.state()
         state["slots"]["a"]["ports"]["standby"] += 1
@@ -429,6 +485,85 @@ class LegacyStandbyTest(unittest.TestCase):
         with self.assertRaises(deploy.DeployError):
             self.retire()
         self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        self.assertEqual([], self.mutations())
+
+    def test_live_shared_docker_alias_blocks_even_with_manual_evidence_and_idle_runtime(self):
+        self.migrate()
+        self.ops.containers[self.name]["NetworkSettings"]["Networks"]["example-network"]["Aliases"].append(
+            self.cfg.serving_alias)
+        with self.assertRaisesRegex(deploy.DeployError, "shared serving alias"):
+            self.retire()
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_previous_shared_alias_is_checked_after_config_changes(self):
+        old_alias = self.cfg.serving_alias
+        self.migrate()
+        self.cfg.serving_alias = "different-serving"
+        self.ops.containers[self.name]["NetworkSettings"]["Networks"]["example-network"]["Aliases"].append(old_alias)
+        with self.assertRaisesRegex(deploy.DeployError, "shared serving alias"):
+            self.retire()
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_alias_reattach_after_drain_blocks_term_even_with_idle_runtime(self):
+        self.migrate()
+
+        def attach(args):
+            if args[:2] == ["docker", "update"]:
+                endpoint = self.ops.containers[self.name]["NetworkSettings"]["Networks"]["example-network"]
+                endpoint["DNSNames"].append(self.cfg.serving_alias.upper() + ".")
+
+        self.ops.command_hook = attach
+        with self.assertRaisesRegex(deploy.DeployError, "shared serving alias"):
+            self.retire()
+        self.assertEqual(1, len(self.ops.drain_requests))
+        self.assert_no_signal_or_remove()
+        self.assertTrue(self.ops.containers[self.name]["State"]["Running"])
+
+    def test_disagreement_in_live_docker_network_membership_blocks_drain(self):
+        self.migrate()
+        self.ops.network_members_override = {}
+        with self.assertRaisesRegex(deploy.DeployError, "Docker network and container disagree"):
+            self.retire()
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_noop_route_receipt_does_not_prove_live_nginx_reload(self):
+        self.migrate()
+        for changed in (False, True):
+            with self.subTest(route_sync_changed=changed):
+                state = self.state()
+                state["last_route_sync"]["changed"] = changed
+                deploy.save_state(self.cfg, state)
+                with self.assertRaisesRegex(deploy.DeployError, "observed Nginx reload"):
+                    self.retire(evidence_file=self.evidence(nginx_reload=None))
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_worker_without_shutdown_title_still_blocks_if_its_old_pid_exists(self):
+        self.migrate()
+        self.ops.proc[103] = (101, 100)
+        with self.assertRaisesRegex(deploy.DeployError, "pre-reload Nginx worker PID still exists"):
+            self.retire()
+        self.assertEqual([], self.ops.drain_requests)
+        self.assertEqual([], self.mutations())
+
+    def test_reload_proof_requires_same_master_full_config_and_new_worker_start(self):
+        self.migrate()
+        path = self.evidence()
+        original = json.loads(Path(path).read_text())["nginx_reload"]
+        changes = (({"boot_id": "wrong-boot"}, "master process and boot"),
+                   ({"master_started_ticks": 40}, "master process and boot"),
+                   ({"config_sha256": "wrong-config"}, "full configuration"),
+                   ({"after_workers": {"102": 200}}, "distinguish old and new"),
+                   ({"after_workers": {"102": 251}}, "current Nginx worker generation"))
+        for override, error in changes:
+            with self.subTest(override=override):
+                path = self.evidence(nginx_reload={**original, **override})
+                with self.assertRaisesRegex(deploy.DeployError, error):
+                    self.retire(evidence_file=path)
+        self.assertEqual([], self.ops.drain_requests)
         self.assertEqual([], self.mutations())
 
     def test_default_retirement_drains_then_stops_and_retains_exact_id(self):
@@ -715,7 +850,7 @@ class LegacyStandbyTest(unittest.TestCase):
                 self.ops.processes = self.ops.processes.replace("102 101", "104 101")
 
         self.ops.command_hook = reload_while_draining
-        with self.assertRaisesRegex(deploy.DeployError, "Nginx workers changed before TERM"):
+        with self.assertRaisesRegex(deploy.DeployError, "current Nginx worker generation"):
             self.retire()
         self.assert_no_signal_or_remove()
         self.assertTrue(self.ops.containers[self.name]["State"]["Running"])

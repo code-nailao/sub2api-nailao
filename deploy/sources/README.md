@@ -101,7 +101,7 @@ ssh <host> 'sudo -n /opt/sources-deploy/bin/deploy.py status'
 
 旧状态在新的发布、回滚或暂停恢复前必须运行 `migrate-state`。它持有同一发布锁，拒绝任何未结束的操作，保存原状态和精确遗留身份清单；不改变容器。旧 `slots.*.standby` 配置可继续读取，新槽位只创建 serving 与 background。`status` / `watch` 始终只读。
 
-遗留容器通过 `retire-legacy --container-id <RECORDED_ID>` 逐个处理，默认只停止并保留；验收后才可另加 `--remove` 删除。运行中容器需要实际外部路由、旧 worker、内部调用和完整排空计数证据。不能按名称通配符清理，也不能通过清理失败回滚健康的新服务。命令、证据字段及回退边界见 [旧状态迁移](LEGACY-STATE.md)。
+遗留容器通过 `retire-legacy --container-id <RECORDED_ID>` 逐个处理，默认只停止并保留；验收后才可另加 `--remove` 删除。运行中容器需要实际外部路由、真实 reload 的 worker 代际、Docker 共享别名脱离、内部调用和完整排空计数证据。不能按名称通配符清理，也不能通过清理失败回滚健康的新服务。命令、证据字段及回退边界见 [旧状态迁移](LEGACY-STATE.md)。
 
 ## 已知限制
 

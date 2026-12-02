@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import subprocess
@@ -10,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import deploy  # noqa: E402
 import portal  # noqa: E402
-from test_deploy import FakeOps  # noqa: E402
+from test_deploy import FakeOps, make_config as make_main_config  # noqa: E402
 
 SECRET = "portal-secret-value-do-not-print"
 OLD = "portal-old"
@@ -229,6 +230,48 @@ class PortalTest(unittest.TestCase):
                 and c[-1] == OLD]
 
     # happy path ---------------------------------------------------------------------
+    def test_portal_cutover_and_recovery_with_old_and_new_entrypoint_pairs(self):
+        write = deploy.Deployer._install
+
+        def old_portal_install(tool, port):
+            tool.install_upstreams(portal.render_upstream(tool.cfg.upstream_name, port))
+
+        for old_deploy in (False, True):
+            for old_portal in (False, True):
+                with self.subTest(old_deploy=old_deploy, old_portal=old_portal), contextlib.ExitStack() as stack:
+                    if old_deploy:
+                        stack.enter_context(mock.patch.object(deploy.Deployer, "_install", None))
+                        stack.enter_context(mock.patch.object(deploy.Deployer, "install_upstreams", write))
+                    if old_portal:
+                        stack.enter_context(mock.patch.object(portal.PortalDeployer, "install", old_portal_install))
+                    else:
+                        # Do not use the compatibility name when the new entrypoint is present.
+                        if not old_deploy:
+                            stack.enter_context(mock.patch.object(deploy.Deployer, "install_upstreams",
+                                                                  side_effect=AssertionError("old entrypoint used")))
+                    self.fresh()
+                    self.deploy()
+                    self.assertEqual(NEW_A, self.state()["current"]["container"])
+                    self.assertEqual(portal.render_upstream(self.cfg.upstream_name, PORT_A), self.upstream())
+                    self.assertEqual(1, self.ops.commands.count([self.cfg.nginx_bin, "-s", "reload"]))
+                    self.fresh()
+                    self.ops.on_reload.append(lambda: self.ops.unhealthy_ports.add(PORT_A))
+                    with self.assertRaisesRegex(deploy.DeployError, "previous Portal .* is serving again"):
+                        self.deploy()
+                    self.assertIsNone(self.state()["in_progress"])
+                    self.assertEqual(OLD, self.state()["current"]["container"])
+                    self.assertEqual(portal.render_upstream(self.cfg.upstream_name, PORT_OLD), self.upstream())
+                    self.assertTrue(self.running(OLD))
+                    self.assertFalse(self.running(NEW_A))
+                    self.assertEqual(2, self.ops.commands.count([self.cfg.nginx_bin, "-s", "reload"]))
+
+    def test_main_cannot_use_portal_raw_install_compatibility_method(self):
+        tool = deploy.Deployer(make_main_config(self.tmp), self.ops)
+        with self.assertRaisesRegex(deploy.RouteRefused, "verified route snapshot"):
+            tool.install_upstreams("unused route")
+        self.assertEqual([], self.ops.commands)
+        self.assertEqual([], self.ops.writes)
+
     def test_happy_path_order_and_result(self):
         self.deploy()
         create = next(c for c in self.ops.commands if c[:2] == ["docker", "create"] and NEW_A in c)

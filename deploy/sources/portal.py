@@ -356,7 +356,12 @@ class PortalDeployer(deploy.Deployer):
             return None
 
     def install(self, port: int) -> None:
-        self._install(render_upstream(self.cfg.upstream_name, port))
+        # A process that already loaded the older Main entrypoint can import
+        # this module after the tool files are replaced.
+        install = getattr(self, "_install", None)
+        if install is None:
+            install = self.install_upstreams
+        install(render_upstream(self.cfg.upstream_name, port))
 
     # steps ------------------------------------------------------------------------
     def preflight(self, current: dict[str, Any], previous: dict[str, Any] | None,  # type: ignore[override]

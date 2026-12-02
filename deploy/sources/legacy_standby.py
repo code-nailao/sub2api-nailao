@@ -56,6 +56,7 @@ def _idle_release(state: dict[str, Any]) -> None:
 
 def _network_snapshot(info: dict[str, Any]) -> dict[str, Any]:
     return {name: {"aliases": endpoint.get("Aliases") or [],
+                   "dns_names": endpoint.get("DNSNames") or [],
                    "address": endpoint.get("IPAddress") or "",
                    "address_v6": endpoint.get("GlobalIPv6Address") or ""}
             for name, endpoint in (info.get("NetworkSettings", {}).get("Networks") or {}).items()}
@@ -69,6 +70,21 @@ def _verify_port(info: dict[str, Any], port: int) -> None:
     if (host.get("NetworkMode") == "host" or configured != expected
             or ((info.get("State") or {}).get("Running") and published != expected)):
         raise deploy.DeployError("legacy runtime port is not bound exclusively to the recorded loopback endpoint")
+
+
+def _matches_release_image(ops: deploy.Ops, info: dict[str, Any], image_ref: Any) -> bool:
+    if not isinstance(image_ref, str) or not image_ref or image_ref.startswith("-"):
+        return False
+    if image_ref in (info["Image"], (info.get("Config") or {}).get("Image")):
+        return True
+    # A tested hold can create/activate its container by local ID while its
+    # release view keeps the original ref. Do not pull or retag during migration.
+    try:
+        local = ops.run(["docker", "image", "inspect", "--format", "{{.Id}}", image_ref], mutate=False,
+                        check=False, timeout=deploy.DOCKER_STATUS_TIMEOUT_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return local.returncode == 0 and local.stdout.strip() == info["Image"]
 
 
 def migrate_state(deployer: deploy.Deployer) -> None:
@@ -127,15 +143,14 @@ def migrate_state(deployer: deploy.Deployer) -> None:
                         or not isinstance(image_id, str) or not IMAGE_ID.fullmatch(image_id)
                         or type((info.get("State") or {}).get("Running")) is not bool):
                     raise deploy.DeployError("incomplete Docker identity; state left unchanged")
-            if info is not None and (info.get("Name", "").lstrip("/") != name
-                                     or (declaration["image_ref"] and declaration["image_ref"] not in
-                                         (info.get("Image"), (info.get("Config") or {}).get("Image")))):
+            if info is not None and (info.get("Name") != "/" + name
+                                     or not _matches_release_image(ops, info, declaration["image_ref"])):
                 raise deploy.DeployError("Docker identity does not match the recorded release; state left unchanged")
             if info is not None:
                 _verify_port(info, port)
             item = {**declaration, "container_id": info.get("Id") if info else None,
                     "image_id": info.get("Image") if info else None, "sources": [], "slots": [],
-                    "networks": _network_snapshot(info or {}),
+                    "networks": _network_snapshot(info or {}), "serving_alias": cfg.serving_alias,
                     "original_restart_policy": (info or {}).get("HostConfig", {}).get("RestartPolicy"),
                     "phase": "missing" if missing else "recorded",
                     "observed_running": info["State"]["Running"] if info else None,
@@ -195,6 +210,71 @@ def _identity(deployer: deploy.Deployer, entry: dict[str, Any], deadline: float)
     return None
 
 
+def _docker_endpoints(info: dict[str, Any]) -> dict[str, Any]:
+    endpoints = (info.get("NetworkSettings") or {}).get("Networks")
+    if (not isinstance(endpoints, dict) or any(not name or not isinstance(ep, dict)
+                                              for name, ep in endpoints.items())):
+        raise deploy.DeployError("cannot verify live Docker network endpoints for the legacy ID")
+    return endpoints
+
+
+def _shared_aliases(deployer: deploy.Deployer, entry: dict[str, Any]) -> set[str]:
+    return {alias.rstrip(".").casefold() for alias in (deployer.cfg.serving_alias, entry.get("serving_alias")) if alias}
+
+
+def _reject_shared_alias(info: dict[str, Any], aliases: set[str]) -> None:
+    if not aliases:
+        return
+    for endpoint in _docker_endpoints(info).values():
+        if "Aliases" not in endpoint and "DNSNames" not in endpoint:
+            raise deploy.DeployError("Docker endpoint DNS aliases could not be verified")
+        names = [info["Name"].lstrip("/"), (info.get("Config") or {}).get("Hostname") or ""]
+        for key in ("Aliases", "DNSNames"):
+            values = endpoint.get(key)
+            if values is not None and (not isinstance(values, list) or not all(isinstance(v, str) for v in values)):
+                raise deploy.DeployError("Docker endpoint DNS aliases could not be verified")
+            names.extend(values or [])
+        if aliases.intersection(name.rstrip(".").casefold() for name in names):
+            raise deploy.DeployError("legacy container still publishes the shared serving alias; retained")
+
+
+def _verify_shared_alias_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dict[str, Any],
+                                  deadline: float) -> None:
+    aliases = _shared_aliases(deployer, entry)
+    if not aliases:
+        return
+    _reject_shared_alias(info, aliases)
+    endpoints = _docker_endpoints(info)
+    names = set(endpoints) | set(deployer.cfg.networks)
+    result = deployer.ops.run(["docker", "network", "inspect", *sorted(names)], mutate=False,
+                               timeout=_remaining(deployer, deadline))
+    inspected = json.loads(result.stdout)
+    if not isinstance(inspected, list) or not all(isinstance(net, dict) and isinstance(net.get("Name"), str)
+                                                 for net in inspected):
+        raise deploy.DeployError("cannot verify live Docker network membership for the legacy ID")
+    networks = {net.get("Name"): net for net in inspected}
+    if set(networks) != names or len(inspected) != len(names):
+        raise deploy.DeployError("cannot verify live Docker network membership for the legacy ID")
+    for name, network in networks.items():
+        members = network.get("Containers")
+        if not isinstance(members, dict):
+            raise deploy.DeployError("cannot verify live Docker network membership for the legacy ID")
+        ep, member = endpoints.get(name), members.get(entry["container_id"])
+        if ep is None and entry["container_id"] not in members:
+            continue
+        if (not ep or not isinstance(member, dict) or member.get("Name") != entry["name"]
+                or not ep.get("EndpointID") or ep["EndpointID"] != member.get("EndpointID")
+                or not ep.get("NetworkID") or ep["NetworkID"] != network.get("Id")):
+            raise deploy.DeployError("Docker network and container disagree on the legacy endpoint; retained")
+    fresh = _identity(deployer, entry, deadline)
+    if (fresh is None or not fresh["State"]["Running"]
+            or fresh["State"].get("StartedAt") != info["State"].get("StartedAt")):
+        raise deploy.DeployError("legacy process changed during Docker network verification; retained")
+    _reject_shared_alias(fresh, aliases)
+    if _docker_endpoints(fresh) != endpoints:
+        raise deploy.DeployError("legacy Docker endpoints changed during verification; retained")
+
+
 def _record(deployer: deploy.Deployer, entry: dict[str, Any], **fields) -> None:
     if all(entry.get(key) == value for key, value in fields.items()):
         return
@@ -244,6 +324,60 @@ def _timestamp(value: Any) -> dt.datetime:
     return date
 
 
+def _process_start(ops: deploy.Ops, pid: int) -> tuple[int, int]:
+    fields = ops.read_text(f"/proc/{pid}/stat")
+    # comm (field 2) is parenthesized and may contain spaces or ')'.
+    if not fields.startswith(f"{pid} (") or ")" not in fields:
+        raise deploy.DeployError("cannot verify Nginx process start identity")
+    tail = fields.rsplit(")", 1)[1].split()
+    if len(tail) < 20 or tail[0] in ("Z", "X") or not tail[1].isdigit() or not tail[19].isdigit():
+        raise deploy.DeployError("cannot verify Nginx process start identity")
+    return int(tail[1]), int(tail[19])
+
+
+def _worker_start_map(raw: Any) -> dict[int, int]:
+    if not isinstance(raw, dict) or not raw:
+        raise deploy.DeployError("Nginx reload evidence needs both worker generations")
+    if any(not re.fullmatch(r"[1-9][0-9]{0,9}", pid) or type(ticks) is not int or ticks <= 0
+           for pid, ticks in raw.items()):
+        raise deploy.DeployError("invalid worker start identity in Nginx reload evidence")
+    return {int(pid): ticks for pid, ticks in raw.items()}
+
+
+def _verify_nginx_reload(ops: deploy.Ops, proof: Any, dump: str, master: int, workers: list[int],
+                         checked: dt.datetime) -> None:
+    if (not isinstance(proof, dict) or proof.get("observed") is not True
+            or not isinstance(proof.get("note"), str) or not proof["note"].strip()):
+        raise deploy.DeployError("separate evidence of an observed Nginx reload is required; route sync alone is insufficient")
+    try:
+        if _timestamp(proof.get("observed_at")) > checked:
+            raise ValueError("reload after acceptance")
+    except ValueError as err:
+        raise deploy.DeployError("Nginx reload evidence must predate the retirement check") from err
+    if proof.get("config_sha256") != hashlib.sha256(dump.encode()).hexdigest():
+        raise deploy.DeployError("Nginx reload evidence does not match the current full configuration")
+    boot_id = ops.read_text("/proc/sys/kernel/random/boot_id").strip()
+    _, master_started = _process_start(ops, master)
+    if (not boot_id or proof.get("boot_id") != boot_id or proof.get("master_pid") != master
+            or proof.get("master_started_ticks") != master_started):
+        raise deploy.DeployError("Nginx reload evidence does not match the current master process and boot")
+    before = _worker_start_map(proof.get("before_workers"))
+    after = _worker_start_map(proof.get("after_workers"))
+    boundary = proof.get("reload_started_ticks")
+    if (type(boundary) is not int or master in before or master in after or before.keys() & after.keys()
+            or any(not master_started <= ticks <= boundary for ticks in before.values())
+            or any(ticks <= boundary for ticks in after.values())):
+        raise deploy.DeployError("Nginx reload evidence does not distinguish old and new worker generations")
+    for old in before:
+        try:
+            ops.read_text(f"/proc/{old}/stat")
+        except FileNotFoundError:
+            continue
+        raise deploy.DeployError("a pre-reload Nginx worker PID still exists; retained")
+    if set(after) != set(workers) or any(_process_start(ops, pid) != (master, ticks) for pid, ticks in after.items()):
+        raise deploy.DeployError("current Nginx worker generation does not match the observed reload; retained")
+
+
 def _verify_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dict[str, Any],
                      evidence_file: str | None, deadline: float, *, remove: bool = False) -> dict[str, Any]:
     cfg, ops = deployer.cfg, deployer.ops
@@ -265,6 +399,7 @@ def _verify_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dic
     endpoints = {entry["name"]}
     for network in _network_snapshot(info).values():
         endpoints.update(network["aliases"])
+        endpoints.update(network["dns_names"])
         endpoints.update((network["address"], network["address_v6"]))
     if (re.search(rf":{entry['port']}(?!\d)", bare)
             or any(re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w.-])", bare) for host in endpoints if host)):
@@ -303,6 +438,7 @@ def _verify_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dic
         note = evidence.get(f"{check}_note")
         if evidence.get(f"{check}_verified") is not True or not isinstance(note, str) or not note.strip():
             raise deploy.DeployError(f"{check} requires an explicit human verification note")
+    _verify_nginx_reload(ops, evidence.get("nginx_reload"), dump, master, workers, checked)
     if deployer.current_upstreams() != text:
         raise deploy.DeployError("upstream changed during legacy retirement verification")
     return {"checked_at": evidence["checked_at"], "upstream_sha256": digest,
@@ -437,8 +573,10 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             _record_stopped(deployer, entry, info)
             return
         else:
+            _reject_shared_alias(info, _shared_aliases(deployer, entry))
             evidence = _verify_detached(deployer, entry, info, evidence_file, deadline)
             if ops.dry_run:
+                _verify_shared_alias_detached(deployer, entry, info, deadline)
                 ops.log("DRY-RUN would verify runtime drain, wait for activity to finish, then TERM and retain this ID")
                 return
             token = ops.read_text(entry["runtime_token_file"]).strip()
@@ -452,6 +590,7 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             if (checked is None or not checked["State"]["Running"]
                     or checked["State"].get("StartedAt") != info["State"]["StartedAt"]):
                 raise deploy.DeployError("legacy process changed while reading runtime; drain not sent")
+            _verify_shared_alias_detached(deployer, entry, checked, deadline)
             _record(deployer, entry, phase="drain_requested", instance_id=instance,
                     process_started_at=info["State"]["StartedAt"], verification=evidence, last_error=None)
             code, runtime = ops.http_json(f"http://127.0.0.1:{entry['port']}/internal/sources/drain", token=token,
@@ -478,6 +617,7 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             if not info["State"]["Running"]:
                 _record_stopped(deployer, entry, info)
                 return
+            _verify_shared_alias_detached(deployer, entry, info, deadline)
             latest_evidence = _verify_detached(deployer, entry, info, evidence_file, deadline)
             if latest_evidence != evidence:
                 raise deploy.DeployError("legacy retirement evidence or Nginx workers changed before TERM; retained for retry")
@@ -487,6 +627,7 @@ def retire_legacy(deployer: deploy.Deployer, container_id: str, *, evidence_file
             info = _identity(deployer, entry, deadline)
             if info is None or not info["State"]["Running"] or not _restart_disabled(info):
                 raise deploy.DeployError("legacy process or restart policy changed before TERM; retained for retry")
+            _reject_shared_alias(info, _shared_aliases(deployer, entry))
             if hashlib.sha256(ops.read_text(deployer.cfg.upstream_file).encode()).hexdigest() != evidence["upstream_sha256"]:
                 raise deploy.DeployError("upstream changed before TERM; retained for retry")
             _record(deployer, entry, phase="term_requested", last_runtime=_activity(runtime))
