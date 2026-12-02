@@ -7,6 +7,7 @@ One command replaces Main serving and the unique background with one image:
                                switch, guard (auto-rollback), retire
     deploy.py resume           validate a held release, then finish switching
     deploy.py abort            discard the held serving containers
+    deploy.py route [--sync]   preview or reconcile the current serving route
     deploy.py rollback         return to the previous slot's containers
     deploy.py status           current/previous slot and container health
     deploy.py watch            resident sampler for systemd (journal only)
@@ -428,13 +429,13 @@ class Ops:
 
 
 def render_upstreams(serving_port: int, standby_port: int | None, background_port: int) -> str:
-    backup = ("" if standby_port is None
-              else f"    server 127.0.0.1:{standby_port} backup max_fails=1 fail_timeout=5s;\n")
+    # Keep the argument until old state/container lifecycle support is removed.
+    # A standby must never be put back in the shared serving upstream.
     return f"""# Managed by deploy/sources/deploy.py; rewritten on every switch. Do not edit.
 upstream sources_main_serving {{
     zone sources_main_serving 64k;
-    server 127.0.0.1:{serving_port} max_fails=1 fail_timeout=5s;
-{backup}}}
+    server 127.0.0.1:{serving_port} max_fails=0;
+}}
 
 upstream sources_main_admin {{
     zone sources_main_admin 64k;
@@ -443,7 +444,7 @@ upstream sources_main_admin {{
 """
 
 
-SERVING_BLOCK = re.compile(r"upstream sources_main_serving \{.*?\n\}", re.S)
+SERVING_BLOCK = re.compile(r"^[ \t]*upstream sources_main_serving \{.*?\n\}", re.S | re.M)
 
 
 def replace_serving(text: str, ports: list[int]) -> str:
@@ -452,11 +453,11 @@ def replace_serving(text: str, ports: list[int]) -> str:
     One write names one upstream block, so the roles it writes are exactly the
     roles that were probed for it. `render_upstreams` remains for the first
     write, when the file does not exist yet."""
+    if not ports:
+        raise DeployError("a serving upstream requires one primary port")
     primary = ports[0]
-    backup = ("" if len(ports) < 2
-              else f"    server 127.0.0.1:{ports[1]} backup max_fails=1 fail_timeout=5s;\n")
     block = ("upstream sources_main_serving {\n    zone sources_main_serving 64k;\n"
-             f"    server 127.0.0.1:{primary} max_fails=1 fail_timeout=5s;\n{backup}}}")
+             f"    server 127.0.0.1:{primary} max_fails=0;\n}}")
     replaced, count = SERVING_BLOCK.subn(lambda _match: block, text, count=1)
     if not count:
         raise DeployError("the loaded upstream file names no serving upstream to replace")
@@ -1168,25 +1169,36 @@ class Deployer:
         # second ago look stale. Only the pairs this write rests on can expire
         # it; an optional pair that went stale is dropped by its caller.
         needed = required if required is not None else set(snapshot.probes)
-        stale: list[tuple[str, str, float | None]] = []
-        for pair in needed:
-            pair_age = snapshot.age_of(self.ops, *pair)
-            if pair_age is None or pair_age > SNAPSHOT_TTL_SECONDS:
-                stale.append((pair[0], pair[1], pair_age))
-        if stale:
-            worst = max((age for _, _, age in stale if age is not None), default=SNAPSHOT_TTL_SECONDS)
-            detail = ", ".join(
-                f"slot {slot} {role}" + (" was not checked" if age is None else f" answered {age:.1f}s ago")
-                for slot, role, age in stale)
-            self.log(f"   route not written ({note}): {detail}")
-            raise RouteUnverified(
-                f"not writing the route ({note}): {detail}, past the {SNAPSHOT_TTL_SECONDS:.0f}s snapshot "
-                "TTL; the loaded route is unchanged and the candidate containers are kept")
-        text = build(self.current_upstreams() or "")
-        self._install(text)
+        def check_fresh() -> None:
+            stale: list[tuple[str, str, float | None]] = []
+            for pair in needed:
+                pair_age = snapshot.age_of(self.ops, *pair)
+                if pair_age is None or pair_age > SNAPSHOT_TTL_SECONDS:
+                    stale.append((pair[0], pair[1], pair_age))
+            if stale:
+                detail = ", ".join(
+                    f"slot {slot} {role}" + (" was not checked" if age is None else f" answered {age:.1f}s ago")
+                    for slot, role, age in stale)
+                self.log(f"   route not written ({note}): {detail}")
+                raise RouteUnverified(
+                    f"not writing the route ({note}): {detail}, past the {SNAPSHOT_TTL_SECONDS:.0f}s snapshot "
+                    "TTL; the loaded route is unchanged and the candidate containers are kept")
+
+        check_fresh()
+        current = self.current_upstreams()
+        text = build(current or "")
+
+        def before_write(previous: str | None) -> None:
+            if previous != current:
+                raise RouteRefused("upstream file changed while preparing the route; nothing written")
+            # Reads and the builder can block. Check again at the actual write
+            # boundary, after _install has captured the bytes it would restore.
+            check_fresh()
+
+        self._install(text, before_write=before_write)
         return text
 
-    def _install(self, text: str) -> None:
+    def _install(self, text: str, *, before_write: Callable[[str | None], None] | None = None) -> None:
         """Write the file and reload Nginx. Private: every Main route write
         goes through `install_from`, which is where the snapshot is checked
         (Portal reuses this for its own single upstream)."""
@@ -1197,6 +1209,8 @@ class Deployer:
             previous = self.ops.read_text(self.cfg.upstream_file)
         except OSError:
             previous = None
+        if before_write is not None:
+            before_write(previous)
         self.ops.write_file_atomic(self.cfg.upstream_file, text)
 
         def restore(why: str) -> DeployError:
@@ -1211,7 +1225,7 @@ class Deployer:
         try:
             test = self.ops.run([self.cfg.nginx_bin, "-t"], mutate=True, check=False,
                                 timeout=NGINX_OP_TIMEOUT_SECONDS)
-        except (OSError, subprocess.SubprocessError) as err:
+        except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
             raise restore(f"nginx -t could not finish ({err})") from err
         if test.returncode != 0:
             raise restore(f"nginx -t rejected the upstream file (exit {test.returncode})")
@@ -1219,7 +1233,7 @@ class Deployer:
         # file. `_loaded` records only what this process told it to load.
         try:
             self.ops.run([self.cfg.nginx_bin, "-s", "reload"], mutate=True, timeout=NGINX_OP_TIMEOUT_SECONDS)
-        except (OSError, subprocess.SubprocessError) as err:
+        except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
             # A reload that does not report back is not a validation failure:
             # the signal may already have been delivered and the new route may
             # be the one serving. Restoring the file here would make `status`
@@ -1416,15 +1430,15 @@ class Deployer:
                         note: str = "", views: tuple[dict[str, Any], ...] = ()) -> RouteOutcome:
         """Write only the serving upstream block.
 
-        The standby is probed first and the primary last: the primary is the
-        role the file is worthless without, so it is the freshest probe at the
-        write. The standby only decides whether it is written. The admin block
-        is not touched here - it has its own write and its own probe."""
+        Only the primary is eligible for this route. The admin block has its
+        own write and probe, except when creating the initial upstream file."""
         serving_slot = serving["slot"]
         related = self.distinct_views(serving, *views)
         if self.ops.dry_run:
-            text = render_upstreams(serving["ports"]["serving"], serving["ports"]["standby"],
-                                    serving["ports"]["background"])
+            existing = self.current_upstreams()
+            text = (replace_serving(existing, [serving["ports"]["serving"]]) if existing is not None
+                    else render_upstreams(serving["ports"]["serving"], None,
+                                          serving["ports"]["background"]))
             self.ops.write_file_atomic(self.cfg.upstream_file, text)
             self.ops.run([self.cfg.nginx_bin, "-t"], mutate=True, check=False)
             self.ops.run([self.cfg.nginx_bin, "-s", "reload"], mutate=True)
@@ -1433,28 +1447,16 @@ class Deployer:
             return RouteOutcome(True, text, serving_slot, None, None, "dry-run", {"serving": synthetic}, [])
         existing = self.current_upstreams()
         first_write = existing is None
-        pairs = ([(serving, "background")] if first_write else []) + [(serving, "standby"), (serving, "serving")]
+        pairs = ([(serving, "background")] if first_write else []) + [(serving, "serving")]
         snapshot = self.snapshot_now(pairs, deadline=deadline, note=note or "route write")
         primary = snapshot.probe(serving_slot, "serving")
-        backup = snapshot.probe(serving_slot, "standby")
         if primary is None or not primary.usable:
             self.settle_loaded_route(related, note=f"{note or 'route write'}: refused write",
                                      deadline=deadline)
             why = primary.evidence() if primary else (
                 f"the probe budget ran out before slot {serving_slot} serving could be checked")
             raise RouteRefused(f"not writing the service route: {why}; the loaded route is unchanged")
-        # The standby only decides whether it is written, so a standby whose own
-        # probe went stale is left out instead of refusing the write.
-        backup_age = snapshot.age_of(self.ops, serving_slot, "standby")
-        backup_stale = backup_age is not None and backup_age > SNAPSHOT_TTL_SECONDS
-        backup_port = (backup.port if backup is not None and backup.usable and not backup_stale
-                       else None)
-        if backup is None:
-            self.log(f"   slot {serving_slot} standby was not checked within the probe budget; "
-                     "it stays out of the route")
-        elif not backup.usable:
-            self.log(f"   slot {serving_slot} standby stays out of the route: {backup.evidence()}")
-        ports = [primary.port] + ([backup_port] if backup_port is not None else [])
+        ports = [primary.port]
         if first_write:
             admin_probe = snapshot.probe(serving_slot, "background")
             if admin_probe is None or not admin_probe.usable:
@@ -1473,7 +1475,7 @@ class Deployer:
                                 "probe": admin_probe.record()}
 
             def build(_current: str) -> str:
-                return render_upstreams(primary.port, backup_port, admin_probe.port)
+                return render_upstreams(primary.port, None, admin_probe.port)
         else:
             def build(current: str) -> str:
                 return replace_serving(current, ports)
@@ -1482,16 +1484,16 @@ class Deployer:
         if written:
             verification = self.write_route(snapshot, build, related,
                                             note=note or "route write", deadline=deadline,
-                                            required={(serving_slot, "serving")})
-            backup_note = "" if backup_port is not None else "; no backup"
-            self.log(f"   route written: serving slot {serving_slot} port {primary.port}{backup_note} "
+                                            required={(serving_slot, role) for role in
+                                                      (("serving", "background") if first_write else ("serving",))})
+            self.log(f"   route written: serving slot {serving_slot} port {primary.port}; no backup "
                      f"({primary.evidence()}); admin block unchanged")
         else:
             self.log(f"   service route already points at slot {serving_slot} port {primary.port}; no reload")
             verification = self.settle_loaded_route(related, note=f"{note or 'route write'}: after writing",
                                                     deadline=deadline)
         return RouteOutcome(written, text, serving_slot, None, None, "",
-                            {"serving": primary, "standby": backup}, verification.findings)
+                            {"serving": primary}, verification.findings)
 
     def publish_admin_route(self, view: dict[str, Any], *, deadline: float | None = None,
                             note: str = "", views: tuple[dict[str, Any], ...] = ()) -> RoleProbe:
@@ -1603,15 +1605,17 @@ class Deployer:
             return False
         serving_ports, admin_port = loaded_upstream_ports(text)
         dead = {i["port"] for i in findings}
-        surviving = [p for p in serving_ports if p not in dead]
+        views = self.known_views(views)
+        primary_ports = {view["ports"]["serving"] for view in views}
+        # Old on-disk routes can still contain a standby. Do not promote it,
+        # or put it back as a backup, while correcting another failed role.
+        surviving = [p for p in serving_ports if p not in dead and p in primary_ports][:1]
         if not surviving:
             # An upstream with no server is rejected by `nginx -t`; there is
             # nothing to write. The finding is what the caller reports.
             return False
-        views = self.known_views(views)
         keep_admin = admin_port is not None and admin_port not in dead
-        pairs = [(view, role) for view in views for role in SERVING_ROLES
-                 if view["ports"][role] in surviving]
+        pairs = [(view, "serving") for view in views if view["ports"]["serving"] in surviving]
         if keep_admin:
             pairs += [(view, "background") for view in views if view["ports"]["background"] == admin_port]
         else:
@@ -1701,6 +1705,170 @@ class Deployer:
         outcome.admin_slot, outcome.admin_port = owner.slot, owner.port
         outcome.admin_source = "verified"
         return outcome
+
+    def route_plan(self, state: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        """Validate an existing managed route without probing or writing.
+
+        Reconciliation may remove the recorded current standby; it must never
+        choose a different slot or create/move the admin upstream. Ambiguous
+        files require a person, not a guessed replacement.
+        """
+        if state.get("in_progress") is not None:
+            raise DeployError("unfinished operation; inspect 'status' before route sync")
+        current = state.get("current")
+        if not isinstance(current, dict):
+            raise DeployError("no current release recorded; route sync cannot choose a slot")
+        try:
+            ports, names = current["ports"], current["containers"]
+            selected = [ports[role] for role in ("serving", "background")]
+            if (not isinstance(current["slot"], str) or not current["slot"]
+                    or not isinstance(current.get("image"), str) or not current["image"]
+                    or any(not isinstance(names[role], str) or not names[role]
+                           for role in ("serving", "background"))
+                    or any(type(port) is not int or not 0 < port < 65536 for port in selected)
+                    or len(set(selected)) != 2):
+                raise ValueError("invalid current release")
+        except (KeyError, TypeError, ValueError) as err:
+            raise DeployError("current release is incomplete; route sync cannot choose its endpoints") from err
+        text = self.current_upstreams()
+        if text is None:
+            raise DeployError("the upstream file is missing or unreadable; route sync will not create it")
+        bare = re.sub(r"#[^\n]*", "", text)
+        for name in ("sources_main_serving", "sources_main_admin"):
+            if len(re.findall(r"\bupstream\s+" + name + r"\s*\{", bare)) != 1:
+                raise DeployError("the upstream file has missing or ambiguous managed blocks")
+        serving = SERVING_BLOCK.search(bare)
+        admin = re.search(r"upstream sources_main_admin \{(.*?)\n\}", bare, re.S)
+        if serving is None or admin is None:
+            raise DeployError("the upstream file is not in the managed format")
+
+        def servers(block: str) -> list[tuple[int, str]]:
+            found = re.findall(r"\bserver\s+127\.0\.0\.1:(\d+)\s*([^;]*);", block)
+            if len(found) != len(re.findall(r"\bserver\b", block)) or "include" in block:
+                raise DeployError("the upstream file has unrecognized server directives")
+            return [(int(port), params.strip()) for port, params in found]
+
+        serving_entries, admin_entries = servers(serving.group()), servers(admin.group())
+        remainder = re.sub(r"\bserver\s+127\.0\.0\.1:\d+\s*[^;]*;", "", serving.group())
+        if not re.fullmatch(r"\s*upstream sources_main_serving \{\s*"
+                            r"zone sources_main_serving 64k;\s*\}", remainder):
+            raise DeployError("the serving upstream has unrecognized directives")
+        actual = [port for port, _ in serving_entries]
+        allowed = [[ports["serving"]]]
+        if ports.get("standby") is not None:
+            allowed.append([ports["serving"], ports["standby"]])
+        if actual not in allowed or admin_entries != [(ports["background"], "")]:
+            raise DeployError("current release and upstream route disagree; nothing changed")
+        for index, (_, params) in enumerate(serving_entries):
+            words = params.split()
+            if (words.count("backup") != int(index == 1)
+                    or any(not (word == "backup" or re.fullmatch(r"max_fails=\d+", word)
+                               or re.fullmatch(r"fail_timeout=\d+[smhdw]?", word)) for word in words)):
+                raise DeployError("the serving upstream has unexpected routing parameters")
+        return current, text, replace_serving(text, [ports["serving"]])
+
+    def route_identity(self, view: dict[str, Any]) -> dict[str, Any]:
+        """Capture the running endpoints, without starting or changing them."""
+        result = {}
+        for role in ("serving", "background"):
+            name, port = view["containers"][role], view["ports"][role]
+            info = self.ops.inspect(name, timeout=RUNTIME_STATUS_TIMEOUT_SECONDS) or {}
+            process = info.get("State") or {}
+            if (not info.get("Id") or info.get("Name") != "/" + name
+                    or not process.get("Running") or process.get("Restarting") or process.get("OOMKilled")):
+                raise RouteRefused(f"current {role} container identity or running state is invalid")
+            bindings = (info.get("HostConfig") or {}).get("PortBindings") or {}
+            matches = [binding for values in bindings.values() for binding in (values or [])
+                       if binding.get("HostPort") == str(port)]
+            if len(matches) != 1 or matches[0].get("HostIp") != "127.0.0.1":
+                raise RouteRefused(f"current {role} container does not publish its recorded endpoint")
+            if (info.get("Config") or {}).get("Image") != view["image"]:
+                image = self.ops.run(["docker", "image", "inspect", "--format", "{{.Id}}", view["image"]],
+                                     mutate=False, timeout=RUNTIME_STATUS_TIMEOUT_SECONDS).stdout.strip()
+                if not image or image != info.get("Image"):
+                    raise RouteRefused(f"current {role} image does not match the recorded release")
+            runtime = self.runtime(port, self.token_for(view, role)) or {}
+            if (runtime.get("role") != role or not runtime.get("ready") or runtime.get("draining")
+                    or bool(runtime.get("owns_background")) != (role == "background")
+                    or not runtime.get("instance_id")):
+                raise RouteRefused(f"current {role} runtime identity or readiness is invalid")
+            result[role] = {"id": info["Id"], "image": info.get("Image"),
+                            "started_at": process.get("StartedAt"), "restarts": info.get("RestartCount"),
+                            "bindings": bindings, "instance_id": runtime["instance_id"]}
+        return result
+
+    def route(self, *, sync: bool = False) -> dict[str, Any]:
+        """Preview read-only; synchronize only while the caller holds release_lock.
+
+        The operation has its own phase: a failed/unknown reload is never a
+        paused application release and cannot be resumed or aborted as one.
+        No container lifecycle or automatic route correction happens here.
+        """
+        state = load_state(self.cfg)
+        current, before, after = self.route_plan(state)
+        report = {"action": "route-sync" if sync else "route-preview", "slot": current["slot"],
+                  "changed": before != after, "before_sha256": hashlib.sha256(before.encode()).hexdigest(),
+                  "after_sha256": hashlib.sha256(after.encode()).hexdigest(), "upstream": after}
+        if not sync or self.ops.dry_run:
+            return {**report, "result": "preview"}
+        operation_id = os.urandom(16).hex()
+        progress = {"phase": "route-sync", "operation": "route-sync", "id": operation_id,
+                    "since": now(), "step": "validate", "expected_current": current,
+                    "before_sha256": report["before_sha256"], "after_sha256": report["after_sha256"]}
+        save_state(self.cfg, {**state, "in_progress": progress})
+
+        def own_state() -> dict[str, Any]:
+            fresh = load_state(self.cfg)
+            if (fresh.get("in_progress") or {}).get("id") != operation_id or fresh.get("current") != current:
+                raise RouteRefused("route sync state changed during the operation; manual verification required")
+            return fresh
+
+        try:
+            identities = self.route_identity(current)
+            snapshot = self.snapshot_now([(current, "background"), (current, "serving")], note="route sync")
+            if snapshot.exhausted or any(not probe.usable for probe in snapshot.probes.values()):
+                raise RouteRefused("current endpoints are not healthy; route sync refused")
+            if self.route_identity(current) != identities:
+                raise RouteRefused("current container or runtime identity changed during route sync")
+            own_state()
+
+            def build(text: str) -> str:
+                own_state()
+                if text != before:
+                    raise RouteRefused("upstream file changed during route sync; nothing written")
+                return after
+
+            if before != after:
+                self.install_from(snapshot, build, note="route sync")
+            elif self.current_upstreams() != before:
+                raise RouteRefused("upstream file changed during route sync; nothing written")
+            # Do not call settle_loaded_route: it can move admin or reload a
+            # second time. Failure here leaves all endpoints and evidence intact.
+            verification = self.verify_loaded_route((current,), note="route sync: after writing")
+            if self.route_identity(current) != identities:
+                raise RouteRefused("current container or runtime identity changed after route sync")
+            if self.current_upstreams() != after:
+                raise RouteRefused("upstream file changed after route sync; manual verification required")
+            fresh = own_state()
+            self.require_verified_route(verification, action="route sync")
+            receipt = {**report, "result": "ok", "finished_at": now(), "identities": identities}
+            # Persist the receipt before clearing this operation. A history or
+            # state write failure must leave a visible unfinished operation.
+            append_history(self.cfg, {k: v for k, v in receipt.items() if k != "upstream"})
+            fresh["last_route_sync"] = {k: v for k, v in receipt.items() if k != "upstream"}
+            fresh["in_progress"] = None
+            save_state(self.cfg, fresh)
+            return receipt
+        except (DeployError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+            try:
+                fresh = own_state()
+                fresh["in_progress"].update(failed=True, reason=str(err),
+                                            step="verify loaded route" if self._last_write_at is not None else "validate",
+                                            reload_outcome="unverified" if self._last_write_at is not None else "not reloaded")
+                save_state(self.cfg, fresh)
+            except (DeployError, OSError, ValueError):
+                self.log("WARNING: could not update route sync failure evidence; inspect state and live routing")
+            raise DeployError(f"route sync failed: {err}; inspect 'status' before manual recovery") from err
 
     # steps ------------------------------------------------------------------
     def preflight(self, state: dict[str, Any], target: Target, reuse: bool,
@@ -2580,6 +2748,8 @@ class Deployer:
     @staticmethod
     def require_no_hold(state: dict[str, Any]) -> None:
         phase = (state.get("in_progress") or {}).get("phase")
+        if phase == "route-sync":
+            raise DeployError("route sync requires manual verification; inspect 'status' before recovery")
         if phase == "held":
             raise DeployError("a release is paused. Run 'resume' or 'abort' first")
         if phase == "aborting":
@@ -2678,6 +2848,8 @@ class Deployer:
     def held_target(self, state: dict[str, Any], *, aborting: bool = False) -> tuple[dict[str, Any], Target]:
         held = state.get("in_progress") or {}
         phase = held.get("phase")
+        if phase == "route-sync":
+            raise DeployError("route sync is not a paused release; inspect 'status' before manual recovery")
         if phase == "aborting" and not aborting:
             raise DeployError("paused release cleanup is incomplete. Retry 'abort'. "
                               "If the retry fails, inspect the remaining containers with 'status'")
@@ -3143,8 +3315,8 @@ class Deployer:
         self.log(f"FAILED: {err}")
         return None
 
-    def finish_ok(self, verification: Verification | None, *, action: str) -> None:
-        """The one gate before `in_progress` is cleared after a write.
+    def require_verified_route(self, verification: Verification | None, *, action: str) -> None:
+        """The gate before `in_progress` is cleared after a write.
 
         It requires that the last thing that happened to the route was a
         verification, that the verification started after the last write, and
@@ -3171,6 +3343,9 @@ class Deployer:
                 raise FallbackFailed(
                     f"{action}: the loaded route does not hold ({detail}); "
                     "verify live routing before clearing in_progress")
+
+    def finish_ok(self, verification: Verification | None, *, action: str) -> None:
+        self.require_verified_route(verification, action=action)
         if not self.ops.dry_run:
             fresh = load_state(self.cfg)
             fresh["in_progress"] = None
@@ -3205,6 +3380,7 @@ def observe_release(cfg: Config) -> tuple[dict[str, Any], bool]:
 
 RELEASE_INTERRUPTED = "The release lock is free but a release step remains. Check live routing and containers before recovery."
 ABORT_INTERRUPTED = "The release lock is free but paused release cleanup remains. Check the containers and retry 'abort'."
+ROUTE_SYNC_INTERRUPTED = "Route sync requires manual verification of live routing; do not use release resume or abort."
 
 
 def held_containers(cfg: Config, ops: Ops, held: dict[str, Any], *, probe_health: bool = True) -> dict[str, Any]:
@@ -3243,6 +3419,7 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
         # The probe that justified the last route write; survives a successful
         # release, which clears in_progress.
         "last_route": state.get("last_route"),
+        "last_route_sync": state.get("last_route_sync"),
         # Findings that outlive a successful release: a role that was written
         # into the route and then found gone stays here until a verification
         # proves it answers again.
@@ -3268,6 +3445,9 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
                       for role, cid in progress["containers"].items()}
         report["in_progress"] = {**progress, "age_seconds": age, "warning": " ".join(warnings) or None,
                                  "containers": identities, "live_containers": live}
+    elif progress and progress.get("phase") == "route-sync":
+        report["in_progress"] = {**progress, "warning": ROUTE_SYNC_INTERRUPTED if
+                                 lock_free or progress.get("failed") else None}
     elif progress and lock_free and not progress.get("failed"):
         report["in_progress"] = {**progress, "phase": "interrupted", "warning": RELEASE_INTERRUPTED}
     for key in ("current", "previous"):
@@ -3302,7 +3482,11 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress") or {}
     alerts: list[dict[str, Any]] = []
-    if progress.get("phase") == "aborting":
+    if progress.get("phase") == "route-sync":
+        if lock_free or progress.get("failed"):
+            alerts.append({"alert": ["route_sync_incomplete"], "at": now(), "phase": "route-sync",
+                           "reason": progress.get("reason") or ROUTE_SYNC_INTERRUPTED})
+    elif progress.get("phase") == "aborting":
         reason = progress.get("reason") or (ABORT_INTERRUPTED if lock_free else None)
         if reason:
             alerts.append({"alert": ["abort_incomplete"], "at": now(), "phase": "aborting",
@@ -3537,6 +3721,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("resume", help="verify a paused release and continue switching")
     sub.add_parser("abort", help="stop and remove the paused release's serving instances")
     sub.add_parser("status", help="show current and previous release")
+    p_route = sub.add_parser("route", help="preview the current release's single serving route")
+    p_route.add_argument("--sync", action="store_true",
+                         help="validate the current endpoints and reconcile the serving route under the release lock")
     sub.add_parser("watch", help="resident sampler; one JSON line per alert")
     p_adopt = sub.add_parser("adopt", help="one-time: record running legacy containers")
     p_adopt.add_argument("--serving", required=True)
@@ -3588,6 +3775,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             print(json.dumps(status(cfg, ops), indent=2))
             return 0
+        if args.command == "route" and (not args.sync or args.dry_run):
+            print(json.dumps(Deployer(cfg, ops).route(sync=args.sync), indent=2))
+            return 0
         if args.command == "watch":
             history: dict[str, list[tuple[float, int]]] = {}
             while True:
@@ -3607,6 +3797,8 @@ def main(argv: list[str] | None = None) -> int:
                 deployer.resume()
             elif args.command == "abort":
                 deployer.abort()
+            elif args.command == "route":
+                print(json.dumps(deployer.route(sync=True), indent=2))
         return 0
     except DeployError as err:
         print(f"deploy: {err}", file=sys.stderr)
