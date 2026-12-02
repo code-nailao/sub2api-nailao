@@ -4,7 +4,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `deploy.py` | 唯一的发布入口：`main <image>`、`rollback`、`status`、`watch`、`adopt` |
+| `deploy.py` | 唯一的发布入口：`main <image>`、`rollback`、`status`、`watch`、`adopt`，以及 Main 路由预览和同步 `route [--sync]` |
 | `portal.py` | Portal 的发布逻辑，由 `deploy.py` 的 `portal <image>`、`portal-rollback`、`portal-status`、`portal-adopt` 调用（见下文“Portal”） |
 | `migration_lint.py` | CI 检查：新迁移只能扩展结构，破坏性变更必须放进带 `contract` 的迁移 |
 | `sources-main-watch.service` | 常驻监测（只写 journal，第一版不推送） |
@@ -18,6 +18,16 @@
 `release-images.json` 中的 Main 和 Portal 是**两个独立镜像**。核对清单的版本、源码提交及各组件 digest，分别用 `images.main` 和 `images.portal` 的仓库与摘要部署，不能共用一个 digest。默认发布范围包含二者，少数历史版本的范围由 `.github/release-tools/component-scopes.json` 固定；有 Portal 改动的版本必须包含 Portal 镜像。
 
 涉及 Main 设置字段和 Portal 页面一起变化时，先运行下文的 Main 发布，确认 `status` 与接口正常，再运行 [Portal 发布](#portal)并确认 `portal-status`。`deploy.py main` 不会更新 Portal 首页或内容编辑器。两次发布共用发布锁，顺序执行，不并发启动；其中一项失败时分别记录实际运行版本与恢复结果，不能把整组标成已上线。
+
+## Main 接流策略与路由同步
+
+`sources_main_serving` 只写当前目标槽位的一个 serving，显式使用 `max_fails=0`，不写 `backup`。单后端 upstream 不会因为被动失败计数而被摘除；单个请求仍可能超时或连接失败。唯一 serving 故障时没有同槽备用自动接管，A/B 发布、守护回滚和后台唯一性继续保留。各 location 的重试、超时、HTTP 协议和缓冲设置不由这项路由变更修改；`sources_main_admin` 与 Portal 的 upstream 不变。
+
+这一阶段仍兼容原有 standby 容器与状态记录，但它不再是 Nginx 的备用后端。standby 可能仍被内部共享别名引用，不得仅凭新路由不含其端口就删除。
+
+`deploy.py route` 只预览当前状态对应的路由；`deploy.py route --sync` 是受发布锁保护的写操作，仅同步 serving 块，不切换应用版本或后台。同步前重新核对状态、当前路由、容器身份与健康；未完成的发布、缺失或歧义的路由及槽位不一致会阻止同步。内容已一致时不 reload。
+
+变更先原子写入，再运行 `nginx -t`；校验失败恢复旧文件且不 reload。reload 回执异常时，磁盘配置与实际 worker 可能不同，命令报告未确认状态并保留恢复依据，不能当作已回退。成功回执也不表示旧 worker 已退出；存量连接与内部调用的退役验收需要另行完成。部署器与 Portal 模块应作为兼容的一组校验，不能假定任意版本可以混装。
 
 ## 每次发版
 
