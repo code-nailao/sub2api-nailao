@@ -141,10 +141,8 @@ func TestEasyPayNotifyAcceptsGenuineCallback(t *testing.T) {
 	}
 }
 
-// TestEasyPayNotifyRejectsUnknownParam ensures any parameter outside the
-// canonical notify set fails closed, including empty-valued ones that the
-// signer itself would skip.
-func TestEasyPayNotifyRejectsUnknownParam(t *testing.T) {
+// Order creation fields are disallowed even if empty and not signed.
+func TestEasyPayNotifyRejectsOrderOnlyParam(t *testing.T) {
 	t.Parallel()
 	e := easyPayPoCProvider()
 
@@ -168,5 +166,35 @@ func TestEasyPayNotifyRejectsUnknownParam(t *testing.T) {
 
 	if _, err := e.VerifyNotification(context.Background(), q.Encode(), nil); err == nil {
 		t.Fatal("callback with unknown param must be rejected")
+	}
+}
+
+func TestEasyPayNotifyAuthenticatesExtensionsWithoutUsingThem(t *testing.T) {
+	t.Parallel()
+	e := easyPayPoCProvider()
+	q := url.Values{
+		"pid": {"1000"}, "trade_no": {"test-trade"}, "out_trade_no": {"test-order"},
+		"type": {"alipay"}, "money": {"7.00"}, "trade_status": {tradeStatusSuccess},
+		"name": {"Synthetic top-up"}, "gateway_trace": {"test-trace"},
+		"payment_type": {"ignored"}, "empty_extension": {""},
+	}
+	params := map[string]string{}
+	for k := range q {
+		params[k] = q.Get(k)
+	}
+	q.Set("sign", easyPaySign(params, e.config["pkey"]))
+	q.Set("sign_type", signTypeMD5)
+	n, err := e.VerifyNotification(context.Background(), q.Encode(), nil)
+	if err != nil || n.Metadata["gateway_trace"] != "" || n.Metadata["payment_type"] != "alipay" {
+		t.Fatalf("signed extensions should not change payment evidence: %v", err)
+	}
+	q.Set("gateway_trace", "changed")
+	if _, err := e.VerifyNotification(context.Background(), q.Encode(), nil); err == nil {
+		t.Fatal("changed extension must invalidate the signature")
+	}
+	q.Set("gateway_trace", "test-trace")
+	q.Add("gateway_trace", "test-trace")
+	if _, err := e.VerifyNotification(context.Background(), q.Encode(), nil); err == nil {
+		t.Fatal("duplicate extension must be rejected")
 	}
 }

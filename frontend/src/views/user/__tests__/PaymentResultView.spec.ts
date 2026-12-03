@@ -511,6 +511,25 @@ describe('PaymentResultView', () => {
     expect(wrapper.text()).toContain(formatPaymentAmount(103, 'HKD'))
   })
 
+  it('shows the frozen recharge breakdown on return from a signed payment session', async () => {
+    routeState.query = { resume_token: 'resume-frozen-order' }
+    resolveOrderPublicByResumeToken.mockResolvedValue({ data: {
+      ...orderFactory('COMPLETED'),
+      recharge_pricing: {
+        input_amount: '100', pay_base: '80.00', fee_rate: '1', fee_amount: '0.80', pay_amount: '80.80',
+        credited_amount: '100.00', benefit_mode: 'discount', benefit_percent: '20', bonus_amount: '20.00', currency: 'HKD',
+      },
+    } })
+    const wrapper = mount(PaymentResultView, { global: { stubs: { OrderStatusBadge: true } } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="recharge-pay-row"]').text()).toContain(formatPaymentAmount(80.80, 'HKD'))
+    expect(wrapper.get('[data-testid="recharge-discount-row"]').text()).toContain(formatPaymentAmount(80, 'HKD'))
+    expect(wrapper.get('[data-testid="recharge-fee-row"]').text()).toContain(formatPaymentAmount(0.80, 'HKD'))
+    expect(wrapper.find('[data-testid="recharge-bonus-row"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('payment.orders.baseAmount')
+  })
+
   it('normalizes aliased payment methods before rendering the label', async () => {
     routeState.query = {
       resume_token: 'resume-88',

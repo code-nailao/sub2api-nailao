@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/payment/proof"
 	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
 	"github.com/shopspring/decimal"
 )
 
@@ -29,7 +31,8 @@ func verifiedPaymentProvider(key string) bool {
 	return key == payment.TypeBEPusdt || key == payment.TypeEasyPay
 }
 func verifiedPaymentOrder(o *dbent.PaymentOrder) bool {
-	return o != nil && verifiedPaymentProvider(psStringValue(o.ProviderKey))
+	b, err := storedPaymentVerificationBinding(o)
+	return err == nil && verifiedPaymentProvider(b.key)
 }
 func nativeUSDTOrder(o *dbent.PaymentOrder) bool {
 	return o != nil && psStringValue(o.ProviderKey) == payment.TypeBEPusdt
@@ -62,27 +65,6 @@ func (s *PaymentService) pinVerifiedProvider(ctx context.Context, client *dbent.
 		snapshot["crypto_requested_addresses"] = addresses
 	}
 	return nil
-}
-
-func (s *PaymentService) resolveVerifiedProvider(ctx context.Context, o *dbent.PaymentOrder) (payment.Provider, bool, error) {
-	raw := psSnapshotStringValue(o.ProviderSnapshot["provider_version_id"])
-	if raw == "" {
-		return nil, false, nil
-	}
-	vid, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil {
-		return nil, true, err
-	}
-	iid, err := strconv.ParseInt(psStringValue(o.ProviderInstanceID), 10, 64)
-	if err != nil {
-		return nil, true, err
-	}
-	cfg, err := proof.Resolve(ctx, s.entClient, vid, iid, psStringValue(o.ProviderKey), psSnapshotStringValue(o.ProviderSnapshot["payment_namespace"]))
-	if err != nil {
-		return nil, true, err
-	}
-	p, err := provider.CreateProvider(psStringValue(o.ProviderKey), psStringValue(o.ProviderInstanceID), cfg)
-	return p, true, err
 }
 
 func verifiedReturnURL(sel *payment.InstanceSelection) (string, error) {
@@ -196,46 +178,24 @@ func (s *PaymentService) storeNativePaymentCreation(ctx context.Context, o *dben
 	return tx.Commit()
 }
 
-func (s *PaymentService) paymentEvidence(ctx context.Context, o *dbent.PaymentOrder, p payment.Provider, q *payment.QueryOrderResponse) (*proof.Receipt, error) {
+func (s *PaymentService) paymentEvidence(o *dbent.PaymentOrder, p *verifiedPaymentGateway, q *payment.QueryOrderResponse) (*proof.Receipt, error) {
 	if q == nil || q.Status != payment.ProviderStatusPaid || q.TradeNo == "" || q.OrderID != paymentBusinessOrderID(o) || q.Currency != PaymentOrderCurrency(o) {
 		return nil, fmt.Errorf("payment has not been authoritatively confirmed")
 	}
-	if o.PaymentTradeNo != "" && q.TradeNo != o.PaymentTradeNo {
-		return nil, proof.ErrConflict
-	}
-	amount, err := decimal.NewFromString(q.AmountExact)
-	if err != nil || !amount.IsPositive() || !amount.Equal(decimal.NewFromFloat(o.PayAmount)) {
-		return nil, proof.ErrConflict
-	}
-	if p.ProviderKey() != psStringValue(o.ProviderKey) {
-		return nil, proof.ErrConflict
+	amount, err := validateVerifiedPaymentAmount(o, q)
+	if err != nil {
+		return nil, err
 	}
 	if p.ProviderKey() == payment.TypeEasyPay {
-		matcher, ok := p.(payment.PaymentMethodMatcher)
-		if !ok || q.PaymentType == "" || !matcher.MatchesPaymentMethod(o.PaymentType, q.PaymentType) {
-			return nil, proof.ErrConflict
+		if err := validateEasyPayOrderAnswer(o, p, q); err != nil {
+			return nil, err
 		}
 	}
 	if err := validateProviderNotificationMetadata(o, p.ProviderKey(), q.Metadata); err != nil {
 		return nil, err
 	}
-	ns := psSnapshotStringValue(o.ProviderSnapshot["payment_namespace"])
-	if ns == "" {
-		inst, err := s.getOrderProviderInstance(ctx, o)
-		if err != nil {
-			return nil, err
-		}
-		if inst == nil {
-			return nil, proof.ErrConflict
-		}
-		cfg, err := s.loadBalancer.GetInstanceConfig(ctx, inst.ID)
-		if err != nil {
-			return nil, err
-		}
-		ns = proof.Namespace(p.ProviderKey(), cfg)
-	}
-	r := &proof.Receipt{OrderID: o.ID, Namespace: ns, TradeID: q.TradeNo, ProviderKey: p.ProviderKey(), PaymentType: o.PaymentType, Currency: q.Currency, Amount: amount.String(), Evidence: map[string]string{"order_id": q.OrderID, "trade_id": q.TradeNo, "currency": q.Currency, "amount": amount.String()}}
-	if nativeUSDTOrder(o) {
+	r := &proof.Receipt{OrderID: o.ID, Namespace: p.namespace, TradeID: q.TradeNo, ProviderKey: p.ProviderKey(), PaymentType: o.PaymentType, Currency: q.Currency, Amount: amount.String(), Evidence: map[string]string{"order_id": q.OrderID, "trade_id": q.TradeNo, "currency": q.Currency, "amount": amount.String()}}
+	if p.ProviderKey() == payment.TypeBEPusdt {
 		if err := validateNativePayment(o, q.CryptoPayment); err != nil {
 			return nil, err
 		}
@@ -250,6 +210,38 @@ func (s *PaymentService) paymentEvidence(ctx context.Context, o *dbent.PaymentOr
 		}
 	}
 	return r, nil
+}
+
+func validateVerifiedPaymentAmount(o *dbent.PaymentOrder, q *payment.QueryOrderResponse) (decimal.Decimal, error) {
+	amount, err := decimal.NewFromString(q.AmountExact)
+	if err != nil || !amount.IsPositive() || !amount.Equal(decimal.NewFromFloat(o.PayAmount)) {
+		return decimal.Zero, proof.ErrConflict
+	}
+	if o.PaymentTradeNo != "" && q.TradeNo != o.PaymentTradeNo {
+		return decimal.Zero, proof.ErrConflict
+	}
+	return amount, nil
+}
+
+func validateEasyPayOrderAnswer(o *dbent.PaymentOrder, p *verifiedPaymentGateway, q *payment.QueryOrderResponse) error {
+	if _, err := validateVerifiedPaymentAmount(o, q); err != nil {
+		return err
+	}
+	if q.OrderID != paymentBusinessOrderID(o) || q.TradeNo == "" || q.Currency != PaymentOrderCurrency(o) ||
+		!easyPayMerchantMatches(p, q.Metadata["pid"]) || !easyPayMethodMatches(o, p, q.PaymentType) {
+		return proof.ErrConflict
+	}
+	return nil
+}
+
+func easyPayMerchantMatches(p *verifiedPaymentGateway, pid string) bool {
+	m, ok := p.Provider.(payment.MerchantIdentityProvider)
+	return ok && pid != "" && m.MerchantIdentityMetadata()["pid"] == pid
+}
+
+func easyPayMethodMatches(o *dbent.PaymentOrder, p *verifiedPaymentGateway, method string) bool {
+	m, ok := p.Provider.(payment.PaymentMethodMatcher)
+	return ok && method != "" && m.MatchesPaymentMethod(o.PaymentType, method)
 }
 
 func paymentAuditOnce(ctx context.Context, c *dbent.Client, id int64, action string, detail any) error {
@@ -267,8 +259,8 @@ func paymentAuditOnce(ctx context.Context, c *dbent.Client, id int64, action str
 
 // recordPaymentEvidence is the only durable payment-confirmation boundary.
 // It does not call fulfillment: recovery may need to repair a receipt first.
-func (s *PaymentService) recordPaymentEvidence(ctx context.Context, o *dbent.PaymentOrder, p payment.Provider, q *payment.QueryOrderResponse, approved bool) error {
-	r, err := s.paymentEvidence(ctx, o, p, q)
+func (s *PaymentService) recordPaymentEvidence(ctx context.Context, o *dbent.PaymentOrder, p *verifiedPaymentGateway, q *payment.QueryOrderResponse, approved bool) error {
+	r, err := s.paymentEvidence(o, p, q)
 	if err != nil {
 		return err
 	}
@@ -285,22 +277,31 @@ func (s *PaymentService) recordPaymentEvidence(ctx context.Context, o *dbent.Pay
 	if err != nil {
 		return err
 	}
-	if fresh.UserID != o.UserID || fresh.OutTradeNo != o.OutTradeNo || fresh.PayAmount != o.PayAmount || fresh.Amount != o.Amount || fresh.PaymentType != o.PaymentType || fresh.PaymentTradeNo != o.PaymentTradeNo {
+	if fresh.UserID != o.UserID || fresh.OutTradeNo != o.OutTradeNo || fresh.PayAmount != o.PayAmount || fresh.Amount != o.Amount || fresh.PaymentType != o.PaymentType ||
+		fresh.PaymentTradeNo != o.PaymentTradeNo && fresh.PaymentTradeNo != q.TradeNo ||
+		psStringValue(fresh.ProviderKey) != psStringValue(o.ProviderKey) && (psStringValue(o.ProviderKey) != "" || psStringValue(fresh.ProviderKey) != r.ProviderKey) ||
+		psStringValue(fresh.ProviderInstanceID) != psStringValue(o.ProviderInstanceID) || !reflect.DeepEqual(fresh.ProviderSnapshot, o.ProviderSnapshot) {
 		return proof.ErrConflict
 	}
 	if psIsRefundStatus(fresh.Status) {
 		return fmt.Errorf("refund-related order requires reconciliation")
 	}
+	if fresh.Status == OrderStatusCompleted {
+		return tx.Commit()
+	}
 	if err := proof.Save(ctx, tx.Client(), r); err != nil {
 		return err
 	}
-	if fresh.PaymentTradeNo == "" {
-		if _, err = tx.PaymentOrder.UpdateOneID(o.ID).SetPaymentTradeNo(q.TradeNo).Save(ctx); err != nil {
+	if fresh.PaymentTradeNo == "" || psStringValue(fresh.ProviderKey) == "" {
+		update := tx.PaymentOrder.UpdateOneID(o.ID).SetPaymentTradeNo(q.TradeNo)
+		// Repair a missing provider column only after strict verification of
+		// an original order binding, in the receipt transaction.
+		if psStringValue(fresh.ProviderKey) == "" {
+			update.SetProviderKey(r.ProviderKey)
+		}
+		if _, err = update.Save(ctx); err != nil {
 			return err
 		}
-	}
-	if fresh.Status == OrderStatusCompleted {
-		return tx.Commit()
 	}
 	if !approved && (fresh.Status == OrderStatusPaymentReview || fresh.PaidAt == nil && time.Now().After(fresh.ExpiresAt.Add(paymentGraceMinutes*time.Minute))) {
 		_, err = tx.PaymentOrder.UpdateOneID(o.ID).SetStatus(OrderStatusPaymentReview).SetFailedReason("PAYMENT_REQUIRES_REVIEW").Save(ctx)
@@ -327,7 +328,7 @@ func (s *PaymentService) recordPaymentEvidence(ctx context.Context, o *dbent.Pay
 	return tx.Commit()
 }
 
-func (s *PaymentService) acceptPaymentEvidence(ctx context.Context, o *dbent.PaymentOrder, p payment.Provider, q *payment.QueryOrderResponse, approved bool) error {
+func (s *PaymentService) acceptPaymentEvidence(ctx context.Context, o *dbent.PaymentOrder, p *verifiedPaymentGateway, q *payment.QueryOrderResponse, approved bool) error {
 	if err := s.recordPaymentEvidence(ctx, o, p, q, approved); err != nil {
 		return err
 	}
@@ -341,19 +342,47 @@ func (s *PaymentService) acceptPaymentEvidence(ctx context.Context, o *dbent.Pay
 	return s.executeFulfillment(ctx, fresh.ID)
 }
 
-func (s *PaymentService) confirmVerifiedNotification(ctx context.Context, o *dbent.PaymentOrder, tradeNo string, metadata map[string]string) error {
-	p, err := s.getOrderProvider(ctx, o)
+func (s *PaymentService) confirmVerifiedNotification(ctx context.Context, o *dbent.PaymentOrder, b paymentVerificationBinding, tradeNo string, metadata map[string]string, signer *verifiedPaymentGateway) error {
+	if o.Status == OrderStatusCompleted || o.Status == OrderStatusRefunded {
+		return nil
+	}
+	p, err := s.originalVerifiedGateway(ctx, o, b)
 	if err != nil {
 		return err
 	}
+	if signer != nil && p.configuration != signer.configuration {
+		return errOriginalPaymentBinding
+	}
+	if p.ProviderKey() == payment.TypeEasyPay {
+		amount, err := decimal.NewFromString(metadata["amount_exact"])
+		if err != nil || !amount.IsPositive() || !amount.Equal(decimal.NewFromFloat(o.PayAmount)) ||
+			tradeNo == "" || o.PaymentTradeNo != "" && tradeNo != o.PaymentTradeNo || metadata["currency"] != PaymentOrderCurrency(o) ||
+			!easyPayMerchantMatches(p, metadata["pid"]) || !easyPayMethodMatches(o, p, metadata["payment_type"]) {
+			return proof.ErrConflict
+		}
+		// A committed receipt can resume local work without a second lookup.
+		r, err := proof.Load(ctx, s.entClient, o.ID)
+		if err == nil {
+			if r.Namespace != p.namespace || r.TradeID != tradeNo || !matchesVerifiedPaymentReceipt(o, b, r) {
+				return proof.ErrConflict
+			}
+			if o.Status == OrderStatusPaymentReview {
+				return nil
+			}
+			return s.executeFulfillment(ctx, o.ID)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	ref := paymentOrderQueryReference(o, p)
-	if nativeUSDTOrder(o) && o.PaymentTradeNo == "" {
+	if p.ProviderKey() == payment.TypeBEPusdt && o.PaymentTradeNo == "" {
 		ref = tradeNo
 	}
 	if ref == "" {
-		return fmt.Errorf("payment creation outcome requires reconciliation")
+		return payment.ErrPaymentOutcomeUnknown
 	}
-	q, err := p.QueryOrder(ctx, ref)
+	q, err := queryVerifiedPayment(ctx, p, ref)
 	if err != nil {
 		return err
 	}
@@ -364,22 +393,26 @@ func (s *PaymentService) confirmVerifiedNotification(ctx context.Context, o *dbe
 }
 
 func (s *PaymentService) requirePaymentReceipt(ctx context.Context, o *dbent.PaymentOrder) error {
-	if !verifiedPaymentOrder(o) {
+	b, err := s.classifyPaymentVerification(ctx, o)
+	if err != nil {
+		return err
+	}
+	if !verifiedPaymentProvider(b.key) {
 		return nil
 	}
 	r, err := proof.Load(ctx, s.entClient, o.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Old PAID/FAILED/RECHARGING rows are not proof. Query the immutable
 		// provider identity, verify it, then repair the receipt transactionally.
-		p, e := s.getOrderProvider(ctx, o)
+		p, e := s.originalVerifiedGateway(ctx, o, b)
 		if e != nil {
 			return e
 		}
 		ref := paymentOrderQueryReference(o, p)
-		if ref == "" || nativeUSDTOrder(o) && o.PaymentTradeNo == "" {
+		if ref == "" || p.ProviderKey() == payment.TypeBEPusdt && o.PaymentTradeNo == "" {
 			return payment.ErrPaymentOutcomeUnknown
 		}
-		q, e := p.QueryOrder(ctx, ref)
+		q, e := queryVerifiedPayment(ctx, p, ref)
 		if e != nil {
 			return e
 		}
@@ -399,10 +432,22 @@ func (s *PaymentService) requirePaymentReceipt(ctx context.Context, o *dbent.Pay
 	if err != nil {
 		return fmt.Errorf("verified payment receipt required: %w", err)
 	}
-	if r.ProviderKey != psStringValue(o.ProviderKey) || r.TradeID != o.PaymentTradeNo || r.PaymentType != o.PaymentType || r.Currency != PaymentOrderCurrency(o) || r.Amount != decimal.NewFromFloat(o.PayAmount).String() || r.Evidence["order_id"] != paymentBusinessOrderID(o) {
+	if !matchesVerifiedPaymentReceipt(o, b, r) {
 		return proof.ErrConflict
 	}
 	return nil
+}
+
+func matchesVerifiedPaymentReceipt(o *dbent.PaymentOrder, b paymentVerificationBinding, r *proof.Receipt) bool {
+	return r != nil && r.ProviderKey == b.key && r.Namespace != "" && (b.namespace == "" || r.Namespace == b.namespace) &&
+		r.TradeID != "" && r.TradeID == o.PaymentTradeNo && r.PaymentType == o.PaymentType && r.Currency == PaymentOrderCurrency(o) &&
+		r.Amount == decimal.NewFromFloat(o.PayAmount).String() && r.Evidence["order_id"] == paymentBusinessOrderID(o)
+}
+
+func queryVerifiedPayment(ctx context.Context, p *verifiedPaymentGateway, ref string) (*payment.QueryOrderResponse, error) {
+	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
+	defer finishProviderCall()
+	return p.QueryOrder(ctx, ref)
 }
 
 func (s *PaymentService) completeVerifiedOrder(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease, action string) error {
@@ -436,7 +481,11 @@ func (s *PaymentService) reconcileVerifiedPaymentOrders(ctx context.Context) (in
 	if err := s.reviewExpiredUnknownNativeOrders(ctx); err != nil {
 		return 0, err
 	}
-	orders, err := s.entClient.PaymentOrder.Query().Where(paymentorder.ProviderKeyIn(payment.TypeBEPusdt, payment.TypeEasyPay), paymentorder.PaidAtIsNil(), paymentorder.Or(paymentorder.ProviderKeyEQ(payment.TypeEasyPay), paymentorder.PaymentTradeNoNEQ("")), paymentorder.StatusIn(OrderStatusPending, OrderStatusFailed, OrderStatusExpired, OrderStatusCancelled), paymentorder.CreatedAtGTE(time.Now().Add(-7*24*time.Hour))).Order(dbent.Asc(paymentorder.FieldUpdatedAt)).Limit(20).All(ctx)
+	orders, err := s.entClient.PaymentOrder.Query().Where(
+		knownVerifiedOrderCandidate(), paymentorder.PaidAtIsNil(),
+		paymentorder.StatusIn(OrderStatusPending, OrderStatusFailed, OrderStatusExpired, OrderStatusCancelled),
+		paymentorder.CreatedAtGTE(time.Now().Add(-7*24*time.Hour)),
+	).Order(dbent.Asc(paymentorder.FieldUpdatedAt)).Limit(20).All(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -455,7 +504,8 @@ func (s *PaymentService) reconcileVerifiedPaymentOrders(ctx context.Context) (in
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return n, e
 		}
-		if s.checkVerifiedPayment(ctx, o, false) == checkPaidResultAlreadyPaid {
+		b, err := s.classifyPaymentVerification(ctx, o)
+		if err == nil && verifiedPaymentProvider(b.key) && s.checkVerifiedPayment(ctx, o, b, false) == checkPaidResultAlreadyPaid {
 			n++
 		}
 		// Rotate unconfirmed work without touching a claimed fulfillment lease.
@@ -464,16 +514,16 @@ func (s *PaymentService) reconcileVerifiedPaymentOrders(ctx context.Context) (in
 	return n, nil
 }
 
-func (s *PaymentService) checkVerifiedPayment(ctx context.Context, o *dbent.PaymentOrder, cancel bool) string {
-	p, err := s.getOrderProvider(ctx, o)
+func (s *PaymentService) checkVerifiedPayment(ctx context.Context, o *dbent.PaymentOrder, b paymentVerificationBinding, cancel bool) string {
+	p, err := s.originalVerifiedGateway(ctx, o, b)
 	if err != nil {
 		return paymentVerificationPending
 	}
 	ref := paymentOrderQueryReference(o, p)
-	if nativeUSDTOrder(o) && o.PaymentTradeNo == "" {
+	if ref == "" || p.ProviderKey() == payment.TypeBEPusdt && o.PaymentTradeNo == "" {
 		return paymentVerificationPending
 	}
-	q, err := p.QueryOrder(ctx, ref)
+	q, err := queryVerifiedPayment(ctx, p, ref)
 	if err != nil || q == nil {
 		return paymentVerificationPending
 	}
@@ -483,16 +533,22 @@ func (s *PaymentService) checkVerifiedPayment(ctx context.Context, o *dbent.Paym
 		}
 		return checkPaidResultAlreadyPaid
 	}
-	if nativeUSDTOrder(o) {
+	if p.ProviderKey() == payment.TypeEasyPay {
+		if q.Status != payment.ProviderStatusPending || validateEasyPayOrderAnswer(o, p, q) != nil {
+			return paymentVerificationPending
+		}
+		return ""
+	}
+	if p.ProviderKey() == payment.TypeBEPusdt {
 		if validateNativePayment(o, q.CryptoPayment) != nil || q.Status == payment.ProviderStatusConfirming {
 			return paymentVerificationPending
 		}
 		if cancel && q.Status == payment.ProviderStatusPending {
-			cp, ok := p.(payment.CancelableProvider)
+			cp, ok := p.Provider.(payment.CancelableProvider)
 			if !ok || cp.CancelPayment(ctx, ref) != nil {
 				return paymentVerificationPending
 			}
-			after, err := p.QueryOrder(ctx, ref)
+			after, err := queryVerifiedPayment(ctx, p, ref)
 			if err != nil || after == nil {
 				return paymentVerificationPending
 			}
@@ -537,11 +593,11 @@ func (s *PaymentService) ReconcileNativePayment(ctx context.Context, id int64, t
 	if o.PaymentTradeNo != "" && o.PaymentTradeNo != tradeID {
 		return proof.ErrConflict
 	}
-	p, err := s.getOrderProvider(ctx, o)
+	p, err := s.getVerifiedOrderGateway(ctx, o)
 	if err != nil {
 		return err
 	}
-	q, err := p.QueryOrder(ctx, tradeID)
+	q, err := queryVerifiedPayment(ctx, p, tradeID)
 	if err != nil {
 		return err
 	}

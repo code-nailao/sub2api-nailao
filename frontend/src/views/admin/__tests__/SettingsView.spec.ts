@@ -143,6 +143,11 @@ vi.mock("@/composables/useClipboard", () => ({
   }),
 }));
 
+// The policy editor owns its API and has focused component coverage.
+vi.mock("@/features/sources/payment-policy/RechargeMethodPolicySettings.vue", () => ({
+  default: { template: "<div />" },
+}));
+
 vi.mock("@/utils/apiError", () => ({
   extractApiErrorMessage: () => "error",
 }));

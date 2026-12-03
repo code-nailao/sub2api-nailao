@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import type { PaymentOrder } from '@/types/payment'
+import type { PaymentOrder, RechargePricing } from '@/types/payment'
 import AdminOrderDetail from '../AdminOrderDetail.vue'
 import AdminOrderTable from '../AdminOrderTable.vue'
 import AdminRefundDialog from '../AdminRefundDialog.vue'
@@ -71,6 +71,28 @@ describe('admin order currency display', () => {
     expect(text).toContain('¥108.00')
     expect(text).toContain('$100.00')
     expect(text).toContain('$25.00')
+  })
+
+  it('shows the stored recharge values and does not infer a legacy balance fee amount', async () => {
+    const order = orderFactory({ order_type: 'balance', currency: 'USD' })
+    const wrapper = mount(AdminOrderDetail, { props: { show: true, order }, global: { stubs: { BaseDialog: BaseDialogStub } } })
+    expect(wrapper.text()).toContain('8%')
+    expect(wrapper.text()).not.toContain('$8.00')
+    expect(wrapper.text()).not.toContain('payment.orders.baseAmount')
+
+    const recharge_pricing: RechargePricing = {
+      schema_version: 1, policy_version: 1, order_type: 'balance', payment_type: 'stripe',
+      input_amount: '100', base_credit: '50.00', bonus_amount: '5.00', credited_amount: '55.00',
+      pay_base: '100.00', fee_rate: '1.01', fee_amount: '1.01', pay_amount: '101.01', currency: 'USD',
+      benefit_mode: 'bonus', benefit_percent: '10', balance_recharge_multiplier: '0.5',
+      fee_source: 'method', benefit_source: 'method', fingerprint: 'frozen-pricing',
+    }
+    await wrapper.setProps({ order: { ...order, recharge_pricing } })
+    expect(wrapper.get('[data-testid="recharge-fee-row"]').text()).toContain('$1.01')
+    expect(wrapper.get('[data-testid="recharge-pay-row"]').text()).toContain('$101.01')
+    expect(wrapper.get('[data-testid="recharge-bonus-row"]').text()).toContain('+$5.00')
+    expect(wrapper.get('[data-testid="recharge-credited-row"]').text()).toContain('$55.00')
+    expect(wrapper.text()).not.toContain('$108.00')
   })
 
   it('uses order currency for pay_amount and USD for refundable balance amounts', () => {

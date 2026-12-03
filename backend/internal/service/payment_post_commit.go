@@ -113,7 +113,7 @@ func (s *PaymentService) processPaymentPostCommit(ctx context.Context, orderID i
 // One bounded worker sweep for all providers. A crash after receipt commit is
 // recoverable without a new callback; a receipt prevents repeated remote queries.
 func (s *PaymentService) reconcileVerifiedPayments(ctx context.Context) error {
-	orders, err := s.entClient.PaymentOrder.Query().Where(paymentorder.Or(paymentorder.ProviderKeyIn("bepusdt", "easypay"), func(selector *sql.Selector) {
+	orders, err := s.entClient.PaymentOrder.Query().Where(paymentorder.Or(knownVerifiedOrderCandidate(), func(selector *sql.Selector) {
 		selector.Where(sql.In(selector.C(paymentorder.FieldID), sql.Select("order_id").From(sql.Table("payment_receipts"))))
 	}), paymentorder.PaidAtNotNil(), paymentorder.Or(paymentorder.StatusIn(OrderStatusPaid, OrderStatusFailed), paymentorder.And(paymentorder.StatusEQ(OrderStatusRecharging), paymentorder.UpdatedAtLTE(time.Now().Add(-paymentFulfillmentLeaseDuration))))).Order(dbent.Asc(paymentorder.FieldUpdatedAt)).Limit(20).All(ctx)
 	if err != nil {

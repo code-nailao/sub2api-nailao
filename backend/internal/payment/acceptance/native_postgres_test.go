@@ -48,14 +48,14 @@ type fixture struct {
 	orderRef string
 }
 
-func realFixture(t *testing.T) *fixture {
+func newPaymentPostgresFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	image := os.Getenv("SUB2API_TEST_POSTGRES_IMAGE")
 	if image == "" {
 		image = "postgres:18-alpine"
 	}
-	pg, err := pgcontainer.Run(ctx, image, pgcontainer.WithDatabase("native_real_money"), pgcontainer.WithUsername("test"), pgcontainer.WithPassword("isolated-test"), pgcontainer.BasicWaitStrategies())
+	pg, err := pgcontainer.Run(ctx, image, pgcontainer.WithDatabase("payment_acceptance"), pgcontainer.WithUsername("test"), pgcontainer.WithPassword("isolated-test"), pgcontainer.BasicWaitStrategies())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
 	dsn, err := pg.ConnectionString(ctx, "sslmode=disable", "TimeZone=UTC")
@@ -71,6 +71,14 @@ func realFixture(t *testing.T) *fixture {
 	}
 	_, err = f.db.ExecContext(ctx, "CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_audit_order_action ON payment_audit_logs(order_id,action)")
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.client.Close() })
+	return f
+}
+
+func realFixture(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	f := newPaymentPostgresFixture(t)
 	f.state.Store(1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]any
@@ -106,7 +114,6 @@ func realFixture(t *testing.T) *fixture {
 	require.NoError(t, err)
 	require.False(t, f.order.VerificationPending)
 	require.Contains(t, f.order.PayURL, "/pay/checkout/gateway_real_money")
-	t.Cleanup(func() { _ = f.client.Close() })
 	return f
 }
 
@@ -124,7 +131,9 @@ func (f *fixture) services() {
 	f.svc = service.NewPaymentService(f.client, reg, payment.NewDefaultLoadBalancer(f.client, nil), redeem, nil, cfg, users, nil, nil)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.POST("/notify", handler.NewPaymentWebhookHandler(f.svc, reg).BEPusdtNotify)
+	webhook := handler.NewPaymentWebhookHandler(f.svc, reg)
+	router.POST("/notify", webhook.BEPusdtNotify)
+	router.GET("/notify/easypay", webhook.EasyPayNotify)
 	f.webhook = router
 }
 func (f *fixture) restart(t *testing.T) {

@@ -39,6 +39,21 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 	return resp, nil
 }
 
+// CheckoutRechargeMethodPolicies projects the effective policies for the same
+// visible methods and settings snapshot that checkout-info already loaded.
+// Corrupt policy data is never presented as the legacy price. Quotes will fail
+// closed, but checkout-info can still display unaffected subscriptions.
+func CheckoutRechargeMethodPolicies(cfg *PaymentConfig, methods map[string]MethodLimits) map[string]EffectiveRechargeMethodPolicy {
+	policies := make(map[string]EffectiveRechargeMethodPolicy, len(methods))
+	for method := range methods {
+		_, effective, err := ResolveRechargeMethodPolicy(cfg, method)
+		if err == nil {
+			policies[method] = effective
+		}
+	}
+	return policies
+}
+
 func (s *PaymentConfigService) pcApplyEnabledVisibleMethodInstances(ctx context.Context, typeInstances map[string][]*dbent.PaymentProviderInstance, instances []*dbent.PaymentProviderInstance) map[string][]*dbent.PaymentProviderInstance {
 	if len(typeInstances) == 0 {
 		return typeInstances

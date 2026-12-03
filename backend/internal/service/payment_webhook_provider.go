@@ -47,43 +47,44 @@ func (s *PaymentService) GetWebhookProviders(ctx context.Context, providerKey, o
 			}
 		}
 		if err == nil {
-			if psHasPinnedProviderInstance(order) {
-				prov, err := s.getPinnedOrderProvider(ctx, order)
+			b, err := s.classifyPaymentVerification(ctx, order)
+			if err != nil {
+				return nil, err
+			}
+			if verifiedPaymentProvider(b.key) || verifiedPaymentProvider(providerKey) {
+				if b.key != providerKey {
+					return nil, errOriginalPaymentBinding
+				}
+				p, err := s.originalVerifiedGateway(ctx, order, b)
 				if err != nil {
 					return nil, err
 				}
-				return []payment.Provider{prov}, nil
+				return []payment.Provider{p}, nil
 			}
-			inst, err := s.getOrderProviderInstance(ctx, order)
-			if err != nil {
-				return nil, fmt.Errorf("load order provider instance: %w", err)
+			inst := b.instance
+			if inst == nil {
+				inst, err = s.getOrderProviderInstance(ctx, order)
+				if err != nil {
+					return nil, fmt.Errorf("load order provider instance: %w", err)
+				}
 			}
 			if inst != nil {
+				if verifiedPaymentProvider(inst.ProviderKey) {
+					return nil, errOriginalPaymentBinding
+				}
 				prov, err := s.createProviderFromInstance(ctx, inst)
 				if err != nil {
 					return nil, err
 				}
 				return []payment.Provider{prov}, nil
 			}
-			return s.getEnabledWebhookProvidersByKey(ctx, providerKey)
+			if psHasPinnedProviderInstance(order) {
+				return nil, fmt.Errorf("order %d provider instance is missing", order.ID)
+			}
 		}
 	}
 
 	return s.getEnabledWebhookProvidersByKey(ctx, providerKey)
-}
-
-func (s *PaymentService) getPinnedOrderProvider(ctx context.Context, o *dbent.PaymentOrder) (payment.Provider, error) {
-	if p, known, err := s.resolveVerifiedProvider(ctx, o); known {
-		return p, err
-	}
-	inst, err := s.getOrderProviderInstance(ctx, o)
-	if err != nil {
-		return nil, fmt.Errorf("load order provider instance: %w", err)
-	}
-	if inst == nil {
-		return nil, fmt.Errorf("order %d provider instance is missing", o.ID)
-	}
-	return s.createProviderFromInstance(ctx, inst)
 }
 
 func psHasPinnedProviderInstance(order *dbent.PaymentOrder) bool {

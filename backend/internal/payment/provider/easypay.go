@@ -7,10 +7,8 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -20,17 +18,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
-	"github.com/shopspring/decimal"
 )
 
 // EasyPay constants.
 const (
 	easypayCodeSuccess     = 1
-	easypayStatusPaid      = 1
 	easypayHTTPTimeout     = 10 * time.Second
 	maxEasypayResponseSize = 1 << 20 // 1MB
 	maxEasypayErrorSummary = 512
-	easypayAmountTolerance = 0.005
 	tradeStatusSuccess     = "TRADE_SUCCESS"
 	signTypeMD5            = "MD5"
 	paymentModePopup       = "popup"
@@ -308,235 +303,25 @@ func (e *EasyPay) upstreamPaymentType(paymentType string) string {
 	return paymentType
 }
 
-// Gateways encode identifiers and money as either JSON strings or numbers.
-// Preserve the original decimal bytes instead of decoding through float64.
-type easyPayScalar string
-
-func (s *easyPayScalar) UnmarshalJSON(data []byte) error {
-	if len(data) > 1024 {
-		return fmt.Errorf("oversized payment scalar")
-	}
-	var text string
-	if err := json.Unmarshal(data, &text); err == nil {
-		*s = easyPayScalar(text)
-		return nil
-	}
-	if !bepDecimal.Match(data) {
-		return fmt.Errorf("invalid payment scalar")
-	}
-	*s = easyPayScalar(string(data))
-	return nil
-}
-
-func (e *EasyPay) QueryOrder(ctx context.Context, tradeNo string) (*payment.QueryOrderResponse, error) {
-	result, err := e.queryOrder(ctx, tradeNo)
-	if err != nil {
-		return nil, err
-	}
-	if len(result.money) > 80 || !bepDecimal.MatchString(result.money) {
-		return nil, fmt.Errorf("invalid payment decimal")
-	}
-	amount, err := decimal.NewFromString(result.money)
-	if err != nil || !amount.IsPositive() {
-		return nil, fmt.Errorf("easypay query invalid amount")
-	}
-	// Verified fulfillment needs the gateway's actual identity and exact
-	// amount; do not substitute the requested order for missing evidence.
-	if result.status == payment.ProviderStatusPaid && (result.tradeNo == "" || result.orderID != tradeNo || result.paymentType == "") {
-		return nil, fmt.Errorf("easypay query missing or mismatched payment identity")
-	}
-	return &payment.QueryOrderResponse{
-		OrderID: result.orderID, TradeNo: result.tradeNo, Status: result.status,
-		Amount: amount.InexactFloat64(), AmountExact: amount.String(),
-		Currency: "CNY", PaymentType: result.paymentType,
-		Metadata: map[string]string{"pid": result.pid},
-	}, nil
-}
-
 func (e *EasyPay) MatchesPaymentMethod(localMethod, gatewayMethod string) bool {
 	return e.upstreamPaymentType(localMethod) == gatewayMethod
-}
-
-// easyPayQueryResult is the normalized api.php?act=order answer. tradeNo is
-// the upstream trade number exactly as returned (empty when absent).
-type easyPayQueryResult struct {
-	status      string
-	money       string
-	tradeNo     string
-	orderID     string
-	pid         string
-	paymentType string
-}
-
-func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQueryResult, error) {
-	params := map[string]string{
-		"act": "order", "pid": e.config["pid"],
-		"key": e.config["pkey"], "out_trade_no": outTradeNo,
-	}
-	// 彩虹易支付 and ZPay read act=order parameters from $_GET only (a
-	// body-only request is answered with "No Act!"), while other forks read
-	// the form body; send them in both places.
-	query := url.Values{}
-	for k, v := range params {
-		query.Set(k, v)
-	}
-	body, err := e.post(ctx, e.apiBase()+"/api.php?"+query.Encode(), params)
-	if err != nil {
-		// The request URL carries the merchant key; never let it reach logs
-		// or audit records through *url.Error.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return nil, fmt.Errorf("easypay query: %w", err)
-	}
-	// Scalars are decoded leniently: PHP deployments commonly serialize
-	// integer columns as strings ("status":"1").
-	type easyPayQueryData struct {
-		TradeStatus *string         `json:"trade_status"`
-		Status      json.RawMessage `json:"status"`
-		Money       *easyPayScalar  `json:"money"`
-		TradeNo     *easyPayScalar  `json:"trade_no"`
-		OutTradeNo  *easyPayScalar  `json:"out_trade_no"`
-		PID         *easyPayScalar  `json:"pid"`
-		Type        *easyPayScalar  `json:"type"`
-	}
-	var resp struct {
-		easyPayQueryData
-		Code json.RawMessage  `json:"code"`
-		Msg  string           `json:"msg"`
-		Data easyPayQueryData `json:"data"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("easypay parse query: %w", err)
-	}
-	// Missing or failed codes are unconfirmed, even if paid-looking status
-	// fields accompany them. Both numeric and string success codes work.
-	if easyPayJSONScalar(resp.Code) != strconv.Itoa(easypayCodeSuccess) {
-		msg := strings.TrimSpace(resp.Msg)
-		if msg == "" {
-			msg = summarizeEasyPayResponse(body)
-		}
-		return nil, fmt.Errorf("easypay query failed: %s", msg)
-	}
-	// When the upstream echoes the order identity it must be this order; some
-	// implementations silently ignore unknown lookup parameters.
-	if echoed := pickEasyPayScalar(resp.OutTradeNo, resp.Data.OutTradeNo); echoed != "" && echoed != strings.TrimSpace(outTradeNo) {
-		return nil, fmt.Errorf("easypay query out_trade_no mismatch: expected %s, got %s", strings.TrimSpace(outTradeNo), echoed)
-	}
-
-	pid := pickEasyPayScalar(resp.PID, resp.Data.PID)
-	if pid != "" && pid != e.config["pid"] {
-		return nil, fmt.Errorf("easypay query merchant mismatch")
-	}
-
-	status := payment.ProviderStatusPending
-	if resp.TradeStatus != nil {
-		if *resp.TradeStatus == tradeStatusSuccess {
-			status = payment.ProviderStatusPaid
-		}
-	} else if resp.Data.TradeStatus != nil {
-		if *resp.Data.TradeStatus == tradeStatusSuccess {
-			status = payment.ProviderStatusPaid
-		}
-	} else if raw := pickEasyPayJSON(resp.Status, resp.Data.Status); raw != nil {
-		if easyPayJSONScalar(raw) == strconv.Itoa(easypayStatusPaid) {
-			status = payment.ProviderStatusPaid
-		}
-	}
-
-	return &easyPayQueryResult{
-		status:      status,
-		money:       pickEasyPayScalar(resp.Money, resp.Data.Money),
-		tradeNo:     pickEasyPayScalar(resp.TradeNo, resp.Data.TradeNo),
-		orderID:     pickEasyPayScalar(resp.OutTradeNo, resp.Data.OutTradeNo),
-		pid:         pid,
-		paymentType: pickEasyPayScalar(resp.Type, resp.Data.Type),
-	}, nil
-}
-
-// ConfirmNotification checks a verified success notification against the
-// upstream order before it is fulfilled, so crediting follows the gateway's
-// own order state (paid, amount, trade_no). The query is sent to this
-// instance's own apiBase with its own credentials.
-func (e *EasyPay) ConfirmNotification(ctx context.Context, n *payment.PaymentNotification) error {
-	if n == nil || n.Status != payment.NotificationStatusSuccess {
-		return nil
-	}
-	result, err := e.queryOrder(ctx, n.OrderID)
-	if err != nil {
-		return fmt.Errorf("easypay confirm: %w", err)
-	}
-	if result.status != payment.ProviderStatusPaid {
-		return fmt.Errorf("easypay confirm: upstream reports order %s as not paid", n.OrderID)
-	}
-	queriedAmount, err := strconv.ParseFloat(result.money, 64)
-	if err != nil || math.Abs(queriedAmount-n.Amount) > easypayAmountTolerance {
-		return fmt.Errorf("easypay confirm: amount mismatch: notified %v, upstream %q", n.Amount, result.money)
-	}
-	if result.tradeNo != "" {
-		if n.TradeNo != "" && n.TradeNo != result.tradeNo {
-			return fmt.Errorf("easypay confirm: trade_no mismatch: notified %s, upstream %s", n.TradeNo, result.tradeNo)
-		}
-		n.TradeNo = result.tradeNo
-	}
-	return nil
-}
-
-// Preserve exact decimal bytes and bounded identities while letting absent
-// or null top-level fields fall back to the nested response.
-func pickEasyPayScalar(top, nested *easyPayScalar) string {
-	if top != nil {
-		return string(*top)
-	}
-	if nested != nil {
-		return string(*nested)
-	}
-	return ""
-}
-
-func easyPayJSONScalar(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var str string
-	if err := json.Unmarshal(raw, &str); err == nil {
-		return strings.TrimSpace(str)
-	}
-	var num json.Number
-	if err := json.Unmarshal(raw, &num); err == nil {
-		return num.String()
-	}
-	return ""
-}
-
-// pickEasyPayJSON returns the top-level field when present, otherwise the
-// nested data field. JSON null counts as absent.
-func pickEasyPayJSON(top, nested json.RawMessage) json.RawMessage {
-	if len(top) > 0 && string(top) != "null" {
-		return top
-	}
-	if len(nested) > 0 && string(nested) != "null" {
-		return nested
-	}
-	return nil
 }
 
 func (e *EasyPay) VerifyNotification(_ context.Context, rawBody string, _ map[string]string) (*payment.PaymentNotification, error) {
 	values, err := url.ParseQuery(rawBody)
 	if err != nil {
-		return nil, fmt.Errorf("parse notify: %w", err)
+		return nil, fmt.Errorf("invalid notification encoding")
 	}
 	// url.ParseQuery already decodes values — no additional decode needed.
 	params := make(map[string]string)
 	for k, v := range values {
-		if !easyPayNotifyAllowedParams[k] || len(v) != 1 {
+		if !easyPayNotifyFieldName(k) || len(v) != 1 || easyPayOrderOnlyNotifyField(k) {
 			return nil, fmt.Errorf("unexpected or repeated notification field")
 		}
-		// Only the merchant-defined product name is free text. Delimiters
-		// elsewhere would make the signed fields ambiguous.
-		if k != "name" && strings.ContainsAny(v[0], "&=") {
-			return nil, fmt.Errorf("invalid notify param value: %s", k)
+		// V1 signs the decoded values without escaping. Keep field boundaries
+		// unambiguous when including gateway-specific extensions in that signature.
+		if !easyPayNotifyFieldValue(k, v[0]) {
+			return nil, fmt.Errorf("invalid notification field value")
 		}
 		params[k] = v[0]
 	}
@@ -562,11 +347,8 @@ func (e *EasyPay) VerifyNotification(_ context.Context, rawBody string, _ map[st
 	if params["trade_status"] == tradeStatusSuccess {
 		status = payment.ProviderStatusSuccess
 	}
-	if len(params["money"]) > 80 || !bepDecimal.MatchString(params["money"]) {
-		return nil, fmt.Errorf("invalid payment decimal")
-	}
-	amountDecimal, err := decimal.NewFromString(params["money"])
-	if err != nil || !amountDecimal.IsPositive() {
+	amountDecimal, err := easyPayPaymentAmount(params["money"])
+	if err != nil {
 		return nil, fmt.Errorf("invalid notification amount")
 	}
 	amount := amountDecimal.InexactFloat64()
@@ -785,25 +567,41 @@ func easyPayVerifySign(params map[string]string, pkey string, sign string) bool 
 	return hmac.Equal([]byte(easyPaySign(params, pkey)), []byte(sign))
 }
 
-// easyPayNotifyAllowedParams is the exact parameter set a genuine EasyPay
-// (彩虹易支付-compatible) async notification carries. Order-creation-only
-// fields (notify_url, return_url, cid, device, clientip, ...) must never
-// appear in a callback: because the sign base string concatenates values
-// unescaped, a signed order URL whose return_url embeds e.g.
-// "trade_status=TRADE_SUCCESS" could otherwise be replayed as a forged
-// payment-success notification (issue #7881). Rejecting unknown keys closes
-// the whole smuggling class; genuinely paid orders rejected by an exotic
-// upstream variant are still recovered by the upstream QueryOrder reconcile
-// path.
-var easyPayNotifyAllowedParams = map[string]bool{
-	"pid":          true,
-	"trade_no":     true,
-	"out_trade_no": true,
-	"type":         true,
-	"name":         true,
-	"money":        true,
-	"trade_status": true,
-	"param":        true,
-	"sign":         true,
-	"sign_type":    true,
+// Permit signed V1 extensions, but never accept order-creation fields in a notification.
+func easyPayOrderOnlyNotifyField(field string) bool {
+	switch strings.ToLower(field) {
+	case "notify_url", "return_url", "cid", "device", "clientip":
+		return true
+	default:
+		return false
+	}
+}
+
+func easyPayNotifyFieldName(field string) bool {
+	if field == "" || len(field) > 64 {
+		return false
+	}
+	for _, c := range field {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// A product name can contain punctuation, but cannot introduce another field
+// when the V1 signature concatenates unescaped values.
+func easyPayNotifyFieldValue(field, value string) bool {
+	if strings.ContainsAny(value, "\r\n\x00") {
+		return false
+	}
+	if field != "name" {
+		return !strings.ContainsAny(value, "&=")
+	}
+	for i, segment := range strings.Split(value, "&") {
+		if candidate, _, ok := strings.Cut(segment, "="); i > 0 && ok && easyPayNotifyFieldName(candidate) {
+			return false
+		}
+	}
+	return true
 }

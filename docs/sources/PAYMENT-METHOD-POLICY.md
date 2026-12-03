@@ -1,6 +1,6 @@
 # 按支付方式配置充值政策
 
-状态：设计草案，关联 issue #136；尚未实现。本文不替代既有 [付款核验与履约设计](PAYMENT-IMPLEMENTATION.md)。
+状态：功能分支实现，关联 issue #136；尚未发布。本文不替代既有 [付款核验与履约设计](PAYMENT-IMPLEMENTATION.md)。
 
 ## 目标与边界
 
@@ -71,9 +71,12 @@
 - 用模拟支付网关与隔离 PostgreSQL 覆盖付款确认、并发回调、重试及事务失败恢复；同一付款不能重复增加余额。
 - 更新实际涉及的核心文件登记和能力说明，运行相关测试、迁移检查及扩展边界检查。设计文档本身不宣称通过付款测试。
 
-## 建议实施顺序
+## 接口与维护入口
 
-1. 复核支付确认边界及兼容性，保持已有凭证与履约链路。
-2. 实现纯政策解析、统一报价和冻结快照，再连接管理 API 与界面。
-3. 接入用户报价与订单展示，完成配置变化及旧客户端兼容验证。
-4. 以现有配置做只读迁移对照，再按方式启用覆盖。发版与启用政策分别记录和验收。
+- 管理员：`GET /api/v1/admin/payment/method-policies` 返回政策版本、覆盖项及当前可见方式；`PUT` 使用 `revision` 比较并整体替换 `methods`。冲突返回 `RECHARGE_METHOD_POLICIES_CONFLICT`，须重新读取，不能盲目重试覆盖。
+- 用户：`POST /api/v1/payment/recharge-quote` 只计算报价，不建单、不联系支付商；`POST /api/v1/payment/orders` 携带 `quote_fingerprint`。微信回跳可以携带已有签名恢复令牌，服务器从令牌恢复充值输入。
+- 用户和管理员订单响应通过 `recharge_pricing` 白名单投影冻结金额，不暴露整个支付商快照；旧单缺少快照时继续展示已有字段。
+- 管理入口位于支付设置中的“按支付方式配置”。费用、优惠及活动文案独立保存；全局配置仍作为未覆盖方式的默认值。
+- 政策解析、报价和快照位于 `sources_payment_method_policy*`、`sources_payment_quote*`、`sources_payment_pricing_snapshot*`；前端复用组件位于 `frontend/src/features/sources/payment-policy/`。原有建单和响应只保留接入调用。
+
+上线前另行核对实际方式的旧倍率与优惠来源，以本次冻结报价逐项比对后再启用覆盖。代码发布不自动写入商户参数或生产手续费，也不自动迁移现有赠送。

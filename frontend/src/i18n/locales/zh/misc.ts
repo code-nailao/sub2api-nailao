@@ -315,6 +315,20 @@ export default {
     amountLabel: '充值金额',
     paymentAmount: '支付金额',
     creditedBalance: '到账余额',
+    rechargeQuote: {
+      discountedBase: '折后金额（优惠 {percent}%）',
+      estimatedCredit: '预计到账',
+      loading: '正在获取实时报价…',
+      unavailable: '暂时无法获取报价，请刷新重试。',
+      changed: '报价已变化。请核对新金额，再确认支付。',
+      confirmUpdated: '确认新报价并支付',
+      wechatResume: '微信已授权。请核对报价后继续支付。',
+      changeSelection: '重新选择金额或方式',
+      tier: {
+        bonus: '满 {amount} 赠送 {percent}%',
+        discount: '满 {amount} 优惠 {percent}%',
+      },
+    },
     rechargeBonus: {
       creditedShort: '到账 {amount}',
       payShort: '实付 {amount}',
@@ -463,6 +477,9 @@ export default {
       alipayMobileUnavailable: '当前页面未成功跳转到支付宝。',
       alipayMobileOpenHint: '请允许当前页面打开支付宝 App，或改用系统浏览器重新发起支付。',
       // Structured error codes (reason strings from backend ApplicationError)
+      RECHARGE_METHOD_POLICIES_UNAVAILABLE: '暂时无法读取当前充值政策，请稍后重试。',
+      PAYMENT_METHOD_CURRENCY_CONFLICT: '此支付方式暂不可用，请选择其他方式。',
+      INVALID_WECHAT_PAYMENT_RESUME_TOKEN: '微信支付授权已失效，请重新选择支付方式后再试。',
       PAYMENT_DISABLED: '支付系统已关闭',
       USER_INACTIVE: '账号已被禁用',
       BALANCE_PAYMENT_DISABLED: '余额充值功能已关闭',

@@ -291,6 +291,20 @@ export default {
     amountLabel: 'Amount',
     paymentAmount: 'Payment Amount',
     creditedBalance: 'Credited Balance',
+    rechargeQuote: {
+      discountedBase: 'Discounted amount ({percent}% off)',
+      estimatedCredit: 'Estimated balance credit',
+      loading: 'Getting the current quote…',
+      unavailable: 'Could not get a quote. Refresh to try again.',
+      changed: 'The quote has changed. Review the new amounts and confirm again.',
+      confirmUpdated: 'Confirm Updated Quote and Pay',
+      wechatResume: 'WeChat is authorized. Review the quote to continue paying.',
+      changeSelection: 'Change Amount or Payment Method',
+      tier: {
+        bonus: '{percent}% bonus from {amount}',
+        discount: '{percent}% off from {amount}',
+      },
+    },
     rechargeBonus: {
       creditedShort: 'Get {amount}',
       payShort: 'Pay {amount}',
@@ -439,6 +453,9 @@ export default {
       alipayMobileUnavailable: 'This page could not hand off to Alipay.',
       alipayMobileOpenHint: 'Allow the current page to open the Alipay app, or retry from the system browser.',
       // Structured error codes (reason strings from backend ApplicationError)
+      RECHARGE_METHOD_POLICIES_UNAVAILABLE: 'Recharge policies are temporarily unavailable. Try again later.',
+      PAYMENT_METHOD_CURRENCY_CONFLICT: 'This payment method is unavailable. Choose another method.',
+      INVALID_WECHAT_PAYMENT_RESUME_TOKEN: 'Your WeChat payment authorization has expired. Select a payment method again.',
       PAYMENT_DISABLED: 'Payment system is disabled.',
       USER_INACTIVE: 'Your account is disabled.',
       BALANCE_PAYMENT_DISABLED: 'Balance recharge has been disabled.',

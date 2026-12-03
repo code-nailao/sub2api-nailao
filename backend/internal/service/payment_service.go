@@ -71,23 +71,27 @@ func generateRandomString(n int) string {
 }
 
 type CreateOrderRequest struct {
-	UserID          int64
-	Amount          float64
-	PaymentType     string
-	OpenID          string
-	ClientIP        string
-	IsMobile        bool
-	IsWeChatBrowser bool
-	SrcHost         string
-	SrcURL          string
-	ReturnURL       string
-	PaymentSource   string
-	OrderType       string
-	PlanID          int64
-	Locale          string
+	UserID           int64
+	Amount           float64
+	PaymentType      string
+	OpenID           string
+	ClientIP         string
+	IsMobile         bool
+	IsWeChatBrowser  bool
+	SrcHost          string
+	SrcURL           string
+	ReturnURL        string
+	PaymentSource    string
+	OrderType        string
+	PlanID           int64
+	Locale           string
+	QuoteFingerprint string
+	// rechargePricing is computed by the service, never accepted from the caller.
+	rechargePricing *RechargePricing
 }
 
 type CreateOrderResponse struct {
+	RechargePricing               *RechargePricing                `json:"recharge_pricing,omitempty"`
 	VerificationPending           bool                            `json:"verification_pending,omitempty"`
 	OrderID                       int64                           `json:"order_id"`
 	Amount                        float64                         `json:"amount"`

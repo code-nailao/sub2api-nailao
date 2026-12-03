@@ -602,10 +602,11 @@
     {
       "path": "backend/internal/handler/admin/payment_handler.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "f7d3b588131da29bbfd0ebd3367699c19c4768594b3bc20678f462167d1b536b",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "a681e2bfe2e1d3a82d400acf54851a310847ad139ad17aaf52a86fa16455e1ce",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "backend/internal/handler/admin/setting_handler.go",
@@ -1027,10 +1028,11 @@
       "path": "backend/internal/handler/payment_webhook_handler.go",
       "features": [
         "cross_instance_payment_provider",
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "660f727e6a663329075a0fee81e24b302c44a62de13cf87839ae9ffba60d60a9",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "74a5e379d0d1c99e97fc4fcb04ecac5e13582541cf162c74b2b40040e76be1df",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/handler/payment_webhook_provider_refresh_test.go",
@@ -1135,10 +1137,11 @@
     {
       "path": "backend/internal/payment/acceptance/native_postgres_test.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "fd0f6d74c592ea0a251dfb1977ec7f94a5c0da86ea47b2eb6391df5547009448",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "a1c104b164a443b30824628db56a0ca990ef8326910661378d8b569a0efd442d",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/payment/bepusdt.go",
@@ -1207,18 +1210,20 @@
     {
       "path": "backend/internal/payment/provider/easypay.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "3ce36ff6257329b534d0ce482cf61cbd687304c13b75dfa49c1f12c4c12d9f9a",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "e57874fb542391338922c06476eb420026994acd3ba9023a3488d75165fea9eb",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/payment/provider/easypay_query_test.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "451d1417e277d1f0ac321833002c2616a9e2a6cac3a2aebb7f71885f3db0c04c",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "b9e38ae27e359213eac5bef2cf4e76e0543be373ab9d5d781662a10b177ae58a",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/payment/provider/easypay_url_test.go",
@@ -2314,10 +2319,11 @@
     {
       "path": "backend/internal/server/routes/payment.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "bbffd56ce4881987624de27a02f776822c77a5c7b8fe73abceb4cfdf691a7576",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "8895bac8987d01d8be4d9a91799ad0861cf08cfd962fa1dee97cce9d44603e93",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "backend/internal/server/routes/prompt_audit_route_coverage_test.go",
@@ -3969,10 +3975,11 @@
     {
       "path": "backend/internal/service/payment_config_limits.go",
       "features": [
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "0b42798ca0e72d3bd5e24319dcf650f7a593ecec8871a63950127b98628c7e30",
-      "reason": "Uses the fork’s payment display name resolver in the existing method limits response, preserving provider selection, currency and limit behavior."
+      "sha256": "2c000c8157de7c7fc4204b1599640a74462a9ba88fa56edbd937f019d41d44a1",
+      "reason": "Uses the fork’s payment display name resolver in the existing method limits response, preserving provider selection, currency and limit behavior. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "backend/internal/service/payment_config_providers.go",
@@ -3986,35 +3993,39 @@
     {
       "path": "backend/internal/service/payment_config_service_test.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "5b78c009e3365d0b7b9970cbeff0d9a9e82dd7fe0421e6cc2b94f1ee2d780afb",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "119e619dbbc24e9b0003dddc6733bc22e550c932d670acc8a7918f696ed49416",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "backend/internal/service/payment_fulfillment.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "6714e32e7fe36866285b27a42b4cfe5d432a8ad542e46be456ade39c34399ff4",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "e5c0185d667f35c2033182249fcd277b58f93263a77b2ee40a6e364ab86c8566",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/payment_order.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "29436f456fbb9ea152d0b4e5c73e17798067727fae72db7f44c6f95ce9b6b6db",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "60cf5f64b4e1f8f9c0e20f13ddd95d4c3a6af99e885630454fa927c4d9b626c0",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle.go",
       "features": [
         "cross_instance_payment_provider",
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "c55ffcb631a7b7bbde9de05c0b47a5887a7c9fa997e7d51e1edec5b9bffbffbf",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "db728114cbf65e893bc305ea7a624044614b4be58ab560893dfca46d299ef02b",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle_test.go",
@@ -4028,10 +4039,11 @@
     {
       "path": "backend/internal/service/payment_post_commit.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "963f86a408d9dfe948a4a677d5a0dbc0d2a897e61381126e761e9781286f4070",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "ee446996fd001476a1ce10c8dd35b100b8c788ade66d9e945e95b24bb54e14fc",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/payment_proof_schema_test.go",
@@ -4058,43 +4070,48 @@
     {
       "path": "backend/internal/service/payment_service.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "1c69ede4e1ba57fd4e8050b9d812f188b04df5d9117893f52df41a4912065418",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "4e05a984fe64019368cd6c93b3d6acabcddb6dc470a76c66098567e91c1c0b45",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "backend/internal/service/payment_verified.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "424f613cc805b3487a6013618c475420ac7009cdf81ce928e16ed48d4bd9283c",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "b6e06b43357ca776751019fd149c64353193ea946ff444e8a9e6223c4f25797d",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/payment_verified_postgres_test.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "02e2aff8d1a5c6f4f36054298803fc10fef4b3bcbb02d5456e013954ae93d681",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "566f8bd8ff13eb64297d0df321a5a08c6da31f5a3c09f6d9d23375c71dde5e8a",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/payment_verified_test.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "57a39506b2cc0ece1c5ce5858e208dbd1c0b3d73d9af7e4473d67a6299281440",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "da5cc430943cfbe6969d625f61e7e39a0df014d38349f4d48a263fb502aeae11",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/payment_webhook_provider.go",
       "features": [
         "cross_instance_payment_provider",
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "000b39399e60b98b6ff7b93cfe59515c311becf437c55207743ec9f24712da57",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "4193c8fccff0c89ccb2c5bc42167690536df3771fa5f9872a9bc652fbd883eef",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/payment_webhook_provider_test.go",
@@ -4366,10 +4383,11 @@
     {
       "path": "backend/internal/service/sources_payment_contract_test.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "easypay_v1_verified_settlement"
       ],
-      "sha256": "7a0a6b97566f1b7adb10d43b37e2931e584665d1b583295a5eb49876b6b2f128",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "6eef5ea52afcb2a3856e10171b8abf2997a4cee49708a5051346dd9fbe751163",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
     },
     {
       "path": "backend/internal/service/sources_payment_method_names.go",
@@ -4941,10 +4959,11 @@
     {
       "path": "frontend/src/api/admin/payment.ts",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "8f775e2725fe7023c62412270a5c993b9cc0b196e66c6f8057943456048ec689",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "6a0941b7c8a68b3da721cdfeba6d66cb249a8c6b40a09cd91952037ed736ea80",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/api/admin/settings.ts",
@@ -5407,10 +5426,11 @@
     {
       "path": "frontend/src/components/payment/PaymentStatusPanel.vue",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "2ce57f2da4a3f3d6e4ca6222b42f56e4f1eb96c4ccce1eb28e0b789a0003b789",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "750683460a40b75a53b5773d10bb87bb5f63a400850521cceffcfa382ad1182a",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentMethodSelector.spec.ts",
@@ -5972,10 +5992,11 @@
         "model_plaza_cn_note",
         "key_recommended_groups",
         "shared_recommendation_scope",
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "e47117e043448710cb5fda2272e59ff19823e59b4959f1360a31df14c2858409",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names."
+      "sha256": "f24be7a8ef2e295a5282379f79dec2272ed3246fd43d85d48b4e86b118e0ff73",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -6038,10 +6059,11 @@
       "path": "frontend/src/i18n/locales/en/misc.ts",
       "features": [
         "verified_native_payment",
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "dec7fbeee05fdd3390f3e5ae1c275736c940f336201addcf16d50741d733ae91",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English."
+      "sha256": "717598d993ece204ed5b938bb41a9ec603eeb1ca9003d5147a1081d525a168fc",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/i18n/locales/en/pendingCharges.ts",
@@ -6105,10 +6127,11 @@
         "model_plaza_cn_note",
         "key_recommended_groups",
         "shared_recommendation_scope",
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "081f4bc45f29a68fc7d4abd92c7c4ab33ef475ffb543528b645d1c2db6408d6c",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names."
+      "sha256": "992a96fd713cfd54e968d56f2f82386424e9e27060c3eb48b6798757009146b5",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -6171,10 +6194,11 @@
       "path": "frontend/src/i18n/locales/zh/misc.ts",
       "features": [
         "verified_native_payment",
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "427618e742a55b7872dd3c75defedd3d1e98c4dca110172247707e33d40af2c2",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese."
+      "sha256": "449ba2344ede5cca89cd9dc4e025cccbd7dfea6f4b51ddfcf99d14aaa0f4afa5",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/i18n/locales/zh/pendingCharges.ts",
@@ -6255,10 +6279,11 @@
     {
       "path": "frontend/src/types/payment.ts",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "f6e7c30c0bf2b57ca20f50ab88d70329c04c1c31409bba169330dc4b6334107c",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "99a8d3bfe4e3a61c9558fde7146351ee0ef1cb120907512c0c4b2c43e3ce8ab0",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/utils/__tests__/billingMode.spec.ts",
@@ -6447,10 +6472,11 @@
         "verified_native_payment",
         "model_plaza_cn_note",
         "key_recommended_groups",
-        "model_plaza_reference_prices"
+        "model_plaza_reference_prices",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "59778a5eaa830ed50bd5429b785d4b66f4bfc842018a9b50237d82dd1f7e36de",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow."
+      "sha256": "64d3feee09635a68727b132320896dd32985dd94c83c04c77f795db53541907c",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -6490,10 +6516,11 @@
       "path": "frontend/src/views/admin/__tests__/SettingsView.spec.ts",
       "features": [
         "monitor_timing",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "payment_method_recharge_policy"
       ],
-      "sha256": "3c80773ff80cde75a54a499b04bc0c429054203cae143771cce4444915a1c16d",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads."
+      "sha256": "00f1e24b89f0d648759b46b505b748a1b46f60e5d8c2e5a46982dd1a6216f1dc",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
     },
     {
       "path": "frontend/src/views/admin/orders/AdminOrdersView.vue",
@@ -6733,6 +6760,318 @@
       ],
       "sha256": "ab8252d573a096448dbe1dc97b37f508609b16a377c63618e7366f5ead096e72",
       "reason": "Implements reference document API calls and validated per-million-to-per-token draft conversion, preserving exact platform/model identities, nullable fields and explicit zero prices."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_payment_method_policy.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "43773953361ca31cb3f72c29f3e0003026b66d0537d9caf97fcff5ec687f802b"
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_payment_pricing_test.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "560f152a9108358615a5e22e38d76421c7c82123c81fbd072453dd32d5ff56e0"
+    },
+    {
+      "path": "backend/internal/handler/payment_handler.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "81c0ad8be3d0522bc0d55c9136f81d42eee427e2176789fc58b27859037f9754"
+    },
+    {
+      "path": "backend/internal/handler/sources_payment_pricing_test.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "da0eef444a42ced5607325f1cece7f4e1a18eb60a25ca3775ca70439bc01c424"
+    },
+    {
+      "path": "backend/internal/handler/sources_payment_quote.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "3b6ba3a4b7348a43d8cbaa86c41331942d630bd116faf71edeff4629ae0a696c"
+    },
+    {
+      "path": "backend/internal/payment/acceptance/easypay_postgres_test.go",
+      "features": [
+        "easypay_v1_verified_settlement"
+      ],
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
+      "sha256": "3ed36d9c970bb93c4a5934ddf3dfd6bb8fe53e6bbe368eccc3bc1e0f838578dc"
+    },
+    {
+      "path": "backend/internal/payment/load_balancer.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "3fd1dd103e34a2f982798d56ffc4891371f890ddbb3373a3ff991315fb35ecb1"
+    },
+    {
+      "path": "backend/internal/payment/provider/easypay_confirm_test.go",
+      "features": [
+        "easypay_v1_verified_settlement"
+      ],
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
+      "sha256": "5b39ea3db1335d440dfd0a635bc9f7577e7060e00d1174c37c074d97a5ee428c"
+    },
+    {
+      "path": "backend/internal/payment/provider/easypay_notify_security_test.go",
+      "features": [
+        "easypay_v1_verified_settlement"
+      ],
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
+      "sha256": "d43ced44b52d2e2fd7a98c5ae8230f3d21481e7cbbafba39b10131ff69f22b09"
+    },
+    {
+      "path": "backend/internal/payment/provider/easypay_query.go",
+      "features": [
+        "easypay_v1_verified_settlement"
+      ],
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
+      "sha256": "2d07072e4bf3b7abf953515d757b79cec0d000f84e4ec183c88f4e87cda71cf0"
+    },
+    {
+      "path": "backend/internal/repository/sources_payment_method_policy.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "5efeb32c28f72b53c67245771c5a6f68694d2b6c12455a4151f1f21b8dc83116"
+    },
+    {
+      "path": "backend/internal/repository/sources_payment_method_policy_test.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "a6f46e81af0ea4814468546980a4918155f6e2dd74f6ea4418fce47377ac4bac"
+    },
+    {
+      "path": "backend/internal/service/payment_config_service.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "2eb70af4abb4df093bfd3815de519aec86331fcd6e9898b2b8eda53658944150"
+    },
+    {
+      "path": "backend/internal/service/payment_fulfillment_test.go",
+      "features": [
+        "easypay_v1_verified_settlement"
+      ],
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
+      "sha256": "5ce4db94381e9515c1198ced578bbc9abb4d35f9ff908e9cc89f03e1f76855f4"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_checkout_postgres_test.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "b2232411aaa0652ce6902ee4a0c6bc5b8891d25009c7a6112528544f50389554"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_checkout_test.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "36bd13a07cf5dac71b0c7181071bee48259c9e23ef2c642bdc3df04d49aa698b"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_method_policy.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "4a81876f59e6166333eacaf2e26718149d305c6bc51f320b481790d7ef08ba73"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_method_policy_contract.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "755dfb1b362fe8803bfd953b53c02d179d012e5493c585e8b20c599ea4ab89b8"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_method_policy_quote.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "3201142115dd4af6ca03e8f71a418b2ce4cfd13bdd231a70f56a106b4f3b7584"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_method_policy_test.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "b926f3ab8f46f3d0b6142a20f77dcb58277ee78af26c529395d896df24e9b5da"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_policy_view.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "7c85b030ce2e729403db31b3c20fb6249538f119ca9aba461c98bd694dc1bce7"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_pricing_snapshot.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "28ad43296559868c1e87f257a9810da9bfeeaad238f3c562016679c111c6968e"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_pricing_snapshot_test.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "ea8d52fb5adf81b1ff009c6e03d636b0a6d20765332e7167cdbbe0d67e593f85"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_quote.go",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "d3bd89f3177f8ff098b4c52f90de0d805fe3a28a82de6ee83abaa4a81a7fa532"
+    },
+    {
+      "path": "backend/internal/service/sources_payment_verification_binding.go",
+      "features": [
+        "easypay_v1_verified_settlement"
+      ],
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
+      "sha256": "0e7d0ba6192ef78662e16fded06a6787cedf3db4e1745f79e75a410ce9121149"
+    },
+    {
+      "path": "frontend/src/api/payment.ts",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "33324c33d37459ac7f06a61cd7c17e092dea0482401610a8c07b65623a0ca13d"
+    },
+    {
+      "path": "frontend/src/components/admin/payment/AdminOrderDetail.vue",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "897e2804744c2ef815d0a1fb24a3e6432ff986b042774961e11ea9e6c8dec876"
+    },
+    {
+      "path": "frontend/src/components/admin/payment/__tests__/orderCurrencyDisplay.spec.ts",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "65b9dc8b68990c89aee7ca076217f7f2e43a8430e42f1bd371b3760f7c2b97a8"
+    },
+    {
+      "path": "frontend/src/components/admin/settings/RechargeBonusTierEditor.vue",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "82438e1730e38d2aca877f32dfdc64f7ba51c44375e7a219a11345c0cec8f1e7"
+    },
+    {
+      "path": "frontend/src/components/payment/AmountInput.vue",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "ef2ae5e04f26116cadeef78e845d9b865a301886f7713bb6fdab0647e88b4331"
+    },
+    {
+      "path": "frontend/src/features/sources/payment-policy/RechargeMethodPolicySettings.vue",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "af8f931cb0d2057ec2daf20d46be0287f049f8f603d95682ce2c2ba3c49db752"
+    },
+    {
+      "path": "frontend/src/features/sources/payment-policy/RechargePricingBreakdown.vue",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "ec0b7a0d504b47593d439b1ec3a4cdf90639f995b6475a2dd9b00d36c3f5ff84"
+    },
+    {
+      "path": "frontend/src/features/sources/payment-policy/__tests__/RechargeMethodPolicySettings.spec.ts",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "bd4dafa8af87ac516ae5ee9fbae198d7a31526351f228f453193597fdce32b3b"
+    },
+    {
+      "path": "frontend/src/features/sources/payment-policy/pricingDisplay.ts",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "338b8357258fc5e8061b21225063bdfdb48deda4c4b982e0e34949f3fd7cc730"
+    },
+    {
+      "path": "frontend/src/features/sources/payment-policy/useRechargeQuote.ts",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "6ed222305d4272fc07e18bc3dda3df531229742d6f5c2cb8a9127c74542ce0a9"
+    },
+    {
+      "path": "frontend/src/views/user/PaymentResultView.vue",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "dcd329802d5d184dd140c0a06ed5ed8f37167be1346ab220a6f336bc170ae2bd"
+    },
+    {
+      "path": "frontend/src/views/user/PaymentView.vue",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "7762fa01e30cbcfb5b44a961594ca8e79f086bb7b69167ebfe74485500b6fdde"
+    },
+    {
+      "path": "frontend/src/views/user/__tests__/PaymentResultView.spec.ts",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "7813518908d2436c21726c05f47ab1ae670fc1177b0ab90cda372a00a4dd864b"
+    },
+    {
+      "path": "frontend/src/views/user/__tests__/PaymentView.spec.ts",
+      "features": [
+        "payment_method_recharge_policy"
+      ],
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
+      "sha256": "b52a10a0918b198fac001e09404c1d812c886d15ed1a22901815e2c19ead7ea8"
     }
   ],
   "scope": [

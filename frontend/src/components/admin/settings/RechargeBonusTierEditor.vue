@@ -1,5 +1,5 @@
 <template>
-  <div class="card" data-testid="recharge-bonus-tier-editor">
+  <div :class="embedded ? 'rounded-xl border border-gray-200 dark:border-dark-600' : 'card'" data-testid="recharge-bonus-tier-editor">
     <!-- Header：与服务商管理卡片同款 -->
     <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
       <div class="flex items-center justify-between gap-3">
@@ -7,7 +7,7 @@
           <h2 class="text-base font-semibold text-gray-900 dark:text-white">
             {{ t('admin.settings.payment.rechargeBonus.label') }}
           </h2>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+          <p v-if="!embedded" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.settings.payment.rechargeBonus.hint') }}
           </p>
         </div>
@@ -26,7 +26,7 @@
 
     <div class="space-y-4 p-4">
       <!-- 模式：整条阶梯共用 -->
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div v-if="!embedded" class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.settings.payment.rechargeBonus.modeLabel') }}
         </span>
@@ -155,7 +155,7 @@
       </p>
 
       <!-- 活动文案 -->
-      <div class="border-t border-gray-100 pt-4 dark:border-dark-700">
+      <div v-if="!embedded" class="border-t border-gray-100 pt-4 dark:border-dark-700">
         <label class="input-label">
           {{ t('admin.settings.payment.rechargeBonus.noticeLabel') }}
         </label>
@@ -201,6 +201,7 @@ const props = defineProps<{
   modelValue?: RechargeBonusTierDraft[] | null
   mode?: RechargeBonusMode | string | null
   notice?: string | null
+  embedded?: boolean
 }>()
 
 const emit = defineEmits<{
