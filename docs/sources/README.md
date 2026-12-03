@@ -19,6 +19,7 @@
 - [MEDIA-ENGINE.md](MEDIA-ENGINE.md)：媒体引擎持久图片任务的状态机、资金边界与运行配置。
 - [PARITY.md](PARITY.md)：保留能力的逐项验收场景。
 - [PAYMENT-IMPLEMENTATION.md](PAYMENT-IMPLEMENTATION.md)：原生 BEpusdt 支付、唯一付款凭证与旧单恢复。
+- [PAYMENT-METHOD-POLICY.md](PAYMENT-METHOD-POLICY.md)：按支付方式配置手续费、充值优惠和冻结报价的设计草案。
 - [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：本地主题色与深浅色偏好。
 - [UPSTREAM-BALANCE.md](UPSTREAM-BALANCE.md)：用个人访问令牌查询上游账号余额。
 - [UPSTREAM-DIFF.md](UPSTREAM-DIFF.md)：全仓与原版的路径对照方法。
