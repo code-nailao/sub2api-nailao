@@ -201,11 +201,12 @@ func (s *PaymentService) paymentEvidence(o *dbent.PaymentOrder, p *verifiedPayme
 		}
 		c := q.CryptoPayment
 		n, _ := payment.BEPusdtNetworkByMethod(o.PaymentType)
-		if _, ok := n.CanonicalHash(c.TransactionHash); !ok {
+		canonicalHash, ok := n.CanonicalHash(c.TransactionHash)
+		if !ok {
 			return nil, proof.ErrConflict
 		}
-		r.ChainIdentity = proof.Digest(c.Network, c.Asset, c.TransactionHash)
-		for k, v := range map[string]string{"network": c.Network, "asset": c.Asset, "chain_amount": c.ChainAmount, "address": c.Address, "transaction_hash": c.TransactionHash} {
+		r.ChainIdentity = proof.Digest(c.Network, c.Asset, canonicalHash)
+		for k, v := range map[string]string{"network": c.Network, "asset": c.Asset, "chain_amount": c.ChainAmount, "address": c.Address, "transaction_hash": canonicalHash} {
 			r.Evidence[k] = v
 		}
 	}

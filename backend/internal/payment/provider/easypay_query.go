@@ -7,12 +7,42 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/shopspring/decimal"
 )
+
+// Keep configuration and active lookups on the same transport boundary so an
+// unusable gateway cannot accept a new payment before verification fails.
+func validatedEasyPayAPIBase(apiBase string) (*url.URL, error) {
+	endpoint, err := url.Parse(normalizeEasyPayAPIBase(apiBase))
+	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil {
+		return nil, fmt.Errorf("invalid easypay API endpoint")
+	}
+	host := endpoint.Hostname()
+	if strings.HasPrefix(endpoint.Host, "[") {
+		if ip, err := netip.ParseAddr(host); err != nil || !ip.Is6() {
+			return nil, fmt.Errorf("invalid easypay API endpoint")
+		}
+	} else if strings.Contains(host, ":") {
+		return nil, fmt.Errorf("invalid easypay API endpoint")
+	}
+	if port := endpoint.Port(); port != "" {
+		if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
+			return nil, fmt.Errorf("invalid easypay API endpoint")
+		}
+	}
+	localHTTP := endpoint.Scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1")
+	if endpoint.Scheme != "https" && !localHTTP {
+		return nil, fmt.Errorf("easypay API endpoint requires HTTPS")
+	}
+	return endpoint, nil
+}
 
 // QueryOrder uses the V1 merchant-order lookup; a supplied gateway trade number
 // would take precedence over out_trade_no and is never sent.
@@ -20,8 +50,14 @@ func (e *EasyPay) QueryOrder(ctx context.Context, outTradeNo string) (*payment.Q
 	if outTradeNo == "" {
 		return nil, fmt.Errorf("easypay query requires a merchant order ID")
 	}
+	endpoint, err := validatedEasyPayAPIBase(e.apiBase())
+	if err != nil {
+		return nil, err
+	}
 	params := url.Values{"act": {"order"}, "pid": {e.config["pid"]}, "key": {e.config["pkey"]}, "out_trade_no": {outTradeNo}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.apiBase()+"/api.php?"+params.Encode(), nil)
+	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/api.php"
+	endpoint.RawQuery = params.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("invalid easypay query endpoint")
 	}
@@ -50,13 +86,13 @@ func (e *EasyPay) QueryOrder(ctx context.Context, outTradeNo string) (*payment.Q
 }
 
 func parseEasyPayOrderResponse(body []byte, outTradeNo, merchant string) (*payment.QueryOrderResponse, error) {
-	top, err := easyPayQueryObject(body)
+	top, err := paymentQueryObject(body)
 	if err != nil {
 		return nil, err
 	}
 	var nested map[string]json.RawMessage
 	if raw := top["data"]; len(raw) > 0 && string(raw) != "null" {
-		nested, err = easyPayQueryObject(raw)
+		nested, err = paymentQueryObject(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -125,9 +161,9 @@ func easyPayPaymentAmount(value string) (decimal.Decimal, error) {
 	return amount, nil
 }
 
-// Decode an object without allowing duplicate keys to silently overwrite evidence.
-func easyPayQueryObject(raw []byte) (map[string]json.RawMessage, error) {
-	invalid := fmt.Errorf("invalid easypay query object")
+// Decode a single object without letting duplicate fields overwrite payment evidence.
+func paymentQueryObject(raw []byte) (map[string]json.RawMessage, error) {
+	invalid := fmt.Errorf("invalid payment query object")
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := d.Token(); err != nil || token != json.Delim('{') {
 		return nil, invalid
@@ -139,9 +175,9 @@ func easyPayQueryObject(raw []byte) (map[string]json.RawMessage, error) {
 		if err != nil || !ok {
 			return nil, invalid
 		}
-		key = strings.ToLower(key)
+		key = foldPaymentQueryKey(key)
 		if _, exists := out[key]; exists {
-			return nil, fmt.Errorf("repeated easypay query field")
+			return nil, fmt.Errorf("repeated payment query field")
 		}
 		var value json.RawMessage
 		if err := d.Decode(&value); err != nil {
@@ -156,6 +192,22 @@ func easyPayQueryObject(raw []byte) (map[string]json.RawMessage, error) {
 		return nil, invalid
 	}
 	return out, nil
+}
+
+func foldPaymentQueryKey(key string) string {
+	return strings.Map(func(r rune) rune {
+		// Match encoding/json's case-insensitive struct field comparison.
+		for {
+			next := unicode.SimpleFold(r)
+			if next <= r {
+				if 'A' <= next && next <= 'Z' {
+					return next + 'a' - 'A'
+				}
+				return next
+			}
+			r = next
+		}
+	}, key)
 }
 
 // PHP variants return decimal values or IDs as JSON numbers or strings. Keep

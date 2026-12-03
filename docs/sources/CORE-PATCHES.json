@@ -1178,10 +1178,11 @@
     {
       "path": "backend/internal/payment/provider/bepusdt.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_evidence_hardening"
       ],
-      "sha256": "b042e9fa824fa1df5c73fd5bf0b4b6dad478dc757ee2a9b0a8105496274f236e",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "b8b059318c0aba25e5eafa7dc034722a47b83c538ebd201cc2b961438045194b",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Rejects ambiguous query envelopes and details before accepting payment evidence."
     },
     {
       "path": "backend/internal/payment/provider/bepusdt_rate.go",
@@ -1202,28 +1203,31 @@
     {
       "path": "backend/internal/payment/provider/bepusdt_test.go",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_evidence_hardening"
       ],
-      "sha256": "9dc90fa0a68af61a1ae12e1f977f81da02f1ee02eddc1454d0d7817e570c1bc7",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "9745a561918bb6ca99931d40e8353266f699b5e66d8977909cc0dc3a631b1779",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Covers duplicate, case-folded, non-object and trailing query data without conflating separate amount fields."
     },
     {
       "path": "backend/internal/payment/provider/easypay.go",
       "features": [
         "verified_native_payment",
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_evidence_hardening"
       ],
-      "sha256": "e57874fb542391338922c06476eb420026994acd3ba9023a3488d75165fea9eb",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "8518c09dea9f8e8a521d7cc3f66dcc272d2024e167cfba263a91af4e22568121",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Uses the shared HTTPS endpoint validation during construction, so invalid gateways are rejected when enabling an instance and before any new payment can be created."
     },
     {
       "path": "backend/internal/payment/provider/easypay_query_test.go",
       "features": [
         "verified_native_payment",
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_evidence_hardening"
       ],
-      "sha256": "b9e38ae27e359213eac5bef2cf4e76e0543be373ab9d5d781662a10b177ae58a",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "7e926a27eae9f8d8f160248367b7e5823efb13b88b6db7707556dd3697599d08",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Verifies endpoint rejection before transport and compatibility of HTTPS and loopback gateway paths. Also verifies the same invalid endpoints are rejected before provider construction can permit new payments."
     },
     {
       "path": "backend/internal/payment/provider/easypay_url_test.go",
@@ -4080,10 +4084,11 @@
       "path": "backend/internal/service/payment_verified.go",
       "features": [
         "verified_native_payment",
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_evidence_hardening"
       ],
-      "sha256": "b6e06b43357ca776751019fd149c64353193ea946ff444e8a9e6223c4f25797d",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "20979bc84436389616be594cc1e99d2442733c7d8e8fd19c23020457c14731c1",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Canonicalizes chain transaction hashes before deriving receipt identity and storing evidence."
     },
     {
       "path": "backend/internal/service/payment_verified_postgres_test.go",
@@ -4098,10 +4103,11 @@
       "path": "backend/internal/service/payment_verified_test.go",
       "features": [
         "verified_native_payment",
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_evidence_hardening"
       ],
-      "sha256": "da5cc430943cfbe6969d625f61e7e39a0df014d38349f4d48a263fb502aeae11",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "efba9cf9486ebdbd383b5226bf99afdd8d0c63a338c9630a7bb4d82a716eb05a",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Covers Ethereum settlement, canonical hash identity, unbound native historical orders, and provider namespace conflicts."
     },
     {
       "path": "backend/internal/service/payment_webhook_provider.go",
@@ -5402,10 +5408,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_display_names",
-        "payment_checkout_layout"
+        "payment_checkout_layout",
+        "payment_network_icons"
       ],
-      "sha256": "dc8be0e7ad085ce9f200261b46183efe204345912f33e0a87aaab25a5ceadde9",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Keeps the icon and short payment label on one line in a responsive grid, with the full configured label available on the button. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation."
+      "sha256": "72db94b3ed290a9067ac6329c9e87955e4201f0ec8494069e1e9faeb41396613",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Keeps the icon and short payment label on one line in a responsive grid, with the full configured label available on the button. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Keeps upstream button and fee-label styling, adds locally bundled network icons and their existing aliases, and lays out enabled USDT methods in four desktop columns below the two local payment methods, with two columns on narrower screens. Keeps network names readable in the narrow two-column layout with responsive icon, type and spacing sizes."
     },
     {
       "path": "frontend/src/components/payment/PaymentProviderDialog.vue",
@@ -5438,10 +5445,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_display_names",
-        "payment_checkout_layout"
+        "payment_checkout_layout",
+        "payment_network_icons"
       ],
-      "sha256": "085a0847cf8976d42aa04fbb4f234fedfb549ae51e9f2700ae2e48187fb063f3",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Checks that the responsive method grid retains configured labels and selection behavior. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation."
+      "sha256": "630448d0faf0cc094815733c1c61d088aa5943966721472e73158c2fe4fdab4c",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Checks that the responsive method grid retains configured labels and selection behavior. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Checks the four-network layout and upstream fee-label placement, including hiding zero fees."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentProviderDialog.spec.ts",
@@ -5454,10 +5462,11 @@
     {
       "path": "frontend/src/components/payment/__tests__/PaymentProviderList.spec.ts",
       "features": [
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_ethereum_option"
       ],
-      "sha256": "aca7618b59f423ad84d699c4d200b6989d12f2617b26b3300d7a3f46a04e45cb",
-      "reason": "Exercises native USDT card editability and forwarding of the edit action when a supported network is enabled."
+      "sha256": "cbedf492676421888c78b06ad334474a3977959071e3cec39087994cb2fa71ad",
+      "reason": "Exercises native USDT card editability and forwarding of the edit action when a supported network is enabled. Allows native provider editing when Ethereum is an enabled supported network."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentStatusPanel.spec.ts",
@@ -5494,10 +5503,11 @@
     {
       "path": "frontend/src/components/payment/providerConfig.ts",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "payment_ethereum_option"
       ],
-      "sha256": "05c053385ef843a4036d88acea21997e774b73f2b50ebfd55dfa13ac1681a175",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "d01768a6158456fbd795fe7087886582384c4d01c4776f3b5ecb44c094ad0e65",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Ethereum to the native provider options already supported by the backend, without enabling any instance automatically."
     },
     {
       "path": "frontend/src/features/sources/ImageTaskReview.vue",
@@ -6475,10 +6485,11 @@
         "model_plaza_cn_note",
         "key_recommended_groups",
         "model_plaza_reference_prices",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_ethereum_option"
       ],
-      "sha256": "64d3feee09635a68727b132320896dd32985dd94c83c04c77f795db53541907c",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "d9ace1513e324db60c9c35dd545e5234b081ebbae9c7f13eff5e7dbe19cfc634",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -6838,10 +6849,11 @@
     {
       "path": "backend/internal/payment/provider/easypay_query.go",
       "features": [
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_evidence_hardening"
       ],
-      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
-      "sha256": "2d07072e4bf3b7abf953515d757b79cec0d000f84e4ec183c88f4e87cda71cf0"
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Requires HTTPS except exact loopback test hosts, rejects unsafe endpoints before requests, and shares strict case-folded query-object validation. Shares its endpoint validation with provider construction to prevent collecting a payment that cannot be verified.",
+      "sha256": "af331460acec77efc866053af53aa3380fa04d583b9a3024a402efc578676c2e"
     },
     {
       "path": "backend/internal/repository/sources_payment_method_policy.go",
@@ -6958,10 +6970,11 @@
     {
       "path": "backend/internal/service/sources_payment_verification_binding.go",
       "features": [
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_evidence_hardening"
       ],
-      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
-      "sha256": "0e7d0ba6192ef78662e16fded06a6787cedf3db4e1745f79e75a410ce9121149"
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Fails closed for unbound native methods or conflicting native order namespaces while preserving explicitly bound custom methods.",
+      "sha256": "4cf0378939a86e1d04bb74d28383deecc2459797463d5f5094941495f9cee411"
     },
     {
       "path": "frontend/src/api/payment.ts",
@@ -7055,10 +7068,11 @@
       "path": "frontend/src/views/user/PaymentView.vue",
       "features": [
         "payment_method_recharge_policy",
-        "payment_checkout_layout"
+        "payment_checkout_layout",
+        "payment_method_fee_display"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation.",
-      "sha256": "52cc86ddeab68f4dfe6e8aa8c69863a528f4d3e814f21b7dc317d9925c6d8397"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Restores the upstream fee label under each payment name using the current matching server quote, then effective per-method policy or legacy fee; explicit zero remains zero. Removes the duplicate fee badge above the amount input without changing checkout calculations.",
+      "sha256": "8dc92b7afcdf6fb29f658942d577533a8dfcd0d07b3ee2f5c5e276bab80bc269"
     },
     {
       "path": "frontend/src/views/user/__tests__/PaymentResultView.spec.ts",
@@ -7072,10 +7086,59 @@
       "path": "frontend/src/views/user/__tests__/PaymentView.spec.ts",
       "features": [
         "payment_method_recharge_policy",
-        "payment_checkout_layout"
+        "payment_checkout_layout",
+        "payment_method_fee_display"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation.",
-      "sha256": "b61c88b304fe9cd38cfdd0543cfc4e96231b69ae8f4fcd338ec67bef85d06ef0"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Checks effective per-method fees, explicit zero overrides, legacy fallback and the selected server quote fee in the payment selector.",
+      "sha256": "c90098f6f3c724d6cc1eeb989a0805cb3a31302870edd0f9c7c0cb4f10c0b87d"
+    },
+    {
+      "path": "frontend/src/assets/icons/networks/arbitrum.png",
+      "features": [
+        "payment_network_icons"
+      ],
+      "reason": "Bundles the publicly served Binance Wallet network icon locally for the payment selector; provenance and rights are documented in PAYMENT-NETWORK-ICONS.md.",
+      "sha256": "b91997f140b39e6220a5c1c800d8d37da1406806437e04dea425dea36b02b82f"
+    },
+    {
+      "path": "frontend/src/assets/icons/networks/bnb-chain.png",
+      "features": [
+        "payment_network_icons"
+      ],
+      "reason": "Bundles the publicly served Binance Wallet network icon locally for the payment selector; provenance and rights are documented in PAYMENT-NETWORK-ICONS.md.",
+      "sha256": "a4b2f0b684f3924a13520c99046fde99ed5a9edf5fdba35e70830bfae677ac14"
+    },
+    {
+      "path": "frontend/src/assets/icons/networks/ethereum.png",
+      "features": [
+        "payment_network_icons"
+      ],
+      "reason": "Bundles the publicly served Binance Wallet network icon locally for the payment selector; provenance and rights are documented in PAYMENT-NETWORK-ICONS.md.",
+      "sha256": "42906673b5d113ef5e27035af94056baaf7f3a7a847d504496a594cf41602bbe"
+    },
+    {
+      "path": "frontend/src/assets/icons/networks/tron.png",
+      "features": [
+        "payment_network_icons"
+      ],
+      "reason": "Bundles the publicly served Binance Wallet network icon locally for the payment selector; provenance and rights are documented in PAYMENT-NETWORK-ICONS.md.",
+      "sha256": "9f6a48d06508ef63f0ae3a6d9d603ee372734b5022f408b2d11e29824c4cd427"
+    },
+    {
+      "path": "frontend/src/components/payment/__tests__/providerConfig.spec.ts",
+      "features": [
+        "payment_ethereum_option"
+      ],
+      "reason": "Checks existing payment currency and custom-method helpers, and exposes the already supported Ethereum protocol using its configured ERC20 display label.",
+      "sha256": "32845c030979c188de78c84807bab7e75e9d10315fd34f0f791c0c5d39bc72f2"
+    },
+    {
+      "path": "backend/internal/service/payment_config_providers_test.go",
+      "features": [
+        "payment_evidence_hardening"
+      ],
+      "reason": "Verifies invalid HTTP EasyPay configurations can remain disabled drafts but cannot be enabled or accept payments until corrected to HTTPS.",
+      "sha256": "0e5c95bb872f3e74b0501e8871513a17062e89dfead1d395ca3778edcd5dd531"
     }
   ],
   "scope": [

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   PAYMENT_CURRENCY_OPTIONS,
   PROVIDER_CONFIG_FIELDS,
+  PROVIDER_SUPPORTED_TYPES,
+  getAvailableTypes,
   isBuiltInAlipayMethod,
   isBuiltInWxpayMethod,
   parseEasyPayCustomMethods,
@@ -91,5 +93,13 @@ describe('built-in payment method helpers', () => {
     expect(isBuiltInWxpayMethod('wxpay')).toBe(true)
     expect(isBuiltInWxpayMethod('wxpay_direct')).toBe(true)
     expect(isBuiltInWxpayMethod('card_wxpay')).toBe(false)
+  })
+})
+
+describe('native USDT network options', () => {
+  it('offers Ethereum with the configured ERC20 label', () => {
+    expect(PROVIDER_SUPPORTED_TYPES.bepusdt).toContain('usdt_ethereum')
+    const types = getAvailableTypes('bepusdt', [{ value: 'usdt_ethereum', label: 'USDT-ERC20' }], 'Redirect')
+    expect(types.find(type => type.value === 'usdt_ethereum')?.label).toBe('USDT-ERC20')
   })
 })

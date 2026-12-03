@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 // EasyPay constants.
@@ -61,7 +62,11 @@ func NewEasyPay(instanceID string, config map[string]string) (*EasyPay, error) {
 	if code := strings.TrimSpace(cfg["refundSuccessCode"]); code != "" && code != "0" && code != "1" {
 		return nil, fmt.Errorf("easypay refundSuccessCode must be 0 or 1")
 	}
-	cfg["apiBase"] = normalizeEasyPayAPIBase(cfg["apiBase"])
+	endpoint, err := validatedEasyPayAPIBase(cfg["apiBase"])
+	if err != nil {
+		return nil, infraerrors.BadRequest("EASYPAY_INVALID_API_BASE", err.Error())
+	}
+	cfg["apiBase"] = endpoint.String()
 	return &EasyPay{
 		instanceID: instanceID,
 		config:     cfg,

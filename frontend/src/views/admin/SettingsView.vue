@@ -12669,7 +12669,7 @@ async function saveBetaPolicySettings() {
 // ==================== Provider Management ====================
 
 const allPaymentTypes = computed(() => [
-  ...[{ value: "usdt_bsc", label: "USDT · BSC" }, { value: "usdt_arbitrum", label: "USDT · Arbitrum" }, { value: "usdt_tron", label: "USDT · TRON" }, { value: "usdt_xlayer", label: "USDT · X Layer" }],
+  ...[{ value: "usdt_bsc", label: "USDT · BSC" }, { value: "usdt_arbitrum", label: "USDT · Arbitrum" }, { value: "usdt_tron", label: "USDT · TRON" }, { value: "usdt_ethereum", label: t("payment.methods.usdt_ethereum") }, { value: "usdt_xlayer", label: "USDT · X Layer" }],
   { value: "easypay", label: t("payment.methods.easypay") },
   { value: "alipay", label: t("payment.methods.alipay") },
   { value: "wxpay", label: t("payment.methods.wxpay") },

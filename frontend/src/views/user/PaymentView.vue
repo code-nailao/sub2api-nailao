@@ -57,15 +57,10 @@
                   data-testid="recharge-bonus-notice"
                   v-html="renderedBonusNotice"
                 ></div>
-                <div v-if="selectedRechargePolicy && !rechargeQuote && !rechargeNeedsConfirmation" class="mb-4 flex flex-wrap gap-2 text-xs text-gray-600 dark:text-gray-300">
-                  <span v-if="selectedRechargePolicy.fee_rate > 0" class="badge badge-gray">
-                    {{ t('payment.fee') }} {{ selectedRechargePolicy.fee_rate }}%
+                <div v-if="selectedRechargePolicy && selectedRechargePolicy.benefit_mode !== 'off' && !rechargeQuote && !rechargeNeedsConfirmation" class="mb-4 flex flex-wrap gap-2 text-xs text-gray-600 dark:text-gray-300">
+                  <span v-for="tier in selectedRechargePolicy.benefit_tiers" :key="tier.min_amount" class="badge badge-gray">
+                    {{ t(`payment.rechargeQuote.tier.${selectedRechargePolicy.benefit_mode}`, { amount: tier.min_amount, percent: tier.bonus_percent }) }}
                   </span>
-                  <template v-if="selectedRechargePolicy.benefit_mode !== 'off'">
-                    <span v-for="tier in selectedRechargePolicy.benefit_tiers" :key="tier.min_amount" class="badge badge-gray">
-                      {{ t(`payment.rechargeQuote.tier.${selectedRechargePolicy.benefit_mode}`, { amount: tier.min_amount, percent: tier.bonus_percent }) }}
-                    </span>
-                  </template>
                 </div>
                 <AmountInput
                   v-if="!wechatRechargeResume?.wechatResumeToken"
@@ -674,12 +669,18 @@ const rechargePayLabel = computed(() => rechargeQuote.value
   : '')
 
 const methodOptions = computed<PaymentMethodOption[]>(() =>
-  enabledMethods.value.map((type) => ({
-    type,
-    display_name: visibleMethods.value[type]?.display_name,
-    fee_rate: 0,
-    available: visibleMethods.value[type]?.available !== false,
-  }))
+  enabledMethods.value.map((type) => {
+    const method = visibleMethods.value[type]
+    const quote = rechargeQuote.value
+    return {
+      type,
+      display_name: method?.display_name,
+      fee_rate: quote?.payment_type === type
+        ? Number(quote.fee_rate)
+        : checkout.value.recharge_method_policies?.[type]?.fee_rate ?? method?.fee_rate ?? 0,
+      available: method?.available !== false,
+    }
+  })
 )
 
 // The global fee remains the subscription fee; method overrides apply to balance orders only.

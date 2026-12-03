@@ -361,6 +361,49 @@ func TestCreateProviderInstanceAllowsVisibleMethodProvidersFromDifferentSources(
 	require.NoError(t, err)
 }
 
+func TestEasyPayProviderInstanceRequiresHTTPSWhenEnabled(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentConfigService{
+		entClient:     client,
+		encryptionKey: []byte("0123456789abcdef0123456789abcdef"),
+	}
+	config := validEasyPayProviderConfig(t)
+	httpsBase := config["apiBase"]
+	config["apiBase"] = "http://pay.example.com"
+	request := CreateProviderInstanceRequest{
+		ProviderKey:    payment.TypeEasyPay,
+		Name:           "EasyPay",
+		Config:         config,
+		SupportedTypes: []string{payment.TypeAlipay},
+	}
+	draft, err := svc.CreateProviderInstance(ctx, request)
+	require.NoError(t, err)
+	require.False(t, draft.Enabled)
+
+	request.Enabled = true
+	_, err = svc.CreateProviderInstance(ctx, request)
+	require.ErrorContains(t, err, "HTTPS")
+
+	_, err = svc.UpdateProviderInstance(ctx, draft.ID, UpdateProviderInstanceRequest{Enabled: boolPtrValue(true)})
+	require.ErrorContains(t, err, "HTTPS")
+	saved, err := client.PaymentProviderInstance.Query().Only(ctx)
+	require.NoError(t, err)
+	require.Equal(t, draft.ID, saved.ID)
+	require.False(t, saved.Enabled)
+
+	_, err = svc.UpdateProviderInstance(ctx, draft.ID, UpdateProviderInstanceRequest{
+		Config:  map[string]string{"apiBase": httpsBase},
+		Enabled: boolPtrValue(true),
+	})
+	require.NoError(t, err)
+	saved, err = client.PaymentProviderInstance.Get(ctx, draft.ID)
+	require.NoError(t, err)
+	require.True(t, saved.Enabled)
+}
+
 func TestUpdateProviderInstanceAllowsEnablingVisibleMethodProviderFromDifferentSource(t *testing.T) {
 	t.Parallel()
 

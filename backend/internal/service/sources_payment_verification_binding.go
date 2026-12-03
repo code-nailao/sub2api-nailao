@@ -89,6 +89,9 @@ func (s *PaymentService) classifyPaymentVerification(ctx context.Context, o *dbe
 	if b.versionID != "" && !verifiedPaymentProvider(b.key) {
 		return b, errOriginalPaymentBinding
 	}
+	if strings.HasPrefix(o.OutTradeNo, payment.BEPusdtOrderPrefix) && b.key != payment.TypeBEPusdt {
+		return b, errOriginalPaymentBinding
+	}
 	if b.key != "" {
 		return b, nil
 	}
@@ -96,7 +99,8 @@ func (s *PaymentService) classifyPaymentVerification(ctx context.Context, o *dbe
 	// Multiple aggregators can expose the same visible method. In the absence
 	// of a binding, an EasyPay candidate (including a disabled predecessor)
 	// prevents the generic provider or administrator retry from guessing.
-	if verifiedPaymentProvider(o.PaymentType) {
+	_, nativeMethod := payment.BEPusdtNetworkByMethod(o.PaymentType)
+	if verifiedPaymentProvider(o.PaymentType) || nativeMethod {
 		return b, errOriginalPaymentBinding
 	}
 	instances, err := s.entClient.PaymentProviderInstance.Query().Where(paymentproviderinstance.ProviderKeyEQ(payment.TypeEasyPay)).All(ctx)

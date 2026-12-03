@@ -508,6 +508,37 @@ describe('PaymentView server recharge quote', () => {
     expect(wrapper.find('payment-status-panel-stub').exists()).toBe(true)
   })
 
+  it('shows effective method fees before amount selection and follows the selected server quote', async () => {
+    const method = checkoutInfoFixture().data.methods.wxpay
+    const policy = { fee_source: 'method' as const, benefit_mode: 'off' as const,
+      benefit_source: 'method' as const, benefit_tiers: [], notice: '', notice_source: 'method' as const }
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({
+      methods: {
+        wxpay: { ...method, fee_rate: 9 },
+        usdt_ethereum: { ...method, fee_rate: 9 },
+        stripe: { ...method, fee_rate: 2 },
+      },
+      recharge_method_policies: {
+        wxpay: { ...policy, fee_rate: 1.5 },
+        usdt_ethereum: { ...policy, fee_rate: 0 },
+      },
+    }))
+    getRechargeQuote.mockResolvedValue(rechargeQuoteFixture({ fee_rate: '2.5', fee_amount: '0.25', pay_amount: '10.25' }))
+    const wrapper = mountRecharge()
+    await flushPromises()
+    const methods = () => wrapper.getComponent(PaymentMethodSelector).props('methods')
+    expect(methods().map(({ type, fee_rate }) => ({ type, fee_rate }))).toEqual([
+      { type: 'wxpay', fee_rate: 1.5 },
+      { type: 'usdt_ethereum', fee_rate: 0 },
+      { type: 'stripe', fee_rate: 2 },
+    ])
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
+    await waitForQuote()
+    expect(methods().find(method => method.type === 'wxpay')?.fee_rate).toBe(2.5)
+    expect(methods().find(method => method.type === 'usdt_ethereum')?.fee_rate).toBe(0)
+    expect(wrapper.get('[data-testid="submit-recharge"]').text()).toContain(formatPaymentAmount(10.25, 'CNY'))
+  })
+
   it('uses the selected method notice and discards a late quote for the previous method', async () => {
     const method = checkoutInfoFixture().data.methods.wxpay
     const inherited = { fee_rate: 1, fee_source: 'global' as const, benefit_mode: 'off' as const,

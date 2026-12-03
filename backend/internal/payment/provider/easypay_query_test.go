@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -291,6 +292,67 @@ func TestEasyPayQueryRejectsConflictingEvidenceCopies(t *testing.T) {
 			payload := `{"code":1,"status":1,"out_trade_no":"test-order","trade_no":"test-trade","pid":"test-merchant","type":"alipay","money":"12.34","currency":"CNY","data":{"` + field + `":` + value + `}}`
 			if _, err := parseEasyPayOrderResponse([]byte(payload), "test-order", "test-merchant"); err == nil {
 				t.Fatal("conflicting query result was accepted")
+			}
+		})
+	}
+}
+
+type easyPayQueryTransport func(*http.Request) (*http.Response, error)
+
+func (f easyPayQueryTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestEasyPayGatewayURLValidationBeforeUse(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, base, wantPath string
+	}{
+		{"HTTPS gateway subpath", "https://gateway.example.test/merchant/mapi.php?old=1#old", "/merchant/api.php"},
+		{"loopback IPv4", "http://127.0.0.1:8080/api.php", "/api.php"},
+		{"loopback IPv6", "http://[::1]:8080/submit.php", "/api.php"},
+		{"localhost", "http://localhost:8080", "/api.php"},
+		{"remote HTTP", "http://gateway.example.test/merchant", ""},
+		{"loopback-like hostname", "http://localhost.example.test", ""},
+		{"nonlocal address", "http://192.0.2.1", ""},
+		{"userinfo", "https://fixture-user:fixture-password@gateway.example.test", ""},
+		{"invalid escape", "https://gateway.example.test/%xx", ""},
+		{"relative endpoint", "/merchant/api.php", ""},
+		{"missing hostname", "https://:443", ""},
+		{"invalid port", "https://gateway.example.test:65536", ""},
+		{"unbracketed IPv6", "http://::1:8080", ""},
+		{"unsupported scheme", "ftp://gateway.example.test", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newTestEasyPay(t, "https://gateway.example.test")
+			p.config["apiBase"] = tc.base
+			configured, configErr := NewEasyPay("test-instance", p.config)
+			if tc.wantPath == "" {
+				if configErr == nil || configured != nil {
+					t.Fatal("invalid gateway URL was accepted for payment creation")
+				}
+			} else if configErr != nil || configured == nil {
+				t.Fatalf("valid gateway URL rejected during configuration: %v", configErr)
+			}
+			calls := 0
+			p.httpClient.Transport = easyPayQueryTransport(func(req *http.Request) (*http.Response, error) {
+				calls++
+				if req.Method != http.MethodGet || req.URL.Path != tc.wantPath || req.URL.User != nil ||
+					req.URL.Query().Get("out_trade_no") != "test-order" || req.URL.Query().Has("old") {
+					t.Error("query did not preserve the expected endpoint and original order")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"code":1,"status":1,"out_trade_no":"test-order","trade_no":"test-trade","pid":"pid-1","type":"alipay","money":"12.34"}`))}, nil
+			})
+			response, err := p.QueryOrder(context.Background(), "test-order")
+			if tc.wantPath == "" {
+				if err == nil || response != nil || calls != 0 {
+					t.Fatal("invalid gateway URL did not fail before any request")
+				}
+				if strings.Contains(err.Error(), "fixture-password") || strings.Contains(err.Error(), "pkey-1") {
+					t.Fatal("query error disclosed a credential")
+				}
+				return
+			}
+			if err != nil || response == nil || response.Status != payment.ProviderStatusPaid || calls != 1 {
+				t.Fatalf("valid gateway lookup did not return a paid response: %v", err)
 			}
 		})
 	}

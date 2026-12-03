@@ -37,7 +37,7 @@ export interface CallbackPaths {
 
 /** Maps provider key → available payment types. */
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
-  bepusdt: ['usdt_bsc', 'usdt_arbitrum', 'usdt_tron', 'usdt_xlayer'],
+  bepusdt: ['usdt_bsc', 'usdt_arbitrum', 'usdt_tron', 'usdt_ethereum', 'usdt_xlayer'],
   easypay: ['alipay', 'wxpay'],
   alipay: ['alipay'],
   wxpay: ['wxpay'],
