@@ -5401,10 +5401,11 @@
       "path": "frontend/src/components/payment/PaymentMethodSelector.vue",
       "features": [
         "verified_native_payment",
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_checkout_layout"
       ],
-      "sha256": "8d968984ff3d5595d648c87b20dfae59651d3f3eb67d0279ba2203ebd5dfba2a",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Keeps the icon and short payment label on one line in a responsive grid, with the full configured label available on the button."
+      "sha256": "dc8be0e7ad085ce9f200261b46183efe204345912f33e0a87aaab25a5ceadde9",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Keeps the icon and short payment label on one line in a responsive grid, with the full configured label available on the button. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation."
     },
     {
       "path": "frontend/src/components/payment/PaymentProviderDialog.vue",
@@ -5436,10 +5437,11 @@
       "path": "frontend/src/components/payment/__tests__/PaymentMethodSelector.spec.ts",
       "features": [
         "verified_native_payment",
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_checkout_layout"
       ],
-      "sha256": "b2b4ce06eb5de3233aba465cdf9fb94d6773e051457789c16d4df693f166444a",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Checks that the responsive method grid retains configured labels and selection behavior."
+      "sha256": "085a0847cf8976d42aa04fbb4f234fedfb549ae51e9f2700ae2e48187fb063f3",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Checks that the responsive method grid retains configured labels and selection behavior. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentProviderDialog.spec.ts",
@@ -7052,10 +7054,11 @@
     {
       "path": "frontend/src/views/user/PaymentView.vue",
       "features": [
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_checkout_layout"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
-      "sha256": "7762fa01e30cbcfb5b44a961594ca8e79f086bb7b69167ebfe74485500b6fdde"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation.",
+      "sha256": "52cc86ddeab68f4dfe6e8aa8c69863a528f4d3e814f21b7dc317d9925c6d8397"
     },
     {
       "path": "frontend/src/views/user/__tests__/PaymentResultView.spec.ts",
@@ -7068,10 +7071,11 @@
     {
       "path": "frontend/src/views/user/__tests__/PaymentView.spec.ts",
       "features": [
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_checkout_layout"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
-      "sha256": "b52a10a0918b198fac001e09404c1d812c886d15ed1a22901815e2c19ead7ea8"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation.",
+      "sha256": "b61c88b304fe9cd38cfdd0543cfc4e96231b69ae8f4fcd338ec67bef85d06ef0"
     }
   ],
   "scope": [

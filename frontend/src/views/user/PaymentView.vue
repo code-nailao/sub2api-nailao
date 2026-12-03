@@ -51,19 +51,6 @@
             </div>
             <template v-else>
               <fieldset v-if="!wechatRechargeResume?.wechatResumeToken" class="card min-w-0 p-6" :disabled="submitting">
-                <PaymentMethodSelector
-                  :methods="methodOptions"
-                  :selected="selectedMethod"
-                  @select="selectRechargeMethod"
-                />
-              </fieldset>
-              <div v-else class="card flex flex-wrap items-center justify-between gap-3 p-5 text-sm">
-                <p class="text-gray-700 dark:text-gray-300">{{ t('payment.rechargeQuote.wechatResume') }}</p>
-                <button type="button" class="btn btn-secondary btn-sm" :disabled="submitting" @click="cancelRechargeResume">
-                  {{ t('payment.rechargeQuote.changeSelection') }}
-                </button>
-              </div>
-              <fieldset class="card min-w-0 p-6" :disabled="submitting">
                 <div
                   v-if="renderedBonusNotice && !rechargeNeedsConfirmation"
                   class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:list-decimal [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:list-disc"
@@ -85,6 +72,21 @@
                   v-model="amount"
                   :currency="selectedCurrency"
                 />
+              </fieldset>
+              <fieldset v-if="!wechatRechargeResume?.wechatResumeToken" class="card min-w-0 p-6" :disabled="submitting">
+                <PaymentMethodSelector
+                  :methods="methodOptions"
+                  :selected="selectedMethod"
+                  @select="selectRechargeMethod"
+                />
+              </fieldset>
+              <div v-else class="card flex flex-wrap items-center justify-between gap-3 p-5 text-sm">
+                <p class="text-gray-700 dark:text-gray-300">{{ t('payment.rechargeQuote.wechatResume') }}</p>
+                <button type="button" class="btn btn-secondary btn-sm" :disabled="submitting" @click="cancelRechargeResume">
+                  {{ t('payment.rechargeQuote.changeSelection') }}
+                </button>
+              </div>
+              <fieldset v-if="rechargeQuote || rechargeQuoteLoading || rechargeQuoteError || rechargeNeedsConfirmation" class="card min-w-0 p-6" :disabled="submitting">
                 <p v-if="rechargeNeedsConfirmation" class="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
                   {{ t('payment.rechargeQuote.changed') }}
                 </p>

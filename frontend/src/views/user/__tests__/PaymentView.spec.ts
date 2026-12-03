@@ -438,6 +438,20 @@ describe('PaymentView server recharge quote', () => {
 
   afterEach(() => { vi.useRealTimers() })
 
+  it('places recharge amount before payment methods and the quote after them', async () => {
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    getRechargeQuote.mockResolvedValue(rechargeQuoteFixture())
+    const wrapper = mountRecharge()
+    await flushPromises()
+    const amount = wrapper.findComponent(AmountInput)
+    amount.vm.$emit('update:modelValue', 10)
+    await waitForQuote()
+    const selector = wrapper.findComponent(PaymentMethodSelector)
+    expect(amount.element.compareDocumentPosition(selector.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const pricing = wrapper.get('[data-testid="recharge-pricing-breakdown"]')
+    expect(selector.element.compareDocumentPosition(pricing.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('displays the quote currency and multiplier in both locale templates', async () => {
     getRechargeQuote.mockResolvedValue(rechargeQuoteFixture({
       currency: 'USD', balance_recharge_multiplier: '0.5', credited_amount: '5.00',
@@ -989,4 +1003,6 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.findAllComponents(SubscriptionPlanCard).length).toBeGreaterThan(0)
     wrapper.unmount()
   })
+
+
 })

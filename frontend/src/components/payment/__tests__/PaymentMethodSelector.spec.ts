@@ -24,7 +24,7 @@ describe('PaymentMethodSelector', () => {
       },
     })
 
-    const grid = wrapper.get('[data-testid="payment-method-grid"]')
+    const grid = wrapper.get('[data-testid="payment-method-row-other"]')
     expect(grid.classes()).toContain('grid')
     expect(grid.classes()).toContain('grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]')
     expect(grid.classes()).not.toContain('sm:flex')
@@ -64,4 +64,21 @@ describe('PaymentMethodSelector', () => {
     expect(button.classes()).toContain('border-primary-500')
     expect(button.classes()).not.toContain('border-[#02A9F1]')
   })
+  it('keeps local payment methods above the enabled USDT networks', () => {
+    const types = ['usdt_arbitrum', 'stripe', 'wxpay', 'usdt_bep20', 'alipay', 'usdt_trc20']
+    const wrapper = mount(PaymentMethodSelector, { props: {
+      selected: 'alipay',
+      methods: types.map(type => ({ type, display_name: type, fee_rate: 0, available: true })),
+    } })
+    const rows = wrapper.get('[data-testid="payment-method-grid"]').findAll(':scope > div')
+    expect(rows.map(row => row.attributes('data-testid'))).toEqual([
+      'payment-method-row-fiat', 'payment-method-row-usdt', 'payment-method-row-other',
+    ])
+    expect(rows[0]!.findAll('button').map(button => button.attributes('title'))).toEqual(['alipay', 'wxpay'])
+    expect(rows[0]!.classes()).toContain('grid-cols-2')
+    expect(rows[1]!.findAll('button').map(button => button.attributes('title'))).toEqual(['usdt_arbitrum', 'usdt_bep20', 'usdt_trc20'])
+    expect(rows[1]!.classes()).toContain('min-[480px]:grid-cols-3')
+    expect(wrapper.text()).not.toContain('usdt_xlayer')
+  })
+
 })
