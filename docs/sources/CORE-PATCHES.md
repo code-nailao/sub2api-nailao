@@ -196,7 +196,7 @@ GPT-6.2 价卡的 Ultrafast 倍率留空时，按本仓库既有售价固定为 
 
 标签：`dependency_security*`、`image_decoder_security`、`upstream_compatibility`。
 
-只批准依赖版本与校验和的变化（例如升级 `golang.org/x/image` 修复 WebP 解码漏洞），保留原有解码与尺寸检查。
+只批准依赖版本与校验和的变化（例如升级 `golang.org/x/image` 修复 WebP 解码漏洞），保留原有解码与尺寸检查。 前端将 DOMPurify 的直接依赖和传递依赖最低版本升到 3.5.1，修复 `GHSA-hrxw-jjj6-2g2j`，不改变应用的 HTML 清洗调用。
 
 ## 回退
 

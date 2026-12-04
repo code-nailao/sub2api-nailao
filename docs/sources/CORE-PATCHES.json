@@ -6775,6 +6775,22 @@
       ],
       "sha256": "a517744de642e8ae546e0497b69d01db58a5d4d6f215b09044eae42940f9f455",
       "reason": "Verifies a single fresh retry for a known unsent request and no retry for a possibly sent POST or interrupted native Responses SSE."
+    },
+    {
+      "path": "frontend/package.json",
+      "features": [
+        "dependency_security"
+      ],
+      "sha256": "ce8f3d7f0e2d48819f8c66e1523ed9b76099dbf5232ffa26861fbdf7dfcc50af",
+      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes."
+    },
+    {
+      "path": "frontend/pnpm-lock.yaml",
+      "features": [
+        "dependency_security"
+      ],
+      "sha256": "7a877183efb0b80463f8ec4fe4de7915995d01b46657edef9931706256b5c9a8",
+      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j."
     }
   ],
   "scope": [
