@@ -32,8 +32,13 @@
       <!-- Toggles + Payment mode + Supported types (single row) -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
         <ToggleSwitch :label="t('common.enabled')" :checked="form.enabled" @toggle="form.enabled = !form.enabled" />
-        <ToggleSwitch :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
-        <ToggleSwitch v-if="form.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="form.allow_user_refund" @toggle="form.allow_user_refund = !form.allow_user_refund" />
+        <span v-if="easyPayV2" class="text-xs text-gray-500 dark:text-gray-400">
+          {{ t('admin.settings.payment.easyPayV2RefundUnavailable') }}
+        </span>
+        <template v-else>
+          <ToggleSwitch :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
+          <ToggleSwitch v-if="form.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="form.allow_user_refund" @toggle="form.allow_user_refund = !form.allow_user_refund" />
+        </template>
         <div v-if="supportsPaymentMode" class="flex items-center gap-2">
           <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.paymentMode') }}</span>
           <div class="flex gap-1.5">
@@ -171,14 +176,32 @@
           {{ paymentGuide.summary }}
         </p>
         <div class="space-y-3">
+          <div v-if="form.provider_key === 'easypay'">
+            <label for="payment-provider-apiVersion" class="input-label">
+              {{ t('admin.settings.payment.field_apiVersion') }}
+            </label>
+            <Select
+              id="payment-provider-apiVersion"
+              :aria-label="t('admin.settings.payment.field_apiVersion')"
+              :aria-describedby="editing ? 'payment-provider-apiVersion-hint' : undefined"
+              :model-value="easyPayAPIVersion"
+              :options="easyPayVersionOptions"
+              :disabled="!!editing"
+              @update:model-value="onEasyPayVersionChange"
+            />
+            <p v-if="editing" id="payment-provider-apiVersion-hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.payment.easyPayVersionLocked') }}
+            </p>
+          </div>
           <div v-for="field in resolvedFields" :key="field.key">
-            <label class="input-label">
+            <label :for="`payment-provider-${field.key}`" class="input-label">
               {{ field.label }}
               <span v-if="field.optional" class="text-xs text-gray-400">({{ t('common.optional') }})</span>
               <span v-else class="text-red-500"> *</span>
             </label>
             <textarea
               v-if="field.sensitive && field.key.toLowerCase().includes('key') && field.key !== 'pkey'"
+              :id="`payment-provider-${field.key}`"
               v-model="config[field.key]"
               rows="3"
               class="input font-mono text-xs"
@@ -191,6 +214,7 @@
             />
             <div v-else-if="field.sensitive" class="relative">
               <input
+                :id="`payment-provider-${field.key}`"
                 :type="visibleFields[field.key] ? 'text' : 'password'"
                 v-model="config[field.key]"
                 class="input pr-10"
@@ -212,12 +236,15 @@
             </div>
             <Select
               v-else-if="field.options?.length"
+              :id="`payment-provider-${field.key}`"
+              :aria-label="field.label"
               v-model="config[field.key]"
               :options="field.options"
               :searchable="field.options.length > 5"
             />
             <input
               v-else
+              :id="`payment-provider-${field.key}`"
               type="text"
               v-model="config[field.key]"
               class="input"
@@ -333,6 +360,7 @@ import ToggleSwitch from './ToggleSwitch.vue'
 import type { ProviderInstance } from '@/types/payment'
 import type { EasyPayCustomMethod, TypeOption } from './providerConfig'
 import {
+  EASYPAY_V2_CONFIG_FIELDS,
   PROVIDER_CONFIG_FIELDS,
   PROVIDER_SUPPORTED_TYPES,
   PROVIDER_CALLBACK_PATHS,
@@ -430,6 +458,11 @@ const notifyBaseUrl = ref('')
 const returnBaseUrl = ref('')
 const limitsExpanded = ref(false)
 const visibleFields = reactive<Record<string, boolean>>({})
+const easyPayAPIVersion = ref<'v1' | 'v2'>('v2')
+const easyPayVersionOptions: SelectOption[] = [
+  { value: 'v2', label: 'V2 (RSA)' },
+  { value: 'v1', label: 'V1 (MD5)' },
+]
 const easyPayCustomMethods = reactive<EasyPayCustomMethod[]>([])
 const methodDisplayNames = reactive<Record<string, string>>({})
 
@@ -489,13 +522,14 @@ const availableTypes = computed(() => {
   )
 })
 
-const resolvedFields = computed(() => {
-  const fields = PROVIDER_CONFIG_FIELDS[form.provider_key] || []
-  return fields.map(f => ({
-    ...f,
-    label: f.label || t(`admin.settings.payment.field_${f.key}`),
-  }))
-})
+const easyPayV2 = computed(() => form.provider_key === 'easypay' && easyPayAPIVersion.value === 'v2')
+const providerConfigFields = computed(() => easyPayV2.value
+  ? EASYPAY_V2_CONFIG_FIELDS
+  : PROVIDER_CONFIG_FIELDS[form.provider_key] || [])
+const resolvedFields = computed(() => providerConfigFields.value.map(field => ({
+  ...field,
+  label: field.label || t(`admin.settings.payment.field_${field.key}`),
+})))
 
 const paymentGuide = computed<PaymentGuide | null>(() => {
   if (form.provider_key === 'alipay') {
@@ -620,6 +654,16 @@ function onKeyChange() {
   applyDefaults()
 }
 
+function onEasyPayVersionChange(version: SelectOption['value']) {
+  if (props.editing || (version !== 'v1' && version !== 'v2')) return
+  easyPayAPIVersion.value = version
+  if (version === 'v2') {
+    form.refund_enabled = false
+    form.allow_user_refund = false
+  }
+  applyDefaults()
+}
+
 function clearConfig() {
   Object.keys(config).forEach(k => delete config[k])
   Object.keys(methodDisplayNames).forEach(k => delete methodDisplayNames[k])
@@ -628,11 +672,12 @@ function clearConfig() {
   notifyBaseUrl.value = ''
   returnBaseUrl.value = ''
   limitsExpanded.value = false
+  easyPayAPIVersion.value = 'v2'
   easyPayCustomMethods.splice(0, easyPayCustomMethods.length)
 }
 
 function applyDefaults() {
-  for (const f of PROVIDER_CONFIG_FIELDS[form.provider_key] || []) {
+  for (const f of providerConfigFields.value) {
     if (f.defaultValue && !config[f.key]) config[f.key] = f.defaultValue
   }
 }
@@ -697,24 +742,28 @@ function handleSave() {
   // Validate required config fields — all non-optional fields must be filled.
   // In edit mode, sensitive fields may be left blank to preserve the stored
   // value (backend merges blanks by preserving the existing secret).
-  for (const f of PROVIDER_CONFIG_FIELDS[form.provider_key] || []) {
+  for (const f of resolvedFields.value) {
     if (f.optional) continue
     if (props.editing && f.sensitive) continue
     const val = (config[f.key] || '').trim()
     if (!val) {
-      const label = f.label || t(`admin.settings.payment.field_${f.key}`)
-      emitValidationError(t('admin.settings.payment.validationFieldRequired', { field: label }))
+      emitValidationError(t('admin.settings.payment.validationFieldRequired', { field: f.label }))
       return
     }
   }
 
   const clearableConfigKeys = new Set(
-    (PROVIDER_CONFIG_FIELDS[form.provider_key] || [])
+    providerConfigFields.value
       .filter(field => field.clearable)
       .map(field => field.key),
   )
   const filteredConfig: Record<string, string> = {}
-  for (const [k, v] of Object.entries(config)) {
+  // Only send fields for the selected EasyPay protocol. The update API leaves
+  // omitted settings alone, so hidden credentials and legacy defaults stay put.
+  const entries = form.provider_key === 'easypay'
+    ? providerConfigFields.value.map(({ key }) => [key, config[key]] as const)
+    : Object.entries(config)
+  for (const [k, v] of entries) {
     if (!v || !v.trim()) {
       if (clearableConfigKeys.has(k)) {
         filteredConfig[k] = ''
@@ -724,6 +773,7 @@ function handleSave() {
     filteredConfig[k] = v
   }
   if (form.provider_key === 'easypay') {
+    if (!props.editing) filteredConfig.apiVersion = easyPayAPIVersion.value
     filteredConfig.customMethods = serializeEasyPayCustomMethods(normalizedEasyPayCustomMethods())
   }
   filteredConfig.methodDisplayNames = JSON.stringify(Object.fromEntries(
@@ -744,14 +794,15 @@ function handleSave() {
     if (paths.returnUrl) filteredConfig['returnUrl'] = returnBase + paths.returnUrl
   }
 
+  const refundEnabled = !easyPayV2.value && form.refund_enabled
   emit('save', {
     provider_key: form.provider_key,
     name: form.name,
     supported_types: form.supported_types,
     enabled: form.enabled,
     payment_mode: supportsPaymentMode.value ? form.payment_mode : '',
-    refund_enabled: form.refund_enabled,
-    allow_user_refund: form.refund_enabled ? form.allow_user_refund : false,
+    refund_enabled: refundEnabled,
+    allow_user_refund: refundEnabled && form.allow_user_refund,
     config: filteredConfig,
     limits: serializeLimits(),
   })
@@ -842,6 +893,9 @@ function loadProvider(provider: ProviderInstance) {
   form.refund_enabled = provider.refund_enabled
   form.allow_user_refund = provider.allow_user_refund
   clearConfig()
+  if (provider.provider_key === 'easypay') {
+    easyPayAPIVersion.value = provider.config?.apiVersion?.trim().toLowerCase() === 'v2' ? 'v2' : 'v1'
+  }
   // Pre-fill config from API response. Backend omits sensitive fields entirely,
   // so those inputs stay blank — submitting blank preserves the stored secret.
   if (provider.config) {

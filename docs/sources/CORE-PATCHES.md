@@ -97,6 +97,8 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ### 原生支付核验
 
+EasyPay V2 以 `apiVersion=v2` 在现有适配器入口选择协议，实现集中在 `easypay_v2*.go`。请求签名、成功响应与回调验签在提供商边界完成，主动查单仍走 `payment_verified.go` 的原订单和唯一凭证路径，不新增余额入口。`payment_config_providers.go` 保护协议与密钥、屏蔽敏感字段并限制未实现的 V2 退款；实例表单复用原配置组件，未配置版本的实例保持 V1。具体协议和填写方式见 [支付实施](PAYMENT-IMPLEMENTATION.md#easypay-v2rsa)。
+
 标签：`verified_native_payment`、`cross_instance_payment_provider`、`mobile_payment_labels`。
 
 这是有意保留的资金保护，支付核心不宣称与原版零差异：原生 BEpusdt provider、集中的付款证据事务、配置版本与收据存储、原履约与持久 post-commit 补偿、待核验订单状态；移动端显示完整链名。详见 [PAYMENT-IMPLEMENTATION](PAYMENT-IMPLEMENTATION.md)。

@@ -113,7 +113,7 @@ var pendingOrderStatuses = []string{
 // stripe publishableKey) are returned in plaintext by the admin GET API.
 var providerSensitiveConfigFields = map[string]map[string]struct{}{
 	payment.TypeBEPusdt:   {"apitoken": {}},
-	payment.TypeEasyPay:   {"pkey": {}},
+	payment.TypeEasyPay:   {"pkey": {}, "merchantprivatekey": {}, "platformpublickey": {}},
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
 	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}},
 	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}},
@@ -126,7 +126,7 @@ var providerSensitiveConfigFields = map[string]map[string]struct{}{
 // webhook/refund verification.
 var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeBEPusdt:   {"apitoken": {}, "apibase": {}, "notifyurl": {}, "returnurl": {}},
-	payment.TypeEasyPay:   {"pkey": {}, "pid": {}},
+	payment.TypeEasyPay:   {"pkey": {}, "pid": {}, "apiversion": {}, "apibase": {}, "merchantprivatekey": {}, "platformpublickey": {}},
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
 	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
 	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}, "currency": {}},
@@ -147,21 +147,17 @@ func hasPendingOrderProtectedConfigChange(providerKey string, currentConfig, nex
 	if !ok {
 		return false
 	}
-	for fieldName := range fields {
-		if providerConfigFieldValue(currentConfig, fieldName) != providerConfigFieldValue(nextConfig, fieldName) {
-			return true
+	// Compare every stored spelling so an added alias cannot conceal a
+	// simultaneous change to the canonical credential or protocol field.
+	changed := func(from, to map[string]string) bool {
+		for key, value := range from {
+			if _, protected := fields[strings.ToLower(key)]; protected && value != to[key] {
+				return true
+			}
 		}
+		return false
 	}
-	return false
-}
-
-func providerConfigFieldValue(config map[string]string, fieldName string) string {
-	for key, value := range config {
-		if strings.EqualFold(key, fieldName) {
-			return value
-		}
-	}
-	return ""
+	return changed(currentConfig, nextConfig) || changed(nextConfig, currentConfig)
 }
 
 func (s *PaymentConfigService) countPendingOrders(ctx context.Context, providerInstanceID int64) (int, error) {
@@ -202,6 +198,9 @@ func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req C
 	}
 	if req.ProviderKey == payment.TypeEasyPay {
 		if err := validateEasyPayCustomMethods(req.Config, typesStr); err != nil {
+			return nil, err
+		}
+		if err := validateEasyPayRefundOptions(req.Config, req.RefundEnabled, req.AllowUserRefund); err != nil {
 			return nil, err
 		}
 	}
@@ -298,6 +297,21 @@ func validateEasyPayCustomMethods(config map[string]string, supportedTypes strin
 	return nil
 }
 
+func easyPayConfigVersion(config map[string]string) string {
+	version := strings.ToLower(strings.TrimSpace(config["apiVersion"]))
+	if version == "" {
+		return "v1"
+	}
+	return version
+}
+
+func validateEasyPayRefundOptions(config map[string]string, refundEnabled, allowUserRefund bool) error {
+	if easyPayConfigVersion(config) == "v2" && (refundEnabled || allowUserRefund) {
+		return infraerrors.BadRequest("EASYPAY_V2_REFUND_UNSUPPORTED", "EasyPay V2 does not support refunds")
+	}
+	return nil
+}
+
 func easyPayCustomMethodTypeConflictsWithBuiltin(methodType string) bool {
 	return strings.HasPrefix(methodType, payment.TypeAlipay) || strings.HasPrefix(methodType, payment.TypeWxpay)
 }
@@ -366,6 +380,11 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 					WithMetadata(map[string]string{"count": strconv.Itoa(count)})
 			}
 		}
+		// Historical refunds use the original instance but not its pinned
+		// protocol. Keep that instance on its original protocol for all orders.
+		if current.ProviderKey == payment.TypeEasyPay && easyPayConfigVersion(currentConfig) != easyPayConfigVersion(mergedConfig) {
+			return nil, infraerrors.Conflict("EASYPAY_API_VERSION_IMMUTABLE", "create a new EasyPay instance to use a different API version")
+		}
 	}
 	if req.Enabled != nil && !*req.Enabled && current.ProviderKey != payment.TypeBEPusdt {
 		count, err := getPendingOrderCount()
@@ -393,6 +412,19 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	}
 	if current.ProviderKey == payment.TypeEasyPay {
 		if err := validateEasyPayCustomMethods(configToValidate, nextSupportedTypes); err != nil {
+			return nil, err
+		}
+		refundEnabled, allowUserRefund := current.RefundEnabled, current.AllowUserRefund
+		if req.RefundEnabled != nil {
+			refundEnabled = *req.RefundEnabled
+			if !refundEnabled {
+				allowUserRefund = false
+			}
+		}
+		if req.AllowUserRefund != nil {
+			allowUserRefund = *req.AllowUserRefund
+		}
+		if err := validateEasyPayRefundOptions(configToValidate, refundEnabled, allowUserRefund); err != nil {
 			return nil, err
 		}
 	}

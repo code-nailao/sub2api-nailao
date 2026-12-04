@@ -38,6 +38,7 @@ type EasyPay struct {
 	instanceID string
 	config     map[string]string
 	httpClient *http.Client
+	v2         *easyPayV2Credentials
 }
 
 type easyPayCustomMethod struct {
@@ -46,21 +47,36 @@ type easyPayCustomMethod struct {
 	DisplayName  string `json:"displayName"`
 }
 
-// NewEasyPay creates a new EasyPay provider.
-// config keys: pid, pkey, apiBase, notifyUrl, returnUrl, cid, cidAlipay, cidWxpay,
-// refundSuccessCode (0 or 1; defaults to 1).
+// NewEasyPay creates a provider for the configured protocol. Missing apiVersion
+// preserves V1 and its existing pkey; V2 uses a merchant private key and a
+// separate platform public key. Both protocols keep the same provider identity.
 func NewEasyPay(instanceID string, config map[string]string) (*EasyPay, error) {
-	for _, k := range []string{"pid", "pkey", "apiBase", "notifyUrl", "returnUrl"} {
+	for _, k := range []string{"pid", "apiBase", "notifyUrl", "returnUrl"} {
 		if strings.TrimSpace(config[k]) == "" {
 			return nil, fmt.Errorf("easypay config missing required key: %s", k)
 		}
 	}
-	cfg := make(map[string]string, len(config))
-	for k, v := range config {
-		cfg[k] = v
-	}
-	if code := strings.TrimSpace(cfg["refundSuccessCode"]); code != "" && code != "0" && code != "1" {
-		return nil, fmt.Errorf("easypay refundSuccessCode must be 0 or 1")
+	cfg := cloneStringMap(config)
+	var v2 *easyPayV2Credentials
+	switch strings.ToLower(strings.TrimSpace(cfg["apiVersion"])) {
+	case "", "v1":
+		if strings.TrimSpace(cfg["pkey"]) == "" {
+			return nil, fmt.Errorf("easypay config missing required key: pkey")
+		}
+		if code := strings.TrimSpace(cfg["refundSuccessCode"]); code != "" && code != "0" && code != "1" {
+			return nil, fmt.Errorf("easypay refundSuccessCode must be 0 or 1")
+		}
+	case "v2":
+		if !easyPayV2RootURL(cfg["apiBase"]) {
+			return nil, infraerrors.BadRequest("EASYPAY_INVALID_API_BASE", "easypay V2 API endpoint must be the gateway root URL")
+		}
+		var err error
+		v2, err = newEasyPayV2Credentials(cfg)
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("unsupported easypay API version")
 	}
 	endpoint, err := validatedEasyPayAPIBase(cfg["apiBase"])
 	if err != nil {
@@ -70,6 +86,7 @@ func NewEasyPay(instanceID string, config map[string]string) (*EasyPay, error) {
 	return &EasyPay{
 		instanceID: instanceID,
 		config:     cfg,
+		v2:         v2,
 		httpClient: &http.Client{Timeout: easypayHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
@@ -131,6 +148,9 @@ func (e *EasyPay) MerchantIdentityMetadata() map[string]string {
 }
 
 func (e *EasyPay) CreatePayment(ctx context.Context, req payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	if e.v2 != nil {
+		return e.createV2Payment(ctx, req)
+	}
 	// Payment mode determined by instance config, not payment type.
 	// "popup" → hosted page (submit.php); "qrcode"/default → API call (mapi.php).
 	mode := e.config["paymentMode"]
@@ -313,6 +333,9 @@ func (e *EasyPay) MatchesPaymentMethod(localMethod, gatewayMethod string) bool {
 }
 
 func (e *EasyPay) VerifyNotification(_ context.Context, rawBody string, _ map[string]string) (*payment.PaymentNotification, error) {
+	if e.v2 != nil {
+		return e.verifyV2Notification(rawBody)
+	}
 	values, err := url.ParseQuery(rawBody)
 	if err != nil {
 		return nil, fmt.Errorf("invalid notification encoding")
@@ -369,6 +392,9 @@ func (e *EasyPay) VerifyNotification(_ context.Context, rawBody string, _ map[st
 }
 
 func (e *EasyPay) Refund(ctx context.Context, req payment.RefundRequest) (*payment.RefundResponse, error) {
+	if e.v2 != nil {
+		return nil, infraerrors.BadRequest("EASYPAY_V2_REFUND_UNSUPPORTED", "EasyPay V2 refunds are not supported")
+	}
 	// Compatible gateways disagree on refund codes. Keep the existing default
 	// unless this instance explicitly selects a zero-success refund protocol.
 	successCode := easypayCodeSuccess

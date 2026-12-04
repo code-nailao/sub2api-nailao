@@ -138,7 +138,10 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		if verifiedPaymentProvider(sel.ProviderKey) && errors.Is(err, payment.ErrPaymentOutcomeUnknown) {
 			return &CreateOrderResponse{VerificationPending: true, OrderID: order.ID, OutTradeNo: order.OutTradeNo, Amount: order.Amount, PayAmount: order.PayAmount, FeeRate: order.FeeRate, BonusAmount: order.BonusAmount, RechargePricing: PaymentOrderRechargePricing(order), Status: OrderStatusPending, PaymentType: order.PaymentType, ExpiresAt: order.ExpiresAt}, nil
 		}
+		// A notification or active lookup may have confirmed this order while
+		// checkout creation was in flight. Never replace that state with FAILED.
 		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+			Where(paymentorder.StatusEQ(OrderStatusPending)).
 			SetStatus(OrderStatusFailed).
 			Save(ctx)
 		return nil, err
@@ -544,6 +547,11 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 			SetNillableProviderKey(psNilIfEmpty(sel.ProviderKey)).
 			Save(ctx)
 		if err != nil {
+			if verifiedPaymentProvider(sel.ProviderKey) {
+				// The gateway accepted the request. Keep the original order
+				// available for verification instead of retrying creation.
+				return nil, fmt.Errorf("%w: persist verified checkout", payment.ErrPaymentOutcomeUnknown)
+			}
 			return nil, fmt.Errorf("update order with payment details: %w", err)
 		}
 	}

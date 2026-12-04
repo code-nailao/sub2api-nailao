@@ -7,6 +7,9 @@ import type { ProviderInstance } from '@/types/payment'
 
 const messages: Record<string, string> = {
   'admin.settings.payment.providerConfig': 'Credentials',
+  'admin.settings.payment.field_merchantPrivateKey': 'Merchant Private Key',
+  'admin.settings.payment.field_platformPublicKey': 'Platform Public Key',
+  'admin.settings.payment.validationFieldRequired': '{field} is required',
   'admin.settings.payment.easypayCustomMethods': 'Custom EasyPay methods',
   'admin.settings.payment.easypayCustomMethodsHint': 'Add provider-specific EasyPay type values.',
   'admin.settings.payment.addCustomMethod': 'Add method',
@@ -22,6 +25,12 @@ const messages: Record<string, string> = {
   'admin.settings.payment.stripeWebhookApiVersionHint': 'Use Stripe API version {version}.',
   'admin.settings.payment.airwallexWebhookHint': 'Select payment_intent.succeeded and use the latest stable API version.',
 }
+
+const showError = vi.hoisted(() => vi.fn())
+
+vi.mock('@/stores', () => ({
+  useAppStore: () => ({ showError }),
+}))
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -159,6 +168,103 @@ describe('PaymentProviderDialog callback URLs', () => {
   })
 })
 
+describe('PaymentProviderDialog EasyPay API versions', () => {
+  it('defaults new instances to RSA and sends only the selected version’s credentials', async () => {
+    const wrapper = mountDialog()
+    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('easypay')
+    await nextTick()
+
+    const version = wrapper.getComponent('#payment-provider-apiVersion')
+    expect(version.props('modelValue')).toBe('v2')
+    expect(version.props('disabled')).toBe(false)
+    await wrapper.get('input[required]').setValue('EasyPay')
+    await wrapper.get('#payment-provider-pid').setValue('1001')
+    await wrapper.get('#payment-provider-apiBase').setValue('https://pay.example.com')
+
+    version.vm.$emit('update:modelValue', 'v1')
+    await nextTick()
+    expect(wrapper.find('#payment-provider-merchantPrivateKey').exists()).toBe(false)
+    expect(wrapper.find('#payment-provider-platformPublicKey').exists()).toBe(false)
+    await wrapper.get('#payment-provider-pkey').setValue('synthetic-md5-secret')
+    await wrapper.get('form').trigger('submit')
+    const v1 = wrapper.emitted('save')?.[0]?.[0]
+    expect(v1).toMatchObject({ config: { apiVersion: 'v1', pkey: 'synthetic-md5-secret', refundSuccessCode: '1' } })
+
+    version.vm.$emit('update:modelValue', 'v2')
+    await nextTick()
+    expect(wrapper.find('#payment-provider-pkey').exists()).toBe(false)
+    await wrapper.get('#payment-provider-merchantPrivateKey').setValue('synthetic-merchant-private-key')
+    await wrapper.get('#payment-provider-platformPublicKey').setValue('synthetic-platform-public-key')
+    await wrapper.get('form').trigger('submit')
+    const v2 = wrapper.emitted('save')?.[1]?.[0] as { config: Record<string, string> }
+    expect(v2).toMatchObject({
+      refund_enabled: false,
+      allow_user_refund: false,
+      config: {
+        apiVersion: 'v2',
+        pid: '1001',
+        apiBase: 'https://pay.example.com',
+        merchantPrivateKey: 'synthetic-merchant-private-key',
+        platformPublicKey: 'synthetic-platform-public-key',
+      },
+    })
+    expect(v2.config).not.toHaveProperty('pkey')
+    expect(v2.config).not.toHaveProperty('refundSuccessCode')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['merchantPrivateKey', 'platformPublicKey', 'Merchant Private Key'],
+    ['platformPublicKey', 'merchantPrivateKey', 'Platform Public Key'],
+  ])('requires %s on a new RSA instance', async (_missing, filled, missingLabel) => {
+    showError.mockClear()
+    const wrapper = mountDialog()
+    ;(wrapper.vm as unknown as { reset: (key: string) => void }).reset('easypay')
+    await nextTick()
+
+    await wrapper.get('input[required]').setValue('EasyPay')
+    await wrapper.get('#payment-provider-pid').setValue('1001')
+    await wrapper.get('#payment-provider-apiBase').setValue('https://pay.example.com')
+    await wrapper.get(`#payment-provider-${filled}`).setValue('synthetic-key')
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('save')).toBeUndefined()
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(`${missingLabel} is required`))
+    wrapper.unmount()
+  })
+
+  it('keeps an existing RSA instance on V2 and leaves stored keys alone when blank', async () => {
+    const provider = providerFactory({
+      provider_key: 'easypay', name: 'EasyPay', supported_types: ['alipay'],
+      config: {
+        apiVersion: 'v2', pid: '1001', apiBase: 'https://pay.example.com', refundSuccessCode: '0',
+      },
+      refund_enabled: true,
+      allow_user_refund: true,
+    })
+    const wrapper = mountDialog({ editing: provider })
+    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    await nextTick()
+
+    const version = wrapper.getComponent('#payment-provider-apiVersion')
+    expect(version.props('modelValue')).toBe('v2')
+    expect(version.props('disabled')).toBe(true)
+    version.vm.$emit('update:modelValue', 'v1')
+    await nextTick()
+    expect(wrapper.get<HTMLTextAreaElement>('#payment-provider-merchantPrivateKey').element.value).toBe('')
+    expect(wrapper.get<HTMLTextAreaElement>('#payment-provider-platformPublicKey').element.value).toBe('')
+    expect(wrapper.text()).toContain('admin.settings.payment.easyPayV2RefundUnavailable')
+
+    await wrapper.get('form').trigger('submit')
+    const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
+    expect(payload).toMatchObject({ refund_enabled: false, allow_user_refund: false })
+    for (const key of ['apiVersion', 'merchantPrivateKey', 'platformPublicKey', 'pkey', 'refundSuccessCode']) {
+      expect(payload.config).not.toHaveProperty(key)
+    }
+    wrapper.unmount()
+  })
+})
+
 describe('PaymentProviderDialog EasyPay refund protocol', () => {
   it.each([undefined, '1', '0'])('loads and saves the refund success code %s', async (storedCode) => {
     const provider = providerFactory({
@@ -172,6 +278,9 @@ describe('PaymentProviderDialog EasyPay refund protocol', () => {
     ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
     await nextTick()
 
+    const version = wrapper.getComponent('#payment-provider-apiVersion')
+    expect(version.props('modelValue')).toBe('v1')
+    expect(version.props('disabled')).toBe(true)
     const selector = wrapper.findAllComponents({ name: 'Select' }).find(select =>
       select.props('options').some((option: { value: string }) => option.value === '0'),
     )
@@ -183,6 +292,7 @@ describe('PaymentProviderDialog EasyPay refund protocol', () => {
 
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
     expect(payload.config.refundSuccessCode).toBe(selectedCode)
+    expect(payload.config).not.toHaveProperty('apiVersion')
     wrapper.unmount()
   })
 })

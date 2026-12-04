@@ -44,9 +44,11 @@ func validatedEasyPayAPIBase(apiBase string) (*url.URL, error) {
 	return endpoint, nil
 }
 
-// QueryOrder uses the V1 merchant-order lookup; a supplied gateway trade number
-// would take precedence over out_trade_no and is never sent.
+// QueryOrder uses only the original merchant order ID in either protocol.
 func (e *EasyPay) QueryOrder(ctx context.Context, outTradeNo string) (*payment.QueryOrderResponse, error) {
+	if e.v2 != nil {
+		return e.queryV2Order(ctx, outTradeNo)
+	}
 	if outTradeNo == "" {
 		return nil, fmt.Errorf("easypay query requires a merchant order ID")
 	}
@@ -163,21 +165,32 @@ func easyPayPaymentAmount(value string) (decimal.Decimal, error) {
 
 // Decode a single object without letting duplicate fields overwrite payment evidence.
 func paymentQueryObject(raw []byte) (map[string]json.RawMessage, error) {
+	return decodePaymentQueryObject(raw, false)
+}
+
+// Signed responses need the exact field names as sent. Both protocols still
+// reject duplicate names, including ones that only differ in case.
+func decodePaymentQueryObject(raw []byte, preserveCase bool) (map[string]json.RawMessage, error) {
 	invalid := fmt.Errorf("invalid payment query object")
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := d.Token(); err != nil || token != json.Delim('{') {
 		return nil, invalid
 	}
 	out := make(map[string]json.RawMessage)
+	seen := make(map[string]struct{})
 	for d.More() {
 		token, err := d.Token()
 		key, ok := token.(string)
 		if err != nil || !ok {
 			return nil, invalid
 		}
-		key = foldPaymentQueryKey(key)
-		if _, exists := out[key]; exists {
+		folded := foldPaymentQueryKey(key)
+		if _, exists := seen[folded]; exists {
 			return nil, fmt.Errorf("repeated payment query field")
+		}
+		seen[folded] = struct{}{}
+		if !preserveCase {
+			key = folded
 		}
 		var value json.RawMessage
 		if err := d.Decode(&value); err != nil {
