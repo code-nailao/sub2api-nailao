@@ -37,7 +37,7 @@ export interface CallbackPaths {
 
 /** Maps provider key → available payment types. */
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
-  bepusdt: ['usdt_bsc', 'usdt_arbitrum', 'usdt_tron', 'usdt_xlayer'],
+  bepusdt: ['usdt_bsc', 'usdt_arbitrum', 'usdt_tron', 'usdt_ethereum', 'usdt_xlayer'],
   easypay: ['alipay', 'wxpay'],
   alipay: ['alipay'],
   wxpay: ['wxpay'],
@@ -62,10 +62,8 @@ export function isBuiltInWxpayMethod(type: string): boolean {
 /** Payment mode constants */
 export const PAYMENT_MODE_QRCODE = 'qrcode'
 export const PAYMENT_MODE_POPUP = 'popup'
-/** Alipay-only: skip FACE_TO_FACE_PAYMENT precreate and open the Alipay
- * checkout page in a new tab instead. Backend `alipay.go` matches on this
- * literal (case-insensitive); other values fall back to the default
- * precreate→pagepay flow. */
+/** Hosted checkout mode: Alipay skips precreate, while EasyPay V2 uses its
+ * signed page payment endpoint. Also used by the native USDT provider. */
 export const PAYMENT_MODE_REDIRECT = 'redirect'
 
 export const PAYMENT_CURRENCY_OPTIONS: TypeOption[] = [
@@ -126,6 +124,13 @@ export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
   // airwallex: 不需要回调 URL 配置，Webhook 在空中云汇后台配置。
 }
 
+export const EASYPAY_V2_CONFIG_FIELDS: ConfigFieldDef[] = [
+  { key: 'pid', label: '', sensitive: false },
+  { key: 'merchantPrivateKey', label: '', sensitive: true, hintKey: 'admin.settings.payment.field_merchantPrivateKeyHint' },
+  { key: 'platformPublicKey', label: '', sensitive: true, hintKey: 'admin.settings.payment.field_platformPublicKeyHint' },
+  { key: 'apiBase', label: '', sensitive: false },
+]
+
 /** Per-provider config fields (excludes notifyUrl/returnUrl which are handled separately). */
 export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
   bepusdt: [
@@ -135,8 +140,8 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'rateSource', label: 'USDT quote reference', sensitive: false, defaultValue: 'gateway', options: [{ value: 'gateway', label: 'BEpusdt' }, { value: 'binance_reference', label: 'Binance CNY/USD reference' }] },
   ],
   easypay: [
-    { key: 'pid', label: 'PID', sensitive: false },
-    { key: 'pkey', label: 'PKey', sensitive: true },
+    { key: 'pid', label: '', sensitive: false },
+    { key: 'pkey', label: '', sensitive: true },
     { key: 'apiBase', label: '', sensitive: false },
     {
       key: 'refundSuccessCode', label: '', sensitive: false, defaultValue: '1',

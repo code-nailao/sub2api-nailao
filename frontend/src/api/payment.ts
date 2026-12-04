@@ -11,7 +11,9 @@ import type {
   CheckoutInfoResponse,
   CreateOrderRequest,
   CreateOrderResult,
-  PaymentOrder
+  PaymentOrder,
+  RechargePricing,
+  RechargeQuoteRequest,
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
 
@@ -22,6 +24,11 @@ export interface PublicOrderVerifyResult {
   created_at: string
   expires_at: string
 }
+
+export type SignedPaymentOrderResult = Pick<PaymentOrder,
+  'id' | 'out_trade_no' | 'amount' | 'pay_amount' | 'fee_rate' | 'bonus_amount' | 'currency' |
+  'payment_type' | 'order_type' | 'status' | 'recharge_pricing'
+>
 
 export const paymentAPI = {
   /** Get payment configuration (enabled types, limits, etc.) */
@@ -42,6 +49,11 @@ export const paymentAPI = {
   /** Get payment method limits and fee rates */
   getLimits() {
     return apiClient.get<MethodLimitsResponse>('/payment/limits')
+  },
+
+  /** Preview the selected method's server-calculated recharge pricing. */
+  getRechargeQuote(data: RechargeQuoteRequest, signal?: AbortSignal) {
+    return apiClient.post<RechargePricing>('/payment/recharge-quote', data, { signal })
   },
 
   /** Create a new payment order */
@@ -76,7 +88,7 @@ export const paymentAPI = {
 
   /** Resolve an order from a signed resume token without auth */
   resolveOrderPublicByResumeToken(resumeToken: string) {
-    return apiClient.post<PublicOrderVerifyResult>('/payment/public/orders/resolve', { resume_token: resumeToken })
+    return apiClient.post<SignedPaymentOrderResult>('/payment/public/orders/resolve', { resume_token: resumeToken })
   },
 
   /** Request a refund for a completed order */

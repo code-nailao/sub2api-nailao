@@ -9,7 +9,9 @@ import type {
   PaymentOrder,
   PaymentChannel,
   SubscriptionPlan,
-  ProviderInstance
+  ProviderInstance,
+  RechargeMethodPolicy,
+  EffectiveRechargeMethodPolicy,
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
 
@@ -53,6 +55,21 @@ export interface UpdatePaymentConfigRequest {
   help_text?: string
 }
 
+export interface AdminRechargeMethod extends EffectiveRechargeMethodPolicy {
+  display_name?: string
+  currency: string
+  route_sources: string[]
+}
+
+export interface RechargeMethodPolicies {
+  schema_version: number
+  revision: string
+  methods: Record<string, RechargeMethodPolicy>
+  visible_methods: Record<string, AdminRechargeMethod>
+}
+
+export type UpdateRechargeMethodPoliciesRequest = Pick<RechargeMethodPolicies, 'revision' | 'methods'>
+
 export interface RefundResult {
   success: boolean
   warning?: string
@@ -75,6 +92,14 @@ export const adminPaymentAPI = {
   /** Update payment configuration */
   updateConfig(data: UpdatePaymentConfigRequest) {
     return apiClient.put('/admin/payment/config', data)
+  },
+
+  getRechargeMethodPolicies() {
+    return apiClient.get<RechargeMethodPolicies>('/admin/payment/method-policies')
+  },
+
+  updateRechargeMethodPolicies(data: UpdateRechargeMethodPoliciesRequest) {
+    return apiClient.put<RechargeMethodPolicies>('/admin/payment/method-policies', data)
   },
 
   // ==================== Dashboard ====================

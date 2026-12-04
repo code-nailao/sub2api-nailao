@@ -5,39 +5,42 @@
     </label>
     <div
       data-testid="payment-method-grid"
-      class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3"
+      class="space-y-3"
     >
-      <button
-        v-for="method in sortedMethods"
-        :key="method.type"
-        type="button"
-        :title="methodLabel(method)"
-        :disabled="!method.available"
-        :class="[
-          'relative flex min-h-[60px] min-w-0 items-center justify-center rounded-lg border px-3 py-3 transition-colors',
-          !method.available
-            ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
-            : selected === method.type
-              ? methodSelectedClass(method.type)
-              : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
-        ]"
-        @click="method.available && emit('select', method.type)"
-      >
-        <span class="flex w-full min-w-0 items-center justify-center gap-2">
-          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-7 w-7 shrink-0 object-contain" />
-          <span class="flex min-w-0 flex-col items-start">
-            <span data-testid="payment-method-label" class="block max-w-full truncate text-sm font-semibold leading-snug sm:text-base">
-              {{ methodLabel(method) }}
-            </span>
-            <span
-              v-if="method.fee_rate > 0"
-              class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
-            >
-              {{ t('payment.fee') }} {{ method.fee_rate }}%
+      <div v-for="row in methodRows" :key="row.id" :data-testid="`payment-method-row-${row.id}`" :class="['grid gap-3', row.columns]">
+        <button
+          v-for="method in row.methods"
+          :key="method.type"
+          type="button"
+          :title="methodLabel(method)"
+          :disabled="!method.available"
+          :class="[
+            'relative flex h-[60px] min-w-0 flex-col items-center justify-center rounded-lg border px-1.5 transition-all sm:px-3',
+            !method.available
+              ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
+              : selected === method.type
+                ? methodSelectedClass(method.type)
+                : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
+          ]"
+          @click="method.available && emit('select', method.type)"
+        >
+          <span class="flex w-full min-w-0 items-center justify-center gap-1 sm:gap-2">
+            <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-5 w-5 shrink-0 object-contain sm:h-8 sm:w-8" />
+            <span class="flex min-w-0 flex-col items-start leading-none">
+              <span data-testid="payment-method-label" class="block w-full truncate text-xs font-semibold sm:text-base">
+                {{ methodLabel(method) }}
+              </span>
+              <span
+                v-if="method.fee_rate > 0"
+                data-testid="payment-method-fee"
+                class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
+              >
+                {{ t('payment.fee') }} {{ method.fee_rate }}%
+              </span>
             </span>
           </span>
-        </span>
-      </button>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -51,6 +54,10 @@ import wxpayIcon from '@/assets/icons/wxpay.svg'
 import stripeIcon from '@/assets/icons/stripe.svg'
 import airwallexIcon from '@/assets/icons/airwallex.svg'
 import paymentIcon from '@/assets/icons/payment.svg'
+import arbitrumIcon from '@/assets/icons/networks/arbitrum.png'
+import bnbChainIcon from '@/assets/icons/networks/bnb-chain.png'
+import tronIcon from '@/assets/icons/networks/tron.png'
+import ethereumIcon from '@/assets/icons/networks/ethereum.png'
 
 export interface PaymentMethodOption {
   type: string
@@ -76,6 +83,13 @@ const METHOD_ICONS: Record<string, string> = {
   stripe: stripeIcon,
   airwallex: airwallexIcon,
   credit_card: paymentIcon,
+  usdt_arbitrum: arbitrumIcon,
+  usdt_bsc: bnbChainIcon,
+  usdt_bep20: bnbChainIcon,
+  usdt_tron: tronIcon,
+  usdt_trc20: tronIcon,
+  usdt_ethereum: ethereumIcon,
+  usdt_erc20: ethereumIcon,
 }
 
 const sortedMethods = computed(() => {
@@ -85,6 +99,18 @@ const sortedMethods = computed(() => {
     const bi = order.indexOf(b.type)
     return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
   })
+})
+
+// Group by stable method IDs, never by the administrator's display names.
+const methodRows = computed(() => {
+  const fiat = sortedMethods.value.filter(m => isBuiltInAlipayMethod(m.type) || isBuiltInWxpayMethod(m.type))
+  const usdt = sortedMethods.value.filter(m => /^usdt(?:[_-]|$)/i.test(m.type))
+  const other = sortedMethods.value.filter(m => !fiat.includes(m) && !usdt.includes(m))
+  return [
+    { id: 'fiat', methods: fiat, columns: fiat.length === 1 ? 'grid-cols-1' : 'grid-cols-2' },
+    { id: 'usdt', methods: usdt, columns: usdt.length === 1 ? 'grid-cols-1' : 'grid-cols-2 xl:grid-cols-4' },
+    { id: 'other', methods: other, columns: 'grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]' },
+  ].filter(row => row.methods.length > 0)
 })
 
 function methodIcon(type: string): string {

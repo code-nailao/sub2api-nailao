@@ -32,6 +32,57 @@ export interface RechargeBonusTier {
   bonus_percent: number
 }
 
+export type RechargeBenefitMode = 'off' | 'bonus' | 'discount'
+export type RechargePolicySource = 'global' | 'method'
+
+export interface RechargeMethodPolicy {
+  fee_mode: 'inherit' | 'override'
+  fee_rate?: number
+  benefit_mode: 'inherit' | RechargeBenefitMode
+  benefit_tiers?: RechargeBonusTier[]
+  notice_mode: 'inherit' | 'override'
+  notice?: string
+}
+
+export interface EffectiveRechargeMethodPolicy {
+  fee_rate: number
+  fee_source: RechargePolicySource
+  benefit_mode: RechargeBenefitMode
+  benefit_source: RechargePolicySource
+  benefit_tiers: RechargeBonusTier[]
+  notice: string
+  notice_source: RechargePolicySource
+}
+
+export interface RechargeQuoteRequest {
+  amount: number
+  payment_type: string
+  wechat_resume_token?: string
+}
+
+/** Amounts and rates are decimal strings supplied by the server. */
+export interface RechargePricing {
+  schema_version: number
+  payment_type: string
+  order_type: 'balance'
+  input_amount: string
+  base_credit: string
+  bonus_amount: string
+  pay_base: string
+  fee_rate: string
+  fee_amount: string
+  pay_amount: string
+  credited_amount: string
+  currency: string
+  benefit_mode: RechargeBenefitMode
+  benefit_percent: string
+  balance_recharge_multiplier: string
+  policy_version: number
+  fee_source: RechargePolicySource
+  benefit_source: RechargePolicySource
+  fingerprint: string
+}
+
 export interface PaymentConfig {
   payment_enabled: boolean
   min_amount: number
@@ -78,6 +129,7 @@ export interface CheckoutInfoResponse {
   /** Subscription CNY conversion rate (1 USD = X CNY); 0 = disabled, plan price is charged as-is */
   subscription_usd_to_cny_rate: number
   recharge_fee_rate: number
+  recharge_method_policies?: Record<string, EffectiveRechargeMethodPolicy>
   /** 充值赠送阶梯（按 min_amount 升序）；缺失/空数组 = 不赠送 */
   recharge_bonus_tiers?: RechargeBonusTier[]
   /** 阶梯模式：bonus 赠金 / discount 折扣；缺失按 bonus */
@@ -121,6 +173,7 @@ export interface PaymentOrder {
   provider_instance_id?: string
   provider_key?: string
   payment_trade_no?: string
+  recharge_pricing?: RechargePricing
 }
 
 // ==================== Plans & Channels ====================
@@ -192,6 +245,7 @@ export interface CreateOrderRequest {
   payment_source?: string
   openid?: string
   wechat_resume_token?: string
+  quote_fingerprint?: string
   is_mobile?: boolean
 }
 
@@ -216,6 +270,7 @@ export interface WechatJSAPIPayload {
 }
 
 export interface CreateOrderResult {
+  recharge_pricing?: RechargePricing
   verification_pending?: boolean
   order_id: number
   amount: number

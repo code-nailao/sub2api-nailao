@@ -55,7 +55,13 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	feeRate := cfg.RechargeFeeRate
 	methodCurrency := payment.DefaultPaymentCurrency
-	if s.configService != nil {
+	var routeSources []string
+	if req.OrderType == payment.OrderTypeBalance {
+		methodCurrency, routeSources, err = s.configService.rechargeQuoteRoute(ctx, req.PaymentType)
+		if err != nil {
+			return nil, err
+		}
+	} else if s.configService != nil {
 		methodCurrency, err = s.configService.ValidateMethodCurrencyConsistency(ctx, req.PaymentType)
 		if err != nil {
 			return nil, err
@@ -68,11 +74,17 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		orderAmount = plan.Price
 		limitAmount = plan.Price
 	} else if req.OrderType == payment.OrderTypeBalance {
-		// 阈值按支付金额命中。赠金模式：到账 = 基数 + 赠送；折扣模式：到账 = 基数，实付基数按折扣减少。
-		quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
-		limitAmount = quote.PayBase
-		bonusAmount = quote.Bonus
-		orderAmount = quote.Credited
+		req.rechargePricing, err = QuoteRechargePricing(cfg, req.Amount, req.PaymentType, methodCurrency, routeSources)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidateRechargePricingConfirmation(cfg, req.rechargePricing, req.QuoteFingerprint); err != nil {
+			return nil, err
+		}
+		orderAmount, limitAmount, bonusAmount, feeRate, _, err = rechargePricingAmounts(req.rechargePricing)
+		if err != nil {
+			return nil, err
+		}
 	}
 	payAmountStr, payAmount, err := calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, methodCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 	if err != nil {
@@ -90,6 +102,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		selectedCurrency = paymentProviderConfigCurrency(sel.ProviderKey, sel.Config)
 	}
 	if selectedCurrency != methodCurrency {
+		if req.rechargePricing != nil {
+			return nil, rechargeQuoteChanged()
+		}
 		payAmountStr, payAmount, err = calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, selectedCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 		if err != nil {
 			return nil, err
@@ -98,11 +113,20 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if err := validateSelectedCreateOrderAmountCurrency(payAmountStr, sel); err != nil {
 		return nil, err
 	}
+	if req.rechargePricing != nil {
+		if payAmountStr != req.rechargePricing.PayAmount {
+			return nil, rechargeQuoteChanged()
+		}
+		if err := s.revalidateRechargeSelection(ctx, req, sel); err != nil {
+			return nil, err
+		}
+	}
 	oauthResp, err := s.maybeBuildWeChatOAuthRequiredResponseForSelection(ctx, req, limitAmount, payAmount, feeRate, sel)
 	if err != nil {
 		return nil, err
 	}
 	if oauthResp != nil {
+		oauthResp.RechargePricing = req.rechargePricing
 		return oauthResp, nil
 	}
 	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
@@ -112,9 +136,12 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
 		if verifiedPaymentProvider(sel.ProviderKey) && errors.Is(err, payment.ErrPaymentOutcomeUnknown) {
-			return &CreateOrderResponse{VerificationPending: true, OrderID: order.ID, OutTradeNo: order.OutTradeNo, Amount: order.Amount, PayAmount: order.PayAmount, Status: OrderStatusPending, PaymentType: order.PaymentType, ExpiresAt: order.ExpiresAt}, nil
+			return &CreateOrderResponse{VerificationPending: true, OrderID: order.ID, OutTradeNo: order.OutTradeNo, Amount: order.Amount, PayAmount: order.PayAmount, FeeRate: order.FeeRate, BonusAmount: order.BonusAmount, RechargePricing: PaymentOrderRechargePricing(order), Status: OrderStatusPending, PaymentType: order.PaymentType, ExpiresAt: order.ExpiresAt}, nil
 		}
+		// A notification or active lookup may have confirmed this order while
+		// checkout creation was in flight. Never replace that state with FAILED.
 		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+			Where(paymentorder.StatusEQ(OrderStatusPending)).
 			SetStatus(OrderStatusFailed).
 			Save(ctx)
 		return nil, err
@@ -168,10 +195,23 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.validateRechargeCapacity(ctx, tx, req, sel, payAmount); err != nil {
+		return nil, err
+	}
+	if req.rechargePricing != nil {
+		cfg, err = s.lockRechargeConfiguration(ctx, tx, req, sel)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := s.checkPendingLimit(ctx, tx, req.UserID, cfg.MaxPendingOrders); err != nil {
 		return nil, err
 	}
-	if err := s.checkDailyLimit(ctx, tx, req.UserID, limitAmount, cfg.DailyLimit); err != nil {
+	dailyAmount := limitAmount
+	if req.OrderType == payment.OrderTypeBalance {
+		dailyAmount = payAmount
+	}
+	if err := s.checkDailyLimit(ctx, tx, req.UserID, dailyAmount, cfg.DailyLimit); err != nil {
 		return nil, err
 	}
 	tm := cfg.OrderTimeoutMin
@@ -192,7 +232,7 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		}
 		outTradeNo = payment.BEPusdtOrderPrefix + strings.TrimPrefix(outTradeNo, orderIDPrefix)
 	}
-	providerSnapshot := buildPaymentOrderProviderSnapshot(sel, req)
+	providerSnapshot := attachRechargePricingSnapshot(buildPaymentOrderProviderSnapshot(sel, req), req.rechargePricing)
 	if err := s.pinVerifiedProvider(ctx, tx.Client(), sel, providerSnapshot); err != nil {
 		return nil, err
 	}
@@ -507,6 +547,11 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 			SetNillableProviderKey(psNilIfEmpty(sel.ProviderKey)).
 			Save(ctx)
 		if err != nil {
+			if verifiedPaymentProvider(sel.ProviderKey) {
+				// The gateway accepted the request. Keep the original order
+				// available for verification instead of retrying creation.
+				return nil, fmt.Errorf("%w: persist verified checkout", payment.ErrPaymentOutcomeUnknown)
+			}
 			return nil, fmt.Errorf("update order with payment details: %w", err)
 		}
 	}
@@ -775,27 +820,28 @@ func classifyCreatePaymentError(req CreateOrderRequest, providerKey string, err 
 
 func buildCreateOrderResponse(order *dbent.PaymentOrder, req CreateOrderRequest, payAmount float64, sel *payment.InstanceSelection, pr *payment.CreatePaymentResponse, resultType payment.CreatePaymentResultType) *CreateOrderResponse {
 	return &CreateOrderResponse{
-		OrderID:      order.ID,
-		Amount:       order.Amount,
-		PayAmount:    payAmount,
-		FeeRate:      order.FeeRate,
-		BonusAmount:  order.BonusAmount,
-		Status:       OrderStatusPending,
-		ResultType:   resultType,
-		PaymentType:  req.PaymentType,
-		OutTradeNo:   order.OutTradeNo,
-		PayURL:       pr.PayURL,
-		QRCode:       pr.QRCode,
-		ClientSecret: pr.ClientSecret,
-		IntentID:     pr.IntentID,
-		Currency:     pr.Currency,
-		CountryCode:  pr.CountryCode,
-		PaymentEnv:   pr.PaymentEnv,
-		OAuth:        pr.OAuth,
-		JSAPI:        pr.JSAPI,
-		JSAPIPayload: pr.JSAPI,
-		ExpiresAt:    order.ExpiresAt,
-		PaymentMode:  sel.PaymentMode,
+		RechargePricing: PaymentOrderRechargePricing(order),
+		OrderID:         order.ID,
+		Amount:          order.Amount,
+		PayAmount:       payAmount,
+		FeeRate:         order.FeeRate,
+		BonusAmount:     order.BonusAmount,
+		Status:          OrderStatusPending,
+		ResultType:      resultType,
+		PaymentType:     req.PaymentType,
+		OutTradeNo:      order.OutTradeNo,
+		PayURL:          pr.PayURL,
+		QRCode:          pr.QRCode,
+		ClientSecret:    pr.ClientSecret,
+		IntentID:        pr.IntentID,
+		Currency:        pr.Currency,
+		CountryCode:     pr.CountryCode,
+		PaymentEnv:      pr.PaymentEnv,
+		OAuth:           pr.OAuth,
+		JSAPI:           pr.JSAPI,
+		JSAPIPayload:    pr.JSAPI,
+		ExpiresAt:       order.ExpiresAt,
+		PaymentMode:     sel.PaymentMode,
 	}
 }
 

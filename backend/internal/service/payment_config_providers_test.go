@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"strconv"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/Wei-Shaw/sub2api/internal/payment/proof"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -250,6 +252,9 @@ func TestIsSensitiveProviderConfigField(t *testing.T) {
 
 		// EasyPay
 		{"easypay", "pkey", true},
+		{"easypay", "merchantPrivateKey", true},
+		{"easypay", "PlatformPublicKEY", true},
+		{"easypay", "apiVersion", false},
 		{"easypay", "pid", false},
 		{"easypay", "apiBase", false},
 
@@ -359,6 +364,225 @@ func TestCreateProviderInstanceAllowsVisibleMethodProvidersFromDifferentSources(
 		Enabled:        true,
 	})
 	require.NoError(t, err)
+}
+
+func TestEasyPayProviderInstanceRequiresHTTPSWhenEnabled(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentConfigService{
+		entClient:     client,
+		encryptionKey: []byte("0123456789abcdef0123456789abcdef"),
+	}
+	config := validEasyPayProviderConfig(t)
+	httpsBase := config["apiBase"]
+	config["apiBase"] = "http://pay.example.com"
+	request := CreateProviderInstanceRequest{
+		ProviderKey:    payment.TypeEasyPay,
+		Name:           "EasyPay",
+		Config:         config,
+		SupportedTypes: []string{payment.TypeAlipay},
+	}
+	draft, err := svc.CreateProviderInstance(ctx, request)
+	require.NoError(t, err)
+	require.False(t, draft.Enabled)
+
+	request.Enabled = true
+	_, err = svc.CreateProviderInstance(ctx, request)
+	require.ErrorContains(t, err, "HTTPS")
+
+	_, err = svc.UpdateProviderInstance(ctx, draft.ID, UpdateProviderInstanceRequest{Enabled: boolPtrValue(true)})
+	require.ErrorContains(t, err, "HTTPS")
+	saved, err := client.PaymentProviderInstance.Query().Only(ctx)
+	require.NoError(t, err)
+	require.Equal(t, draft.ID, saved.ID)
+	require.False(t, saved.Enabled)
+
+	_, err = svc.UpdateProviderInstance(ctx, draft.ID, UpdateProviderInstanceRequest{
+		Config:  map[string]string{"apiBase": httpsBase},
+		Enabled: boolPtrValue(true),
+	})
+	require.NoError(t, err)
+	saved, err = client.PaymentProviderInstance.Get(ctx, draft.ID)
+	require.NoError(t, err)
+	require.True(t, saved.Enabled)
+}
+
+func TestEasyPayV2ProviderInstanceValidatesCredentialsBeforeEnablement(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentConfigService{entClient: client}
+	config := validEasyPayV2ProviderConfig(t)
+	platform := config["platformPublicKey"]
+	delete(config, "platformPublicKey")
+	req := CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeEasyPay, Name: "EasyPay V2 draft", Config: config,
+		SupportedTypes: []string{payment.TypeAlipay},
+	}
+	draft, err := svc.CreateProviderInstance(ctx, req)
+	require.NoError(t, err)
+	require.False(t, draft.Enabled)
+
+	req.Enabled = true
+	_, err = svc.CreateProviderInstance(ctx, req)
+	require.ErrorContains(t, err, "platform RSA public key")
+	_, err = svc.UpdateProviderInstance(ctx, draft.ID, UpdateProviderInstanceRequest{Enabled: boolPtrValue(true)})
+	require.ErrorContains(t, err, "platform RSA public key")
+	saved, err := client.PaymentProviderInstance.Query().Only(ctx)
+	require.NoError(t, err)
+	require.Equal(t, draft.ID, saved.ID)
+	require.False(t, saved.Enabled)
+
+	enabled, err := svc.UpdateProviderInstance(ctx, draft.ID, UpdateProviderInstanceRequest{
+		Config: map[string]string{"platformPublicKey": platform}, Enabled: boolPtrValue(true),
+	})
+	require.NoError(t, err)
+	require.True(t, enabled.Enabled)
+	_, err = svc.UpdateProviderInstance(ctx, draft.ID, UpdateProviderInstanceRequest{
+		Config: map[string]string{"merchantPrivateKey": "invalid RSA key"},
+	})
+	require.ErrorContains(t, err, "merchant RSA private key")
+	saved, err = client.PaymentProviderInstance.Get(ctx, draft.ID)
+	require.NoError(t, err)
+	require.True(t, saved.Config == enabled.Config, "failed validation must not replace the original config")
+}
+
+func TestEasyPayV2ProviderInstanceMasksAndPreservesPendingCredentials(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentConfigService{entClient: client}
+	config := validEasyPayV2ProviderConfig(t)
+	instance, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeEasyPay, Name: "EasyPay V2", Config: config,
+		SupportedTypes: []string{payment.TypeAlipay}, Enabled: true,
+	})
+	require.NoError(t, err)
+	createPendingProviderConfigOrder(t, ctx, client, instance)
+
+	listed, err := svc.ListProviderInstancesWithConfig(ctx)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.NotContains(t, listed[0].Config, "merchantPrivateKey")
+	require.NotContains(t, listed[0].Config, "platformPublicKey")
+	require.Equal(t, "v2", listed[0].Config["apiVersion"])
+	require.Equal(t, config["pid"], listed[0].Config["pid"])
+
+	updated, err := svc.UpdateProviderInstance(ctx, instance.ID, UpdateProviderInstanceRequest{
+		Config: map[string]string{"merchantPrivateKey": "", "platformPublicKey": ""},
+	})
+	require.NoError(t, err)
+	require.True(t, updated.Config == instance.Config, "blank RSA fields must preserve configuration")
+
+	for _, tc := range []struct {
+		name  string
+		patch map[string]string
+	}{
+		{name: "protocol", patch: map[string]string{"apiVersion": "v1"}},
+		{name: "API base", patch: map[string]string{"apiBase": "https://another.example.com"}},
+		{name: "merchant key", patch: map[string]string{"merchantPrivateKey": "new private key"}},
+		{name: "platform key", patch: map[string]string{"platformPublicKey": "new public key"}},
+		{name: "mixed-case aliases do not hide a key change", patch: map[string]string{
+			"merchantPrivateKey": "new private key", "MerchantPrivateKey": config["merchantPrivateKey"],
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.UpdateProviderInstance(ctx, instance.ID, UpdateProviderInstanceRequest{Config: tc.patch})
+			require.Error(t, err)
+			require.Equal(t, "PENDING_ORDERS", infraerrors.Reason(err))
+		})
+	}
+	saved, err := client.PaymentProviderInstance.Get(ctx, instance.ID)
+	require.NoError(t, err)
+	require.True(t, saved.Config == instance.Config, "rejected changes must leave the original configuration")
+}
+
+func TestEasyPayV2ProviderInstanceCannotEnableRefundsOrSwitchProtocol(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentConfigService{entClient: client}
+	config := validEasyPayV2ProviderConfig(t)
+	for _, tc := range []struct{ refund, userRefund bool }{{true, false}, {false, true}} {
+		_, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
+			ProviderKey: payment.TypeEasyPay, Name: "EasyPay V2", Config: config,
+			SupportedTypes: []string{payment.TypeAlipay}, RefundEnabled: tc.refund, AllowUserRefund: tc.userRefund,
+		})
+		require.Error(t, err)
+		require.Equal(t, "EASYPAY_V2_REFUND_UNSUPPORTED", infraerrors.Reason(err))
+	}
+	instance, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeEasyPay, Name: "EasyPay V2", Config: config,
+		SupportedTypes: []string{payment.TypeAlipay}, Enabled: true,
+	})
+	require.NoError(t, err)
+	for _, patch := range []UpdateProviderInstanceRequest{
+		{RefundEnabled: boolPtrValue(true)}, {AllowUserRefund: boolPtrValue(true)},
+	} {
+		_, err := svc.UpdateProviderInstance(ctx, instance.ID, patch)
+		require.Error(t, err)
+		require.Equal(t, "EASYPAY_V2_REFUND_UNSUPPORTED", infraerrors.Reason(err))
+	}
+	// Refunds use the current instance; even a completed order cannot migrate
+	// its provider to V1 and acquire V1 refund behavior.
+	_, err = svc.UpdateProviderInstance(ctx, instance.ID, UpdateProviderInstanceRequest{
+		Config: map[string]string{"apiVersion": "v1", "pkey": "v1-fixture"}, RefundEnabled: boolPtrValue(true),
+	})
+	require.Error(t, err)
+	require.Equal(t, "EASYPAY_API_VERSION_IMMUTABLE", infraerrors.Reason(err))
+	saved, err := client.PaymentProviderInstance.Get(ctx, instance.ID)
+	require.NoError(t, err)
+	require.False(t, saved.RefundEnabled)
+	require.False(t, saved.AllowUserRefund)
+	require.True(t, saved.Config == instance.Config, "protocol and credentials must stay unchanged")
+
+	legacy, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeEasyPay, Name: "Legacy EasyPay", Config: validEasyPayProviderConfig(t),
+		SupportedTypes: []string{payment.TypeAlipay}, Enabled: true, RefundEnabled: true, AllowUserRefund: true,
+	})
+	require.NoError(t, err)
+	require.True(t, legacy.RefundEnabled)
+	require.True(t, legacy.AllowUserRefund)
+	legacy, err = svc.UpdateProviderInstance(ctx, legacy.ID, UpdateProviderInstanceRequest{
+		Config: map[string]string{"apiVersion": "v1", "pkey": ""},
+	})
+	require.NoError(t, err)
+	require.True(t, legacy.RefundEnabled)
+}
+
+func TestEasyPayV2OrderPinsProtocolAndCredentials(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	configService := &PaymentConfigService{entClient: client}
+	svc := &PaymentService{entClient: client}
+	config := validEasyPayV2ProviderConfig(t)
+	instance, err := configService.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeEasyPay, Name: "EasyPay V2", Config: config,
+		SupportedTypes: []string{payment.TypeAlipay}, Enabled: true,
+	})
+	require.NoError(t, err)
+	instanceID := strconv.FormatInt(instance.ID, 10)
+	snapshot := make(map[string]any)
+	err = svc.pinVerifiedProvider(ctx, client, &payment.InstanceSelection{
+		ProviderKey: payment.TypeEasyPay, InstanceID: instanceID, Config: config, PaymentMode: "qrcode",
+	}, snapshot)
+	require.NoError(t, err)
+	require.NotContains(t, snapshot, "merchantPrivateKey")
+	require.NotContains(t, snapshot, "platformPublicKey")
+	version, err := strconv.ParseInt(psSnapshotStringValue(snapshot["provider_version_id"]), 10, 64)
+	require.NoError(t, err)
+	resolved, err := proof.Resolve(ctx, client, version, instance.ID, payment.TypeEasyPay, psSnapshotStringValue(snapshot["payment_namespace"]))
+	require.NoError(t, err)
+	require.Equal(t, "v2", resolved["apiVersion"])
+	require.True(t, resolved["merchantPrivateKey"] == config["merchantPrivateKey"], "original merchant key is pinned")
+	require.True(t, resolved["platformPublicKey"] == config["platformPublicKey"], "original platform key is pinned")
+	legacy := validEasyPayProviderConfig(t)
+	legacy["pid"] = config["pid"]
+	require.Equal(t, proof.Namespace(payment.TypeEasyPay, legacy), psSnapshotStringValue(snapshot["payment_namespace"]),
+		"the same merchant retains cross-protocol transaction deduplication")
 }
 
 func TestUpdateProviderInstanceAllowsEnablingVisibleMethodProviderFromDifferentSource(t *testing.T) {
@@ -778,6 +1002,27 @@ func validEasyPayProviderConfig(t *testing.T) map[string]string {
 		"notifyUrl": "https://merchant.example.com/easypay/notify",
 		"returnUrl": "https://merchant.example.com/easypay/return",
 	}
+}
+
+func validEasyPayV2ProviderConfig(t *testing.T) map[string]string {
+	t.Helper()
+	merchant, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	platform, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	privateDER, err := x509.MarshalPKCS8PrivateKey(merchant)
+	require.NoError(t, err)
+	publicDER, err := x509.MarshalPKIXPublicKey(&platform.PublicKey)
+	require.NoError(t, err)
+	cfg := validEasyPayProviderConfig(t)
+	delete(cfg, "pkey")
+	cfg["pid"] = "12345"
+	cfg["apiVersion"] = "v2"
+	cfg["merchantPrivateKey"] = base64.StdEncoding.EncodeToString(privateDER)
+	cfg["platformPublicKey"] = base64.StdEncoding.EncodeToString(publicDER)
+	cfg["notifyUrl"] = "https://merchant.example.com/api/v1/payment/webhook/easypay"
+	cfg["returnUrl"] = "https://merchant.example.com/payment/result"
+	return cfg
 }
 
 func validAirwallexProviderConfig(t *testing.T) map[string]string {

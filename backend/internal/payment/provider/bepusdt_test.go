@@ -74,6 +74,44 @@ func TestBEPusdtNativeCreateAndQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestBEPusdtQueryRejectsAmbiguousEvidence(t *testing.T) {
+	details := bepTestData("usdt.bep20", 2)
+	details["amount"] = "199.00" // This field need not equal the authoritative money field.
+	raw, err := json.Marshal(details)
+	require.NoError(t, err)
+	body := `{"status_code":200,"data":` + string(raw) + `}`
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"distinct money and amount", body, true},
+		{"duplicate envelope status", `{"STATUS_CODE":500,` + body[1:], false},
+		{"duplicate envelope data", `{"DATA":null,` + body[1:], false},
+		{"duplicate detail status", strings.Replace(body, `"status":2`, `"status":1,"status":2`, 1), false},
+		{"case folded detail key", strings.Replace(body, `"status":2`, `"STATUS":1,"status":2`, 1), false},
+		{"Unicode case folded detail key", strings.Replace(body, `"status":2`, `"\u017ftatus":1,"status":2`, 1), false},
+		{"non-object envelope", `null`, false},
+		{"non-object detail", `{"status_code":200,"data":null}`, false},
+		{"trailing JSON", body + ` {}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := bepTestProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			})
+			response, err := p.QueryOrder(context.Background(), "gateway_123")
+			if !tc.valid {
+				require.ErrorIs(t, err, payment.ErrInvalidPaymentEvidence)
+				require.Nil(t, response)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, payment.ProviderStatusPaid, response.Status)
+			require.Equal(t, "200.00", response.AmountExact)
+		})
+	}
+}
+
 func TestBEPusdtCreationUnknownAndResponseBinding(t *testing.T) {
 	for _, field := range []string{"order_id", "trade_type", "fiat", "amount", "actual_amount", "token", "payment_url"} {
 		t.Run(field, func(t *testing.T) {

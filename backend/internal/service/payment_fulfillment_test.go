@@ -965,6 +965,43 @@ func TestPaymentNotificationRejectsAmountMismatchBeforeFulfillment(t *testing.T)
 	require.Equal(t, OrderStatusPending, reloaded.Status)
 }
 
+func TestPaymentNotificationUsesExactFrozenAmountAndKeepsPricing(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPending, time.Now())
+	pricing := &RechargePricing{
+		SchemaVersion: 1, PaymentType: payment.TypeAlipay, OrderType: payment.OrderTypeBalance,
+		PayAmount: "80.00", CreditedAmount: "80.00", FeeRate: "0", BonusAmount: "0.00", Currency: payment.DefaultPaymentCurrency,
+	}
+	order, err := client.PaymentOrder.UpdateOneID(order.ID).SetOrderType(payment.OrderTypeBalance).
+		ClearPlanID().ClearSubscriptionGroupID().ClearSubscriptionDays().SetProviderKey(payment.TypeAlipay).
+		SetProviderSnapshot(attachRechargePricingSnapshot(nil, pricing)).Save(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, PaymentOrderRechargePricing(order))
+	users := &mockUserRepo{getByIDUser: &User{ID: order.UserID}}
+	var credits float64
+	users.updateBalanceFn = func(_ context.Context, _ int64, amount float64) error { credits += amount; return nil }
+	redeems := &paymentFulfillmentRedeemRepo{}
+	svc := &PaymentService{
+		entClient: client, userRepo: users, redeemService: NewRedeemService(redeems, users, nil, nil, nil, client, nil, nil),
+	}
+	n := &payment.PaymentNotification{OrderID: order.OutTradeNo, TradeNo: order.PaymentTradeNo, Amount: 79.999, Status: payment.NotificationStatusSuccess}
+	require.ErrorContains(t, svc.HandlePaymentNotification(ctx, n, payment.TypeAlipay), "amount mismatch")
+	require.Zero(t, credits)
+	got, err := client.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusPending, got.Status)
+	require.Equal(t, order.PayAmount, got.PayAmount)
+	n.Amount = 80
+	require.NoError(t, svc.HandlePaymentNotification(ctx, n, payment.TypeAlipay))
+	require.Equal(t, float64(80), credits)
+	got, err = client.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusCompleted, got.Status)
+	require.Equal(t, order.PayAmount, got.PayAmount)
+	require.Equal(t, pricing, PaymentOrderRechargePricing(got))
+}
+
 func TestExecuteBalanceFulfillmentRejectsCodeUsedByAnotherUser(t *testing.T) {
 	ctx := context.Background()
 	client := newPaymentConfigServiceTestClient(t)

@@ -47,6 +47,7 @@ func RegisterPaymentRoutes(
 		authenticated.GET("/checkout-info", paymentHandler.GetCheckoutInfo)
 		authenticated.GET("/plans", paymentHandler.GetPlans)
 		authenticated.GET("/limits", paymentHandler.GetLimits)
+		authenticated.POST("/recharge-quote", paymentHandler.GetRechargeQuote)
 
 		orders := authenticated.Group("/orders")
 		{
@@ -102,6 +103,8 @@ func RegisterPaymentRoutes(
 		// Config
 		adminGroup.GET("/config", adminPaymentHandler.GetConfig)
 		adminGroup.PUT("/config", adminPaymentHandler.UpdateConfig)
+		adminGroup.GET("/method-policies", adminPaymentHandler.GetRechargeMethodPolicies)
+		adminGroup.PUT("/method-policies", adminPaymentHandler.UpdateRechargeMethodPolicies)
 
 		// Orders
 		adminOrders := adminGroup.Group("/orders")

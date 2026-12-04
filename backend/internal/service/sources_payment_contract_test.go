@@ -42,7 +42,7 @@ func TestSourcesPaymentContractUnpaidQueryNeverCredits(t *testing.T) {
 	users.updateBalanceFn = func(_ context.Context, _ int64, amount float64) error { credited += amount; return nil }
 	codes := &paymentOrderLifecycleRedeemRepo{codesByCode: map[string]*RedeemCode{order.RechargeCode: {ID: 1, Code: order.RechargeCode, Type: RedeemTypeBalance, Value: 100, Status: StatusUnused}}}
 	svc := &PaymentService{entClient: client, registry: payment.NewRegistry(), loadBalancer: payment.NewDefaultLoadBalancer(client, nil), configService: NewPaymentConfigService(client, nil, nil), userRepo: users, redeemService: NewRedeemService(codes, users, nil, nil, nil, client, nil, nil)}
-	err = svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{OrderID: order.OutTradeNo, TradeNo: "audit-trade", Amount: 100, Status: payment.NotificationStatusSuccess, Metadata: map[string]string{"pid": "audit-merchant"}}, payment.TypeEasyPay)
+	err = svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{OrderID: order.OutTradeNo, TradeNo: "audit-trade", Amount: 100, Status: payment.NotificationStatusSuccess, Metadata: map[string]string{"pid": "audit-merchant", "amount_exact": "100", "currency": "CNY", "payment_type": payment.TypeAlipay}}, payment.TypeEasyPay)
 	got, readErr := client.PaymentOrder.Get(ctx, order.ID)
 	require.NoError(t, readErr)
 	t.Logf("gateway_unpaid queries=%d credited=%.2f status=%s notification_error=%v", queries.Load(), credited, got.Status, err)

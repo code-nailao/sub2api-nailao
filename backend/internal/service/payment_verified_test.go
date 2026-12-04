@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -92,7 +93,7 @@ func (f *verifiedFixture) notify() error {
 }
 
 func TestVerifiedNativePaymentLifecycle(t *testing.T) {
-	for _, method := range []string{"usdt_bsc", "usdt_arbitrum", "usdt_tron", "usdt_xlayer"} {
+	for _, method := range []string{"usdt_bsc", "usdt_arbitrum", "usdt_tron", "usdt_ethereum", "usdt_xlayer"} {
 		t.Run(method, func(t *testing.T) {
 			f := newVerifiedFixture(t, method)
 			require.Error(t, f.notify())
@@ -105,6 +106,30 @@ func TestVerifiedNativePaymentLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "100", r.Amount)
 			require.NotEmpty(t, r.ChainIdentity)
+		})
+	}
+}
+
+func TestVerifiedNativeReceiptCanonicalizesTransactionHash(t *testing.T) {
+	for _, method := range []string{"usdt_ethereum", "usdt_tron"} {
+		t.Run(method, func(t *testing.T) {
+			f := newVerifiedFixture(t, method)
+			f.state.Store(2)
+			ctx := context.Background()
+			p, err := f.svc.getVerifiedOrderGateway(ctx, f.order)
+			require.NoError(t, err)
+			q, err := p.QueryOrder(ctx, f.order.PaymentTradeNo)
+			require.NoError(t, err)
+			lower, err := f.svc.paymentEvidence(f.order, p, q)
+			require.NoError(t, err)
+			q.CryptoPayment.TransactionHash = strings.ReplaceAll(q.CryptoPayment.TransactionHash, "a", "A")
+			upper, err := f.svc.paymentEvidence(f.order, p, q)
+			require.NoError(t, err)
+			require.Equal(t, lower.ChainIdentity, upper.ChainIdentity)
+			require.Equal(t, lower.Evidence, upper.Evidence)
+			q.CryptoPayment.TransactionHash = "invalid"
+			_, err = f.svc.paymentEvidence(f.order, p, q)
+			require.ErrorIs(t, err, proof.ErrConflict)
 		})
 	}
 }
@@ -224,6 +249,52 @@ func TestVerifiedNativeHistoricalPaidWithoutReceipt(t *testing.T) {
 	}
 }
 
+func TestVerifiedNativeUnboundHistoricalOrderCannotCredit(t *testing.T) {
+	for _, status := range []string{OrderStatusPaid, OrderStatusFailed, OrderStatusRecharging} {
+		t.Run(status, func(t *testing.T) {
+			f := newVerifiedFixture(t, "usdt_bsc")
+			ctx := context.Background()
+			_, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).
+				ClearProviderKey().ClearProviderInstanceID().ClearProviderSnapshot().
+				SetOutTradeNo("legacy-unbound-order").SetStatus(status).
+				SetPaidAt(time.Now().Add(-time.Hour)).SetUpdatedAt(time.Now().Add(-time.Hour)).Save(ctx)
+			require.NoError(t, err)
+			require.ErrorIs(t, f.svc.RetryFulfillment(ctx, f.order.ID), errOriginalPaymentBinding)
+			require.Zero(t, f.credits.Load())
+			require.Zero(t, f.calls.Load())
+			_, err = proof.Load(ctx, f.svc.entClient, f.order.ID)
+			require.ErrorIs(t, err, sql.ErrNoRows)
+		})
+	}
+}
+
+func TestVerifiedNativeNamespaceCannotUseDifferentProvider(t *testing.T) {
+	f := newVerifiedFixture(t, "usdt_bsc")
+	for _, key := range []string{"", payment.TypeStripe, payment.TypeEasyPay} {
+		t.Run("provider_"+key, func(t *testing.T) {
+			o := *f.order
+			o.ProviderKey = &key
+			o.ProviderInstanceID = nil
+			o.ProviderSnapshot = nil
+			_, err := f.svc.classifyPaymentVerification(context.Background(), &o)
+			require.ErrorIs(t, err, errOriginalPaymentBinding)
+		})
+	}
+}
+
+func TestVerifiedNativeNamedMethodKeepsExplicitEasyPayBinding(t *testing.T) {
+	f := newVerifiedFixture(t, "usdt_bsc")
+	o := *f.order
+	key := payment.TypeEasyPay
+	o.OutTradeNo = "legacy-custom-usdt"
+	o.ProviderKey = &key
+	o.ProviderInstanceID = nil
+	o.ProviderSnapshot = nil
+	b, err := f.svc.classifyPaymentVerification(context.Background(), &o)
+	require.NoError(t, err)
+	require.Equal(t, payment.TypeEasyPay, b.key)
+}
+
 func TestVerifiedNativeStoreCreation(t *testing.T) {
 	f := newVerifiedFixture(t, "usdt_bsc")
 	p, err := provider.NewBEPusdt("test", f.selection.Config)
@@ -279,7 +350,7 @@ func TestVerifiedLegacyEasyPayKeepsOriginalDisabledInstance(t *testing.T) {
 	raw, _ = json.Marshal(cfg)
 	_, err = f.svc.entClient.PaymentProviderInstance.Create().SetProviderKey(payment.TypeEasyPay).SetName("new instance").SetConfig(string(raw)).SetSupportedTypes("alipay").SetEnabled(true).Save(ctx)
 	require.NoError(t, err)
-	_, err = f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetProviderKey(payment.TypeEasyPay).SetPaymentType("alipay").SetOutTradeNo("").SetPaymentTradeNo("").Save(ctx)
+	_, err = f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).ClearProviderKey().SetPaymentType(payment.TypeAlipay).SetOutTradeNo("").SetPaymentTradeNo("").Save(ctx)
 	require.NoError(t, err)
 	ps, err := f.svc.GetWebhookProviders(ctx, payment.TypeEasyPay, alias)
 	require.NoError(t, err)
@@ -287,9 +358,16 @@ func TestVerifiedLegacyEasyPayKeepsOriginalDisabledInstance(t *testing.T) {
 	q, err := ps[0].QueryOrder(ctx, alias)
 	require.NoError(t, err)
 	require.Equal(t, alias, q.OrderID)
-	require.NoError(t, f.svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{OrderID: alias, TradeNo: "old_trade", Amount: 100, Status: payment.NotificationStatusSuccess}, payment.TypeEasyPay))
+	require.NoError(t, f.svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{OrderID: alias, TradeNo: "old_trade", Amount: 100, Status: payment.NotificationStatusSuccess,
+		Metadata: map[string]string{"pid": "merchant-old", "amount_exact": "100", "currency": "CNY", "payment_type": payment.TypeAlipay}}, payment.TypeEasyPay))
 	require.Equal(t, int64(110), f.credits.Load())
 	require.Equal(t, int32(2), oldQueries.Load())
+	r, err := proof.Load(ctx, f.svc.entClient, f.order.ID)
+	require.NoError(t, err)
+	require.Equal(t, payment.TypeEasyPay, r.ProviderKey)
+	got, err := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
+	require.NoError(t, err)
+	require.Equal(t, payment.TypeEasyPay, psStringValue(got.ProviderKey))
 	// A numeric alias must never address a modern random-reference order.
 	_, err = f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetOutTradeNo("modern_random_ref").Save(ctx)
 	require.NoError(t, err)

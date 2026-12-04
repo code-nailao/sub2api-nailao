@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
 import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
-import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
+import type { CheckoutInfoResponse, MethodLimit, RechargePricing, SubscriptionPlan } from '@/types/payment'
 
 const routeState = vi.hoisted(() => ({
   path: '/purchase',
@@ -24,6 +25,7 @@ const showError = vi.hoisted(() => vi.fn())
 const showInfo = vi.hoisted(() => vi.fn())
 const showWarning = vi.hoisted(() => vi.fn())
 const getCheckoutInfo = vi.hoisted(() => vi.fn())
+const getRechargeQuote = vi.hoisted(() => vi.fn())
 const bridgeInvoke = vi.hoisted(() => vi.fn())
 const translate = vi.hoisted(() => vi.fn((key: string) => key))
 // Public settings live in a reactive holder so tests can flip feature flags after mount
@@ -99,12 +101,60 @@ vi.mock('@/stores', async () => {
 vi.mock('@/api/payment', () => ({
   paymentAPI: {
     getCheckoutInfo,
+    getRechargeQuote,
   },
 }))
 
 vi.mock('@/utils/device', () => ({
   isMobileDevice: () => true,
 }))
+
+enableAutoUnmount(afterEach)
+
+function rechargeQuoteFixture(overrides: Partial<RechargePricing> = {}) {
+  const data: RechargePricing = {
+    schema_version: 1,
+    payment_type: 'wxpay',
+    order_type: 'balance',
+    input_amount: '10',
+    base_credit: '10.00',
+    bonus_amount: '0.00',
+    pay_base: '10.00',
+    fee_rate: '0',
+    fee_amount: '0.00',
+    pay_amount: '10.00',
+    credited_amount: '10.00',
+    currency: 'CNY',
+    benefit_mode: 'off',
+    benefit_percent: '0',
+    balance_recharge_multiplier: '1',
+    policy_version: 1,
+    fee_source: 'global',
+    benefit_source: 'global',
+    fingerprint: 'current-quote',
+    ...overrides,
+  }
+  return { data }
+}
+
+async function waitForQuote() {
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(180)
+  await flushPromises()
+}
+
+function mountRecharge() {
+  return shallowMount(PaymentView, {
+    global: {
+      stubs: {
+        AppLayout: { template: '<div><slot /></div>' },
+        RechargePricingBreakdown: false,
+        Teleport: true,
+        Transition: false,
+      },
+    },
+  })
+}
 
 function checkoutInfoFixture(overrides: Partial<CheckoutInfoResponse> = {}) {
   const wxpayMethod: MethodLimit = {
@@ -374,40 +424,154 @@ describe('PaymentView subscription plan grid', () => {
   })
 })
 
-describe('PaymentView recharge rate preview', () => {
-  it('uses the selected payment method currency in both locale templates', async () => {
+describe('PaymentView server recharge quote', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
     translate.mockClear()
     routeState.path = '/purchase'
     routeState.query = {}
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
-      balance_recharge_multiplier: 0.5,
-      methods: {
-        stripe: {
-          ...checkoutInfoFixture().data.methods.wxpay,
-          currency: 'USD',
-        },
-      },
-    }))
+    window.localStorage.clear()
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture())
+    getRechargeQuote.mockReset()
+    createOrder.mockReset()
+  })
 
-    const wrapper = shallowMount(PaymentView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('places recharge amount before payment methods and the quote after them', async () => {
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    getRechargeQuote.mockResolvedValue(rechargeQuoteFixture())
+    const wrapper = mountRecharge()
+    await flushPromises()
+    const amount = wrapper.findComponent(AmountInput)
+    amount.vm.$emit('update:modelValue', 10)
+    await waitForQuote()
+    const selector = wrapper.findComponent(PaymentMethodSelector)
+    expect(amount.element.compareDocumentPosition(selector.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const pricing = wrapper.get('[data-testid="recharge-pricing-breakdown"]')
+    expect(selector.element.compareDocumentPosition(pricing.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('displays the quote currency and multiplier in both locale templates', async () => {
+    getRechargeQuote.mockResolvedValue(rechargeQuoteFixture({
+      currency: 'USD', balance_recharge_multiplier: '0.5', credited_amount: '5.00',
+    }))
+    const wrapper = mountRecharge()
     await flushPromises()
     wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
-    await flushPromises()
+    await waitForQuote()
 
-    expect(translate).toHaveBeenCalledWith('payment.rechargeRatePreview', {
-      currency: 'USD',
-      usd: '0.50',
-    })
+    expect(translate).toHaveBeenCalledWith('payment.rechargeRatePreview', { currency: 'USD', usd: '0.50' })
     expect(en.payment.rechargeRatePreview).toBe('Current rate: 1 {currency} = {usd} USD')
     expect(zh.payment.rechargeRatePreview).toBe('当前倍率：1 {currency} = {usd} USD')
+  })
+
+  it('submits the shown quote, refreshes a stale price, and waits for a second confirmation', async () => {
+    getRechargeQuote
+      .mockResolvedValueOnce(rechargeQuoteFixture({
+        fee_rate: '1', fee_amount: '0.10', pay_amount: '10.10', fingerprint: 'original-quote',
+      }))
+      .mockResolvedValueOnce(rechargeQuoteFixture({
+        fee_rate: '0', pay_amount: '9.00', pay_base: '9.00', benefit_mode: 'discount', benefit_percent: '10',
+        bonus_amount: '1.00', fingerprint: 'updated-quote',
+      }))
+    createOrder.mockRejectedValueOnce({ reason: 'RECHARGE_QUOTE_CHANGED' }).mockResolvedValueOnce({
+      order_id: 42, amount: 10, pay_amount: 9, fee_rate: 0, payment_type: 'wxpay', qr_code: 'mock-qr',
+      expires_at: '2099-01-01T00:10:00.000Z', out_trade_no: 'test-order',
+    })
+    const wrapper = mountRecharge()
+    await flushPromises()
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
+    await waitForQuote()
+
+    const confirm = () => wrapper.get('[data-testid="submit-recharge"]')
+    expect(wrapper.get('[data-testid="recharge-fee-row"]').text()).toContain(formatPaymentAmount(0.1, 'CNY'))
+    expect(confirm().text()).toContain(formatPaymentAmount(10.1, 'CNY'))
+    await confirm().trigger('click')
+    await flushPromises()
+
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    expect(createOrder).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 10, quote_fingerprint: 'original-quote' }))
+    expect(wrapper.text()).toContain('payment.rechargeQuote.changed')
+    expect(confirm().text()).toContain('payment.rechargeQuote.confirmUpdated')
+    expect(confirm().text()).toContain(formatPaymentAmount(9, 'CNY'))
+    expect(wrapper.get('[data-testid="recharge-discount-row"]').text()).toContain(formatPaymentAmount(9, 'CNY'))
+    expect(wrapper.find('[data-testid="recharge-fee-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="recharge-bonus-row"]').exists()).toBe(false)
+    expect(wrapper.find('payment-status-panel-stub').exists()).toBe(false)
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+
+    await confirm().trigger('click')
+    await flushPromises()
+    expect(createOrder).toHaveBeenCalledTimes(2)
+    expect(createOrder).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 10, quote_fingerprint: 'updated-quote' }))
+    expect(wrapper.find('payment-status-panel-stub').exists()).toBe(true)
+  })
+
+  it('shows effective method fees before amount selection and follows the selected server quote', async () => {
+    const method = checkoutInfoFixture().data.methods.wxpay
+    const policy = { fee_source: 'method' as const, benefit_mode: 'off' as const,
+      benefit_source: 'method' as const, benefit_tiers: [], notice: '', notice_source: 'method' as const }
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({
+      methods: {
+        wxpay: { ...method, fee_rate: 9 },
+        usdt_ethereum: { ...method, fee_rate: 9 },
+        stripe: { ...method, fee_rate: 2 },
+      },
+      recharge_method_policies: {
+        wxpay: { ...policy, fee_rate: 1.5 },
+        usdt_ethereum: { ...policy, fee_rate: 0 },
+      },
+    }))
+    getRechargeQuote.mockResolvedValue(rechargeQuoteFixture({ fee_rate: '2.5', fee_amount: '0.25', pay_amount: '10.25' }))
+    const wrapper = mountRecharge()
+    await flushPromises()
+    const methods = () => wrapper.getComponent(PaymentMethodSelector).props('methods')
+    expect(methods().map(({ type, fee_rate }) => ({ type, fee_rate }))).toEqual([
+      { type: 'wxpay', fee_rate: 1.5 },
+      { type: 'usdt_ethereum', fee_rate: 0 },
+      { type: 'stripe', fee_rate: 2 },
+    ])
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
+    await waitForQuote()
+    expect(methods().find(method => method.type === 'wxpay')?.fee_rate).toBe(2.5)
+    expect(methods().find(method => method.type === 'usdt_ethereum')?.fee_rate).toBe(0)
+    expect(wrapper.get('[data-testid="submit-recharge"]').text()).toContain(formatPaymentAmount(10.25, 'CNY'))
+  })
+
+  it('uses the selected method notice and discards a late quote for the previous method', async () => {
+    const method = checkoutInfoFixture().data.methods.wxpay
+    const inherited = { fee_rate: 1, fee_source: 'global' as const, benefit_mode: 'off' as const,
+      benefit_source: 'global' as const, benefit_tiers: [], notice_source: 'method' as const }
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({
+      methods: { wxpay: method, stripe: method },
+      recharge_bonus_notice: 'Do not show the stale global fallback',
+      recharge_method_policies: {
+        wxpay: { ...inherited, notice: '**WeChat notice**' },
+        stripe: { ...inherited, notice: '' },
+      },
+    }))
+    let resolveWechat!: (value: ReturnType<typeof rechargeQuoteFixture>) => void
+    getRechargeQuote.mockImplementationOnce(() => new Promise((resolve) => { resolveWechat = resolve }))
+      .mockResolvedValueOnce(rechargeQuoteFixture({ payment_type: 'stripe', fee_rate: '1', fee_amount: '0.10', pay_amount: '10.10' }))
+    const wrapper = mountRecharge()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="recharge-bonus-notice"]').get('strong').text()).toBe('WeChat notice')
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
+    await waitForQuote()
+    expect(getRechargeQuote.mock.calls[0][0]).toEqual({ amount: 10, payment_type: 'wxpay' })
+
+    wrapper.getComponent(PaymentMethodSelector).vm.$emit('select', 'stripe')
+    await flushPromises()
+    const button = () => wrapper.get('[data-testid="submit-recharge"]')
+    expect(button().attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="recharge-bonus-notice"]').exists()).toBe(false)
+    await waitForQuote()
+    resolveWechat(rechargeQuoteFixture({ pay_amount: '13.00' }))
+    await flushPromises()
+    expect(getRechargeQuote.mock.calls[0][1].aborted).toBe(true)
+    expect(button().text()).toContain(formatPaymentAmount(10.10, 'CNY'))
+    expect(button().text()).not.toContain(formatPaymentAmount(13, 'CNY'))
   })
 })
 
@@ -585,6 +749,7 @@ describe('PaymentView payment recovery', () => {
 
 describe('PaymentView WeChat JSAPI flow', () => {
   beforeEach(() => {
+    vi.useFakeTimers()
     routeState.path = '/purchase'
     routeState.query = {
       wechat_resume: '1',
@@ -600,6 +765,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
     showInfo.mockReset()
     showWarning.mockReset()
     getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture())
+    getRechargeQuote.mockReset().mockResolvedValue(rechargeQuoteFixture())
     bridgeInvoke.mockReset()
     window.localStorage.clear()
     ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = {
@@ -607,20 +773,27 @@ describe('PaymentView WeChat JSAPI flow', () => {
     }
   })
 
+  afterEach(() => { vi.useRealTimers() })
+
+  async function confirmWechatRecharge() {
+    const wrapper = mountRecharge()
+    await waitForQuote()
+    expect(createOrder).not.toHaveBeenCalled()
+    expect(getRechargeQuote).toHaveBeenCalledWith({
+      amount: 0, payment_type: 'wxpay', wechat_resume_token: routeState.query.wechat_resume_token,
+    }, expect.any(AbortSignal))
+    await wrapper.get('[data-testid="submit-recharge"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
   it('resets payment state and redirects to /payment/result after JSAPI reports success', async () => {
     createOrder.mockResolvedValue(jsapiOrderFixture('resume-token-123'))
     bridgeInvoke.mockImplementation((_action, _payload, callback) => {
       callback({ err_msg: 'get_brand_wcpay_request:ok' })
     })
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: {
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
+    await confirmWechatRecharge()
     await flushPromises()
     await flushPromises()
 
@@ -642,14 +815,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
       callback({ err_msg: 'get_brand_wcpay_request:cancel' })
     })
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: {
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
+    await confirmWechatRecharge()
     await flushPromises()
     await flushPromises()
 
@@ -659,19 +825,10 @@ describe('PaymentView WeChat JSAPI flow', () => {
   })
 
   it('clears stale recovery state when JSAPI never becomes available', async () => {
-    vi.useFakeTimers()
     createOrder.mockResolvedValue(jsapiOrderFixture('resume-token-missing-bridge'))
     ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
 
-    const wrapper = shallowMount(PaymentView, {
-      global: {
-        stubs: {
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-
+    const wrapper = await confirmWechatRecharge()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(4000)
     await flushPromises()
@@ -707,19 +864,13 @@ describe('PaymentView WeChat JSAPI flow', () => {
       createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
     }))
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: {
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
+    await confirmWechatRecharge()
     await flushPromises()
     await flushPromises()
 
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
       wechat_resume_token: 'resume-token-123',
+      quote_fingerprint: 'current-quote',
     }))
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
   })
@@ -793,26 +944,23 @@ describe('PaymentView WeChat JSAPI flow', () => {
         out_trade_no: 'sub2_qr_778',
       })
 
-    shallowMount(PaymentView, {
-      global: {
-        stubs: {
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
+    await confirmWechatRecharge()
     await flushPromises()
     await flushPromises()
 
     expect(createOrder).toHaveBeenNthCalledWith(1, expect.objectContaining({
       payment_type: 'wxpay',
       is_mobile: true,
+      amount: 10,
       wechat_resume_token: 'resume-token-h5',
+      quote_fingerprint: 'current-quote',
     }))
     expect(createOrder).toHaveBeenNthCalledWith(2, expect.objectContaining({
       payment_type: 'wxpay',
       is_mobile: false,
       payment_source: 'hosted_redirect',
+      amount: 10,
+      quote_fingerprint: 'current-quote',
     }))
     expect(showWarning).toHaveBeenCalledWith('payment.errors.mobilePaymentFallbackToQr')
     expect(showError).not.toHaveBeenCalled()
@@ -886,4 +1034,6 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.findAllComponents(SubscriptionPlanCard).length).toBeGreaterThan(0)
     wrapper.unmount()
   })
+
+
 })

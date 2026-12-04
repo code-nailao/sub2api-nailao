@@ -8518,6 +8518,11 @@
             v-model:notice="form.payment_recharge_bonus_notice"
           />
 
+          <RechargeMethodPolicySettings
+            v-if="form.payment_enabled && activeTab === 'payment'"
+            :refresh-key="paymentPolicyRefresh"
+          />
+
           <!-- Provider Management -->
           <PaymentProviderList
             v-if="form.payment_enabled"
@@ -9096,6 +9101,7 @@ import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
+import RechargeMethodPolicySettings from "@/features/sources/payment-policy/RechargeMethodPolicySettings.vue";
 import {
   normalizeRechargeBonusMode,
   normalizeRechargeBonusTiers,
@@ -9172,6 +9178,7 @@ type SettingsTab =
   | "email"
   | "backup";
 const activeTab = ref<SettingsTab>("general");
+const paymentPolicyRefresh = ref(0);
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
@@ -11943,6 +11950,7 @@ async function saveSettings() {
     const updated = await settingsStepUp.run(() =>
       adminAPI.settings.updateSettings(payload),
     );
+    paymentPolicyRefresh.value++;
     for (const [key, value] of Object.entries(updated)) {
       if (key === "openai_fast_policy_settings") continue;
       if (value !== null && value !== undefined) {
@@ -12661,7 +12669,7 @@ async function saveBetaPolicySettings() {
 // ==================== Provider Management ====================
 
 const allPaymentTypes = computed(() => [
-  ...[{ value: "usdt_bsc", label: "USDT · BSC" }, { value: "usdt_arbitrum", label: "USDT · Arbitrum" }, { value: "usdt_tron", label: "USDT · TRON" }, { value: "usdt_xlayer", label: "USDT · X Layer" }],
+  ...[{ value: "usdt_bsc", label: "USDT · BSC" }, { value: "usdt_arbitrum", label: "USDT · Arbitrum" }, { value: "usdt_tron", label: "USDT · TRON" }, { value: "usdt_ethereum", label: t("payment.methods.usdt_ethereum") }, { value: "usdt_xlayer", label: "USDT · X Layer" }],
   { value: "easypay", label: t("payment.methods.easypay") },
   { value: "alipay", label: t("payment.methods.alipay") },
   { value: "wxpay", label: t("payment.methods.wxpay") },
@@ -12865,6 +12873,7 @@ async function loadProviders() {
         ? p.supported_types
         : [],
     }));
+    paymentPolicyRefresh.value++;
   } catch (err: unknown) {
     appStore.showError(extractI18nErrorMessage(err, t, "payment.errors", t("common.error")));
   } finally {

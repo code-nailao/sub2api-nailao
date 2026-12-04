@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -123,14 +124,12 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
 }
 
 func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
-	if o.PaymentTradeNo != "" || o.PaymentType != "" {
-		outcome := s.checkPaid(ctx, o)
-		if outcome == paymentVerificationPending {
-			return outcome, fmt.Errorf("payment outcome is unknown; retry verification")
-		}
-		if outcome == checkPaidResultAlreadyPaid {
-			return checkPaidResultAlreadyPaid, nil
-		}
+	outcome := s.checkPaid(ctx, o)
+	if outcome == paymentVerificationPending {
+		return outcome, fmt.Errorf("payment outcome is unknown; retry verification")
+	}
+	if outcome == checkPaidResultAlreadyPaid {
+		return checkPaidResultAlreadyPaid, nil
 	}
 	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending)).SetStatus(fs).Save(ctx)
 	if err != nil {
@@ -148,7 +147,10 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 		if err != nil {
 			return paymentVerificationPending, err
 		}
-		if fresh.PaidAt != nil || fresh.Status == OrderStatusCompleted || fresh.Status == OrderStatusPaymentReview {
+		if fresh.Status == OrderStatusPaymentReview {
+			return paymentVerificationPending, fmt.Errorf("payment requires review")
+		}
+		if fresh.PaidAt != nil || fresh.Status == OrderStatusCompleted {
 			return checkPaidResultAlreadyPaid, nil
 		}
 		if fresh.Status != OrderStatusCancelled && fresh.Status != OrderStatusExpired {
@@ -167,12 +169,22 @@ func (s *PaymentService) reconcilePaid(ctx context.Context, o *dbent.PaymentOrde
 }
 
 func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.PaymentOrder, opts checkPaidOptions) string {
-	if verifiedPaymentOrder(o) {
-		return s.checkVerifiedPayment(ctx, o, opts.cancelIfUnpaid)
-	}
-	prov, err := s.getOrderProvider(ctx, o)
+	b, err := s.classifyPaymentVerification(ctx, o)
 	if err != nil {
+		return paymentVerificationPending
+	}
+	if verifiedPaymentProvider(b.key) {
+		return s.checkVerifiedPayment(ctx, o, b, opts.cancelIfUnpaid)
+	}
+	prov, err := s.getOrdinaryOrderProvider(ctx, o, b)
+	if err != nil {
+		if errors.Is(err, errOriginalPaymentBinding) {
+			return paymentVerificationPending
+		}
 		return ""
+	}
+	if verifiedPaymentProvider(prov.ProviderKey()) {
+		return paymentVerificationPending
 	}
 	queryRef := paymentOrderQueryReference(o, prov)
 	if queryRef == "" {
@@ -183,6 +195,9 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	finishProviderCall()
 	if err != nil {
 		slog.Warn("query upstream failed", "orderID", o.ID, "error", err)
+		return ""
+	}
+	if resp == nil {
 		return ""
 	}
 	if resp.Status == payment.ProviderStatusPaid {
@@ -201,20 +216,23 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 			resp = retriedResp
 		}
 		notificationTradeNo := o.PaymentTradeNo
+		_, frozen := o.ProviderSnapshot[rechargePricingSnapshotKey]
 		if upstreamTradeNo := strings.TrimSpace(resp.TradeNo); paymentOrderShouldPersistUpstreamTradeNo(queryRef, upstreamTradeNo, notificationTradeNo) {
-			if _, updateErr := s.entClient.PaymentOrder.Update().
-				Where(paymentorder.IDEQ(o.ID)).
-				SetPaymentTradeNo(upstreamTradeNo).
-				Save(ctx); updateErr != nil {
-				slog.Error("persist upstream trade no during checkPaid failed", "orderID", o.ID, "tradeNo", upstreamTradeNo, "error", updateErr)
-			} else {
-				o.PaymentTradeNo = upstreamTradeNo
+			// Frozen pricing and the upstream reference are checked together in
+			// confirmation before either is associated with a paid order.
+			if !frozen {
+				if _, updateErr := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID)).SetPaymentTradeNo(upstreamTradeNo).Save(ctx); updateErr != nil {
+					slog.Error("persist upstream trade no during checkPaid failed", "orderID", o.ID, "error", updateErr)
+				}
 			}
 			notificationTradeNo = upstreamTradeNo
 		}
-		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: o.OutTradeNo, Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
+		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: paymentBusinessOrderID(o), Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
 			slog.Error("fulfillment failed during checkPaid", "orderID", o.ID, "error", err)
-			// Still return already_paid — order was paid, fulfillment can be retried
+			if frozen || errors.Is(err, errOriginalPaymentBinding) {
+				return paymentVerificationPending
+			}
+			// Retain the legacy provider's existing retry behavior.
 		}
 		return checkPaidResultAlreadyPaid
 	}
@@ -342,6 +360,7 @@ func (s *PaymentService) ReconcilePendingPaymentOrders(ctx context.Context) (int
 		Where(
 			paymentorder.StatusEQ(OrderStatusPending),
 			paymentorder.ExpiresAtGT(now),
+			paymentorder.Not(knownVerifiedOrderCandidate()),
 			paymentorder.Or(
 				paymentorder.PaymentTypeEQ(payment.TypeWxpay),
 				paymentorder.PaymentTypeHasPrefix(payment.TypeWxpay+"_"),
@@ -422,25 +441,29 @@ func (s *PaymentService) ExpireTimedOutOrders(ctx context.Context) (int, error) 
 			slog.Info("order was paid during expiry", "orderID", o.ID)
 			continue
 		}
-		if outcome != "" {
+		if outcome == checkPaidResultCancelled {
 			n++
 		}
 	}
 	return n, nil
 }
 
-// getOrderProvider creates a provider using the order's original instance config.
+// getOrdinaryOrderProvider creates a provider using the order's original instance config.
 // Unbound legacy orders require one current database provider supporting their
 // payment type; another process's admin changes must not leave cached credentials.
-func (s *PaymentService) getOrderProvider(ctx context.Context, o *dbent.PaymentOrder) (payment.Provider, error) {
-	if p, known, err := s.resolveVerifiedProvider(ctx, o); known {
-		return p, err
+func (s *PaymentService) getOrdinaryOrderProvider(ctx context.Context, o *dbent.PaymentOrder, b paymentVerificationBinding) (payment.Provider, error) {
+	inst := b.instance
+	var err error
+	if inst == nil {
+		inst, err = s.getOrderProviderInstance(ctx, o)
 	}
-	inst, err := s.getOrderProviderInstance(ctx, o)
 	if err != nil {
 		return nil, fmt.Errorf("load order provider instance: %w", err)
 	}
 	if inst != nil {
+		if verifiedPaymentProvider(inst.ProviderKey) {
+			return nil, errOriginalPaymentBinding
+		}
 		return s.createProviderFromInstance(ctx, inst)
 	}
 	if !paymentOrderAllowsCurrentProviderFallback(o) {
@@ -457,6 +480,9 @@ func (s *PaymentService) getOrderProvider(ctx context.Context, o *dbent.PaymentO
 	}
 	if len(matched) != 1 {
 		return nil, fmt.Errorf("order %d provider fallback is ambiguous for %s", o.ID, o.PaymentType)
+	}
+	if verifiedPaymentProvider(matched[0].ProviderKey) {
+		return nil, errOriginalPaymentBinding
 	}
 	return s.createProviderFromInstance(ctx, matched[0])
 }

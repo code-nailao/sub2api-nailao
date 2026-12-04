@@ -40,7 +40,7 @@ describe('PaymentProviderList', () => {
 
     const card = wrapper.getComponent(ProviderCard)
     const edit = card.findAll('button').find(button => button.text() === 'common.edit')!
-    expect(edit.element.closest('.pointer-events-none')).not.toBeNull()
+    expect(edit.element.closest('.pointer-events-none')).toBeNull()
 
     await wrapper.setProps({ enabledPaymentTypes: ['usdt_arbitrum'] })
     expect(edit.element.closest('.pointer-events-none')).toBeNull()

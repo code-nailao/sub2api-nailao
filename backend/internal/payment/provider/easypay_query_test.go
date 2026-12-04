@@ -2,9 +2,12 @@ package provider
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
@@ -25,29 +28,23 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 		wantErr     bool
 	}{
 		{
-			name:        "top level trade success is paid",
-			body:        `{"code":1,"trade_status":"TRADE_SUCCESS","status":0,"money":"12.34","trade_no":"gateway-123","out_trade_no":"order-123","pid":"pid-1","type":"alipay"}`,
-			wantStatus:  payment.ProviderStatusPaid,
-			wantTradeNo: "gateway-123",
-			wantAmount:  12.34,
+			name:    "top level trade status conflicts with numeric status",
+			body:    `{"code":1,"trade_status":"TRADE_SUCCESS","status":0,"money":"12.34","trade_no":"gateway-123","out_trade_no":"order-123","pid":"pid-1","type":"alipay"}`,
+			wantErr: true,
 		},
 		{
-			name:        "waiting trade status with paid numeric status stays pending",
-			body:        `{"code":1,"trade_status":"WAITING","status":1,"money":"12.34","trade_no":"gateway-123","out_trade_no":"order-123","pid":"pid-1","type":"alipay"}`,
-			wantStatus:  payment.ProviderStatusPending,
-			wantTradeNo: "gateway-123",
-			wantAmount:  12.34,
+			name:    "nested trade status conflicts with top level numeric status",
+			body:    `{"code":1,"status":1,"money":"12.34","trade_no":"gateway-123","out_trade_no":"order-123","pid":"pid-1","type":"alipay","data":{"trade_status":"WAITING"}}`,
+			wantErr: true,
 		},
 		{
-			name:        "empty trade status with paid numeric status stays pending",
-			body:        `{"code":1,"trade_status":"","status":1,"money":"12.34"}`,
-			wantStatus:  payment.ProviderStatusPending,
-			wantTradeNo: "",
-			wantAmount:  12.34,
+			name:    "invalid present trade status is rejected",
+			body:    `{"code":1,"trade_status":"","status":1,"money":"12.34"}`,
+			wantErr: true,
 		},
 		{
-			name:        "nested data trade success is paid",
-			body:        `{"code":1,"data":{"trade_status":"TRADE_SUCCESS","status":0,"money":"9.99","trade_no":"data-456","out_trade_no":"order-123","pid":"pid-1","type":"alipay"}}`,
+			name:        "compatible nested status and equivalent decimal copies",
+			body:        `{"code":"1","money":9.99,"data":{"trade_status":"TRADE_SUCCESS","status":"1","money":"9.9900","trade_no":"data-456","out_trade_no":"order-123","pid":"pid-1","type":"alipay"}}`,
 			wantStatus:  payment.ProviderStatusPaid,
 			wantTradeNo: "data-456",
 			wantAmount:  9.99,
@@ -62,9 +59,9 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 		},
 		{
 			name:        "legacy numeric non paid status is pending",
-			body:        `{"code":1,"status":0,"money":"3.21"}`,
+			body:        `{"code":1,"status":0,"money":"3.21","trade_no":"gateway-pending","out_trade_no":"order-123","pid":"pid-1","type":"alipay"}`,
 			wantStatus:  payment.ProviderStatusPending,
-			wantTradeNo: "",
+			wantTradeNo: "gateway-pending",
 			wantAmount:  3.21,
 		},
 		{
@@ -102,7 +99,7 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 		},
 		{
 			name:        "string numeric unpaid status is pending",
-			body:        `{"code":1,"trade_no":"2026101600001","money":"12.34","status":"0"}`,
+			body:        `{"code":1,"trade_no":"2026101600001","money":"12.34","status":"0","out_trade_no":"order-123","pid":"pid-1","type":"alipay"}`,
 			wantStatus:  payment.ProviderStatusPending,
 			wantTradeNo: "2026101600001",
 			wantAmount:  12.34,
@@ -169,6 +166,31 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 			wantStatus:  payment.ProviderStatusPending,
 			wantTradeNo: "",
 		},
+		{
+			name:    "missing merchant evidence",
+			body:    `{"code":1,"out_trade_no":"order-123","status":1,"trade_no":"test-trade","money":"12.34","type":"alipay"}`,
+			wantErr: true,
+		},
+		{
+			name:    "outcome fields are required even when unpaid",
+			body:    `{"code":1,"status":0,"money":"12.34"}`,
+			wantErr: true,
+		},
+		{
+			name:    "unrecognized status is not an unpaid result",
+			body:    `{"code":1,"out_trade_no":"order-123","status":2,"trade_no":"test-trade","money":"12.34","pid":"pid-1","type":"alipay"}`,
+			wantErr: true,
+		},
+		{
+			name:    "duplicate status cannot override prior evidence",
+			body:    `{"code":1,"out_trade_no":"order-123","status":0,"status":1,"trade_no":"test-trade","money":"12.34","pid":"pid-1","type":"alipay"}`,
+			wantErr: true,
+		},
+		{
+			name:    "foreign currency is not silently replaced",
+			body:    `{"code":1,"out_trade_no":"order-123","status":1,"trade_no":"test-trade","money":"12.34","pid":"pid-1","type":"alipay","currency":"USD"}`,
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -178,25 +200,12 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 
 			var gotForm url.Values
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodPost {
-					t.Errorf("method = %q, want %q", r.Method, http.MethodPost)
+				if r.Method != http.MethodGet || r.URL.Path != "/api.php" || r.ContentLength != 0 {
+					t.Errorf("query must use GET /api.php without a body")
 				}
-				if r.URL.Path != "/api.php" {
-					t.Errorf("path = %q, want /api.php", r.URL.Path)
-				}
-				if err := r.ParseForm(); err != nil {
-					t.Errorf("ParseForm: %v", err)
-				}
-				// Parameters must be in the URL query (彩虹易支付 reads $_GET)
-				// and mirrored in the body for forks that read $_POST.
 				gotForm = r.URL.Query()
-				for key, values := range r.PostForm {
-					if got := gotForm.Get(key); got != values[0] {
-						t.Errorf("body[%s] = %q, query has %q", key, values[0], got)
-					}
-				}
-				if len(r.PostForm) != len(gotForm) {
-					t.Errorf("body params %v do not mirror query params %v", r.PostForm, gotForm)
+				if len(gotForm) != 4 || gotForm.Has("trade_no") {
+					t.Errorf("query must use only original merchant and order identity")
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(tt.body))
@@ -270,5 +279,103 @@ func TestEasyPayNotificationPreservesVerifiedEvidence(t *testing.T) {
 		if got := n.Metadata[key]; got != want {
 			t.Fatalf("metadata[%s] = %q, want %q", key, got, want)
 		}
+	}
+}
+
+func TestEasyPayQueryRejectsConflictingEvidenceCopies(t *testing.T) {
+	t.Parallel()
+	for field, value := range map[string]string{
+		"code": `0`, "status": `0`, "out_trade_no": `"different-order"`, "trade_no": `"different-trade"`,
+		"pid": `"different-merchant"`, "type": `"wxpay"`, "money": `12.35`, "currency": `"USD"`,
+	} {
+		t.Run(field, func(t *testing.T) {
+			payload := `{"code":1,"status":1,"out_trade_no":"test-order","trade_no":"test-trade","pid":"test-merchant","type":"alipay","money":"12.34","currency":"CNY","data":{"` + field + `":` + value + `}}`
+			if _, err := parseEasyPayOrderResponse([]byte(payload), "test-order", "test-merchant"); err == nil {
+				t.Fatal("conflicting query result was accepted")
+			}
+		})
+	}
+}
+
+type easyPayQueryTransport func(*http.Request) (*http.Response, error)
+
+func (f easyPayQueryTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestEasyPayGatewayURLValidationBeforeUse(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, base, wantPath string
+	}{
+		{"HTTPS gateway subpath", "https://gateway.example.test/merchant/mapi.php?old=1#old", "/merchant/api.php"},
+		{"loopback IPv4", "http://127.0.0.1:8080/api.php", "/api.php"},
+		{"loopback IPv6", "http://[::1]:8080/submit.php", "/api.php"},
+		{"localhost", "http://localhost:8080", "/api.php"},
+		{"remote HTTP", "http://gateway.example.test/merchant", ""},
+		{"loopback-like hostname", "http://localhost.example.test", ""},
+		{"nonlocal address", "http://192.0.2.1", ""},
+		{"userinfo", "https://fixture-user:fixture-password@gateway.example.test", ""},
+		{"invalid escape", "https://gateway.example.test/%xx", ""},
+		{"relative endpoint", "/merchant/api.php", ""},
+		{"missing hostname", "https://:443", ""},
+		{"invalid port", "https://gateway.example.test:65536", ""},
+		{"unbracketed IPv6", "http://::1:8080", ""},
+		{"unsupported scheme", "ftp://gateway.example.test", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newTestEasyPay(t, "https://gateway.example.test")
+			p.config["apiBase"] = tc.base
+			configured, configErr := NewEasyPay("test-instance", p.config)
+			if tc.wantPath == "" {
+				if configErr == nil || configured != nil {
+					t.Fatal("invalid gateway URL was accepted for payment creation")
+				}
+			} else if configErr != nil || configured == nil {
+				t.Fatalf("valid gateway URL rejected during configuration: %v", configErr)
+			}
+			calls := 0
+			p.httpClient.Transport = easyPayQueryTransport(func(req *http.Request) (*http.Response, error) {
+				calls++
+				if req.Method != http.MethodGet || req.URL.Path != tc.wantPath || req.URL.User != nil ||
+					req.URL.Query().Get("out_trade_no") != "test-order" || req.URL.Query().Has("old") {
+					t.Error("query did not preserve the expected endpoint and original order")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"code":1,"status":1,"out_trade_no":"test-order","trade_no":"test-trade","pid":"pid-1","type":"alipay","money":"12.34"}`))}, nil
+			})
+			response, err := p.QueryOrder(context.Background(), "test-order")
+			if tc.wantPath == "" {
+				if err == nil || response != nil || calls != 0 {
+					t.Fatal("invalid gateway URL did not fail before any request")
+				}
+				if strings.Contains(err.Error(), "fixture-password") || strings.Contains(err.Error(), "pkey-1") {
+					t.Fatal("query error disclosed a credential")
+				}
+				return
+			}
+			if err != nil || response == nil || response.Status != payment.ProviderStatusPaid || calls != 1 {
+				t.Fatalf("valid gateway lookup did not return a paid response: %v", err)
+			}
+		})
+	}
+}
+
+func TestEasyPayQueryRejectsHTTPFailureAndDoesNotFollowRedirect(t *testing.T) {
+	t.Parallel()
+	var redirected atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1) }))
+	defer target.Close()
+	for _, status := range []int{http.StatusFound, http.StatusForbidden, http.StatusBadGateway} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", target.URL+"/other?"+r.URL.RawQuery)
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"code":1,"status":1,"out_trade_no":"test-order","trade_no":"test-trade","pid":"pid-1","type":"alipay","money":"12.34"}`))
+		}))
+		_, err := newTestEasyPay(t, server.URL).QueryOrder(context.Background(), "test-order")
+		server.Close()
+		if err == nil || strings.Contains(err.Error(), "pkey-1") || strings.Contains(err.Error(), "key=") {
+			t.Fatalf("expected sanitized HTTP error, got %v", err)
+		}
+	}
+	if redirected.Load() != 0 {
+		t.Fatal("query followed redirect")
 	}
 }

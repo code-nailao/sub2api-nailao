@@ -170,7 +170,7 @@ func (lb *DefaultLoadBalancer) attachDailyUsage(
 	ctx context.Context,
 	instances []*dbent.PaymentProviderInstance,
 ) []instanceCandidate {
-	todayStart := startOfDay(time.Now())
+	todayStart := DailyUsageStart(time.Now())
 
 	// Collect instance IDs.
 	ids := make([]string, len(instances))
@@ -348,7 +348,7 @@ func (lb *DefaultLoadBalancer) decryptConfig(stored string) (map[string]string, 
 
 // GetInstanceDailyAmount returns the total completed order amount for an instance today.
 func (lb *DefaultLoadBalancer) GetInstanceDailyAmount(ctx context.Context, instanceID string) (float64, error) {
-	todayStart := startOfDay(time.Now())
+	todayStart := DailyUsageStart(time.Now())
 
 	var result []struct {
 		Sum float64 `json:"sum"`
@@ -368,6 +368,11 @@ func (lb *DefaultLoadBalancer) GetInstanceDailyAmount(ctx context.Context, insta
 		return result[0].Sum, nil
 	}
 	return 0, nil
+}
+
+// DailyUsageStart is the shared local-day boundary for provider capacity.
+func DailyUsageStart(t time.Time) time.Time {
+	return startOfDay(t)
 }
 
 func startOfDay(t time.Time) time.Time {

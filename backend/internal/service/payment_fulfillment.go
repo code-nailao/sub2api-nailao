@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
+	"github.com/shopspring/decimal"
 )
 
 // ErrOrderNotFound is returned by HandlePaymentNotification when the webhook
@@ -38,7 +39,18 @@ type paymentFulfillmentLease struct {
 // --- Payment Notification & Fulfillment ---
 
 func (s *PaymentService) HandlePaymentNotification(ctx context.Context, n *payment.PaymentNotification, pk string) error {
-	if n.Status != payment.NotificationStatusSuccess {
+	return s.handlePaymentNotification(ctx, n, pk, nil)
+}
+
+// HandleWebhookPaymentNotification is called with the adapter which verified
+// the signature. The strict path rejects a binding change after verification.
+func (s *PaymentService) HandleWebhookPaymentNotification(ctx context.Context, n *payment.PaymentNotification, p payment.Provider) error {
+	v, _ := p.(*verifiedPaymentGateway)
+	return s.handlePaymentNotification(ctx, n, p.ProviderKey(), v)
+}
+
+func (s *PaymentService) handlePaymentNotification(ctx context.Context, n *payment.PaymentNotification, pk string, signer *verifiedPaymentGateway) error {
+	if n == nil || n.Status != payment.NotificationStatusSuccess {
 		return nil
 	}
 	// Look up order by out_trade_no (the external order ID we sent to the provider)
@@ -51,14 +63,14 @@ func (s *PaymentService) HandlePaymentNotification(ctx context.Context, n *payme
 			if e != nil || legacy.OutTradeNo != "" {
 				return ErrOrderNotFound
 			}
-			return s.confirmPayment(ctx, oid, n.TradeNo, n.Amount, pk, n.Metadata)
+			return s.confirmPayment(ctx, oid, n.TradeNo, n.Amount, pk, n.Metadata, signer)
 		}
 		if dbent.IsNotFound(err) {
 			return fmt.Errorf("%w: out_trade_no=%s", ErrOrderNotFound, n.OrderID)
 		}
 		return fmt.Errorf("lookup order failed for out_trade_no %s: %w", n.OrderID, err)
 	}
-	return s.confirmPayment(ctx, order.ID, n.TradeNo, n.Amount, pk, n.Metadata)
+	return s.confirmPayment(ctx, order.ID, n.TradeNo, n.Amount, pk, n.Metadata, signer)
 }
 
 // ConfirmNotificationUpstream asks providers that implement
@@ -107,18 +119,28 @@ func parseLegacyPaymentOrderID(orderID string, lookupErr error) (int64, bool) {
 	return oid, true
 }
 
-func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo string, paid float64, pk string, metadata map[string]string) error {
+func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo string, paid float64, pk string, metadata map[string]string, signer *verifiedPaymentGateway) error {
 	o, err := s.entClient.PaymentOrder.Get(ctx, oid)
 	if err != nil {
 		slog.Error("order not found", "orderID", oid)
 		return nil
 	}
-	instanceProviderKey := ""
-	if inst, instErr := s.getOrderProviderInstance(ctx, o); instErr == nil && inst != nil {
-		instanceProviderKey = inst.ProviderKey
+	b, err := s.classifyPaymentVerification(ctx, o)
+	if err != nil {
+		return err
 	}
-	expectedProviderKey := expectedNotificationProviderKeyForOrder(s.registry, o, instanceProviderKey)
-	if expectedProviderKey != "" && strings.TrimSpace(pk) != "" && !strings.EqualFold(expectedProviderKey, strings.TrimSpace(pk)) {
+	pk = strings.ToLower(strings.TrimSpace(pk))
+	if verifiedPaymentProvider(b.key) || verifiedPaymentProvider(pk) {
+		if b.key != pk {
+			return errOriginalPaymentBinding
+		}
+		if pk == payment.TypeBEPusdt && (!isValidProviderAmount(paid) || math.Abs(paid-o.PayAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o))) {
+			return fmt.Errorf("native payment notification amount mismatch")
+		}
+		return s.confirmVerifiedNotification(ctx, o, b, tradeNo, metadata, signer)
+	}
+	expectedProviderKey := expectedNotificationProviderKeyForOrder(s.registry, o, b.key)
+	if expectedProviderKey != "" && pk != "" && !strings.EqualFold(expectedProviderKey, pk) {
 		s.writeAuditLog(ctx, o.ID, "PAYMENT_PROVIDER_MISMATCH", pk, map[string]any{
 			"expectedProvider": expectedProviderKey,
 			"actualProvider":   pk,
@@ -141,14 +163,27 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		})
 		return fmt.Errorf("invalid paid amount from provider: %v", paid)
 	}
-	if math.Abs(paid-o.PayAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o)) {
+	if !matchesPaymentNotificationAmount(o, paid) {
 		s.writeAuditLog(ctx, o.ID, "PAYMENT_AMOUNT_MISMATCH", pk, map[string]any{"expected": o.PayAmount, "paid": paid, "tradeNo": tradeNo})
 		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(o.PayAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
 	}
-	if verifiedPaymentOrder(o) {
-		return s.confirmVerifiedNotification(ctx, o, tradeNo, metadata)
-	}
 	return s.toPaid(ctx, o, tradeNo, paid, pk)
+}
+
+// An order with frozen pricing requires the exact legal currency amount. Old
+// orders retain the original provider tolerance and persistence semantics.
+func matchesPaymentNotificationAmount(o *dbent.PaymentOrder, paid float64) bool {
+	currency := PaymentOrderCurrency(o)
+	if _, frozen := o.ProviderSnapshot[rechargePricingSnapshotKey]; !frozen {
+		return math.Abs(paid-o.PayAmount) <= paymentAmountToleranceForCurrency(currency)
+	}
+	p := PaymentOrderRechargePricing(o)
+	if p == nil || p.Currency != currency {
+		return false
+	}
+	amount := decimal.NewFromFloat(paid)
+	want, err := decimal.NewFromString(p.PayAmount)
+	return err == nil && amount.Equal(want) && amount.Equal(amount.Truncate(int32(payment.CurrencyMaxFractionDigits(currency))))
 }
 
 func paymentAmountToleranceForCurrency(currency string) float64 {
@@ -186,7 +221,7 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	previousStatus := o.Status
 	now := time.Now()
 	grace := now.Add(-paymentGraceMinutes * time.Minute)
-	c, err := s.entClient.PaymentOrder.Update().Where(
+	update := s.entClient.PaymentOrder.Update().Where(
 		paymentorder.IDEQ(o.ID),
 		paymentorder.Or(
 			paymentorder.StatusEQ(OrderStatusPending),
@@ -196,7 +231,11 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 				paymentorder.UpdatedAtGTE(grace),
 			),
 		),
-	).SetStatus(OrderStatusPaid).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
+	).SetStatus(OrderStatusPaid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason()
+	if _, frozen := o.ProviderSnapshot[rechargePricingSnapshotKey]; !frozen {
+		update.SetPayAmount(paid)
+	}
+	c, err := update.Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update to PAID: %w", err)
 	}
@@ -595,6 +634,9 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 	if o.SubscriptionGroupID == nil || o.SubscriptionDays == nil {
 		return infraerrors.BadRequest("INVALID_STATUS", "missing subscription info")
 	}
+	if err := s.requirePaymentReceipt(ctx, o); err != nil {
+		return err
+	}
 	lease, err := s.acquirePaymentFulfillmentLease(ctx, o)
 	if err != nil {
 		return err
@@ -945,12 +987,16 @@ func (s *PaymentService) RetryFulfillment(ctx context.Context, oid int64) error 
 	if err != nil {
 		return infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
-	if verifiedPaymentOrder(o) && o.Status == OrderStatusPaymentReview {
-		p, err := s.getOrderProvider(ctx, o)
+	if o.Status == OrderStatusPaymentReview {
+		p, err := s.getVerifiedOrderGateway(ctx, o)
 		if err != nil {
 			return err
 		}
-		q, err := p.QueryOrder(ctx, paymentOrderQueryReference(o, p))
+		ref := paymentOrderQueryReference(o, p)
+		if ref == "" || p.ProviderKey() == payment.TypeBEPusdt && o.PaymentTradeNo == "" {
+			return payment.ErrPaymentOutcomeUnknown
+		}
+		q, err := queryVerifiedPayment(ctx, p, ref)
 		if err != nil {
 			return err
 		}

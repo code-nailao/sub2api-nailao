@@ -24,6 +24,8 @@ import (
 var bepIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 var bepDecimal = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?$`)
 
+const bepPayInfoPath = "/api/v1/pay/info"
+
 // BEPusdt implements fixed-chain native payments, not the EasyPay facade.
 type BEPusdt struct {
 	base                        *url.URL
@@ -147,6 +149,11 @@ func (b *BEPusdt) post(ctx context.Context, path string, params map[string]any, 
 	}
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("bepusdt HTTP status %d", resp.StatusCode)
+	}
+	if path == bepPayInfoPath {
+		if _, err := paymentQueryObject(raw); err != nil {
+			return nil, fmt.Errorf("%w: query envelope: %v", payment.ErrInvalidPaymentEvidence, err)
+		}
 	}
 	var envelope struct {
 		StatusCode int             `json:"status_code"`
@@ -379,9 +386,12 @@ func (b *BEPusdt) QueryOrder(ctx context.Context, tradeID string) (*payment.Quer
 	if !bepIdentifier.MatchString(tradeID) {
 		return nil, fmt.Errorf("invalid BEpusdt trade ID")
 	}
-	raw, e := b.post(ctx, "/api/v1/pay/info", map[string]any{"trade_id": tradeID}, false)
+	raw, e := b.post(ctx, bepPayInfoPath, map[string]any{"trade_id": tradeID}, false)
 	if e != nil {
 		return nil, e
+	}
+	if _, err := paymentQueryObject(raw); err != nil {
+		return nil, fmt.Errorf("%w: query details: %v", payment.ErrInvalidPaymentEvidence, err)
 	}
 	var o bepOrder
 	if json.Unmarshal(raw, &o) != nil || o.TradeID != tradeID {
