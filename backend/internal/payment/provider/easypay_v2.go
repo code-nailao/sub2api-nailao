@@ -21,6 +21,7 @@ import (
 const (
 	easyPayV2CreatePath = "/api/pay/create"
 	easyPayV2QueryPath  = "/api/pay/query"
+	easyPayV2SubmitPath = "/api/pay/submit"
 )
 
 // Order evidence namespaces use the original configured base. Require the
@@ -31,7 +32,7 @@ func easyPayV2RootURL(base string) bool {
 		!u.ForceQuery && u.RawQuery == "" && u.Fragment == "" && u.RawFragment == ""
 }
 
-func (e *EasyPay) signedV2Request(ctx context.Context, path string, params map[string]string) (map[string]string, map[string]json.RawMessage, error) {
+func (e *EasyPay) signedV2Form(path string, params map[string]string) (*url.URL, url.Values, error) {
 	endpoint, err := validatedEasyPayAPIBase(e.apiBase())
 	if err != nil {
 		return nil, nil, err
@@ -44,6 +45,15 @@ func (e *EasyPay) signedV2Request(ctx context.Context, path string, params map[s
 	form := url.Values{}
 	for k, v := range params {
 		form.Set(k, v)
+	}
+	return endpoint, form, nil
+}
+
+// signedV2Request sends a signed form and returns only verified success fields.
+func (e *EasyPay) signedV2Request(ctx context.Context, path string, params map[string]string) (map[string]string, map[string]json.RawMessage, error) {
+	endpoint, form, err := e.signedV2Form(path, params)
+	if err != nil {
+		return nil, nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), strings.NewReader(form.Encode()))
 	if err != nil {
@@ -77,10 +87,32 @@ func (e *EasyPay) signedV2Request(ctx context.Context, path string, params map[s
 	if err != nil {
 		return nil, nil, err
 	}
+	code, ok := easyPayV2Integer(values, fields, "code")
+	if !ok {
+		return nil, nil, errEasyPayV2Response
+	}
+	if code != 0 {
+		// The gateway may omit signatures on failures. The code is useful for
+		// diagnostics only: it cannot confirm payment or prove creation failed.
+		return nil, nil, easyPayV2GatewayFailure(code, values["msg"])
+	}
 	if err := e.v2.verify(values, time.Now()); err != nil {
 		return nil, nil, err
 	}
 	return values, fields, nil
+}
+
+func easyPayV2GatewayFailure(code int, message string) error {
+	// Only emit fixed diagnostic text. Even a short, printable gateway message
+	// can contain a credential or a URL with a token.
+	detail := "request failed"
+	switch message {
+	case "订单号不存在":
+		detail = "order lookup reported not found"
+	case "系统异常无法完成付款":
+		detail = "gateway reported a payment system error"
+	}
+	return fmt.Errorf("easypay V2 gateway error (code %d): %s", code, detail)
 }
 
 func (e *EasyPay) createV2Payment(ctx context.Context, req payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
@@ -89,36 +121,31 @@ func (e *EasyPay) createV2Payment(ctx context.Context, req payment.CreatePayment
 	if err != nil || !easyPayV2Identity(req.OrderID) || !easyPayV2Identity(methodType) {
 		return nil, errors.New("invalid easypay V2 creation parameters")
 	}
-	method, device := "web", "pc"
-	switch e.config["paymentMode"] {
-	case paymentModePopup, "redirect":
-		method = "jump"
-	}
-	if req.IsMobile {
-		device = deviceMobile
-	}
 	notifyURL, returnURL := e.resolveURLs(req)
 	params := map[string]string{
-		"method": method, "device": device, "type": methodType,
-		"out_trade_no": req.OrderID, "notify_url": notifyURL,
+		"type": methodType, "out_trade_no": req.OrderID, "notify_url": notifyURL,
 		"return_url": returnURL, "name": req.Subject, "money": amount.StringFixed(2),
-		"clientip": req.ClientIP,
 		// The local quote already sets the final customer charge.
 		"fee_mode": "0",
 	}
 	if channel := e.resolveCID(methodType); channel != "" {
 		params["channel_id"] = channel
 	}
+	mode := e.config["paymentMode"]
+	if mode == "redirect" {
+		return e.createV2RedirectPayment(ctx, params)
+	}
+	method, device := "web", "pc"
+	if mode == paymentModePopup {
+		method = "jump"
+	}
+	if req.IsMobile {
+		device = deviceMobile
+	}
+	params["method"], params["device"], params["clientip"] = method, device, req.ClientIP
 	values, fields, err := e.signedV2Request(ctx, easyPayV2CreatePath, params)
 	if err != nil {
 		return nil, fmt.Errorf("%w: easypay V2 create: %v", payment.ErrPaymentOutcomeUnknown, err)
-	}
-	code, ok := easyPayV2Integer(values, fields, "code")
-	if !ok {
-		return nil, easyPayV2UnknownCreate()
-	}
-	if code != 0 {
-		return nil, fmt.Errorf("easypay V2 rejected payment creation (code %d)", code)
 	}
 	if !easyPayV2OptionalMatch(values, fields, "pid", e.config["pid"]) ||
 		!easyPayV2OptionalMatch(values, fields, "out_trade_no", req.OrderID) ||
@@ -140,6 +167,20 @@ func (e *EasyPay) createV2Payment(ctx context.Context, req payment.CreatePayment
 		return nil, easyPayV2UnknownCreate()
 	}
 	return result, nil
+}
+
+// In redirect mode the browser submits to the hosted checkout. A link alone
+// does not establish a gateway order or a payment receipt.
+func (e *EasyPay) createV2RedirectPayment(ctx context.Context, params map[string]string) (*payment.CreatePaymentResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	endpoint, form, err := e.signedV2Form(easyPayV2SubmitPath, params)
+	if err != nil {
+		return nil, err
+	}
+	endpoint.RawQuery = form.Encode()
+	return &payment.CreatePaymentResponse{PayURL: endpoint.String(), Currency: payment.DefaultPaymentCurrency}, nil
 }
 
 func easyPayV2UnknownCreate() error {
@@ -183,9 +224,6 @@ func (e *EasyPay) queryV2Order(ctx context.Context, outTradeNo string) (*payment
 	values, fields, err := e.signedV2Request(ctx, easyPayV2QueryPath, map[string]string{"out_trade_no": outTradeNo})
 	if err != nil {
 		return nil, err
-	}
-	if code, ok := easyPayV2Integer(values, fields, "code"); !ok || code != 0 {
-		return nil, errors.New("easypay V2 did not confirm the lookup")
 	}
 	for _, field := range []string{"out_trade_no", "trade_no", "pid", "type"} {
 		if !easyPayV2Scalar(fields, field) || !easyPayV2Identity(values[field]) {

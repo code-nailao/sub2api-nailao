@@ -913,6 +913,8 @@ export default {
         field_platformPublicKeyHint: '在支付平台的 API 信息页复制平台公钥。',
         easyPayVersionLocked: '要使用其他接口版本，请新建易支付实例。',
         easyPayV2RefundUnavailable: '本站暂不支持易支付 V2 退款',
+        easyPayV2RedirectMode: '页面跳转',
+        easyPayV2RedirectHint: '前往支付平台收银台完成付款。',
         field_apiBase: 'API 基础地址',
         field_notifyUrl: '异步通知地址',
         field_returnUrl: '同步跳转地址',

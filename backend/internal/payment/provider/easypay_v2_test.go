@@ -194,9 +194,72 @@ func TestEasyPayV2CreateSignsFrozenChargeAndResolvesCheckout(t *testing.T) {
 	}
 }
 
+func TestEasyPayV2HostedRedirectUsesSignedBrowserLink(t *testing.T) {
+	f := newEasyPayV2Fixture(t)
+	f.config["paymentMode"] = "redirect"
+	f.config["cidAlipay"] = "42"
+	p := f.provider(t, nil)
+	p.httpClient.Transport = easyPayQueryTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("browser checkout must not make a server-side HTTP request")
+		return nil, nil
+	})
+	req := payment.CreatePaymentRequest{
+		OrderID: "site-order", PaymentType: "alipay", Amount: "12.3",
+		Subject:   "充值 + A&B # 1",
+		ReturnURL: "https://merchant.example.com/result?out_trade_no=site-order&resume_token=a%2Bb%3D&status=success",
+		ClientIP:  "192.0.2.10", IsMobile: true,
+	}
+	result, err := p.CreatePayment(context.Background(), req)
+	require.NoError(t, err)
+	require.Empty(t, result.TradeNo)
+	require.Empty(t, result.QRCode)
+	require.Equal(t, payment.DefaultPaymentCurrency, result.Currency)
+	checkout, err := url.Parse(result.PayURL)
+	require.NoError(t, err)
+	require.Equal(t, "https", checkout.Scheme)
+	require.Equal(t, "gateway.example.com", checkout.Host)
+	require.Equal(t, "/api/pay/submit", checkout.Path)
+	require.Empty(t, checkout.Fragment)
+	form, err := url.ParseQuery(checkout.RawQuery)
+	require.NoError(t, err)
+	want := url.Values{
+		"pid": {"1001"}, "type": {"alipay"}, "out_trade_no": {req.OrderID},
+		"notify_url": {f.config["notifyUrl"]}, "return_url": {req.ReturnURL},
+		"name": {req.Subject}, "money": {"12.30"}, "fee_mode": {"0"}, "channel_id": {"42"},
+		"sign_type": {"RSA"}, "timestamp": {form.Get("timestamp")}, "sign": {form.Get("sign")},
+	}
+	require.Equal(t, want, form)
+	stamp, err := strconv.ParseInt(form.Get("timestamp"), 10, 64)
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now(), time.Unix(stamp, 0), 10*time.Second)
+	signature, err := base64.StdEncoding.DecodeString(form.Get("sign"))
+	require.NoError(t, err)
+	values := make(map[string]string, len(form))
+	for key := range form {
+		values[key] = form.Get(key)
+	}
+	digest := easyPayV2FixtureDigest(values)
+	require.NoError(t, rsa.VerifyPKCS1v15(&f.merchant.PublicKey, crypto.SHA256, digest[:], signature))
+
+	req.PaymentType = "wxpay"
+	delete(f.config, "cidAlipay")
+	p = f.provider(t, nil)
+	result, err = p.CreatePayment(context.Background(), req)
+	require.NoError(t, err)
+	checkout, err = url.Parse(result.PayURL)
+	require.NoError(t, err)
+	require.NotContains(t, checkout.Query(), "channel_id")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err = p.CreatePayment(ctx, req)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, result)
+}
+
 func TestEasyPayV2UnknownCreateDoesNotReissueOrFallBack(t *testing.T) {
 	f := newEasyPayV2Fixture(t)
-	for _, name := range []string{"unsigned", "html", "unsafe scheme", "short body", "redirect", "identity mismatch", "signed rejection"} {
+	for _, name := range []string{"unsigned success", "html", "unsafe scheme", "short body", "redirect", "identity mismatch", "signed failure", "unsigned failure"} {
 		t.Run(name, func(t *testing.T) {
 			p := f.provider(t, nil)
 			calls := 0
@@ -217,10 +280,10 @@ func TestEasyPayV2UnknownCreateDoesNotReissueOrFallBack(t *testing.T) {
 				case "redirect":
 					status = http.StatusTemporaryRedirect
 					headers.Set("Location", "https://another.example.com/api/pay/create")
-				case "signed rejection":
-					result["code"] = "-1"
+				case "signed failure", "unsigned failure":
+					result = map[string]string{"code": "-1", "msg": "系统异常无法完成付款"}
 				}
-				if name != "unsigned" {
+				if name != "unsigned success" && name != "unsigned failure" {
 					easyPayV2FixtureSign(t, f.platform, result, time.Now())
 				}
 				body, err := json.Marshal(result)
@@ -234,15 +297,44 @@ func TestEasyPayV2UnknownCreateDoesNotReissueOrFallBack(t *testing.T) {
 				OrderID: "site-order", PaymentType: "alipay", Amount: "12.34", Subject: "Recharge", ClientIP: "192.0.2.10",
 			})
 			require.Nil(t, result)
-			if name == "signed rejection" {
-				require.ErrorContains(t, err, "rejected payment creation")
-				require.NotErrorIs(t, err, payment.ErrPaymentOutcomeUnknown)
-			} else {
-				require.ErrorIs(t, err, payment.ErrPaymentOutcomeUnknown)
+			require.ErrorIs(t, err, payment.ErrPaymentOutcomeUnknown)
+			if name == "signed failure" || name == "unsigned failure" {
+				require.ErrorContains(t, err, "gateway error (code -1): gateway reported a payment system error")
 			}
 			_, err = p.Refund(context.Background(), payment.RefundRequest{OrderID: "site-order", Amount: "12.34"})
 			require.ErrorContains(t, err, "V2 refunds are not supported")
 			require.Equal(t, 1, calls, "no replay, redirect, or alternate protocol request")
+		})
+	}
+}
+
+func TestEasyPayV2QueryFailureDiagnosticsCannotConfirmPayment(t *testing.T) {
+	f := newEasyPayV2Fixture(t)
+	for _, tc := range []struct{ name, body, diagnostic string }{
+		{"unsigned known failure", `{"code":-1,"msg":"订单号不存在"}`, "gateway error (code -1): order lookup reported not found"},
+		{"unsigned failure with apparent paid status", `{"code":"-1","status":1,"msg":"https://gateway.example.com/?token=synthetic-secret"}`, "gateway error (code -1): request failed"},
+		{"missing code", `{"status":1}`, ""},
+		{"null code", `{"code":null}`, ""},
+		{"boolean code", `{"code":true}`, ""},
+		{"noncanonical code", `{"code":"-01"}`, ""},
+		{"fractional code", `{"code":-1.0}`, ""},
+		{"duplicate code", `{"code":-1,"code":0}`, ""},
+		{"mixed-case duplicate code", `{"code":-1,"Code":0}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := f.provider(t, func(w http.ResponseWriter, r *http.Request) {
+				f.signedRequest(t, r, "/api/pay/query")
+				_, _ = io.WriteString(w, tc.body)
+			})
+			result, err := p.QueryOrder(context.Background(), "site-order")
+			require.Nil(t, result)
+			if tc.diagnostic == "" {
+				require.ErrorIs(t, err, errEasyPayV2Response)
+				return
+			}
+			require.ErrorContains(t, err, tc.diagnostic)
+			require.NotContains(t, err.Error(), "synthetic-secret")
+			require.NotContains(t, err.Error(), "https://")
 		})
 	}
 }

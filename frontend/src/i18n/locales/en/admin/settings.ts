@@ -918,6 +918,8 @@ export default {
         field_platformPublicKeyHint: 'Copy the platform public key from the payment provider’s API information page.',
         easyPayVersionLocked: 'Create a new EasyPay instance to use a different API version.',
         easyPayV2RefundUnavailable: 'EasyPay V2 refunds are not supported here yet',
+        easyPayV2RedirectMode: 'Hosted Checkout',
+        easyPayV2RedirectHint: 'Open the payment provider’s checkout page to pay.',
         field_apiBase: 'API Base URL',
         field_notifyUrl: 'Notify URL',
         field_returnUrl: 'Return URL',

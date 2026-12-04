@@ -7,6 +7,10 @@ import type { ProviderInstance } from '@/types/payment'
 
 const messages: Record<string, string> = {
   'admin.settings.payment.providerConfig': 'Credentials',
+  'admin.settings.payment.modeQRCode': 'QR Code',
+  'admin.settings.payment.modePopup': 'Popup',
+  'admin.settings.payment.easyPayV2RedirectMode': 'Hosted Checkout',
+  'admin.settings.payment.easyPayV2RedirectHint': 'Open the payment provider’s checkout page to pay.',
   'admin.settings.payment.field_merchantPrivateKey': 'Merchant Private Key',
   'admin.settings.payment.field_platformPublicKey': 'Platform Public Key',
   'admin.settings.payment.validationFieldRequired': '{field} is required',
@@ -177,27 +181,38 @@ describe('PaymentProviderDialog EasyPay API versions', () => {
     const version = wrapper.getComponent('#payment-provider-apiVersion')
     expect(version.props('modelValue')).toBe('v2')
     expect(version.props('disabled')).toBe(false)
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('QR Code')
     await wrapper.get('input[required]').setValue('EasyPay')
     await wrapper.get('#payment-provider-pid').setValue('1001')
     await wrapper.get('#payment-provider-apiBase').setValue('https://pay.example.com')
 
+    const hostedCheckout = () => wrapper.findAll('button[aria-pressed]').find(button => button.text() === 'Hosted Checkout')
+    expect(hostedCheckout()).toBeDefined()
+    await hostedCheckout()!.trigger('click')
+    expect(wrapper.text()).toContain(messages['admin.settings.payment.easyPayV2RedirectHint'])
+
     version.vm.$emit('update:modelValue', 'v1')
     await nextTick()
+    expect(wrapper.findAll('button[aria-pressed]').map(button => button.text())).toEqual(['QR Code', 'Popup'])
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('QR Code')
+    expect(wrapper.text()).not.toContain(messages['admin.settings.payment.easyPayV2RedirectHint'])
     expect(wrapper.find('#payment-provider-merchantPrivateKey').exists()).toBe(false)
     expect(wrapper.find('#payment-provider-platformPublicKey').exists()).toBe(false)
     await wrapper.get('#payment-provider-pkey').setValue('synthetic-md5-secret')
     await wrapper.get('form').trigger('submit')
     const v1 = wrapper.emitted('save')?.[0]?.[0]
-    expect(v1).toMatchObject({ config: { apiVersion: 'v1', pkey: 'synthetic-md5-secret', refundSuccessCode: '1' } })
+    expect(v1).toMatchObject({ payment_mode: 'qrcode', config: { apiVersion: 'v1', pkey: 'synthetic-md5-secret', refundSuccessCode: '1' } })
 
     version.vm.$emit('update:modelValue', 'v2')
     await nextTick()
     expect(wrapper.find('#payment-provider-pkey').exists()).toBe(false)
     await wrapper.get('#payment-provider-merchantPrivateKey').setValue('synthetic-merchant-private-key')
     await wrapper.get('#payment-provider-platformPublicKey').setValue('synthetic-platform-public-key')
+    await hostedCheckout()!.trigger('click')
     await wrapper.get('form').trigger('submit')
     const v2 = wrapper.emitted('save')?.[1]?.[0] as { config: Record<string, string> }
     expect(v2).toMatchObject({
+      payment_mode: 'redirect',
       refund_enabled: false,
       allow_user_refund: false,
       config: {
@@ -210,6 +225,26 @@ describe('PaymentProviderDialog EasyPay API versions', () => {
     })
     expect(v2.config).not.toHaveProperty('pkey')
     expect(v2.config).not.toHaveProperty('refundSuccessCode')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['qrcode', 'QR Code'],
+    ['popup', 'Popup'],
+    ['redirect', 'Hosted Checkout'],
+  ])('retains the saved V2 mode %s when editing', async (mode, label) => {
+    const provider = providerFactory({
+      provider_key: 'easypay', name: 'EasyPay', supported_types: ['alipay'],
+      config: { apiVersion: 'v2', pid: '1001', apiBase: 'https://pay.example.com' },
+      payment_mode: mode,
+    })
+    const wrapper = mountDialog({ editing: provider })
+    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    await nextTick()
+
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toBe(label)
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ payment_mode: mode })
     wrapper.unmount()
   })
 

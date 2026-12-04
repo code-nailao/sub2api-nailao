@@ -62,10 +62,8 @@ export function isBuiltInWxpayMethod(type: string): boolean {
 /** Payment mode constants */
 export const PAYMENT_MODE_QRCODE = 'qrcode'
 export const PAYMENT_MODE_POPUP = 'popup'
-/** Alipay-only: skip FACE_TO_FACE_PAYMENT precreate and open the Alipay
- * checkout page in a new tab instead. Backend `alipay.go` matches on this
- * literal (case-insensitive); other values fall back to the default
- * precreate→pagepay flow. */
+/** Hosted checkout mode: Alipay skips precreate, while EasyPay V2 uses its
+ * signed page payment endpoint. Also used by the native USDT provider. */
 export const PAYMENT_MODE_REDIRECT = 'redirect'
 
 export const PAYMENT_CURRENCY_OPTIONS: TypeOption[] = [

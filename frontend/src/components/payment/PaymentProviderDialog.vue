@@ -46,6 +46,7 @@
               v-for="mode in paymentModeOptions"
               :key="mode.value"
               type="button"
+              :aria-pressed="form.payment_mode === mode.value"
               @click="form.payment_mode = mode.value"
               :class="[
                 'rounded-lg border px-2.5 py-1 text-xs font-medium transition-all',
@@ -73,6 +74,9 @@
             >{{ pt.label }}</button>
           </div>
         </div>
+        <p v-if="easyPayV2 && form.payment_mode === PAYMENT_MODE_REDIRECT" class="basis-full text-xs text-gray-500 dark:text-gray-400">
+          {{ t('admin.settings.payment.easyPayV2RedirectHint') }}
+        </p>
       </div>
 
       <div v-if="nameableTypes.length" class="space-y-2">
@@ -391,10 +395,10 @@ function providerSupportsPaymentMode(providerKey: string): boolean {
 
 /** Allowed payment_mode values per provider. Used to coerce DB values
  * from a different provider (or stale data) back to the default. */
-function isValidPaymentMode(providerKey: string, mode: string): boolean {
+function isValidPaymentMode(providerKey: string, mode: string, easyPayV2: boolean): boolean {
   if (providerKey === 'bepusdt') return mode === PAYMENT_MODE_REDIRECT
   if (providerKey === 'easypay') {
-    return mode === PAYMENT_MODE_QRCODE || mode === PAYMENT_MODE_POPUP
+    return mode === PAYMENT_MODE_QRCODE || mode === PAYMENT_MODE_POPUP || (easyPayV2 && mode === PAYMENT_MODE_REDIRECT)
   }
   if (providerKey === 'alipay') {
     return mode === '' || mode === PAYMENT_MODE_REDIRECT
@@ -485,6 +489,7 @@ const providerWebhookHint = computed(() =>
 
 const callbackPaths = computed(() => PROVIDER_CALLBACK_PATHS[form.provider_key] || null)
 
+const easyPayV2 = computed(() => form.provider_key === 'easypay' && easyPayAPIVersion.value === 'v2')
 const supportsPaymentMode = computed(() => providerSupportsPaymentMode(form.provider_key))
 
 const paymentModeOptions = computed(() => {
@@ -496,10 +501,14 @@ const paymentModeOptions = computed(() => {
       { value: PAYMENT_MODE_REDIRECT, label: t('admin.settings.payment.modeRedirect') },
     ]
   }
-  return [
+  const options = [
     { value: PAYMENT_MODE_QRCODE, label: t('admin.settings.payment.modeQRCode') },
     { value: PAYMENT_MODE_POPUP, label: t('admin.settings.payment.modePopup') },
   ]
+  if (easyPayV2.value) {
+    options.push({ value: PAYMENT_MODE_REDIRECT, label: t('admin.settings.payment.easyPayV2RedirectMode') })
+  }
+  return options
 })
 
 const availableTypes = computed(() => {
@@ -522,7 +531,6 @@ const availableTypes = computed(() => {
   )
 })
 
-const easyPayV2 = computed(() => form.provider_key === 'easypay' && easyPayAPIVersion.value === 'v2')
 const providerConfigFields = computed(() => easyPayV2.value
   ? EASYPAY_V2_CONFIG_FIELDS
   : PROVIDER_CONFIG_FIELDS[form.provider_key] || [])
@@ -657,6 +665,9 @@ function onKeyChange() {
 function onEasyPayVersionChange(version: SelectOption['value']) {
   if (props.editing || (version !== 'v1' && version !== 'v2')) return
   easyPayAPIVersion.value = version
+  if (!isValidPaymentMode(form.provider_key, form.payment_mode, easyPayV2.value)) {
+    form.payment_mode = defaultPaymentMode(form.provider_key)
+  }
   if (version === 'v2') {
     form.refund_enabled = false
     form.allow_user_refund = false
@@ -884,18 +895,17 @@ function loadProvider(provider: ProviderInstance) {
     ? [...provider.supported_types]
     : []
   form.enabled = provider.enabled
-  // Coerce to a valid value for this provider. Guards against stale data
-  // (e.g. "popup" written by an older client) showing up as an unselected
-  // button in the dialog.
-  form.payment_mode = isValidPaymentMode(provider.provider_key, provider.payment_mode || '')
-    ? (provider.payment_mode || '')
-    : defaultPaymentMode(provider.provider_key)
   form.refund_enabled = provider.refund_enabled
   form.allow_user_refund = provider.allow_user_refund
   clearConfig()
   if (provider.provider_key === 'easypay') {
     easyPayAPIVersion.value = provider.config?.apiVersion?.trim().toLowerCase() === 'v2' ? 'v2' : 'v1'
   }
+  // Use the stored protocol when deciding whether to preserve a payment mode.
+  const mode = provider.payment_mode || ''
+  form.payment_mode = isValidPaymentMode(provider.provider_key, mode, easyPayV2.value)
+    ? mode
+    : defaultPaymentMode(provider.provider_key)
   // Pre-fill config from API response. Backend omits sensitive fields entirely,
   // so those inputs stay blank — submitting blank preserves the stored secret.
   if (provider.config) {

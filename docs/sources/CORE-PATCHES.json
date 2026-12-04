@@ -5418,8 +5418,8 @@
         "payment_method_display_names",
         "easypay_v2_verified_settlement"
       ],
-      "sha256": "e24b22c78acaa743637821f1068fd6996485d3ffb12ed39161c51ea635ba079e",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Edits and clears names for a provider’s selected methods, with one public Stripe name and the existing EasyPay custom editor preserved. Offers V2 RSA configuration for new EasyPay instances, preserves existing protocol and blank secrets, and hides unsupported V2 refund controls."
+      "sha256": "5a53d7beba649f81618c20d348add422c793bc0f1da918376439d39cd8a10cd6",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Edits and clears names for a provider’s selected methods, with one public Stripe name and the existing EasyPay custom editor preserved. Offers V2 RSA configuration for new EasyPay instances, preserves existing protocol and blank secrets, and hides unsupported V2 refund controls. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
     },
     {
       "path": "frontend/src/components/payment/PaymentProviderList.vue",
@@ -5455,8 +5455,8 @@
         "payment_method_display_names",
         "easypay_v2_verified_settlement"
       ],
-      "sha256": "874f689382657795f605fd3f4079fbb0f1b0f3ca8c842b941e22dec620620496",
-      "reason": "Exercises loading, saving and clearing per-method names without changing method identifiers, and the single Stripe naming option. Tests V1 compatibility, V2 defaults and field selection, preserved blank secrets, protocol locking and disabled refund submission."
+      "sha256": "bfa6bf35c652555bc6d814c4310eebca0f02721c78118bc490e559cdb7d6e998",
+      "reason": "Exercises loading, saving and clearing per-method names without changing method identifiers, and the single Stripe naming option. Tests V1 compatibility, V2 defaults and field selection, preserved blank secrets, protocol locking and disabled refund submission. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentProviderList.spec.ts",
@@ -5506,8 +5506,8 @@
         "payment_ethereum_option",
         "easypay_v2_verified_settlement"
       ],
-      "sha256": "808fd9bcf21fe157cb9a9c87af528d57d661fef52847499700637376e615fb8d",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Ethereum to the native provider options already supported by the backend, without enabling any instance automatically. Defines separate RSA private-key and platform-public-key fields for V2 without reusing V1 credentials."
+      "sha256": "5e4ce20e26d5cc18413fe71b09d9b07e2dd5115d9c9126e1f2138c383da1161d",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Ethereum to the native provider options already supported by the backend, without enabling any instance automatically. Defines separate RSA private-key and platform-public-key fields for V2 without reusing V1 credentials. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
     },
     {
       "path": "frontend/src/features/sources/ImageTaskReview.vue",
@@ -6008,8 +6008,8 @@
         "payment_method_recharge_policy",
         "easypay_v2_verified_settlement"
       ],
-      "sha256": "c3bc1bdf98511ad3f41d37d8a1339ce3bceaef7bee689aee8f12280153e5dbb7",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations."
+      "sha256": "79daaf5601588b18c9064e5ec2a4c56cc033566f772f8d5276419a22c2af03ab",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -6144,8 +6144,8 @@
         "payment_method_recharge_policy",
         "easypay_v2_verified_settlement"
       ],
-      "sha256": "1ad24d77533dd86bed35ef35fa63e01e19203ca4983ff525de59eaecad1a4f12",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations."
+      "sha256": "26f9dc63ac4b25c84b94c869e480bc566ea73233289d20e6e64484f51fbe1528",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -7213,8 +7213,8 @@
       "features": [
         "easypay_v2_verified_settlement"
       ],
-      "reason": "Adds signed V2 checkout, original-order lookup and notification verification with strict identities, paid state, refund conflict rejection, safe checkout references and no replay of unknown submissions.",
-      "sha256": "a3ab18ab240877d31d7afd172f40f6730e23479f723c37a652c851b2cdc2be6c"
+      "reason": "Adds signed V2 checkout, original-order lookup and notification verification; explicit hosted redirect signs frozen values without sending a create request; failures expose only fixed diagnostics and never payment evidence.",
+      "sha256": "ff4d0449285a1bd8da14aab4b9006b2238631c04a4645ce0a356a1d2a8e94a47"
     },
     {
       "path": "backend/internal/payment/provider/easypay_v2_sign.go",
@@ -7229,8 +7229,8 @@
       "features": [
         "easypay_v2_verified_settlement"
       ],
-      "reason": "Exercises V2 signing, strict query evidence, checkout ambiguity, refund rejection, unknown-result handling and V1 compatibility with synthetic credentials.",
-      "sha256": "c54a10333164538ccc501ad8b27721b95f09acbd39efc4dd51f7cb57dfea9227"
+      "reason": "Exercises V2 signing, hosted browser checkout without HTTP creation, strict query evidence, bounded failure diagnostics, unknown-result handling and V1 compatibility.",
+      "sha256": "f1d1ed9dc2ad2ae633f833d485534aec91cc1be8da62e30997ccd3e3e609272f"
     },
     {
       "path": "backend/internal/payment/acceptance/easypay_checkout_recovery_postgres_test.go",
@@ -7239,6 +7239,14 @@
       ],
       "reason": "Uses isolated PostgreSQL failure injection and concurrent confirmation to test accepted-checkout recovery and prevent late failure state overwrites.",
       "sha256": "38d99ae28c0aead5f5d84f3c8064e705aa8f9393df76666e79cdcb64fb581355"
+    },
+    {
+      "path": "backend/internal/payment/acceptance/easypay_v2_redirect_postgres_test.go",
+      "features": [
+        "easypay_v2_verified_settlement"
+      ],
+      "reason": "Verifies against isolated PostgreSQL that hosted V2 checkout stores a pending original order without HTTP creation, rejects unpaid or mismatched query evidence, and credits a unique confirmed payment only once.",
+      "sha256": "dc5e37946253002e1bcaeae5f553244c6b87b6fdd69159c14d0e4f6a797911ab"
     }
   ],
   "scope": [
