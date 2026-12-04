@@ -27,7 +27,9 @@ func TestPaymentOrderRechargePricingOnlyReturnsConsistentSnapshot(t *testing.T) 
 	raw, err := json.Marshal(order.ProviderSnapshot)
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(raw, &order.ProviderSnapshot))
-	order.ProviderSnapshot[rechargePricingSnapshotKey].(map[string]any)["private_extension"] = "do-not-return"
+	persisted, ok := order.ProviderSnapshot[rechargePricingSnapshotKey].(map[string]any)
+	require.True(t, ok, "persisted pricing snapshot must decode to a JSON object")
+	persisted["private_extension"] = "do-not-return"
 	got := PaymentOrderRechargePricing(order)
 	require.Equal(t, pricing, got)
 	public, err := json.Marshal(got)
@@ -63,5 +65,7 @@ func TestAttachRechargePricingSnapshotCopiesValue(t *testing.T) {
 	pricing := &RechargePricing{SchemaVersion: 1, FeeRate: "2"}
 	snapshot := attachRechargePricingSnapshot(nil, pricing)
 	pricing.FeeRate = "9"
-	require.Equal(t, "2", snapshot[rechargePricingSnapshotKey].(RechargePricing).FeeRate)
+	frozen, ok := snapshot[rechargePricingSnapshotKey].(RechargePricing)
+	require.True(t, ok, "snapshot must store a pricing value")
+	require.Equal(t, "2", frozen.FeeRate)
 }

@@ -124,11 +124,11 @@ func easyPayV2SigningText(params map[string]string) string {
 	var out strings.Builder
 	for i, k := range keys {
 		if i != 0 {
-			out.WriteByte('&')
+			_ = out.WriteByte('&')
 		}
-		out.WriteString(k)
-		out.WriteByte('=')
-		out.WriteString(params[k])
+		_, _ = out.WriteString(k)
+		_ = out.WriteByte('=')
+		_, _ = out.WriteString(params[k])
 	}
 	return out.String()
 }

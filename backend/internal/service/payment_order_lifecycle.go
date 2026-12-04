@@ -448,20 +448,9 @@ func (s *PaymentService) ExpireTimedOutOrders(ctx context.Context) (int, error) 
 	return n, nil
 }
 
-// getOrderProvider creates a provider using the order's original instance config.
+// getOrdinaryOrderProvider creates a provider using the order's original instance config.
 // Unbound legacy orders require one current database provider supporting their
 // payment type; another process's admin changes must not leave cached credentials.
-func (s *PaymentService) getOrderProvider(ctx context.Context, o *dbent.PaymentOrder) (payment.Provider, error) {
-	b, err := s.classifyPaymentVerification(ctx, o)
-	if err != nil {
-		return nil, err
-	}
-	if verifiedPaymentProvider(b.key) {
-		return s.originalVerifiedGateway(ctx, o, b)
-	}
-	return s.getOrdinaryOrderProvider(ctx, o, b)
-}
-
 func (s *PaymentService) getOrdinaryOrderProvider(ctx context.Context, o *dbent.PaymentOrder, b paymentVerificationBinding) (payment.Provider, error) {
 	inst := b.instance
 	var err error

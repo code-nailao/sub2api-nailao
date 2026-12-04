@@ -135,7 +135,10 @@ func TestLegacyOrderFallbackUsesCurrentMerchantAfterAnotherInstanceChange(t *tes
 	require.NoError(t, err)
 	createCrossInstanceStripe(t, client, "current", "whsec_current_test")
 	order := &dbent.PaymentOrder{ID: 44, PaymentType: payment.TypeStripe}
-	current, err := serving.getOrderProvider(ctx, order)
+	binding, err := serving.classifyPaymentVerification(ctx, order)
+	require.NoError(t, err)
+	require.False(t, verifiedPaymentProvider(binding.key))
+	current, err := serving.getOrdinaryOrderProvider(ctx, order, binding)
 	require.NoError(t, err)
 	body, headers := signedCrossInstanceStripe("whsec_current_test")
 	_, err = current.VerifyNotification(ctx, body, headers)
@@ -145,7 +148,10 @@ func TestLegacyOrderFallbackUsesCurrentMerchantAfterAnotherInstanceChange(t *tes
 	require.Error(t, err)
 
 	createCrossInstanceStripe(t, client, "ambiguous", "whsec_ambiguous_test")
-	_, err = serving.getOrderProvider(ctx, order)
+	binding, err = serving.classifyPaymentVerification(ctx, order)
+	require.NoError(t, err)
+	require.False(t, verifiedPaymentProvider(binding.key))
+	_, err = serving.getOrdinaryOrderProvider(ctx, order, binding)
 	require.ErrorContains(t, err, "ambiguous")
 }
 

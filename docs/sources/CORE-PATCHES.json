@@ -1217,7 +1217,7 @@
         "payment_evidence_hardening",
         "easypay_v2_verified_settlement"
       ],
-      "sha256": "16121dfd5edc811f01c9c32d0b0d0c4d0f1454233ce7d536c50cf028fec4f396",
+      "sha256": "355b38c24e10bab614806b90c56b82d2f25f04e0a13f91d38405545fd3ab8866",
       "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Uses the shared HTTPS endpoint validation during construction, so invalid gateways are rejected when enabling an instance and before any new payment can be created. Dispatches explicit V2 instances to RSA authentication while retaining V1 defaults and rejecting protocol fallback and unsupported V2 refunds."
     },
     {
@@ -4025,8 +4025,8 @@
         "verified_native_payment",
         "easypay_v1_verified_settlement"
       ],
-      "sha256": "db728114cbf65e893bc305ea7a624044614b4be58ab560893dfca46d299ef02b",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "123fe601d59ed535953bf5e8f638d7caa8c76b19df059979102db533791127c7",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Removes an unused wrapper while keeping production provider selection and verification unchanged."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle_test.go",
@@ -4054,11 +4054,11 @@
     },
     {
       "path": "backend/internal/service/payment_provider_cross_instance_test.go",
-      "sha256": "55363efc88b97c0682295c4f718374adf440cad216741ecc882637413581188c",
+      "sha256": "fc7a22ae40eb1532e67e0936a540f03ff8d13c73bd34f43bbc95d44ff2ee95b3",
       "features": [
         "cross_instance_payment_provider"
       ],
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Tests for this behaviour."
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Tests for this behaviour. Exercises the production classification and ordinary-provider selection path after removing its unused wrapper."
     },
     {
       "path": "backend/internal/service/payment_resume_lookup_test.go",
@@ -7024,7 +7024,7 @@
         "payment_method_recharge_policy"
       ],
       "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
-      "sha256": "ea8d52fb5adf81b1ff009c6e03d636b0a6d20765332e7167cdbbe0d67e593f85"
+      "sha256": "e5aae579e2fdb703558efcbbe48f6a82484d6993844894e0395ea842380665af"
     },
     {
       "path": "backend/internal/service/sources_payment_quote.go",
@@ -7222,7 +7222,7 @@
         "easypay_v2_verified_settlement"
       ],
       "reason": "Parses RSA credentials and verifies SHA-256 signatures and timestamps over strict unambiguous protocol fields.",
-      "sha256": "e29b15c3cc4cc4989b4c6a3209092c7748f9a155e073480c30474cc88fc76737"
+      "sha256": "73c9964f75c14078f3480e6bcebc51516efa4a1e9700af712be135213b5827dc"
     },
     {
       "path": "backend/internal/payment/provider/easypay_v2_test.go",

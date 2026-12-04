@@ -613,7 +613,9 @@ func easyPayNotifyFieldName(field string) bool {
 		return false
 	}
 	for _, c := range field {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '-', c == '.':
+		default:
 			return false
 		}
 	}
