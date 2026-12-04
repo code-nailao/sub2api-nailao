@@ -136,23 +136,22 @@ type AccountDuplicateRepository interface {
 	CreateWithAccountGroups(ctx context.Context, account *Account, groups []AccountGroup) error
 }
 
-// AccountBillingSettingsRepository applies an admin edit without overwriting a
-// rate_multiplier that a successful upstream probe synchronized after the edit
-// form was loaded. A nil rateMultiplier means the request did not edit it.
+// AccountBillingSettingsUpdate carries explicit edits to fields shared with the billing probe.
+// Omitted fields retain the values in the locked row.
+type AccountBillingSettingsUpdate struct {
+	ProbeEnabled, RateSyncEnabled, GroupSyncEnabled *bool
+	RateMultiplier                                  *float64
+	SetName, SetNotes                               bool
+}
+
 type AccountBillingSettingsRepository interface {
-	UpdateWithAccountBillingSettings(
-		ctx context.Context,
-		account *Account,
-		probeEnabled *bool,
-		rateSyncEnabled *bool,
-		rateMultiplier *float64,
-	) error
+	UpdateWithAccountBillingSettings(context.Context, *Account, AccountBillingSettingsUpdate) error
 }
 
 // AccountRequestSpeedRepository persists the native account edit, exact group
 // bindings and fixed-upstream tier assignments in a single transaction.
 type AccountRequestSpeedRepository interface {
-	UpdateWithRequestSpeedGroups(ctx context.Context, account *Account, groupIDs *[]int64, mappings *map[string][]string, probeEnabled, rateSyncEnabled *bool, rateMultiplier *float64) error
+	UpdateWithRequestSpeedGroups(ctx context.Context, account *Account, groupIDs *[]int64, mappings *map[string][]string, settings AccountBillingSettingsUpdate) error
 }
 
 // AdminAccountRepository makes the account-duplication write capability an explicit
@@ -433,7 +432,8 @@ func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccount
 		if !requestSpeedAtomicSupported {
 			return nil, ErrAccountRequestSpeedUnavailable
 		}
-		if err := requestSpeedUpdater.UpdateWithRequestSpeedGroups(ctx, account, req.GroupIDs, mappings, nil, nil, account.RateMultiplier); err != nil {
+		settings := AccountBillingSettingsUpdate{SetName: req.Name != nil, SetNotes: req.Notes != nil}
+		if err := requestSpeedUpdater.UpdateWithRequestSpeedGroups(ctx, account, req.GroupIDs, mappings, settings); err != nil {
 			return nil, err
 		}
 		return account, nil

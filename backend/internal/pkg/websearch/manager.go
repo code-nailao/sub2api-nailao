@@ -355,22 +355,28 @@ func (m *Manager) rollbackQuota(ctx context.Context, cfg ProviderConfig) {
 // TestSearch executes an admin search without reserving quota. As in normal
 // searches, an unknown outcome stops provider selection. A confirmed pre-send
 // failure or an HTTP 401 authentication rejection can fall back.
+// Confirmed failures retain their details for the administrator.
 func (m *Manager) TestSearch(ctx context.Context, req SearchRequest) (*SearchResponse, string, error) {
 	if strings.TrimSpace(req.Query) == "" {
 		return nil, "", fmt.Errorf("websearch: empty search query")
 	}
+	var failures []error
 	for _, cfg := range m.configs {
 		if !m.isProviderAvailable(cfg) {
 			continue
 		}
 		resp, err := m.executeSearch(ctx, cfg, req)
 		if err != nil {
+			failures = append(failures, err)
 			if errors.Is(err, ErrSearchOutcomeUnknown) {
-				return nil, "", err
+				return nil, "", fmt.Errorf("websearch: provider search stopped: %w", errors.Join(failures...))
 			}
 			continue
 		}
 		return resp, cfg.Type, nil
+	}
+	if len(failures) > 0 {
+		return nil, "", fmt.Errorf("websearch: all providers failed: %w", errors.Join(failures...))
 	}
 	return nil, "", fmt.Errorf("websearch: no available provider")
 }

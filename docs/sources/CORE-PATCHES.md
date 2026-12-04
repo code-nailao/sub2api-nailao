@@ -169,6 +169,14 @@ GPT-6.2 价卡的 Ultrafast 倍率留空时，按本仓库既有售价固定为 
 
 强制工具调用（`deepseek_forced_tool_choice.go`，在 `openai_gateway_cc_pipeline.go` 的 Chat Completions 共用出站点调用一次）：DeepSeek 默认开启思考，并在思考开启时拒绝强制的 `tool_choice`（`required` 或指定函数）。对这类请求关闭思考并去掉 `reasoning_effort`，保留客户端要求的工具调用；`auto`、`none`、未设置以及其他上游的请求字节不变。三种入站协议都经过这个出站点。
 
+### 付费请求的连接重置与准入审查
+
+标签：`paid_submission_no_replay`、`admission_only_content_moderation`。
+
+原生 HTTP Responses 复用出站传输跟踪。连接重置时，只允许在明确未发送且没有上游响应、没有提交客户端结果的情况下，以新请求在同一账号重试一次。关闭传输层对已写出 POST 正文的自动重播。对可能已送达的请求和已经取得上游响应头但未完整结束的 SSE，停止同账号重试与换号；响应头仍可写时返回 `X-Should-Retry: false`。这不改变对明确上游拒绝的既有处理，也不改变既有计费规则。
+
+启用账号审查豁免时，普通网关请求仍使用上游的选号后审查。异步图片生成、编辑和独立工具在受理路径没有选号后补查，有效的内容审查在创建任务、预留和工具调用前完成。
+
 ### 工作台、Canvas 与智商检测嵌入
 
 标签：`embedded_session_recovery`、`canvas_embedded058`、`studio_compact_host_shell`、`studio_conditional_key_name`、`studio_release056`、`intelligence_embed`。

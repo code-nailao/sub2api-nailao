@@ -50,6 +50,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnLaterTurn429FailsOverBeforeClientWrite(t *te
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", payload, len(payload),
 		"gpt-5.6-sol", "", "", "", "", 281,
+		nil,
 		func([]byte) error {
 			writes++
 			return nil
@@ -78,7 +79,7 @@ func TestProxyOpenAIWSHTTPBridgeImageSubmissionTimeoutIsTerminal(t *testing.T) {
 	var messages []string
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		c.Request.Context(), c, account, "fixture-token", payload, len(payload),
-		"gpt-5", "", "", "", "", 1,
+		"gpt-5", "", "", "", "", 1, nil,
 		func(b []byte) error { messages = append(messages, string(b)); return nil },
 	)
 	require.Nil(t, result)
@@ -111,6 +112,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnLaterTurnDoesNotFailOverAfterDownstreamOutpu
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "sk-test", payload, len(payload),
 		"gpt-5", "", "", "", "", 281,
+		nil,
 		func(message []byte) error {
 			writes = append(writes, append([]byte(nil), message...))
 			return nil

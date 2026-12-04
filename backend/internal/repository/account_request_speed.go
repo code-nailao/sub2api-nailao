@@ -54,7 +54,7 @@ func validateLockedAccountRequestSpeeds(ctx context.Context, client *dbent.Clien
 	return nil
 }
 
-func (r *accountRepository) UpdateWithRequestSpeedGroups(ctx context.Context, account *service.Account, groupIDs *[]int64, mappings *map[string][]string, probeEnabled, rateSyncEnabled *bool, rateMultiplier *float64) error {
+func (r *accountRepository) UpdateWithRequestSpeedGroups(ctx context.Context, account *service.Account, groupIDs *[]int64, mappings *map[string][]string, settings service.AccountBillingSettingsUpdate) error {
 	if account == nil {
 		return service.ErrAccountNilInput
 	}
@@ -128,7 +128,7 @@ func (r *accountRepository) UpdateWithRequestSpeedGroups(ctx context.Context, ac
 	}
 	// Native account changes and exact group assignments share this transaction.
 	account.GroupIDs = append([]int64(nil), nextIDs...)
-	if err := scoped.updateAccount(ctx, account, probeEnabled, rateSyncEnabled, rateMultiplier); err != nil {
+	if err := scoped.updateAccount(ctx, account, settings); err != nil {
 		return err
 	}
 	removed := []int64{}

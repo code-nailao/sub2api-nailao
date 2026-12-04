@@ -59,7 +59,7 @@ func TestRequestSpeedWSHTTPBridgeKeepsSupplierTierAndStripsClient(t *testing.T) 
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil).WithContext(ctx)
 			payload := []byte(`{"type":"response.create","model":"gpt-6.1-sol","stream":true,"service_tier":"flex","input":"hi"}`)
-			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "sk-fixed-test", payload, len(payload), "gpt-6.1-sol", "", "", "", "", 1, func([]byte) error { return nil })
+			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "sk-fixed-test", payload, len(payload), "gpt-6.1-sol", "", "", "", "", 1, nil, func([]byte) error { return nil })
 			require.NoError(t, err)
 			require.NotNil(t, result)
 			require.False(t, gjson.GetBytes(upstream.lastBody, "service_tier").Exists())
@@ -186,7 +186,7 @@ func TestRequestSpeedWSHTTPBridgeRejectsWrongAccountAndModelBeforeSend(t *testin
 			upstream := &httpUpstreamRecorder{}
 			svc := &OpenAIGatewayService{httpUpstream: upstream}
 			body := []byte(fmt.Sprintf(`{"type":"response.create","model":%q,"input":"hi"}`, test.model))
-			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, nil, fixedSpeedWSAccount(test.accountTier), "sk-fixed-test", body, len(body), test.model, "", "", "", "", 1, func([]byte) error { return nil })
+			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, nil, fixedSpeedWSAccount(test.accountTier), "sk-fixed-test", body, len(body), test.model, "", "", "", "", 1, nil, func([]byte) error { return nil })
 			require.Error(t, err)
 			require.Nil(t, result)
 			require.Empty(t, upstream.lastBody)
