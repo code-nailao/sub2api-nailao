@@ -57,7 +57,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 	require.Equal(t, oldID, service.AccountWalletIdentity(a))
 	// 真实编辑保存路径（旧表单不含明文Key，由service已合并保留）改变model_mapping。
 	a.Credentials["model_mapping"] = map[string]any{"old": "old", "new": "new"}
-	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, a, nil, nil, nil))
+	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, a, service.AccountBillingSettingsUpdate{}))
 	a, err = repo.GetByID(ctx, a.ID)
 	require.NoError(t, err)
 	newID := service.AccountWalletIdentity(a)
@@ -89,7 +89,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = concurrentTx.Rollback() })
 	a.Credentials["model_mapping"] = map[string]any{"concurrent": "concurrent"}
-	require.NoError(t, repo.UpdateWithAccountBillingSettings(dbent.NewTxContext(ctx, concurrentTx), a, nil, nil, nil))
+	require.NoError(t, repo.UpdateWithAccountBillingSettings(dbent.NewTxContext(ctx, concurrentTx), a, service.AccountBillingSettingsUpdate{}))
 	type completion struct {
 		ok  bool
 		err error
@@ -166,7 +166,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 		_, _ = integrationDB.ExecContext(ctx, `DROP TRIGGER IF EXISTS wallet_edit_fail_fixture ON sources_account_wallet_snapshots; DROP FUNCTION IF EXISTS wallet_edit_fail_fixture()`)
 	})
 	a.Credentials["model_mapping"] = map[string]any{"rejected": "rejected"}
-	require.ErrorContains(t, repo.UpdateWithAccountBillingSettings(ctx, a, nil, nil, nil), "wallet fixture snapshot rejected")
+	require.ErrorContains(t, repo.UpdateWithAccountBillingSettings(ctx, a, service.AccountBillingSettingsUpdate{}), "wallet fixture snapshot rejected")
 	_, err = integrationDB.ExecContext(ctx, `DROP TRIGGER wallet_edit_fail_fixture ON sources_account_wallet_snapshots; DROP FUNCTION wallet_edit_fail_fixture()`)
 	require.NoError(t, err)
 	a, err = repo.GetByID(ctx, a.ID)
@@ -183,7 +183,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 	tx, err := testEntClient(t).Tx(ctx)
 	require.NoError(t, err)
 	a.Credentials["model_mapping"] = map[string]any{"rollback": "rollback"}
-	require.NoError(t, repo.UpdateWithAccountBillingSettings(dbent.NewTxContext(ctx, tx), a, nil, nil, nil))
+	require.NoError(t, repo.UpdateWithAccountBillingSettings(dbent.NewTxContext(ctx, tx), a, service.AccountBillingSettingsUpdate{}))
 	require.NoError(t, tx.Rollback())
 	current, err := repo.GetByID(ctx, a.ID)
 	require.NoError(t, err)
@@ -200,7 +200,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 		return nil
 	}))
 	current.Credentials["model_mapping"] = map[string]any{"third": "third"}
-	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, current, nil, nil, nil))
+	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, current, service.AccountBillingSettingsUpdate{}))
 	state, err = registry.Read(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "unverified-old-identity", state.Members[a.ID].Identity)
@@ -219,7 +219,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 	}))
 	bound := service.AccountWalletIdentity(current)
 	current.Credentials["api_key"] = "rotated-key"
-	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, current, nil, nil, nil))
+	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, current, service.AccountBillingSettingsUpdate{}))
 	state, err = registry.Read(ctx)
 	require.NoError(t, err)
 	require.Equal(t, bound, state.Members[a.ID].Identity)
@@ -241,7 +241,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	current.Credentials["model_mapping"] = map[string]any{"unbound": "unbound"}
-	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, current, nil, nil, nil))
+	require.NoError(t, repo.UpdateWithAccountBillingSettings(ctx, current, service.AccountBillingSettingsUpdate{}))
 	state, err = registry.Read(ctx)
 	require.NoError(t, err)
 	require.Empty(t, state.Members[a.ID].WalletID)
@@ -263,7 +263,7 @@ func TestWalletModelRefreshSavePreservesLegacyReaderAndCAS(t *testing.T) {
 	require.NoError(t, err)
 	current.Credentials["model_mapping"] = map[string]any{"blocked": "blocked"}
 	start := time.Now()
-	require.Error(t, repo.UpdateWithAccountBillingSettings(ctx, current, nil, nil, nil))
+	require.Error(t, repo.UpdateWithAccountBillingSettings(ctx, current, service.AccountBillingSettingsUpdate{}))
 	require.Less(t, time.Since(start), 5*time.Second)
 	require.NoError(t, blockedTx.Rollback())
 	current, err = repo.GetByID(ctx, a.ID)

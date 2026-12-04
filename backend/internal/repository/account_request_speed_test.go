@@ -43,7 +43,7 @@ func TestAccountRequestSpeedUpdateRejectsDisabledBeforeNativeWrite(t *testing.T)
 	mock.ExpectQuery(`SELECT .* FROM "groups"`).WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "request_speed_selection_enabled"}).AddRow(2, service.PlatformOpenAI, false))
 	mock.ExpectRollback()
 	mappings := map[string][]string{"2": {"fast"}}
-	err = r.UpdateWithRequestSpeedGroups(context.Background(), &service.Account{ID: 8, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}, nil, &mappings, nil, nil, nil)
+	err = r.UpdateWithRequestSpeedGroups(context.Background(), &service.Account{ID: 8, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}, nil, &mappings, service.AccountBillingSettingsUpdate{})
 	require.ErrorIs(t, err, service.ErrAccountRequestSpeedDisabled)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
