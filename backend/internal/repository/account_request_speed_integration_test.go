@@ -34,7 +34,7 @@ func TestNativeAccountRequestSpeedAtomicMappingsAndMembership(t *testing.T) {
 	require.Equal(t, map[string][]string{firstID: {"fast"}, secondID: {"fast"}}, loaded.RequestSpeedTiersByGroup)
 	loaded.Name = "must not be written"
 	invalid := map[string][]string{ordinaryID: {"fast"}}
-	err = r.UpdateWithRequestSpeedGroups(ctx, loaded, nil, &invalid, nil, nil, nil)
+	err = r.UpdateWithRequestSpeedGroups(ctx, loaded, nil, &invalid, service.AccountBillingSettingsUpdate{SetName: true})
 	require.ErrorIs(t, err, service.ErrAccountRequestSpeedDisabled)
 	after, err := r.GetByID(ctx, a.ID)
 	require.NoError(t, err)
@@ -45,7 +45,7 @@ func TestNativeAccountRequestSpeedAtomicMappingsAndMembership(t *testing.T) {
 	// for retained groups and drops only the detached group's mapping.
 	ids := []int64{second.ID, ordinary.ID}
 	after.Name = "atomic saved name"
-	require.NoError(t, r.UpdateWithRequestSpeedGroups(ctx, after, &ids, nil, nil, nil, nil))
+	require.NoError(t, r.UpdateWithRequestSpeedGroups(ctx, after, &ids, nil, service.AccountBillingSettingsUpdate{SetName: true}))
 	after, err = r.GetByID(ctx, a.ID)
 	require.NoError(t, err)
 	require.Equal(t, "atomic saved name", after.Name)
@@ -85,7 +85,7 @@ func TestNativeAccountRequestSpeedPreservesOAuthOnlyAdmission(t *testing.T) {
 	loaded.Name = "must roll back"
 	ids := []int64{g.ID}
 	empty := map[string][]string{}
-	err = r.UpdateWithRequestSpeedGroups(ctx, loaded, &ids, &empty, nil, nil, nil)
+	err = r.UpdateWithRequestSpeedGroups(ctx, loaded, &ids, &empty, service.AccountBillingSettingsUpdate{SetName: true})
 	require.ErrorIs(t, err, service.ErrAccountRequestSpeedOAuthOnly, "empty mapping must not bypass native OAuth-only membership rule")
 	after, err := r.GetByID(ctx, a.ID)
 	require.NoError(t, err)
@@ -111,7 +111,7 @@ func TestNativeAccountRequestSpeedRejectsMultipleFixedTiersAtomically(t *testing
 		require.NoError(t, err)
 		loaded.Name = "must not be written"
 		mappings := map[string][]string{strconv.FormatInt(g.ID, 10): tiers}
-		err = r.UpdateWithRequestSpeedGroups(ctx, loaded, nil, &mappings, nil, nil, nil)
+		err = r.UpdateWithRequestSpeedGroups(ctx, loaded, nil, &mappings, service.AccountBillingSettingsUpdate{SetName: true})
 		require.ErrorIs(t, err, service.ErrAccountRequestSpeedInvalid)
 		after, err := r.GetByID(ctx, a.ID)
 		require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestNativeAccountRequestSpeedCrossGroupConsistency(t *testing.T) {
 	loaded.Name = "must not be written"
 	mapID := func(id int64) string { return strconv.FormatInt(id, 10) }
 	conflicting := map[string][]string{mapID(one.ID): {"fast"}, mapID(two.ID): {"ultrafast"}}
-	err = r.UpdateWithRequestSpeedGroups(ctx, loaded, nil, &conflicting, nil, nil, nil)
+	err = r.UpdateWithRequestSpeedGroups(ctx, loaded, nil, &conflicting, service.AccountBillingSettingsUpdate{SetName: true})
 	require.ErrorIs(t, err, service.ErrAccountRequestSpeedInvalid)
 	after, err := r.GetByID(ctx, a.ID)
 	require.NoError(t, err)
@@ -151,7 +151,7 @@ func TestNativeAccountRequestSpeedCrossGroupConsistency(t *testing.T) {
 	require.NoError(t, err)
 	ids := []int64{one.ID, two.ID}
 	after.Name = "saved without changing disabled metadata"
-	require.NoError(t, r.UpdateWithRequestSpeedGroups(ctx, after, &ids, nil, nil, nil, nil))
+	require.NoError(t, r.UpdateWithRequestSpeedGroups(ctx, after, &ids, nil, service.AccountBillingSettingsUpdate{SetName: true}))
 	after, err = r.GetByID(ctx, a.ID)
 	require.NoError(t, err)
 	require.Equal(t, "saved without changing disabled metadata", after.Name)

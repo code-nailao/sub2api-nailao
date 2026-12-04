@@ -75,8 +75,20 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 			return nil
 		}
 	}
+	legacyInput := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
+	if strings.TrimSpace(stage) == "subsequent_turn" {
+		legacyInput.AccountID = boundAccountIDFromGinContext(c)
+	}
+	deferredLegacy := c.Request.URL != nil && !requiresImmediateModeration(c.Request.URL.Path) &&
+		deferAccountModerationIfNeeded(c, reqLog, legacy, legacyInput)
 	if coordinator == nil {
-		legacyDecision := runContentModeration(c, reqLog, legacy, apiKey, subject, protocol, model, body)
+		if deferredLegacy {
+			if cacheCompletion {
+				c.Set(securityAuditCompletedContextKey, true)
+			}
+			return &securityaudit.Decision{Kind: securityaudit.DecisionAllow, HTTPStatus: http.StatusOK, AllowNextStage: true}
+		}
+		legacyDecision := runContentModerationWithInput(c.Request.Context(), reqLog, legacy, legacyInput)
 		if legacyDecision == nil {
 			return nil
 		}
@@ -94,7 +106,9 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 		}
 		return &decision
 	}
-	request := buildSecurityAuditRequest(c, apiKey, subject, protocol, model, body, stage)
+	request := buildSecurityAuditRequestFromLegacy(apiKey, legacyInput, body, stage)
+	request.AccountID = legacyInput.AccountID
+	request.SkipLegacy = deferredLegacy
 	if isSecurityAuditWebSocketStage(request.Stage) {
 		if turnNo, ok := securityAuditWSTurn(c); ok {
 			bodyHash := sha256.Sum256(body)
@@ -124,6 +138,17 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 	}
 	logSecurityAuditDone(reqLog, request, decision, false)
 	return &decision
+}
+
+// These entry points audit at admission, before any job, hold, or tool call.
+// They do not run a selected-account check in that admission path.
+func requiresImmediateModeration(path string) bool {
+	path = strings.TrimRight(path, "/")
+	switch strings.TrimPrefix(path, "/v1") {
+	case "/images/generations/async", "/images/edits/async":
+		return true
+	}
+	return strings.HasPrefix(path, "/v1/tools/")
 }
 
 func logSecurityAuditStart(reqLog *zap.Logger, request securityaudit.Request, bodyBytes int, cached bool) {
@@ -157,10 +182,9 @@ func securityAuditWSTurn(c *gin.Context) (int, bool) {
 	return turnNo, ok
 }
 
-func buildSecurityAuditRequest(c *gin.Context, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) securityaudit.Request {
-	legacy := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
+func buildSecurityAuditRequestFromLegacy(apiKey *service.APIKey, legacy service.ContentModerationCheckInput, body []byte, stage string) securityaudit.Request {
 	request := securityaudit.Request{
-		RequestID: legacy.RequestID, UserID: legacy.UserID, UserEmail: legacy.UserEmail,
+		RequestID: legacy.RequestID, AccountID: legacy.AccountID, UserID: legacy.UserID, UserEmail: legacy.UserEmail,
 		APIKeyID: legacy.APIKeyID, APIKeyName: legacy.APIKeyName, GroupID: cloneSecurityAuditGroupID(legacy.GroupID),
 		GroupName: legacy.GroupName, Provider: legacy.Provider, Endpoint: legacy.Endpoint,
 		Protocol: legacy.Protocol, Model: legacy.Model, Body: body, Stage: strings.TrimSpace(stage),

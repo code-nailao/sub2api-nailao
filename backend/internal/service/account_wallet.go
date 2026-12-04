@@ -274,7 +274,7 @@ func (s *AccountWalletReader) fetch(ctx context.Context, a *Account) AccountWall
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Authorization", "Bearer "+a.GetCredential("api_key"))
 	if custom == "" {
-		a.ApplyHeaderOverrides(request.Header)
+		a.ApplyHeaderOverrides(request.Context(), request.Header)
 	}
 	// The same native HTTP client supplies SSRF checks, proxy routing and account transport limits.
 	request = request.WithContext(WithHTTPUpstreamProfile(request.Context(), HTTPUpstreamProfileWallet))
