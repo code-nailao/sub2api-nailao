@@ -106,58 +106,46 @@
           class="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)] lg:gap-16"
         >
           <div class="flex flex-col items-start pt-8 lg:pt-0">
-            <p
-              class="animate-fade-in-up mb-6 inline-flex items-center rounded-full border border-primary-100 bg-primary-50 px-4 py-1.5 text-sm font-medium text-primary-700 dark:border-primary-800/60 dark:bg-primary-950/40 dark:text-primary-200"
-            >
+            <p class="animate-fade-in-up hero-eyebrow">
+              <span class="hero-eyebrow-dot" aria-hidden="true"></span>
               {{ brand.hero_badge }}
             </p>
 
-            <h1
-              class="animate-fade-in-up delay-100 mb-6 text-5xl font-extrabold leading-[1.12] tracking-normal text-slate-950 dark:text-white sm:text-[56px] xl:text-[64px]"
-            >
+            <h1 class="animate-fade-in-up delay-100 hero-title">
               {{ heroTitlePrefix
-              }}<span class="home-title-accent">{{
+              }}<span class="home-title-accent hero-accent-underline">{{
                 heroTitleAccent
               }}</span>
             </h1>
 
-            <p
-              class="animate-fade-in-up delay-200 mb-8 text-lg font-medium text-slate-600 dark:text-dark-200 sm:text-xl"
-            >
+            <p class="animate-fade-in-up delay-200 hero-subtitle">
               {{ brand.hero_subtitle }}
             </p>
 
-            <div
-              class="animate-fade-in-up delay-200 mb-10 flex flex-wrap items-center gap-3"
-            >
-              <div
+            <div class="animate-fade-in-up delay-200 hero-points">
+              <span
                 v-for="highlight in highlights"
                 :key="highlight.label"
-                class="inline-flex items-center gap-1.5 rounded-full border border-primary-100/70 bg-primary-50 px-3 py-1.5 text-primary-700 dark:border-primary-800/60 dark:bg-primary-950/40 dark:text-primary-200"
+                class="hero-point"
               >
-                <span
-                  class="flex h-4 w-4 items-center justify-center rounded-full bg-primary-600 text-slate-950 dark:bg-primary-500"
-                >
-                  <Icon name="check" size="xs" :stroke-width="3" />
-                </span>
-                <span class="text-sm font-medium">{{ highlight.label }}</span>
-              </div>
+                <Icon name="check" size="xs" :stroke-width="3" />
+                {{ highlight.label }}
+              </span>
             </div>
 
-            <div
-              class="animate-fade-in-up delay-300 mb-12 flex w-full flex-col items-center gap-4 sm:w-auto sm:flex-row"
-            >
+            <div class="animate-fade-in-up delay-300 hero-actions">
               <component
                 :is="'a'"
                 v-bind="primaryCtaBinding"
-                class="home-hero-primary"
+                class="home-hero-primary hero-cta"
               >
                 {{ brand.primary_cta_label }}
+                <Icon name="arrowRight" size="sm" class="hero-cta-arrow" />
               </component>
               <component
                 :is="'a'"
                 v-bind="secondaryCtaBinding"
-                class="home-hero-secondary"
+                class="home-hero-secondary hero-cta"
               >
                 {{ brand.secondary_cta_label }}
               </component>
@@ -165,7 +153,7 @@
 
             <div
               v-if="sectionVisible.contacts"
-              class="animate-fade-in-up delay-300 flex w-full flex-col gap-4 sm:w-auto sm:flex-row"
+              class="animate-fade-in-up delay-300 hero-community"
             >
               <component
                 v-for="contact in contacts"
@@ -180,7 +168,7 @@
                       }
                     : {}
                 "
-                class="contact-card group"
+                class="contact-card contact-card-compact group"
               >
                 <span
                   class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-slate-50 text-slate-500 ring-1 ring-slate-100 dark:bg-dark-800 dark:ring-dark-700"
@@ -199,6 +187,7 @@
                     >{{ contact.name }}</span
                   >
                   <span
+                    v-if="contact.account"
                     class="block truncate text-xs text-slate-500 dark:text-dark-300"
                     >{{ contact.account }}</span
                   >
@@ -233,23 +222,25 @@
           <div
             class="animate-fade-in-up delay-200 relative flex w-full justify-center lg:justify-end"
           >
+            <span class="signin-halo" aria-hidden="true"></span>
             <div
-              class="absolute left-1/2 top-1/2 h-[110%] w-[110%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-400/15 blur-[60px] dark:bg-primary-500/10"
-              aria-hidden="true"
-            ></div>
-            <div
-              class="relative z-10 flex w-full max-w-[400px] flex-col items-center rounded-[32px] border border-slate-100/80 bg-white p-8 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.12)] dark:border-dark-700 dark:bg-dark-900 sm:p-10"
+              ref="signinCardRef"
+              class="signin-card relative z-10 flex w-full max-w-[408px] flex-col items-center rounded-[34px] border border-slate-100/80 bg-white p-8 shadow-[0_24px_70px_-24px_rgba(0,0,0,0.16)] dark:border-dark-700/80 dark:bg-dark-900 sm:p-10"
+              @mousemove="handleCardMousemove"
+              @mouseleave="resetCardSpotlight"
             >
+              <span class="signin-card-spot" aria-hidden="true"></span>
               <button
                 type="button"
-                class="scene relative z-10 mb-10 h-48 w-48 cursor-pointer overflow-visible"
+                class="scene relative z-10 mb-9 h-[220px] w-[220px] cursor-pointer overflow-visible"
                 aria-label="打开福利中心"
                 @mousemove="handleCalendarMousemove"
                 @mouseleave="resetCalendarTilt"
                 @click="openWelfare"
               >
+                <span class="calendar-aura" aria-hidden="true"></span>
                 <span
-                  class="calendar-shadow absolute -bottom-6 left-1/2 h-8 w-40 -translate-x-1/2 scale-y-50 rounded-[100%] bg-primary-500/20 blur-xl"
+                  class="calendar-shadow absolute -bottom-7 left-1/2 h-9 w-44 -translate-x-1/2 scale-y-50 rounded-[100%] bg-primary-500/25 blur-xl"
                 ></span>
                 <span
                   ref="calendarPressWrapRef"
@@ -260,32 +251,32 @@
                     class="calendar-3d block h-full w-full"
                   >
                     <span
-                      class="absolute inset-0 rounded-[24px]"
+                      class="absolute inset-x-1 bottom-0 top-[30%] rounded-[26px]"
                       style="
-                        transform: translateZ(-5px);
+                        transform: translateZ(-12px);
                         background: linear-gradient(
                           to bottom,
-                          var(--color-primary-700) 35%,
-                          #f1f5f9 35%
+                          var(--color-primary-800),
+                          #d9cbb4
                         );
                       "
                     ></span>
                     <span
-                      class="absolute inset-0 rounded-[24px] shadow-md"
+                      class="absolute inset-x-2 bottom-0 top-[30%] rounded-[26px] shadow-md"
                       style="
-                        transform: translateZ(-10px);
+                        transform: translateZ(-20px);
                         background: linear-gradient(
                           to bottom,
-                          var(--color-primary-800) 35%,
-                          #e2e8f0 35%
+                          var(--color-primary-900),
+                          #cbbda6
                         );
                       "
                     ></span>
                     <span
-                      class="absolute inset-0 flex rotate-y-back flex-col overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-2xl dark:border-dark-700 dark:bg-dark-900"
+                      class="absolute inset-0 flex rotate-y-back flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-2xl dark:border-dark-700 dark:bg-dark-900"
                     >
                       <span
-                        class="flex h-[35%] items-start justify-around bg-gradient-to-b from-primary-700 to-primary-600 px-6 pt-3 shadow-inner"
+                        class="flex h-[30%] items-start justify-around bg-gradient-to-b from-primary-700 to-primary-600 px-6 pt-3 shadow-inner"
                       >
                         <span
                           class="-mt-5 h-8 w-3 rounded-full border-2 border-white/60 bg-gradient-to-b from-slate-200 to-slate-300"
@@ -295,91 +286,100 @@
                         ></span>
                       </span>
                       <span
-                        class="flex h-[65%] flex-col items-center justify-center bg-primary-50/70 dark:bg-primary-950/30"
+                        class="flex h-[70%] items-center justify-center bg-primary-50/70 dark:bg-primary-950/30"
                       >
                         <span
-                          class="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-primary-100 bg-white shadow-sm dark:border-primary-800 dark:bg-dark-800"
+                          class="text-3xl font-black italic text-primary-500"
+                          >S</span
                         >
-                          <span
-                            class="text-2xl font-black italic text-primary-500"
-                            >S</span
-                          >
-                        </span>
-                        <span
-                          class="mb-1.5 h-1.5 w-16 rounded-full bg-primary-200/70"
-                        ></span>
-                        <span
-                          class="h-1.5 w-10 rounded-full bg-primary-100/80"
-                        ></span>
                       </span>
                     </span>
-                    <span
-                      class="absolute inset-0 flex flex-col overflow-hidden rounded-[24px] border border-slate-100 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-900"
-                      style="transform: translateZ(0px)"
-                    >
-                      <span
-                        class="flex h-[35%] items-start justify-around bg-gradient-to-b from-primary-500 to-primary-700 px-6 pt-3 shadow-inner"
-                      >
-                        <span
-                          class="-mt-4 h-8 w-3.5 rounded-full border-2 border-white bg-gradient-to-b from-slate-100 to-slate-300 shadow-[0_4px_4px_rgba(0,0,0,0.2)]"
-                        ></span>
-                        <span
-                          class="-mt-4 h-8 w-3.5 rounded-full border-2 border-white bg-gradient-to-b from-slate-100 to-slate-300 shadow-[0_4px_4px_rgba(0,0,0,0.2)]"
-                        ></span>
-                      </span>
-                      <span
-                        class="grid h-[65%] grid-cols-4 gap-2 bg-white p-4 dark:bg-dark-900"
-                      >
-                        <span
-                          v-for="index in 8"
-                          :key="index"
-                          class="rounded bg-slate-100/80 dark:bg-dark-800"
-                          :class="
-                            index === 6
-                              ? 'relative flex items-center justify-center border border-primary-200 bg-primary-50 dark:border-primary-700 dark:bg-primary-950/50'
-                              : ''
-                          "
+                    <span class="calendar-face absolute inset-0">
+                      <span class="calendar-band">
+                        <span class="calendar-band-month"
+                          >{{ today.year }} · {{ today.month }}月</span
                         >
-                          <span
-                            v-if="index === 6"
-                            class="h-2.5 w-2.5 rounded-full bg-primary-500 shadow-sm"
-                          ></span>
+                        <span class="calendar-band-day">{{
+                          today.weekday
+                        }}</span>
+                      </span>
+                      <span class="calendar-body">
+                        <span class="calendar-under" aria-hidden="true">
+                          <span class="calendar-under-stamp">
+                            <Icon
+                              name="check"
+                              size="xl"
+                              :stroke-width="4"
+                            />
+                          </span>
+                          <span class="calendar-under-label">TODAY</span>
+                        </span>
+                        <span class="calendar-sheet">
+                          <span class="calendar-date">{{ today.day }}</span>
+                          <span class="calendar-date-label">TODAY</span>
+                          <span class="calendar-dots">
+                            <i
+                              v-for="(label, index) in weekLabels"
+                              :key="label"
+                              :class="{ 'is-today': index === today.weekIndex }"
+                              >{{ label }}</i
+                            >
+                          </span>
                         </span>
                       </span>
                     </span>
+                    <span class="calendar-ring calendar-ring-left"></span>
+                    <span class="calendar-ring calendar-ring-right"></span>
                     <span
                       ref="badgeRef"
-                      class="check-badge absolute -bottom-4 -right-4 flex h-16 w-16 items-center justify-center rounded-full border-[4px] border-white bg-gradient-to-tr from-primary-600 to-primary-400 shadow-[0_10px_25px_rgba(0,0,0,0.18)] dark:border-dark-900"
-                      style="transform: translateZ(35px)"
+                      class="check-badge"
+                      style="transform: translateZ(38px)"
                     >
+                      <span class="badge-ripple"></span>
+                      <span class="badge-ripple badge-ripple-2"></span>
                       <Icon
                         name="check"
                         size="xl"
                         :stroke-width="4"
-                        class="text-white"
+                        class="text-slate-900"
                       />
+                    </span>
+                    <span class="confetti-layer" aria-hidden="true">
+                      <i
+                        v-for="piece in confetti"
+                        :key="piece.id"
+                        :style="piece.style"
+                      ></i>
                     </span>
                     <Icon
                       name="sparkles"
                       size="lg"
-                      class="absolute -left-6 top-4 text-primary-300 drop-shadow-sm"
-                      style="transform: translateZ(20px)"
+                      class="calendar-float calendar-float-a text-primary-300 drop-shadow-sm"
+                      style="transform: translateZ(22px)"
                     />
                     <Icon
                       name="sparkles"
                       size="sm"
-                      class="absolute -right-2 top-14 text-primary-200 drop-shadow-sm"
+                      class="calendar-float calendar-float-b text-primary-200 drop-shadow-sm"
                       style="transform: translateZ(-10px)"
                     />
+                    <span class="calendar-spark calendar-spark-a" aria-hidden="true"></span>
+                    <span class="calendar-spark calendar-spark-b" aria-hidden="true"></span>
                   </span>
                 </span>
               </button>
 
-              <h3
-                class="mb-2 text-2xl font-bold text-slate-900 dark:text-white"
-              >
-                每日签到
-              </h3>
+              <div class="mb-2 flex items-center gap-2.5">
+                <h3
+                  class="text-2xl font-bold text-slate-900 dark:text-white"
+                >
+                  每日签到
+                </h3>
+                <span class="signin-today-pill">
+                  <span class="signin-today-dot"></span>
+                  TODAY
+                </span>
+              </div>
               <p
                 class="mb-8 text-center text-[15px] text-slate-500 dark:text-dark-300"
               >
@@ -391,7 +391,16 @@
                 target="_top"
                 class="sign-in-button group text-center"
               >
-                <span class="relative z-10">前往福利中心</span>
+                <span
+                  class="relative z-10 flex items-center justify-center gap-2"
+                >
+                  前往福利中心
+                  <Icon
+                    name="arrowRight"
+                    size="sm"
+                    class="signin-button-arrow"
+                  />
+                </span>
                 <span
                   class="button-shimmer absolute top-0 -left-[100%] h-full w-1/2 skew-x-[-20deg] bg-gradient-to-r from-transparent via-white/20 to-transparent"
                 ></span>
@@ -471,6 +480,9 @@
           class="home-reveal-item"
           :class="itemRevealClass(pricingVisible, 1)"
         >
+          <p class="mb-3 text-xs text-slate-500 dark:text-dark-300 sm:hidden">
+            左右滑动查看完整价格
+          </p>
           <PricingPlaza>
             <template #fallback>
               <div
@@ -605,6 +617,7 @@ const isDark = ref(theme.state.isDark);
 const unsubscribeTheme = theme.subscribe(state => { isDark.value = state.isDark; });
 onBeforeUnmount(unsubscribeTheme);
 const navbarScrolled = ref(false);
+const signinCardRef = ref<HTMLElement | null>(null);
 const calendarPressWrapRef = ref<HTMLElement | null>(null);
 const calendarRef = ref<HTMLElement | null>(null);
 const badgeRef = ref<HTMLElement | null>(null);
@@ -640,6 +653,38 @@ const heroTitlePrefix = computed(() =>
     : brand.value.hero_title,
 );
 const currentYear = new Date().getFullYear();
+const now = new Date();
+const weekLabels = ["一", "二", "三", "四", "五", "六", "日"];
+const today = {
+  year: now.getFullYear(),
+  month: now.getMonth() + 1,
+  day: String(now.getDate()).padStart(2, "0"),
+  weekday: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][
+    now.getDay()
+  ],
+  weekIndex: (now.getDay() + 6) % 7,
+};
+// 装饰性纸屑：位置固定为扇形，避免每次重渲染跳动。
+const confetti = Array.from({ length: 20 }, (_, index) => {
+  const angle = (index / 20) * Math.PI * 2 + 0.3;
+  const distance = 48 + (index % 5) * 15;
+  return {
+    id: index,
+    style: {
+      "--tx": `${Math.cos(angle) * distance}px`,
+      "--ty": `${Math.sin(angle) * distance * 0.82 - 18}px`,
+      "--rot": `${(index % 2 === 0 ? 1 : -1) * (90 + index * 17)}deg`,
+      "--delay": `${(index % 4) * 18}ms`,
+      "--confetti-color": [
+        "#f2c14e",
+        "#ffe7a3",
+        "#e0a93b",
+        "#8ecae6",
+        "#fff7e6",
+      ][index % 5],
+    },
+  };
+});
 const dashboardTarget = computed(() => mainURL("/dashboard"));
 const dashboardLabel = "控制台";
 const text: Record<string, string> = {
@@ -695,6 +740,19 @@ function handleCalendarMousemove(event: MouseEvent) {
   );
   el.classList.add("is-tracking");
 }
+function handleCardMousemove(event: MouseEvent) {
+  const el = signinCardRef.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty("--spot-x", `${event.clientX - rect.left}px`);
+  el.style.setProperty("--spot-y", `${event.clientY - rect.top}px`);
+}
+function resetCardSpotlight() {
+  const el = signinCardRef.value;
+  if (!el) return;
+  el.style.setProperty("--spot-x", "50%");
+  el.style.setProperty("--spot-y", "0px");
+}
 function resetCalendarTilt() {
   const el = calendarPressWrapRef.value;
   if (!el) return;
@@ -718,6 +776,156 @@ onBeforeUnmount(() => window.removeEventListener("scroll", updateNavbarState));
 
 .dark .home-title-accent {
   color: var(--color-primary-400);
+}
+
+/* Hero 三版对比：A 精修现状 / B 编辑大字 / C 极简海报 */
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 26px;
+  padding: 7px 14px 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--color-primary-200) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary-50) 62%, transparent);
+  color: var(--color-primary-700);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.dark .hero-eyebrow {
+  border-color: color-mix(in srgb, var(--color-primary-700) 45%, transparent);
+  background: color-mix(in srgb, var(--color-primary-950) 55%, transparent);
+  color: var(--color-primary-200);
+}
+
+.hero-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-primary-500);
+  box-shadow: 0 0 0 4px
+    color-mix(in srgb, var(--color-primary-500) 16%, transparent);
+}
+
+.hero-title {
+  @apply mb-5 text-[42px] font-extrabold leading-[1.1] tracking-tight text-slate-950 dark:text-white sm:text-[52px] xl:text-[60px];
+}
+
+@media (max-width: 639px) {
+  .hero-title {
+    font-size: 38px;
+    line-height: 1.16;
+  }
+
+  .hero-title .hero-accent-underline {
+    display: block;
+    margin-top: 2px;
+  }
+}
+
+.hero-accent-underline {
+  position: relative;
+  z-index: 0;
+  padding: 0 0.04em;
+}
+
+.hero-accent-underline::after {
+  content: "";
+  position: absolute;
+  left: 1%;
+  right: 0.5%;
+  bottom: 0.06em;
+  z-index: -1;
+  height: 0.26em;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-primary-400) 30%, transparent),
+    color-mix(in srgb, var(--color-primary-500) 42%, transparent)
+  );
+  transform: rotate(-1.2deg);
+}
+
+.dark .hero-accent-underline::after {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-primary-500) 34%, transparent),
+    color-mix(in srgb, var(--color-primary-400) 26%, transparent)
+  );
+}
+
+.hero-subtitle {
+  @apply mb-7 max-w-xl text-lg font-medium leading-relaxed text-slate-600 dark:text-dark-200 sm:text-xl;
+}
+
+.hero-points {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 22px;
+  margin-bottom: 34px;
+}
+
+.hero-point {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #64748b;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.hero-point :deep(svg) {
+  color: var(--color-primary-500);
+}
+
+.dark .hero-point {
+  color: #94a3b8;
+}
+
+.hero-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 34px;
+}
+
+@media (min-width: 640px) {
+  .hero-actions {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.hero-cta-arrow {
+  transition: transform 0.25s ease;
+}
+
+.home-hero-primary:hover .hero-cta-arrow {
+  transform: translateX(3px);
+}
+
+.hero-community {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .hero-community {
+    flex-direction: row;
+    width: auto;
+  }
+}
+
+.contact-card.contact-card-compact {
+  @apply p-3.5;
 }
 
 .home-nav-link {
@@ -795,6 +1003,571 @@ onBeforeUnmount(() => window.removeEventListener("scroll", updateNavbarState));
   perspective: 1000px;
 }
 
+/* 签到卡片：暖金色光晕、跟随指针的柔光与整体悬浮感 */
+.signin-halo {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: min(620px, 132%);
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 30deg,
+    transparent 0deg,
+    color-mix(in srgb, var(--color-primary-500) 52%, transparent) 92deg,
+    transparent 188deg,
+    color-mix(in srgb, var(--color-primary-400) 32%, transparent) 278deg,
+    transparent 360deg
+  );
+  filter: blur(48px);
+  opacity: 0.5;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: signin-halo-spin 22s linear infinite;
+}
+
+.dark .signin-halo {
+  opacity: 0.38;
+}
+
+.signin-card {
+  --spot-x: 50%;
+  --spot-y: 0px;
+  isolation: isolate;
+  overflow: hidden;
+  transition:
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.5s ease,
+    border-color 0.5s ease;
+}
+
+.signin-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(
+    in srgb,
+    var(--color-primary-400) 36%,
+    transparent
+  );
+  box-shadow:
+    0 36px 90px -34px rgba(0, 0, 0, 0.5),
+    0 0 0 1px color-mix(in srgb, var(--color-primary-400) 12%, transparent);
+}
+
+.signin-card-spot {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    320px circle at var(--spot-x) var(--spot-y),
+    color-mix(in srgb, var(--color-primary-400) 17%, transparent),
+    transparent 66%
+  );
+  transition: opacity 0.4s ease;
+}
+
+.signin-card:hover .signin-card-spot {
+  opacity: 1;
+}
+
+.signin-today-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(
+    in srgb,
+    var(--color-primary-500) 26%,
+    transparent
+  );
+  background: color-mix(in srgb, var(--color-primary-500) 8%, transparent);
+  color: var(--color-primary-700);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+}
+
+.dark .signin-today-pill {
+  color: var(--color-primary-300);
+  background: color-mix(in srgb, var(--color-primary-400) 12%, transparent);
+}
+
+.signin-today-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-primary-500);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--color-primary-400) 22%, transparent);
+  animation: today-pulse 2.6s ease-in-out infinite;
+}
+
+.signin-button-arrow {
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sign-in-button:hover .signin-button-arrow {
+  transform: translateX(4px);
+}
+
+.calendar-aura {
+  position: absolute;
+  inset: -32px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 10deg,
+    transparent 0deg,
+    color-mix(in srgb, var(--color-primary-500) 58%, transparent) 74deg,
+    transparent 168deg,
+    color-mix(in srgb, var(--color-primary-300) 34%, transparent) 248deg,
+    transparent 360deg
+  );
+  filter: blur(30px);
+  opacity: 0.55;
+  animation: calendar-aura-spin 9s linear infinite;
+}
+
+.calendar-face {
+  overflow: hidden;
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: #fbf7ee;
+  box-shadow:
+    0 26px 48px -20px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.dark .calendar-face {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.calendar-band {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 30%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 15px;
+  color: #3a2a08;
+  background: linear-gradient(
+    155deg,
+    var(--color-primary-300) 0%,
+    var(--color-primary-500) 58%,
+    var(--color-primary-600) 100%
+  );
+  box-shadow: inset 0 -10px 18px rgba(120, 75, 10, 0.16);
+}
+
+.calendar-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0.34),
+    transparent 42%
+  );
+  pointer-events: none;
+}
+
+.calendar-band-month,
+.calendar-band-day {
+  position: relative;
+  z-index: 1;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.calendar-band-month {
+  opacity: 0.72;
+}
+
+.calendar-body {
+  position: absolute;
+  inset: 30% 0 0;
+  overflow: hidden;
+  background: #fbf7ee;
+}
+
+.calendar-under {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background:
+    radial-gradient(
+      circle at 50% 42%,
+      rgba(242, 193, 78, 0.36),
+      transparent 58%
+    ),
+    linear-gradient(180deg, #f7ecd8, #f1e4cb);
+}
+
+.calendar-under::after {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(181, 130, 40, 0.32);
+}
+
+.calendar-under-stamp {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 999px;
+  color: #3a2a08;
+  border: 3px solid rgba(255, 255, 255, 0.62);
+  background: radial-gradient(circle at 32% 24%, #ffeeb7, #e6b64a 72%);
+  box-shadow:
+    0 10px 24px rgba(170, 110, 20, 0.3),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.32);
+  transform: rotate(-8deg);
+}
+
+.calendar-under-label {
+  position: relative;
+  z-index: 1;
+  padding-left: 0.36em;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.36em;
+  color: rgba(122, 75, 22, 0.55);
+}
+
+.calendar-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 0%, #fffdf8, #f6efdf 80%);
+  transform-origin: top center;
+  backface-visibility: hidden;
+  will-change: transform;
+  animation: page-turn 7.4s cubic-bezier(0.5, 0, 0.3, 1) infinite;
+}
+
+.calendar-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 14px;
+  background: linear-gradient(180deg, rgba(120, 90, 40, 0.16), transparent);
+}
+
+.calendar-date {
+  margin-top: 3px;
+  font-size: 58px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  color: #1f2937;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 #fff;
+}
+
+.calendar-date-label {
+  margin-top: 3px;
+  padding-left: 0.4em;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.4em;
+  color: rgba(120, 90, 40, 0.55);
+}
+
+.calendar-dots {
+  display: flex;
+  gap: 3px;
+  margin-top: 10px;
+}
+
+.calendar-dots i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 15px;
+  border-radius: 5px;
+  font-style: normal;
+  font-size: 8px;
+  font-weight: 800;
+  color: rgba(120, 90, 40, 0.38);
+}
+
+.calendar-dots i.is-today {
+  color: #3a2a08;
+  background: linear-gradient(
+    180deg,
+    var(--color-primary-200),
+    var(--color-primary-400)
+  );
+  box-shadow: 0 2px 6px rgba(180, 120, 20, 0.35);
+}
+
+.calendar-ring {
+  position: absolute;
+  top: -10px;
+  z-index: 5;
+  width: 11px;
+  height: 34px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: linear-gradient(180deg, #f8fafc, #94a3b8);
+  box-shadow:
+    0 6px 9px rgba(0, 0, 0, 0.3),
+    inset 0 1px 2px rgba(255, 255, 255, 0.8);
+}
+
+.calendar-ring-left {
+  left: 58px;
+}
+
+.calendar-ring-right {
+  right: 58px;
+}
+
+.check-badge {
+  position: absolute;
+  right: -14px;
+  bottom: -14px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 9999px;
+  border: 4px solid #fff;
+  color: #2b1f08;
+  background: radial-gradient(
+    circle at 32% 24%,
+    #ffeaa6,
+    var(--color-primary-400) 44%,
+    var(--color-primary-600)
+  );
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  animation: badge-stamp 7.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+.dark .check-badge {
+  border-color: #0f172a;
+}
+
+.badge-ripple {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid var(--color-primary-200);
+  opacity: 0;
+  animation: badge-ripple 7.4s ease-out infinite;
+}
+
+.badge-ripple-2 {
+  border-color: #fff;
+  animation-delay: 0.14s;
+}
+
+.confetti-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateZ(30px);
+}
+
+.confetti-layer i {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 5px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--confetti-color);
+  opacity: 0;
+  animation: confetti-burst 7.4s cubic-bezier(0.16, 0.8, 0.3, 1) infinite;
+  animation-delay: var(--delay);
+}
+
+.calendar-float {
+  position: absolute;
+  animation: float-sparkle 4.4s ease-in-out infinite;
+}
+
+.calendar-float-a {
+  left: -26px;
+  top: 24px;
+}
+
+.calendar-float-b {
+  right: -8px;
+  top: 98px;
+  animation-delay: -1.8s;
+}
+
+.calendar-spark {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-primary-300);
+  box-shadow: 0 0 10px 2px
+    color-mix(in srgb, var(--color-primary-300) 60%, transparent);
+  animation: spark-twinkle 3.4s ease-in-out infinite;
+}
+
+.calendar-spark-a {
+  left: 14px;
+  top: 54%;
+}
+
+.calendar-spark-b {
+  right: 22px;
+  top: 26%;
+  animation-delay: -1.4s;
+}
+
+@keyframes signin-halo-spin {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes calendar-aura-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes today-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes page-turn {
+  0%,
+  28% {
+    transform: perspective(720px) rotateX(0deg);
+  }
+  36%,
+  54% {
+    transform: perspective(720px) rotateX(-112deg);
+  }
+  62%,
+  100% {
+    transform: perspective(720px) rotateX(0deg);
+  }
+}
+
+@keyframes badge-stamp {
+  0%,
+  60%,
+  100% {
+    transform: translateZ(38px) scale(1) rotate(0deg);
+  }
+  64% {
+    transform: translateZ(48px) scale(1.16) rotate(-7deg);
+  }
+  68% {
+    transform: translateZ(26px) scale(0.8) rotate(3deg);
+  }
+  73% {
+    transform: translateZ(41px) scale(1.07) rotate(-2deg);
+  }
+  78% {
+    transform: translateZ(38px) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes badge-ripple {
+  0%,
+  64% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  68% {
+    opacity: 0.85;
+    transform: scale(1.05);
+  }
+  84%,
+  100% {
+    opacity: 0;
+    transform: scale(1.95);
+  }
+}
+
+@keyframes confetti-burst {
+  0%,
+  64% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.5);
+  }
+  67% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+    transform: translate3d(var(--tx), var(--ty), 30px)
+      rotate(var(--rot)) scale(1);
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx), var(--ty), 30px)
+      rotate(var(--rot)) scale(0.6);
+  }
+}
+
+@keyframes float-sparkle {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: translateY(0) scale(0.9) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.08) rotate(10deg);
+  }
+}
+
+@keyframes spark-twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
 .calendar-press-wrap {
   --tilt-x: 0deg;
   --tilt-y: 0deg;
@@ -812,13 +1585,13 @@ onBeforeUnmount(() => window.removeEventListener("scroll", updateNavbarState));
 }
 
 .scene:hover .calendar-press-wrap {
-  --push-y: 4px;
-  --scale: 0.98;
+  --push-y: -4px;
+  --scale: 1.015;
 }
 
 .scene:active .calendar-press-wrap {
-  --push-y: 12px;
-  --scale: 0.94;
+  --push-y: 6px;
+  --scale: 0.965;
   transition: transform 0.1s ease-out;
 }
 
@@ -960,8 +1733,26 @@ onBeforeUnmount(() => window.removeEventListener("scroll", updateNavbarState));
     animation-iteration-count: 1;
   }
 
-  .calendar-3d {
+  .calendar-3d,
+  .signin-halo,
+  .calendar-aura,
+  .calendar-sheet,
+  .check-badge,
+  .badge-ripple,
+  .confetti-layer i,
+  .calendar-float,
+  .calendar-spark,
+  .signin-today-dot {
     animation: none;
+  }
+
+  .calendar-sheet {
+    transform: none;
+  }
+
+  .confetti-layer,
+  .badge-ripple {
+    display: none;
   }
 }
 </style>
