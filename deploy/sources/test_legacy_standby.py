@@ -41,6 +41,7 @@ class LegacyOps(deploy.Ops):
         self.processes = "101 1 nginx: master process nginx\n102 101 nginx: worker process\n"
         self.boot_id = "synthetic-boot"
         self.proc = {101: (1, 50), 102: (101, 250)}
+        self.cgroups = {}
         self.network_members_override = None
 
     def add(self, name, port, *, running=True, image_ref="example/image@sha256:old"):
@@ -158,6 +159,9 @@ class LegacyOps(deploy.Ops):
             parent, ticks = self.proc[pid]
             fields = ["S", str(parent), *(["0"] * 17), str(ticks)]
             return f"{pid} (nginx (synthetic)) " + " ".join(fields) + "\n"
+        if path.startswith("/proc/") and path.endswith("/cgroup"):
+            pid = int(path.split("/")[2])
+            return self.cgroups.get(pid, "0::/system.slice/nginx.service\n")
         return super().read_text(path)
 
     def write_file_atomic(self, path, text, mode=0o644):
@@ -760,6 +764,32 @@ class LegacyStandbyTest(unittest.TestCase):
                     self.retire()
                 self.assertEqual([], self.mutations())
                 deploy.save_state(self.cfg, original_state)
+
+    def test_container_nginx_processes_do_not_hide_the_host_master(self):
+        self.migrate()
+        self.ops.processes = (
+            "101 1 nginx: master process /usr/sbin/nginx -g daemon on\n"
+            "102 101 nginx: worker process\n"
+            "701 700 nginx: master process nginx -g daemon off;\n"
+            "702 701 nginx: worker process\n"
+        )
+        self.ops.proc = {101: (1, 50), 102: (101, 250), 701: (700, 60), 702: (701, 90)}
+        self.ops.cgroups = {701: "0::/system.slice/docker-abc123.scope\n",
+                            702: "0::/system.slice/docker-abc123.scope\n"}
+        self.retire()
+        self.assertEqual("stopped", self.entry()["phase"])
+        self.assertIn(["docker", "kill", "--signal=TERM", self.cid], self.mutations())
+
+    def test_container_nginx_does_not_become_the_only_master(self):
+        self.migrate()
+        self.ops.processes = ("701 700 nginx: master process nginx -g daemon off;\n"
+                              "702 701 nginx: worker process\n")
+        self.ops.proc = {701: (700, 60), 702: (701, 90)}
+        self.ops.cgroups = {701: "0::/system.slice/docker-abc123.scope\n",
+                            702: "0::/system.slice/docker-abc123.scope\n"}
+        with self.assertRaises(deploy.DeployError):
+            self.retire()
+        self.assert_no_signal_or_remove()
 
     def test_private_evidence_requires_identity_freshness_and_internal_confirmation(self):
         self.migrate()

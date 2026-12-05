@@ -321,7 +321,19 @@ def _record(deployer: deploy.Deployer, entry: dict[str, Any], **fields) -> None:
     deploy.save_state(deployer.cfg, state)
 
 
-def _nginx_workers(processes: str) -> tuple[int, list[int]]:
+def _container_scoped(ops: deploy.Ops, pid: int) -> bool:
+    """A host may run unrelated Nginx masters inside containers. Their cgroup is
+    a Docker scope, so only a master outside one can be the host's own Nginx."""
+    try:
+        cgroup = ops.read_text(f"/proc/{pid}/cgroup")
+    except FileNotFoundError:
+        return False
+    return any(re.search(r"(?:^|[:/])(?:docker|containerd|kubepods|libpod)[-/][0-9a-z]",
+                         line, re.IGNORECASE) for line in cgroup.splitlines())
+
+
+def _nginx_workers(processes: str,
+                   container_scoped: Callable[[int], bool] = lambda _pid: False) -> tuple[int, list[int]]:
     masters = []
     workers = []
     for line in processes.splitlines():
@@ -329,6 +341,9 @@ def _nginx_workers(processes: str) -> tuple[int, list[int]]:
         if len(columns) != 3 or not all(col.isdigit() for col in columns[:2]):
             continue
         pid, parent, title = int(columns[0]), int(columns[1]), columns[2]
+        nginx_process = title.startswith(("nginx: master process", "nginx: worker process"))
+        if nginx_process and container_scoped(pid):
+            continue
         if title.startswith("nginx: master process"):
             masters.append(pid)
         if title.startswith("nginx: worker process"):
@@ -455,7 +470,7 @@ def _verify_detached(deployer: deploy.Deployer, entry: dict[str, Any], info: dic
         raise deploy.DeployError("legacy port, address or alias is still referenced by Nginx")
     processes = ops.run(["ps", "-eo", "pid=,ppid=,args="], mutate=False,
                         timeout=_remaining(deployer, deadline)).stdout
-    master, workers = _nginx_workers(processes)
+    master, workers = _nginx_workers(processes, lambda pid: _container_scoped(ops, pid))
     if not evidence_file:
         raise deploy.DeployError("private --evidence-file is required to attest external routes and internal clients")
     evidence_bytes = Path(evidence_file).read_bytes()
