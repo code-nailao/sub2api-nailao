@@ -280,8 +280,8 @@
           </template>
 
           <template #cell-shortfall="{ row }">
-            <div class="max-w-[9rem] whitespace-normal">
-              <div class="grid grid-cols-2 gap-x-2 gap-y-0.5 text-xs tabular-nums" :title="runwayHint(row)">
+            <div class="whitespace-normal">
+              <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums" :title="runwayHint(row)">
                 <span v-for="hour in targets" :key="hour" class="whitespace-nowrap">
                   <span class="text-gray-500 dark:text-dark-400">{{ targetHoursLabel(hour) }}</span>
                   <span class="ml-1" :class="shortfallTone(shortfallFor(row, hour, balanceNow))" :title="formatShortfall(shortfallFor(row, hour, balanceNow), row.balance?.unit ?? '')">
