@@ -113,6 +113,32 @@ func (s *PaymentService) resolveSnapshotOrderProviderInstance(ctx context.Contex
 	return inst, nil
 }
 
+// OrderStripePublishableKey reads only the public key for the already accepted
+// order, including when its provider has paused new payments. The caller must
+// authorize the order before returning the key. Never pick a different active
+// instance when a stored binding is missing or conflicts.
+func (s *PaymentService) OrderStripePublishableKey(ctx context.Context, order *dbent.PaymentOrder) string {
+	binding, err := storedPaymentVerificationBinding(order)
+	if err != nil || binding.key != "" && binding.key != payment.TypeStripe {
+		return ""
+	}
+	if binding.instanceID == "" {
+		return ""
+	}
+	inst, err := s.getOrderProviderInstance(ctx, order)
+	if err != nil || inst == nil || inst.ProviderKey != payment.TypeStripe {
+		return ""
+	}
+	if key := psSnapshotStringValue(order.ProviderSnapshot["stripe_publishable_key"]); key != "" {
+		return key
+	}
+	cfg, err := s.configService.decryptConfig(inst.Config)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg[payment.ConfigKeyPublishableKey])
+}
+
 func expectedNotificationProviderKeyForOrder(registry *payment.Registry, order *dbent.PaymentOrder, instanceProviderKey string) string {
 	if order == nil {
 		return strings.TrimSpace(instanceProviderKey)

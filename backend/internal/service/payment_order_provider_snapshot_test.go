@@ -95,7 +95,8 @@ func TestCreateOrderInTx_WritesProviderSnapshot(t *testing.T) {
 			SupportedTypes: "alipay,alipay_direct",
 			PaymentMode:    "redirect",
 			Config: map[string]string{
-				"secretKey": "do-not-copy",
+				"secretKey":   "do-not-copy",
+				"paymentMode": "redirect",
 			},
 		},
 	)
@@ -172,10 +173,14 @@ func TestBuildPaymentOrderProviderSnapshot_IncludesProviderCurrency(t *testing.T
 		InstanceID:  "77",
 		ProviderKey: payment.TypeStripe,
 		Config: map[string]string{
-			"currency": "hkd",
+			"currency":       "hkd",
+			"publishableKey": "pk_test_fixture",
+			"secretKey":      "server-only-fixture",
 		},
 	}, CreateOrderRequest{})
 	require.Equal(t, "HKD", stripeSnapshot["currency"])
+	require.Equal(t, "pk_test_fixture", stripeSnapshot["stripe_publishable_key"])
+	require.NotContains(t, stripeSnapshot, "secretKey")
 
 	airwallexSnapshot := buildPaymentOrderProviderSnapshot(&payment.InstanceSelection{
 		InstanceID:  "78",

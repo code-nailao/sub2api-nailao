@@ -171,6 +171,7 @@ export interface PaymentOrder {
   refund_request_reason?: string
   plan_id?: number
   provider_instance_id?: string
+  stripe_publishable_key?: string
   provider_key?: string
   payment_trade_no?: string
   recharge_pricing?: RechargePricing

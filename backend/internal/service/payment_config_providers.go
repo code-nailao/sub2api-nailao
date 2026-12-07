@@ -129,7 +129,7 @@ var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeEasyPay:   {"pkey": {}, "pid": {}, "apiversion": {}, "apibase": {}, "merchantprivatekey": {}, "platformpublickey": {}},
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
 	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
-	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}, "currency": {}},
+	payment.TypeStripe:    {"secretkey": {}, "publishablekey": {}, "webhooksecret": {}, "currency": {}},
 	payment.TypeAirwallex: {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
 }
 
@@ -317,13 +317,38 @@ func easyPayCustomMethodTypeConflictsWithBuiltin(methodType string) bool {
 }
 
 // UpdateProviderInstance updates a provider instance by ID (patch semantics).
-// NOTE: This function exceeds 30 lines due to per-field nil-check patch update
-// boilerplate and pending-order safety checks.
 func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id int64, req UpdateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
-	current, err := s.entClient.PaymentProviderInstance.Get(ctx, id)
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Serialize credential and pending-order checks with checkout acceptance.
+	current, err := lockPaymentProviderInstance(ctx, tx, id)
 	if err != nil {
 		return nil, fmt.Errorf("load provider instance: %w", err)
 	}
+	txConfig := *s
+	txConfig.entClient = tx.Client()
+	updated, err := txConfig.updateProviderInstance(ctx, current, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return updated.Unwrap(), nil
+}
+
+func (s *PaymentConfigService) updateProviderInstance(ctx context.Context, current *dbent.PaymentProviderInstance, req UpdateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
+	id := current.ID
+	// The emergency switch must work even for an instance whose configuration
+	// cannot currently be used. Requests that also edit it keep all validations.
+	if req.Enabled != nil && !*req.Enabled && req.Name == nil && req.Config == nil && req.SupportedTypes == nil &&
+		req.PaymentMode == nil && req.SortOrder == nil && req.Limits == nil && req.RefundEnabled == nil && req.AllowUserRefund == nil {
+		return s.entClient.PaymentProviderInstance.UpdateOneID(id).SetEnabled(false).Save(ctx)
+	}
+	var err error
 	if current.ProviderKey == payment.TypeBEPusdt {
 		no := false
 		mode := "redirect"
@@ -366,7 +391,7 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 		if err != nil {
 			return nil, fmt.Errorf("decrypt existing config: %w", err)
 		}
-		mergedConfig, err = s.mergeConfig(ctx, id, req.Config)
+		mergedConfig, err = s.mergeProviderConfig(current, req.Config)
 		if err != nil {
 			return nil, err
 		}
@@ -384,16 +409,6 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 		// protocol. Keep that instance on its original protocol for all orders.
 		if current.ProviderKey == payment.TypeEasyPay && easyPayConfigVersion(currentConfig) != easyPayConfigVersion(mergedConfig) {
 			return nil, infraerrors.Conflict("EASYPAY_API_VERSION_IMMUTABLE", "create a new EasyPay instance to use a different API version")
-		}
-	}
-	if req.Enabled != nil && !*req.Enabled && current.ProviderKey != payment.TypeBEPusdt {
-		count, err := getPendingOrderCount()
-		if err != nil {
-			return nil, err
-		}
-		if count > 0 {
-			return nil, infraerrors.Conflict("PENDING_ORDERS", "instance has pending orders").
-				WithMetadata(map[string]string{"count": strconv.Itoa(count)})
 		}
 	}
 	configToValidate := mergedConfig
@@ -536,14 +551,10 @@ func (s *PaymentConfigService) GetUserRefundEligibleInstanceIDs(ctx context.Cont
 	return ids, nil
 }
 
-func (s *PaymentConfigService) mergeConfig(ctx context.Context, id int64, newConfig map[string]string) (map[string]string, error) {
-	inst, err := s.entClient.PaymentProviderInstance.Get(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("load existing provider: %w", err)
-	}
+func (s *PaymentConfigService) mergeProviderConfig(inst *dbent.PaymentProviderInstance, newConfig map[string]string) (map[string]string, error) {
 	existing, err := s.decryptConfig(inst.Config)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt existing config for instance %d: %w", id, err)
+		return nil, fmt.Errorf("decrypt existing config for instance %d: %w", inst.ID, err)
 	}
 	if existing == nil {
 		existing = map[string]string{}
@@ -591,10 +602,25 @@ func (s *PaymentConfigService) decryptConfig(stored string) (map[string]string, 
 }
 
 func (s *PaymentConfigService) DeleteProviderInstance(ctx context.Context, id int64) error {
-	inst, err := s.entClient.PaymentProviderInstance.Get(ctx, id)
+	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = tx.Rollback() }()
+	inst, err := lockPaymentProviderInstance(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	txConfig := *s
+	txConfig.entClient = tx.Client()
+	if err := txConfig.deleteProviderInstance(ctx, inst); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PaymentConfigService) deleteProviderInstance(ctx context.Context, inst *dbent.PaymentProviderInstance) error {
+	id := inst.ID
 	if inst.ProviderKey == payment.TypeBEPusdt {
 		n, err := s.entClient.PaymentOrder.Query().Where(paymentorder.ProviderInstanceIDEQ(strconv.FormatInt(id, 10))).Count(ctx)
 		if err != nil {
@@ -610,7 +636,8 @@ func (s *PaymentConfigService) DeleteProviderInstance(ctx context.Context, id in
 	}
 	if count > 0 {
 		return infraerrors.Conflict("PENDING_ORDERS",
-			fmt.Sprintf("this instance has %d in-progress orders and cannot be deleted — wait for orders to complete or disable the instance first", count))
+			"this instance has in-progress orders and cannot be deleted; stop accepting new orders while the existing orders are resolved").
+			WithMetadata(map[string]string{"count": strconv.Itoa(count)})
 	}
 	return s.entClient.PaymentProviderInstance.DeleteOneID(id).Exec(ctx)
 }

@@ -171,6 +171,19 @@ func extractOutTradeNo(rawBody, providerKey string) string {
 		if err == nil {
 			return values.Get("out_trade_no")
 		}
+	case payment.TypeStripe:
+		var payload struct {
+			Data struct {
+				Object struct {
+					Metadata struct {
+						OrderID string `json:"orderId"`
+					} `json:"metadata"`
+				} `json:"object"`
+			} `json:"data"`
+		}
+		if json.Unmarshal([]byte(rawBody), &payload) == nil {
+			return strings.TrimSpace(payload.Data.Object.Metadata.OrderID)
+		}
 	case payment.TypeAirwallex:
 		var payload struct {
 			Data struct {
@@ -183,8 +196,7 @@ func extractOutTradeNo(rawBody, providerKey string) string {
 			return strings.TrimSpace(payload.Data.Object.MerchantOrderID)
 		}
 	}
-	// For other providers (Stripe, Alipay direct, WxPay direct), the registry
-	// typically has only one instance, so no instance lookup is needed.
+	// Official WeChat Pay encrypts its order identifier inside the notification.
 	return ""
 }
 
