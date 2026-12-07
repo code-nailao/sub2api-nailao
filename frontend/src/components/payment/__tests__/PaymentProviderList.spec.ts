@@ -23,7 +23,7 @@ const provider: ProviderInstance = {
 }
 
 describe('PaymentProviderList', () => {
-  it('allows editing a native USDT instance when a supported network is enabled globally', async () => {
+  it('keeps native USDT instances editable independently of the old provider list', async () => {
     const wrapper = mount(PaymentProviderList, {
       props: {
         providers: [provider],
@@ -42,7 +42,7 @@ describe('PaymentProviderList', () => {
     const edit = card.findAll('button').find(button => button.text() === 'common.edit')!
     expect(edit.element.closest('.pointer-events-none')).toBeNull()
 
-    await wrapper.setProps({ enabledPaymentTypes: ['usdt_arbitrum'] })
+    await wrapper.setProps({ enabledPaymentTypes: [] })
     expect(edit.element.closest('.pointer-events-none')).toBeNull()
     await edit.trigger('click')
     expect(wrapper.emitted('edit')).toEqual([[provider]])

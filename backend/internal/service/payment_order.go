@@ -150,6 +150,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 }
 
 func (s *PaymentService) validateOrderInput(ctx context.Context, req CreateOrderRequest, cfg *PaymentConfig) (*dbent.SubscriptionPlan, error) {
+	if !usdtNetworkAcceptsOrders(req.PaymentType, cfg.PausedUSDTNetworks) {
+		return nil, usdtNetworkUnavailable()
+	}
 	// 订单类型必须走白名单：未知类型会跳过充值开关与倍率计算，履约时却仍按余额到账。
 	switch req.OrderType {
 	case payment.OrderTypeBalance:
@@ -213,6 +216,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	}
 	if err := s.checkDailyLimit(ctx, tx, req.UserID, dailyAmount, cfg.DailyLimit); err != nil {
 		return nil, err
+	}
+	if req.OrderType == payment.OrderTypeSubscription {
+		if err := validateUSDTNetworkBeforeSubscriptionCommit(ctx, tx, req.PaymentType); err != nil {
+			return nil, err
+		}
 	}
 	tm := cfg.OrderTimeoutMin
 	if tm <= 0 {

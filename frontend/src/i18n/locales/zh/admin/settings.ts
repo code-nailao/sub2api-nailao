@@ -782,6 +782,8 @@ export default {
         enabledHint: '启用或禁用支付系统',
         enabledPaymentTypes: '启用的服务商',
         enabledPaymentTypesHint: '禁用服务商将同时禁用对应的实例。',
+        usdtNetworkCheckout: 'USDT 网络新单开关',
+        usdtNetworkCheckoutHint: '保存后，关闭的网络不再接收新订单。开启的网络仍需有已启用的支付实例支持。已有订单可继续核验和完成。',
         findProvider: '正在寻找合适的易支付服务商？',
         minAmount: '最低金额',
         maxAmount: '最高金额',

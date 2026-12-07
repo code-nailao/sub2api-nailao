@@ -10,6 +10,8 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentproviderinstance"
 	"github.com/Wei-Shaw/sub2api/ent/setting"
+	"github.com/Wei-Shaw/sub2api/internal/payment"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,11 +20,23 @@ func TestRechargePostgresRechecksSettingsAfterProviderWait(t *testing.T) {
 		{"disabled", SettingPaymentEnabled, "false"},
 		{"fee", SettingRechargeFeeRate, "2"},
 		{"new_route_setting", SettingPaymentVisibleMethodAlipaySource, "easypay_alipay"},
+		{"paused_usdt_network", SettingPausedUSDTNetworks, "usdt_bsc"},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			ctx := context.Background()
 			client := verifiedPostgres(t)
 			svc, req, user, sel := rechargeCheckoutFixture(t, client)
+			if change.key == SettingPausedUSDTNetworks {
+				inst, err := client.PaymentProviderInstance.Update().SetProviderKey(payment.TypeBEPusdt).
+					SetSupportedTypes("usdt_bsc").Save(ctx)
+				require.NoError(t, err)
+				require.Equal(t, 1, inst)
+				sel.ProviderKey, sel.SupportedTypes, req.PaymentType = payment.TypeBEPusdt, "usdt_bsc", "usdt_bsc"
+				cfg, err := svc.configService.GetPaymentConfig(ctx)
+				require.NoError(t, err)
+				req.rechargePricing, err = QuoteRechargePricing(cfg, 100, req.PaymentType, "CNY", []string{sel.ProviderKey})
+				require.NoError(t, err)
+			}
 			if change.name == "new_route_setting" {
 				_, err := client.PaymentProviderInstance.Create().SetName("second fixture").SetProviderKey("easypay").SetConfig(`{}`).SetSupportedTypes("alipay").SetEnabled(true).Save(ctx)
 				require.NoError(t, err)
@@ -34,7 +48,7 @@ func TestRechargePostgresRechecksSettingsAfterProviderWait(t *testing.T) {
 			blocker, err := client.Tx(ctx)
 			require.NoError(t, err)
 			defer blocker.Rollback()
-			_, err = blocker.PaymentProviderInstance.Query().Where(paymentproviderinstance.ProviderKeyEQ("alipay")).ForUpdate().Only(ctx)
+			_, err = blocker.PaymentProviderInstance.Query().Where(paymentproviderinstance.ProviderKeyEQ(sel.ProviderKey)).ForUpdate().Only(ctx)
 			require.NoError(t, err)
 			type result struct {
 				order *dbent.PaymentOrder
@@ -61,6 +75,9 @@ func TestRechargePostgresRechecksSettingsAfterProviderWait(t *testing.T) {
 			select {
 			case result := <-finished:
 				require.Error(t, result.err)
+				if change.key == SettingPausedUSDTNetworks {
+					require.Equal(t, "PAYMENT_GATEWAY_ERROR", infraerrors.Reason(result.err))
+				}
 				require.Nil(t, result.order)
 			case <-time.After(5 * time.Second):
 				t.Fatal("checkout did not finish")
