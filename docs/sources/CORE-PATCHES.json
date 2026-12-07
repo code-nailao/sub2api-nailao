@@ -4023,10 +4023,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_recharge_policy",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "usdt_order_filter"
       ],
-      "sha256": "4e92de9922cd9fff0485f5c45c52891d3aadd7419fd4bf5e91a16f68edbbcf22",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps accepted checkouts verifiable when local persistence fails and prevents late creation failures from overwriting confirmed payment states."
+      "sha256": "c8a981215ee8e8324de87f9e0e9b738706d2493008ba647dc8a192c8d2df5934",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps accepted checkouts verifiable when local persistence fails and prevents late creation failures from overwriting confirmed payment states. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle.go",
@@ -6088,10 +6089,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_display_names",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "usdt_order_filter"
       ],
-      "sha256": "717598d993ece204ed5b938bb41a9ec603eeb1ca9003d5147a1081d525a168fc",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "5527fe991e458bc9aa012ec0eae252235fa108d73823ecda520adb1f790f5eb4",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement."
     },
     {
       "path": "frontend/src/i18n/locales/en/pendingCharges.ts",
@@ -6226,10 +6228,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_display_names",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "usdt_order_filter"
       ],
-      "sha256": "449ba2344ede5cca89cd9dc4e025cccbd7dfea6f4b51ddfcf99d14aaa0f4afa5",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "1b4234dba8c8b4563474081ea9cbbd972123e9983ee9c5aba89b112b1388b5c9",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement."
     },
     {
       "path": "frontend/src/i18n/locales/zh/pendingCharges.ts",
@@ -6559,10 +6562,11 @@
     {
       "path": "frontend/src/views/admin/orders/AdminOrdersView.vue",
       "features": [
-        "verified_native_payment"
+        "verified_native_payment",
+        "usdt_order_filter"
       ],
-      "sha256": "3fa177e82961056d9790bfdd58a4cee787ebce868cf17a5a02cd491750ba5545",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation."
+      "sha256": "b11cfb8b4abaada49dd0d4b0a334b3ec409d5cc71fb680eaa7243e1294800273",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Discards stale order responses after a newer filter request or unmount."
     },
     {
       "path": "frontend/src/views/admin/orders/__tests__/AdminOrdersView.review.spec.ts",
@@ -7388,6 +7392,30 @@
       "features": [
         "account_wallet_refresh"
       ]
+    },
+    {
+      "path": "backend/internal/service/sources_payment_order_filter.go",
+      "features": [
+        "usdt_order_filter"
+      ],
+      "sha256": "8283f9c162b7c1272c6d3e1338b019e716131ff8c6eea74ebd87b09875ab6143",
+      "reason": "Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement."
+    },
+    {
+      "path": "backend/internal/service/sources_payment_order_filter_test.go",
+      "features": [
+        "usdt_order_filter"
+      ],
+      "sha256": "83aa403c15173832c116c9907a1cfbeff6cf8783a5f11b5f1d3d613ed0fa20c4",
+      "reason": "Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement."
+    },
+    {
+      "path": "frontend/src/views/admin/orders/__tests__/AdminOrdersView.filters.spec.ts",
+      "features": [
+        "usdt_order_filter"
+      ],
+      "sha256": "f659a79eecb6a9a487932aac7ad2edd66a2e54df854daf3d4762c6a88aca4e69",
+      "reason": "Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Discards stale order responses after a newer filter request or unmount."
     }
   ],
   "scope": [

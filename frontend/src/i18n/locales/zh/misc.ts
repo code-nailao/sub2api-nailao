@@ -563,6 +563,7 @@ export default {
       searchOrders: '搜索订单...',
       allStatuses: '全部状态',
       allPaymentTypes: '全部支付方式',
+      allUSDTNetworks: '全部 USDT（所有网络）',
       allOrderTypes: '全部订单类型',
       orderDetail: '订单详情',
       orderType: '订单类型',
