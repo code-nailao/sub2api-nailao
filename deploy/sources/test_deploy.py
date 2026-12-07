@@ -1460,7 +1460,8 @@ class DeployTest(unittest.TestCase):
 
         Each run writes the rollback route and then stops the previous primary
         and background just before the final re-probe after retirement. Both
-        runs end unfinished, and the second one records the same roles again: a
+        runs end unfinished. After the operator clears the first attempt's
+        recovery marker, the second run records the same roles again: a
         role that is down in this run is this run's finding, not a repeat of
         the last run's."""
         self.deploy()
@@ -1490,6 +1491,14 @@ class DeployTest(unittest.TestCase):
                                     f"{progress['route_issues']}")
                 self.assertEqual("failed", self.history()[before]["result"],
                                  f"rollback {attempt} was written into the history as a success")
+                if attempt == 1:
+                    with self.assertRaisesRegex(deploy.DeployError, "did not finish"):
+                        deploy.Deployer(self.cfg, self.ops).rollback()
+                    recovered = self.state()
+                    for name in ("old-serving", "old-bg"):
+                        self.ops.containers[name]["State"].update(Running=True, Status="running")
+                    recovered["in_progress"] = None
+                    deploy.save_state(self.cfg, recovered)
 
     def test_normal_release_probes_both_upstreams_before_clearing_progress(self):
         self.deploy()
@@ -2416,6 +2425,75 @@ docker kill --signal=TERM old-serving
             self.deploy()
         self.assertIn("did not finish", str(ctx.exception))
         self.assertEqual([], self.ops.commands)
+
+    def test_manual_rollback_refuses_unfinished_release(self):
+        self.deploy()
+        state = self.state()
+        state["in_progress"] = {"step": "switch", "phase": "failed", "failed": "fixture failure"}
+        deploy.save_state(self.cfg, state)
+        self.ops.commands.clear()
+        history = self.history()
+        with self.assertRaisesRegex(deploy.DeployError, "did not finish"):
+            deploy.Deployer(self.cfg, self.ops).rollback()
+        self.assertEqual([], self.ops.commands)
+        self.assertEqual(state, self.state())
+        self.assertEqual(history, self.history())
+
+    def test_rejected_first_nginx_upstream_is_removed_without_reloading(self):
+        path = self.tmp / "first-upstreams.conf"
+        self.cfg.upstream_file = str(path)
+        commands = []
+
+        def reject(args, **kwargs):
+            commands.append(args)
+            self.assertTrue(path.is_file(), "the candidate must be present during validation")
+            return subprocess.CompletedProcess(args, 1)
+
+        ops = deploy.Ops(log=self.ops.log)
+        with mock.patch.object(ops, "run", side_effect=reject):
+            with self.assertRaisesRegex(deploy.DeployError, "rejected"):
+                deploy.Deployer(self.cfg, ops)._install(self.upstreams_for(LEGACY))
+        self.assertFalse(path.exists(), "rejected configuration must not survive the failed first write")
+        self.assertEqual([[self.cfg.nginx_bin, "-t"]], commands)
+
+    def test_unreadable_nginx_upstream_is_not_treated_as_absent(self):
+        existing = self.ops.files[self.cfg.upstream_file]
+        with mock.patch.object(self.ops, "read_text", side_effect=PermissionError):
+            with self.assertRaisesRegex(deploy.DeployError, "could not read"):
+                deploy.Deployer(self.cfg, self.ops)._install("candidate")
+        self.assertEqual(existing, self.ops.files[self.cfg.upstream_file])
+        self.assertEqual([], self.ops.commands)
+
+    def test_migration_command_timeout_records_failure_and_keeps_rollback_slot(self):
+        self.deploy()
+        self.deploy(image="newer@sha256:3")
+        state = self.state()
+        previous = state["previous"]
+        previous_serving = previous["containers"]["serving"]
+        self.assertIn(previous_serving, self.ops.containers)
+        self.ops.pending = "002_add.sql"
+        run = self.ops.run
+
+        def time_out(args, **kwargs):
+            if args[:3] == ["docker", "start", "--attach"] and (
+                "-migrate-only" in self.ops.containers[args[-1]].get("cmd", [])
+            ):
+                # Inject the subprocess failure at the real command wrapper.
+                with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(args, 900)):
+                    return deploy.Ops.run(self.ops, args, **kwargs)
+            return run(args, **kwargs)
+
+        self.ops.commands.clear()
+        with mock.patch.object(self.ops, "run", side_effect=time_out):
+            with self.assertRaisesRegex(deploy.DeployError, "timed out"):
+                self.deploy(image="candidate@sha256:4")
+        self.assertEqual(state["current"], self.state()["current"])
+        self.assertEqual(previous, self.state()["previous"])
+        self.assertIn(previous_serving, self.ops.containers)
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+        self.assertIn("timed out", self.history()[-1]["error"])
+        self.assertFalse(any("oneoff" in name for name in self.ops.containers))
 
     def test_preflight_refuses_running_backup_before_changing_release_state(self):
         old = self.state()["current"]["containers"]["background"]

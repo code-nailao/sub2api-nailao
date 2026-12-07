@@ -104,6 +104,10 @@ class DeployError(Exception):
         self.cleanup_deadline = cleanup_deadline
 
 
+class CommandTimedOut(DeployError, subprocess.SubprocessError):
+    """The client did not finish; a mutating command may already have taken effect."""
+
+
 class FallbackFailed(DeployError):
     """Automatic recovery could not finish; needs a person."""
 
@@ -331,7 +335,10 @@ class Ops:
         if self.dry_run and mutate:
             self.log("DRY-RUN " + shlex.join(args))
             return subprocess.CompletedProcess(args, 0, "", "")
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        try:
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise CommandTimedOut(f"command timed out after {timeout:g}s: {shlex.join(args[:4])} ...") from None
         if check and proc.returncode != 0:
             tail = (proc.stderr or proc.stdout).strip().splitlines()[-5:]
             raise DeployError(f"command failed ({proc.returncode}): {shlex.join(args[:4])} ...: " + " | ".join(tail))
@@ -387,6 +394,12 @@ class Ops:
             fh.write(text)
         os.chmod(tmp, mode)
         os.replace(tmp, target)
+
+    def remove_file(self, path: str) -> None:
+        if self.dry_run:
+            self.log(f"DRY-RUN remove {path}")
+            return
+        Path(path).unlink(missing_ok=True)
 
     def meminfo_available(self) -> int:
         for line in Path("/proc/meminfo").read_text().splitlines():
@@ -1204,8 +1217,10 @@ class Deployer:
         # exactly what was there before this write.
         try:
             previous = self.ops.read_text(self.cfg.upstream_file)
-        except OSError:
+        except FileNotFoundError:
             previous = None
+        except (OSError, UnicodeError) as err:
+            raise FallbackFailed(f"could not read the previous upstream file; no route was written: {err}") from err
         if before_write is not None:
             before_write(previous)
         self.ops.write_file_atomic(self.cfg.upstream_file, text)
@@ -1215,9 +1230,15 @@ class Deployer:
             # that cannot be run - means Nginx never loaded this text. The disk
             # must not keep it either, or `status` would report a route nobody
             # serves from.
-            if previous is not None:
+            try:
+                if previous is None:
+                    self.ops.remove_file(self.cfg.upstream_file)
+                    return DeployError(f"{why}; rejected file removed, routing unchanged")
                 self.ops.write_file_atomic(self.cfg.upstream_file, previous)
-            return DeployError(f"{why}; previous file restored, routing unchanged")
+                return DeployError(f"{why}; previous file restored, routing unchanged")
+            except OSError as err:
+                return FallbackFailed(f"{why}; could not restore the upstream file state: {err}. "
+                                      "Do not reload until the file has been corrected.")
 
         try:
             test = self.ops.run([self.cfg.nginx_bin, "-t"], mutate=True, check=False,
@@ -2743,11 +2764,13 @@ class Deployer:
         except DeployError as err:
             record.update(result="failed", error=str(err), steps=self.timings, finished_at=now())
             failure: FallbackFailed | None = None
-            if not hold_before_switch or state.get("in_progress"):
-                failure = self._abort(state, target, err)
-            # A failed dry run changed nothing; a record would read like a failed release.
-            if not self.ops.dry_run:
-                append_history(self.cfg, record)
+            try:
+                if not hold_before_switch or state.get("in_progress"):
+                    failure = self._abort(state, target, err)
+            finally:
+                # A failed dry run changed nothing; a record would read like a failed release.
+                if not self.ops.dry_run:
+                    append_history(self.cfg, record)
             if failure is not None:
                 raise failure from err
             raise
@@ -3008,6 +3031,8 @@ class Deployer:
         state = load_state(self.cfg)
         legacy_module().require_migrated(state)
         self.require_no_hold(state)
+        if state.get("in_progress"):
+            raise DeployError("a previous release did not finish; inspect with 'status' and resolve before rolling back")
         current, previous = state.get("current"), state.get("previous")
         if not current or not previous:
             raise DeployError("no previous release recorded; nothing to roll back to")
@@ -3224,7 +3249,14 @@ class Deployer:
             self._record_unrestored(state, failure)
             self.log(f"FAILED AND NOT CLEANED UP: {failure}")
             return failure
-        if step in (None, "migrate", "start serving", "background handoff", "switch"):
+        if isinstance(err, CommandTimedOut) and step not in (None, "migrate"):
+            # The Docker client can time out after a create/start or while a
+            # route is live. Do not make cleanup decisions on a lost result.
+            failure = FallbackFailed(f"{err}; operation outcome is unconfirmed. Check the target slot "
+                                     "and live routing before clearing in_progress.")
+            self._record_unrestored(state, failure)
+            return failure
+        if step in ("start serving", "background handoff", "switch"):
             # A failure after a second write leaves the first one loaded, so the
             # route can already be serving from the candidate. Removing that
             # container would point Nginx at a port nobody answers on: whatever
@@ -3248,7 +3280,7 @@ class Deployer:
                             if not self.ops.container_missing(name, timeout=timeout):
                                 raise DeployError(f"could not remove {name} (exit {result.returncode})")
                 except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as cleanup_err:
-                    if deadline is None:
+                    if deadline is None and not isinstance(cleanup_err, CommandTimedOut):
                         raise
                     failure = FallbackFailed(f"{err}. Incomplete serving cleanup: {cleanup_err}. "
                                              "Check the target slot before clearing in_progress.")
