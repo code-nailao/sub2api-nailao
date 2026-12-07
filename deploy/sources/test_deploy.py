@@ -1366,6 +1366,45 @@ class DeployTest(unittest.TestCase):
         deployer.finish_ok(verification, action="test")
         self.assertIsNone(self.state()["in_progress"])
 
+    def test_manual_rollback_records_unexpected_failure_after_switch(self):
+        self.deploy()
+        d = deploy.Deployer(self.cfg, self.ops)
+        with mock.patch.object(d, "guard", side_effect=RuntimeError("fixture guard failure")):
+            with self.assertRaisesRegex(RuntimeError, "fixture guard failure"):
+                d.rollback()
+        progress = deploy.status(self.cfg, self.ops)["in_progress"]
+        self.assertEqual("guard", progress["step"])
+        self.assertEqual("failed", progress["phase"])
+        self.assertIn("fixture guard failure", progress["failed"])
+        self.assertEqual(LEGACY["ports"]["background"], progress["admin_route"]["port"])
+        self.assertEqual("fixture guard failure", self.history()[-1]["error"])
+        self.assertTrue(any(a["alert"] == ["release_incomplete"] and "fixture guard failure" in a["reason"]
+                            for a in deploy.watch_once(self.cfg, self.ops, {})))
+
+    def test_manual_rollback_records_interruption_while_starting_previous_serving(self):
+        self.deploy()
+        d = deploy.Deployer(self.cfg, self.ops)
+        with mock.patch.object(d, "wait_ready", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                d.rollback()
+        self.assertEqual("start previous serving", self.state()["in_progress"]["step"])
+        self.assertEqual("KeyboardInterrupt", self.state()["in_progress"]["failed"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+        self.assertEqual(1, sum(info["State"]["Running"] for info in self.ops.containers.values()
+                                if info["role"] == "background"))
+
+    def test_manual_rollback_guard_recovery_does_not_recreate_progress(self):
+        self.deploy()
+        current = self.state()["current"]
+        # Run the actual guard and hand-back; fail only the rollback target.
+        self.ops.memory[LEGACY["containers"]["serving"]] = 23 * GIB
+        with self.assertRaisesRegex(deploy.DeployError, "guard failed.*previous release serves traffic"):
+            deploy.Deployer(self.cfg, self.ops).rollback()
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual(current, self.state()["current"])
+        self.assertEqual(self.upstreams_for(current), self.ops.loaded_upstreams)
+        self.assertEqual("failed", self.history()[-1]["result"])
+
     def test_a_refused_write_keeps_the_candidate_containers(self):
         """A#1: a snapshot that expired refuses the serving write. The
         candidate containers are healthy, so the cleanup path must not remove
