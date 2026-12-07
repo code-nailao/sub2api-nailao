@@ -1179,7 +1179,8 @@ const {
     privacy_mode: '',
     group: '',
     // Deep link from the upstream balance overview: /admin/accounts?search=<name>.
-    search: typeof route.query.search === 'string' ? route.query.search.trim() : '',
+    // Tests mount this view without a router, so the route can be absent.
+    search: typeof route?.query?.search === 'string' ? route.query.search.trim() : '',
     lite: '1',
     include_scheduler_score: shouldIncludeSchedulerScore() ? '1' : '0',
     sort_by: sortState.sort_by,

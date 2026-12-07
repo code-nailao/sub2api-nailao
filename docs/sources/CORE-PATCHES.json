@@ -6466,8 +6466,8 @@
         "account_upstream_balance",
         "account_wallet_overview"
       ],
-      "sha256": "a71f281ff01ffa942445b2516b382c97cf3f97d57c10be843b2a932399def252",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered."
+      "sha256": "023c9fce2114e5b120a57529654fbed6fd044fa52e62742bc7acf80bf774c83f",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
