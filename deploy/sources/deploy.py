@@ -475,6 +475,39 @@ def loaded_upstream_ports(text: str) -> tuple[list[int], int | None]:
     return ports, (int(admin.group(1)) if admin else None)
 
 
+def observe_upstream_ports(cfg: Config, ops: Ops) -> tuple[list[int], int | None, bool]:
+    """Read the managed file without letting an unreadable route stop monitoring."""
+    try:
+        text = re.sub(r"#[^\n]*", "", ops.read_text(cfg.upstream_file))
+    except (OSError, UnicodeError):
+        return [], None, False
+
+    def ports(name: str, maximum: int) -> list[int]:
+        block = rf"\bupstream\s+{name}\s*\{{"
+        if len(re.findall(block, text)) != 1:
+            return []
+        match = re.search(block + r"([^{}]*)\}", text)
+        if match is None:
+            return []
+        found: list[int] = []
+        for directive in re.findall(r"([^;]+);|([^;]+)\Z", match[1]):
+            raw, trailing = (part.strip() for part in directive)
+            if trailing:
+                return []
+            if not raw or re.fullmatch(rf"zone\s+{name}\s+[0-9]+[kKmM]|keepalive\s+[0-9]+", raw):
+                continue
+            server = re.fullmatch(r"server\s+127\.0\.0\.1:([0-9]{1,5})"
+                                  r"(?:\s+(?:backup|max_fails=[0-9]+|fail_timeout=[0-9]+[smhdw]?))*", raw)
+            if server is None or not 0 < int(server[1]) < 65536:
+                return []
+            found.append(int(server[1]))
+        return found if 0 < len(found) <= maximum and len(set(found)) == len(found) else []
+
+    serving = ports("sources_main_serving", 2)
+    admin = next(iter(ports("sources_main_admin", 1)), None)
+    return serving, admin, bool(serving) and admin is not None
+
+
 LEGACY_UPSTREAM = re.compile(r"sources_main_\d{3}_serving")
 
 
@@ -3393,13 +3426,13 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress")
     deployer = Deployer(cfg, ops)
-    serving_ports, admin_port = deployer.loaded_route_ports()
+    serving_ports, admin_port, route_known = observe_upstream_ports(cfg, ops)
     report: dict[str, Any] = {
         "in_progress": progress,
         "migration_required": legacy_module().needs_migration(state),
         "legacy_standby": state.get("legacy_standby") or [],
         # What Nginx was last told, read from the file rather than assumed.
-        "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port},
+        "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port, "known": route_known},
         # The probe that justified the last route write; survives a successful
         # release, which clears in_progress.
         "last_route": state.get("last_route"),
@@ -3466,6 +3499,10 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress") or {}
     alerts: list[dict[str, Any]] = []
+    serving_ports, admin_port, route_known = observe_upstream_ports(cfg, ops)
+    if not route_known and state.get("current"):
+        alerts.append({"alert": ["route_unverified"], "at": now(),
+                       "reason": "could not verify configured serving and admin upstreams"})
     for entry in state.get("legacy_standby") or []:
         reason = entry.get("last_error")
         if not reason and lock_free and entry.get("phase") in legacy_module().TRANSIENT_PHASES:
@@ -3507,9 +3544,7 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
         views.setdefault(target["slot"], target)
     deployer = Deployer(cfg, ops)
     current_slot = (state.get("current") or {}).get("slot")
-    serving_ports, admin_port = deployer.loaded_route_ports()
     routed_ports = {*serving_ports, admin_port}
-    route_known = bool(serving_ports) and admin_port is not None
     t = ops.monotonic()
     for slot, view in sorted(views.items()):
         for role, name in view["containers"].items():

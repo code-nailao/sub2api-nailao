@@ -3996,6 +3996,34 @@ docker kill --signal=TERM old-serving
         alerts = deploy.watch_once(self.cfg, self.ops, {})
         self.assertTrue(any(a.get("name") == previous_bg and "missing" in a["alert"] for a in alerts), alerts)
 
+    def test_watch_keeps_docker_alerts_when_upstream_file_cannot_be_verified(self):
+        self.deploy()
+        state = self.state()
+        current = state["current"]["containers"]["serving"]
+        previous = state["previous"]["containers"]["serving"]
+        self.ops.containers[current]["State"].update(Running=False, Status="exited")
+        read = self.ops.read_text
+        path = self.cfg.upstream_file
+        valid = self.ops.files[path]
+        for failure in (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "fixture"), PermissionError(),
+                        "# upstream sources_main_serving {\n# server 127.0.0.1:9401;\n}\n",
+                        valid + valid, valid.replace("max_fails=0;", "garbage;")):
+            with self.subTest(failure=failure):
+                def damaged(file):
+                    if file != path:
+                        return read(file)
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return failure
+
+                with mock.patch.object(self.ops, "read_text", side_effect=damaged):
+                    alerts = deploy.watch_once(self.cfg, self.ops, {})
+                    report = deploy.status(self.cfg, self.ops)
+                self.assertTrue(any(a["alert"] == ["route_unverified"] for a in alerts), alerts)
+                unhealthy = {a.get("name") for a in alerts if "unhealthy" in a["alert"]}
+                self.assertTrue({current, previous} <= unhealthy, alerts)
+                self.assertFalse(report["loaded_route"]["known"])
+
     def test_watch_reports_stopped_held_candidate_and_ignores_its_absent_background(self):
         self.deploy()
         target = {**self.cfg.slot_view("b"), "image": "fixture"}
@@ -4351,6 +4379,7 @@ class HoldTest(unittest.TestCase):
         # Read the same persisted state using a fresh process/ops fixture.
         restarted = HoldOps(self.tmp)
         restarted.containers = copy.deepcopy(self.ops.containers)
+        restarted.files[self.cfg.upstream_file] = self.ops.files[self.cfg.upstream_file]
         paused = deploy.status(self.cfg, restarted)["in_progress"]
         self.assertEqual("held", paused["phase"])
         self.assertGreaterEqual(paused["age_seconds"], self.cfg.hold_warning_seconds)
