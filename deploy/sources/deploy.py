@@ -3088,6 +3088,7 @@ class Deployer:
         target = Target.from_view(previous, self.cfg.runtime_token_file)
         record: dict[str, Any] = {"started_at": now(), "action": "rollback", "image": target.image, "slot": target.slot}
         try:
+            self._mark(state, target, "start previous serving")
             with self.step("start previous serving"):
                 self.ops.run(["docker", "update", "--restart=unless-stopped",
                               target.containers["serving"]], mutate=True)
@@ -3113,9 +3114,30 @@ class Deployer:
                     except FallbackFailed as gate:
                         failure = gate
                         self._record_unrestored(state, gate)
+                else:
+                    # A successful guard recovery can already have cleared
+                    # progress before reporting the failed rollback attempt.
+                    self._record_unrestored(load_state(self.cfg), FallbackFailed(str(err)),
+                                            refresh_route_issues=False)
                 record.update(result="failed", error=str(failure), steps=self.timings, finished_at=now())
                 append_history(self.cfg, record)
             raise failure from err
+        except (Exception, KeyboardInterrupt) as err:  # noqa: BLE001 - record then re-raise the original
+            if not self.ops.dry_run and record.get("result") != "ok":
+                reason = str(err) or type(err).__name__
+                try:
+                    # Only the durable progress can say the operation is still
+                    # unfinished. The guard may have just cleared it on disk.
+                    self._record_unrestored(load_state(self.cfg), FallbackFailed(reason),
+                                            refresh_route_issues=False)
+                except (Exception, KeyboardInterrupt) as record_err:  # noqa: BLE001 - don't hide the original error
+                    self.log(f"   WARNING: could not record rollback state: {record_err}")
+                try:
+                    record.update(result="failed", error=reason, steps=self.timings, finished_at=now())
+                    append_history(self.cfg, record)
+                except OSError as record_err:
+                    self.log(f"   WARNING: could not record rollback history: {record_err}")
+            raise
 
     def _finish_switch(self, state: dict[str, Any], current: dict[str, Any], target: Target,
                        record: dict[str, Any], create_background: bool) -> None:
@@ -3232,7 +3254,7 @@ class Deployer:
             fresh["in_progress"] = progress
             save_state(self.cfg, fresh)
 
-    def _record_unrestored(self, state: dict[str, Any], err: FallbackFailed) -> None:
+    def _record_unrestored(self, state: dict[str, Any], err: FallbackFailed, *, refresh_route_issues: bool = True) -> None:
         """Keep in_progress, with why, so the next run refuses and 'status'
         shows what a person has to do. Route evidence recorded by an earlier
         probe is merged in, never overwritten by a later step."""
@@ -3257,7 +3279,10 @@ class Deployer:
         # findings are merged in too: they may have been cleared from the file
         # by a verification that came after them.
         merged = {issue_key(i): i for i in progress.get("route_issues") or []}
-        for issue in self.pending_route_issues() + list(recorded.get("route_issues") or []):
+        # A rollback can fail while reading the route. Preserve earlier probe
+        # evidence without depending on that read to record the new failure.
+        pending = self.pending_route_issues() if refresh_route_issues else list(self._findings.values())
+        for issue in pending + list(recorded.get("route_issues") or []):
             merged[issue_key(issue)] = issue
         if merged:
             progress["route_issues"] = list(merged.values())
