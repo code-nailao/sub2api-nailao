@@ -11,6 +11,23 @@ import (
 
 type accountWalletSnapshotRepository struct{ sql sqlExecutor }
 
+// Look at the current binding before selecting due rows and again before taking
+// a scheduled lease. Obsolete plans must not occupy the bounded due page.
+// Keep their snapshot and lease fields untouched; the registry change already
+// pauses or resumes plans for normally persisted membership changes.
+const walletSnapshotQueryEligible = `EXISTS (
+	SELECT 1 FROM sources_wallet_management m
+	CROSS JOIN LATERAL (SELECT m.value->'members'->(s.account_id::text) AS member) binding
+	CROSS JOIN LATERAL (SELECT m.value->'profiles'->(binding.member->>'wallet_id') AS wallet) profile
+	WHERE m.id = 1 AND m.value->'version' = '1'::jsonb
+	AND (COALESCE(binding.member->>'wallet_id', '') = '' OR (
+		binding.member->>'identity' = s.identity
+		AND profile.wallet->>'id' = binding.member->>'wallet_id'
+		AND profile.wallet->>'provider' = 'sub'
+		AND profile.wallet->'representative_id' = to_jsonb(s.account_id)
+	))
+)`
+
 func NewAccountWalletSnapshotRepository(db *sql.DB) service.AccountWalletSnapshotRepository {
 	return &accountWalletSnapshotRepository{sql: db}
 }
@@ -79,11 +96,12 @@ func (r *accountWalletSnapshotRepository) claimLocked(ctx context.Context, id in
 			AND (old.identity <> EXCLUDED.identity OR old.last_started_at <= NOW() - INTERVAL '15 seconds')
 	`, id, identity, token, int(service.AccountWalletLeaseDuration.Seconds()))
 	} else {
-		result, err = r.sql.ExecContext(ctx, `UPDATE sources_account_wallet_snapshots
+		result, err = r.sql.ExecContext(ctx, `UPDATE sources_account_wallet_snapshots s
 			SET lease_token = $3, lease_until = NOW() + ($4 * INTERVAL '1 second'), last_started_at = NOW(), updated_at = NOW()
-			WHERE account_id = $1 AND identity = $2 AND next_check_at <= NOW()
-				AND (lease_until IS NULL OR lease_until <= NOW())
-				AND last_started_at <= NOW() - INTERVAL '15 seconds'`, id, identity, token, int(service.AccountWalletLeaseDuration.Seconds()))
+			WHERE s.account_id = $1 AND s.identity = $2 AND s.next_check_at <= NOW()
+				AND (s.lease_until IS NULL OR s.lease_until <= NOW())
+				AND s.last_started_at <= NOW() - INTERVAL '15 seconds'
+				AND `+walletSnapshotQueryEligible, id, identity, token, int(service.AccountWalletLeaseDuration.Seconds()))
 	}
 	if err != nil {
 		return false, err
@@ -116,6 +134,7 @@ func (r *accountWalletSnapshotRepository) Due(ctx context.Context, limit int) ([
 	rows, err := r.sql.QueryContext(ctx, `SELECT s.account_id, s.identity FROM sources_account_wallet_snapshots s
 		JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL
 		WHERE s.next_check_at <= NOW() AND (s.lease_until IS NULL OR s.lease_until <= NOW())
+		AND `+walletSnapshotQueryEligible+`
 		ORDER BY s.next_check_at, s.account_id LIMIT $1`, limit)
 	if err != nil {
 		return nil, err

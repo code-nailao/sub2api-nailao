@@ -38,11 +38,16 @@ func (b *WalletBridge) Push(ctx context.Context, store *Store) error {
 	defer func() { <-b.gate }()
 	store.mu.Lock()
 	sources := []map[string]any{}
+	var extendedSources []map[string]any
 	for _, row := range store.state.Records {
 		s := row.Source
 		item := map[string]any{"id": s.ID, "name": s.Name, "origin": s.Origin, "account_id": s.AccountID, "revision": s.Revision, "threshold": s.Threshold, "threshold_unit": s.ThresholdUnit, "status": s.Status, "error": s.Error, "last_checked_at": s.LastCheckedAt, "next_check_at": s.NextCheckAt}
 		if v := s.LastBalance; v != nil {
 			item["last_balance"] = map[string]any{"account_id": v.AccountID, "remaining": v.Remaining, "unit": v.Unit, "checked_at": v.CheckedAt}
+			if row.BalanceConversionID != "" {
+				item["balance_conversion_id"] = row.BalanceConversionID
+				extendedSources = append(extendedSources, item)
+			}
 		}
 		sources = append(sources, item)
 	}
@@ -54,33 +59,60 @@ func (b *WalletBridge) Push(ctx context.Context, store *Store) error {
 		bindings = append(bindings, map[string]any{"account_id": v.AccountID, "source_id": v.SourceID, "identity_marker": v.Marker, "revision": v.Revision})
 	}
 	store.mu.Unlock()
-	payload, err := json.Marshal(map[string]any{"generated_at": time.Now().UTC(), "sources": sources, "bindings": bindings})
-	if err != nil {
-		return ErrResponse
+	payload := map[string]any{"generated_at": time.Now().UTC(), "sources": sources, "bindings": bindings}
+	retryLegacy, err := b.pushSnapshot(call, payload, len(extendedSources) > 0)
+	if retryLegacy {
+		// Older Main builds strictly decode the snapshot. Retry the original
+		// shape only after the explicit pre-write schema rejection.
+		for _, source := range extendedSources {
+			delete(source, "balance_conversion_id")
+		}
+		_, err = b.pushSnapshot(call, payload, false)
 	}
-	req, err := http.NewRequestWithContext(call, http.MethodPost, strings.TrimSuffix(b.Origin, "/")+"/internal/sources-wallet/snapshot", bytes.NewReader(payload))
+	if err == nil {
+		b.lastSuccess.Store(time.Now().Unix())
+	}
+	return err
+}
+
+func (b *WalletBridge) pushSnapshot(ctx context.Context, payload map[string]any, allowLegacy bool) (retryLegacy bool, err error) {
+	body, err := json.Marshal(payload)
 	if err != nil {
-		return ErrTransport
+		return false, ErrResponse
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(b.Origin, "/")+"/internal/sources-wallet/snapshot", bytes.NewReader(body))
+	if err != nil {
+		return false, ErrTransport
 	}
 	req.Header.Set("Authorization", "Bearer "+b.Token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	res, err := b.Client.Do(req)
 	if err != nil {
-		return ErrTransport
+		return false, ErrTransport
 	}
 	defer res.Body.Close()
+	mediaType, _, mediaErr := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if res.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, walletBridgeResponseLimit))
-		return ErrTransport
+		if allowLegacy && res.StatusCode == http.StatusBadRequest && mediaErr == nil && mediaType == "application/json" {
+			raw, readErr := io.ReadAll(io.LimitReader(res.Body, walletBridgeResponseLimit+1))
+			var rejection struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			}
+			retryLegacy = readErr == nil && len(raw) <= walletBridgeResponseLimit && json.Unmarshal(raw, &rejection) == nil &&
+				rejection.Code == http.StatusBadRequest && rejection.Message == "Invalid wallet snapshot"
+		} else {
+			_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, walletBridgeResponseLimit))
+		}
+		return retryLegacy, ErrTransport
 	}
-	mediaType, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		return ErrResponse
+	if mediaErr != nil || mediaType != "application/json" {
+		return false, ErrResponse
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, walletBridgeResponseLimit+1))
 	if err != nil {
-		return ErrTransport
+		return false, ErrTransport
 	}
 	var receipt struct {
 		Code *int `json:"code"`
@@ -92,10 +124,9 @@ func (b *WalletBridge) Push(ctx context.Context, store *Store) error {
 	// page is not evidence that the transactional snapshot was accepted.
 	if len(raw) > walletBridgeResponseLimit || json.Unmarshal(raw, &receipt) != nil ||
 		receipt.Code == nil || *receipt.Code != 0 || receipt.Data == nil || !receipt.Data.Synchronized {
-		return ErrResponse
+		return false, ErrResponse
 	}
-	b.lastSuccess.Store(time.Now().Unix())
-	return nil
+	return false, nil
 }
 
 func (b *WalletBridge) Run(ctx context.Context, store *Store) {

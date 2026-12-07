@@ -186,3 +186,27 @@ describe('overview channel table', () => {
     expect(list.mock.calls.at(-1)?.slice(0, 2)).toEqual([[21], true])
   })
 })
+
+describe('overview lifecycle', () => {
+  it('does not restart polling when initial groups finish after leaving the page', async () => {
+    vi.useFakeTimers()
+    const groups = pending<[]>()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockReturnValue(groups.promise)
+    const overview = vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(fixture())
+    const view = mountOverview()
+    try {
+      await flushPromises()
+      view.unmount()
+      groups.resolve([])
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(overview).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+})

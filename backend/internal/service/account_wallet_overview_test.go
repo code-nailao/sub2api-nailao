@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -376,9 +378,14 @@ func (s *overviewRenameStatistics) GetAccountWindowStatsBatch(context.Context, [
 func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 	member := overviewTestAccount(1, "wallet member", "https://api.renamed.example/v1")
 	loose := overviewTestAccount(2, "loose", "https://api.loose.example/v1")
+	original := ManagedWallet{ID: "w-1", Revision: 4, Name: "Old - format", Provider: "sub", RepresentativeID: 1,
+		Alert: WalletAlertRule{Enabled: true, Threshold: "10", Unit: "USD"}, Alarm: WalletAlarm{Low: true}, UpdatedBy: 1}
+	memberBefore := WalletMember{WalletID: original.ID, Identity: AccountWalletIdentity(member), Revision: 2}
+	delivery := WalletDelivery{ID: "queued", WalletID: original.ID, WalletRevision: original.Revision, Status: "pending"}
 	registry := &overviewRenameRegistry{state: WalletRegistry{
-		Profiles: map[string]ManagedWallet{"w-1": {ID: "w-1", Revision: 4, Name: "old", Provider: "sub", RepresentativeID: 1}},
-		Members:  map[int64]WalletMember{1: {WalletID: "w-1"}},
+		Profiles:   map[string]ManagedWallet{original.ID: original},
+		Members:    map[int64]WalletMember{member.ID: memberBefore},
+		Deliveries: map[string]WalletDelivery{delivery.ID: delivery},
 	}}
 	svc := NewWalletOverviewService(&overviewRenameAccounts{accounts: []Account{*member, *loose}}, registry, &overviewRenameSnapshots{}, nil, nil)
 	ctx := context.Background()
@@ -387,8 +394,11 @@ func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 		t.Fatalf("rename wallet: %v", err)
 	}
 	profile := registry.state.Profiles["w-1"]
-	if profile.Name != "新钱包" || profile.Revision != 4 || profile.UpdatedBy != 42 {
-		t.Fatalf("wallet rename must not bump the revision or touch other fields: %+v", profile)
+	if !reflect.DeepEqual(profile, original) || registry.state.Members[member.ID] != memberBefore || registry.state.Deliveries[delivery.ID] != delivery {
+		t.Fatal("wallet rename must leave the profile, members and queued notifications unchanged")
+	}
+	if alias := registry.state.DisplayNames[original.ID]; alias.Name != "新钱包" || alias.UpdatedBy != 42 || alias.UpdatedAt.IsZero() {
+		t.Fatalf("shared wallet alias not recorded: %+v", alias)
 	}
 
 	overview, err := svc.Get(ctx, time.Now().UTC())
@@ -397,7 +407,11 @@ func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 	}
 	var looseKey string
 	for _, row := range overview.Rows {
-		if row.Kind != "wallet" {
+		if row.Kind == "wallet" {
+			if row.Name != "新钱包" || row.NameStale {
+				t.Fatalf("shared wallet alias should be visible without a stale-name hint: %q, stale=%v", row.Name, row.NameStale)
+			}
+		} else {
 			looseKey = row.Key
 		}
 	}
@@ -431,6 +445,48 @@ func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 	}
 }
 
+func TestWalletOverviewRenameSurvivesSavingWalletSettings(t *testing.T) {
+	manager, registry, _, _ := managedWalletFixture(t)
+	ctx := context.Background()
+	// Model an operator with a settings form opened before the rename.
+	draft := WalletSettingsInput{Name: "Configured wallet", Provider: "sub", RepresentativeID: 1, Members: []int64{1, 2}, ConfirmShared: true}
+	profile, err := manager.Save(ctx, 1, 1, draft)
+	if err != nil {
+		t.Fatalf("create wallet: %v", err)
+	}
+	draft.ID, draft.Revision = profile.ID, profile.Revision
+	accounts, err := manager.Accounts.GetByIDs(ctx, draft.Members)
+	if err != nil {
+		t.Fatalf("load wallet members: %v", err)
+	}
+	serviceAccounts := &overviewRenameAccounts{accounts: []Account{*accounts[0], *accounts[1]}}
+	svc := NewWalletOverviewService(serviceAccounts, registry, &overviewRenameSnapshots{}, nil, nil)
+	// This display label is valid in characters but exceeds the settings field's old byte limit.
+	name := strings.Repeat("名称", 80)
+	if err := svc.Rename(ctx, profile.ID, name, 2); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	view, err := manager.View(ctx, 1)
+	if err != nil {
+		t.Fatalf("load settings after a long display label: %v", err)
+	}
+	if view.Wallet.Name != draft.Name {
+		t.Error("a long display label must not leak into the separately validated settings name")
+	}
+	// The already open form uses its original revision and name.
+	saved, err := manager.Save(ctx, 1, 1, draft)
+	if err != nil {
+		t.Fatalf("save the existing settings draft: %v", err)
+	}
+	if saved.Name != draft.Name {
+		t.Fatal("saving a settings draft must retain its configured name")
+	}
+	overview, err := svc.Get(ctx, time.Now().UTC())
+	if err != nil || len(overview.Rows) != 1 || overview.Rows[0].Name != name {
+		t.Fatal("saving wallet settings must not replace the separately saved overview label")
+	}
+}
+
 func TestWalletOverviewRenameDoesNotReadSnapshotsOrStatistics(t *testing.T) {
 	member := overviewTestAccount(1, "wallet member", "https://api.grouped.example/v1")
 	ip := overviewTestAccount(2, "wallet alias member", "http://192.0.2.9")
@@ -447,14 +503,15 @@ func TestWalletOverviewRenameDoesNotReadSnapshotsOrStatistics(t *testing.T) {
 	if err := svc.Rename(ctx, "w-1", "Renamed wallet", 1); err != nil {
 		t.Fatalf("rename wallet: %v", err)
 	}
-	if err := svc.Rename(ctx, "site:grouped", "Renamed candidate", 1); err != nil {
+	const siteKey = "site:grouped.example"
+	if err := svc.Rename(ctx, siteKey, "Renamed candidate", 1); err != nil {
 		t.Fatalf("rename unmerged row by its visible alias key: %v", err)
 	}
-	if got := registry.state.DisplayNames["site:grouped"].Name; got != "Renamed candidate" {
+	if got := registry.state.DisplayNames[siteKey].Name; got != "Renamed candidate" {
 		t.Fatalf("unexpected saved name: %q", got)
 	}
 	registry.state.Members[3] = WalletMember{WalletID: "w-1"}
-	if err := svc.Rename(ctx, "site:grouped", "Obsolete candidate", 1); !errors.Is(err, ErrWalletRowNotFound) {
+	if err := svc.Rename(ctx, siteKey, "Obsolete candidate", 1); !errors.Is(err, ErrWalletRowNotFound) {
 		t.Fatalf("a now-merged row must not be renamed: %v", err)
 	}
 	if snapshots.listed || stats.queried {

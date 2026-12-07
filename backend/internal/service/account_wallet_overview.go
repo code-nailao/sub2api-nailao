@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"golang.org/x/net/publicsuffix"
 )
 
 var ErrWalletRowNotFound = infraerrors.NotFound("wallet_overview_row", "Upstream row not found")
@@ -112,6 +113,9 @@ type WalletOverviewRow struct {
 	BelowThreshold bool                   `json:"below_threshold"`
 	NeedsAttention bool                   `json:"needs_attention"`
 	Reasons        []string               `json:"reasons,omitempty"`
+
+	// The exact observed rate as numerator/denominator, for custom targets.
+	RatePerHourFraction string `json:"rate_per_hour_fraction,omitempty"`
 }
 
 type WalletOverviewSummary struct {
@@ -154,7 +158,7 @@ func BuildWalletOverview(in walletOverviewInput) WalletOverview {
 	hourly := mergeWalletHourly(in.Hourly, walletHourlyStart(now))
 
 	byWallet, unassigned := walletOverviewMembership(in.Accounts, in.Registry)
-	alias, aliasLabels := walletSiteAliases(byWallet)
+	aliases := walletSiteAliases(byWallet)
 
 	var rows []WalletOverviewRow
 	for walletID, profile := range in.Registry.Profiles {
@@ -164,7 +168,7 @@ func BuildWalletOverview(in walletOverviewInput) WalletOverview {
 		}
 		rows = append(rows, walletOverviewRow(now, "wallet", walletID, profile.Name, members, &profile, in, snapshots, hourly))
 	}
-	rows = append(rows, walletOverviewSites(now, unassigned, alias, aliasLabels, in, snapshots, hourly)...)
+	rows = append(rows, walletOverviewSites(now, unassigned, aliases, in, snapshots, hourly)...)
 	sortOverviewRows(rows)
 
 	summary := WalletOverviewSummary{Total: len(rows)}
@@ -239,8 +243,7 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 	row.SuggestedName = suggestWalletName(members)
 	row.NameStale = profile != nil && walletNameLooksLegacy(name) && row.SuggestedName != "" && row.SuggestedName != name
 	if alias, ok := in.Registry.DisplayNames[key]; ok && strings.TrimSpace(alias.Name) != "" {
-		// An operator-chosen label wins over the derived site name; it is not
-		// stale, so the tidy-up hint disappears for that row.
+		// The overview label takes precedence over a configured or derived name.
 		row.Name = strings.TrimSpace(alias.Name)
 		row.NameStale = false
 	}
@@ -255,109 +258,207 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 		// A single channel's samples cannot represent an unconfirmed shared wallet.
 		rateBalance = nil
 	}
-	row.RatePerHour, row.RateUnit, row.RateSource, row.RateWindow, row.SampleHours = walletRate(members, rateBalance, in, hourly)
-	walletDerive(&row, now)
+	rate := chooseWalletRate(members, rateBalance, in, hourly)
+	row.RatePerHour, row.RateUnit = rate.perHour, rate.unit
+	row.RateSource, row.RateWindow, row.SampleHours = rate.source, rate.window, rate.hours
+	if rate.exact != nil {
+		row.RatePerHourFraction = rate.exact.String()
+	}
+	walletDerive(&row, now, rate.exact)
 	return row
 }
 
-// walletSiteAliases records hosts that are known to be the same upstream
-// because an operator already put accounts from them into one wallet. Unbound
-// accounts on any of those hosts stay together instead of being split into
-// separate site rows.
-func walletSiteAliases(byWallet map[string][]*Account) (map[string]string, map[string]string) {
+type walletSiteAliasIndex struct {
+	canonical map[string]string
+	// The old overview could use the short name of any domain in an alias
+	// component. Consider them all when reading old display-name overrides.
+	legacyKeys map[string][]string
+}
+
+// walletSiteIdentity strips only known endpoint prefixes, without discarding
+// the public suffix or any other (possibly tenant-specific) subdomain.
+func walletSiteIdentity(host string) string {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.String()
+	}
+	domain, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil {
+		return host
+	}
+	for host != domain {
+		prefix, rest, _ := strings.Cut(host, ".")
+		if !walletGenericHostLabels[prefix] {
+			break
+		}
+		host = rest
+	}
+	return host
+}
+
+// walletSiteAliases connects sites only through wallets already grouped in the
+// registry. The canonical name is the first domain in lexical order (or the
+// first IP for an IP-only component), independent of map and member order.
+func walletSiteAliases(byWallet map[string][]*Account) walletSiteAliasIndex {
 	parent := map[string]string{}
-	var find func(string) string
-	find = func(host string) string {
-		if parent[host] == "" {
-			parent[host] = host
-			return host
+	find := func(site string) string {
+		root := site
+		for parent[root] != root {
+			root = parent[root]
 		}
-		if parent[host] == host {
-			return host
+		for site != root {
+			site, parent[site] = parent[site], root
 		}
-		root := find(parent[host])
-		parent[host] = root
 		return root
 	}
 	for _, members := range byWallet {
-		root := ""
+		first := ""
 		for _, a := range members {
 			host, _, _ := walletSiteOf(a)
 			if host == "" {
 				continue
 			}
-			if root == "" {
-				root = find(host)
+			site := walletSiteIdentity(host)
+			if parent[site] == "" {
+				parent[site] = site
+			}
+			if first == "" {
+				first = site
 				continue
 			}
-			other := find(host)
+			root, other := find(first), find(site)
 			if other != root {
 				parent[other] = root
 			}
 		}
 	}
-	// A domain reads better than an address; prefer it even when the union root
-	// happens to be the IP.
-	labels := map[string]string{}
-	for host := range parent {
-		root := find(host)
-		label, ip := walletHostLabel(host)
-		if ip || label == "" {
+	byRoot := map[string][]string{}
+	for site := range parent {
+		root := find(site)
+		byRoot[root] = append(byRoot[root], site)
+	}
+	aliases := walletSiteAliasIndex{canonical: make(map[string]string, len(parent)), legacyKeys: map[string][]string{}}
+	for _, sites := range byRoot {
+		slices.SortFunc(sites, func(a, b string) int {
+			aIP, bIP := net.ParseIP(a) != nil, net.ParseIP(b) != nil
+			if aIP != bIP {
+				if aIP {
+					return 1
+				}
+				return -1
+			}
+			return strings.Compare(a, b)
+		})
+		canonical := sites[0]
+		var keys []string
+		for _, site := range sites {
+			aliases.canonical[site] = canonical
+			label, ip := walletHostLabel(site)
+			// Even an older IP-only group had a host-shaped key. It may have
+			// acquired a domain alias since its display name was saved.
+			keys = append(keys, "site:"+site)
+			if !ip && label != site {
+				keys = append(keys, "site:"+label)
+			}
+		}
+		aliases.legacyKeys[canonical] = keys
+	}
+	return aliases
+}
+
+func (aliases walletSiteAliasIndex) siteForHost(host string) string {
+	site := walletSiteIdentity(host)
+	if canonical := aliases.canonical[site]; canonical != "" {
+		return canonical
+	}
+	return site
+}
+
+func walletStableSiteKey(site string) string {
+	// Single-label hosts must not share a namespace with old short labels.
+	if !strings.ContainsAny(site, ".:") {
+		return "site-host:" + site
+	}
+	return "site:" + site
+}
+
+func walletOverviewSiteKey(account *Account, aliases walletSiteAliasIndex) (key, label string) {
+	host, _, _ := walletSiteOf(account)
+	if host == "" {
+		return "account:" + strconv.FormatInt(account.ID, 10), ""
+	}
+	site := aliases.siteForHost(host)
+	label, _ = walletHostLabel(site)
+	return walletStableSiteKey(site), label
+}
+
+// walletOverviewLegacySiteKeys maps historical keys only when all their
+// current claimants identify one row. An empty entry means ambiguous.
+func walletOverviewLegacySiteKeys(accounts []*Account, aliases walletSiteAliasIndex) map[string]string {
+	owners := map[string]string{}
+	claim := func(oldKey, key string) {
+		if owner, exists := owners[oldKey]; !exists {
+			owners[oldKey] = key
+		} else if owner != key {
+			owners[oldKey] = ""
+		}
+	}
+	visited := map[string]bool{}
+	for _, account := range accounts {
+		if !walletAccountSupported(account) {
 			continue
 		}
-		if labels[root] == "" {
-			labels[root] = label
+		host, label, _ := walletSiteOf(account)
+		if host == "" {
+			continue
+		}
+		site := aliases.siteForHost(host)
+		key := walletStableSiteKey(site)
+		claim("site:"+label, key)
+		if visited[key] {
+			continue
+		}
+		visited[key] = true
+		for _, oldKey := range aliases.legacyKeys[site] {
+			claim(oldKey, key)
 		}
 	}
-	return parent, labels
+	return owners
 }
 
-func walletAliasRoot(alias map[string]string, host string) string {
-	for i := 0; i < 32 && alias[host] != "" && alias[host] != host; i++ {
-		host = alias[host]
-	}
-	return host
-}
-
-func walletOverviewSiteKey(account *Account, alias, aliasLabels map[string]string) (key, label string, ip bool) {
-	host, label, ip := walletSiteOf(account)
-	if host == "" {
-		return "account:" + strconv.FormatInt(account.ID, 10), label, ip
-	}
-	root := walletAliasRoot(alias, host)
-	// Accounts on the same upstream commonly live on api., sub2. or a
-	// bare host. The readable label (not the exact subdomain) decides
-	// which ones are offered as one candidate.
-	if aliasLabels[root] != "" {
-		label, ip = aliasLabels[root], false
-	} else if root != host {
-		label, ip = walletHostLabel(root)
-	}
-	if label == "" || ip {
-		return "site:" + root, root, ip
-	}
-	return "site:" + label, label, ip
-}
-
-func walletOverviewSites(now time.Time, accounts []*Account, alias, aliasLabels map[string]string, in walletOverviewInput,
+func walletOverviewSites(now time.Time, accounts []*Account, aliases walletSiteAliasIndex, in walletOverviewInput,
 	snapshots map[int64]AccountWalletSnapshot, hourly map[int64][]float64) []WalletOverviewRow {
 	type group struct {
-		key     string
 		label   string
-		ip      bool
 		members []*Account
 	}
 	groups := map[string]*group{}
 	var order []string
 	for _, a := range accounts {
-		key, label, ip := walletOverviewSiteKey(a, alias, aliasLabels)
+		key, label := walletOverviewSiteKey(a, aliases)
 		g, ok := groups[key]
 		if !ok {
-			g = &group{key: key, label: label, ip: ip}
+			g = &group{label: label}
 			groups[key] = g
 			order = append(order, key)
 		}
 		g.members = append(g.members, a)
+	}
+	legacyNames := map[string]WalletDisplayName{}
+	if len(groups) > 0 && len(in.Registry.DisplayNames) > 0 {
+		legacySource := map[string]string{}
+		for oldKey, key := range walletOverviewLegacySiteKeys(in.Accounts, aliases) {
+			if groups[key] == nil || groups[oldKey] != nil {
+				continue
+			}
+			name, exists := in.Registry.DisplayNames[oldKey]
+			if !exists || strings.TrimSpace(name.Name) == "" {
+				continue
+			}
+			if current, exists := legacyNames[key]; !exists || name.UpdatedAt.After(current.UpdatedAt) ||
+				name.UpdatedAt.Equal(current.UpdatedAt) && oldKey < legacySource[key] {
+				legacyNames[key], legacySource[key] = name, oldKey
+			}
+		}
 	}
 	var rows []WalletOverviewRow
 	for _, key := range order {
@@ -371,6 +472,10 @@ func walletOverviewSites(now time.Time, accounts []*Account, alias, aliasLabels 
 			name = g.members[0].Name
 		}
 		row := walletOverviewRow(now, kind, key, name, g.members, nil, in, snapshots, hourly)
+		if alias, ok := legacyNames[key]; ok && strings.TrimSpace(in.Registry.DisplayNames[key].Name) == "" {
+			row.Name = strings.TrimSpace(alias.Name)
+			row.NameStale = false
+		}
 		row.SuggestedName = name
 		if kind == "candidate" {
 			row.Reasons = append(row.Reasons, "same_site_not_merged")
@@ -537,17 +642,24 @@ func walletCosts(members []*Account, hourly map[int64][]float64) (h1, h6, h24, h
 	return
 }
 
-func walletRate(members []*Account, balance *WalletOverviewBalance, in walletOverviewInput,
-	hourly map[int64][]float64) (rate *float64, unit, source, window string, sampleHours float64) {
+type walletRateChoice struct {
+	perHour              *float64
+	exact                *big.Rat
+	unit, source, window string
+	hours                float64
+}
+
+func chooseWalletRate(members []*Account, balance *WalletOverviewBalance, in walletOverviewInput, hourly map[int64][]float64) walletRateChoice {
 	if balance != nil {
 		if measured, ok := estimateMeasuredRate(in.Samples[balance.sampleAccountID], balance, in.Now, in.RateHours); ok {
-			return &measured.perHour, strings.TrimSpace(balance.Unit), "measured", measured.window, measured.hours
+			return walletRateChoice{perHour: &measured.perHour, exact: measured.exact, unit: strings.TrimSpace(balance.Unit),
+				source: "measured", window: measured.window, hours: measured.hours}
 		}
 	}
 
 	// Account statistics across members are a cost reference, not a wallet debit.
 	if len(hourly) == 0 {
-		return nil, "", "none", "", 0
+		return walletRateChoice{source: "none"}
 	}
 	series := make([]float64, int(walletOverviewWindow.Hours()))
 	for _, a := range members {
@@ -563,23 +675,22 @@ func walletRate(members []*Account, balance *WalletOverviewBalance, in walletOve
 		estimate = estimateUsageRate(series)
 	}
 	if estimate.source == "none" || estimate.perHour <= 0 || math.IsNaN(estimate.perHour) || math.IsInf(estimate.perHour, 0) {
-		return nil, "", "none", "", 0
+		return walletRateChoice{source: "none"}
 	}
-	return &estimate.perHour, walletOverviewUsageUnit, estimate.source, estimate.window, estimate.hours
+	return walletRateChoice{perHour: &estimate.perHour, unit: walletOverviewUsageUnit, source: estimate.source,
+		window: estimate.window, hours: estimate.hours}
 }
 
-func walletDerive(row *WalletOverviewRow, now time.Time) {
+func walletDerive(row *WalletOverviewRow, now time.Time, measured *big.Rat) {
 	amount, fresh := walletFreshAmount(row.Balance, now)
-	if row.Kind != "candidate" && fresh && row.RateSource == "measured" && row.RatePerHour != nil &&
+	if row.Kind != "candidate" && fresh && row.RateSource == "measured" && measured != nil &&
 		row.RateUnit != "" && row.RateUnit == strings.TrimSpace(row.Balance.Unit) {
-		rate := *row.RatePerHour
-		if rate > 0 && !math.IsInf(rate, 0) {
-			remaining, _ := amount.Float64()
-			hours := math.Max(remaining, 0) / rate
+		if measured.Sign() > 0 {
+			hours := walletProjectedHours(amount, measured)
 			if !math.IsInf(hours, 0) {
 				row.HoursRemaining = &hours
 			}
-		} else if rate == 0 {
+		} else if measured.Sign() == 0 {
 			row.Reasons = append(row.Reasons, "no_consumption")
 		}
 	}
@@ -606,6 +717,20 @@ func walletDerive(row *WalletOverviewRow, now time.Time) {
 	}
 	row.NeedsAttention = walletContainsAny(row.Reasons,
 		"balance_unknown", "balance_stale", "recharge_within_24h", "below_alert_threshold", "no_balance_source")
+}
+
+func walletProjectedHours(amount, rate *big.Rat) float64 {
+	if amount.Sign() <= 0 {
+		return 0
+	}
+	projected := new(big.Rat).Quo(amount, rate)
+	hours, exact := projected.Float64()
+	// The existing JSON number drives the 24h and 48h severity cutoffs. Keep
+	// it below the cutoff when rounding a genuine deficit up to the boundary.
+	if !exact && (hours == 24 || hours == 48) && projected.Cmp(big.NewRat(int64(hours), 1)) < 0 {
+		return math.Nextafter(hours, 0)
+	}
+	return hours
 }
 
 func walletContainsAny(list []string, wanted ...string) bool {
@@ -742,6 +867,7 @@ func estimateUsageRate(series []float64) usageRateEstimate {
 
 type measuredRate struct {
 	perHour float64
+	exact   *big.Rat
 	window  string
 	hours   float64
 }
@@ -839,8 +965,9 @@ func measureWalletSegment(segment []walletRateObservation, now time.Time, window
 	if included < walletOverviewMeasuredMinP || elapsed < minimum || now.Sub(newestIncluded) > walletOverviewStaleAfter {
 		return measuredRate{}, false
 	}
-	rate, _ := burn.Quo(&burn, debit.SetFrac64(int64(elapsed), int64(time.Hour))).Float64()
-	return measuredRate{perHour: rate, window: strconv.Itoa(window) + "h", hours: elapsed.Hours()}, true
+	exact := new(big.Rat).Quo(&burn, debit.SetFrac64(int64(elapsed), int64(time.Hour)))
+	rate, _ := exact.Float64()
+	return measuredRate{perHour: rate, exact: exact, window: strconv.Itoa(window) + "h", hours: elapsed.Hours()}, true
 }
 
 func medianOf(values []float64) float64 {
@@ -870,7 +997,7 @@ func walletSiteOf(a *Account) (host, label string, ip bool) {
 	if err != nil || u.Hostname() == "" {
 		return "", "", false
 	}
-	host = strings.ToLower(u.Hostname())
+	host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if net.ParseIP(host) != nil {
 		return host, host, true
 	}
@@ -1098,11 +1225,9 @@ func (s *WalletOverviewService) getOverview(ctx context.Context, now time.Time, 
 	return BuildWalletOverview(in), nil
 }
 
-// Rename changes only the display label the overview shows. A merged wallet
-// updates its profile name so the accounts page agrees; an unmerged site or
-// single account keeps a display-name override in the registry. Account names,
-// membership, balances and alert rules are untouched, and the wallet revision
-// is left as-is so queued alert mails stay eligible.
+// Rename changes only the overview label. Store it separately for every row so
+// a wallet settings save cannot overwrite it, and queued alerts keep the same
+// wallet revision and configuration.
 func (s *WalletOverviewService) Rename(ctx context.Context, key, name string, adminID int64) error {
 	key = strings.TrimSpace(key)
 	name = strings.TrimSpace(name)
@@ -1124,17 +1249,12 @@ func (s *WalletOverviewService) Rename(ctx context.Context, key, name string, ad
 		// must not receive a new alias after all its accounts were merged.
 		byWallet, unassigned := walletOverviewMembership(accounts, *state)
 		if len(byWallet[key]) > 0 {
-			profile := state.Profiles[key]
-			profile.Name = name
-			profile.UpdatedBy = adminID
-			profile.UpdatedAt = now
-			state.Profiles[key] = profile
-			delete(state.DisplayNames, key)
+			state.DisplayNames[key] = WalletDisplayName{Name: name, UpdatedBy: adminID, UpdatedAt: now}
 			return nil
 		}
-		alias, aliasLabels := walletSiteAliases(byWallet)
+		aliases := walletSiteAliases(byWallet)
 		for _, account := range unassigned {
-			if rowKey, _, _ := walletOverviewSiteKey(account, alias, aliasLabels); rowKey == key {
+			if rowKey, _ := walletOverviewSiteKey(account, aliases); rowKey == key {
 				state.DisplayNames[key] = WalletDisplayName{Name: name, UpdatedBy: adminID, UpdatedAt: now}
 				return nil
 			}

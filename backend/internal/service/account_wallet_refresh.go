@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -131,14 +132,15 @@ func (s *AccountWalletReader) readPersisted(ctx context.Context, a *Account, ref
 	value = retainWalletHistory(value, previous)
 	now := time.Now().UTC()
 	value.LastAttemptAt = &now
-	value.AutoRefresh = value.CheckedAt != nil && value.Remaining != ""
-	if s.Manager != nil && !s.Manager.IsQueryChannel(ctx, a) {
-		value.AutoRefresh = false
-		value.NextCheckAt = nil
-	}
-	if value.AutoRefresh {
+	eligible, bindingErr := s.walletQueryEligibility(ctx, a)
+	value.AutoRefresh, value.NextCheckAt = false, nil
+	switch {
+	case bindingErr != nil:
+		// A transient lookup failure cannot create a plan or erase a known one.
+		value.AutoRefresh, value.NextCheckAt = previous.AutoRefresh, previous.NextCheckAt
+	case eligible && value.CheckedAt != nil && value.Remaining != "":
 		next := now.Add(AccountWalletRefreshInterval)
-		value.NextCheckAt = &next
+		value.AutoRefresh, value.NextCheckAt = true, &next
 	}
 	saved, err := s.store.Complete(ctx, a.ID, identity, token, value)
 	if err != nil {
@@ -234,6 +236,19 @@ func (s *AccountWalletReader) Stop() {
 	s.wg.Wait()
 }
 
+// A stale binding is a confirmed loss of eligibility, but a storage error is
+// indeterminate and must never disable a known plan.
+func (s *AccountWalletReader) walletQueryEligibility(ctx context.Context, account *Account) (bool, error) {
+	if s.Manager == nil {
+		return true, nil
+	}
+	target, wallet, err := s.Manager.Resolve(ctx, account)
+	if errors.Is(err, ErrWalletRebind) {
+		return false, nil
+	}
+	return err == nil && (wallet == nil || wallet.Provider == "sub" && target != nil && target.ID == account.ID), err
+}
+
 func (s *AccountWalletReader) refreshDue(ctx context.Context) {
 	read, cancel := context.WithTimeout(ctx, 5*time.Second)
 	rows, err := s.store.Due(read, 100)
@@ -257,13 +272,9 @@ func (s *AccountWalletReader) refreshDue(ctx context.Context) {
 				call, cancel := context.WithTimeout(ctx, AccountWalletOperationTimeout)
 				accounts, err := s.accounts.GetByIDs(call, []int64{row.AccountID})
 				if err == nil {
-					if len(accounts) == 1 && accounts[0] != nil && s.Manager != nil && !s.Manager.IsQueryChannel(call, accounts[0]) {
-						cancel()
-						continue
-					}
-					if len(accounts) != 1 || accounts[0] == nil || !walletAccountSupported(accounts[0]) || AccountWalletIdentity(accounts[0]) != row.Identity {
+					if len(accounts) != 1 || !walletAccountSupported(accounts[0]) || AccountWalletIdentity(accounts[0]) != row.Identity {
 						_ = s.store.Discard(call, row.AccountID, row.Identity)
-					} else {
+					} else if eligible, err := s.walletQueryEligibility(call, accounts[0]); err == nil && eligible {
 						s.readPersisted(call, accounts[0], true, true)
 					}
 				}

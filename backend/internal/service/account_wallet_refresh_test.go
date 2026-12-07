@@ -284,3 +284,31 @@ func TestAccountWalletWorkerStopPreservesLastSuccess(t *testing.T) {
 	require.Equal(t, first, reader.Read(context.Background(), a, false))
 	require.Empty(t, store.token)
 }
+
+type walletRefreshRegistryReadFailure struct{ WalletRegistryRepository }
+
+func (walletRefreshRegistryReadFailure) Read(context.Context) (WalletRegistry, error) {
+	return WalletRegistry{}, errors.New("fixture registry unavailable")
+}
+
+func TestAccountWalletRefreshDoesNotDiscardScheduleAfterBindingReadFailure(t *testing.T) {
+	var calls atomic.Int32
+	reader, account := walletFixture(walletTransport{call: func(*http.Request, string, int64) (*http.Response, error) {
+		calls.Add(1)
+		return walletResponse(`{"mode":"unrestricted","isValid":true,"balance":8,"unit":"USD"}`), nil
+	}})
+	store := &walletSnapshotFixture{}
+	reader.store, reader.accounts = store, &walletAccountFixture{account: account}
+	previous := reader.readRaw(t.Context(), account, true)
+	require.True(t, previous.AutoRefresh)
+	require.NotNil(t, previous.NextCheckAt)
+	reader.Manager = &WalletManager{Repo: walletRefreshRegistryReadFailure{}, Accounts: reader.accounts}
+
+	// Calling through a verified snapshot whose binding lookup fails after
+	// the query must never permanently remove an existing refresh plan.
+	next := reader.readRaw(t.Context(), account, true)
+	require.EqualValues(t, 2, calls.Load())
+	require.Equal(t, "8", next.Remaining)
+	require.True(t, next.AutoRefresh)
+	require.Equal(t, previous.NextCheckAt, next.NextCheckAt)
+}

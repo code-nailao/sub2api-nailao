@@ -36,7 +36,8 @@
       <!-- Native filters stay visible; less frequent target edits open a dialog. -->
       <div class="flex flex-wrap items-center gap-2 [&_.select-trigger]:!gap-1.5 [&_.select-trigger]:!px-2.5">
         <SearchInput
-          v-model="search"
+          v-model="searchInput"
+          @search="applySearch"
           :placeholder="t('upstreamBalances.searchPlaceholder')"
           class="min-w-[180px] flex-1"
         />
@@ -112,6 +113,8 @@
         {{ error }}
       </div>
 
+      <p v-if="groupsError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t('upstreamBalances.groupsFailed') }}</p>
+
       <!-- Native table: group-ordered sections, filters, inline rename -->
       <div class="card overflow-hidden lg:flex lg:h-[calc(100vh-17rem)] lg:min-h-[380px] lg:flex-col">
         <DataTable
@@ -185,7 +188,7 @@
           </template>
 
           <template #cell-member="{ row }">
-            <div v-if="row.member" class="flex min-h-8 min-w-0 flex-col justify-center text-left">
+            <div v-if="row.member" class="flex min-h-10 min-w-0 flex-col justify-center text-left">
               <p v-if="row.member_index > 0" class="mb-0.5 text-xs text-gray-500 dark:text-dark-400 md:hidden">{{ row.name }}</p>
               <router-link
                 :to="{ path: '/admin/accounts', query: { search: row.member.name } }"
@@ -204,9 +207,13 @@
             <span v-else class="text-gray-500 dark:text-dark-400">—</span>
           </template>
 
+          <template #header-balance="{ column }">
+            <span :title="t('upstreamBalances.sortUnitHint')">{{ column.label }}</span>
+          </template>
+
           <template #cell-balance="{ row }">
             <AccountBalanceCell
-              :summary="overviewBalanceSummary(row)"
+              :summary="overviewBalanceSummary(row, balanceNow)"
               :supported="true"
               @configure="openBalance(row)"
             />
@@ -252,7 +259,7 @@
           </template>
 
           <template #header-rate="{ column }">
-            <span class="whitespace-nowrap">{{ column.label }}</span>
+            <span class="whitespace-nowrap" :title="t('upstreamBalances.sortUnitHint')">{{ column.label }}</span>
           </template>
 
           <template #cell-rate="{ row }">
@@ -352,6 +359,7 @@
       :initial-member-ids="mergeMemberIDs"
       @close="mergeAccount = null"
       @changed="load()"
+      @reload="load()"
     />
 
     <BaseDialog
@@ -558,6 +566,7 @@ const groupsError = ref(false)
 const loading = ref(false)
 const error = ref('')
 const filter = ref<FilterKey>('all')
+const searchInput = ref('')
 const search = ref('')
 const page = ref(1)
 const customInput = ref('')
@@ -602,6 +611,8 @@ const renameError = ref('')
 const savingNameKey = ref('')
 const savingThisName = computed(() => renameKey.value !== '' && renameKey.value === savingNameKey.value)
 let renameDialog = 0
+let disposed = false
+let groupRequest = 0
 let controller: AbortController | null = null
 let namesSavedDuringLoad: Map<string, string> | null = null
 let timer: ReturnType<typeof setInterval> | undefined
@@ -677,7 +688,7 @@ function toggleTarget(hours: number) {
 
 function addCustomTarget() {
   const value = Number(customInput.value)
-  if (!Number.isFinite(value) || value <= 0 || value > MAX_TARGET_HOURS) return
+  if (!Number.isFinite(value) || value < 0.25 || value > MAX_TARGET_HOURS) return
   targets.value = normalizeTargetHours([...targets.value, value])
   customInput.value = ''
 }
@@ -686,6 +697,7 @@ const generatedLabel = computed(() => overview.value ? absoluteTime(overview.val
 const refreshMinutes = computed(() => Math.max(1, Math.round((overview.value?.refresh_every_seconds ?? 300) / 60)))
 
 async function load(showSpinner = true) {
+  if (disposed) return
   controller?.abort()
   const requestController = new AbortController()
   const savedNames = new Map<string, string>()
@@ -716,11 +728,15 @@ async function load(showSpinner = true) {
 }
 
 async function loadGroups() {
+  const request = ++groupRequest
   try {
-    groups.value = await adminAPI.groups.getAllIncludingInactive()
+    const result = await adminAPI.groups.getAllIncludingInactive()
+    if (disposed || request !== groupRequest) return
+    groups.value = result
     groupsLoaded.value = true
     groupsError.value = false
   } catch {
+    if (disposed || request !== groupRequest) return
     groupsError.value = true
   }
 }
@@ -735,13 +751,16 @@ function scheduleRefresh() {
 
 onMounted(async () => {
   await Promise.all([load(), loadGroups()])
+  if (disposed) return
   sanitizeFilters()
   scheduleRefresh()
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   renameDialog++
   controller?.abort()
+  controller = null
   if (timer) clearInterval(timer)
 })
 
@@ -757,10 +776,10 @@ const groupOptions = computed<GroupOption[]>(() => {
     for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1)
   }
   const options = groups.value
-    .filter((group) => (counts.get(group.id) ?? 0) > 0)
+    .filter((group) => (counts.get(group.id) ?? 0) > 0 || group.id === includeGroup.value)
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
     .map((group) => ({ value: group.id, label: group.name, count: counts.get(group.id) ?? 0 }))
-  if (ungrouped > 0) {
+  if (ungrouped > 0 || includeGroup.value === UNGROUPED_FILTER) {
     options.push({ value: UNGROUPED_FILTER, label: t('upstreamBalances.ungrouped'), count: ungrouped })
   }
   return options
@@ -817,7 +836,12 @@ function applyStatusFilter(value: string | number | boolean | null) {
   statusFilter.value = STATUS_FILTERS.includes(value as StatusFilter) ? value as StatusFilter : 'all'
 }
 
+function applySearch(value: string) {
+  if (value === searchInput.value) search.value = value
+}
+
 function resetFilters() {
+  searchInput.value = ''
   search.value = ''
   includeGroup.value = 0
   statusFilter.value = 'all'
@@ -910,6 +934,15 @@ function sortByColumn<T extends WalletOverviewRow>(list: T[], key: string, order
       if (left === null && right === null) return a.index - b.index
       if (left === null) return 1
       if (right === null) return -1
+      if (key === 'balance' || key === 'rate') {
+        const leftUnit = (key === 'balance' ? a.row.balance?.unit : walletRateUnit(a.row))?.trim() ?? ''
+        const rightUnit = (key === 'balance' ? b.row.balance?.unit : walletRateUnit(b.row))?.trim() ?? ''
+        if (leftUnit !== rightUnit) {
+          if (!leftUnit) return 1
+          if (!rightUnit) return -1
+          return leftUnit.localeCompare(rightUnit)
+        }
+      }
       const cmp = typeof left === 'number' && typeof right === 'number'
         ? left - right
         : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' })
@@ -992,7 +1025,8 @@ function usageWindowTime(iso: string, timezone: string) {
 }
 
 async function refreshOverview() {
-  await Promise.all([load(), channelMetrics.refresh()])
+  await Promise.all([load(), channelMetrics.refresh(), loadGroups()])
+  if (!disposed) sanitizeFilters()
 }
 
 function goToPage(value: number) {
@@ -1018,9 +1052,9 @@ function resetGroupOrder() {
 
 const columns = computed<Column[]>(() => [
   { key: 'name', label: t('upstreamBalances.colUpstream'), sortable: true, class: 'min-w-[180px] !whitespace-normal !py-3' },
-  { key: 'member', label: t('upstreamBalances.colMember'), class: 'min-w-[260px] !whitespace-nowrap !py-3' },
+  { key: 'member', label: t('upstreamBalances.colMember'), class: 'w-[30%] min-w-[320px] !whitespace-nowrap !py-3' },
   { key: 'capacity', label: t('upstreamBalances.colCapacity'), class: 'min-w-[100px] !py-3' },
-  { key: 'usage', label: t('upstreamBalances.colUsage'), class: 'min-w-[320px] !whitespace-nowrap !py-3' },
+  { key: 'usage', label: t('upstreamBalances.colUsage'), class: 'w-px min-w-[260px] !whitespace-nowrap !py-3' },
   { key: 'balance', label: t('upstreamBalances.colBalance'), sortable: true, class: 'min-w-[140px] !whitespace-normal !py-3' },
   { key: 'rate', label: t('upstreamBalances.colRate'), sortable: true, class: 'min-w-[160px] !whitespace-normal !py-3' },
   { key: 'hours', label: t('upstreamBalances.colHours'), sortable: true, class: 'min-w-[130px] !py-3' },

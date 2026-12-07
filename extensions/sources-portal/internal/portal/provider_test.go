@@ -52,6 +52,46 @@ func TestAccountBalanceUnits(t *testing.T) {
 		})
 	}
 }
+
+func TestBalanceConversionTracksEffectiveRatio(t *testing.T) {
+	probe := func(kind, perUnit, rate string) Balance {
+		t.Helper()
+		fixture := fixtureProvider(t, kind, "100")
+		p := Provider{Client: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != "/api/status" {
+				return fixture.Client.Transport.RoundTrip(r)
+			}
+			body, err := json.Marshal(map[string]any{"success": true, "data": map[string]any{
+				"quota_display_type": kind, "quota_per_unit": json.Number(perUnit), "usd_exchange_rate": json.Number(rate),
+			}})
+			if err != nil {
+				return nil, err
+			}
+			return reply(http.StatusOK, string(body)), nil
+		})}}
+		balance, err := p.Probe(context.Background(), "https://vendor.example", "personal-fixture", 42)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return balance
+	}
+	base := probe("CNY", "20", "2")
+	equivalent := probe("CNY", "10.0", "1e0")
+	changed := probe("CNY", "20", "1")
+	if base.Remaining != "10" || equivalent.Remaining != base.Remaining || changed.Remaining != "5" || changed.Unit != base.Unit {
+		t.Fatal("fixture must retain the raw quota and display unit while halving the converted balance")
+	}
+	if base.conversionID == "" || base.conversionID != equivalent.conversionID || base.conversionID == changed.conversionID {
+		t.Fatal("conversion identity must follow the effective ratio")
+	}
+	if probe("TOKENS", "20", "2").conversionID != probe("TOKENS", "10", "1").conversionID {
+		t.Fatal("irrelevant conversion settings must not interrupt the raw quota series")
+	}
+	encoded, err := json.Marshal(base)
+	if err != nil || strings.Contains(string(encoded), base.conversionID) {
+		t.Fatal("internal conversion provenance must not enter the public balance response")
+	}
+}
 func TestBalanceRejectsModelKeyAndAccountChange(t *testing.T) {
 	p := fixtureProvider(t, "USD", "1250000")
 	if _, err := p.Probe(context.Background(), "https://vendor.example", "sk-model-key", 0); !errors.Is(err, ErrCredential) {

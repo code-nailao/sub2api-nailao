@@ -89,6 +89,7 @@ export default {
       "saving": "保存中…",
       "saved": "余额关联与提醒设置已保存。",
       "unlinked": "当前渠道已解除关联，请重新查询它的独立余额。",
+      "postWriteReadFailed": "变更已生效，暂时无法读取最新的钱包设置和余额。",
       "invalidEmail": "请填写有效的邮箱，最多添加 10 个。",
       "syncPending": "余额服务尚未就绪，暂不能保存钱包设置。请检查服务连接后重试。",
       "channelVerified": "查询成功：{amount} {unit}。保存设置后使用此渠道。"

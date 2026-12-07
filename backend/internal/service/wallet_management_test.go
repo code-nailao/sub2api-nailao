@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -124,6 +125,43 @@ func TestWalletSharedMembershipRequiresConfirmationAndKeepsIdentities(t *testing
 	require.ErrorIs(t, err, ErrWalletRegistryConflict)
 }
 
+func TestWalletSavePreservesLegacyMultibyteName(t *testing.T) {
+	m, repo, _, _ := managedWalletFixture(t)
+	ctx := context.Background()
+	input := WalletSettingsInput{Name: "Configured wallet", Provider: "sub", RepresentativeID: 1, Members: []int64{1}}
+	wallet, err := m.Save(ctx, 1, 9, input)
+	require.NoError(t, err)
+
+	// The old overview rename could store 160 Unicode characters in the profile.
+	name := strings.Repeat("钱包", 80)
+	require.NoError(t, repo.Change(ctx, func(state *WalletRegistry) error {
+		wallet.Name = name
+		state.Profiles[wallet.ID] = wallet
+		return nil
+	}))
+	view, err := m.View(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, name, view.Wallet.Name)
+
+	input.ID, input.Revision, input.Name = view.Wallet.ID, view.Wallet.Revision, view.Wallet.Name
+	input.Alert.RepeatHours = 6
+	saved, err := m.Save(ctx, 1, 9, input)
+	require.NoError(t, err)
+	require.Equal(t, name, saved.Name)
+	require.Equal(t, 6, saved.Alert.RepeatHours)
+
+	input.Revision = saved.Revision
+	for _, invalid := range []string{name + "名", string([]byte{0xff})} {
+		input.Name = invalid
+		_, err = m.Save(ctx, 1, 9, input)
+		require.ErrorIs(t, err, ErrWalletSetup)
+	}
+	state, err := repo.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, name, state.Profiles[saved.ID].Name)
+	require.Equal(t, saved.Revision, state.Profiles[saved.ID].Revision)
+}
+
 func TestWalletAlertsPersistOneEpisodeAndRequireTwoSuccessesToRecover(t *testing.T) {
 	m, repo, snap, mail := managedWalletFixture(t)
 	ctx := context.Background()
@@ -228,9 +266,11 @@ func TestWalletPortalHistoryTracksCanonicalChannelAndSource(t *testing.T) {
 	m.Samples = samples
 	source := deletionSourceFixture(t)
 	source.LastBalance.Unit = "CNY"
+	source.BalanceConversionID = strings.Repeat("a", 64)
 	other := deletionSourceFixture(t)
 	other.ID = "source2"
 	other.LastBalance.Unit = source.LastBalance.Unit
+	other.BalanceConversionID = source.BalanceConversionID
 	require.NotEqual(t, account.ID, source.AccountID)
 	require.Equal(t, source.AccountID, other.AccountID)
 
@@ -268,8 +308,35 @@ func TestWalletPortalHistoryTracksCanonicalChannelAndSource(t *testing.T) {
 	require.Equal(t, 6.0, *measured.RatePerHour)
 	require.NotNil(t, measured.HoursRemaining)
 
+	// The upstream quota stays put, but the site changes its conversion by half.
 	input.GeneratedAt = input.GeneratedAt.Add(time.Millisecond)
 	reading := *source.LastBalance
+	reading.Remaining = "32"
+	reading.CheckedAt = input.GeneratedAt
+	source.LastBalance = &reading
+	source.BalanceConversionID = strings.Repeat("b", 64)
+	input.Sources[0] = source
+	require.NoError(t, m.SyncPortal(ctx, input))
+	changedFactor := row()
+	require.Equal(t, "CNY", changedFactor.Balance.Unit)
+	require.Equal(t, "USD", changedFactor.RateUnit)
+	require.NotEqual(t, "measured", changedFactor.RateSource)
+	require.Nil(t, changedFactor.HoursRemaining)
+	require.NotEqual(t, samples.byAccount[account.ID][36].Identity, samples.byAccount[account.ID][37].Identity)
+
+	// Returning to the old conversion does not cross the intervening change.
+	input.GeneratedAt = input.GeneratedAt.Add(time.Millisecond)
+	reading = *source.LastBalance
+	reading.Remaining = "64"
+	reading.CheckedAt = input.GeneratedAt
+	source.LastBalance = &reading
+	source.BalanceConversionID = other.BalanceConversionID
+	input.Sources[0] = source
+	require.NoError(t, m.SyncPortal(ctx, input))
+	require.NotEqual(t, "measured", row().RateSource)
+
+	input.GeneratedAt = input.GeneratedAt.Add(time.Millisecond)
+	reading = *source.LastBalance
 	reading.Unit = "TOKENS"
 	reading.CheckedAt = input.GeneratedAt
 	source.LastBalance = &reading
@@ -278,6 +345,22 @@ func TestWalletPortalHistoryTracksCanonicalChannelAndSource(t *testing.T) {
 	changedUnit := row()
 	require.Equal(t, "USD", changedUnit.RateUnit)
 	require.Nil(t, changedUnit.HoursRemaining)
+
+	// Old Portal payloads still update the displayed balance. The last reading
+	// has no conversion provenance and must not lend credibility to v1 history.
+	input.GeneratedAt = input.GeneratedAt.Add(time.Millisecond)
+	reading = *source.LastBalance
+	reading.CheckedAt = input.GeneratedAt
+	source.LastBalance = &reading
+	source.BalanceConversionID = ""
+	input.Sources[0] = source
+	knownSamples := len(samples.byAccount[account.ID])
+	require.NoError(t, m.SyncPortal(ctx, input))
+	require.Len(t, samples.byAccount[account.ID], knownSamples)
+	legacy := row()
+	require.Equal(t, "64", legacy.Balance.Remaining)
+	require.Empty(t, legacy.Balance.sampleIdentity)
+	require.NotEqual(t, "measured", legacy.RateSource)
 
 	require.NoError(t, m.BindSource(ctx, account.ID, other.ID, other.Revision, 7, 9))
 	relinked := row()
