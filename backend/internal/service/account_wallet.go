@@ -58,6 +58,7 @@ type AccountWalletReader struct {
 	Manager     *WalletManager
 	test        *AccountTestService
 	store       AccountWalletSnapshotRepository
+	samples     AccountWalletSamplesRepository
 	accounts    AccountRepository
 	cancel      context.CancelFunc
 	wg          sync.WaitGroup

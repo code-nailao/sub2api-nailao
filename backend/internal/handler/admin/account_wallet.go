@@ -6,10 +6,33 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"strconv"
+	"time"
 )
 
 func (h *AccountHandler) SetAccountWalletReader(reader *service.AccountWalletReader) {
 	h.automaticWallet = reader
+}
+
+func (h *AccountHandler) SetWalletOverviewService(svc *service.WalletOverviewService) {
+	h.walletOverview = svc
+}
+
+// GetWalletOverview returns every upstream wallet balance in one read-only
+// payload. It never triggers an upstream query; freshness is whatever the
+// background refresher and the Portal have already published.
+func (h *AccountHandler) GetWalletOverview(c *gin.Context) {
+	if h.walletOverview == nil {
+		response.Error(c, 503, "Wallet overview unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+	overview, err := h.walletOverview.Get(ctx, time.Now().UTC())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, overview)
 }
 
 // GetAutomaticWallet uses the existing account configuration without disclosing it.

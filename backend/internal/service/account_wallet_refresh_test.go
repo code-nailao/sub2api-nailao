@@ -70,6 +70,14 @@ func (r *walletSnapshotFixture) Due(context.Context, int) ([]AccountWalletSnapsh
 	}
 	return nil, nil
 }
+func (r *walletSnapshotFixture) List(context.Context) ([]AccountWalletSnapshot, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.row == nil {
+		return nil, nil
+	}
+	return []AccountWalletSnapshot{*r.row}, nil
+}
 func (r *walletSnapshotFixture) Discard(_ context.Context, _ int64, identity string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -406,7 +406,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/custom/sources-upstream-balance',
-    redirect: '/admin/accounts',
+    redirect: '/admin/upstream-balances',
     meta: { requiresAuth: true, requiresAdmin: true }
   },
   {
@@ -547,6 +547,18 @@ const routes: RouteRecordRaw[] = [
       title: 'Account Management',
       titleKey: 'admin.accounts.title',
       descriptionKey: 'admin.accounts.description'
+    }
+  },
+  {
+    path: '/admin/upstream-balances',
+    name: 'AdminUpstreamBalances',
+    component: () => import('@/features/sources/balances/UpstreamBalancesView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Upstream balances',
+      titleKey: 'upstreamBalances.title',
+      descriptionKey: 'upstreamBalances.description'
     }
   },
   {
