@@ -124,10 +124,11 @@
         "media_engine_native_boundary",
         "native_process_lifecycle",
         "openai_manual_oauth_rotation",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "account_wallet_overview"
       ],
-      "sha256": "f19997dd3c64ac9295e9bd6379e647986d23d3e47114bfaab435efa3160a36b1",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers."
+      "sha256": "de5593df99d1bd3110f40badd27785bf1cb701de23134dd55877470e24b451c3",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service."
     },
     {
       "path": "backend/cmd/server/wire_gen_test.go",
@@ -520,19 +521,21 @@
     },
     {
       "path": "backend/internal/handler/admin/account_handler.go",
-      "sha256": "899d4c6cd4994654df848a897820249eef02b4988d6a7ea84452a3961d49d7ef",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions.",
+      "sha256": "9add22564c2c52cdbb9029be25a80f1bd9cb9ede68e5b18fc3ad1e4ec9592d68",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service.",
       "features": [
         "openai_manual_oauth_rotation",
-        "upstream_022_request_speed_data"
+        "upstream_022_request_speed_data",
+        "account_wallet_overview"
       ]
     },
     {
       "path": "backend/internal/handler/admin/account_wallet.go",
-      "sha256": "f31652afffd51bdf2dca4313f7bed4a1f93de6a1fba1a328fef9f2bd39d27b77",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address.",
+      "sha256": "8c6b9b5f2934ddce5bdd016fa4acb2ffc50813cd84cd26f576bf6cfcd2a0bd5c",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also exposes the read-only wallet overview endpoint.",
       "features": [
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "account_wallet_overview"
       ]
     },
     {
@@ -1129,10 +1132,11 @@
       "features": [
         "account_wallet_refresh",
         "grok_content_rejection_billing",
-        "media_engine_native_boundary"
+        "media_engine_native_boundary",
+        "account_wallet_overview"
       ],
-      "sha256": "1a353efea22df73eaa2e9b8fd81491336e783a86d75143dd896595ad81450c42",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks."
+      "sha256": "ac58cc589cb705c05b64dc588b0b89b8dad03aaf1c16e83aa849f049f62e7050",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler."
     },
     {
       "path": "backend/internal/payment/acceptance/native_postgres_test.go",
@@ -1552,10 +1556,11 @@
       "path": "backend/internal/repository/account_wallet_snapshot.go",
       "features": [
         "account_wallet_refresh",
-        "wallet_metadata_edit"
+        "wallet_metadata_edit",
+        "account_wallet_overview"
       ],
-      "sha256": "2a3fb35077424c607217ca6249f71091dce7026e8c26f3f07d9222f7b0cad3fd",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding."
+      "sha256": "e3e2451fd6139241a31214784148117802c4e753512a4908c465df797af47b40",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. It also lists latest live snapshots for the read-only overview without taking leases."
     },
     {
       "path": "backend/internal/repository/account_wallet_snapshot_integration_test.go",
@@ -2194,10 +2199,11 @@
     {
       "path": "backend/internal/repository/wire.go",
       "features": [
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "account_wallet_overview"
       ],
-      "sha256": "06e880c6dd2d1b451d5fad1963d1f8f4d46ab8b5f8ad6cf99d1599c8197ad234",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address."
+      "sha256": "eabaa4546b0d9ed22ea00779a03c03856954bbe353dd4ffbe53391ce58e26bde",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also provides the wallet sample repository."
     },
     {
       "path": "backend/internal/securityaudit/prompt_service.go",
@@ -2299,10 +2305,11 @@
         "account_wallet_refresh",
         "media_engine_native_boundary",
         "monitor_v1_ordering",
-        "model_plaza_reference_prices"
+        "model_plaza_reference_prices",
+        "account_wallet_overview"
       ],
-      "sha256": "936a5105128c0e0df747f8fd494de96e648068f419661879a424569e3415a136",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged."
+      "sha256": "00ec6525774ce96936e3cfa945175f026676dd8f75d9aa6eb0d6f7f9b8dda8f1",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -2407,10 +2414,11 @@
     },
     {
       "path": "backend/internal/service/account_wallet.go",
-      "sha256": "07822d3dc09f3c6957d3c5c9cadf8f3f65d5410cf3c12207c222cabf64a8bbb9",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address.",
+      "sha256": "3932871736d89c21a1b8b6aa07cc12a4cdf18524ffe8d8c53a8f877a342d8100",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also holds the sample store used to persist successful reads.",
       "features": [
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "account_wallet_overview"
       ]
     },
     {
@@ -2446,18 +2454,20 @@
     {
       "path": "backend/internal/service/account_wallet_refresh.go",
       "features": [
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "account_wallet_overview"
       ],
-      "sha256": "8b263c4732c7820dbdfde20dd1cdd5cf4b03c005978072a83803179bf80fd542",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address."
+      "sha256": "91e60f989b097225bfa585e0b2bd33a33a3050e0b5b39155a1c3ac358194cc27",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also records successful reads as samples and prunes old samples hourly."
     },
     {
       "path": "backend/internal/service/account_wallet_refresh_test.go",
       "features": [
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "account_wallet_overview"
       ],
-      "sha256": "15a482d7234c59692160be053294bb09ee4058c85ad404e390c7d345b432d3c6",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Tests for this behaviour."
+      "sha256": "c5e4fc19e5bd2e9a2df006f6145222bb1952fcfc03a7a5d393a717684f60e614",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Tests for this behaviour. The fixture also covers the snapshot listing used by the overview."
     },
     {
       "path": "backend/internal/service/account_wallet_test.go",
@@ -4669,10 +4679,11 @@
       "path": "backend/internal/service/wallet_management.go",
       "features": [
         "account_wallet_management",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "account_wallet_overview"
       ],
-      "sha256": "49d722a3322b6a036aebb37df8962e5d957c65c586aaa19a90eca783368623d8",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address."
+      "sha256": "8d7754971a4156be8a999d6e424a5b21ac5bbcfe055c1eaf2dbd076a29d68c64",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also records Portal balance pushes as samples for the overview."
     },
     {
       "path": "backend/internal/service/wallet_management_controls_test.go",
@@ -4741,10 +4752,11 @@
         "media_engine_native_boundary",
         "native_process_lifecycle",
         "openai_manual_oauth_rotation",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "account_wallet_overview"
       ],
-      "sha256": "1c7ea891d00070a86565b1c9794da2cdd69c8f03989fed940b67d52383a6aa86",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Injects the shared OAuth refresh API into the service used by manual refresh handlers."
+      "sha256": "64807046a11b10b98c148d206f32701d4531371817dd8538f3d9a2b45effd42d",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Injects the shared OAuth refresh API into the service used by manual refresh handlers. It also wires the sample store and the read-only wallet overview service."
     },
     {
       "path": "backend/internal/web/embed_on.go",
@@ -5361,10 +5373,11 @@
       "features": [
         "local_theme_preferences",
         "media_engine_native_boundary",
-        "model_plaza_model_first"
+        "model_plaza_model_first",
+        "account_wallet_overview"
       ],
-      "sha256": "822fc4749e897b8ebd4b4f42cb04f82ce9d64181911350f1c04d417d57e25ea8",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
+      "sha256": "5219ea665e125d98a84fc0061d3bb337b963814ea29e531dd8e3fbad835bf39d",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -6023,10 +6036,11 @@
       "path": "frontend/src/i18n/locales/en/common.ts",
       "features": [
         "local_theme_preferences",
-        "media_engine_native_boundary"
+        "media_engine_native_boundary",
+        "account_wallet_overview"
       ],
-      "sha256": "86330d03882547ecd640db8f99fea2473d17f36e2c19e2de062496ff7fbe4df5",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings."
+      "sha256": "4d604b145b6f58f8bf9ce72fcc882c2d04e468166b3c81bb2bdea4e4621a6a6c",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -6063,10 +6077,11 @@
         "content_rejection_public_disclosure",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
-        "upstream_022_request_speed_frontend"
+        "upstream_022_request_speed_frontend",
+        "account_wallet_overview"
       ],
-      "sha256": "963f4a792c67768b665e481feb75f57da265bfdc64ec3b3ade41af8c2b48a275",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings."
+      "sha256": "1fd63774b3b16ebebfa167f47ca99a21c7ad61785a8e201dd44006acca1ee388",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. It also registers the upstream balance overview namespace."
     },
     {
       "path": "frontend/src/i18n/locales/en/misc.ts",
@@ -6159,10 +6174,11 @@
       "path": "frontend/src/i18n/locales/zh/common.ts",
       "features": [
         "local_theme_preferences",
-        "media_engine_native_boundary"
+        "media_engine_native_boundary",
+        "account_wallet_overview"
       ],
-      "sha256": "d819c2028b91d5c8d39361ee80a7a90ddbbcfd8c2642849af38b4067dfb5c647",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings."
+      "sha256": "9b0e252963fed7a23d0451ca5c68965f2ce2606636513e8bc82adcb0669a925f",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -6199,10 +6215,11 @@
         "content_rejection_public_disclosure",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
-        "upstream_022_request_speed_frontend"
+        "upstream_022_request_speed_frontend",
+        "account_wallet_overview"
       ],
-      "sha256": "963f4a792c67768b665e481feb75f57da265bfdc64ec3b3ade41af8c2b48a275",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings."
+      "sha256": "1fd63774b3b16ebebfa167f47ca99a21c7ad61785a8e201dd44006acca1ee388",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. It also registers the upstream balance overview namespace."
     },
     {
       "path": "frontend/src/i18n/locales/zh/misc.ts",
@@ -6262,10 +6279,11 @@
       "path": "frontend/src/router/index.ts",
       "features": [
         "media_engine_native_boundary",
-        "model_plaza_model_first"
+        "model_plaza_model_first",
+        "account_wallet_overview"
       ],
-      "sha256": "299779de06d1e91d94e96a694435b0b339775a1a5f229334d788ca28ae7a6505",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page."
+      "sha256": "bd4997d8b1cc02d55c352f1447b134c78fc3b7aa4f3417eb3d7b2b264dce15d2",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there."
     },
     {
       "path": "frontend/src/stores/app.ts",
@@ -6445,10 +6463,11 @@
     {
       "path": "frontend/src/views/admin/AccountsView.vue",
       "features": [
-        "account_upstream_balance"
+        "account_upstream_balance",
+        "account_wallet_overview"
       ],
-      "sha256": "5c374c5c6d8e16f8eab1bdd60739f78ba33e812589b3488b3f88e034597a0378",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials."
+      "sha256": "a71f281ff01ffa942445b2516b382c97cf3f97d57c10be843b2a932399def252",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -7247,6 +7266,80 @@
       ],
       "reason": "Verifies against isolated PostgreSQL that hosted V2 checkout stores a pending original order without HTTP creation, rejects unpaid or mismatched query evidence, and credits a unique confirmed payment only once.",
       "sha256": "dc5e37946253002e1bcaeae5f553244c6b87b6fdd69159c14d0e4f6a797911ab"
+    },
+    {
+      "path": "backend/internal/repository/account_wallet_samples.go",
+      "features": [
+        "account_wallet_overview",
+        "account_wallet_refresh"
+      ],
+      "sha256": "35d4d328a516ffdc8aa1d271ce5c80044d7f75f97d0062e21f1164890eedf448",
+      "reason": "Stores append-only upstream balance samples so the read-only overview can measure the real burn rate, and prunes samples older than the retention window."
+    },
+    {
+      "path": "backend/internal/repository/usage_log_repo_wallet_overview.go",
+      "features": [
+        "account_wallet_overview"
+      ],
+      "sha256": "a8616916d18d558bec716279e630d19ad54d96deb46e7d599186c039fea0e9d4",
+      "reason": "Aggregates hourly per-account cost over the overview window; read-only and used only by the wallet overview."
+    },
+    {
+      "path": "backend/internal/service/account_wallet_overview.go",
+      "features": [
+        "account_wallet_overview"
+      ],
+      "sha256": "d4b3d38f6b4c19147a122633cc9d144e3c78f1f4df13fb29459a16a8cc2291c7",
+      "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets."
+    },
+    {
+      "path": "backend/internal/service/account_wallet_overview_test.go",
+      "features": [
+        "account_wallet_overview"
+      ],
+      "sha256": "078cbe4a829d6a7f5e7ad2f10918db39e5820b01af637a1600834ba52a2adf00",
+      "reason": "Covers rate estimation damping, measured-rate handling, site grouping and urgency ordering for the wallet overview."
+    },
+    {
+      "path": "backend/migrations/275_sources_account_wallet_samples.sql",
+      "features": [
+        "account_wallet_overview",
+        "account_wallet_refresh"
+      ],
+      "sha256": "638e644c3e807682d4c8faee5e91c1e3cb5d8befc1d38c9290325efc76070239",
+      "reason": "Adds the append-only wallet sample table and its index. Additive only: no existing table, column or constraint changes."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/UpstreamBalancesView.vue",
+      "features": [
+        "account_wallet_overview"
+      ],
+      "sha256": "e4604b19022c74e4adfa2153f1f9b6ed5f45a922ec5f04a661b88fe512a90c98",
+      "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions, ordered by urgency."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/overview.ts",
+      "features": [
+        "account_wallet_overview"
+      ],
+      "sha256": "97831dd6d2c1a85cbd54b6dcb6e2f7b4bf90bccbff939c6d92a1c4349d1e8838",
+      "reason": "Client types and display helpers for the wallet overview, including operator-chosen shortfall targets and per-row severity."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/upstreamBalances.ts",
+      "features": [
+        "account_wallet_overview"
+      ],
+      "sha256": "3194ab57bd75224c5ca1ae29be65da7ecbcc4396069b9f760b9252e2cd36f361",
+      "reason": "English copy for the upstream wallet overview page."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/upstreamBalances.ts",
+      "features": [
+        "account_wallet_overview"
+      ],
+      "sha256": "c695c39f21d53f20c894c2ac8fed77170e13b371999e35a3248239307c24adc8",
+      "reason": "Chinese copy for the upstream wallet overview page."
     }
   ],
   "scope": [

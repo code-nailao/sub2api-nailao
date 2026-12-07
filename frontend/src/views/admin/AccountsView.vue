@@ -518,6 +518,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
@@ -570,6 +571,7 @@ import { useAccountBalances } from '@/features/sources/balances/useAccountBalanc
 import type { AccountBalance } from '@/features/sources/balances/types'
 
 const { t } = useI18n()
+const route = useRoute()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 
@@ -1176,7 +1178,8 @@ const {
     type: '',
     privacy_mode: '',
     group: '',
-    search: '',
+    // Deep link from the upstream balance overview: /admin/accounts?search=<name>.
+    search: typeof route.query.search === 'string' ? route.query.search.trim() : '',
     lite: '1',
     include_scheduler_score: shouldIncludeSchedulerScore() ? '1' : '0',
     sort_by: sortState.sort_by,

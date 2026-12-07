@@ -132,6 +132,32 @@ func (r *accountWalletSnapshotRepository) Due(ctx context.Context, limit int) ([
 	return result, rows.Err()
 }
 
+// List serves the read-only wallet overview. It deliberately does not take
+// leases or resolve identities: stale or rebind-required rows are returned as
+// they are and judged by the caller.
+func (r *accountWalletSnapshotRepository) List(ctx context.Context) ([]service.AccountWalletSnapshot, error) {
+	rows, err := r.sql.QueryContext(ctx, `SELECT s.account_id, s.identity, s.value
+		FROM sources_account_wallet_snapshots s
+		JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var result []service.AccountWalletSnapshot
+	for rows.Next() {
+		var row service.AccountWalletSnapshot
+		var raw []byte
+		if err := rows.Scan(&row.AccountID, &row.Identity, &raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &row.Value); err != nil {
+			return nil, err
+		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
+}
+
 func (r *accountWalletSnapshotRepository) Discard(ctx context.Context, id int64, identity string) error {
 	_, err := r.sql.ExecContext(ctx, `DELETE FROM sources_account_wallet_snapshots WHERE account_id = $1 AND identity = $2`, id, identity)
 	return err

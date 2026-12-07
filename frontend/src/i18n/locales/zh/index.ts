@@ -12,6 +12,7 @@ import batchImage from './batchImage'
 import admin from './admin'
 import misc from './misc'
 import sourcesBalance from './sourcesBalance'
+import upstreamBalances from './upstreamBalances'
 
 export default {
   requestSpeed,
@@ -28,4 +29,5 @@ export default {
   admin,
   ...misc,
   ...sourcesBalance,
+  ...upstreamBalances,
 }

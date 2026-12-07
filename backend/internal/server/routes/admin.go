@@ -369,6 +369,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("", h.Admin.Account.List)
 		accounts.GET("/balance-identities", h.Admin.Account.GetBalanceIdentities)
 		accounts.GET("/balance-auto", h.Admin.Account.GetAutomaticWallet)
+		accounts.GET("/wallet-overview", h.Admin.Account.GetWalletOverview)
 		accounts.GET("/wallet-settings", h.Admin.Account.GetManagedWallet)
 		accounts.PUT("/wallet-settings", h.Admin.Account.SaveManagedWallet)
 		accounts.DELETE("/wallet-settings", h.Admin.Account.UnlinkManagedWallet)

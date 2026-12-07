@@ -31,6 +31,7 @@ type WalletManager struct {
 	Accounts       AccountRepository
 	Settings       SettingRepository
 	Mail           WalletEmailSender
+	Samples        AccountWalletSamplesRepository
 	IdentitySecret string
 }
 
@@ -508,7 +509,9 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 	if err != nil {
 		return err
 	}
-	return m.Repo.Change(ctx, func(state *WalletRegistry) error {
+	var samples []WalletBalanceSample
+	err = m.Repo.Change(ctx, func(state *WalletRegistry) error {
+		samples = samples[:0]
 		if !in.GeneratedAt.After(state.PortalSeenAt) {
 			return nil
 		}
@@ -546,8 +549,33 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 			}
 			state.PortalImported = true
 		}
+		if m.Samples != nil {
+			for _, source := range in.Sources {
+				if source.LastBalance == nil || source.LastBalance.Remaining == "" || source.AccountID <= 0 {
+					continue
+				}
+				member, ok := state.Members[source.AccountID]
+				if !ok || member.Identity == "" || member.Identity == "rebind_required" {
+					continue
+				}
+				samples = append(samples, WalletBalanceSample{
+					AccountID: source.AccountID, CheckedAt: source.LastBalance.CheckedAt.UTC(),
+					Identity: member.Identity, Remaining: source.LastBalance.Remaining,
+					Unit: source.LastBalance.Unit, BalanceAccountID: source.LastBalance.AccountID,
+				})
+			}
+		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// Display-only history; a storage failure must not turn a successful balance
+	// sync into an error the Portal retries.
+	for _, sample := range samples {
+		_ = m.Samples.Record(ctx, sample)
+	}
+	return nil
 }
 
 func walletRegistryError(err error) bool {

@@ -23,6 +23,7 @@
 | 上游账号余额 | 账号列表增加上游钱包余额列和配置抽屉；支持 New API 个人访问令牌和 Sub2API 复用账号 Key 两种来源；来源加密存于 Portal；凭据、地址或代理变化需要重新确认关联；查询失败不显示为 0；只改模型映射等元数据时保留已验证的绑定和快照 | `account_wallet*`、`features/sources/balances`、Portal；[上游余额](docs/sources/UPSTREAM-BALANCE.md) |
 | 余额自动刷新 | 持久化余额快照，成功后定时刷新，长查询与短轮询分离并限制并发 | `account_wallet*`、Portal |
 | 共享钱包与提醒 | 管理员把多个账号关联到同一钱包、指定代表账号；低余额与恢复提醒按事件去重投递 | `wallet*`、Portal |
+| 上游余额总览 | 只读汇总所有上游钱包：余额、近期消耗速度、预计可用时长、可自定义的缺口目标（默认 6/12/24/48 小时）、最近查询时间与数据新鲜度；按紧急程度排序，标出同站未合并账号和旧命名；上游名称直接打开账号列表并带入搜索；不主动查询上游，不改变余额、计费或账号数据 | `features/sources/balances/UpstreamBalancesView.vue`、`account_wallet_overview*`、`account_wallet_samples*`、`sources_account_wallet_samples` |
 | V1 渠道监控 | 默认黄色 20 秒、总超时 60 秒且可热更新；管理员手动排序；覆盖请求为 stream 时按 SSE 终态判断；管理员列表附带探测 Key 当前所属计费分组 | `channel_monitor*` |
 | V2 渠道卡片 | 按品牌分区的卡片，显示倍率、缓存率、可用率、首 Token 延迟和状态条；管理员可两级排序、覆盖分类、选择生图分组方式，配置与版本号同事务保存；分组卡片、筛选和矩阵仅展示启用且未删除的分组，平台和模型统计仍计入历史流量；普通用户只看授权展示的数据；V1 保留 | `features/sources/monitor-v2-cards`、`channel_monitor_v2_display_order*`、`channel_monitor_v2_repo.go`；本地预览见 [extensions/sources-monitor-local](extensions/sources-monitor-local/README.md) |
 | 渠道状态设计预览 | 主站导航默认使用同源路径，有效的本地配置可指定主站源 | [渠道状态设计预览](extensions/sources-monitor-design/README.md) |

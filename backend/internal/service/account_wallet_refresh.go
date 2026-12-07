@@ -24,6 +24,9 @@ type AccountWalletSnapshotRepository interface {
 	Complete(ctx context.Context, id int64, identity, token string, value AccountWallet) (bool, error)
 	Release(ctx context.Context, id int64, token string) error
 	Due(context.Context, int) ([]AccountWalletSnapshot, error)
+	// List returns every live account's latest snapshot for read-only overview
+	// aggregation. It is never used by the refresh loop.
+	List(context.Context) ([]AccountWalletSnapshot, error)
 	Discard(ctx context.Context, id int64, identity string) error
 }
 
@@ -147,7 +150,23 @@ func (s *AccountWalletReader) readPersisted(ctx context.Context, a *Account, ref
 	if !saved {
 		return walletFailure("wallet_config_changed")
 	}
+	s.recordSample(a.ID, identity, value)
 	return value
+}
+
+// recordSample stores a successful balance reading for rate estimation. It is
+// best effort and time-boxed so a full or slow sample table can never delay or
+// fail the wallet query itself.
+func (s *AccountWalletReader) recordSample(accountID int64, identity string, value AccountWallet) {
+	if s.samples == nil || value.Status != "ready" || value.Remaining == "" || value.CheckedAt == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = s.samples.Record(ctx, WalletBalanceSample{
+		AccountID: accountID, CheckedAt: value.CheckedAt.UTC(), Identity: identity,
+		Remaining: value.Remaining, Unit: value.Unit,
+	})
 }
 
 func (s *AccountWalletReader) Start() {
@@ -180,8 +199,13 @@ func (s *AccountWalletReader) Start() {
 		defer s.wg.Done()
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
+		lastPrune := time.Now()
 		for {
 			s.refreshDue(ctx)
+			if s.samples != nil && time.Since(lastPrune) >= time.Hour {
+				s.pruneSamples(ctx)
+				lastPrune = time.Now()
+			}
 			select {
 			case <-ctx.Done():
 				return
@@ -189,6 +213,14 @@ func (s *AccountWalletReader) Start() {
 			}
 		}
 	}()
+}
+
+// Samples older than a week cannot influence a 72-hour window and would only
+// grow the table; pruning is bounded and best effort.
+func (s *AccountWalletReader) pruneSamples(ctx context.Context) {
+	pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, _ = s.samples.Prune(pruneCtx, time.Now().Add(-7*24*time.Hour))
 }
 
 func (s *AccountWalletReader) Stop() {
