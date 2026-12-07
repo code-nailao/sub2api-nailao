@@ -1405,6 +1405,26 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(self.upstreams_for(current), self.ops.loaded_upstreams)
         self.assertEqual("failed", self.history()[-1]["result"])
 
+    def test_manual_rollback_interrupt_after_restoring_the_route_keeps_progress_clear(self):
+        self.deploy()
+        current = self.state()["current"]
+        self.ops.memory[LEGACY["containers"]["serving"]] = 23 * GIB
+        runner = deploy.Deployer(self.cfg, self.ops)
+        finish_ok = runner.finish_ok
+
+        def interrupt_after_recovery(verification, *, action):
+            finish_ok(verification, action=action)
+            if action == "guard rollback":
+                raise KeyboardInterrupt
+
+        with mock.patch.object(runner, "finish_ok", side_effect=interrupt_after_recovery):
+            with self.assertRaises(KeyboardInterrupt):
+                runner.rollback()
+        self.assertEqual(self.upstreams_for(current), self.ops.loaded_upstreams)
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+        self.assertEqual("KeyboardInterrupt", self.history()[-1]["error"])
+
     def test_a_refused_write_keeps_the_candidate_containers(self):
         """A#1: a snapshot that expired refuses the serving write. The
         candidate containers are healthy, so the cleanup path must not remove

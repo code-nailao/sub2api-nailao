@@ -3056,7 +3056,10 @@ class Deployer:
             if not self.ops.dry_run and record.get("result") != "ok":
                 reason = str(err) or type(err).__name__
                 try:
-                    self._record_unrestored(state, FallbackFailed(reason), refresh_route_issues=False)
+                    # Only the durable progress can say the operation is still
+                    # unfinished. The guard may have just cleared it on disk.
+                    self._record_unrestored(load_state(self.cfg), FallbackFailed(reason),
+                                            refresh_route_issues=False)
                 except (Exception, KeyboardInterrupt) as record_err:  # noqa: BLE001 - don't hide the original error
                     self.log(f"   WARNING: could not record rollback state: {record_err}")
                 try:
