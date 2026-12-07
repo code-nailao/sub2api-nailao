@@ -116,7 +116,7 @@
       <div class="card overflow-hidden lg:flex lg:h-[calc(100vh-17rem)] lg:min-h-[380px] lg:flex-col">
         <DataTable
           ref="tableRef"
-          class="[&_table]:min-w-[64rem]"
+          class="[&_table]:min-w-[88rem]"
           :columns="columns"
           :data="tableRows"
           :loading="loading && !overview"
@@ -189,7 +189,7 @@
               <p v-if="row.member_index > 0" class="mb-0.5 text-xs text-gray-500 dark:text-dark-400 md:hidden">{{ row.name }}</p>
               <router-link
                 :to="{ path: '/admin/accounts', query: { search: row.member.name } }"
-                class="line-clamp-2 max-w-[15rem] [overflow-wrap:anywhere] text-sm leading-5 text-gray-800 hover:text-primary-600 hover:underline dark:text-dark-100 dark:hover:text-primary-400"
+                class="block max-w-[20rem] truncate text-sm leading-5 md:max-w-none text-gray-800 hover:text-primary-600 hover:underline dark:text-dark-100 dark:hover:text-primary-400"
                 :title="row.member.name"
               >{{ row.member.name }}</router-link>
               <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-gray-500 dark:text-dark-400">
@@ -240,8 +240,8 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="flex flex-col items-start gap-1" :title="usageWindowHint">
-              <AccountUsageStatsBadges v-if="metricsFor(row)?.usage" :stats="metricsFor(row)!.usage!" class="flex-wrap !text-xs" />
+            <div class="flex max-w-full flex-col items-start gap-1 overflow-x-auto md:overflow-visible" :title="usageWindowHint">
+              <AccountUsageStatsBadges v-if="metricsFor(row)?.usage" :stats="metricsFor(row)!.usage!" class="flex-nowrap whitespace-nowrap !text-xs [&>span]:shrink-0" />
               <span v-else class="text-xs text-gray-500 dark:text-dark-400" :title="usageMissingHint(row)">
                 {{ !row.member || (!metricsFor(row) && channelMetrics.loading.value) ? '—' : t('upstreamBalances.metricUnknown') }}
               </span>
@@ -1017,14 +1017,14 @@ function resetGroupOrder() {
 }
 
 const columns = computed<Column[]>(() => [
-  { key: 'name', label: t('upstreamBalances.colUpstream'), sortable: true, class: 'w-[160px] !whitespace-normal !py-3' },
-  { key: 'member', label: t('upstreamBalances.colMember'), class: 'w-[180px] !whitespace-normal !py-3' },
-  { key: 'balance', label: t('upstreamBalances.colBalance'), sortable: true, class: 'w-[114px] !whitespace-normal !py-3' },
-  { key: 'capacity', label: t('upstreamBalances.colCapacity'), class: 'w-[84px] !py-3' },
-  { key: 'usage', label: t('upstreamBalances.colUsage'), class: 'w-[265px] min-w-[200px] !whitespace-normal !py-3' },
-  { key: 'rate', label: t('upstreamBalances.colRate'), sortable: true, class: 'w-[106px] !whitespace-normal !py-3' },
-  { key: 'hours', label: t('upstreamBalances.colHours'), sortable: true, class: 'min-w-[98px] w-[98px] !py-3' },
-  { key: 'shortfall', label: t('upstreamBalances.colShortfall'), class: 'w-[123px] !whitespace-normal !py-3' }
+  { key: 'name', label: t('upstreamBalances.colUpstream'), sortable: true, class: 'w-[140px] !whitespace-normal !py-3' },
+  { key: 'member', label: t('upstreamBalances.colMember'), class: 'min-w-[260px] !whitespace-nowrap !py-3' },
+  { key: 'capacity', label: t('upstreamBalances.colCapacity'), class: 'w-[90px] !py-3' },
+  { key: 'usage', label: t('upstreamBalances.colUsage'), class: 'min-w-[320px] !whitespace-nowrap !py-3' },
+  { key: 'balance', label: t('upstreamBalances.colBalance'), sortable: true, class: 'w-[100px] !whitespace-normal !py-3' },
+  { key: 'rate', label: t('upstreamBalances.colRate'), sortable: true, class: 'w-[120px] !whitespace-normal !py-3' },
+  { key: 'hours', label: t('upstreamBalances.colHours'), sortable: true, class: 'w-[90px] !py-3' },
+  { key: 'shortfall', label: t('upstreamBalances.colShortfall'), class: 'w-[114px] !whitespace-normal !py-3' }
 ])
 
 function isUrgent(row: WalletOverviewRow) {
