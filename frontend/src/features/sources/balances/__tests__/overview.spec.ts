@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, flushPromises, RouterLinkStub, shallowMount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createI18n } from 'vue-i18n'
+import { adminAPI } from '@/api/admin'
+import Select from '@/components/common/Select.vue'
+import messages from '@/i18n/locales/en/upstreamBalances'
 import type { AdminGroup } from '@/types'
+import UpstreamBalancesView from '../UpstreamBalancesView.vue'
 import {
+  balanceOverviewAPI,
   coveragePercent,
   hoursText,
   matchesOverviewGroups,
@@ -20,6 +27,8 @@ import {
   type WalletOverviewMember,
   type WalletOverviewRow
 } from '../overview'
+
+enableAutoUnmount(afterEach)
 
 function group(id: number, sortOrder: number, status: 'active' | 'inactive' = 'active'): AdminGroup {
   return { id, name: `G${id}`, sort_order: sortOrder, status } as AdminGroup
@@ -192,5 +201,55 @@ describe('overview configuration shortcuts', () => {
     for (const query_url of ['javascript:alert(1)', 'https://user:secret@wallet.example', 'https://wallet.example?token=secret', '/relative']) {
       expect(overviewSiteURL(row('unsafe', { query_url }))).toBeNull()
     }
+  })
+})
+
+describe('overview coverage preference', () => {
+  const targetsKey = 'sources.walletOverview.targets'
+  const coverageKey = 'sources.walletOverview.coverageTarget'
+  const coverageButton = 'button[aria-label="Runway coverage target"]'
+  const mountOverview = () => shallowMount(UpstreamBalancesView, {
+    global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false })],
+      renderStubDefaultSlot: true,
+      stubs: {
+        BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /></section>' },
+        RouterLink: RouterLinkStub,
+        Select: false
+      }
+    }
+  })
+
+  afterEach(() => {
+    localStorage.removeItem(targetsKey)
+    localStorage.removeItem(coverageKey)
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    { targets: [6, 36], remaining: [6] },
+    { targets: [36], remaining: [24] }
+  ])('falls back immediately when removing the selected custom target from $targets', async ({ targets, remaining }) => {
+    localStorage.setItem(targetsKey, JSON.stringify(targets))
+    localStorage.setItem(coverageKey, '36')
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue({
+      generated_at: '2026-01-01T00:00:00Z', refresh_every_seconds: 300, window_hours: 24,
+      summary: { total: 0, wallet: 0, candidate: 0, urgent: 0, attention: 0, unknown: 0 }, rows: []
+    })
+    const view = mountOverview()
+    await flushPromises()
+    expect(view.get(coverageButton).text()).toBe('Target: 36h')
+    await view.get(`button[title="${targets.map(hours => `${hours}h`).join(' / ')}"]`).trigger('click')
+    await view.get('button[title="Remove 36h target"]').trigger('click')
+
+    expect(view.get(coverageButton).text()).toBe('Target: 24h')
+    const coverage = view.findAllComponents(Select).find(select => select.props('ariaLabel') === 'Runway coverage target')
+    expect(coverage?.props('options').map(({ value }) => value)).toEqual([6, 12, 24, 48])
+    expect(localStorage.getItem(targetsKey)).toBe(JSON.stringify(remaining))
+    expect(localStorage.getItem(coverageKey)).toBe('24')
+    const refreshed = mountOverview()
+    await flushPromises()
+    expect(refreshed.get(coverageButton).text()).toBe('Target: 24h')
   })
 })

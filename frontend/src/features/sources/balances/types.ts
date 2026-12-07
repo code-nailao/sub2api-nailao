@@ -158,7 +158,7 @@ export interface WalletSettingsView {
   members: WalletCandidate[]
   candidates: WalletCandidate[]
   wallets: ManagedWallet[]
-  default_recipients: string[]
+  default_recipients: string[] | null
   deliveries: WalletDelivery[]
   bridge_ready: boolean
 }

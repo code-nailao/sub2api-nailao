@@ -5618,7 +5618,7 @@
         "account_wallet_management",
         "account_wallet_refresh"
       ],
-      "sha256": "fda0f557eff8a1c2d0c6e7107b0badbe90c471495e065bacd1234d740e5077df",
+      "sha256": "0137305a5ecfbeb00a89bab63731f57200ec238aea09cd8e23c72a47d17af4d2",
       "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Opens shared-wallet candidate suggestions from the overview in the members tab, rechecks them against current ownership and keeps explicit confirmation and balance verification. Focuses merge suggestions on the selected candidate group and exposes representative verification inline without bypassing confirmation. Separates focused merging from ordinary settings, avoids duplicate query save actions, and reserves scrollbar space in the wallet drawer. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -5654,7 +5654,7 @@
         "account_wallet_management",
         "account_wallet_refresh"
       ],
-      "sha256": "34ab63b9e0f166cf5051789152d6cb4ce52eb073413f17f66c05e7ba527cf54e",
+      "sha256": "5230977f322a38fcd211d9d7e0b116789f318c955dc126f01943ac6fadb6aae3",
       "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Tests for this behaviour. Opens shared-wallet candidate suggestions from the overview in the members tab, rechecks them against current ownership and keeps explicit confirmation and balance verification. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -5681,7 +5681,7 @@
         "account_upstream_balance",
         "account_wallet_refresh"
       ],
-      "sha256": "d28e628fac7f9829a9be2d4630704d4168938339702d12ecaca0543aebc51b49",
+      "sha256": "df823793d6c44b763f2388281eaeb7d4673d92ae9aa27ccc1ffd0107848497ad",
       "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction."
     },
     {
@@ -7346,7 +7346,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "fba309d01c9e23bfca261c4f047e498411a9386ef9f92e23001bbba96114fad5",
+      "sha256": "1545f84ff59defa7f0933e763111c5e1b341d597e885c317c649175ef46b12ac",
       "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7379,7 +7379,7 @@
         "account_wallet_overview"
       ],
       "reason": "Covers group union and primary selection, grouped ordering, member status roll-up, target normalization, shortfall, hours text and severity for the wallet overview. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
-      "sha256": "f00739581befae09c338d6e2d217d62dea56153031571c047bb6451fdfe34c63"
+      "sha256": "d74988d9f9fde6bb6ad9a8ebfdc65eb7bbd6c9ecd32638e1baf0833cab70e400"
     },
     {
       "path": "backend/internal/handler/dto/account_mapper_redact_test.go",

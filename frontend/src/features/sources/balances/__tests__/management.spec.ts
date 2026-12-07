@@ -56,6 +56,30 @@ describe('shared wallet management', () => {
     wrapper.unmount()
   })
 
+  it('can add a recipient when the server returns no default addresses', async () => {
+    api.get.mockResolvedValue({ ...fixture(), default_recipients: null })
+    const wrapper = render({})
+    try {
+      await flushPromises()
+      expect(wrapper.get('#wallet-tab-query').attributes('aria-selected')).toBe('true')
+      await wrapper.get('#wallet-tab-alerts').trigger('click')
+      const panel = wrapper.get('#wallet-panel-alerts')
+      expect(panel.text()).toContain(zh.sourcesBalance.management.noDefaultRecipients)
+
+      await panel.get('[role="switch"]').trigger('click')
+      const address = 'manual@example.invalid'
+      const email = panel.get('input[type="email"]')
+      await email.setValue(address)
+      await email.trigger('keydown', { key: 'Enter' })
+      expect(panel.text()).toContain(address)
+      await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click')
+      await flushPromises()
+      expect(api.save.mock.calls[0]?.[1].alert).toMatchObject({ enabled: true, recipients: [address] })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('separates query configuration actions from wallet saving', async () => {
     const wrapper = render({})
     await flushPromises()

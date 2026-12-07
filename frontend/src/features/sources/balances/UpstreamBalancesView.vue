@@ -511,8 +511,10 @@ interface SavedFilters {
 const { t } = useI18n()
 
 const TARGETS_STORAGE_KEY = 'sources.walletOverview.targets'
+const COVERAGE_STORAGE_KEY = 'sources.walletOverview.coverageTarget'
 const FILTERS_STORAGE_KEY = 'sources.walletOverview.filters'
 const PRESET_TARGETS = [6, 12, 24, 48]
+const DEFAULT_COVERAGE_TARGET = 24
 const UNGROUPED_FILTER = -1
 const STATUS_FILTERS: StatusFilter[] = ['all', 'enabled', 'disabled', 'schedulable', 'unschedulable']
 const REASON_KEYS = new Set([
@@ -533,12 +535,13 @@ const customInput = ref('')
 const targets = ref<number[]>(loadTargets())
 const targetsOpen = ref(false)
 const rateHours = ref<number>(loadNumericPreference('sources.walletOverview.rateHours', [0, 1, 6, 24, 72], 0))
-const coverageTarget = ref<number>(loadNumericPreference('sources.walletOverview.coverageTarget', normalizeTargetHours([...PRESET_TARGETS, ...targets.value]), 24))
+const availableCoverageTargets = computed(() => normalizeTargetHours([...PRESET_TARGETS, ...targets.value]))
+const coverageTarget = ref<number>(loadNumericPreference(COVERAGE_STORAGE_KEY, availableCoverageTargets.value, DEFAULT_COVERAGE_TARGET))
 const rateWindowOptions = computed<SelectOption[]>(() => [
   { value: 0, label: t('upstreamBalances.rateAuto') },
   ...[1, 6, 24, 72].map(value => ({ value, label: t('upstreamBalances.rateWindowOption', { hours: value }) }))
 ])
-const coverageOptions = computed<SelectOption[]>(() => normalizeTargetHours([...PRESET_TARGETS, ...targets.value, coverageTarget.value])
+const coverageOptions = computed<SelectOption[]>(() => availableCoverageTargets.value
   .map(value => ({ value, label: t('upstreamBalances.coverageOption', { hours: value }) })))
 function loadNumericPreference(key: string, allowed: number[], fallback: number): number {
   try {
@@ -551,7 +554,7 @@ function saveNumericPreference(key: string, value: number) {
   try { localStorage.setItem(key, String(value)) } catch { /* Preferences are optional. */ }
 }
 watch(rateHours, value => { saveNumericPreference('sources.walletOverview.rateHours', value); void load() })
-watch(coverageTarget, value => saveNumericPreference('sources.walletOverview.coverageTarget', value))
+watch(coverageTarget, value => saveNumericPreference(COVERAGE_STORAGE_KEY, value), { immediate: true })
 const exclusionsOpen = ref(false)
 const mergeAccount = ref<BalanceAccount | null>(null)
 const walletTab = ref<'alerts' | 'members' | 'query'>('query')
@@ -618,6 +621,7 @@ function persistFilters() {
 }
 
 watch(targets, (value) => {
+  if (!availableCoverageTargets.value.includes(coverageTarget.value)) coverageTarget.value = DEFAULT_COVERAGE_TARGET
   try {
     localStorage.setItem(TARGETS_STORAGE_KEY, JSON.stringify(value))
   } catch {
@@ -634,8 +638,9 @@ function toggleTarget(hours: number) {
   const next = targets.value.includes(hours)
     ? targets.value.filter((value) => value !== hours)
     : normalizeTargetHours([...targets.value, hours])
-  // Keep at least one target so the column always has a meaning.
-  targets.value = next.length ? next : [hours]
+  // Keep a target when removing the last custom value; the shortfall column needs one.
+  if (next.length) targets.value = next
+  else if (!PRESET_TARGETS.includes(hours)) targets.value = [DEFAULT_COVERAGE_TARGET]
 }
 
 function addCustomTarget() {
