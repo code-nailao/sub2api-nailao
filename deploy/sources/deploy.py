@@ -3506,10 +3506,17 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
                                                if role in recorded}}
         views.setdefault(target["slot"], target)
     deployer = Deployer(cfg, ops)
+    current_slot = (state.get("current") or {}).get("slot")
+    serving_ports, admin_port = deployer.loaded_route_ports()
+    routed_ports = {*serving_ports, admin_port}
+    route_known = bool(serving_ports) and admin_port is not None
     t = ops.monotonic()
     for slot, view in sorted(views.items()):
         for role, name in view["containers"].items():
             info, missing = deployer.inspect_or_missing(name)
+            port = view["ports"][role]
+            required_now = slot == current_slot or port in routed_ports
+            is_target = target is not None and target["containers"].get(role) == name
             if info is None and not missing:
                 # "Cannot check" and "confirmed absent" are different facts. A
                 # retired slot whose containers Docker confirms are gone is
@@ -3518,24 +3525,24 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
                                "detail": f"could not inspect {name}; this slot was not checked",
                                "at": now()})
                 continue
-            if info is None and missing and view["slot"] == (state.get("current") or {}).get("slot"):
-                # Docker confirmed it is gone. In a retired slot that is
-                # expected; in the live slot it is the outage itself. Naming it
-                # is the only useful sample - there is no container to sample.
-                alerts.append({"slot": slot, "role": role, "name": name, "alert": ["missing"],
-                               "detail": f"{name} does not exist; slot {slot} cannot serve {role}",
-                               "at": now()})
+            if info is None:
+                # The background of a staged/activating release may not have
+                # been created yet. Only held serving and roles already in use
+                # are required to exist before their next deployment step.
+                if required_now or (is_target and progress.get("phase") == "held"):
+                    alerts.append({"slot": slot, "role": role, "name": name, "alert": ["missing"],
+                                   "detail": f"{name} does not exist; slot {slot} cannot serve {role}",
+                                   "at": now()})
                 continue
-            if not info and view["slot"] != (state.get("current") or {}).get("slot"):
-                # A retired slot's containers are gone on purpose. Reporting them
-                # as unhealthy would keep a permanent red dot for something nobody
-                # needs to act on; only the live slot's absence is a problem.
+            s = info.get("State", {})
+            if (route_known and not required_now and not is_target and s.get("Running") is False
+                    and s.get("Status") == "exited" and not s.get("OOMKilled")):
+                # A stopped rollback slot is retained on purpose. Keep sampling
+                # running/draining containers and keep explicit Docker faults.
                 continue
             token = None
             with contextlib.suppress(OSError):
                 token = deployer.token_for(view, role)
-            s = info.get("State", {})
-            port = view["ports"][role]
             try:
                 status_code, _ = ops.http_json(f"http://127.0.0.1:{port}/health")
             except Exception:  # noqa: BLE001 - no answer is unhealthy, not a crash

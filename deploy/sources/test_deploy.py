@@ -1969,12 +1969,20 @@ class DeployTest(unittest.TestCase):
                       "stop points do not hold:\n- " + "\n- ".join(failures[:20]))
 
     # -- watch coverage (B segment: report, do not silently skip) -------------
-    def test_watch_keeps_both_slots_after_two_releases(self):
+    def test_watch_keeps_sampling_a_legacy_container_that_is_still_running(self):
         self.deploy()
         self.deploy(image="newer@sha256:3")
         self.assertEqual({"legacy", "a", "b"}, set(self.state()["slots"]))
-        self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
-        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.ops.containers["old-serving"]["State"].update(Running=True, Status="running")
+        http_json = self.ops.http_json
+
+        def failing_health(url, **kwargs):
+            if url.endswith(f":{LEGACY['ports']['serving']}/health"):
+                return 503, None
+            return http_json(url, **kwargs)
+
+        with mock.patch.object(self.ops, "http_json", side_effect=failing_health):
+            alerts = deploy.watch_once(self.cfg, self.ops, {})
         self.assertTrue(any(a.get("slot") == "legacy" and a.get("role") == "serving"
                             and "unhealthy" in a["alert"] for a in alerts), alerts)
 
@@ -3965,6 +3973,41 @@ docker kill --signal=TERM old-serving
         named = [a for a in alerts if a.get("name") == name]
         self.assertTrue(named, alerts)
         self.assertIn("missing", named[0]["alert"])
+
+    def test_watch_skips_stopped_retired_slots_but_not_the_current_slot(self):
+        self.deploy()
+        self.deploy(image="newer@sha256:3")
+        current = self.state()["current"]["containers"]["serving"]
+        self.ops.containers[current]["State"].update(Running=False, Status="exited")
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        unhealthy = {a.get("name") for a in alerts if "unhealthy" in a["alert"]}
+        self.assertEqual({current}, unhealthy, alerts)
+
+    def test_watch_reports_inactive_slot_when_the_route_still_names_it(self):
+        self.deploy()
+        previous = self.state()["previous"]
+        previous_bg = previous["containers"]["background"]
+        self.assertFalse(self.ops.containers[previous_bg]["State"]["Running"])
+        path = self.cfg.upstream_file
+        self.ops.files[path] = deploy.replace_admin_port(self.ops.files[path], previous["ports"]["background"])
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.assertTrue(any(a.get("name") == previous_bg and "unhealthy" in a["alert"] for a in alerts), alerts)
+        del self.ops.containers[previous_bg]
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.assertTrue(any(a.get("name") == previous_bg and "missing" in a["alert"] for a in alerts), alerts)
+
+    def test_watch_reports_stopped_held_candidate_and_ignores_its_absent_background(self):
+        self.deploy()
+        target = {**self.cfg.slot_view("b"), "image": "fixture"}
+        serving = target["containers"]["serving"]
+        self.ops.add(serving, target["ports"]["serving"], running=False)
+        state = self.state()
+        state["in_progress"] = {"phase": "held", "target": target,
+                                "containers": {"serving": self.ops.containers[serving]["Id"]}}
+        deploy.save_state(self.cfg, state)
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        candidate = [a for a in alerts if a.get("slot") == target["slot"]]
+        self.assertEqual([("serving", ["unhealthy"])], [(a["role"], a["alert"]) for a in candidate])
 
 
 
