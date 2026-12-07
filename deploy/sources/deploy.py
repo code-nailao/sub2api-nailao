@@ -1373,10 +1373,9 @@ class Deployer:
             progress, state = self._route_progress()
             progress["serving_route"] = serving_route
             progress["admin_route"] = admin_route
-            healthy = {(probe.slot, probe.role) for probe in snapshot.probes.values() if probe.usable}
-            if healthy:
-                state["route_findings"] = [i for i in state.get("route_findings") or []
-                                           if (i["slot"], i["role"]) not in healthy]
+            if state.get("route_findings"):
+                state["route_findings"] = self.keep_route_findings(state, verification, views,
+                                                                    serving_ports, admin_port)
             admin_move = self._admin_move
             if admin_move is None and isinstance(state.get("last_route"), dict):
                 admin_move = state["last_route"].get("admin_move")
@@ -1390,6 +1389,37 @@ class Deployer:
             save_state(self.cfg, state)
         except Exception as err:  # noqa: BLE001
             self.log(f"   WARNING: could not record the route verification: {err}")
+
+    def keep_route_findings(self, state: dict[str, Any], verification: Verification,
+                            views: tuple[dict[str, Any], ...], serving_ports: list[int],
+                            admin_port: int | None) -> list[dict[str, Any]]:
+        probes = [p for p in verification.snapshot.probes.values() if p.usable]
+        healthy = {(p.slot, p.role, p.port, p.name) for p in probes}
+        # A clean snapshot of zero or only some recognized roles is not a
+        # verification of the full route. Preserve evidence in that case.
+        verified = (verification.clean and bool(serving_ports) and admin_port is not None
+                    and (self._last_write_at is None or verification.at > self._last_write_at)
+                    and admin_port in {p.port for p in probes if p.role == "background"}
+                    and set(serving_ports) <= {p.port for p in probes if p.role in SERVING_ROLES})
+        progress = state.get("in_progress") or {}
+        retained = [state.get("current"), state.get("previous"), progress.get("target"),
+                    progress.get("expected_current"), *(state.get("slots") or {}).values(), *views]
+        retained_roles = {(view["slot"], role, port) for view in retained if view
+                          for role, port in (view.get("ports") or {}).items()}
+        retained_legacy_ports = {legacy.get("port") for legacy in state.get("legacy_standby") or []
+                                 if legacy.get("phase") not in ("missing", "removed", "stopped")}
+        findings = []
+        for issue in state["route_findings"]:
+            slot, role, port, name = (issue.get(k) for k in ("slot", "role", "port", "name"))
+            if (slot, role, port, name) in healthy:
+                continue
+            if (verified and issue.get("kind") in ("probe_not_usable", "probe_budget_exhausted")
+                    and isinstance(slot, str) and isinstance(role, str) and type(port) is int
+                    and port not in serving_ports and port != admin_port
+                    and port not in retained_legacy_ports and (slot, role, port) not in retained_roles):
+                continue
+            findings.append(issue)
+        return findings
 
     def known_views(self, views: tuple[dict[str, Any], ...] | list[dict[str, Any]]
                     ) -> tuple[dict[str, Any], ...]:
