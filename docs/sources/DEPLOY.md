@@ -145,6 +145,8 @@ python3 deploy/sources/deploy.py --config <MAIN_CONFIG> abort
 
 守护只能发现切流后几分钟内的问题。常驻监测由 `deploy.py watch`（systemd 单元 `sources-main-watch.service`）负责：每 10 秒对当前版本采样健康状态、重启、OOM、内存和活跃请求数，超过阈值时向 journal 写一条预警。 对已确认停止且未被路由或发布中的目标引用的旧容器，不再报不健康；仍在运行的旧实例和查询失败仍纳入监测。
 
+`status.shared_alias` 和 `watch` 从配置网络的实际 Docker 端点核对共享 serving 别名。发布锁持有期间，允许当前槽位和已经确认 ID 与启动时间的候选进程同时提供别名；仅名字相同或尚在执行迁移时不豁免。完成后，仅已记录的原容器 ID 与启动时间一致的排空进程可暂时保留别名。同容器重启会结束原排空进程的豁免。出现其他提供者会报 `shared_alias_conflict`；Docker 无法完成核对时会报 `shared_alias_unverified`。这些信息只用于排查，不会触发断网、停止或删除。
+
 ## 无法自动恢复的情况
 
 如果恢复步骤本身也失败（例如切回旧槽位时 `nginx -t` 失败，或新后台失败后旧后台也无法重新就绪），脚本报告 `FAILED AND NOT RESTORED` 并保留 `in_progress`，原因写在 `in_progress.failed`。此时下一次 `main` 发布会被拒绝，需要人工用 `deploy.py status` 和 `docker ps` 查看现场、恢复服务后再清除该标记。

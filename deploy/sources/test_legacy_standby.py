@@ -100,7 +100,9 @@ class LegacyOps(deploy.Ops):
             if self.network_members_override is not None:
                 containers = self.network_members_override
             output = json.dumps([{"Name": name, "Id": "synthetic-network-id", "Containers": containers}
-                                 for name in args[3:]])
+                                 for name in args[3:] if name != "--"])
+        elif args[:4] == ["docker", "container", "inspect", "--"]:
+            output = json.dumps([c for c in self.containers.values() if c["Id"] in args[4:]])
         elif args[:3] == ["docker", "container", "ls"]:
             output = "\n".join(c["Id"] if args[-1] == "{{.ID}}" else name
                                for name, c in self.containers.items())
