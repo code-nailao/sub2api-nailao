@@ -478,7 +478,7 @@
       {{ t(balances.unavailable.value ? 'sourcesBalance.loadingFailure' : 'sourcesBalance.pageRefreshFailure') }}
       <button type="button" class="ml-2 underline" @click="balances.load">{{ t('sourcesBalance.loadRetry') }}</button>
     </p>
-    <BalanceDrawer :account="balanceAccount" :summary="balanceAccount ? balances.summaries.value[balanceAccount.id] : undefined" @close="balanceAccount = null" @changed="onWalletSettingsChanged" />
+    <BalanceDrawer :account="balanceAccount" :summary="balanceAccount ? balances.summaries.value[balanceAccount.id] : undefined" @close="balanceAccount = null" @changed="onWalletSettingsChanged" @reload="balances.load" />
     <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />

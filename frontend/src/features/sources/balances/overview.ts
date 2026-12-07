@@ -48,6 +48,7 @@ export interface WalletOverviewRow {
   cost_72h: number
   requests_24h: number
   rate_per_hour?: number
+  rate_per_hour_fraction?: string
   rate_unit?: string
   rate_source: WalletOverviewRateSource
   rate_window?: string
@@ -62,6 +63,7 @@ export interface WalletOverviewRow {
 
 export interface WalletOverview {
   rate_hours?: number
+  cost_reference_included?: boolean
   generated_at: string
   refresh_every_seconds: number
   window_hours: number
@@ -78,7 +80,9 @@ export interface WalletOverview {
 
 export const balanceOverviewAPI = {
   async overview(signal?: AbortSignal, rateHours = 0): Promise<WalletOverview> {
-    const { data } = await apiClient.get<WalletOverview>('/admin/accounts/wallet-overview', { signal, params: { rate_hours: rateHours }, timeout: 20000 })
+    const { data } = await apiClient.get<WalletOverview>('/admin/accounts/wallet-overview', {
+      signal, params: { rate_hours: rateHours, include_cost_reference: false }, timeout: 20000
+    })
     return data
   },
   /** Renames only the overview label; membership, balances and alerts stay untouched. */
@@ -115,7 +119,7 @@ export function walletRateUnitMismatch(row: WalletOverviewRow): boolean {
 const WALLET_BALANCE_MAX_AGE_MS = 15 * 60 * 1000
 
 /** Match the server freshness gate, including while the page retains a failed refresh. */
-function freshWalletAmount(row: WalletOverviewRow, now: number): number | null {
+function freshWalletAmount(row: WalletOverviewRow, now: number): string | null {
   const balance = row.balance
   if (!balance || balance.stale || balance.error || !balance.unit?.trim() ||
       !['ready', 'ok', 'low'].includes(balance.status)) return null
@@ -123,8 +127,7 @@ function freshWalletAmount(row: WalletOverviewRow, now: number): number | null {
   if (!Number.isFinite(checkedAt) || checkedAt > now || now - checkedAt > WALLET_BALANCE_MAX_AGE_MS) return null
   const raw = balance.remaining?.trim()
   if (!raw || !/^-?\d+(?:\.\d+)?$/.test(raw)) return null
-  const amount = Number(raw)
-  return Number.isFinite(amount) ? amount : null
+  return Number.isFinite(Number(raw)) ? raw : null
 }
 
 export function hasFreshWalletBalance(row: WalletOverviewRow, now = Date.now()): boolean {
@@ -143,8 +146,12 @@ function observedWalletRate(row: WalletOverviewRow, now: number) {
   return amount === null ? null : { amount, rate }
 }
 
+export function walletObservedRatePerHour(row: WalletOverviewRow, now = Date.now()): number | null {
+  return observedWalletRate(row, now)?.rate ?? null
+}
+
 export function walletNoObservedDebit(row: WalletOverviewRow, now = Date.now()): boolean {
-  return observedWalletRate(row, now)?.rate === 0
+  return walletObservedRatePerHour(row, now) === 0
 }
 
 function walletRunway(row: WalletOverviewRow, now: number) {
@@ -184,8 +191,45 @@ export const MAX_TARGET_HOURS = 24 * 30
 export function shortfallFor(row: WalletOverviewRow, hours: number, now = Date.now()): number | null {
   const runway = walletRunway(row, now)
   if (!runway || !Number.isFinite(hours) || hours <= 0) return null
-  const gap = runway.rate * hours - runway.amount
-  return Number.isFinite(gap) ? Math.max(0, gap) : null
+  const balance = decimalFraction(runway.amount)
+  const target = decimalFraction(String(hours))
+  const rate = row.rate_per_hour_fraction === undefined
+    ? decimalFraction(String(runway.rate))
+    : observedRateFraction(row.rate_per_hour_fraction)
+  if (!balance || !target || !rate) return null
+  const denominator = rate.denominator * target.denominator
+  const gap = rate.numerator * target.numerator * balance.denominator - balance.numerator * denominator
+  if (gap <= 0n) return 0
+  return positiveFractionForDisplay(gap, denominator * balance.denominator)
+}
+
+type WalletFraction = { numerator: bigint; denominator: bigint }
+
+function decimalFraction(value: string): WalletFraction | null {
+  if (value.length > 128) return null
+  const parts = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d{1,3}))?$/i.exec(value)
+  if (!parts) return null
+  const fraction = parts[3] ?? ''
+  const power = Number(parts[4] ?? 0) - fraction.length
+  const scale = 10n ** BigInt(Math.abs(power))
+  const numerator = BigInt(parts[1] + parts[2] + fraction)
+  return power < 0 ? { numerator, denominator: scale } : { numerator: numerator * scale, denominator: 1n }
+}
+
+function observedRateFraction(value: string): WalletFraction | null {
+  const parts = /^(\d{1,512})\/([1-9]\d{0,511})$/.exec(value)
+  return parts ? { numerator: BigInt(parts[1]), denominator: BigInt(parts[2]) } : null
+}
+
+function positiveFractionForDisplay(numerator: bigint, denominator: bigint): number | null {
+  // Convert after the exact comparison. Scaling the quotient first avoids
+  // overflowing either operand when only their ratio is small.
+  const power = 18 + String(denominator).length - String(numerator).length
+  const digits = power >= 0
+    ? (numerator * 10n ** BigInt(power)) / denominator
+    : numerator / (denominator * 10n ** BigInt(-power))
+  const result = Number(`${digits}e${-power}`)
+  return Number.isFinite(result) ? Math.max(Number.MIN_VALUE, result) : null
 }
 
 /** Short, locale-neutral money text for estimates (exact balance stays a string). */
@@ -204,7 +248,7 @@ export function targetHoursLabel(hours: number): string {
 export function normalizeTargetHours(values: number[]): number[] {
   const seen = new Set<number>()
   for (const value of values) {
-    if (!Number.isFinite(value) || value <= 0 || value > MAX_TARGET_HOURS) continue
+    if (!Number.isFinite(value) || value < 0.25 || value > MAX_TARGET_HOURS) continue
     seen.add(Number(value.toFixed(2)))
   }
   return [...seen].sort((a, b) => a - b)
@@ -302,11 +346,14 @@ export function matchesOverviewGroups(row: WalletOverviewRow, include: number, e
 }
 
 /** Adapt the published overview snapshot for the existing account balance cell. */
-export function overviewBalanceSummary(row: WalletOverviewRow): AccountBalance {
+export function overviewBalanceSummary(row: WalletOverviewRow, now = Date.now()): AccountBalance {
   const member = row.members.find(value => value.representative) ?? row.members[0]
   const value = row.balance
-  const status = value?.status === 'ok' || value?.status === 'ready'
-    ? row.below_threshold ? 'low' : 'ready'
+  const balance = value?.remaining !== undefined && value.unit && value.checked_at
+    ? { account_id: member?.account_id ?? 0, remaining: value.remaining, used: '', unit: value.unit, checked_at: value.checked_at }
+    : null
+  const status = value?.status === 'ok' || value?.status === 'ready' || value?.status === 'low'
+    ? walletBelowThreshold(row, now) ? 'low' : 'ready'
     : value?.status === 'error' || value?.status === 'rebind_required' || value?.status === 'unit_unconfirmed'
       ? value.status : 'pending'
   return {
@@ -317,10 +364,9 @@ export function overviewBalanceSummary(row: WalletOverviewRow): AccountBalance {
     status,
     binding_revision: 0,
     shared_count: row.kind === 'wallet' ? row.members.length : 1,
-    balance: value?.remaining !== undefined && value.unit && value.checked_at
-      ? { account_id: member?.account_id ?? 0, remaining: value.remaining, used: '', unit: value.unit, checked_at: value.checked_at } : null,
+    balance,
     last_checked_at: value?.checked_at ?? null,
-    stale: value?.stale ?? false,
+    stale: value?.stale === true || (balance !== null && !hasFreshWalletBalance(row, now)),
     error: value?.error
   }
 }

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
@@ -302,9 +303,11 @@ func normalizeWalletRule(rule WalletAlertRule) (WalletAlertRule, error) {
 }
 
 func (m *WalletManager) Save(ctx context.Context, accountID, adminID int64, in WalletSettingsInput) (ManagedWallet, error) {
+	const maxNameRunes = 160
 	var zero ManagedWallet
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 160 || len(in.Members) == 0 || len(in.Members) > 1000 || (in.Provider != "sub" && in.Provider != "new") {
+	if in.Name == "" || len(in.Name) > maxNameRunes*utf8.UTFMax || !utf8.ValidString(in.Name) || utf8.RuneCountInString(in.Name) > maxNameRunes ||
+		len(in.Members) == 0 || len(in.Members) > 1000 || (in.Provider != "sub" && in.Provider != "new") {
 		return zero, ErrWalletSetup
 	}
 	rule, err := normalizeWalletRule(in.Alert)
@@ -547,6 +550,15 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 			if source.ID == "" || len(source.ID) > 80 || source.Revision <= 0 || len(source.Name) > 160 || len(source.Error) > 128 || sources[source.ID].ID != "" {
 				return ErrWalletSetup
 			}
+			if id := source.BalanceConversionID; id != "" {
+				if source.LastBalance == nil || len(id) != 2*sha256.Size {
+					return ErrWalletSetup
+				}
+				if _, err := hex.DecodeString(id); err != nil {
+					return ErrWalletSetup
+				}
+				source.BalanceConversionID = strings.ToLower(id)
+			}
 			if b := source.LastBalance; b != nil {
 				if _, ok := exactWalletAmount(json.Number(b.Remaining)); !ok || b.AccountID <= 0 || b.AccountID != source.AccountID || b.Unit == "" || len(b.Unit) > 16 || b.CheckedAt.After(time.Now().Add(time.Minute)) {
 					return ErrWalletSetup
@@ -613,14 +625,17 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 }
 
 func portalBalanceAdvanced(previous, source PortalWalletSource) bool {
-	return source.LastBalance != nil && source.Revision >= previous.Revision &&
+	return source.LastBalance != nil && source.BalanceConversionID != "" && source.Revision >= previous.Revision &&
 		(previous.LastBalance == nil || source.LastBalance.CheckedAt.After(previous.LastBalance.CheckedAt))
 }
 
-// A Main channel can be relinked, and unrelated Portal sites can use the same
-// numeric upstream user ID. Scope history to both the source and the channel.
+// Use the same history only while the source, channel and effective conversion
+// are unchanged. Legacy snapshots can still display balances but lack provenance.
 func portalWalletSampleIdentity(source PortalWalletSource, memberIdentity string) string {
-	material, _ := json.Marshal([]string{"portal-wallet-sample/v1", source.ID, source.Origin, memberIdentity})
+	if source.BalanceConversionID == "" {
+		return ""
+	}
+	material, _ := json.Marshal([]string{"portal-wallet-sample/v2", source.ID, source.Origin, memberIdentity, source.BalanceConversionID})
 	sum := sha256.Sum256(material)
 	return hex.EncodeToString(sum[:])
 }

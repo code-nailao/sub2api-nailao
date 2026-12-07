@@ -4,13 +4,13 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import BalanceDrawer from './BalanceDrawer.vue'
-import { balanceAPI, walletManagementAPI } from './api'
+import { walletManagementAPI } from './api'
 import { balanceErrorKey, decimalAmount } from './presentation'
 import { formatDateTime } from '@/utils/format'
 import type { AccountBalance, BalanceAccount, ManagedWallet, WalletSettingsInput, WalletSettingsView, WalletValue } from './types'
 
 const props = defineProps<{ account: BalanceAccount | null; summary?: AccountBalance; initialTab?: 'alerts' | 'members' | 'query'; initialMemberIds?: number[] }>()
-const emit = defineEmits<{ close: []; changed: [summary: AccountBalance] }>()
+const emit = defineEmits<{ close: []; changed: [summary: AccountBalance]; reload: [] }>()
 const { t } = useI18n()
 const label = (key: string, args: Record<string, unknown> = {}) => t(`sourcesBalance.management.${key}`, args)
 const view = ref<WalletSettingsView>()
@@ -26,9 +26,11 @@ const verifying = ref(false)
 const choosing = ref(false)
 const error = ref('')
 const notice = ref('')
+const settingsReadFailed = ref(false)
 const search = ref('')
 const showOtherChannels = ref(false)
-const mergeFlow = computed(() => Boolean(props.initialMemberIds?.length) && !view.value?.wallet.id)
+const mergeResolved = ref(false)
+const mergeFlow = computed(() => !mergeResolved.value && Boolean(props.initialMemberIds?.length) && !view.value?.wallet.id)
 const email = ref('')
 const confirmed = ref(false)
 const explicitConfirmation = ref(false)
@@ -87,7 +89,7 @@ const queryAccount = computed<BalanceAccount | null>(() => {
 const unitMismatch = computed(() => Boolean(draft.value?.alert.unit && walletBalance.value?.unit && draft.value.alert.unit !== walletBalance.value.unit))
 const canSave = computed(() => {
   const wallet = draft.value
-  if (!view.value?.bridge_ready || !wallet?.name.trim() || loading.value || saving.value || verifying.value || choosing.value || !members.value.length) return false
+  if (!view.value?.bridge_ready || !wallet?.name.trim() || loading.value || saving.value || verifying.value || choosing.value || settingsReadFailed.value || !members.value.length) return false
   if (mergeFlow.value && members.value.length < 2) return false
   // Turning off an existing rule must not depend on the supplier being online
   // or implicitly confirm a changed channel identity.
@@ -122,7 +124,7 @@ function applyDraft(result: WalletSettingsView) {
   existing.value = result.wallet.id
 }
 
-async function load(preserve = false) {
+async function load(purpose: 'replace' | 'preserve' | 'afterWrite' = 'replace') {
   const account = props.account
   if (!account) return
   const turn = ++epoch
@@ -134,11 +136,11 @@ async function load(preserve = false) {
     const result = await walletManagementAPI.get(account.id, controller.signal)
     if (turn !== epoch || props.account?.id !== account.id) return
     view.value = result
-    if (!preserve || !draft.value) {
+    if (purpose !== 'preserve' || !draft.value) {
       applyDraft(result)
       // Overview candidates are suggestions only. Recheck membership against fresh
       // server data and still require explicit shared-wallet confirmation.
-      if (!result.wallet.id && props.initialMemberIds?.length) {
+      if (mergeFlow.value && props.initialMemberIds?.length) {
         const suggested = new Set(props.initialMemberIds)
         const available = result.candidates.filter(candidate => suggested.has(candidate.id) && !candidate.wallet_id)
         members.value = [...new Set([...members.value, ...available.map(candidate => candidate.id)])]
@@ -149,15 +151,22 @@ async function load(preserve = false) {
       draftBalance.value = { ...result.balance }
       if (!draft.value.alert.unit) draft.value.alert.unit = result.balance.unit || ''
     }
-    if (!result.bridge_ready) notice.value = label('syncPending')
+    settingsReadFailed.value = false
+    if (!result.bridge_ready && purpose !== 'afterWrite') notice.value = label('syncPending')
   } catch (cause) {
-    if (turn === epoch) { error.value = t(balanceErrorKey(cause)); active.value = 'query' }
+    if (turn !== epoch) return
+    if (purpose === 'afterWrite') settingsReadFailed.value = true
+    else { error.value = t(balanceErrorKey(cause)); active.value = 'query' }
   } finally { if (turn === epoch) loading.value = false }
+}
+function clearWallet() {
+  view.value = undefined; draft.value = undefined; draftBalance.value = undefined; originalWallet.value = undefined
+  originalMembers.value = []; members.value = []; preview.value = undefined
 }
 watch(() => props.account?.id, () => {
   ++operation
-  view.value = undefined; draft.value = undefined; draftBalance.value = undefined; originalWallet.value = undefined; originalMembers.value = []; members.value = []; preview.value = undefined
-  showOtherChannels.value = false;
+  clearWallet()
+  mergeResolved.value = false; settingsReadFailed.value = false; showOtherChannels.value = false
   active.value = props.initialTab ?? 'query'; search.value = ''; email.value = ''; notice.value = ''; saving.value = false; verifying.value = false; choosing.value = false; explicitConfirmation.value = false
   if (props.account) void load()
   else { ++epoch; controller?.abort() }
@@ -197,40 +206,53 @@ async function chooseWallet() {
   } catch (cause) { if (turn === epoch) error.value = t(balanceErrorKey(cause)) }
   finally { if (turn === epoch && choice === selection) choosing.value = false }
 }
-async function publish() {
-  if (!props.account) return
-  const [summary] = await balanceAPI.summaries([props.account.id], controller?.signal)
-  if (summary) emit('changed', summary)
+async function refreshWrittenSettings() {
+  emit('reload')
+  await load('afterWrite')
+}
+async function writeSettings<T>(write: (signal?: AbortSignal) => Promise<T>, accept: (result: T) => void, success: 'saved' | 'unlinked') {
+  const turn = epoch
+  const action = ++operation
+  saving.value = true; error.value = ''; notice.value = ''
+  try {
+    let result: T
+    try { result = await write(controller?.signal) }
+    catch (cause) {
+      if (turn === epoch) error.value = t(balanceErrorKey(cause))
+      return
+    }
+    if (turn !== epoch) return
+    accept(result)
+    mergeResolved.value = true; preview.value = undefined
+    notice.value = label(success)
+    // The result of this independent read cannot undo an acknowledged write.
+    await refreshWrittenSettings()
+  } finally { if (action === operation) saving.value = false }
 }
 async function save() {
   const account = props.account, wallet = draft.value
   if (!account || !wallet || !canSave.value) return
-  const turn = epoch
-  const action = ++operation
-  saving.value = true; error.value = ''; notice.value = ''
   const input: WalletSettingsInput = { ...project(wallet), members: [...members.value], confirm_shared: explicitConfirmation.value && confirmed.value }
-  try {
-    await walletManagementAPI.save(account.id, input, controller?.signal)
-    if (turn !== epoch) return
-    await publish()
-    if (turn !== epoch) return
-    await load(); if (props.account?.id === account.id) notice.value = label('saved')
-  } catch (cause) { if (turn === epoch) error.value = t(balanceErrorKey(cause)) }
-  finally { if (action === operation) saving.value = false }
+  const rebind = input.confirm_shared && queryNeedsRebind.value
+  await writeSettings(signal => walletManagementAPI.save(account.id, input, signal), saved => {
+    if (originalWallet.value?.id !== saved.id || originalWallet.value?.representative_id !== saved.representative_id || rebind) {
+      draftBalance.value = undefined
+    }
+    draft.value = project(saved)
+    originalWallet.value = project(saved)
+    originalMembers.value = [...input.members]
+    members.value = [...input.members]
+    explicitConfirmation.value = false
+    if (view.value) view.value = { ...view.value, wallet: saved }
+  }, 'saved')
 }
 async function unlink() {
   const account = props.account, wallet = view.value?.wallet
-  if (!account || !wallet?.id || saving.value) return
-  const turn = epoch
-  const action = ++operation
-  saving.value = true; error.value = ''
-  try {
-    await walletManagementAPI.unlink(account.id, wallet, controller?.signal)
-    if (turn !== epoch) return
-    await publish(); if (turn !== epoch) return
-    await load(); if (props.account?.id === account.id) notice.value = label('unlinked')
-  } catch (cause) { if (turn === epoch) error.value = t(balanceErrorKey(cause)) }
-  finally { if (action === operation) saving.value = false }
+  if (!account || !wallet?.id || saving.value || loading.value || verifying.value || choosing.value || settingsReadFailed.value) return
+  await writeSettings(signal => walletManagementAPI.unlink(account.id, wallet, signal), () => {
+    clearWallet()
+    active.value = 'query'
+  }, 'unlinked')
 }
 async function verify() {
   const wallet = draft.value
@@ -266,6 +288,7 @@ async function previewMail() {
 }
 async function queryChanged(summary: AccountBalance) {
   emit('changed', summary)
+  if (saving.value || settingsReadFailed.value) return
   const wallet = draft.value
   if (!wallet || summary.source_id || wallet.provider === 'new') { await load(); return }
   if (summary.status === 'rebind_required' && summary.wallet_id === wallet.id && summary.account_id === wallet.representative_id) {
@@ -273,7 +296,7 @@ async function queryChanged(summary: AccountBalance) {
     confirmed.value = false; explicitConfirmation.value = false; notice.value = ''; preview.value = undefined
     draftBalance.value = { status: summary.status, stale: false, error: summary.error }
   }
-  await load(true)
+  await load('preserve')
   if (draft.value !== wallet || summary.account_id !== wallet.representative_id ||
     summary.representative_id && summary.representative_id !== wallet.representative_id ||
     (summary.wallet_id || '') !== wallet.id) return
@@ -297,7 +320,7 @@ async function queryChanged(summary: AccountBalance) {
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
           <span :class="balanceOutdated || walletBalance?.error ? 'text-amber-700 dark:text-amber-300' : ''">{{ balanceStatus }}</span>
           <span>{{ walletBalance?.checked_at ? t('sourcesBalance.lastSuccess', { time: formatDateTime(walletBalance.checked_at) }) : t('sourcesBalance.never') }}</span>
-          <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" @click="active = 'members'">{{ label('channelCount', { count: view.members.length }) }}</button>
+          <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" @click="active = 'members'">{{ label('channelCount', { count: originalMembers.length }) }}</button>
         </div>
       </section>
       <div v-if="!mergeFlow" class="flex gap-5 border-b border-gray-200 dark:border-dark-700" role="tablist" :aria-label="label('tabs')">
@@ -307,7 +330,12 @@ async function queryChanged(summary: AccountBalance) {
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
       <p v-if="notice && !(notice === label('syncPending') && (active === 'query' || mergeFlow))" role="status" class="text-sm text-primary-700 dark:text-primary-300">{{ notice }}</p>
 
-      <section v-if="active === 'alerts' && draft" id="wallet-panel-alerts" role="tabpanel" aria-labelledby="wallet-tab-alerts" class="space-y-5">
+      <p v-if="settingsReadFailed" role="status" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+        {{ label('postWriteReadFailed') }}
+        <button type="button" class="ml-2 underline" :disabled="loading || saving" @click="refreshWrittenSettings">{{ t('sourcesBalance.loadRetry') }}</button>
+      </p>
+
+      <section v-if="active === 'alerts' && draft && !settingsReadFailed" id="wallet-panel-alerts" role="tabpanel" aria-labelledby="wallet-tab-alerts" class="space-y-5">
         <div v-if="unitMismatch" role="alert" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"><p>{{ label('unitChanged') }}</p><button type="button" class="mt-2 min-h-10 underline" @click="draft.alert.unit = walletBalance?.unit || ''; draft.alert.threshold = ''; preview = undefined">{{ label('useCurrentUnit', { unit: walletBalance?.unit }) }}</button></div>
         <label class="flex min-h-11 items-center justify-between gap-4"><span><span class="block text-sm font-medium text-gray-900 dark:text-white">{{ label('enable') }}</span><span class="mt-1 block text-xs text-gray-500">{{ label('enableHint') }}</span></span><Toggle v-model="draft.alert.enabled" :disabled="saving || !draft.alert.enabled && !walletBalance?.unit" :aria-label="label('enable')" /></label>
         <p v-if="!walletBalance?.unit" class="text-xs text-gray-500">{{ label('queryBeforeAlerts') }} <button type="button" class="min-h-10 text-primary-600 underline" @click="active = 'query'">{{ t('sourcesBalance.queryOnce') }}</button></p>
@@ -321,7 +349,7 @@ async function queryChanged(summary: AccountBalance) {
         <details v-if="view?.deliveries.length" class="border-t border-gray-100 pt-3 dark:border-dark-700"><summary class="min-h-9 text-sm">{{ label('history') }}</summary><ul class="divide-y divide-gray-100 dark:divide-dark-700"><li v-for="item in view.deliveries" :key="item.id" class="py-3 text-xs"><div class="flex items-center justify-between gap-2"><span>{{ label(`delivery_${item.status}`) }}</span><span class="text-gray-500">{{ formatDateTime(item.updated_at) }}</span></div><p class="mt-1 break-all text-gray-500">{{ item.recipient }}</p></li></ul></details>
       </section>
 
-      <section v-if="active === 'members' && draft" id="wallet-panel-members" :role="mergeFlow ? undefined : 'tabpanel'" :aria-labelledby="mergeFlow ? undefined : 'wallet-tab-members'" class="space-y-4">
+      <section v-if="active === 'members' && draft && !settingsReadFailed" id="wallet-panel-members" :role="mergeFlow ? undefined : 'tabpanel'" :aria-labelledby="mergeFlow ? undefined : 'wallet-tab-members'" class="space-y-4">
         <p class="text-xs leading-relaxed text-gray-500">{{ label(mergeFlow ? 'mergeHint' : 'membersHint') }}</p>
         <label class="block text-sm font-medium">{{ label('walletName') }}<input v-model="draft.name" class="input mt-2" maxlength="160" /></label>
         <label v-if="!view?.wallet.id && view?.wallets.length && (!mergeFlow || showOtherChannels)" class="block text-sm font-medium">{{ label('existingWallet') }}<select v-model="existing" class="input mt-2" @change="chooseWallet"><option value="">{{ label('independentWallet') }}</option><option v-for="wallet in view.wallets" :key="wallet.id" :value="wallet.id">{{ wallet.name }}</option></select></label>
@@ -351,7 +379,7 @@ async function queryChanged(summary: AccountBalance) {
         <button v-if="view?.wallet.id" type="button" class="min-h-10 text-sm text-gray-500 underline decoration-gray-300 underline-offset-4" :disabled="saving" @click="unlink">{{ label('unlinkCurrent') }}</button>
       </section>
 
-      <section v-if="active === 'query'" id="wallet-panel-query" :role="mergeFlow ? undefined : 'tabpanel'" :aria-labelledby="mergeFlow ? undefined : 'wallet-tab-query'" class="space-y-5">
+      <section v-if="active === 'query' && !saving && !settingsReadFailed" id="wallet-panel-query" :role="mergeFlow ? undefined : 'tabpanel'" :aria-labelledby="mergeFlow ? undefined : 'wallet-tab-query'" class="space-y-5">
         <div v-if="queryNeedsRebind" role="status" class="space-y-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="wallet-rebind-next">
           <p>{{ label(verifiedBalance ? 'rebindConfirmNext' : 'rebindVerifyFirst') }}</p>
           <button v-if="verifiedBalance" type="button" class="text-primary-600 underline dark:text-primary-400" @click="active = 'members'">{{ label('members') }}</button>

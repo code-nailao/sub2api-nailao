@@ -13,9 +13,8 @@ type WalletRegistry struct {
 	Members    map[int64]WalletMember        `json:"members"`
 	Sources    map[string]PortalWalletSource `json:"sources"`
 	Deliveries map[string]WalletDelivery     `json:"deliveries"`
-	// DisplayNames overrides the label of overview rows that have no wallet
-	// profile of their own (unmerged sites and single accounts). It never
-	// changes account names or wallet membership.
+	// DisplayNames applies only to the overview, independently of account names
+	// and the wallet profile used by the configuration and notification flows.
 	DisplayNames   map[string]WalletDisplayName `json:"display_names"`
 	PortalSeenAt   time.Time                    `json:"portal_seen_at"`
 	PortalImported bool                         `json:"portal_imported"`
@@ -107,8 +106,9 @@ type PortalWalletSource struct {
 		Unit      string    `json:"unit"`
 		CheckedAt time.Time `json:"checked_at"`
 	} `json:"last_balance,omitempty"`
-	LastCheckedAt time.Time `json:"last_checked_at"`
-	NextCheckAt   time.Time `json:"next_check_at"`
+	BalanceConversionID string    `json:"balance_conversion_id,omitempty"`
+	LastCheckedAt       time.Time `json:"last_checked_at"`
+	NextCheckAt         time.Time `json:"next_check_at"`
 }
 
 type PortalWalletSync struct {

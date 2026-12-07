@@ -40,10 +40,11 @@ type Notice struct {
 	Balance  Balance `json:"balance"`
 }
 type record struct {
-	Source  Source  `json:"source"`
-	Secret  string  `json:"encrypted_token"`
-	Alarm   string  `json:"alarm"`
-	Pending *Notice `json:"pending,omitempty"`
+	Source              Source  `json:"source"`
+	Secret              string  `json:"encrypted_token"`
+	Alarm               string  `json:"alarm"`
+	Pending             *Notice `json:"pending,omitempty"`
+	BalanceConversionID string  `json:"balance_conversion_id,omitempty"`
 }
 type diskState struct {
 	Version int               `json:"version"`

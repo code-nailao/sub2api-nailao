@@ -2,7 +2,9 @@ package portal
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -33,6 +35,8 @@ type Balance struct {
 	Used      string    `json:"used"`
 	Unit      string    `json:"unit"`
 	CheckedAt time.Time `json:"checked_at"`
+
+	conversionID string // Internal provenance; not part of the public balance response.
 }
 type Provider struct{ Client *http.Client }
 
@@ -290,5 +294,10 @@ func (p Provider) Probe(ctx context.Context, base, pat string, expectedID int64)
 	default:
 		return zero, ErrUnit
 	}
-	return Balance{AccountID: self.Data.ID, Remaining: decimal(remaining.Mul(remaining, factor)), Used: decimal(used.Mul(used, factor)), Unit: unit, CheckedAt: time.Now().UTC()}, nil
+	// RatString is exact and canonical. Equivalent settings (or settings not
+	// used by this display mode) must not interrupt an observed series.
+	conversion := sha256.Sum256([]byte(factor.RatString()))
+	return Balance{AccountID: self.Data.ID, Remaining: decimal(remaining.Mul(remaining, factor)),
+		Used: decimal(used.Mul(used, factor)), Unit: unit, CheckedAt: time.Now().UTC(),
+		conversionID: hex.EncodeToString(conversion[:])}, nil
 }

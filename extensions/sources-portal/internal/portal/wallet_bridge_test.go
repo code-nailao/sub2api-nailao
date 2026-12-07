@@ -1,12 +1,16 @@
 package portal
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +24,10 @@ func TestWalletBridgeSendsOnlyMetadataAndScopedCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = svc.Refresh(context.Background(), src.ID); err != nil {
+		t.Fatal(err)
+	}
+	store, err := CheckStore(filepath.Dir(svc.Store.path), bytes.Repeat([]byte{7}, 32))
+	if err != nil {
 		t.Fatal(err)
 	}
 	var received atomic.Bool
@@ -36,13 +44,17 @@ func TestWalletBridgeSendsOnlyMetadataAndScopedCapability(t *testing.T) {
 		var payload struct {
 			GeneratedAt string `json:"generated_at"`
 			Sources     []struct {
-				ID          string `json:"id"`
-				LastBalance *struct {
+				ID                  string `json:"id"`
+				BalanceConversionID string `json:"balance_conversion_id"`
+				LastBalance         *struct {
 					Remaining string `json:"remaining"`
 				} `json:"last_balance"`
 			} `json:"sources"`
 		}
-		if json.Unmarshal(raw, &payload) != nil || len(payload.Sources) != 1 || payload.Sources[0].ID != src.ID || payload.Sources[0].LastBalance.Remaining != "2.5" {
+		wantConversion := fmt.Sprintf("%x", sha256.Sum256([]byte("1/500000")))
+		if json.Unmarshal(raw, &payload) != nil || len(payload.Sources) != 1 || payload.Sources[0].ID != src.ID ||
+			payload.Sources[0].LastBalance == nil || payload.Sources[0].LastBalance.Remaining != "2.5" ||
+			payload.Sources[0].BalanceConversionID != wantConversion {
 			t.Error("invalid snapshot")
 		}
 		received.Store(true)
@@ -51,11 +63,61 @@ func TestWalletBridgeSendsOnlyMetadataAndScopedCapability(t *testing.T) {
 	}))
 	defer server.Close()
 	bridge := NewWalletBridge(server.URL, "fixture-capability")
-	if err = bridge.Push(context.Background(), svc.Store); err != nil || !received.Load() {
+	if err = bridge.Push(context.Background(), store); err != nil || !received.Load() {
 		t.Fatalf("bridge failed: %v", err)
 	}
 	if bridge.lastSuccess.Load() == 0 {
 		t.Fatal("missing synchronization receipt")
+	}
+}
+
+func TestWalletBridgeRetriesLegacyShapeOnlyOnExplicitSchemaRejection(t *testing.T) {
+	svc := newTestService(t)
+	src, err := svc.Save("", input(), 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.Refresh(context.Background(), src.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		wantErr    error
+	}{
+		{"old Main", `{"code":400,"message":"Invalid wallet snapshot"}`, 400, nil},
+		{"validation error", `{"code":400,"message":"Invalid source"}`, 400, ErrTransport},
+		{"service unavailable", `{"code":400,"message":"Invalid wallet snapshot"}`, 503, ErrTransport},
+		{"ambiguous success", `{"code":0}`, 200, ErrResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bridge := NewWalletBridge("http://bridge.validation.invalid", "fixture-capability")
+			var sent [][]byte
+			bridge.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				sent = append(sent, body)
+				if len(sent) == 1 {
+					return reply(tc.status, tc.body), nil
+				}
+				return reply(http.StatusOK, `{"code":0,"data":{"synchronized":true}}`), nil
+			})
+			if err := bridge.Push(context.Background(), svc.Store); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Push() = %v, want %v", err, tc.wantErr)
+			}
+			if len(sent) == 0 || !bytes.Contains(sent[0], []byte(`"balance_conversion_id"`)) {
+				t.Fatal("missing conversion provenance on initial request")
+			}
+			if tc.wantErr == nil {
+				if len(sent) != 2 || bytes.Contains(sent[1], []byte(`"balance_conversion_id"`)) || bridge.lastSuccess.Load() == 0 {
+					t.Fatal("legacy retry must omit only the new field and wait for acknowledgment")
+				}
+			} else if len(sent) != 1 || bridge.lastSuccess.Load() != 0 {
+				t.Fatal("must not retry or acknowledge anything other than the legacy schema rejection")
+			}
+		})
 	}
 }
 

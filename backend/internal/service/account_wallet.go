@@ -327,21 +327,11 @@ var walletNumber = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][
 
 func exactWalletAmount(n json.Number) (string, bool) {
 	raw := string(n)
-	if len(raw) > 64 || !walletNumber.MatchString(raw) {
+	if len(raw) > 64 {
 		return "", false
 	}
-	if i := strings.IndexAny(raw, "eE"); i >= 0 {
-		e, err := strconv.Atoi(raw[i+1:])
-		if err != nil || e < -32 || e > 32 {
-			return "", false
-		}
-	}
-	r, ok := new(big.Rat).SetString(raw)
+	r, ok := boundedWalletDecimal(raw)
 	if !ok {
-		return "", false
-	}
-	// Bound hostile exponents before formatting; preserve every accepted decimal exactly.
-	if r.Num().BitLen() > 256 || r.Denom().BitLen() > 256 {
 		return "", false
 	}
 	value := strings.TrimRight(strings.TrimRight(r.FloatString(32), "0"), ".")
@@ -354,6 +344,26 @@ func exactWalletAmount(n json.Number) (string, bool) {
 	}
 	return value, true
 }
+
+// Allow the longer plain decimal produced when an accepted exponent is expanded
+// before storage. Check length and exponent before passing input to big.Rat.
+func boundedWalletDecimal(raw string) (*big.Rat, bool) {
+	if len(raw) > 128 || !walletNumber.MatchString(raw) {
+		return nil, false
+	}
+	if i := strings.IndexAny(raw, "eE"); i >= 0 {
+		e, err := strconv.Atoi(raw[i+1:])
+		if err != nil || e < -32 || e > 32 {
+			return nil, false
+		}
+	}
+	r, ok := new(big.Rat).SetString(raw)
+	if !ok || r.Num().BitLen() > 256 || r.Denom().BitLen() > 256 {
+		return nil, false
+	}
+	return r, true
+}
+
 func parseAccountWallet(raw []byte, now time.Time) AccountWallet {
 	var value struct {
 		Mode         string          `json:"mode"`

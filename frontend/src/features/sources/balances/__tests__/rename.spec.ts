@@ -5,7 +5,8 @@ import { adminAPI } from '@/api/admin'
 import common from '@/i18n/locales/en/common'
 import messages from '@/i18n/locales/en/upstreamBalances'
 import UpstreamBalancesView from '../UpstreamBalancesView.vue'
-import { balanceOverviewAPI, type WalletOverview, type WalletOverviewRow } from '../overview'
+import { walletChannelMetricsAPI } from '../channelMetrics'
+import { balanceOverviewAPI, type WalletOverview, type WalletOverviewMember, type WalletOverviewRow } from '../overview'
 
 enableAutoUnmount(afterEach)
 
@@ -21,7 +22,7 @@ function fixture(): WalletOverview {
   }
 }
 
-function mountOverview() {
+function mountOverview(renderTable = false) {
   return shallowMount(UpstreamBalancesView, {
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, ...messages } }, missingWarn: false })],
@@ -29,7 +30,8 @@ function mountOverview() {
       stubs: {
         RouterLink: RouterLinkStub,
         BaseDialog: { props: ['show', 'title'], template: '<section v-if="show" role="dialog" :aria-label="title"><slot /><slot name="footer" /></section>' },
-        DataTable: { props: ['data'], template: '<div><slot v-for="row in data" name="cell-name" :row="row" /></div>' }
+        DataTable: renderTable ? false : { props: ['data'], template: '<div><slot v-for="row in data" name="cell-name" :row="row" /></div>' },
+        Pagination: renderTable ? false : true
       }
     }
   })
@@ -50,6 +52,22 @@ describe('overview rename dialog', () => {
     vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it('uses names only as site links and keeps unavailable sites as plain text', async () => {
+    const data = fixture()
+    data.rows[0].query_url = 'https://wallet.example'
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const view = mountOverview()
+    await flushPromises()
+    const link = view.get('a[href="https://wallet.example/"]')
+    expect(link.text()).toBe('first')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toContain('noopener')
+    expect(view.findAll('button').some(button => button.text() === 'second')).toBe(false)
+    const name = view.get('span[title="second · No site available; click the balance to configure its source"]')
+    expect(name.text()).toBe('second')
+    expect(view.findAll(renameButton)).toHaveLength(2)
+  })
 
   it('applies the saved name without waiting for statistics or accepting stale polling results', async () => {
     const save = pending<void>()
@@ -117,5 +135,78 @@ describe('overview rename dialog', () => {
     expect(view.get(`${dialog} [role="alert"]`).text()).toContain('Rename failed.')
     expect((view.get(`${dialog} input`).element as HTMLInputElement).value).toBe('Retry name')
     expect(view.get(`${dialog} .btn-primary`).attributes('disabled')).toBeUndefined()
+  })
+})
+
+
+describe('overview channel table', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps a wallet together at the page boundary and renders its balance once', async () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+      matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    })))
+    const data = fixture()
+    const member = (id: number, name: string): WalletOverviewMember => ({
+      account_id: id, name, status: 'active', platform: 'openai', type: 'apikey',
+      representative: false, schedulable: true
+    })
+    data.rows = Array.from({ length: 21 }, (_, index) => ({
+      ...data.rows[0], key: `wallet-${index}`, name: `Wallet ${index}`,
+      members: [member(index + 1, `Channel ${index + 1}`)]
+    }))
+    data.rows[19].kind = 'wallet'
+    data.rows[19].members.push(member(22, 'Shared channel'))
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const list = vi.spyOn(walletChannelMetricsAPI, 'list').mockResolvedValue({
+      generated_at: data.generated_at, window_start: data.generated_at, window_end: data.generated_at,
+      timezone: 'UTC', channels: []
+    })
+    const view = mountOverview(true)
+    await flushPromises()
+
+    const rows = view.findAll('tbody tr[data-row-id]')
+    expect(rows).toHaveLength(21)
+    expect(rows[19].text()).toContain('Channel 20')
+    expect(rows[20].text()).toContain('Shared channel')
+    expect(rows[20].text()).not.toContain('Wallet 20')
+    expect(rows[19].find('td[rowspan="2"] account-balance-cell-stub').exists()).toBe(true)
+    expect(rows[20].find('account-balance-cell-stub').exists()).toBe(false)
+    expect(list.mock.calls[0]?.[0]).toContain(22)
+    expect(list.mock.calls[0]?.[0]).not.toContain(21)
+
+    await view.get('nav[aria-label="Pagination"] button:last-child').trigger('click')
+    await flushPromises()
+    expect(view.findAll('tbody tr[data-row-id]')).toHaveLength(1)
+    expect(view.get('tbody tr[data-row-id]').text()).toContain('Channel 21')
+    expect(list.mock.calls.at(-1)?.slice(0, 2)).toEqual([[21], true])
+  })
+})
+
+describe('overview lifecycle', () => {
+  it('does not restart polling when initial groups finish after leaving the page', async () => {
+    vi.useFakeTimers()
+    const groups = pending<[]>()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockReturnValue(groups.promise)
+    const overview = vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(fixture())
+    const view = mountOverview()
+    try {
+      await flushPromises()
+      view.unmount()
+      groups.resolve([])
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(overview).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
   })
 })

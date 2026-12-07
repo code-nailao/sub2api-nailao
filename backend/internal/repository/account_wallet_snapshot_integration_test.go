@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -112,4 +113,59 @@ func TestWalletSnapshotsPersistLeaseScheduleAndIdentity(t *testing.T) {
 	current, err := accounts.GetByID(ctx, a.ID)
 	require.NoError(t, err)
 	require.Equal(t, a.Credentials, current.Credentials)
+}
+
+func TestWalletSnapshotDueSkipsObsoletePlansBeforeLimit(t *testing.T) {
+	tx := testEntTx(t)
+	ctx := t.Context()
+	repo := &accountWalletSnapshotRepository{sql: tx}
+	registry := service.WalletRegistry{}
+	registry.Initialize()
+	const subWallet, portalWallet = "sub:fixture", "new:fixture"
+
+	// Simulate plans left over from before a binding change. Put both ahead of
+	// the legitimate representative, so filtering after LIMIT starves it.
+	fixture := func(name, walletID string, overdueSeconds int) *service.Account {
+		a := mustCreateAccount(t, tx.Client(), &service.Account{Name: name, Type: service.AccountTypeAPIKey})
+		identity := service.AccountWalletIdentity(a)
+		_, err := tx.ExecContext(ctx, `INSERT INTO sources_account_wallet_snapshots
+			(account_id, identity, value, next_check_at, last_started_at)
+			VALUES ($1, $2, '{"status":"ready","remaining":"20","unit":"USD","auto_refresh":true}'::jsonb,
+				NOW() - ($3 * INTERVAL '1 second'), NOW()-INTERVAL '1 minute')`, a.ID, identity, overdueSeconds)
+		require.NoError(t, err)
+		registry.Members[a.ID] = service.WalletMember{WalletID: walletID, Identity: identity}
+		return a
+	}
+	nonRepresentative := fixture("fixture non-representative", subWallet, 30)
+	fixture("fixture Portal wallet", portalWallet, 20)
+	representative := fixture("fixture representative", subWallet, 10)
+	registry.Profiles[subWallet] = service.ManagedWallet{ID: subWallet, Provider: "sub", RepresentativeID: representative.ID}
+	registry.Profiles[portalWallet] = service.ManagedWallet{ID: portalWallet, Provider: "new"}
+	writeRegistry := func() {
+		raw, err := json.Marshal(registry)
+		require.NoError(t, err)
+		_, err = tx.ExecContext(ctx, `UPDATE sources_wallet_management SET value=$1::jsonb WHERE id=1`, string(raw))
+		require.NoError(t, err)
+	}
+	writeRegistry()
+
+	due, err := repo.Due(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, representative.ID, due[0].AccountID)
+	previous, err := repo.Get(ctx, nonRepresentative.ID)
+	require.NoError(t, err)
+	require.NotNil(t, previous)
+	require.Equal(t, "20", previous.Value.Remaining)
+
+	// The eligibility gate is based on the current binding, so a channel
+	// promoted back to representative can use its plan again.
+	wallet := registry.Profiles[subWallet]
+	wallet.RepresentativeID = nonRepresentative.ID
+	registry.Profiles[subWallet] = wallet
+	writeRegistry()
+	due, err = repo.Due(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, nonRepresentative.ID, due[0].AccountID)
 }

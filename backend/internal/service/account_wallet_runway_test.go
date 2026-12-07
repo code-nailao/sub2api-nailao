@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -196,12 +197,12 @@ func TestWalletRunwayShortWindowsUseCoverageAndRecentSamples(t *testing.T) {
 		{name: "rolling hour has coverage", hours: 1, intervals: 10, endAge: 3 * time.Minute, want: true},
 		{name: "rolling hour has too little coverage", hours: 1, intervals: 8, endAge: 3 * time.Minute},
 		{name: "rolling six hours has coverage", hours: 6, intervals: 55, endAge: 3 * time.Minute, want: true},
-		{name: "automatic still requires six hours", hours: 0, intervals: 55, endAge: 3 * time.Minute},
+		{name: "automatic can use the six-hour window", hours: 0, intervals: 55, endAge: 3 * time.Minute, want: true},
 		{name: "completed history does not substitute for recent data", hours: 24, intervals: 72, endAge: 16 * time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			samples := runwaySamples(1, identity, now.Add(-tc.endAge), tc.intervals)
-			rate, ok := estimateMeasuredRate(samples, identity, "USD", 0, now, tc.hours)
+			rate, ok := estimateMeasuredRate(samples, measuredFixtureBalance(samples[len(samples)-1]), now, tc.hours)
 			require.Equal(t, tc.want, ok)
 			if ok {
 				require.InDelta(t, 12.0, rate.perHour, 1e-9)
@@ -227,4 +228,120 @@ func TestWalletOverviewRegistryFailureDoesNotSplitWallets(t *testing.T) {
 	result, err := svc.Get(t.Context(), time.Now().UTC())
 	require.ErrorIs(t, err, failure)
 	require.Empty(t, result.Rows)
+}
+
+func TestWalletRunwayRequiresMatchingLatestSnapshot(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	latest := now.Add(-time.Minute)
+	const identity = "identity"
+	samples := runwaySamples(1, identity, latest, 11)
+	withAnother := func(change func(*WalletBalanceSample)) []WalletBalanceSample {
+		altered := append([]WalletBalanceSample(nil), samples...)
+		change(&altered[len(altered)-1])
+		return altered
+	}
+	for _, tc := range []struct {
+		name    string
+		at      time.Time
+		balance string
+		samples []WalletBalanceSample
+		want    bool
+	}{
+		{name: "matching observation", at: latest, balance: "12", samples: samples, want: true},
+		{name: "snapshot rounded down in PostgreSQL", at: latest.Add(450 * time.Nanosecond), balance: "12.00", samples: samples, want: true},
+		{name: "snapshot rounded up in PostgreSQL", at: latest.Add(-450 * time.Nanosecond), balance: "12.00", samples: samples, want: true},
+		{name: "sample is beyond rounding tolerance", at: latest.Add(-1001 * time.Nanosecond), balance: "12", samples: samples},
+		{name: "newer sample after response clock", at: latest, balance: "12", samples: append(append([]WalletBalanceSample(nil), samples...), WalletBalanceSample{AccountID: 1, CheckedAt: now.Add(time.Minute), Identity: identity, Remaining: "12", Unit: "USD"})},
+		{name: "snapshot precedes a newer observation", at: latest.Add(-5 * time.Minute), balance: "13", samples: samples},
+		{name: "newer snapshot was not recorded", at: latest.Add(2*time.Minute - 2*time.Second), balance: "12", samples: samples},
+		{name: "same time but different amount", at: latest, balance: "11.9999", samples: samples},
+		{name: "same time but different source account", at: latest, balance: "12", samples: withAnother(func(s *WalletBalanceSample) { s.AccountID++ })},
+		{name: "same time but different upstream wallet", at: latest, balance: "12", samples: withAnother(func(s *WalletBalanceSample) { s.BalanceAccountID++ })},
+		{name: "same time but different unit", at: latest, balance: "12", samples: withAnother(func(s *WalletBalanceSample) { s.Unit = "CNY" })},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			balance := &WalletOverviewBalance{Remaining: tc.balance, Unit: "USD", CheckedAt: &tc.at, Status: "ready", sampleAccountID: 1, sampleIdentity: identity}
+			rate, _, source, _, _ := walletRate(nil, balance, walletOverviewInput{Now: now, RateHours: 1, Samples: map[int64][]WalletBalanceSample{1: tc.samples}}, nil)
+			require.Equal(t, tc.want, source == "measured" && rate != nil)
+		})
+	}
+}
+
+func TestWalletRunwaySkipsRechargeIntervalTimeButKeepsFlatIntervals(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	samples := runwaySamples(1, "identity", now, 11)
+	for i := 5; i < len(samples); i++ {
+		samples[i].Remaining = strconv.Itoa(23 - i + 20)
+	}
+	for i := 7; i < len(samples); i++ {
+		// A flat 5-minute interval is a valid observation.
+		samples[i].Remaining = strconv.Itoa(23 - i + 21)
+	}
+	balance := measuredFixtureBalance(samples[len(samples)-1])
+	rate, _, source, _, sampleHours := walletRate(nil, balance, walletOverviewInput{Now: now, RateHours: 1, Samples: map[int64][]WalletBalanceSample{1: samples}}, nil)
+	require.Equal(t, "measured", source)
+	require.NotNil(t, rate)
+	require.InDelta(t, 10.8, *rate, 1e-12)
+	require.InDelta(t, 50.0/60, sampleHours, 1e-12)
+}
+
+func TestWalletRunwayKeepsOnlyLatestUnbrokenIdentityHistory(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	interleaved := runwaySamples(1, "identity", now, 11)
+	interleaved[5].Identity = "foreign"
+	invalidAmount := runwaySamples(1, "identity", now, 11)
+	invalidAmount[5].Remaining = "1e100000000"
+	longGap := append(runwaySamples(1, "identity", now.Add(-145*time.Minute), 36), runwaySamples(1, "identity", now, 24)...)
+	duplicate := runwaySamples(1, "identity", now, 11)
+	duplicate = append(duplicate, duplicate[5])
+	for _, tc := range []struct {
+		name    string
+		hours   int
+		samples []WalletBalanceSample
+	}{
+		{name: "older same identity cannot supplement new stint", hours: 1, samples: interleaved},
+		{name: "older data stops at gap beyond twenty minutes", hours: 6, samples: longGap},
+		{name: "duplicate timestamps stop inference across them", hours: 1, samples: duplicate},
+		{name: "an unbounded exponent breaks the observed segment", hours: 1, samples: invalidAmount},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			balance := &WalletOverviewBalance{Remaining: "12", Unit: "USD", CheckedAt: &now, Status: "ready", sampleAccountID: 1, sampleIdentity: "identity"}
+			rate, _, source, _, _ := walletRate(nil, balance, walletOverviewInput{Now: now, RateHours: tc.hours, Samples: map[int64][]WalletBalanceSample{1: tc.samples}}, nil)
+			require.Equal(t, "none", source)
+			require.Nil(t, rate)
+		})
+	}
+}
+
+func TestWalletRunwayPreservesSmallDebitAtLargeBalance(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	samples := runwaySamples(1, "identity", now, 11)
+	for i := range samples {
+		samples[i].Remaining = fmt.Sprintf("9007199254740992.%03d", 11-i)
+	}
+	balance := measuredFixtureBalance(samples[len(samples)-1])
+	rate, _, source, _, _ := walletRate(nil, balance, walletOverviewInput{Now: now, RateHours: 1, Samples: map[int64][]WalletBalanceSample{1: samples}}, nil)
+	require.Equal(t, "measured", source)
+	require.NotNil(t, rate)
+	require.InDelta(t, .012, *rate, 1e-14)
+}
+
+func TestWalletRunwayAutomaticUsesOneActualEligibleWindow(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		intervals, selected int
+		want                string
+	}{
+		{84, 0, "24h"}, {56, 0, "6h"}, {10, 0, "1h"}, {10, 24, ""}, {10, 72, ""}, {8, 0, ""},
+	} {
+		samples := runwaySamples(1, "identity", now, tc.intervals)
+		balance := measuredFixtureBalance(samples[len(samples)-1])
+		_, _, _, window, _ := walletRate(nil, balance, walletOverviewInput{Now: now, RateHours: tc.selected, Samples: map[int64][]WalletBalanceSample{1: samples}}, nil)
+		require.Equal(t, tc.want, window, "intervals=%d, window=%d", tc.intervals, tc.selected)
+	}
+}
+
+func measuredFixtureBalance(sample WalletBalanceSample) *WalletOverviewBalance {
+	return &WalletOverviewBalance{Remaining: sample.Remaining, Unit: sample.Unit, CheckedAt: &sample.CheckedAt, Status: "ready",
+		sampleAccountID: sample.AccountID, sampleIdentity: sample.Identity, balanceAccountID: sample.BalanceAccountID}
 }

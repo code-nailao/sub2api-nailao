@@ -277,6 +277,101 @@ describe('shared wallet management', () => {
     expect(wrapper.text()).toContain('设置已保存')
     wrapper.unmount()
   })
+  it('adopts the saved wallet before rereading and lets the user retry a failed read', async () => {
+    const initial = fixture()
+    const saved = { ...initial.wallet, revision: initial.wallet.revision + 1, name: 'Saved wallet' }
+    api.save.mockResolvedValueOnce(saved)
+    api.summaries.mockRejectedValue(new Error('summary unavailable'))
+    let failRead: (error: Error) => void = () => {}
+    api.get.mockResolvedValueOnce(initial).mockImplementationOnce(() => new Promise((_resolve, reject) => { failRead = reject }))
+      .mockResolvedValue({ ...initial, wallet: saved })
+    const wrapper = render({ initialTab: 'members' })
+    try {
+      await flushPromises()
+      await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain(zh.sourcesBalance.management.saved)
+      expect(wrapper.emitted('reload')).toHaveLength(1)
+      expect(wrapper.get('[data-testid="wallet-summary"]').text()).toContain(saved.name)
+      expect(api.get).toHaveBeenCalledTimes(2)
+
+      failRead(new Error('settings unavailable'))
+      await flushPromises()
+      expect(wrapper.text()).toContain(zh.sourcesBalance.management.saved)
+      expect(wrapper.text()).toContain(zh.sourcesBalance.management.postWriteReadFailed)
+      expect(wrapper.text()).not.toContain(zh.sourcesBalance.errors.unavailable)
+      expect(wrapper.get('[data-testid="wallet-save-settings"]').attributes('disabled')).toBeDefined()
+      const retry = wrapper.findAll('button').find(button => button.text() === zh.sourcesBalance.loadRetry)!
+      await retry.trigger('click')
+      await flushPromises()
+      expect(api.save).toHaveBeenCalledTimes(1)
+      expect(api.get).toHaveBeenCalledTimes(3)
+      expect(wrapper.text()).not.toContain(zh.sourcesBalance.loadRetry)
+
+      await wrapper.get('#wallet-panel-members input[maxlength="160"]').setValue('Next edit')
+      await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click')
+      await flushPromises()
+      expect(api.save.mock.calls[1][1]).toMatchObject({ revision: saved.revision, name: 'Next edit' })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('does not offer to unlink again if the write succeeds but the new wallet cannot be read', async () => {
+    const initial = fixture()
+    const current = initial.members[0]
+    const representative = initial.candidates[1]
+    initial.wallet.representative_id = representative.id
+    representative.wallet_id = initial.wallet.id
+    initial.members.push(representative)
+    const detached = { ...initial, wallet: { ...initial.wallet, id: '', revision: 0, name: current.name },
+      balance: { status: 'pending', stale: false }, members: [{ ...current, wallet_id: undefined }],
+      candidates: [{ ...current, wallet_id: undefined }, ...initial.candidates.slice(1)] }
+    api.unlink.mockResolvedValueOnce(undefined)
+    api.summaries.mockRejectedValue(new Error('summary unavailable'))
+    api.get.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('settings unavailable')).mockResolvedValue(detached)
+    const wrapper = render({ initialTab: 'members' })
+    try {
+      await flushPromises()
+      const unlinkText = zh.sourcesBalance.management.unlinkCurrent
+      await wrapper.findAll('button').find(button => button.text() === unlinkText)!.trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain(zh.sourcesBalance.management.unlinked)
+      expect(wrapper.text()).toContain(zh.sourcesBalance.management.postWriteReadFailed)
+      expect(wrapper.emitted('reload')).toHaveLength(1)
+      expect(wrapper.text()).not.toContain(zh.sourcesBalance.errors.unavailable)
+      expect(wrapper.text()).not.toContain(unlinkText)
+      expect(wrapper.find('[data-testid="wallet-summary"]').exists()).toBe(false)
+
+      await wrapper.findAll('button').find(button => button.text() === zh.sourcesBalance.loadRetry)!.trigger('click')
+      await flushPromises()
+      expect(api.unlink).toHaveBeenCalledTimes(1)
+      expect(api.get).toHaveBeenCalledTimes(3)
+      expect(wrapper.get('[data-testid="wallet-summary"]').text()).toContain(current.name)
+      expect(wrapper.text()).not.toContain(unlinkText)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('reports a rejected write without refreshing or discarding the draft', async () => {
+    api.save.mockRejectedValueOnce({ error: 'wallet_settings_changed' })
+    const wrapper = render({ initialTab: 'members' })
+    try {
+      await flushPromises()
+      const name = wrapper.get('#wallet-panel-members input[maxlength="160"]')
+      await name.setValue('Unsaved edit')
+      await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toBe(zh.sourcesBalance.errors.conflict)
+      expect(wrapper.emitted('reload')).toBeUndefined()
+      expect(api.get).toHaveBeenCalledTimes(1)
+      expect((name.element as HTMLInputElement).value).toBe('Unsaved edit')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('requires shared-wallet confirmation and disables conflicting channels', async () => {
     const wrapper = render(); await flushPromises()
     await wrapper.get('#wallet-tab-members').trigger('click')

@@ -269,6 +269,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (Source, error) {
 				}
 			}
 			current.Source.LastBalance = &balance
+			current.BalanceConversionID = balance.conversionID
 			current.Source.AccountID = balance.AccountID
 			current.Source.Status = "ok"
 			current.Source.Error = ""

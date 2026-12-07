@@ -2,11 +2,12 @@ package admin
 
 import (
 	"context"
+	"strconv"
+	"time"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
-	"strconv"
-	"time"
 )
 
 func (h *AccountHandler) SetAccountWalletReader(reader *service.AccountWalletReader) {
@@ -34,9 +35,27 @@ func (h *AccountHandler) GetWalletOverview(c *gin.Context) {
 		}
 		rateHours = value
 	}
+	includeCostReference := true
+	if raw, exists := c.GetQuery("include_cost_reference"); exists {
+		switch raw {
+		case "true":
+		case "false":
+			includeCostReference = false
+		default:
+			response.BadRequest(c, "Invalid cost reference flag")
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
-	overview, err := h.walletOverview.Get(ctx, time.Now().UTC(), rateHours)
+	now := time.Now().UTC()
+	var overview service.WalletOverview
+	var err error
+	if includeCostReference {
+		overview, err = h.walletOverview.Get(ctx, now, rateHours)
+	} else {
+		overview, err = h.walletOverview.GetBalances(ctx, now, rateHours)
+	}
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

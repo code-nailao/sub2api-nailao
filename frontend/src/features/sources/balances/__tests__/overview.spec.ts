@@ -2,10 +2,13 @@ import { enableAutoUnmount, flushPromises, RouterLinkStub, shallowMount } from '
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
+import DataTable from '@/components/common/DataTable.vue'
 import Select from '@/components/common/Select.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import messages from '@/i18n/locales/en/upstreamBalances'
 import type { AdminGroup } from '@/types'
 import UpstreamBalancesView from '../UpstreamBalancesView.vue'
+import { walletChannelMetricsAPI } from '../channelMetrics'
 import {
   balanceOverviewAPI,
   coveragePercent,
@@ -128,6 +131,7 @@ describe('overview estimates', () => {
   it('normalizes targets: positive, bounded, deduplicated and sorted', () => {
     expect(normalizeTargetHours([48, 6, 6, 0, -2, 721, 12])).toEqual([6, 12, 48])
     expect(normalizeTargetHours([0.256, 0.5])).toEqual([0.26, 0.5])
+    expect(normalizeTargetHours([0.001, 0.01, 0.249, 0.25])).toEqual([0.25])
   })
 
   it.each(['ready', 'ok', 'low'])('derives runway and shortfall with a fresh %s balance and a measured debit', (status) => {
@@ -212,7 +216,7 @@ describe('overview estimates', () => {
   })
 })
 
-it('labels cost statistics as reference, shows a measured zero and omits false recharge warnings', async () => {
+it('never shows local cost as an upstream rate and labels how much of the window was sampled', async () => {
   vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
   vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue({
     generated_at: new Date(AS_OF).toISOString(), refresh_every_seconds: 300, window_hours: 72,
@@ -220,7 +224,7 @@ it('labels cost statistics as reference, shows a measured zero and omits false r
     rows: [
       { ...measuredRow(), key: 'reference', rate_source: 'estimated', rate_unit: 'USD', rate_window: '72h', balance: { ...freshBalance, unit: 'USD' }, reasons: ['recharge_within_24h'], needs_attention: true },
       { ...measuredRow(), key: 'zero', rate_per_hour: 0, hours_remaining: undefined, reasons: ['no_consumption'] },
-      { ...measuredRow(), key: 'trusted', reasons: ['recharge_within_24h'] },
+      { ...measuredRow(), key: 'trusted', rate_window: '72h', sample_hours: 9, reasons: ['recharge_within_24h'] },
     ]
   })
   try {
@@ -236,7 +240,6 @@ it('labels cost statistics as reference, shows a measured zero and omits false r
               <div data-cell="rate"><slot name="cell-rate" :row="row" /></div>
               <div data-cell="hours"><slot name="cell-hours" :row="row" /></div>
               <div data-cell="shortfall"><slot name="cell-shortfall" :row="row" /></div>
-              <div data-cell="alert"><slot name="cell-alert" :row="row" /></div>
             </section></div>`
           }
         }
@@ -244,17 +247,17 @@ it('labels cost statistics as reference, shows a measured zero and omits false r
     })
     await flushPromises()
     const reference = view.get('[data-row="reference"]')
-    expect(reference.get('[data-cell="rate"]').text()).toContain('Main cost reference')
-    expect(reference.get('[data-cell="rate"] p[title]').attributes('title')).toContain('not an upstream wallet debit')
+    expect(reference.get('[data-cell="rate"]').text()).toBe('—Awaiting measurements')
     expect(reference.get('[data-cell="hours"]').text()).toBe('Awaiting measurements')
     expect(reference.get('[data-cell="shortfall"]').text()).not.toContain('+')
-    expect(reference.get('[data-cell="alert"]').text()).not.toContain('Top up within 24 hours')
+    expect(reference.get('[data-cell="shortfall"]').text()).not.toContain('Top up within 24 hours')
     const zero = view.get('[data-row="zero"]')
     expect(zero.get('[data-cell="rate"]').text()).toContain('0 CNY/h')
     expect(zero.get('[data-cell="rate"]').text()).toContain('No debit observed')
     expect(zero.get('[data-cell="hours"]').text()).toBe('—')
     expect(zero.get('[data-cell="shortfall"]').text()).not.toContain('✓')
-    expect(view.get('[data-row="trusted"] [data-cell="alert"]').text()).toContain('Top up within 24 hours')
+    expect(view.get('[data-row="trusted"] [data-cell="rate"]').text()).toContain('72h · 9h sampled')
+    expect(view.get('[data-row="trusted"] [data-cell="shortfall"]').text()).toContain('Top up within 24 hours')
     await view.findAll('button').find(button => button.text().startsWith('Within 24h'))!.trigger('click')
     expect(view.findAll('[data-row]').map(section => section.attributes('data-row'))).toEqual(['trusted'])
   } finally {
@@ -298,7 +301,7 @@ describe('overview configuration shortcuts', () => {
       balance: { remaining: '12.345678', unit: 'USD', status: 'ok', stale: true, source: 'automatic', checked_at: '2026-01-01T00:00:00Z' },
       below_threshold: true
     })
-    expect(overviewBalanceSummary(value)).toMatchObject({ account_id: 2, status: 'low', stale: true, shared_count: 2, balance: { remaining: '12.345678' } })
+    expect(overviewBalanceSummary(value)).toMatchObject({ account_id: 2, status: 'ready', stale: true, shared_count: 2, balance: { remaining: '12.345678' } })
     expect(overviewBalanceSummary(row('candidate', { kind: 'candidate', members: [member(1), member(2)] })).shared_count).toBe(1)
     expect(overviewBalanceSummary(row('unknown', { balance: null }))).toMatchObject({ status: 'pending', balance: null })
   })
@@ -360,4 +363,111 @@ describe('overview coverage preference', () => {
     await flushPromises()
     expect(refreshed.get(coverageButton).text()).toBe('Target: 24h')
   })
+})
+
+
+describe('overview group preferences', () => {
+  const filtersKey = 'sources.walletOverview.filters'
+  const includeButton = 'button[aria-label="Include group"]'
+
+  function mountGroupedOverview(rows: WalletOverviewRow[]) {
+    const generated = '2026-01-01T00:00:00Z'
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue({
+      generated_at: generated, refresh_every_seconds: 300, window_hours: 24,
+      summary: { total: rows.length, wallet: 0, candidate: 0, urgent: 0, attention: 0, unknown: 0 }, rows
+    })
+    vi.spyOn(walletChannelMetricsAPI, 'list').mockResolvedValue({
+      generated_at: generated, window_start: generated, window_end: generated, timezone: 'UTC', channels: []
+    })
+    return shallowMount(UpstreamBalancesView, {
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false })],
+        renderStubDefaultSlot: true,
+        stubs: { RouterLink: RouterLinkStub, Select: false, SearchInput: false }
+      }
+    })
+  }
+
+  afterEach(() => {
+    localStorage.removeItem(filtersKey)
+    vi.restoreAllMocks()
+  })
+
+  it('recovers group names on manual refresh without dropping exclusions after an initial read error', async () => {
+    const preferences = { include: 0, exclude: [2], status: 'all' }
+    localStorage.setItem(filtersKey, JSON.stringify(preferences))
+    const groups = vi.spyOn(adminAPI.groups, 'getAllIncludingInactive')
+      .mockRejectedValueOnce(new Error('Group request unavailable'))
+      .mockResolvedValue([group(1, 1), group(2, 2)])
+    const view = mountGroupedOverview([
+      row('visible', { members: [member(1, { group_ids: [1] })] }),
+      row('hidden', { members: [member(2, { group_ids: [2] })] })
+    ])
+    await flushPromises()
+    const table = view.getComponent(DataTable)
+    expect(table.props('data').map(row => row.key)).toEqual(['visible'])
+    expect(JSON.parse(localStorage.getItem(filtersKey)!)).toEqual(preferences)
+    expect(view.findAll('button').find(button => button.text().startsWith('Exclude group'))?.attributes('title')).toBe('')
+    expect(groups).toHaveBeenCalledTimes(1)
+
+    await view.findAll('button').find(button => button.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    expect(groups).toHaveBeenCalledTimes(2)
+    expect(view.findAll('button').find(button => button.text().startsWith('Exclude group'))?.attributes('title')).toBe('G2')
+    expect(table.props('data').map(row => row.key)).toEqual(['visible'])
+    expect(JSON.parse(localStorage.getItem(filtersKey)!)).toEqual(preferences)
+  })
+
+  it.each([[2, 'G2'], [-1, 'Ungrouped']])('labels saved inclusion %s when its group has no wallets', async (include, label) => {
+    const preferences = { include, exclude: [], status: 'all' }
+    localStorage.setItem(filtersKey, JSON.stringify(preferences))
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([group(1, 1), group(2, 2)])
+    const view = mountGroupedOverview([row('elsewhere', { members: [member(1, { group_ids: [1] })] })])
+    await flushPromises()
+
+    expect(view.getComponent(DataTable).props('data')).toHaveLength(0)
+    expect(view.get(includeButton).text()).toBe(label)
+    expect(JSON.parse(localStorage.getItem(filtersKey)!)).toEqual(preferences)
+  })
+
+  it('debounces filtering and ignores pending search text after clearing filters', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    const view = mountGroupedOverview([row('alpha'), row('bravo')])
+    try {
+      await flushPromises()
+      const table = view.getComponent(DataTable)
+      const input = view.getComponent(SearchInput).get('input')
+      await input.setValue('alpha')
+      expect(table.props('data')).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(299)
+      expect(table.props('data')).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(table.props('data').map(row => row.key)).toEqual(['alpha'])
+      await input.setValue('bravo')
+      await view.findAll('button').find(button => button.text() === messages.upstreamBalances.resetFilters)!.trigger('click')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(input.element.value).toBe('')
+      expect(table.props('data')).toHaveLength(2)
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('sorts balances within currency groups instead of comparing unrelated units', async () => {
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    const view = mountGroupedOverview([
+      row('usd-high', { balance: { ...freshBalance, remaining: '20', unit: 'USD' } }),
+      row('cny-low', { balance: { ...freshBalance, remaining: '2', unit: 'CNY' } }),
+      row('usd-low', { balance: { ...freshBalance, remaining: '1', unit: 'USD' } }),
+      row('cny-high', { balance: { ...freshBalance, remaining: '10', unit: 'CNY' } })
+    ])
+    await flushPromises()
+    const table = view.getComponent(DataTable)
+    table.vm.$emit('sort', 'balance', 'desc')
+    await flushPromises()
+    expect(table.props('data').map(row => row.key)).toEqual(['cny-high', 'cny-low', 'usd-high', 'usd-low'])
+  })
+
 })

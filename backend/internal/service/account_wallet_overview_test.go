@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,29 +63,30 @@ func TestEstimateUsageRateEmpty(t *testing.T) {
 func TestEstimateMeasuredRateIgnoresRechargeAndGaps(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	identity := "ident"
-	start := now.Add(-6 * time.Hour)
+	start := now.Add(-370 * time.Minute)
 	var samples []WalletBalanceSample
-	balance := 100.0
-	for i := 0; i <= 36; i++ { // 36 ten-minute gaps = exactly 6h
+	samples = append(samples, WalletBalanceSample{AccountID: 1, CheckedAt: start.Add(-30 * time.Minute), Identity: identity, Unit: "CNY", Remaining: "200"})
+	for i := 0; i <= 37; i++ { // 6 hours of eligible data plus one recharge interval.
 		at := start.Add(time.Duration(i) * 10 * time.Minute)
+		balance := 100.0 - float64(i)*0.5
+		if i >= 20 {
+			balance += 40
+		}
 		samples = append(samples, WalletBalanceSample{AccountID: 1, CheckedAt: at, Identity: identity, Unit: "CNY", Remaining: formatTestAmount(balance)})
-		balance -= 0.5
 	}
-	// A recharge in the middle must not count as negative burn.
-	samples[20].Remaining = formatTestAmount(balance + 40)
-	got, ok := estimateMeasuredRate(samples, identity, "CNY", 0, now, 0)
-	if !ok {
-		t.Fatal("expected a measured rate")
-	}
-	if got.perHour <= 0 || got.perHour > 10 {
-		t.Fatalf("unexpected measured rate %.3f/hour", got.perHour)
+	balance := measuredFixtureBalance(samples[len(samples)-1])
+	got, ok := estimateMeasuredRate(samples, balance, now, 0)
+	if !ok || got.perHour != 3 || got.hours != 6 || got.window != "24h" {
+		t.Fatalf("expected only six uninterrupted, non-recharge hours at 3 per hour, got %+v", got)
 	}
 	// Wrong identity and stale points must be excluded.
-	if _, ok := estimateMeasuredRate(samples, "other", "CNY", 0, now, 0); ok {
+	foreign := *balance
+	foreign.sampleIdentity = "other"
+	if _, ok := estimateMeasuredRate(samples, &foreign, now, 0); ok {
 		t.Fatal("identity mismatch must not produce a measured rate")
 	}
-	if _, ok := estimateMeasuredRate(samples, identity, "CNY", 0, now.Add(48*time.Hour), 0); ok {
-		t.Fatal("samples older than 24h must not produce a measured rate")
+	if _, ok := estimateMeasuredRate(samples, balance, now.Add(48*time.Hour), 0); ok {
+		t.Fatal("stale balances must not produce a measured rate")
 	}
 }
 
@@ -93,7 +96,7 @@ func TestEstimateMeasuredRateNeedsEnoughHistory(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		samples = append(samples, WalletBalanceSample{AccountID: 1, CheckedAt: now.Add(-time.Duration(i) * time.Minute), Identity: "i", Unit: "CNY", Remaining: formatTestAmount(float64(100 - i))})
 	}
-	if _, ok := estimateMeasuredRate(samples, "i", "CNY", 0, now, 0); ok {
+	if _, ok := estimateMeasuredRate(samples, measuredFixtureBalance(samples[0]), now, 0); ok {
 		t.Fatal("a few minutes of samples cannot establish a rate")
 	}
 }
@@ -375,9 +378,14 @@ func (s *overviewRenameStatistics) GetAccountWindowStatsBatch(context.Context, [
 func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 	member := overviewTestAccount(1, "wallet member", "https://api.renamed.example/v1")
 	loose := overviewTestAccount(2, "loose", "https://api.loose.example/v1")
+	original := ManagedWallet{ID: "w-1", Revision: 4, Name: "Old - format", Provider: "sub", RepresentativeID: 1,
+		Alert: WalletAlertRule{Enabled: true, Threshold: "10", Unit: "USD"}, Alarm: WalletAlarm{Low: true}, UpdatedBy: 1}
+	memberBefore := WalletMember{WalletID: original.ID, Identity: AccountWalletIdentity(member), Revision: 2}
+	delivery := WalletDelivery{ID: "queued", WalletID: original.ID, WalletRevision: original.Revision, Status: "pending"}
 	registry := &overviewRenameRegistry{state: WalletRegistry{
-		Profiles: map[string]ManagedWallet{"w-1": {ID: "w-1", Revision: 4, Name: "old", Provider: "sub", RepresentativeID: 1}},
-		Members:  map[int64]WalletMember{1: {WalletID: "w-1"}},
+		Profiles:   map[string]ManagedWallet{original.ID: original},
+		Members:    map[int64]WalletMember{member.ID: memberBefore},
+		Deliveries: map[string]WalletDelivery{delivery.ID: delivery},
 	}}
 	svc := NewWalletOverviewService(&overviewRenameAccounts{accounts: []Account{*member, *loose}}, registry, &overviewRenameSnapshots{}, nil, nil)
 	ctx := context.Background()
@@ -386,8 +394,11 @@ func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 		t.Fatalf("rename wallet: %v", err)
 	}
 	profile := registry.state.Profiles["w-1"]
-	if profile.Name != "新钱包" || profile.Revision != 4 || profile.UpdatedBy != 42 {
-		t.Fatalf("wallet rename must not bump the revision or touch other fields: %+v", profile)
+	if !reflect.DeepEqual(profile, original) || registry.state.Members[member.ID] != memberBefore || registry.state.Deliveries[delivery.ID] != delivery {
+		t.Fatal("wallet rename must leave the profile, members and queued notifications unchanged")
+	}
+	if alias := registry.state.DisplayNames[original.ID]; alias.Name != "新钱包" || alias.UpdatedBy != 42 || alias.UpdatedAt.IsZero() {
+		t.Fatalf("shared wallet alias not recorded: %+v", alias)
 	}
 
 	overview, err := svc.Get(ctx, time.Now().UTC())
@@ -396,7 +407,11 @@ func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 	}
 	var looseKey string
 	for _, row := range overview.Rows {
-		if row.Kind != "wallet" {
+		if row.Kind == "wallet" {
+			if row.Name != "新钱包" || row.NameStale {
+				t.Fatalf("shared wallet alias should be visible without a stale-name hint: %q, stale=%v", row.Name, row.NameStale)
+			}
+		} else {
 			looseKey = row.Key
 		}
 	}
@@ -430,6 +445,48 @@ func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 	}
 }
 
+func TestWalletOverviewRenameSurvivesSavingWalletSettings(t *testing.T) {
+	manager, registry, _, _ := managedWalletFixture(t)
+	ctx := context.Background()
+	// Model an operator with a settings form opened before the rename.
+	draft := WalletSettingsInput{Name: "Configured wallet", Provider: "sub", RepresentativeID: 1, Members: []int64{1, 2}, ConfirmShared: true}
+	profile, err := manager.Save(ctx, 1, 1, draft)
+	if err != nil {
+		t.Fatalf("create wallet: %v", err)
+	}
+	draft.ID, draft.Revision = profile.ID, profile.Revision
+	accounts, err := manager.Accounts.GetByIDs(ctx, draft.Members)
+	if err != nil {
+		t.Fatalf("load wallet members: %v", err)
+	}
+	serviceAccounts := &overviewRenameAccounts{accounts: []Account{*accounts[0], *accounts[1]}}
+	svc := NewWalletOverviewService(serviceAccounts, registry, &overviewRenameSnapshots{}, nil, nil)
+	// This display label is valid in characters but exceeds the settings field's old byte limit.
+	name := strings.Repeat("名称", 80)
+	if err := svc.Rename(ctx, profile.ID, name, 2); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	view, err := manager.View(ctx, 1)
+	if err != nil {
+		t.Fatalf("load settings after a long display label: %v", err)
+	}
+	if view.Wallet.Name != draft.Name {
+		t.Error("a long display label must not leak into the separately validated settings name")
+	}
+	// The already open form uses its original revision and name.
+	saved, err := manager.Save(ctx, 1, 1, draft)
+	if err != nil {
+		t.Fatalf("save the existing settings draft: %v", err)
+	}
+	if saved.Name != draft.Name {
+		t.Fatal("saving a settings draft must retain its configured name")
+	}
+	overview, err := svc.Get(ctx, time.Now().UTC())
+	if err != nil || len(overview.Rows) != 1 || overview.Rows[0].Name != name {
+		t.Fatal("saving wallet settings must not replace the separately saved overview label")
+	}
+}
+
 func TestWalletOverviewRenameDoesNotReadSnapshotsOrStatistics(t *testing.T) {
 	member := overviewTestAccount(1, "wallet member", "https://api.grouped.example/v1")
 	ip := overviewTestAccount(2, "wallet alias member", "http://192.0.2.9")
@@ -446,14 +503,15 @@ func TestWalletOverviewRenameDoesNotReadSnapshotsOrStatistics(t *testing.T) {
 	if err := svc.Rename(ctx, "w-1", "Renamed wallet", 1); err != nil {
 		t.Fatalf("rename wallet: %v", err)
 	}
-	if err := svc.Rename(ctx, "site:grouped", "Renamed candidate", 1); err != nil {
+	const siteKey = "site:grouped.example"
+	if err := svc.Rename(ctx, siteKey, "Renamed candidate", 1); err != nil {
 		t.Fatalf("rename unmerged row by its visible alias key: %v", err)
 	}
-	if got := registry.state.DisplayNames["site:grouped"].Name; got != "Renamed candidate" {
+	if got := registry.state.DisplayNames[siteKey].Name; got != "Renamed candidate" {
 		t.Fatalf("unexpected saved name: %q", got)
 	}
 	registry.state.Members[3] = WalletMember{WalletID: "w-1"}
-	if err := svc.Rename(ctx, "site:grouped", "Obsolete candidate", 1); !errors.Is(err, ErrWalletRowNotFound) {
+	if err := svc.Rename(ctx, siteKey, "Obsolete candidate", 1); !errors.Is(err, ErrWalletRowNotFound) {
 		t.Fatalf("a now-merged row must not be renamed: %v", err)
 	}
 	if snapshots.listed || stats.queried {
@@ -461,7 +519,7 @@ func TestWalletOverviewRenameDoesNotReadSnapshotsOrStatistics(t *testing.T) {
 	}
 }
 
-func TestWalletOverviewUsesConfiguredQuerySiteOnly(t *testing.T) {
+func TestWalletOverviewUsesEffectiveQuerySite(t *testing.T) {
 	member := func(id int64, raw string) *Account {
 		return &Account{ID: id, Credentials: map[string]any{"base_url": "https://api.example/v1"},
 			Extra: map[string]any{AccountWalletConfigExtraKey: map[string]any{"url": raw}}}
@@ -472,8 +530,15 @@ func TestWalletOverviewUsesConfiguredQuerySiteOnly(t *testing.T) {
 		t.Fatalf("wrong representative site: %q", got)
 	}
 	accounts[1] = member(2, "")
-	if got := walletOverviewQueryURL(accounts, profile, WalletRegistry{}); got != "" {
-		t.Fatalf("must not guess API or other member site: %q", got)
+	if got := walletOverviewQueryURL(accounts, profile, WalletRegistry{}); got != "https://api.example" {
+		t.Fatalf("automatic queries must link the representative's effective origin: %q", got)
+	}
+	for _, raw := range []string{"https://192.0.2.1/v1", "https://[2001:db8::1]/v1", "http://wallet.example/v1", "https://user:secret@wallet.example", "https://wallet.example?token=secret", "https://wallet.example/api/v2"} {
+		account := member(2, "")
+		account.Credentials["base_url"] = raw
+		if got := walletOverviewQueryURL([]*Account{accounts[0], account}, profile, WalletRegistry{}); got != "" {
+			t.Fatalf("must not guess another member's site or expose an unsafe automatic URL: %q", got)
+		}
 	}
 	for _, unsafe := range []string{"https://user:secret@wallet.example", "https://wallet.example?token=secret", "javascript:alert(1)", "http://127.0.0.1"} {
 		if got := walletOverviewQueryURL([]*Account{member(1, unsafe)}, nil, WalletRegistry{}); got != "" {
@@ -520,13 +585,14 @@ func TestWalletMeasuredRateRespectsSelectedWindow(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	samples := []WalletBalanceSample{}
 	for i := 0; i <= 48; i++ {
-		samples = append(samples, WalletBalanceSample{Identity: "fixture", Unit: "CNY", Remaining: strconv.Itoa(100 - i), CheckedAt: now.Add(-time.Duration(48-i) * 15 * time.Minute)})
+		samples = append(samples, WalletBalanceSample{AccountID: 1, Identity: "fixture", Unit: "CNY", Remaining: strconv.Itoa(100 - i), CheckedAt: now.Add(-time.Duration(48-i) * 15 * time.Minute)})
 	}
-	wide, ok := estimateMeasuredRate(samples, "fixture", "CNY", 0, now, 24)
+	balance := measuredFixtureBalance(samples[len(samples)-1])
+	wide, ok := estimateMeasuredRate(samples, balance, now, 24)
 	if !ok || wide.hours != 12 {
 		t.Fatal("24h window should retain all available samples")
 	}
-	narrow, ok := estimateMeasuredRate(samples, "fixture", "CNY", 0, now, 6)
+	narrow, ok := estimateMeasuredRate(samples, balance, now, 6)
 	if !ok || narrow.hours != 6 || narrow.window != "6h" {
 		t.Fatal("6h window includes out-of-window samples")
 	}
@@ -557,16 +623,21 @@ func TestWalletMeasuredRateDoesNotBridgeChangedUnitsOrWallets(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 5, 0, 0, time.UTC)
 	var samples []WalletBalanceSample
 	for i := 0; i <= 72; i++ {
-		samples = append(samples, WalletBalanceSample{Identity: "fixture", Unit: "CNY", BalanceAccountID: 5,
+		samples = append(samples, WalletBalanceSample{AccountID: 1, Identity: "fixture", Unit: "CNY", BalanceAccountID: 5,
 			Remaining: strconv.Itoa(500 - i), CheckedAt: now.Add(-time.Duration(72-i) * 5 * time.Minute)})
 	}
-	if rate, ok := estimateMeasuredRate(samples, "fixture", "CNY", 5, now, 24); !ok || rate.perHour != 12 {
+	balance := measuredFixtureBalance(samples[len(samples)-1])
+	if rate, ok := estimateMeasuredRate(samples, balance, now, 24); !ok || rate.perHour != 12 {
 		t.Fatalf("consistent samples must estimate CNY usage: %+v", rate)
 	}
-	if _, ok := estimateMeasuredRate(samples, "fixture", "USD", 5, now, 24); ok {
+	otherUnit := *balance
+	otherUnit.Unit = "USD"
+	if _, ok := estimateMeasuredRate(samples, &otherUnit, now, 24); ok {
 		t.Fatal("samples must match the displayed balance unit")
 	}
-	if _, ok := estimateMeasuredRate(samples, "fixture", "CNY", 8, now, 24); ok {
+	otherWallet := *balance
+	otherWallet.balanceAccountID = 8
+	if _, ok := estimateMeasuredRate(samples, &otherWallet, now, 24); ok {
 		t.Fatal("samples from a different upstream wallet must not be used")
 	}
 	for _, tc := range []struct {
@@ -580,7 +651,7 @@ func TestWalletMeasuredRateDoesNotBridgeChangedUnitsOrWallets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := append([]WalletBalanceSample(nil), samples...)
 			tc.change(&changed[35])
-			if _, ok := estimateMeasuredRate(changed, "fixture", "CNY", 5, now, 24); ok {
+			if _, ok := estimateMeasuredRate(changed, balance, now, 24); ok {
 				t.Fatal("a mismatched reading must break the chain, leaving less than six valid measured hours")
 			}
 		})

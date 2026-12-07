@@ -89,6 +89,7 @@ export default {
       "saving": "Saving…",
       "saved": "Wallet links and alert settings saved.",
       "unlinked": "Channel unlinked. Query its independent balance again.",
+      "postWriteReadFailed": "The change was applied. The latest wallet settings and balance could not be loaded.",
       "invalidEmail": "Enter a valid email address. Up to 10 recipients are supported.",
       "syncPending": "The balance service is not ready. Wallet settings cannot be saved. Check the service connection and retry.",
       "channelVerified": "Query succeeded: {amount} {unit}. Save to use this channel."
