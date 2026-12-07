@@ -75,6 +75,8 @@ HANDOFF_RECOVERY_SECONDS = 30
 HANDOFF_RECOVERY_CLEANUP_SECONDS = 5
 DOCKER_STATUS_TIMEOUT_SECONDS = 30
 ALIAS_OBSERVATION_SECONDS = 5
+ALIAS_CANDIDATE_STEPS = {"start serving", "activate held serving", "start previous serving",
+                         "background handoff", "switch", "guard"}
 RUNTIME_STATUS_TIMEOUT_SECONDS = 5
 # One route decision is taken from one snapshot of probes. The budget bounds
 # how long the snapshot may spend probing at all; the TTL bounds how long a
@@ -476,6 +478,39 @@ def loaded_upstream_ports(text: str) -> tuple[list[int], int | None]:
     return ports, (int(admin.group(1)) if admin else None)
 
 
+def observe_upstream_ports(cfg: Config, ops: Ops) -> tuple[list[int], int | None, bool]:
+    """Read the managed file without letting an unreadable route stop monitoring."""
+    try:
+        text = re.sub(r"#[^\n]*", "", ops.read_text(cfg.upstream_file))
+    except (OSError, UnicodeError):
+        return [], None, False
+
+    def ports(name: str, maximum: int) -> list[int]:
+        block = rf"\bupstream\s+{name}\s*\{{"
+        if len(re.findall(block, text)) != 1:
+            return []
+        match = re.search(block + r"([^{}]*)\}", text)
+        if match is None:
+            return []
+        found: list[int] = []
+        for directive in re.findall(r"([^;]+);|([^;]+)\Z", match[1]):
+            raw, trailing = (part.strip() for part in directive)
+            if trailing:
+                return []
+            if not raw or re.fullmatch(rf"zone\s+{name}\s+[0-9]+[kKmM]|keepalive\s+[0-9]+", raw):
+                continue
+            server = re.fullmatch(r"server\s+127\.0\.0\.1:([0-9]{1,5})"
+                                  r"(?:\s+(?:backup|max_fails=[0-9]+|fail_timeout=[0-9]+[smhdw]?))*", raw)
+            if server is None or not 0 < int(server[1]) < 65536:
+                return []
+            found.append(int(server[1]))
+        return found if 0 < len(found) <= maximum and len(set(found)) == len(found) else []
+
+    serving = ports("sources_main_serving", 2)
+    admin = next(iter(ports("sources_main_admin", 1)), None)
+    return serving, admin, bool(serving) and admin is not None
+
+
 LEGACY_UPSTREAM = re.compile(r"sources_main_\d{3}_serving")
 
 
@@ -704,6 +739,7 @@ class Deployer:
         # belongs to the other slot), and it still has to be verified.
         self._view_index: dict[str, dict[str, Any]] = {}
         self._retiring_alias: dict[str, str] | None = None
+        self._alias_candidate: dict[str, str] | None = None
 
     # helpers ---------------------------------------------------------------
     def log(self, msg: str) -> None:
@@ -1027,7 +1063,7 @@ class Deployer:
             args += ["--mount", spec]
         return args
 
-    def create(self, target: Target, role: str, *, include_serving_alias: bool = True) -> None:
+    def create(self, target: Target, role: str, *, include_serving_alias: bool = True) -> str:
         name = target.containers[role]
         shared_alias = self.cfg.serving_alias if include_serving_alias and role in SERVING_ROLES else ""
         self.prepare_per_container_copies(role, name)
@@ -1046,12 +1082,32 @@ class Deployer:
         args += self.docker_env_args(role)
         args += self.mount_args(self.mounts_for(role, name))
         args.append(target.image_id or target.image)
-        self.ops.run(args, mutate=True)
+        created = self.ops.run(args, mutate=True)
         aliases = ["--alias", name]
         if shared_alias:
             aliases += ["--alias", shared_alias]
         for network in self.cfg.networks[1:]:
             self.ops.run(["docker", "network", "connect", *aliases, network, name], mutate=True)
+        return created.stdout.strip()
+
+    def record_alias_candidate(self, name: str, cid: str) -> None:
+        """An overlap is allowed only for the exact process we just started."""
+        if self.ops.dry_run or not self.cfg.serving_alias or not legacy_module().CONTAINER_ID.fullmatch(cid):
+            return
+        with contextlib.suppress(DeployError, OSError, ValueError, subprocess.SubprocessError):
+            info = self.ops.inspect(name, timeout=ALIAS_OBSERVATION_SECONDS) or {}
+            process = info.get("State") or {}
+            started = process.get("StartedAt")
+            if (info.get("Id") != cid or process.get("Running") is not True
+                    or process.get("Restarting") or not isinstance(started, str) or not started):
+                return
+            self._alias_candidate = {"id": cid, "name": name, "started_at": started}
+            state = load_state(self.cfg)
+            progress = state.get("in_progress") or {}
+            if (progress.get("phase") == "deploying" and progress.get("step") in ALIAS_CANDIDATE_STEPS
+                    and (progress.get("target") or {}).get("containers", {}).get("serving") == name):
+                progress["alias_candidate"] = self._alias_candidate
+                save_state(self.cfg, state)
 
     def one_off(self, image: str, role: str, command: list[str], extra_mounts: list[Mount] | None = None,
                 timeout: float = 600, mutate: bool = False) -> str:
@@ -2731,8 +2787,10 @@ class Deployer:
                 for role in ROLES:
                     self.ops.run(["docker", "rm", "-f", target.containers[role]], mutate=True, check=False)
                 for role in SERVING_ROLES:
-                    self.create(target, role, include_serving_alias=not hold_before_switch)
+                    cid = self.create(target, role, include_serving_alias=not hold_before_switch)
                     self.ops.run(["docker", "start", target.containers[role]], mutate=True)
+                    if not hold_before_switch:
+                        self.record_alias_candidate(target.containers[role], cid)
                 if not self.ops.dry_run:
                     for role in SERVING_ROLES:
                         self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
@@ -2907,6 +2965,7 @@ class Deployer:
                               network, cid], mutate=True)
             self.ops.run(["docker", "update", "--restart=unless-stopped", cid], mutate=True)
             self.ops.run(["docker", "start", cid], mutate=True)
+            self.record_alias_candidate(name, cid)
         if not self.ops.dry_run:
             for role in SERVING_ROLES:
                 self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
@@ -3018,9 +3077,13 @@ class Deployer:
         if not current or not previous:
             raise DeployError("no previous release recorded; nothing to roll back to")
         self.check_running_backup(current, allow_running_backup)
+        previous_serving_id = ""
         for role in ("serving", "background"):
-            if not self.ops.inspect(previous["containers"][role]):
+            info = self.ops.inspect(previous["containers"][role])
+            if not info:
                 raise DeployError(f"previous container {previous['containers'][role]} no longer exists")
+            if role == "serving":
+                previous_serving_id = info.get("Id") or ""
         target = Target.from_view(previous, self.cfg.runtime_token_file)
         record: dict[str, Any] = {"started_at": now(), "action": "rollback", "image": target.image, "slot": target.slot}
         try:
@@ -3028,6 +3091,7 @@ class Deployer:
                 self.ops.run(["docker", "update", "--restart=unless-stopped",
                               target.containers["serving"]], mutate=True)
                 self.ops.run(["docker", "start", target.containers["serving"]], mutate=True)
+                self.record_alias_candidate(target.containers["serving"], previous_serving_id)
                 if not self.ops.dry_run:
                     self.wait_ready(target.ports["serving"], self.token_for(previous, "serving"),
                                     "serving", self.cfg.ready_timeout)
@@ -3160,6 +3224,8 @@ class Deployer:
                 if key in fresh:
                     state[key] = fresh[key]
         progress = {"target": target.view(), "step": step, "since": now(), "phase": "deploying"}
+        if self._alias_candidate and step in ALIAS_CANDIDATE_STEPS:
+            progress["alias_candidate"] = self._alias_candidate
         for key in ("serving_route", "admin_route", "admin_move", "route_issues"):
             if key in recorded:
                 progress[key] = recorded[key]
@@ -3402,8 +3468,11 @@ def shared_alias_status(cfg: Config, ops: Ops, state: dict[str, Any],
         expected.add(current["containers"].get("standby"))
     progress = state.get("in_progress") or {}
     target = progress.get("target") or {}
-    if progress.get("phase") == "deploying" and not progress.get("failed") and release_writer_active(cfg):
-        expected.add((target.get("containers") or {}).get("serving"))
+    candidate = progress.get("alias_candidate") or {}
+    if (progress.get("phase") != "deploying" or progress.get("step") not in ALIAS_CANDIDATE_STEPS
+            or progress.get("failed") or candidate.get("name") != (target.get("containers") or {}).get("serving")
+            or not candidate.get("id") or not candidate.get("started_at") or not release_writer_active(cfg)):
+        candidate = {}
     retiring = state.get("shared_alias_retiring") or {}
     if retiring.get("alias") != cfg.serving_alias:
         retiring = {}
@@ -3498,7 +3567,9 @@ def shared_alias_status(cfg: Config, ops: Ops, state: dict[str, Any],
     report["verified"] = not problems
     report["providers"] = list(addresses.values())
     report["alerts"] = [{"alert": ["shared_alias_conflict"], **provider} for cid, provider in addresses.items()
-                        if provider["name"] not in expected and not (same_generation and cid == retiring["id"])]
+                        if provider["name"] not in expected and not (same_generation and cid == retiring["id"])
+                        and not (cid == candidate.get("id") and provider["name"] == candidate.get("name")
+                                 and provider["started_at"] == candidate.get("started_at"))]
     if problems:
         report["alerts"].append({"alert": ["shared_alias_unverified"], "reason": "; ".join(sorted(problems))})
     return report
@@ -3532,13 +3603,13 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress")
     deployer = Deployer(cfg, ops)
-    serving_ports, admin_port = deployer.loaded_route_ports()
+    serving_ports, admin_port, route_known = observe_upstream_ports(cfg, ops)
     report: dict[str, Any] = {
         "in_progress": progress,
         "migration_required": legacy_module().needs_migration(state),
         "legacy_standby": state.get("legacy_standby") or [],
         # What Nginx was last told, read from the file rather than assumed.
-        "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port},
+        "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port, "known": route_known},
         # The probe that justified the last route write; survives a successful
         # release, which clears in_progress.
         "last_route": state.get("last_route"),
@@ -3607,6 +3678,10 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress") or {}
     alerts: list[dict[str, Any]] = []
+    serving_ports, admin_port, route_known = observe_upstream_ports(cfg, ops)
+    if not route_known and state.get("current"):
+        alerts.append({"alert": ["route_unverified"], "at": now(),
+                       "reason": "could not verify configured serving and admin upstreams"})
     for entry in state.get("legacy_standby") or []:
         reason = entry.get("last_error")
         if not reason and lock_free and entry.get("phase") in legacy_module().TRANSIENT_PHASES:
@@ -3720,7 +3795,6 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     if state.get("route_findings"):
         alerts.append({"alert": ["route_findings"], "route_findings": state["route_findings"],
                        "at": now()})
-    serving_ports, _ = Deployer(cfg, ops).loaded_route_ports()
     for alert in shared_alias_status(cfg, ops, state, serving_ports)["alerts"]:
         alerts.append({**alert, "at": now()})
     return alerts

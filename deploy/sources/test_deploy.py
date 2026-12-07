@@ -4323,6 +4323,7 @@ class HoldTest(unittest.TestCase):
         # Read the same persisted state using a fresh process/ops fixture.
         restarted = HoldOps(self.tmp)
         restarted.containers = copy.deepcopy(self.ops.containers)
+        restarted.files[self.cfg.upstream_file] = self.ops.files[self.cfg.upstream_file]
         paused = deploy.status(self.cfg, restarted)["in_progress"]
         self.assertEqual("held", paused["phase"])
         self.assertGreaterEqual(paused["age_seconds"], self.cfg.hold_warning_seconds)
