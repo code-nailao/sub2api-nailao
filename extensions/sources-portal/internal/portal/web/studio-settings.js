@@ -242,8 +242,9 @@ function modelPicker({ selected, load, onChange = () => {}, preselect = false })
 }
 
 /** Administrator: which groups the workbench and the canvas offer. */
-export function openGroupSettings({ onSaved = () => {} } = {}) {
+export function openGroupSettings({ onSaved = () => {}, isCurrent } = {}) {
   const view = openDialog("工作台分组设置", "勾选的分组会出现在图片工作台和无限画布里，仍然只有对该分组有权限的用户能看到它。保存后立即生效，不需要重启。");
+  const call = (path, options, messages) => request(path, { ...options, isCurrent }, messages);
   const messages = {
     source_changed_refresh_page: "其他管理员刚修改过设置，已载入最新内容，请重新调整后保存。",
     studio_group_is_server_managed: "媒体引擎分组只能在服务器的登记文件里调整。",
@@ -278,14 +279,14 @@ export function openGroupSettings({ onSaved = () => {} } = {}) {
     const addresses = customAPILabelRequest(addressRows.map((row) => row.input.value.trim()), addressRows.find((row) => row.radio.checked)?.input.value.trim() || "");
     if (addresses.error) { say(view, addresses.error, "error"); return; }
     void busy(view, "正在保存…", async () => {
-      const result = await authorizedJSON("/api/studio/admin/registry", { method: "PUT", body: { revision, custom_disabled: !allowCustom.checked, groups, ...addresses } });
+      const result = await authorizedJSON("/api/studio/admin/registry", { method: "PUT", isCurrent, body: { revision, custom_disabled: !allowCustom.checked, groups, ...addresses } });
       if (result.ok) {
         show(result.data);
         say(view, "已保存，已经生效。");
         onSaved();
         return;
       }
-      if (result.data?.error === "source_changed_refresh_page") show(await request("/api/studio/admin/registry", undefined, messages));
+      if (result.data?.error === "source_changed_refresh_page") show(await call("/api/studio/admin/registry", undefined, messages));
       throw Error(messages[result.data?.error] || "暂时无法保存，请稍后重试。");
     });
   };
@@ -295,7 +296,7 @@ export function openGroupSettings({ onSaved = () => {} } = {}) {
     const touched = () => { dirty = true; reset = false; note.textContent = ""; };
     const check = el("input", { type: "checkbox", checked: group.enabled, disabled: group.locked });
     const picker = group.locked ? null : modelPicker({ selected: group.models, onChange: touched, preselect: true,
-      load: async () => (await request(`/api/studio/admin/groups/${group.group_id}/models`, undefined, messages)).models });
+      load: async () => (await call(`/api/studio/admin/groups/${group.group_id}/models`, undefined, messages)).models });
     const note = el("span", { class: "portal-note" });
     const tags = [
       group.locked ? "媒体引擎 · 服务器登记，只读" : { file: "服务器登记", override: "已在此修改", managed: "已在此加入" }[group.source],
@@ -351,15 +352,16 @@ export function openGroupSettings({ onSaved = () => {} } = {}) {
       el("p", { class: "portal-note", text: "留空则使用部署配置的初始值；都没有时使用主站地址。" })), list);
   view.actions.append(button("关闭", view.close), saveButton);
   void busy(view, "正在读取分组…", async () => {
-    const data = await request("/api/studio/admin/registry", undefined, messages);
+    const data = await call("/api/studio/admin/registry", undefined, messages);
     say(view, "");
     show(data);
   });
 }
 
 /** Any user: connect with one of their own API keys. */
-export function openCustomSettings({ onSaved = () => {} } = {}) {
+export function openCustomSettings({ onSaved = () => {}, isCurrent } = {}) {
   const view = openDialog("自定义连接", "用你在本站已有的 API 密钥连接图片工作台和无限画布，费用照常从余额扣除。域名固定为本站，可以选择 API 子域名；路径由系统自动拼接。");
+  const call = (path, options, messages) => request(path, { ...options, isCurrent }, messages);
   const messages = {
     invalid_custom_connection: "API 地址、接口或模型不符合要求，请检查后重试。",
     custom_connection_unavailable: "这把密钥暂时不能使用：可能已撤销、已过期、无权访问，或者属于需要从分组列表进入的分组。",
@@ -390,7 +392,7 @@ export function openCustomSettings({ onSaved = () => {} } = {}) {
     const legacy = Boolean(saved && !saved.api_label && (data.api_labels || []).length);
     notice.textContent = choice.removed ? "之前选的地址已停用，已改用默认地址。" : legacy ? "现在的连接仍使用主站地址，保存后改用上面选择的地址。" : "";
     const picker = modelPicker({ selected: saved ? saved.models : [], preselect: true, load: async () => {
-      return (await request("/api/studio/custom/models", { method: "POST", body: { key_id: Number(keySelect.value), protocol: protocolSelect.value } }, messages)).models;
+      return (await call("/api/studio/custom/models", { method: "POST", body: { key_id: Number(keySelect.value), protocol: protocolSelect.value } }, messages)).models;
     } });
     const describe = () => {
       const anti = selectedKey().platform === "antigravity";
@@ -431,13 +433,13 @@ export function openCustomSettings({ onSaved = () => {} } = {}) {
       const { body, error } = customRequest({ keyId: Number(keySelect.value), protocol: protocolSelect.value, apiLabel: labelSelect.value, platform: selectedKey().platform, models: picker.value });
       if (error) { say(view, error, "error"); return; }
       void busy(view, "正在保存…", async () => {
-        await request("/api/studio/custom", { method: "PUT", body }, messages);
+        await call("/api/studio/custom", { method: "PUT", body }, messages);
         view.close();
         onSaved(true);
       });
     };
     if (data.binding) view.actions.append(button("删除自定义连接", () => void busy(view, "正在删除…", async () => {
-      await request("/api/studio/custom", { method: "DELETE" }, messages);
+      await call("/api/studio/custom", { method: "DELETE" }, messages);
       view.close();
       onSaved(false);
     })));
@@ -446,7 +448,7 @@ export function openCustomSettings({ onSaved = () => {} } = {}) {
     void picker.refresh();
   }
   void busy(view, "正在读取你的密钥…", async () => {
-    show(await request("/api/studio/custom", undefined, messages));
+    show(await call("/api/studio/custom", undefined, messages));
     say(view, "");
   });
 }

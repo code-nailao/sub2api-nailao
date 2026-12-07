@@ -1,5 +1,6 @@
 import { authorizedJSON, clearSession, currentToken } from "./session.js";
 import { openCustomSettings, openGroupSettings } from "./studio-settings.js";
+import { frameRounds } from "./frame-round.js";
 
 const frame = document.querySelector("#studio");
 const select = document.querySelector("#groups");
@@ -24,11 +25,13 @@ let groups = [], viewer = { displayName: "", balance: null };
 // ID. setupId and manageId are menu entries: choosing one opens a dialog.
 let custom = { groupId: 0, setupId: 0, enabled: false, configured: false }, manageId = 0;
 let selectedGroupId = null, authorizationName = "";
-let generation = 0, shellRevision = 0, appliedShellRevision = 0;
+const rounds = frameRounds();
+let shellRevision = 0, appliedShellRevision = 0, metadataRead;
 let shellReady = false, integrated = false, locked = false, selectionUncertain = false;
 let connectionPending, shellPending, connectionTimer, shellTimer, checkTimer;
-let connectionApplied = false, bootstrapPending = false, initialGroupId = null;
+let connectionApplied = false, confirmedConfig, bootstrapPending = false, initialGroupId = null;
 let startupTimer, resaveHint = false, clearHintOnNextShellAck = false;
+let recoveringPeer = false;
 function showState(state, text) {
   document.body.dataset.state = state;
   document.body.setAttribute("aria-busy", String(state === "loading"));
@@ -49,7 +52,7 @@ function recoverView(text) {
   showState("recovery", text);
   // Only a connection that was actually acknowledged may use an older peer.
   // This is a compatibility recovery, never a shortcut around authentication.
-  if (connectionApplied && !locked) frame.hidden = false;
+  if (connectionApplied && !locked && !recoveringPeer && !resaveHint) frame.hidden = false;
 }
 function startStartupTimer() {
   clearTimeout(startupTimer);
@@ -79,8 +82,8 @@ function setIntegrated(ready) {
 function lock(text) {
   if (locked) return;
   locked = true;
-  generation++;
-  connectionPending = shellPending = null;
+  rounds.restart();
+  connectionPending = shellPending = confirmedConfig = null;
   viewer = { displayName: "", balance: null };
   authorizationName = "";
   clearInterval(connectionTimer);
@@ -99,8 +102,8 @@ document.querySelector("#lock").onclick = () => {
 };
 window.addEventListener("sources:locked", () => lock("主站已退出或切换账号，请重新进入。"));
 
-async function api(path, body) {
-  const result = await authorizedJSON(path, { method: body ? "POST" : "GET", body });
+async function api(path, body, isCurrent) {
+  const result = await authorizedJSON(path, { method: body ? "POST" : "GET", body, isCurrent });
   if (path === "/api/studio/connection" && result.status === 409 && result.data?.error === CUSTOM_CONNECTION_NEEDS_UPDATE) {
     throw Error(typeof result.data.message === "string" && result.data.message
       ? result.data.message : "密钥所在的分组已经变化，请重新保存自定义连接。", { cause: CUSTOM_CONNECTION_NEEDS_UPDATE });
@@ -156,11 +159,13 @@ function shellGroups() {
 function openSettings(kind) {
   if (locked) return;
   document.querySelector("#connection-menu").open = false;
+  const isCurrent = rounds.capture();
   if (kind === "manage") {
-    openGroupSettings({ onSaved: () => void refreshMetadata() });
+    openGroupSettings({ isCurrent, onSaved: () => { if (isCurrent()) void refreshMetadata(); } });
     return;
   }
-  openCustomSettings({ onSaved: (configured) => {
+  openCustomSettings({ isCurrent, onSaved: (configured) => {
+    if (!isCurrent()) return;
     // The client changes group only on its own request, so the page starts
     // again on the saved connection. Drafts and submitted tasks are kept.
     try {
@@ -207,6 +212,9 @@ function updateMetadata(data) {
   if (selectedGroupId !== null && !groups.some((group) => group.id === selectedGroupId)) {
     selectedGroupId = null;
     authorizationName = "";
+    confirmedConfig = null;
+    connectionApplied = false;
+    rounds.connectionChanged();
   }
   renderLegacyGroups();
 }
@@ -257,14 +265,17 @@ function sendConnection() {
 }
 async function connect(groupId, request) {
   if (locked || connectionPending || !groups.some((group) => group.id === groupId)) return;
-  const pending = connectionPending = { groupId, generation: ++generation,
+  rounds.connectionChanged();
+  const pending = connectionPending = { groupId,
     requestId: request?.requestId, revision: request?.revision,
+    bootstrap: shellRevision === 0,
     restoreOnly: request?.restoreOnly === true, config: null };
+  const isCurrent = () => !locked && connectionPending === pending;
   select.disabled = true;
   message.textContent = "正在连接所选分组…";
   try {
-    const config = await api("/api/studio/connection", { group_id: groupId, ...(pending.restoreOnly ? { restore_only: true } : {}) });
-    if (locked || connectionPending !== pending) return;
+    const config = await api("/api/studio/connection", { group_id: groupId, ...(pending.restoreOnly ? { restore_only: true } : {}) }, isCurrent);
+    if (!isCurrent()) return;
     pending.config = config;
     sendConnection();
     clearInterval(connectionTimer);
@@ -275,7 +286,7 @@ async function connect(groupId, request) {
         clearInterval(connectionTimer);
         connectionPending = null;
         selectionUncertain = true;
-        generation++;
+        rounds.connectionChanged();
         selectionResult(pending, "error", "连接尚未确认，请重新选择分组后再生成。", true);
         if (!integrated) frame.hidden = true;
         message.textContent = "连接尚未确认，请重新选择分组。";
@@ -286,18 +297,73 @@ async function connect(groupId, request) {
       sendConnection();
     }, 500);
   } catch (error) {
-    if (locked || connectionPending !== pending) return;
+    if (!isCurrent()) return;
     connectionPending = null;
-    selectionResult(pending, "error", error.message);
-    message.textContent = error.message;
     const resave = error.cause === CUSTOM_CONNECTION_NEEDS_UPDATE;
-    if (resave) { resaveHint = true; clearHintOnNextShellAck = false; }
+    selectionResult(pending, "error", resave ? null : error.message);
+    message.textContent = error.message;
+    if (resave) {
+      resaveHint = true;
+      clearHintOnNextShellAck = false;
+      if (pending.groupId === selectedGroupId) confirmedConfig = null;
+    }
     // A stale custom connection needs its own dialog, not a plain retry.
     if (!integrated || resave) recoverView(error.message);
     if (resave) frame.hidden = true;
     renderLegacyGroups();
     publishShell();
   }
+}
+
+// Studio sends ready on listener install and again after its store starts.
+// Neither the notice nor the iframe's load identifies a Document. After a
+// shell has been sent, use ready as a fresh delivery boundary. A receiver
+// already running the shell ignores the unnumbered bootstrap message; a fresh
+// receiver can install it before the following shell message. The published
+// client sends both startup notices before it can select a group.
+function studioReady() {
+  shellReady = true;
+  if (!shellRevision) {
+    sendConnection();
+    publishShell();
+    return;
+  }
+  // Once a child has issued a switch, an unnumbered ready cannot be a
+  // remaining startup notice. Do not keep showing a fresh child while the
+  // prior switch was pending. Duplicate startup ready needs no visual reset.
+  // Only the first, pre-shell bootstrap belongs to the Portal rather than a
+  // delivery round. A later retry has no client request ID either, but its
+  // result must not reach a new receiver or renew/clear that receiver's session.
+  const abandonedConnection = connectionPending && !connectionPending.bootstrap;
+  const abandonedSelection = Boolean(abandonedConnection || selectionUncertain);
+  rounds.restart();
+  if (abandonedConnection) {
+    connectionPending = null;
+    clearInterval(connectionTimer);
+  }
+  clearInterval(shellTimer);
+  shellPending = null;
+  appliedShellRevision = 0;
+  selectionUncertain = false;
+  handledRequests.clear();
+  if (abandonedSelection && !confirmedConfig) {
+    selectionUncertain = true;
+    recoveringPeer = true;
+    frame.hidden = true;
+    setIntegrated(false);
+    recoverView("工作台已重新加载，请重试连接。已有作品与草稿会保留。");
+    return;
+  }
+  if (abandonedSelection && !resaveHint) {
+    recoveringPeer = true;
+    frame.hidden = true;
+    setIntegrated(false);
+    showState("loading", "正在恢复工作台连接，已有作品和草稿会保留…");
+    startStartupTimer();
+  }
+  if (confirmedConfig) postStudio({ type: "sub2api:image-studio-config", payload: confirmedConfig });
+  sendConnection();
+  publishShell();
 }
 
 window.addEventListener("message", async (event) => {
@@ -317,14 +383,13 @@ window.addEventListener("message", async (event) => {
     return;
   }
   if (!studioURL || event.source !== frame.contentWindow || event.origin !== studioURL.origin || !data) return;
-  if (data.type === "sub2api:image-studio-lock" && data.version === 1 && data.revision === appliedShellRevision) {
+  if (data.type === "sub2api:image-studio-lock" && data.version === 1 && appliedShellRevision > 0 && data.revision === appliedShellRevision) {
     clearSession();
     lock("工作台已锁定，请从主站重新打开。");
     return;
   }
   if (data.type === "sub2api:image-studio-shell-ready" && data.version === 1) {
-    shellReady = true;
-    publishShell();
+    studioReady();
     return;
   }
   if (data.type === "sub2api:image-studio-shell-config-applied" && data.version === 1) {
@@ -335,20 +400,22 @@ window.addEventListener("message", async (event) => {
     shellPending = null;
     clearInterval(shellTimer);
     appliedShellRevision = pending.revision;
+    recoveringPeer = false;
     // The current document applied a configuration authorized after the 409.
     if (clearHintOnNextShellAck) { resaveHint = false; clearHintOnNextShellAck = false; }
     // A stale custom connection keeps its hint instead of revealing the page.
     if (!resaveHint) { frame.hidden = false; message.textContent = ""; }
-    setIntegrated(true);
+    setIntegrated(!resaveHint);
     return;
   }
   if (data.type === "sub2api:image-studio-select-group" && data.version === 1) {
-    if (!validRequestID(data.requestId) || !Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.groupId)) return;
+    if (!validRequestID(data.requestId) || !Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.groupId) ||
+        appliedShellRevision === 0 || data.revision !== appliedShellRevision) return;
     if (handledRequests.has(data.requestId)) return;
     handledRequests.add(data.requestId);
     if (handledRequests.size > 100) handledRequests.delete(handledRequests.values().next().value);
     const settings = custom.enabled && data.groupId === custom.setupId ? "custom" : manageId && data.groupId === manageId ? "manage" : "";
-    if (!integrated || shellPending || data.revision !== appliedShellRevision || connectionPending || (!settings && !groups.some((group) => group.id === data.groupId))) {
+    if (!integrated || shellPending || connectionPending || (!settings && !groups.some((group) => group.id === data.groupId))) {
       selectionResult(data, "error", "分组信息已更新，请重新选择。", selectionUncertain);
       return;
     }
@@ -366,18 +433,21 @@ window.addEventListener("message", async (event) => {
   const pending = connectionPending;
   if (!pending?.config) return;
   if (!pending.restoreOnly && data.payload.profileId !== `sub2api-image-studio-group-${pending.groupId}`) return;
-  if (pending.requestId && (data.payload.requestId !== pending.requestId || data.payload.revision !== pending.revision)) return;
+  if (data.payload.requestId !== pending.requestId || data.payload.revision !== pending.revision) return;
+  const isCurrent = rounds.capture();
   try { await currentToken(); } catch { return; }
-  if (locked || connectionPending !== pending || pending.generation !== generation) return;
+  if (locked || connectionPending !== pending || !isCurrent()) return;
   clearInterval(connectionTimer);
   connectionPending = null;
   selectionUncertain = false;
   if (!pending.restoreOnly) {
     selectedGroupId = pending.groupId;
     authorizationName = typeof pending.config.authorizationName === "string" ? pending.config.authorizationName : "";
+    confirmedConfig = pending.config;
     try { localStorage.setItem(storageKey, String(selectedGroupId)); } catch { /* Storage is optional. */ }
   }
   connectionApplied = true;
+  rounds.connectionChanged();
   // Only the acknowledgement of this new configuration clears the re-save hint.
   clearHintOnNextShellAck = true;
   // Do not reveal the old intermediate surface between connection and shell ACK.
@@ -391,19 +461,21 @@ window.addEventListener("message", async (event) => {
 frame.addEventListener("load", () => {
   if (locked) return;
   sendConnection();
-  publishShell();
+  if (shellPending) postStudio(shellPending);
 });
 if (window.parent !== window) window.parent.postMessage({ type: "sources:studio-host-ready", version: 1 }, location.origin);
 
 async function refreshMetadata() {
   if (locked || connectionPending) return;
+  const read = metadataRead = rounds.capture();
+  const isCurrent = () => !locked && metadataRead === read && read();
   try {
-    const fresh = await api("/api/studio/groups");
-    if (locked) return;
+    const fresh = await api("/api/studio/groups", undefined, isCurrent);
+    if (!isCurrent()) return;
     updateMetadata(fresh);
     publishShell();
   } catch (error) {
-    if (locked) return;
+    if (!isCurrent()) return;
     viewer = { displayName: viewer.displayName, balance: null };
     if (!resaveHint) message.textContent = error.message;
     publishShell();
