@@ -268,6 +268,7 @@ async function connect(groupId, request) {
   rounds.connectionChanged();
   const pending = connectionPending = { groupId,
     requestId: request?.requestId, revision: request?.revision,
+    bootstrap: shellRevision === 0,
     restoreOnly: request?.restoreOnly === true, config: null };
   const isCurrent = () => !locked && connectionPending === pending;
   select.disabled = true;
@@ -330,9 +331,13 @@ function studioReady() {
   // Once a child has issued a switch, an unnumbered ready cannot be a
   // remaining startup notice. Do not keep showing a fresh child while the
   // prior switch was pending. Duplicate startup ready needs no visual reset.
-  const abandonedSelection = Boolean(connectionPending?.requestId || selectionUncertain);
+  // Only the first, pre-shell bootstrap belongs to the Portal rather than a
+  // delivery round. A later retry has no client request ID either, but its
+  // result must not reach a new receiver or renew/clear that receiver's session.
+  const abandonedConnection = connectionPending && !connectionPending.bootstrap;
+  const abandonedSelection = Boolean(abandonedConnection || selectionUncertain);
   rounds.restart();
-  if (connectionPending?.requestId) {
+  if (abandonedConnection) {
     connectionPending = null;
     clearInterval(connectionTimer);
   }
@@ -341,6 +346,14 @@ function studioReady() {
   appliedShellRevision = 0;
   selectionUncertain = false;
   handledRequests.clear();
+  if (abandonedSelection && !confirmedConfig) {
+    selectionUncertain = true;
+    recoveringPeer = true;
+    frame.hidden = true;
+    setIntegrated(false);
+    recoverView("工作台已重新加载，请重试连接。已有作品与草稿会保留。");
+    return;
+  }
   if (abandonedSelection && !resaveHint) {
     recoveringPeer = true;
     frame.hidden = true;

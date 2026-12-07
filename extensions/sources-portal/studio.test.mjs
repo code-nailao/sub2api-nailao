@@ -420,6 +420,50 @@ test('non-stale connection failures keep the released wording', async () => {
   assert.equal(f.calls.filter((call) => call.path.endsWith('/connection')).length, 2);
 });
 
+for (const status of [409, 401, 200]) {
+  test(`Studio restart retires an unnumbered recovery response (${status}) without replay`, async () => {
+    let finish, requests = 0;
+    const deferred = new Promise((resolve) => { finish = resolve; });
+    const f = await fixture({ connection: (options, config) => {
+      requests++;
+      if (requests === 1) return { ok: false, status: 503 };
+      if (requests === 2) return deferred;
+      return { ok: true, status: 200, data: config(options.body.group_id) };
+    } });
+    f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
+    f.retry.onclick();
+    await flush();
+    const request = f.calls.filter((call) => call.path.endsWith('/connection')).at(-1);
+    assert.equal(request.options.isCurrent(), true);
+
+    f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
+    assert.equal(request.options.isCurrent(), false);
+    // The released client sends another ready after its store initializes.
+    // It must not replace explicit recovery with an empty integrated shell.
+    f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
+    assert.equal(f.document.body.dataset.state, 'recovery');
+    assert.equal(f.retry.disabled, false);
+    const before = f.message.textContent;
+    finish(status === 409 ? staleConnection : status === 401
+      ? { ok: false, status, data: { error: 'admin_login_required' } }
+      : { ok: true, status, data: { selectedConnectionId: 'group-26' } });
+    await flush();
+    assert.equal(f.message.textContent, before);
+    assert.equal(f.retry.textContent, '重试连接');
+    assert.equal(f.locked, false);
+    assert.equal(requests, 2);
+    assert.equal(f.last('sub2api:image-studio-config'), undefined);
+
+    f.retry.onclick();
+    await flush();
+    await f.ackConnection();
+    await f.ackShell();
+    assert.equal(requests, 3);
+    assert.equal(f.document.body.dataset.state, 'ready');
+    assert.equal(f.values.get('sources:studio:last-group:9'), '26');
+  });
+}
+
 test('a new Studio ready before iframe load abandons the old custom selection and restores the acknowledged group', async () => {
   let finish;
   const deferred = new Promise((resolve) => { finish = resolve; });
