@@ -531,7 +531,7 @@
     },
     {
       "path": "backend/internal/handler/admin/account_wallet.go",
-      "sha256": "501a617db294e8a9c379d9c88eb3f867c051d18ac0575d1971b42df7fd2dffc2",
+      "sha256": "7a8f6ff3610b811cecf7f9f69a23ea89c0e09910e1afc085d4f500c168984089",
       "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also exposes the read-only wallet overview endpoint. Adds an admin-only endpoint that changes only an overview row's display name; account names, wallet membership, balances and alert rules stay untouched. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Supports selectable overview consumption windows, summed member usage and independent coverage targets.",
       "features": [
         "account_wallet_refresh",
@@ -2314,7 +2314,7 @@
         "model_plaza_reference_prices",
         "account_wallet_overview"
       ],
-      "sha256": "38bca9e69065b38e8ce6378b13508fffb8f1702208be0ec9bd4911e31d075abe",
+      "sha256": "c0d9e0bb48f58dcdc705d62c4f9016710cee40d53705300a3b68f852016bc7c1",
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename."
     },
     {
@@ -2420,7 +2420,7 @@
     },
     {
       "path": "backend/internal/service/account_wallet.go",
-      "sha256": "e7b0e57668eeeedbf51eb9d8ff162ab1e4db1370c9ec87d42123d85faad19d34",
+      "sha256": "694c42ad254ce8c5c9ebf01ce8a6c8288f9c5e9c35fa3ab2bda37680149c0bed",
       "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also holds the sample store used to persist successful reads. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction.",
       "features": [
         "account_wallet_refresh",
@@ -5265,7 +5265,7 @@
       "features": [
         "admin_channel_list_group_order"
       ],
-      "sha256": "fa8281f11472aa2688688815d9c710f51b54bf85cde187622223f5c304230cb8",
+      "sha256": "32d401d2a86230316619dc5655ac32477fcc23b7b5db5828a2ae3013c1094a95",
       "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
@@ -5311,7 +5311,7 @@
       "features": [
         "admin_channel_list_group_order"
       ],
-      "sha256": "6c0fb9812d4c4fdc9c2ee349cbdef1e361fc4c7175274d4800e362e5b3c2d67c",
+      "sha256": "3f09272a743ccffe0e05ba74dff89f158cb860ee3b6498f5145dcc45fb55aa86",
       "reason": "Regression tests for clearSort(): it clears the active column, emits no sort event and does not persist, and the default sort behaviour is unchanged when it is not called."
     },
     {
@@ -5627,7 +5627,7 @@
         "account_upstream_balance",
         "account_wallet_refresh"
       ],
-      "sha256": "c71e47b07829d15d3020d24c45eda07eba1b9d19e53fdef05b8725297ed7e36c",
+      "sha256": "ede4772ed62be4d7ade04f4c6e425e2c22a554ca3077a8dd3595e0dcdbc5bbc5",
       "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Tests for this behaviour. Supports selectable overview consumption windows, summed member usage and independent coverage targets."
     },
     {
@@ -6200,7 +6200,7 @@
         "media_engine_native_boundary",
         "account_wallet_overview"
       ],
-      "sha256": "9b0e252963fed7a23d0451ca5c68965f2ce2606636513e8bc82adcb0669a925f",
+      "sha256": "b4bc5742266f4776c53c5659a934fa06f5d62151c9b4ce3c9ddaa68dd2e07fcc",
       "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry."
     },
     {
@@ -7321,7 +7321,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "1a6518d724bdecd402a65e29c7e3ad4b28cee708c75f2545a5c77594a735d804",
+      "sha256": "4814d8e091971cae810de9ddc4fc987b7f31aa2894f20c412502b6d71066b39b",
       "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7329,7 +7329,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "7d0d2a6cc270d171bd45a6b7494ba0e44c7ac2fffcfe0a6d61d2f7e7afc1ca5d",
+      "sha256": "3544c53be644030acd331e466630119ba38cd32e13e731dca0e202af4eb64f01",
       "reason": "Covers rate estimation damping, measured-rate handling, site grouping and urgency ordering for the wallet overview. Also covers group roll-up and display-name rename behavior. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7346,7 +7346,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "000c65bbc1ce1470b74bdf94d3f0a2e58be51cd6e889f4df4e1480587a57d464",
+      "sha256": "20eae27509155057df9efd92dca67722781d5b7f53db940dd8d71207fb62a352",
       "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7354,7 +7354,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "85e3032c9fde09ec473a785294c45164f590ed3f3c00acdad89c5c9c2676db9b",
+      "sha256": "4e7c83f769a62d77070b4b332b8b4be279e91f837d49fcb05f9dd9307eff3649",
       "reason": "Client types and display helpers for the wallet overview, including operator-chosen shortfall targets and per-row severity. Adds group and schedulability fields, the display-name rename call and group ordering helpers. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7362,7 +7362,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "fe3964ae752858fdd45b7c4e3cd70a28acfb7fcb3d94c58b171c123eba00cff3",
+      "sha256": "eaacc288b13556a7f71ede8583ac1ecc31b0dd00b1ca2bfbf530fa4ba6902797",
       "reason": "English copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7370,7 +7370,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "85bb4eb4024aae37038ab090a0c17995859e42a9ac6f44bcb3e72f2f79b8fb17",
+      "sha256": "c5e2e399505552aa5dade9e27ef4e56af35b606e4563c9bca3ed227a7e6c974d",
       "reason": "Chinese copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7379,7 +7379,7 @@
         "account_wallet_overview"
       ],
       "reason": "Covers group union and primary selection, grouped ordering, member status roll-up, target normalization, shortfall, hours text and severity for the wallet overview. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
-      "sha256": "b17bbbad601b69d620df5c935edadccaeb51f16b2690c03d7d3857b703e07d45"
+      "sha256": "1fa93cdc9b64a3537c9da64d5e2d1c1e3b52c01c9b3f77b05e9b2a451a1be717"
     },
     {
       "path": "backend/internal/handler/dto/account_mapper_redact_test.go",
@@ -7610,7 +7610,7 @@
       "features": [
         "upstream_wallet_overview"
       ],
-      "sha256": "81f44e1113ac8bbe0941d02353cca3b9a6cc02e43d608caf6f792fd83b67444d",
+      "sha256": "def9864bb8dd980e34890f2db6b088b8becaf60cbe649d0179ac5fc122a650da",
       "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation."
     },
     {
@@ -7618,8 +7618,104 @@
       "features": [
         "upstream_wallet_overview"
       ],
-      "sha256": "ff5ee060dbe41ac68921129d6acf5d146b804457bfaa96745cdac0c43d1aacb8",
+      "sha256": "4d67176e4f773a69e12f0d680382e54411bd238f09cc9f93ad95be1450f1104c",
       "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation."
+    },
+    {
+      "path": "frontend/src/components/account/AccountUsageCell.vue",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "af282728b1d02b1dd124c36c73b0af8681c6ffe6b82b89e0ddacfe5616076cab",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/handler/admin/account_wallet_overview_channels.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "8bb076fc32db2369e9b1ee6b93ca2bfd488ad1dfe118fd8628185b16b7e5ae22",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/handler/admin/account_wallet_overview_channels_test.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "8a40dc71cb117f7381d9474edde7f11d66c0faeeb28de7dbcfff8fdbb74bf477",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/handler/admin/account_wallet_overview_handler_test.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "2831b1ceae894e9a06fda04ff1962004bfa25e9ff57b0bb56daba875b94cf7dd",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/repository/account_wallet_overview_channels_integration_test.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "60dfdc5d78e815c03091ad3e63cdb197460e90ebcc5daf41469e9891b70b2952",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/server/routes/account_wallet_overview_channels_routes_test.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "9f4b09e0d1cabe42de03f49296dd72905f73afe0b025e56b7cbfb4637f2bfaba",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/service/account_wallet_overview_channels.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "abfa7c1bcc8af31764efc99c70c8bdd7b8600f26787a5fadfea0b0b724b88b2f",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/service/account_wallet_overview_channels_test.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "e6e1c0a4c94947a780c8d5a7b0202e3d3106cb0ece34f58ec61ef04ddb3f0951",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "frontend/src/components/account/AccountUsageStatsBadges.vue",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "541c2596520af97a9217c3941b39a8321e7f5ea7cd77dc3ccfe28ef598fd6a10",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/WalletGroupLabel.vue",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "76ff47754d742254305784757de2662c79f2bc17559e972980a1f63796a8316e",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/__tests__/channelMetrics.spec.ts",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "e2de831141590a8d37e85f48bf6ec40c0be413005c4fd5701e2ca9e24cbf52e8",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/channelMetrics.ts",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "6489797b8ba0284ccb6e2dc85830cc703a3bd4eba383092e5f038be6cf031d91",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
     }
   ],
   "scope": [

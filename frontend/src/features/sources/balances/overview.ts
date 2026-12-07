@@ -62,6 +62,7 @@ export interface WalletOverviewRow {
 
 export interface WalletOverview {
   rate_hours?: number
+  cost_reference_included?: boolean
   generated_at: string
   refresh_every_seconds: number
   window_hours: number
@@ -78,7 +79,9 @@ export interface WalletOverview {
 
 export const balanceOverviewAPI = {
   async overview(signal?: AbortSignal, rateHours = 0): Promise<WalletOverview> {
-    const { data } = await apiClient.get<WalletOverview>('/admin/accounts/wallet-overview', { signal, params: { rate_hours: rateHours }, timeout: 20000 })
+    const { data } = await apiClient.get<WalletOverview>('/admin/accounts/wallet-overview', {
+      signal, params: { rate_hours: rateHours, include_cost_reference: false }, timeout: 20000
+    })
     return data
   },
   /** Renames only the overview label; membership, balances and alerts stay untouched. */
@@ -143,8 +146,12 @@ function observedWalletRate(row: WalletOverviewRow, now: number) {
   return amount === null ? null : { amount, rate }
 }
 
+export function walletObservedRatePerHour(row: WalletOverviewRow, now = Date.now()): number | null {
+  return observedWalletRate(row, now)?.rate ?? null
+}
+
 export function walletNoObservedDebit(row: WalletOverviewRow, now = Date.now()): boolean {
-  return observedWalletRate(row, now)?.rate === 0
+  return walletObservedRatePerHour(row, now) === 0
 }
 
 function walletRunway(row: WalletOverviewRow, now: number) {

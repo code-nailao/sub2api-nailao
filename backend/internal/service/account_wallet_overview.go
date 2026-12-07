@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"net"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,11 +24,12 @@ var ErrWalletRowNotFound = infraerrors.NotFound("wallet_overview_row", "Upstream
 // never edits accounts and never touches billing.
 
 const (
-	walletOverviewWindow       = 72 * time.Hour
-	walletOverviewStaleAfter   = 15 * time.Minute
-	walletOverviewMeasuredMinH = 6.0
-	walletOverviewMeasuredMinP = 8
-	walletOverviewUsageUnit    = "USD"
+	walletOverviewWindow          = 72 * time.Hour
+	walletOverviewStaleAfter      = 15 * time.Minute
+	walletOverviewMaxSampleGap    = 20 * time.Minute
+	walletOverviewSampleTolerance = time.Microsecond
+	walletOverviewMeasuredMinP    = 8
+	walletOverviewUsageUnit       = "USD"
 )
 
 type WalletHourlyCost struct {
@@ -122,12 +124,13 @@ type WalletOverviewSummary struct {
 }
 
 type WalletOverview struct {
-	RateHours    int                   `json:"rate_hours"`
-	GeneratedAt  time.Time             `json:"generated_at"`
-	RefreshEvery int                   `json:"refresh_every_seconds"`
-	WindowHours  int                   `json:"window_hours"`
-	Summary      WalletOverviewSummary `json:"summary"`
-	Rows         []WalletOverviewRow   `json:"rows"`
+	RateHours             int                   `json:"rate_hours"`
+	GeneratedAt           time.Time             `json:"generated_at"`
+	RefreshEvery          int                   `json:"refresh_every_seconds"`
+	WindowHours           int                   `json:"window_hours"`
+	CostReferenceIncluded bool                  `json:"cost_reference_included"`
+	Summary               WalletOverviewSummary `json:"summary"`
+	Rows                  []WalletOverviewRow   `json:"rows"`
 }
 
 type walletOverviewInput struct {
@@ -137,7 +140,7 @@ type walletOverviewInput struct {
 	Registry  WalletRegistry
 	Snapshots []AccountWalletSnapshot
 	Samples   map[int64][]WalletBalanceSample
-	Hourly    map[int64][]WalletHourlyCost
+	Hourly    map[int64][]WalletHourlyCost // nil unless the legacy cost reference loaded successfully
 	Requests  map[int64]int64
 }
 
@@ -183,12 +186,13 @@ func BuildWalletOverview(in walletOverviewInput) WalletOverview {
 		}
 	}
 	return WalletOverview{
-		GeneratedAt:  now,
-		RateHours:    in.RateHours,
-		RefreshEvery: int(AccountWalletRefreshInterval.Seconds()),
-		WindowHours:  int(walletOverviewWindow.Hours()),
-		Summary:      summary,
-		Rows:         rows,
+		GeneratedAt:           now,
+		RateHours:             in.RateHours,
+		RefreshEvery:          int(AccountWalletRefreshInterval.Seconds()),
+		WindowHours:           int(walletOverviewWindow.Hours()),
+		CostReferenceIncluded: in.Hourly != nil,
+		Summary:               summary,
+		Rows:                  rows,
 	}
 }
 
@@ -240,9 +244,11 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 		row.Name = strings.TrimSpace(alias.Name)
 		row.NameStale = false
 	}
-	row.Cost1h, row.Cost6h, row.Cost24h, row.Cost72h = walletCosts(members, hourly)
-	for _, a := range members {
-		row.Requests24h += in.Requests[a.ID]
+	if in.Hourly != nil {
+		row.Cost1h, row.Cost6h, row.Cost24h, row.Cost72h = walletCosts(members, hourly)
+		for _, a := range members {
+			row.Requests24h += in.Requests[a.ID]
+		}
 	}
 	rateBalance := row.Balance
 	if kind == "candidate" {
@@ -533,16 +539,16 @@ func walletCosts(members []*Account, hourly map[int64][]float64) (h1, h6, h24, h
 
 func walletRate(members []*Account, balance *WalletOverviewBalance, in walletOverviewInput,
 	hourly map[int64][]float64) (rate *float64, unit, source, window string, sampleHours float64) {
-	// Only use balance history from the account and upstream wallet whose
-	// snapshot is shown. A different member or source may use another unit.
-	if _, fresh := walletFreshAmount(balance, in.Now); fresh && balance.sampleAccountID > 0 {
-		if measured, ok := estimateMeasuredRate(in.Samples[balance.sampleAccountID], balance.sampleIdentity,
-			balance.Unit, balance.balanceAccountID, in.Now, in.RateHours); ok {
+	if balance != nil {
+		if measured, ok := estimateMeasuredRate(in.Samples[balance.sampleAccountID], balance, in.Now, in.RateHours); ok {
 			return &measured.perHour, strings.TrimSpace(balance.Unit), "measured", measured.window, measured.hours
 		}
 	}
 
 	// Account statistics across members are a cost reference, not a wallet debit.
+	if len(hourly) == 0 {
+		return nil, "", "none", "", 0
+	}
 	series := make([]float64, int(walletOverviewWindow.Hours()))
 	for _, a := range members {
 		values := hourly[a.ID]
@@ -563,11 +569,12 @@ func walletRate(members []*Account, balance *WalletOverviewBalance, in walletOve
 }
 
 func walletDerive(row *WalletOverviewRow, now time.Time) {
-	remaining, fresh := walletFreshAmount(row.Balance, now)
+	amount, fresh := walletFreshAmount(row.Balance, now)
 	if row.Kind != "candidate" && fresh && row.RateSource == "measured" && row.RatePerHour != nil &&
 		row.RateUnit != "" && row.RateUnit == strings.TrimSpace(row.Balance.Unit) {
 		rate := *row.RatePerHour
 		if rate > 0 && !math.IsInf(rate, 0) {
+			remaining, _ := amount.Float64()
 			hours := math.Max(remaining, 0) / rate
 			if !math.IsInf(hours, 0) {
 				row.HoursRemaining = &hours
@@ -592,11 +599,9 @@ func walletDerive(row *WalletOverviewRow, now time.Time) {
 		row.Reasons = append(row.Reasons, "wallet_name_legacy")
 	}
 	if fresh && row.AlertThreshold != "" && row.AlertUnit != "" && row.Balance.Unit == row.AlertUnit {
-		if amount, ok := new(big.Rat).SetString(row.Balance.Remaining); ok {
-			if threshold, ok := new(big.Rat).SetString(row.AlertThreshold); ok && threshold.Sign() >= 0 && amount.Cmp(threshold) <= 0 {
-				row.BelowThreshold = true
-				row.Reasons = append(row.Reasons, "below_alert_threshold")
-			}
+		if threshold, ok := boundedWalletDecimal(row.AlertThreshold); ok && threshold.Sign() >= 0 && amount.Cmp(threshold) <= 0 {
+			row.BelowThreshold = true
+			row.Reasons = append(row.Reasons, "below_alert_threshold")
 		}
 	}
 	row.NeedsAttention = walletContainsAny(row.Reasons,
@@ -616,18 +621,14 @@ func walletContainsAny(list []string, wanted ...string) bool {
 	return false
 }
 
-func walletFreshAmount(b *WalletOverviewBalance, now time.Time) (float64, bool) {
+func walletFreshAmount(b *WalletOverviewBalance, now time.Time) (*big.Rat, bool) {
 	if b == nil || b.Stale || b.CheckedAt == nil || b.CheckedAt.IsZero() ||
 		b.CheckedAt.After(now) || now.Sub(*b.CheckedAt) > walletOverviewStaleAfter ||
 		b.Error != "" || strings.TrimSpace(b.Unit) == "" ||
 		(b.Status != "ready" && b.Status != "ok" && b.Status != "low") {
-		return 0, false
+		return nil, false
 	}
-	v, err := strconv.ParseFloat(b.Remaining, 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0, false
-	}
-	return v, true
+	return boundedWalletDecimal(b.Remaining)
 }
 
 func sortOverviewRows(rows []WalletOverviewRow) {
@@ -745,75 +746,101 @@ type measuredRate struct {
 	hours   float64
 }
 
-// estimateMeasuredRate sums only decreases between consecutive readings in the
-// current wallet's unit. Unit or identity changes break the chain, as do gaps.
-// Recharges reset the reference amount without counting as consumption.
-func estimateMeasuredRate(samples []WalletBalanceSample, identity, unit string, balanceAccountID int64, now time.Time, rateHours int) (measuredRate, bool) {
-	unit = strings.TrimSpace(unit)
-	if identity == "" || unit == "" || !ValidWalletRateHours(rateHours) {
+type walletRateObservation struct {
+	at     time.Time
+	amount *big.Rat
+}
+
+// Start with the latest observation, and only use the uninterrupted history of
+// the wallet and channel that produced the displayed balance.
+func estimateMeasuredRate(samples []WalletBalanceSample, balance *WalletOverviewBalance, now time.Time, rateHours int) (measuredRate, bool) {
+	if len(samples) < walletOverviewMeasuredMinP || !ValidWalletRateHours(rateHours) ||
+		balance == nil || balance.sampleAccountID <= 0 || balance.sampleIdentity == "" {
 		return measuredRate{}, false
 	}
-	window := rateHours
-	if window == 0 {
-		window = 24
+	amount, fresh := walletFreshAmount(balance, now)
+	if !fresh {
+		return measuredRate{}, false
 	}
-	type point struct {
-		at     time.Time
-		amount float64
-		valid  bool
+	windows := []int{rateHours}
+	if rateHours == 0 {
+		windows = []int{24, 6, 1}
 	}
-	start := now.Add(-time.Duration(window) * time.Hour)
-	points := make([]point, 0, len(samples))
-	for _, s := range samples {
-		if s.CheckedAt.Before(start) || s.CheckedAt.After(now) {
-			continue
+	before := func(a, b WalletBalanceSample) int { return a.CheckedAt.Compare(b.CheckedAt) }
+	if !slices.IsSortedFunc(samples, before) {
+		samples = slices.Clone(samples)
+		slices.SortFunc(samples, before)
+	}
+	latest := samples[len(samples)-1]
+	// The snapshot may carry nanoseconds; PostgreSQL samples have microsecond
+	// precision. Do not fall back to an older reading if this one differs.
+	if latest.CheckedAt.After(now) || latest.CheckedAt.Sub(*balance.CheckedAt).Abs() > walletOverviewSampleTolerance {
+		return measuredRate{}, false
+	}
+	start := now.Add(-time.Duration(windows[0]) * time.Hour)
+	segment := make([]walletRateObservation, 0, len(samples))
+	for i := len(samples) - 1; i >= 0; i-- {
+		s := samples[i]
+		if s.CheckedAt.Before(start) || (i > 0 && s.CheckedAt.Equal(samples[i-1].CheckedAt)) ||
+			s.AccountID != balance.sampleAccountID || s.Identity != balance.sampleIdentity ||
+			s.BalanceAccountID != balance.balanceAccountID || s.Unit != balance.Unit {
+			break
 		}
-		p := point{at: s.CheckedAt}
-		if s.Identity == identity && s.BalanceAccountID == balanceAccountID && strings.TrimSpace(s.Unit) == unit {
-			amount, err := strconv.ParseFloat(s.Remaining, 64)
-			if err == nil && !math.IsNaN(amount) && !math.IsInf(amount, 0) {
-				p.amount, p.valid = amount, true
-			}
+		if len(segment) > 0 && segment[len(segment)-1].at.Sub(s.CheckedAt) > walletOverviewMaxSampleGap {
+			break
 		}
-		points = append(points, p)
+		v, valid := boundedWalletDecimal(s.Remaining)
+		if !valid || (len(segment) == 0 && v.Cmp(amount) != 0) {
+			break
+		}
+		segment = append(segment, walletRateObservation{at: s.CheckedAt, amount: v})
 	}
-	if len(points) < walletOverviewMeasuredMinP {
-		return measuredRate{}, false
+	for _, window := range windows {
+		if rate, ok := measureWalletSegment(segment, now, window); ok {
+			return rate, true
+		}
 	}
-	sort.Slice(points, func(i, j int) bool { return points[i].at.Before(points[j].at) })
-	if !points[len(points)-1].valid {
-		return measuredRate{}, false
-	}
-	burn := 0.0
-	elapsed := time.Duration(0)
-	var lastIncluded time.Time
+	return measuredRate{}, false
+}
+
+// Recharges hide any debit in that interval, so exclude its time as well as its
+// amount. An unchanged balance is a valid interval with no observed debit.
+func measureWalletSegment(segment []walletRateObservation, now time.Time, window int) (measuredRate, bool) {
+	var burn, debit big.Rat
+	var elapsed time.Duration
+	var newestIncluded time.Time
+	adjacent := false
 	included := 0
-	for i := 1; i < len(points); i++ {
-		prev, curr := points[i-1], points[i]
-		gap := curr.at.Sub(prev.at)
-		if !prev.valid || !curr.valid || gap <= 0 || gap > 20*time.Minute {
+	start := now.Add(-time.Duration(window) * time.Hour)
+	for i := 1; i < len(segment); i++ {
+		curr, prev := segment[i-1], segment[i]
+		if prev.at.Before(start) {
+			break
+		}
+		cmp := curr.amount.Cmp(prev.amount)
+		if cmp > 0 {
+			adjacent = false
 			continue
 		}
-		if curr.amount < prev.amount {
-			burn += prev.amount - curr.amount
+		if cmp < 0 {
+			burn.Add(&burn, debit.Sub(prev.amount, curr.amount))
 		}
-		elapsed += gap
-		if !prev.at.Equal(lastIncluded) {
+		elapsed += curr.at.Sub(prev.at)
+		if newestIncluded.IsZero() {
+			newestIncluded = curr.at
+		}
+		if !adjacent {
 			included++
 		}
 		included++
-		lastIncluded = curr.at
+		adjacent = true
 	}
-	hours := elapsed.Hours()
-	minimumHours := min(walletOverviewMeasuredMinH, float64(window)*.75)
-	if included < walletOverviewMeasuredMinP || hours < minimumHours || now.Sub(lastIncluded) > walletOverviewStaleAfter {
+	minimum := min(6*time.Hour, time.Duration(window)*time.Hour*3/4)
+	if included < walletOverviewMeasuredMinP || elapsed < minimum || now.Sub(newestIncluded) > walletOverviewStaleAfter {
 		return measuredRate{}, false
 	}
-	rate := burn / hours
-	if math.IsNaN(rate) || math.IsInf(rate, 0) {
-		return measuredRate{}, false
-	}
-	return measuredRate{perHour: rate, window: strconv.Itoa(window) + "h", hours: hours}, true
+	rate, _ := burn.Quo(&burn, debit.SetFrac64(int64(elapsed), int64(time.Hour))).Float64()
+	return measuredRate{perHour: rate, window: strconv.Itoa(window) + "h", hours: elapsed.Hours()}, true
 }
 
 func medianOf(values []float64) float64 {
@@ -1006,6 +1033,16 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time, selected
 	if len(selectedHours) > 0 {
 		rateHours = selectedHours[0]
 	}
+	return s.getOverview(ctx, now, rateHours, true)
+}
+
+// GetBalances omits the legacy 72-hour local cost reference and request counts.
+// Observed wallet balances and their measured rates are unchanged.
+func (s *WalletOverviewService) GetBalances(ctx context.Context, now time.Time, rateHours int) (WalletOverview, error) {
+	return s.getOverview(ctx, now, rateHours, false)
+}
+
+func (s *WalletOverviewService) getOverview(ctx context.Context, now time.Time, rateHours int, includeCostReference bool) (WalletOverview, error) {
 	if !ValidWalletRateHours(rateHours) {
 		return WalletOverview{}, infraerrors.BadRequest("invalid_rate_hours", "Unsupported rate window")
 	}
@@ -1031,7 +1068,7 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time, selected
 		return WalletOverview{}, err
 	}
 	in := walletOverviewInput{RateHours: rateHours, Now: now, Accounts: accounts, Registry: registry, Snapshots: snapshots,
-		Samples: map[int64][]WalletBalanceSample{}, Hourly: map[int64][]WalletHourlyCost{}, Requests: map[int64]int64{}}
+		Samples: map[int64][]WalletBalanceSample{}}
 	if len(ids) > 0 && s.samples != nil {
 		samples, err := s.samples.Since(ctx, ids, now.Add(-walletOverviewWindow))
 		if err == nil {
@@ -1040,12 +1077,14 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time, selected
 			}
 		}
 	}
-	if len(ids) > 0 {
+	if includeCostReference && len(ids) > 0 {
 		if reader, ok := s.usage.(interface {
 			GetAccountHourlyCosts(context.Context, []int64, time.Time, time.Time) ([]WalletHourlyCost, error)
 		}); ok {
 			hourly, err := reader.GetAccountHourlyCosts(ctx, ids, walletHourlyStart(now), now)
 			if err == nil {
+				in.Hourly = make(map[int64][]WalletHourlyCost)
+				in.Requests = make(map[int64]int64)
 				last24 := now.Add(-24 * time.Hour)
 				for _, row := range hourly {
 					in.Hourly[row.AccountID] = append(in.Hourly[row.AccountID], row)
@@ -1104,8 +1143,8 @@ func (s *WalletOverviewService) Rename(ctx context.Context, key, name string, ad
 	})
 }
 
-// Use only a configured balance origin. Calling endpoints may be private IPs or
-// API-only hosts and must not be guessed as a browser destination.
+// Prefer the configured balance site. Automatic Sub queries use the calling
+// origin; expose that exact HTTPS domain without guessing a website for an IP.
 func walletOverviewQueryURL(members []*Account, profile *ManagedWallet, registry WalletRegistry) string {
 	if profile != nil && profile.Provider == "new" {
 		source, ok := registry.Sources[profile.SourceID]
@@ -1119,7 +1158,15 @@ func walletOverviewQueryURL(members []*Account, profile *ManagedWallet, registry
 		if profile != nil && member.ID != profile.RepresentativeID {
 			continue
 		}
-		normalized, err := NormalizeAccountWalletURL(accountWalletCustomURL(member))
+		raw := accountWalletCustomURL(member)
+		if raw == "" {
+			raw = accountWalletCallURL(member)
+			parsed, err := url.Parse(raw)
+			if err != nil || net.ParseIP(parsed.Hostname()) != nil {
+				continue
+			}
+		}
+		normalized, err := NormalizeAccountWalletURL(raw)
 		if err == nil {
 			return normalized
 		}

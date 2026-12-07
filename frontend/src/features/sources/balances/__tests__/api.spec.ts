@@ -73,10 +73,12 @@ describe('six-minute wallet polling', () => {
 })
 
 describe('overview rate window transport', () => {
-  it('sends the selected window to the read-only overview endpoint', async () => {
+  it('sends the selected window and excludes local cost references from the overview', async () => {
     client.get.mockResolvedValue({ data: { rows: [], rate_hours: 6 } })
     const controller = new AbortController()
     await balanceOverviewAPI.overview(controller.signal, 6)
-    expect(client.get).toHaveBeenLastCalledWith('/admin/accounts/wallet-overview', { signal: controller.signal, params: { rate_hours: 6 }, timeout: 20000 })
+    expect(client.get).toHaveBeenLastCalledWith('/admin/accounts/wallet-overview', {
+      signal: controller.signal, params: { rate_hours: 6, include_cost_reference: false }, timeout: 20000
+    })
   })
 })

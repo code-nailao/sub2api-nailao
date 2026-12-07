@@ -102,6 +102,42 @@ describe('DataTable', () => {
     expect(wrapper.findAll('tbody tr[aria-hidden="true"]')).toHaveLength(0)
   })
 
+  it('keeps adjacent rows together and renders only one spanning cell', () => {
+    const columns = [{ key: 'wallet', label: 'Wallet' }, { key: 'member', label: 'Channel' }]
+    const data = [{ id: 1, wallet: 'Shared', member: 'Primary' }, { id: 2, wallet: 'Shared', member: 'Secondary' }]
+    const wrapper = mount(DataTable, {
+      props: {
+        rowKey: 'id', columns, data, virtualizeThreshold: 1,
+        cellRowspan: (_row, column, index) => column.key === 'wallet' ? (index === 0 ? 2 : 0) : 1
+      },
+      slots: {
+        'before-row': '<template #before-row="{ row, columnCount }"><tr v-if="row.id === 1" data-test="group"><td :colspan="columnCount">Sample Fast</td></tr></template>'
+      }
+    })
+
+    expect(wrapper.findAll('tbody tr[data-row-id]')).toHaveLength(2)
+    expect(wrapper.get('tbody [data-test="group"] td').attributes('colspan')).toBe('2')
+    expect(wrapper.get('tbody td[rowspan="2"]').text()).toBe('Shared')
+    expect(wrapper.findAll('tbody tr[data-row-id="2"] td').map(cell => cell.text())).toEqual(['Secondary'])
+    expect((wrapper.vm as any).shouldVirtualize).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not duplicate the covered field in mobile cards', () => {
+    stubMobileMatchMedia()
+    const wrapper = mount(DataTable, {
+      props: {
+        rowKey: 'id', columns: [{ key: 'wallet', label: 'Wallet' }, { key: 'member', label: 'Channel' }],
+        data: [{ id: 1, wallet: 'Shared', member: 'Primary' }, { id: 2, wallet: 'Shared', member: 'Secondary' }],
+        cellRowspan: (_row, column, index) => column.key === 'wallet' ? (index === 0 ? 2 : 0) : 1
+      }
+    })
+
+    expect(wrapper.findAll('[data-field="wallet"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-field="member"]')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('switches to windowed rendering once row count exceeds virtualizeThreshold', async () => {
     const data = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, name: `Row ${i + 1}` }))
     const wrapper = mount(DataTable, {

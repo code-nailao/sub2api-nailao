@@ -33,6 +33,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/features/channel-monitor-v2/__tests__/monitorZoom.spec.ts \
 	src/features/sources/balances/__tests__/overview.spec.ts \
 	src/features/sources/balances/__tests__/rename.spec.ts \
+	src/features/sources/balances/__tests__/channelMetrics.spec.ts \
 	src/components/admin/channel/__tests__/PricingEntryCard.modelDefaultPrice.spec.ts
 
 # 一键编译前后端
