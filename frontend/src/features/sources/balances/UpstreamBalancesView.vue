@@ -251,18 +251,17 @@
           </template>
 
           <template #cell-hours="{ row }">
-            <p class="text-base font-semibold tabular-nums" :class="hoursTone(row)" :title="rateUnitHint(row)">
+            <p class="text-base font-semibold tabular-nums" :class="hoursTone(row)" :title="runwayHint(row)">
               {{ hoursLabel(row) }}
             </p>
-            <div v-if="hoursText(row) !== null" class="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
+            <div v-if="walletRunwayHours(row, balanceNow) !== null" class="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
               <div
                 class="h-full rounded-full transition-all"
                 :class="barTone(row)"
-                :style="{ width: coveragePercent(row, coverageTarget) + '%' }"
+                :style="{ width: coveragePercent(row, coverageTarget, balanceNow) + '%' }"
               />
             </div>
-            <p v-if="hoursText(row) !== null" class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.coverageTarget', { hours: targetHoursLabel(coverageTarget) }) }}</p>
-            <p v-else-if="walletRateUnitMismatch(row)" class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.rateUnitMismatch') }}</p>
+            <p v-if="walletRunwayHours(row, balanceNow) !== null" class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.coverageTarget', { hours: targetHoursLabel(coverageTarget) }) }}</p>
           </template>
 
           <template #cell-shortfall="{ row }">
@@ -272,7 +271,7 @@
                 :key="item.hours"
                 class="whitespace-nowrap"
                 :title="item.value === null
-                  ? rateUnitHint(row) || t('upstreamBalances.noRate')
+                  ? runwayHint(row) || t('upstreamBalances.noRate')
                   : item.value <= 0
                     ? t('upstreamBalances.covered')
                     : '+' + estimateText(item.value) + ' ' + (row.balance?.unit || '')"
@@ -289,9 +288,9 @@
 
           <template #cell-alert="{ row }">
             <div class="max-w-[160px] whitespace-normal">
-              <p v-if="row.alert_threshold" class="mb-1 text-xs tabular-nums" :class="row.below_threshold ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
+              <p v-if="row.alert_threshold" class="mb-1 text-xs tabular-nums" :class="walletBelowThreshold(row, balanceNow) ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'">
                 {{ t('upstreamBalances.thresholdValue', { amount: row.alert_threshold, unit: row.alert_unit || '' }) }}
-                <span v-if="row.below_threshold">· {{ t('upstreamBalances.belowThreshold') }}</span>
+                <span v-if="walletBelowThreshold(row, balanceNow)">· {{ t('upstreamBalances.belowThreshold') }}</span>
               </p>
               <p v-else class="mb-1 text-xs text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.noThreshold') }}</p>
               <div class="flex flex-wrap gap-1">
@@ -421,14 +420,16 @@
           v-model="renameName"
           class="input w-full"
           maxlength="160"
+          :disabled="savingThisName"
           :placeholder="renameOriginal"
           @keyup.enter="submitRename"
         />
-        <p v-if="renameError" class="text-xs text-red-600 dark:text-red-400">{{ renameError }}</p>
+        <p v-if="renameError" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ renameError }}</p>
+        <p v-else-if="savingNameKey" role="status" class="text-xs text-gray-500 dark:text-dark-400">{{ t('common.saving') }}</p>
       </div>
       <template #footer>
-        <button class="btn btn-secondary" @click="closeRename">{{ t('common.cancel') }}</button>
-        <button class="btn btn-primary" :disabled="renaming || !renameName.trim()" @click="submitRename">
+        <button class="btn btn-secondary" @click="closeRename">{{ t(savingThisName ? 'common.close' : 'common.cancel') }}</button>
+        <button class="btn btn-primary" :disabled="Boolean(savingNameKey) || !renameName.trim()" @click="submitRename">
           {{ t('common.save') }}
         </button>
       </template>
@@ -439,6 +440,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useIntervalFn } from '@vueuse/core'
 import type { AdminGroup, GroupPlatform } from '@/types'
 import { adminAPI } from '@/api/admin'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -458,6 +460,7 @@ import {
   balanceOverviewAPI,
   coveragePercent,
   estimateText,
+  hasFreshWalletBalance,
   hoursText,
   memberHosts,
   matchesOverviewGroups,
@@ -467,8 +470,11 @@ import {
   normalizeTargetHours,
   primaryGroup,
   rateText,
+  walletBelowThreshold,
+  walletNoObservedDebit,
   walletRateUnit,
   walletRateUnitMismatch,
+  walletRunwayHours,
   rowEnabled,
   rowGroupIDs,
   rowSchedulable,
@@ -519,10 +525,25 @@ const UNGROUPED_FILTER = -1
 const STATUS_FILTERS: StatusFilter[] = ['all', 'enabled', 'disabled', 'schedulable', 'unschedulable']
 const REASON_KEYS = new Set([
   'balance_unknown', 'balance_stale', 'recharge_within_24h', 'below_alert_threshold',
-  'same_site_not_merged', 'ip_linked_unverified', 'wallet_name_legacy', 'no_consumption', 'no_balance_source'
+  'same_site_not_merged', 'ip_linked_unverified', 'wallet_name_legacy', 'no_balance_source'
 ])
 
 const overview = ref<WalletOverview | null>(null)
+const balanceNow = ref(Date.now())
+let overviewReceivedAt = performance.now()
+
+// Use the server clock from the snapshot and advance it while the page is open.
+// A failed refresh must not let an old snapshot keep producing a forecast.
+function updateBalanceClock() {
+  const generatedAt = Date.parse(overview.value?.generated_at ?? '')
+  balanceNow.value = Number.isFinite(generatedAt) ? generatedAt + performance.now() - overviewReceivedAt : Date.now()
+}
+watch(overview, () => {
+  overviewReceivedAt = performance.now()
+  updateBalanceClock()
+}, { flush: 'sync' })
+useIntervalFn(updateBalanceClock, 30_000)
+
 const groups = ref<AdminGroup[]>([])
 const groupsLoaded = ref(false)
 const groupsError = ref(false)
@@ -570,8 +591,11 @@ const renameKey = ref('')
 const renameOriginal = ref('')
 const renameName = ref('')
 const renameError = ref('')
-const renaming = ref(false)
+const savingNameKey = ref('')
+const savingThisName = computed(() => renameKey.value !== '' && renameKey.value === savingNameKey.value)
+let renameDialog = 0
 let controller: AbortController | null = null
+let namesSavedDuringLoad: Map<string, string> | null = null
 let timer: ReturnType<typeof setInterval> | undefined
 
 function loadTargets(): number[] {
@@ -656,19 +680,30 @@ const refreshMinutes = computed(() => Math.max(1, Math.round((overview.value?.re
 async function load(showSpinner = true) {
   controller?.abort()
   const requestController = new AbortController()
+  const savedNames = new Map<string, string>()
   controller = requestController
+  namesSavedDuringLoad = savedNames
   if (showSpinner) loading.value = true
   error.value = ''
   try {
     const result = await balanceOverviewAPI.overview(requestController.signal, rateHours.value)
-    if (controller === requestController) overview.value = result
+    if (controller === requestController) {
+      for (const row of result.rows ?? []) {
+        const name = savedNames.get(row.key)
+        if (name !== undefined) applySavedName(row, name)
+      }
+      overview.value = result
+    }
   } catch (err) {
     if ((err as { name?: string }).name === 'CanceledError' || (err as { name?: string }).name === 'AbortError') return
     if (controller !== requestController) return
     const status = (err as { response?: { status?: number } }).response?.status
     error.value = t(status === 503 ? 'upstreamBalances.unavailable' : 'upstreamBalances.loadFailed')
   } finally {
-    if (controller === requestController) loading.value = false
+    if (controller === requestController) {
+      namesSavedDuringLoad = null
+      loading.value = false
+    }
   }
 }
 
@@ -697,6 +732,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  renameDialog++
   controller?.abort()
   if (timer) clearInterval(timer)
 })
@@ -821,7 +857,7 @@ const tabs = computed(() => [
   { key: 'all' as FilterKey, label: t('upstreamBalances.filterAll'), count: baseRows.value.length },
   { key: 'urgent' as FilterKey, label: t('upstreamBalances.filterUrgent'), count: baseRows.value.filter(isUrgent).length },
   { key: 'unknown' as FilterKey, label: t('upstreamBalances.filterUnknown'), count: baseRows.value.filter(isUnknown).length },
-  { key: 'attention' as FilterKey, label: t('upstreamBalances.summaryAttention'), count: baseRows.value.filter((row) => row.needs_attention).length },
+  { key: 'attention' as FilterKey, label: t('upstreamBalances.summaryAttention'), count: baseRows.value.filter(needsAttention).length },
   { key: 'candidate' as FilterKey, label: t('upstreamBalances.filterCandidate'), count: baseRows.value.filter((row) => row.kind === 'candidate').length }
 ])
 
@@ -829,7 +865,7 @@ const filteredRows = computed(() => {
   const list = baseRows.value
   if (filter.value === 'urgent') return list.filter(isUrgent)
   if (filter.value === 'unknown') return list.filter(isUnknown)
-  if (filter.value === 'attention') return list.filter((row) => row.needs_attention)
+  if (filter.value === 'attention') return list.filter(needsAttention)
   if (filter.value === 'candidate') return list.filter((row) => row.kind === 'candidate')
   return list
 })
@@ -851,7 +887,7 @@ function columnValue(row: WalletOverviewRow, key: string): string | number | nul
     case 'name': return row.name.toLocaleLowerCase()
     case 'balance': return balanceValue(row)
     case 'rate': return row.rate_per_hour ?? null
-    case 'hours': return row.hours_remaining ?? null
+    case 'hours': return walletRunwayHours(row, balanceNow.value)
     default: return null
   }
 }
@@ -922,12 +958,16 @@ const columns = computed<Column[]>(() => [
 ])
 
 function isUrgent(row: WalletOverviewRow) {
-  return row.hours_remaining !== undefined && row.hours_remaining < 24
+  const hours = walletRunwayHours(row, balanceNow.value)
+  return hours !== null && hours < 24
 }
 
 function isUnknown(row: WalletOverviewRow) {
-  return !row.balance || row.balance.stale || !row.balance.remaining ||
-    ['error', 'pending', 'rebind_required'].includes(row.balance.status)
+  return !hasFreshWalletBalance(row, balanceNow.value)
+}
+
+function needsAttention(row: WalletOverviewRow) {
+  return isUnknown(row) || isUrgent(row) || walletBelowThreshold(row, balanceNow.value)
 }
 
 function toggleMembers(key: string) {
@@ -956,7 +996,7 @@ function memberStatusLabel(member: WalletOverviewMember): string {
 }
 
 function severity(row: WalletOverviewRow): OverviewSeverity {
-  return severityOf(row)
+  return severityOf(row, balanceNow.value)
 }
 
 const SEVERITY_BAR: Record<OverviewSeverity, string> = {
@@ -976,7 +1016,7 @@ function barTone(row: WalletOverviewRow) {
   return SEVERITY_BAR[severity(row)]
 }
 function hoursTone(row: WalletOverviewRow) {
-  return SEVERITY_TEXT[severity(row)]
+  return SEVERITY_TEXT[walletRunwayHours(row, balanceNow.value) === null ? 'unknown' : severity(row)]
 }
 
 const KIND_BADGES: Record<WalletOverviewKind, string> = {
@@ -1000,29 +1040,45 @@ function kindLabel(row: WalletOverviewRow) {
 
 
 function hoursLabel(row: WalletOverviewRow) {
-  const text = hoursText(row)
-  if (text === null) return '—'
+  const text = hoursText(row, balanceNow.value)
+  if (text === null) {
+    if (row.kind === 'candidate' || isUnknown(row) || walletNoObservedDebit(row, balanceNow.value)) return '—'
+    if (row.rate_source === 'measured' && walletRateUnitMismatch(row)) return t('upstreamBalances.rateUnitMismatch')
+    return t('upstreamBalances.runwayPending')
+  }
   if (text === '<1') return t('upstreamBalances.hoursLessThanOne')
   return text.endsWith('d')
     ? t('upstreamBalances.daysValue', { days: text.slice(0, -1) })
     : t('upstreamBalances.hoursValue', { hours: text })
 }
 
-function rateCaption(row: WalletOverviewRow) {
-  if (row.rate_source === 'none') return t('upstreamBalances.noRate')
-  const key = row.rate_source === 'measured' ? 'rateMeasuredCaption' : row.rate_source === 'low_sample' ? 'rateSparseCaption' : 'rateEstimatedCaption'
-  return t(`upstreamBalances.${key}`, { window: row.rate_window || '24h' })
+function isReferenceRate(row: WalletOverviewRow) {
+  return row.rate_source === 'estimated' || row.rate_source === 'low_sample'
 }
 
-function rateUnitHint(row: WalletOverviewRow) {
-  return walletRateUnitMismatch(row) ? t('upstreamBalances.rateUnitMismatchHint', {
-    balanceUnit: row.balance?.unit,
-    rateUnit: walletRateUnit(row)
-  }) : undefined
+function rateCaption(row: WalletOverviewRow) {
+  const window = row.rate_window || '24h'
+  if (isReferenceRate(row)) return t('upstreamBalances.rateReferenceCaption', { window })
+  if (row.rate_source !== 'measured') return t('upstreamBalances.noRate')
+  if (isUnknown(row)) return t('upstreamBalances.rateHistoricalCaption', { window })
+  if (walletNoObservedDebit(row, balanceNow.value)) return t('upstreamBalances.noConsumption')
+  return t('upstreamBalances.rateMeasuredCaption', { window })
+}
+
+function runwayHint(row: WalletOverviewRow) {
+  if (row.kind === 'candidate') return t('upstreamBalances.runwayCandidateHint')
+  if (isUnknown(row)) return t('upstreamBalances.runwayBalanceHint')
+  if (isReferenceRate(row)) return t('upstreamBalances.rateReferenceHint')
+  if (row.rate_source === 'measured' && walletRateUnitMismatch(row)) {
+    return t('upstreamBalances.rateUnitMismatchHint', { balanceUnit: row.balance?.unit, rateUnit: walletRateUnit(row) })
+  }
+  if (walletNoObservedDebit(row, balanceNow.value)) return t('upstreamBalances.runwayNoDebitHint')
+  if (walletRunwayHours(row, balanceNow.value) === null) return t('upstreamBalances.runwayPendingHint')
+  return undefined
 }
 
 function rateDetails(row: WalletOverviewRow) {
-  return t('upstreamBalances.cost24h', { amount: (row.cost_24h ?? 0).toFixed(2), count: row.requests_24h })
+  return isReferenceRate(row) ? t('upstreamBalances.rateReferenceHint') : runwayHint(row)
 }
 
 function sourceLabel(row: WalletOverviewRow) {
@@ -1034,7 +1090,7 @@ function sourceLabel(row: WalletOverviewRow) {
 }
 
 function shortfallsFor(row: WalletOverviewRow) {
-  return targets.value.map((hours) => ({ hours, value: shortfallFor(row, hours) }))
+  return targets.value.map((hours) => ({ hours, value: shortfallFor(row, hours, balanceNow.value) }))
 }
 
 function shortfallTone(value: number | null) {
@@ -1043,16 +1099,25 @@ function shortfallTone(value: number | null) {
   return 'font-medium text-red-600 dark:text-red-400'
 }
 
+function displayReasons(row: WalletOverviewRow) {
+  return (row.reasons ?? []).filter((reason) => {
+    if (reason === 'recharge_within_24h') return isUrgent(row)
+    if (reason === 'below_alert_threshold') return walletBelowThreshold(row, balanceNow.value)
+    // The rate caption already explains a zero measured rate.
+    return reason !== 'no_consumption'
+  })
+}
+
 function visibleReasons(row: WalletOverviewRow) {
-  return (row.reasons ?? []).slice(0, 2)
+  return displayReasons(row).slice(0, 2)
 }
 
 function hiddenReasons(row: WalletOverviewRow) {
-  return (row.reasons ?? []).slice(2)
+  return displayReasons(row).slice(2)
 }
 
 function hiddenReasonCount(row: WalletOverviewRow) {
-  return Math.max(0, (row.reasons ?? []).length - 2)
+  return hiddenReasons(row).length
 }
 
 function reasonText(reason: string) {
@@ -1062,6 +1127,7 @@ function reasonText(reason: string) {
 
 
 function openRename(row: WalletOverviewRow) {
+  renameDialog++
   renameKey.value = row.key
   renameOriginal.value = row.name
   renameName.value = row.name
@@ -1069,26 +1135,36 @@ function openRename(row: WalletOverviewRow) {
 }
 
 function closeRename() {
-  if (renaming.value) return
+  renameDialog++
   renameKey.value = ''
   renameName.value = ''
   renameError.value = ''
 }
 
+function applySavedName(row: WalletOverviewRow, name: string) {
+  row.name = name
+  row.name_stale = false
+  row.reasons = row.reasons?.filter(reason => reason !== 'wallet_name_legacy')
+}
+
 async function submitRename() {
   const name = renameName.value.trim()
-  if (!name || renaming.value) return
-  renaming.value = true
+  const key = renameKey.value
+  if (!key || !name || savingNameKey.value) return
+  const dialog = renameDialog
+  savingNameKey.value = key
   renameError.value = ''
   try {
-    await balanceOverviewAPI.rename(renameKey.value, name)
-    renameKey.value = ''
-    renameName.value = ''
-    await load(false)
+    await balanceOverviewAPI.rename(key, name)
+    // Keep this name if a poll started before the write returns the old label.
+    namesSavedDuringLoad?.set(key, name)
+    const row = overview.value?.rows.find(row => row.key === key)
+    if (row) applySavedName(row, name)
+    if (dialog === renameDialog) closeRename()
   } catch {
-    renameError.value = t('upstreamBalances.renameFailed')
+    if (dialog === renameDialog) renameError.value = t('upstreamBalances.renameFailed')
   } finally {
-    renaming.value = false
+    savingNameKey.value = ''
   }
 }
 

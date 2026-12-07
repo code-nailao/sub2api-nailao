@@ -8,16 +8,17 @@ import (
 	"github.com/lib/pq"
 )
 
-// GetAccountHourlyCosts returns per-account hourly consumption for the wallet
-// overview, aligned to start and excluding the end boundary. Cost uses the
-// same USD account statistics calculation as the existing account page.
+// GetAccountHourlyCosts returns per-account hourly cost references and request
+// counts, aligned to start and excluding the end boundary. It uses the account
+// statistics pricing calculation, not observed upstream debits.
 func (r *usageLogRepository) GetAccountHourlyCosts(ctx context.Context, accountIDs []int64, start, end time.Time) ([]service.WalletHourlyCost, error) {
 	if len(accountIDs) == 0 {
 		return nil, nil
 	}
 	rows, err := r.sql.QueryContext(ctx, `
 		SELECT account_id, date_bin(INTERVAL '1 hour', created_at, $2::timestamptz) AS bucket,
-			COALESCE(SUM(COALESCE(account_stats_cost, total_cost) * COALESCE(account_rate_multiplier, 1)), 0)
+			COALESCE(SUM(COALESCE(account_stats_cost, total_cost) * COALESCE(account_rate_multiplier, 1)), 0),
+			COUNT(*)
 		FROM usage_logs
 		WHERE account_id = ANY($1) AND created_at >= $2 AND created_at < $3
 		GROUP BY account_id, bucket
@@ -29,7 +30,7 @@ func (r *usageLogRepository) GetAccountHourlyCosts(ctx context.Context, accountI
 	var result []service.WalletHourlyCost
 	for rows.Next() {
 		var row service.WalletHourlyCost
-		if err := rows.Scan(&row.AccountID, &row.Bucket, &row.Cost); err != nil {
+		if err := rows.Scan(&row.AccountID, &row.Bucket, &row.Cost, &row.Requests); err != nil {
 			return nil, err
 		}
 		result = append(result, row)

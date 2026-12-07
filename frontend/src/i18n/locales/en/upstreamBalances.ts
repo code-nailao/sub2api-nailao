@@ -45,8 +45,9 @@ export default {
     coverageLabel: 'Runway coverage target',
     coverageOption: 'Target: {hours}h',
     rateMeasuredCaption: '{window} measured',
-    rateEstimatedCaption: '{window} estimated',
-    rateSparseCaption: '{window} · limited data',
+    rateHistoricalCaption: '{window} historical measurement',
+    rateReferenceCaption: '{window} · Main cost reference',
+    rateReferenceHint: 'This is the Main site\'s account cost statistic, not an upstream wallet debit. It cannot determine runway or shortfall.',
     colRate: 'Burn rate',
     colHours: 'Lasts',
     colShortfall: 'Shortfall (by target)',
@@ -62,7 +63,6 @@ export default {
     covered: 'Covered',
     ipLinked: 'IP-linked',
     rateCost: '≈ ${amount}/h',
-    cost24h: '24h ${amount} · {count} requests',
     coverageTarget: 'Coverage target {hours}',
 
     kindWallet: 'Shared wallet',
@@ -79,14 +79,19 @@ export default {
     stale: 'Stale',
     unknownBalance: 'Unknown',
     untitled: 'Untitled',
-    noConsumption: 'No recent usage',
+    noConsumption: 'No debit observed',
     perHour: '{amount} {unit}/h',
     measuredRate: 'Measured balance drop',
     estimatedRate: 'From 24h usage',
     lowSampleRate: 'Thin sample, indicative',
     rateUnitMismatch: 'Different units',
     rateUnitMismatchHint: 'The balance is in {balanceUnit} and the burn rate is in {rateUnit}, so runway and shortfall cannot be calculated.',
-    noRate: 'No estimate',
+    noRate: 'No rate yet',
+    runwayPending: 'Awaiting measurements',
+    runwayPendingHint: 'More valid balance samples from the same wallet are needed to estimate runway and shortfall.',
+    runwayBalanceHint: 'The balance is unknown, stale, or could not be queried. No forecast is available.',
+    runwayCandidateHint: 'These channels have not been confirmed to share a wallet. Their runway and shortfall cannot be combined.',
+    runwayNoDebitHint: 'No balance debit was observed in this sample. Runway and shortfall cannot be estimated.',
     hoursValue: '{hours} h',
     hoursLessThanOne: '< 1 h',
     daysValue: '{days} d',
@@ -113,7 +118,6 @@ export default {
       same_site_not_merged: 'Several accounts on one site are not merged',
       ip_linked_unverified: 'Linked by IP, not verified',
       wallet_name_legacy: 'Wallet still uses the old account name',
-      no_consumption: 'No recent consumption',
       no_balance_source: 'No balance source'
     },
 
@@ -121,6 +125,6 @@ export default {
     noMatches: 'No upstream matches the current filters.',
     loadFailed: 'Failed to load. Try again later.',
     unavailable: 'The balance overview is unavailable.',
-    freshnessHint: 'Hours left = current balance ÷ recent burn rate, using successful balance reads only.'
+    freshnessHint: 'Runway and shortfall use a valid balance and measured debits from the same wallet.'
   }
 }

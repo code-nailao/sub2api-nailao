@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
 
 var ErrWalletRowNotFound = infraerrors.NotFound("wallet_overview_row", "Upstream row not found")
@@ -35,6 +34,7 @@ type WalletHourlyCost struct {
 	AccountID int64
 	Bucket    time.Time
 	Cost      float64
+	Requests  int64
 }
 
 // WalletBalanceSample is one successful upstream balance read. Remaining stays a
@@ -148,22 +148,9 @@ func BuildWalletOverview(in walletOverviewInput) WalletOverview {
 	for _, s := range in.Snapshots {
 		snapshots[s.AccountID] = s
 	}
-	hourly := mergeWalletHourly(in.Hourly, walletHourlyStart(now, in.RateHours))
+	hourly := mergeWalletHourly(in.Hourly, walletHourlyStart(now))
 
-	byWallet := make(map[string][]*Account)
-	var unassigned []*Account
-	for _, a := range in.Accounts {
-		if a == nil || !walletAccountSupported(a) {
-			continue
-		}
-		if member, ok := in.Registry.Members[a.ID]; ok && member.WalletID != "" {
-			if _, exists := in.Registry.Profiles[member.WalletID]; exists {
-				byWallet[member.WalletID] = append(byWallet[member.WalletID], a)
-				continue
-			}
-		}
-		unassigned = append(unassigned, a)
-	}
+	byWallet, unassigned := walletOverviewMembership(in.Accounts, in.Registry)
 	alias, aliasLabels := walletSiteAliases(byWallet)
 
 	var rows []WalletOverviewRow
@@ -185,7 +172,7 @@ func BuildWalletOverview(in walletOverviewInput) WalletOverview {
 		case "candidate":
 			summary.Candidate++
 		}
-		if row.Balance == nil || row.Balance.Remaining == "" || row.Balance.Status == "error" {
+		if walletContainsAny(row.Reasons, "balance_unknown", "balance_stale") {
 			summary.Unknown++
 		}
 		if row.HoursRemaining != nil && *row.HoursRemaining < 24 {
@@ -203,6 +190,26 @@ func BuildWalletOverview(in walletOverviewInput) WalletOverview {
 		Summary:      summary,
 		Rows:         rows,
 	}
+}
+
+// walletOverviewMembership defines which accounts identify a visible row,
+// independently of whether balances or usage could be loaded.
+func walletOverviewMembership(accounts []*Account, registry WalletRegistry) (map[string][]*Account, []*Account) {
+	byWallet := make(map[string][]*Account)
+	var unassigned []*Account
+	for _, account := range accounts {
+		if !walletAccountSupported(account) {
+			continue
+		}
+		if member := registry.Members[account.ID]; member.WalletID != "" {
+			if _, exists := registry.Profiles[member.WalletID]; exists {
+				byWallet[member.WalletID] = append(byWallet[member.WalletID], account)
+				continue
+			}
+		}
+		unassigned = append(unassigned, account)
+	}
+	return byWallet, unassigned
 }
 
 func walletOverviewRow(now time.Time, kind, key, name string, members []*Account, profile *ManagedWallet,
@@ -237,8 +244,13 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 	for _, a := range members {
 		row.Requests24h += in.Requests[a.ID]
 	}
-	row.RatePerHour, row.RateUnit, row.RateSource, row.RateWindow, row.SampleHours = walletRate(members, row.Balance, in, hourly)
-	walletDerive(&row)
+	rateBalance := row.Balance
+	if kind == "candidate" {
+		// A single channel's samples cannot represent an unconfirmed shared wallet.
+		rateBalance = nil
+	}
+	row.RatePerHour, row.RateUnit, row.RateSource, row.RateWindow, row.SampleHours = walletRate(members, rateBalance, in, hourly)
+	walletDerive(&row, now)
 	return row
 }
 
@@ -301,6 +313,26 @@ func walletAliasRoot(alias map[string]string, host string) string {
 	return host
 }
 
+func walletOverviewSiteKey(account *Account, alias, aliasLabels map[string]string) (key, label string, ip bool) {
+	host, label, ip := walletSiteOf(account)
+	if host == "" {
+		return "account:" + strconv.FormatInt(account.ID, 10), label, ip
+	}
+	root := walletAliasRoot(alias, host)
+	// Accounts on the same upstream commonly live on api., sub2. or a
+	// bare host. The readable label (not the exact subdomain) decides
+	// which ones are offered as one candidate.
+	if aliasLabels[root] != "" {
+		label, ip = aliasLabels[root], false
+	} else if root != host {
+		label, ip = walletHostLabel(root)
+	}
+	if label == "" || ip {
+		return "site:" + root, root, ip
+	}
+	return "site:" + label, label, ip
+}
+
 func walletOverviewSites(now time.Time, accounts []*Account, alias, aliasLabels map[string]string, in walletOverviewInput,
 	snapshots map[int64]AccountWalletSnapshot, hourly map[int64][]float64) []WalletOverviewRow {
 	type group struct {
@@ -312,24 +344,7 @@ func walletOverviewSites(now time.Time, accounts []*Account, alias, aliasLabels 
 	groups := map[string]*group{}
 	var order []string
 	for _, a := range accounts {
-		host, label, ip := walletSiteOf(a)
-		key := "account:" + strconv.FormatInt(a.ID, 10)
-		if host != "" {
-			root := walletAliasRoot(alias, host)
-			// Accounts on the same upstream commonly live on api., sub2. or a
-			// bare host. The readable label (not the exact subdomain) decides
-			// which ones are offered as one candidate.
-			if aliasLabels[root] != "" {
-				label, ip = aliasLabels[root], false
-			} else if root != host {
-				label, ip = walletHostLabel(root)
-			}
-			if label == "" || ip {
-				label, key = root, "site:"+root
-			} else {
-				key = "site:" + label
-			}
-		}
+		key, label, ip := walletOverviewSiteKey(a, alias, aliasLabels)
 		g, ok := groups[key]
 		if !ok {
 			g = &group{key: key, label: label, ip: ip}
@@ -395,67 +410,87 @@ func walletOverviewGroupIDs(members []WalletOverviewMember) []int64 {
 
 func walletOverviewBalance(members []*Account, profile *ManagedWallet, in walletOverviewInput,
 	snapshots map[int64]AccountWalletSnapshot) *WalletOverviewBalance {
-	if profile != nil && profile.Provider == "new" && profile.SourceID != "" {
-		if source, ok := in.Registry.Sources[profile.SourceID]; ok {
-			if source.LastBalance != nil && source.LastBalance.Remaining != "" {
-				checked := source.LastBalance.CheckedAt
-				balance := &WalletOverviewBalance{
-					Remaining: source.LastBalance.Remaining, Unit: source.LastBalance.Unit,
-					CheckedAt: &checked, Status: source.Status,
-					Stale: checked.Before(in.Now.Add(-walletOverviewStaleAfter)), Error: source.Error,
-					Source: "portal", balanceAccountID: source.LastBalance.AccountID,
-				}
-				// Members are sorted by Main account ID. Match the verified
-				// channel selected by SyncPortal, including imported wallets.
-				for _, account := range members {
-					member := in.Registry.Members[account.ID]
-					if member.WalletID == profile.ID && member.Identity == AccountWalletIdentity(account) {
-						balance.sampleAccountID = account.ID
-						balance.sampleIdentity = portalWalletSampleIdentity(source, member.Identity)
-						break
+	if profile != nil {
+		sourceKind := "automatic"
+		if profile.Provider == "new" {
+			sourceKind = "portal"
+		}
+		// Keep the row grouped, but don't claim a shared balance if a channel has
+		// changed identity since the binding was confirmed.
+		for _, a := range members {
+			member := in.Registry.Members[a.ID]
+			if member.WalletID != profile.ID || member.Identity != AccountWalletIdentity(a) {
+				return &WalletOverviewBalance{Status: "rebind_required", Source: sourceKind}
+			}
+		}
+		switch profile.Provider {
+		case "new":
+			return portalWalletOverviewBalance(members, profile.SourceID, in.Registry, in.Now)
+		case "sub":
+			for _, a := range members {
+				if a.ID == profile.RepresentativeID {
+					if snap, ok := snapshots[a.ID]; ok {
+						return snapshotWalletOverviewBalance(a, snap, in.Now)
 					}
+					return &WalletOverviewBalance{Status: "pending", Source: sourceKind}
 				}
-				return balance
 			}
 		}
+		return &WalletOverviewBalance{Status: "rebind_required", Source: sourceKind}
 	}
-	// The representative owns the shared snapshot; fall back to the freshest
-	// valid member snapshot so a freshly created wallet is not blank.
-	ordered := members
-	if profile != nil && profile.RepresentativeID != 0 {
-		ordered = make([]*Account, 0, len(members))
-		for _, a := range members {
-			if a.ID == profile.RepresentativeID {
-				ordered = append(ordered, a)
-			}
-		}
-		for _, a := range members {
-			if a.ID != profile.RepresentativeID {
-				ordered = append(ordered, a)
-			}
-		}
-	}
+
+	// An unbound row may show a channel's last balance. In a candidate row
+	// that reading isn't a shared balance and won't be used to forecast runway.
 	var best *WalletOverviewBalance
-	for _, a := range ordered {
+	for _, a := range members {
 		snap, ok := snapshots[a.ID]
 		if !ok {
 			continue
 		}
 		balance := snapshotWalletOverviewBalance(a, snap, in.Now)
-		if balance == nil {
-			continue
-		}
-		if balance.Remaining == "" {
-			if best == nil {
-				best = balance
-			}
-			continue
-		}
-		if best == nil || best.Remaining == "" || (balance.CheckedAt != nil && best.CheckedAt != nil && balance.CheckedAt.After(*best.CheckedAt)) {
+		if best == nil || (balance.CheckedAt != nil && (best.CheckedAt == nil || balance.CheckedAt.After(*best.CheckedAt))) {
 			best = balance
 		}
 	}
 	return best
+}
+
+func portalWalletOverviewBalance(members []*Account, sourceID string, registry WalletRegistry, now time.Time) *WalletOverviewBalance {
+	source, ok := registry.Sources[sourceID]
+	balance := &WalletOverviewBalance{Status: "pending", Source: "portal"}
+	if sourceID == "" || !ok || source.ID != sourceID {
+		balance.Status, balance.Error = "error", "source_not_found"
+		return balance
+	}
+	if source.DeletionRevision > 0 {
+		balance.Status, balance.Error = "error", "wallet_source_delete_reserved"
+		return balance
+	}
+	if source.Status != "" {
+		balance.Status = source.Status
+	}
+	balance.Error = source.Error
+	if now.Sub(registry.PortalSeenAt) > 2*time.Minute {
+		balance.Status, balance.Error, balance.Stale = "error", "wallet_bridge_unavailable", true
+	}
+	last := source.LastBalance
+	if last == nil {
+		return balance
+	}
+	if last.AccountID <= 0 || last.AccountID != source.AccountID {
+		return &WalletOverviewBalance{Status: "rebind_required", Source: "portal"}
+	}
+	balance.Remaining, balance.Unit, balance.CheckedAt = last.Remaining, last.Unit, &last.CheckedAt
+	balance.Stale = balance.Stale || last.CheckedAt.IsZero() || last.CheckedAt.After(now) || now.Sub(last.CheckedAt) > walletOverviewStaleAfter
+	// Members are already sorted by Main account ID and identity-verified. The
+	// sample owner is the same lowest verified channel selected by SyncPortal.
+	if len(members) > 0 {
+		owner := members[0].ID
+		balance.sampleAccountID = owner
+		balance.sampleIdentity = portalWalletSampleIdentity(source, registry.Members[owner].Identity)
+		balance.balanceAccountID = last.AccountID
+	}
+	return balance
 }
 
 func snapshotWalletOverviewBalance(a *Account, snap AccountWalletSnapshot, now time.Time) *WalletOverviewBalance {
@@ -471,7 +506,7 @@ func snapshotWalletOverviewBalance(a *Account, snap AccountWalletSnapshot, now t
 		sampleAccountID: a.ID, sampleIdentity: snap.Identity}
 	if value.Remaining != "" && value.CheckedAt != nil {
 		balance.Remaining, balance.Unit, balance.CheckedAt = value.Remaining, value.Unit, value.CheckedAt
-		balance.Stale = value.Stale || now.Sub(*value.CheckedAt) > walletOverviewStaleAfter
+		balance.Stale = value.Stale || value.CheckedAt.IsZero() || value.CheckedAt.After(now) || now.Sub(*value.CheckedAt) > walletOverviewStaleAfter
 	}
 	return balance
 }
@@ -500,14 +535,14 @@ func walletRate(members []*Account, balance *WalletOverviewBalance, in walletOve
 	hourly map[int64][]float64) (rate *float64, unit, source, window string, sampleHours float64) {
 	// Only use balance history from the account and upstream wallet whose
 	// snapshot is shown. A different member or source may use another unit.
-	if balance != nil && balance.sampleAccountID > 0 {
+	if _, fresh := walletFreshAmount(balance, in.Now); fresh && balance.sampleAccountID > 0 {
 		if measured, ok := estimateMeasuredRate(in.Samples[balance.sampleAccountID], balance.sampleIdentity,
 			balance.Unit, balance.balanceAccountID, in.Now, in.RateHours); ok {
 			return &measured.perHour, strings.TrimSpace(balance.Unit), "measured", measured.window, measured.hours
 		}
 	}
 
-	// A shared wallet includes consumption from every member.
+	// Account statistics across members are a cost reference, not a wallet debit.
 	series := make([]float64, int(walletOverviewWindow.Hours()))
 	for _, a := range members {
 		values := hourly[a.ID]
@@ -521,32 +556,31 @@ func walletRate(members []*Account, balance *WalletOverviewBalance, in walletOve
 	} else {
 		estimate = estimateUsageRate(series)
 	}
-	if estimate.source == "none" {
+	if estimate.source == "none" || estimate.perHour <= 0 || math.IsNaN(estimate.perHour) || math.IsInf(estimate.perHour, 0) {
 		return nil, "", "none", "", 0
 	}
 	return &estimate.perHour, walletOverviewUsageUnit, estimate.source, estimate.window, estimate.hours
 }
 
-func walletDerive(row *WalletOverviewRow) {
-	remaining, hasRemaining := walletRemaining(row.Balance)
-	if hasRemaining && row.RatePerHour != nil && row.RateUnit != "" && row.RateUnit == strings.TrimSpace(row.Balance.Unit) {
+func walletDerive(row *WalletOverviewRow, now time.Time) {
+	remaining, fresh := walletFreshAmount(row.Balance, now)
+	if row.Kind != "candidate" && fresh && row.RateSource == "measured" && row.RatePerHour != nil &&
+		row.RateUnit != "" && row.RateUnit == strings.TrimSpace(row.Balance.Unit) {
 		rate := *row.RatePerHour
-		if rate > 0 {
-			hours := remaining / rate
-			if !math.IsNaN(hours) && !math.IsInf(hours, 0) {
+		if rate > 0 && !math.IsInf(rate, 0) {
+			hours := math.Max(remaining, 0) / rate
+			if !math.IsInf(hours, 0) {
 				row.HoursRemaining = &hours
 			}
-		} else {
+		} else if rate == 0 {
 			row.Reasons = append(row.Reasons, "no_consumption")
 		}
 	}
 	switch {
-	case row.Balance == nil:
-		row.Reasons = append(row.Reasons, "balance_unknown")
-	case row.Balance.Status == "error" || row.Balance.Status == "pending" || row.Balance.Status == "rebind_required":
-		row.Reasons = append(row.Reasons, "balance_unknown")
-	case row.Balance.Stale:
+	case row.Balance != nil && row.Balance.Stale:
 		row.Reasons = append(row.Reasons, "balance_stale")
+	case !fresh:
+		row.Reasons = append(row.Reasons, "balance_unknown")
 	}
 	if row.HoursRemaining != nil && *row.HoursRemaining < 24 {
 		row.Reasons = append(row.Reasons, "recharge_within_24h")
@@ -557,7 +591,7 @@ func walletDerive(row *WalletOverviewRow) {
 	if row.NameStale {
 		row.Reasons = append(row.Reasons, "wallet_name_legacy")
 	}
-	if row.Balance != nil && row.Balance.Remaining != "" && row.AlertThreshold != "" && row.AlertUnit != "" && row.Balance.Unit == row.AlertUnit {
+	if fresh && row.AlertThreshold != "" && row.AlertUnit != "" && row.Balance.Unit == row.AlertUnit {
 		if amount, ok := new(big.Rat).SetString(row.Balance.Remaining); ok {
 			if threshold, ok := new(big.Rat).SetString(row.AlertThreshold); ok && threshold.Sign() >= 0 && amount.Cmp(threshold) <= 0 {
 				row.BelowThreshold = true
@@ -582,8 +616,11 @@ func walletContainsAny(list []string, wanted ...string) bool {
 	return false
 }
 
-func walletRemaining(b *WalletOverviewBalance) (float64, bool) {
-	if b == nil || b.Remaining == "" {
+func walletFreshAmount(b *WalletOverviewBalance, now time.Time) (float64, bool) {
+	if b == nil || b.Stale || b.CheckedAt == nil || b.CheckedAt.IsZero() ||
+		b.CheckedAt.After(now) || now.Sub(*b.CheckedAt) > walletOverviewStaleAfter ||
+		b.Error != "" || strings.TrimSpace(b.Unit) == "" ||
+		(b.Status != "ready" && b.Status != "ok" && b.Status != "low") {
 		return 0, false
 	}
 	v, err := strconv.ParseFloat(b.Remaining, 64)
@@ -627,14 +664,9 @@ func sortOverviewRows(rows []WalletOverviewRow) {
 	})
 }
 
-// The automatic estimator uses the same calendar-hour buckets as before.
-// An explicit window aligns its buckets to now, so the last N buckets cover
-// the entire N hours even when now is between hour boundaries.
-func walletHourlyStart(now time.Time, rateHours int) time.Time {
-	if rateHours > 0 {
-		return now.Add(-walletOverviewWindow)
-	}
-	return now.UTC().Truncate(time.Hour).Add(-walletOverviewWindow + time.Hour)
+// Align the final bucket to now for automatic and explicit rolling windows.
+func walletHourlyStart(now time.Time) time.Time {
+	return now.Add(-walletOverviewWindow)
 }
 
 // mergeWalletHourly zero-fills slots from the origin shared with the SQL query.
@@ -718,7 +750,7 @@ type measuredRate struct {
 // Recharges reset the reference amount without counting as consumption.
 func estimateMeasuredRate(samples []WalletBalanceSample, identity, unit string, balanceAccountID int64, now time.Time, rateHours int) (measuredRate, bool) {
 	unit = strings.TrimSpace(unit)
-	if unit == "" {
+	if identity == "" || unit == "" || !ValidWalletRateHours(rateHours) {
 		return measuredRate{}, false
 	}
 	window := rateHours
@@ -732,7 +764,6 @@ func estimateMeasuredRate(samples []WalletBalanceSample, identity, unit string, 
 	}
 	start := now.Add(-time.Duration(window) * time.Hour)
 	points := make([]point, 0, len(samples))
-	matched := 0
 	for _, s := range samples {
 		if s.CheckedAt.Before(start) || s.CheckedAt.After(now) {
 			continue
@@ -742,17 +773,21 @@ func estimateMeasuredRate(samples []WalletBalanceSample, identity, unit string, 
 			amount, err := strconv.ParseFloat(s.Remaining, 64)
 			if err == nil && !math.IsNaN(amount) && !math.IsInf(amount, 0) {
 				p.amount, p.valid = amount, true
-				matched++
 			}
 		}
 		points = append(points, p)
 	}
-	if matched < walletOverviewMeasuredMinP {
+	if len(points) < walletOverviewMeasuredMinP {
 		return measuredRate{}, false
 	}
 	sort.Slice(points, func(i, j int) bool { return points[i].at.Before(points[j].at) })
+	if !points[len(points)-1].valid {
+		return measuredRate{}, false
+	}
 	burn := 0.0
 	elapsed := time.Duration(0)
+	var lastIncluded time.Time
+	included := 0
 	for i := 1; i < len(points); i++ {
 		prev, curr := points[i-1], points[i]
 		gap := curr.at.Sub(prev.at)
@@ -763,12 +798,22 @@ func estimateMeasuredRate(samples []WalletBalanceSample, identity, unit string, 
 			burn += prev.amount - curr.amount
 		}
 		elapsed += gap
+		if !prev.at.Equal(lastIncluded) {
+			included++
+		}
+		included++
+		lastIncluded = curr.at
 	}
 	hours := elapsed.Hours()
-	if hours < walletOverviewMeasuredMinH || math.IsInf(burn, 0) {
+	minimumHours := min(walletOverviewMeasuredMinH, float64(window)*.75)
+	if included < walletOverviewMeasuredMinP || hours < minimumHours || now.Sub(lastIncluded) > walletOverviewStaleAfter {
 		return measuredRate{}, false
 	}
-	return measuredRate{perHour: burn / hours, window: strconv.Itoa(window) + "h", hours: hours}, true
+	rate := burn / hours
+	if math.IsNaN(rate) || math.IsInf(rate, 0) {
+		return measuredRate{}, false
+	}
+	return measuredRate{perHour: rate, window: strconv.Itoa(window) + "h", hours: hours}, true
 }
 
 func medianOf(values []float64) float64 {
@@ -971,12 +1016,14 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time, selected
 	accounts := make([]*Account, 0, len(all))
 	ids := make([]int64, 0, len(all))
 	for i := range all {
-		accounts = append(accounts, &all[i])
-		ids = append(ids, all[i].ID)
+		if walletAccountSupported(&all[i]) {
+			accounts = append(accounts, &all[i])
+			ids = append(ids, all[i].ID)
+		}
 	}
 	registry, err := s.registry.Read(ctx)
 	if err != nil {
-		registry = WalletRegistry{}
+		return WalletOverview{}, err
 	}
 	registry.Initialize()
 	snapshots, err := s.snapshots.List(ctx)
@@ -996,19 +1043,14 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time, selected
 	if len(ids) > 0 {
 		if reader, ok := s.usage.(interface {
 			GetAccountHourlyCosts(context.Context, []int64, time.Time, time.Time) ([]WalletHourlyCost, error)
-			GetAccountWindowStatsBatch(context.Context, []int64, time.Time) (map[int64]*usagestats.AccountStats, error)
 		}); ok {
-			hourly, err := reader.GetAccountHourlyCosts(ctx, ids, walletHourlyStart(now, rateHours), now)
+			hourly, err := reader.GetAccountHourlyCosts(ctx, ids, walletHourlyStart(now), now)
 			if err == nil {
+				last24 := now.Add(-24 * time.Hour)
 				for _, row := range hourly {
 					in.Hourly[row.AccountID] = append(in.Hourly[row.AccountID], row)
-				}
-			}
-			stats, err := reader.GetAccountWindowStatsBatch(ctx, ids, now.Add(-24*time.Hour))
-			if err == nil {
-				for id, stat := range stats {
-					if stat != nil {
-						in.Requests[id] = stat.Requests
+					if !row.Bucket.Before(last24) {
+						in.Requests[row.AccountID] += row.Requests
 					}
 				}
 			}
@@ -1028,37 +1070,37 @@ func (s *WalletOverviewService) Rename(ctx context.Context, key, name string, ad
 	if key == "" || name == "" || utf8.RuneCountInString(name) > 160 {
 		return ErrWalletSetup
 	}
-	overview, err := s.Get(ctx, time.Now().UTC())
+	all, err := s.accounts.ListAllWithFilters(ctx, "", "", "", "", 0, "")
 	if err != nil {
 		return err
 	}
-	var target *WalletOverviewRow
-	for i := range overview.Rows {
-		if overview.Rows[i].Key == key {
-			target = &overview.Rows[i]
-			break
-		}
-	}
-	if target == nil {
-		return ErrWalletRowNotFound
+	accounts := make([]*Account, 0, len(all))
+	for i := range all {
+		accounts = append(accounts, &all[i])
 	}
 	now := time.Now().UTC()
 	return s.registry.Change(ctx, func(state *WalletRegistry) error {
 		state.Initialize()
-		if target.Kind == "wallet" && target.WalletID != "" {
-			profile, ok := state.Profiles[target.WalletID]
-			if !ok {
-				return ErrWalletRowNotFound
-			}
+		// Check identity against the locked registry. A stale unmerged row
+		// must not receive a new alias after all its accounts were merged.
+		byWallet, unassigned := walletOverviewMembership(accounts, *state)
+		if len(byWallet[key]) > 0 {
+			profile := state.Profiles[key]
 			profile.Name = name
 			profile.UpdatedBy = adminID
 			profile.UpdatedAt = now
-			state.Profiles[profile.ID] = profile
+			state.Profiles[key] = profile
 			delete(state.DisplayNames, key)
 			return nil
 		}
-		state.DisplayNames[key] = WalletDisplayName{Name: name, UpdatedBy: adminID, UpdatedAt: now}
-		return nil
+		alias, aliasLabels := walletSiteAliases(byWallet)
+		for _, account := range unassigned {
+			if rowKey, _, _ := walletOverviewSiteKey(account, alias, aliasLabels); rowKey == key {
+				state.DisplayNames[key] = WalletDisplayName{Name: name, UpdatedBy: adminID, UpdatedAt: now}
+				return nil
+			}
+		}
+		return ErrWalletRowNotFound
 	})
 }
 
