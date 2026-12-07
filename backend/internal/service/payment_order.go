@@ -195,7 +195,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.validateRechargeCapacity(ctx, tx, req, sel, payAmount); err != nil {
+	inst, err := s.lockCheckoutProvider(ctx, tx, req, sel)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.validateRechargeCapacity(ctx, tx, req, sel, inst, payAmount); err != nil {
 		return nil, err
 	}
 	if req.rechargePricing != nil {
@@ -364,6 +368,9 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 	}
 	if providerKey == payment.TypeStripe {
 		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
+		if key := strings.TrimSpace(sel.Config[payment.ConfigKeyPublishableKey]); key != "" {
+			snapshot["stripe_publishable_key"] = key
+		}
 	}
 	if providerKey == payment.TypeAirwallex {
 		if accountID := strings.TrimSpace(sel.Config["accountId"]); accountID != "" {

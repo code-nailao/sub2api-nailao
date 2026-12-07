@@ -4,11 +4,17 @@ package service
 
 import (
 	"context"
+	"crypto"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -23,6 +29,90 @@ const webhookProviderTestEncryptionKey = "0123456789abcdef0123456789abcdef"
 type webhookProviderTestDouble struct {
 	key   string
 	types []payment.PaymentType
+}
+
+func TestGetWebhookProvidersUsesOriginalWxpayInstanceAfterPause(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentService{entClient: client, loadBalancer: newWebhookProviderTestLoadBalancer(client)}
+	platformKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	private, err := x509.MarshalPKCS8PrivateKey(platformKey)
+	require.NoError(t, err)
+	public, err := x509.MarshalPKIXPublicKey(&platformKey.PublicKey)
+	require.NoError(t, err)
+	const encryptionKey = "0123456789abcdef0123456789abcdef"
+	const keyID = "fixture-platform-key"
+	// Both instances can verify and decrypt the same platform event. Binding,
+	// rather than which instance verifies first, must select its merchant.
+	config := map[string]string{
+		"appId": "fixture-app", "mchId": "fixture-merchant", "apiV3Key": encryptionKey,
+		"privateKey":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})),
+		"publicKey":   string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public})),
+		"publicKeyId": keyID, "certSerial": "fixture-cert-serial",
+	}
+	active, err := client.PaymentProviderInstance.Create().SetProviderKey(payment.TypeWxpay).SetName("active fixture").
+		SetConfig(encryptWebhookProviderConfig(t, config)).SetEnabled(true).SetSupportedTypes("wxpay").SetSortOrder(0).Save(ctx)
+	require.NoError(t, err)
+	paused, err := client.PaymentProviderInstance.Create().SetProviderKey(payment.TypeWxpay).SetName("paused fixture").
+		SetConfig(encryptWebhookProviderConfig(t, config)).SetEnabled(false).SetSupportedTypes("wxpay").SetSortOrder(1).Save(ctx)
+	require.NoError(t, err)
+	u, err := client.User.Create().SetEmail("wxpay-notify@example.test").SetPasswordHash("test-only").Save(ctx)
+	require.NoError(t, err)
+	addOrder := func(outTradeNo string) *dbent.PaymentOrderCreate {
+		return client.PaymentOrder.Create().SetUserID(u.ID).SetUserEmail(u.Email).SetUserName(u.Username).
+			SetAmount(100).SetPayAmount(100).SetRechargeCode(outTradeNo).SetOutTradeNo(outTradeNo).
+			SetPaymentType(payment.TypeWxpay).SetPaymentTradeNo("fixture-transaction").SetOrderType(payment.OrderTypeBalance).
+			SetStatus(OrderStatusPending).SetExpiresAt(time.Now().Add(time.Minute)).SetClientIP("127.0.0.1").SetSrcHost("main.example")
+	}
+	oldOrder, err := addOrder("wxpay_paused_fixture").SetProviderKey(payment.TypeWxpay).
+		SetProviderInstanceID(strconv.FormatInt(paused.ID, 10)).Save(ctx)
+	require.NoError(t, err)
+	unboundOrder, err := addOrder("wxpay_unbound_fixture").Save(ctx)
+	require.NoError(t, err)
+
+	callbacks, err := svc.GetWebhookProviders(ctx, payment.TypeWxpay, "")
+	require.NoError(t, err)
+	require.Len(t, callbacks, 2)
+	require.Equal(t, active.ID, callbacks[0].(*wxpayWebhookCandidate).inst.ID)
+	require.Equal(t, paused.ID, callbacks[1].(*wxpayWebhookCandidate).inst.ID)
+	block, err := aes.NewCipher([]byte(encryptionKey))
+	require.NoError(t, err)
+	seal, err := cipher.NewGCM(block)
+	require.NoError(t, err)
+	fixture := func(orderID string) (string, map[string]string) {
+		t.Helper()
+		cleartext, err := json.Marshal(map[string]any{
+			"out_trade_no": orderID, "transaction_id": "fixture-transaction", "trade_state": "SUCCESS",
+			"appid": "fixture-app", "mchid": "fixture-merchant", "amount": map[string]any{"total": 10000, "currency": "CNY"},
+		})
+		require.NoError(t, err)
+		const nonce, associated = "fixture-nonc", "fixture-associated"
+		body, err := json.Marshal(map[string]any{"event_type": "TRANSACTION.SUCCESS", "resource": map[string]string{
+			"algorithm": "AEAD_AES_256_GCM", "associated_data": associated, "nonce": nonce,
+			"ciphertext": base64.StdEncoding.EncodeToString(seal.Seal(nil, []byte(nonce), cleartext, []byte(associated))),
+		}})
+		require.NoError(t, err)
+		stamp := strconv.FormatInt(time.Now().Unix(), 10)
+		digest := sha256.Sum256([]byte(fmt.Sprintf("%s\n%s\n%s\n", stamp, nonce, body)))
+		sig, err := rsa.SignPKCS1v15(rand.Reader, platformKey, crypto.SHA256, digest[:])
+		require.NoError(t, err)
+		return string(body), map[string]string{"wechatpay-timestamp": stamp, "wechatpay-nonce": nonce,
+			"wechatpay-serial": keyID, "wechatpay-signature": base64.StdEncoding.EncodeToString(sig)}
+	}
+	body, headers := fixture(oldOrder.OutTradeNo)
+	_, err = callbacks[0].VerifyNotification(ctx, body, headers)
+	require.ErrorIs(t, err, errOriginalPaymentBinding)
+	n, err := callbacks[1].VerifyNotification(ctx, body, headers)
+	require.NoError(t, err)
+	require.Equal(t, oldOrder.OutTradeNo, n.OrderID)
+	for _, orderID := range []string{unboundOrder.OutTradeNo, "unknown_fixture"} {
+		body, headers := fixture(orderID)
+		_, err := callbacks[1].VerifyNotification(ctx, body, headers)
+		require.Error(t, err)
+		_, err = callbacks[0].VerifyNotification(ctx, body, headers)
+		require.NoError(t, err, "preserve existing active fallback for unbound callbacks")
+	}
 }
 
 func (p webhookProviderTestDouble) Name() string                          { return p.key }

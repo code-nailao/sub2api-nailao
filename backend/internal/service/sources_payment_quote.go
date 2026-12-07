@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strconv"
 	"time"
 
@@ -137,43 +136,11 @@ func (s *PaymentService) revalidateRechargeConfiguration(ctx context.Context, co
 	return nil
 }
 
-// Hold the selected instance through order creation so concurrent checkouts
-// cannot both consume its remaining daily capacity. Legacy subscription orders
-// retain their existing flow.
-func (s *PaymentService) validateRechargeCapacity(ctx context.Context, tx *dbent.Tx, req CreateOrderRequest, sel *payment.InstanceSelection, payAmount float64) error {
+// Validate the locked instance's configuration and remaining capacity without
+// changing the legacy subscription pricing path.
+func (s *PaymentService) validateRechargeCapacity(ctx context.Context, tx *dbent.Tx, req CreateOrderRequest, sel *payment.InstanceSelection, inst *dbent.PaymentProviderInstance, payAmount float64) error {
 	if req.rechargePricing == nil {
 		return nil
-	}
-	if sel == nil {
-		return rechargeQuoteChanged()
-	}
-	id, err := strconv.ParseInt(sel.InstanceID, 10, 64)
-	if err != nil || id <= 0 {
-		return rechargeQuoteChanged()
-	}
-	query := tx.PaymentProviderInstance.Query().Where(paymentproviderinstance.IDEQ(id))
-	if paymentAuditDialect(s.entClient) == dialect.Postgres {
-		query.ForUpdate()
-	}
-	inst, err := query.Only(ctx)
-	if err != nil {
-		return err
-	}
-	if !inst.Enabled || inst.ProviderKey != sel.ProviderKey || inst.PaymentMode != sel.PaymentMode || inst.SupportedTypes != sel.SupportedTypes {
-		return rechargeQuoteChanged()
-	}
-	cfg, err := s.configService.decryptConfig(inst.Config)
-	if err != nil {
-		return err
-	}
-	if cfg == nil {
-		cfg = make(map[string]string)
-	}
-	if inst.PaymentMode != "" {
-		cfg["paymentMode"] = inst.PaymentMode
-	}
-	if !maps.Equal(cfg, sel.Config) {
-		return rechargeQuoteChanged()
 	}
 	if inst.Limits == "" {
 		return nil

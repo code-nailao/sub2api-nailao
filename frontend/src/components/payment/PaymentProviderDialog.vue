@@ -31,7 +31,7 @@
 
       <!-- Toggles + Payment mode + Supported types (single row) -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <ToggleSwitch :label="t('common.enabled')" :checked="form.enabled" @toggle="form.enabled = !form.enabled" />
+        <ToggleSwitch :label="t('admin.settings.payment.acceptNewPayments')" :checked="form.enabled" @toggle="form.enabled = !form.enabled" />
         <span v-if="easyPayV2" class="text-xs text-gray-500 dark:text-gray-400">
           {{ t('admin.settings.payment.easyPayV2RefundUnavailable') }}
         </span>

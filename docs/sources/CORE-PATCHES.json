@@ -1032,10 +1032,11 @@
       "features": [
         "cross_instance_payment_provider",
         "verified_native_payment",
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "74a5e379d0d1c99e97fc4fcb04ecac5e13582541cf162c74b2b40040e76be1df",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "77ab07d9d8313ffb93f9ed1f8798011e6df67796da679822f7f45923f1aa5b22",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Uses a Stripe notification’s order metadata only to find the original merchant for subsequent platform signature verification."
     },
     {
       "path": "backend/internal/handler/payment_webhook_provider_refresh_test.go",
@@ -3995,10 +3996,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_display_names",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "cb9b9e9d2c31474fd19f4425e92d88927ec3bc8c6969ba3a033b89d43efbf81d",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Validates submitted display names against the provider’s supported methods on create and update while retaining omitted values from older clients. Validates and masks V2 credentials, preserves blank secrets, locks protocol per instance and protects pending-order identities while disallowing V2 refunds."
+      "sha256": "480203a160417852a109955cd16453baff23837865c6a1c421440a22ad0a2b26",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Validates submitted display names against the provider’s supported methods on create and update while retaining omitted values from older clients. Validates and masks V2 credentials, preserves blank secrets, locks protocol per instance and protects pending-order identities while disallowing V2 refunds. Makes the enabled switch control new orders even with pending payments, serializes pause and edits with checkout acceptance, and preserves historical merchant and deletion protection."
     },
     {
       "path": "backend/internal/service/payment_config_service_test.go",
@@ -4023,10 +4025,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_recharge_policy",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "4e92de9922cd9fff0485f5c45c52891d3aadd7419fd4bf5e91a16f68edbbcf22",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps accepted checkouts verifiable when local persistence fails and prevents late creation failures from overwriting confirmed payment states."
+      "sha256": "42134474a494827616f133c11ed2ba5c2735e61b60b891cd59504a1904ccf69c",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps accepted checkouts verifiable when local persistence fails and prevents late creation failures from overwriting confirmed payment states. Locks and revalidates the selected instance at local order acceptance for balance and subscription orders, and saves only the Stripe publishable key in the order snapshot."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle.go",
@@ -4121,18 +4124,20 @@
       "features": [
         "cross_instance_payment_provider",
         "verified_native_payment",
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "4193c8fccff0c89ccb2c5bc42167690536df3771fa5f9872a9bc652fbd883eef",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "08b7ad63d38872e93eab2e5ed393463bb05cd3c6b482db30bc4f2d96f3b58942",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Allows paused WeChat Pay candidates for decryption only and accepts successful notifications only from the order’s bound instance, preserving legacy active fallback and provider signature checks."
     },
     {
       "path": "backend/internal/service/payment_webhook_provider_test.go",
-      "sha256": "e1dab43db08ccaaa15ad962143f492f87fa775cd41a4f18e7835877c9b60816b",
+      "sha256": "6803fe81749b1c5ae3fb217cdb45742d4db682a3790af3ff1ff4a2131ed3c05a",
       "features": [
-        "cross_instance_payment_provider"
+        "cross_instance_payment_provider",
+        "payment_instance_checkout_pause"
       ],
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Tests for this behaviour."
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Tests for this behaviour. Uses synthetic encrypted and signed WeChat Pay notifications to establish that a paused instance can verify its own order but cannot claim an unbound order or another instance’s order."
     },
     {
       "path": "backend/internal/service/request_speed_config.go",
@@ -5429,10 +5434,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_display_names",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "5a53d7beba649f81618c20d348add422c793bc0f1da918376439d39cd8a10cd6",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Edits and clears names for a provider’s selected methods, with one public Stripe name and the existing EasyPay custom editor preserved. Offers V2 RSA configuration for new EasyPay instances, preserves existing protocol and blank secrets, and hides unsupported V2 refund controls. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
+      "sha256": "525057e1ba9914d7e5c6b9ebb65b8d9badd947c7634d6e0fba6974b6db7f3172",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Edits and clears names for a provider’s selected methods, with one public Stripe name and the existing EasyPay custom editor preserved. Offers V2 RSA configuration for new EasyPay instances, preserves existing protocol and blank secrets, and hides unsupported V2 refund controls. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Labels the instance toggle as accepting new payments because persisted orders retain the original provider."
     },
     {
       "path": "frontend/src/components/payment/PaymentProviderList.vue",
@@ -6019,10 +6025,11 @@
         "shared_recommendation_scope",
         "payment_method_display_names",
         "payment_method_recharge_policy",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "79daaf5601588b18c9064e5ec2a4c56cc033566f772f8d5276419a22c2af03ab",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
+      "sha256": "1f27981db9f423e4cbd0cb7191c021064f03ad22f802b29026b3edade4ada014",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -6157,10 +6164,11 @@
         "shared_recommendation_scope",
         "payment_method_display_names",
         "payment_method_recharge_policy",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "26f9dc63ac4b25c84b94c869e480bc566ea73233289d20e6e64484f51fbe1528",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
+      "sha256": "88910ac542a96497ab9074edcdb162cde4a88563955c645c4b33b1f62a87afe3",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -6312,10 +6320,11 @@
       "path": "frontend/src/types/payment.ts",
       "features": [
         "verified_native_payment",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_instance_checkout_pause"
       ],
-      "sha256": "99a8d3bfe4e3a61c9558fde7146351ee0ef1cb120907512c0c4b2c43e3ce8ab0",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "dfd931e56d354820fb92b13eead45985405303b377ef2a028aa41ade6bc82398",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Types the optional Stripe publishable key on the owner order lookup."
     },
     {
       "path": "frontend/src/utils/__tests__/billingMode.spec.ts",
@@ -6878,10 +6887,11 @@
     {
       "path": "backend/internal/handler/payment_handler.go",
       "features": [
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_instance_checkout_pause"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
-      "sha256": "81c0ad8be3d0522bc0d55c9136f81d42eee427e2176789fc58b27859037f9754"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Returns only the original Stripe publishable key on an authenticated owner order lookup, including for a paused merchant.",
+      "sha256": "29e860974007c5ade72818c026e4adb2259a0cdbd64ecf501d47c5dcf8c525ac"
     },
     {
       "path": "backend/internal/handler/sources_payment_pricing_test.go",
@@ -7048,10 +7058,11 @@
     {
       "path": "backend/internal/service/sources_payment_quote.go",
       "features": [
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_instance_checkout_pause"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
-      "sha256": "d3bd89f3177f8ff098b4c52f90de0d805fe3a28a82de6ee83abaa4a81a7fa532"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Uses the instance already locked for checkout to validate recharge capacity without duplicating the selection recheck.",
+      "sha256": "7840ec027e12574f94effa179174683322e9fd7902c8aef7e9eb60bf75d9ac4d"
     },
     {
       "path": "backend/internal/service/sources_payment_verification_binding.go",
@@ -7340,6 +7351,78 @@
       ],
       "sha256": "c695c39f21d53f20c894c2ac8fed77170e13b371999e35a3248239307c24adc8",
       "reason": "Chinese copy for the upstream wallet overview page."
+    },
+    {
+      "path": "backend/internal/handler/payment_webhook_handler_test.go",
+      "sha256": "ab22eecbbed70fd13ec63e46206992f8581e3b6e0f10d8e5b84b3a9d58535fff",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Tests Stripe notification order lookup extraction without treating the payload as payment evidence."
+    },
+    {
+      "path": "backend/internal/service/payment_order_provider_snapshot.go",
+      "sha256": "59f4fac5ad8c0b0e2f02800522b9de0806f2defa923d1d1fed5229376cf129a4",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Resolves the Stripe publishable key from an accepted order snapshot or its original explicitly bound instance, ignoring the current checkout selection."
+    },
+    {
+      "path": "backend/internal/service/payment_order_provider_snapshot_test.go",
+      "sha256": "9e1f50c5c96833184620c7ac7fd8093fb819c92a2d26047e6703d856877b89d5",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Covers the Stripe snapshot public field and retains the provider selection contract for transaction tests."
+    },
+    {
+      "path": "backend/internal/payment/acceptance/provider_pause_postgres_test.go",
+      "sha256": "e93551831a5d88f8667f9631358efe3ba121682eb72c5938534c7593b995509e",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Exercises pause, resumption, quote and order rejection, original-order verification with a simulated gateway, retained configuration protections, and order-bound Stripe keys and signatures with isolated PostgreSQL."
+    },
+    {
+      "path": "backend/internal/service/sources_payment_checkout_provider.go",
+      "sha256": "95ea7e7454aa3116840ac56006377874f0d90ee20f371614bc7a224657b47fd2",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Provides shared provider locking and checks stale or unavailable selections across balance and subscription order creation, without holding locks over network submission."
+    },
+    {
+      "path": "backend/internal/service/sources_payment_provider_pause_postgres_test.go",
+      "sha256": "283522ff046fbc8a82caca6319a5ff260d4242ffbbbea1e24c5bd9d6b853f215",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Uses isolated PostgreSQL to verify pause and stale checkout serialize for both balance and subscription orders."
+    },
+    {
+      "path": "frontend/src/components/payment/ProviderCard.vue",
+      "sha256": "ceb439a02ab72401a3a80318fd32cf6467c9d08328df17b7f3a7d56ab52f4b78",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Labels the instance toggle as accepting new payments."
+    },
+    {
+      "path": "frontend/src/views/user/StripePaymentView.vue",
+      "sha256": "74a59d8cb852e5a6d93a59c25fd3999a6c372948c1e832f4642f32984bd88ed8",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Uses the existing order’s merchant configuration when recovering a Stripe checkout instead of a current provider."
+    },
+    {
+      "path": "frontend/src/views/user/__tests__/StripePaymentView.spec.ts",
+      "sha256": "641f1920e4f6f44adfcbcd5b5fc1fa45b682fe100f3f10a3ca6ed70f91bf8e27",
+      "features": [
+        "payment_instance_checkout_pause"
+      ],
+      "reason": "Verifies the Stripe page initializes with its own order’s merchant public key and does not fall back to a different merchant."
     }
   ],
   "scope": [
