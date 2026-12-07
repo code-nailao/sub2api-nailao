@@ -35,15 +35,15 @@ export const balanceAPI: BalanceAPI = {
     const { data } = await apiClient.get<WalletConfiguration>('/admin/accounts/balance-config', { params: { id: accountID }, signal })
     return data
   },
-  async testWallet(accountID, url, revision, signal) {
+  async testWallet(accountID, url, revision, signal, credential) {
     return pollWallet(async requestID => {
-      const { data } = await apiClient.post<WalletProbe>('/admin/accounts/balance-config/test', { url, revision }, { params: { id: accountID, request_id: requestID }, signal, timeout: walletRequestTimeout })
+      const { data } = await apiClient.post<WalletProbe>('/admin/accounts/balance-config/test', { url, revision, ...credential }, { params: { id: accountID, request_id: requestID }, signal, timeout: walletRequestTimeout })
       return data
     }, value => Boolean(value.wallet.querying), signal)
   },
-  async saveWallet(accountID, url, revision, verificationToken, signal) {
+  async saveWallet(accountID, url, revision, verificationToken, signal, credential) {
     const { data } = await apiClient.put<WalletConfiguration>('/admin/accounts/balance-config', {
-      url, revision, ...(verificationToken ? { verification_token: verificationToken } : {})
+      url, revision, ...credential, ...(verificationToken ? { verification_token: verificationToken } : {})
     }, { params: { id: accountID }, signal, timeout: walletRequestTimeout })
     return data
   },

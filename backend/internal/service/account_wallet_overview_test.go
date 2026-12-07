@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -283,4 +285,200 @@ func containsString(list []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+func TestBuildWalletOverviewExposesGroupsAndDisplayName(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	first := overviewTestAccount(1, "first", "https://api.grouped.example/v1")
+	first.GroupIDs = []int64{9, 3}
+	first.Schedulable = true
+	second := overviewTestAccount(2, "second", "https://sub.grouped.example/v1")
+	second.GroupIDs = []int64{3}
+	second.Schedulable = false
+	registry := WalletRegistry{
+		DisplayNames: map[string]WalletDisplayName{"site:grouped": {Name: "自建上游"}},
+	}
+	overview := BuildWalletOverview(walletOverviewInput{Now: now, Accounts: []*Account{second, first}, Registry: registry})
+	if len(overview.Rows) != 1 {
+		t.Fatalf("expected one candidate row, got %+v", overview.Rows)
+	}
+	row := overview.Rows[0]
+	if row.Name != "自建上游" || row.NameStale {
+		t.Fatalf("display name should win and stay tidy: %q stale=%v", row.Name, row.NameStale)
+	}
+	if len(row.GroupIDs) != 2 || row.GroupIDs[0] != 3 || row.GroupIDs[1] != 9 {
+		t.Fatalf("row groups must be a sorted union, got %v", row.GroupIDs)
+	}
+	if len(row.Members) != 2 || row.Members[0].AccountID != 1 {
+		t.Fatalf("members should be sorted by account id: %+v", row.Members)
+	}
+	if len(row.Members[0].GroupIDs) != 2 || !row.Members[0].Schedulable {
+		t.Fatalf("member groups and schedulable flag missing: %+v", row.Members[0])
+	}
+	if row.Members[1].Schedulable || len(row.Members[1].GroupIDs) != 1 {
+		t.Fatalf("disabled member must stay unschedulable: %+v", row.Members[1])
+	}
+}
+
+type overviewRenameAccounts struct {
+	AccountRepository
+	accounts []Account
+}
+
+func (s *overviewRenameAccounts) ListAllWithFilters(context.Context, string, string, string, string, int64, string) ([]Account, error) {
+	return s.accounts, nil
+}
+
+type overviewRenameRegistry struct {
+	state WalletRegistry
+}
+
+func (s *overviewRenameRegistry) Read(context.Context) (WalletRegistry, error) {
+	return s.state, nil
+}
+
+func (s *overviewRenameRegistry) Change(_ context.Context, change func(*WalletRegistry) error) error {
+	return change(&s.state)
+}
+
+type overviewRenameSnapshots struct {
+	AccountWalletSnapshotRepository
+}
+
+func (s *overviewRenameSnapshots) List(context.Context) ([]AccountWalletSnapshot, error) {
+	return nil, nil
+}
+
+func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
+	member := overviewTestAccount(1, "wallet member", "https://api.renamed.example/v1")
+	loose := overviewTestAccount(2, "loose", "https://api.loose.example/v1")
+	registry := &overviewRenameRegistry{state: WalletRegistry{
+		Profiles: map[string]ManagedWallet{"w-1": {ID: "w-1", Revision: 4, Name: "old", Provider: "sub", RepresentativeID: 1}},
+		Members:  map[int64]WalletMember{1: {WalletID: "w-1"}},
+	}}
+	svc := NewWalletOverviewService(&overviewRenameAccounts{accounts: []Account{*member, *loose}}, registry, &overviewRenameSnapshots{}, nil, nil)
+	ctx := context.Background()
+
+	if err := svc.Rename(ctx, "w-1", "新钱包", 42); err != nil {
+		t.Fatalf("rename wallet: %v", err)
+	}
+	profile := registry.state.Profiles["w-1"]
+	if profile.Name != "新钱包" || profile.Revision != 4 || profile.UpdatedBy != 42 {
+		t.Fatalf("wallet rename must not bump the revision or touch other fields: %+v", profile)
+	}
+
+	overview, err := svc.Get(ctx, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("overview: %v", err)
+	}
+	var looseKey string
+	for _, row := range overview.Rows {
+		if row.Kind != "wallet" {
+			looseKey = row.Key
+		}
+	}
+	if looseKey == "" {
+		t.Fatalf("missing unmerged row: %+v", overview.Rows)
+	}
+	if err := svc.Rename(ctx, looseKey, "散号", 42); err != nil {
+		t.Fatalf("rename unmerged row: %v", err)
+	}
+	overview, err = svc.Get(ctx, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("overview after alias: %v", err)
+	}
+	found := false
+	for _, row := range overview.Rows {
+		if row.Key == looseKey {
+			found = true
+			if row.Name != "散号" {
+				t.Fatalf("display name override not applied: %q", row.Name)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("aliased row disappeared: %+v", overview.Rows)
+	}
+	if err := svc.Rename(ctx, looseKey, "  ", 42); !errors.Is(err, ErrWalletSetup) {
+		t.Fatalf("blank names must be rejected, got %v", err)
+	}
+	if err := svc.Rename(ctx, "site:missing", "x", 42); !errors.Is(err, ErrWalletRowNotFound) {
+		t.Fatalf("unknown keys must be rejected, got %v", err)
+	}
+}
+
+func TestWalletOverviewUsesConfiguredQuerySiteOnly(t *testing.T) {
+	member := func(id int64, raw string) *Account {
+		return &Account{ID: id, Credentials: map[string]any{"base_url": "https://api.example/v1"},
+			Extra: map[string]any{AccountWalletConfigExtraKey: map[string]any{"url": raw}}}
+	}
+	accounts := []*Account{member(1, "https://first.example/v1"), member(2, "https://wallet.example/v1")}
+	profile := &ManagedWallet{Provider: "sub", RepresentativeID: 2}
+	if got := walletOverviewQueryURL(accounts, profile, WalletRegistry{}); got != "https://wallet.example" {
+		t.Fatalf("wrong representative site: %q", got)
+	}
+	accounts[1] = member(2, "")
+	if got := walletOverviewQueryURL(accounts, profile, WalletRegistry{}); got != "" {
+		t.Fatalf("must not guess API or other member site: %q", got)
+	}
+	for _, unsafe := range []string{"https://user:secret@wallet.example", "https://wallet.example?token=secret", "javascript:alert(1)", "http://127.0.0.1"} {
+		if got := walletOverviewQueryURL([]*Account{member(1, unsafe)}, nil, WalletRegistry{}); got != "" {
+			t.Fatalf("unsafe link escaped: %q", got)
+		}
+	}
+	external := &ManagedWallet{Provider: "new", SourceID: "source"}
+	registry := WalletRegistry{Sources: map[string]PortalWalletSource{"source": {Origin: "https://portal.example"}}}
+	if got := walletOverviewQueryURL(accounts, external, registry); got != "https://portal.example" {
+		t.Fatalf("wrong source site: %q", got)
+	}
+}
+
+func TestWalletExplicitRateWindowAndMemberSum(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	a := overviewTestAccount(1, "a", "https://site.example")
+	b := overviewTestAccount(2, "b", "https://site.example")
+	series := make([]float64, 72)
+	for i := range series {
+		series[i] = 1
+	}
+	for i := 66; i < 72; i++ {
+		series[i] = 4
+	}
+	hourly := map[int64][]float64{1: series, 2: overviewTestSeries(72, 2)}
+	for _, tc := range []struct {
+		hours int
+		want  float64
+	}{{1, 6}, {6, 6}, {24, 3.75}, {72, 3.25}} {
+		rate, _, window, _ := walletRate([]*Account{a, b}, nil, walletOverviewInput{Now: now, RateHours: tc.hours}, hourly)
+		if rate == nil || *rate != tc.want || window != strconv.Itoa(tc.hours)+"h" {
+			t.Fatalf("window %d: rate=%v window=%s", tc.hours, rate, window)
+		}
+		row := WalletOverviewRow{Balance: &WalletOverviewBalance{Remaining: "90", Unit: "USD", Status: "ready"}, RatePerHour: rate}
+		walletDerive(&row)
+		if row.HoursRemaining == nil || *row.HoursRemaining != 90/tc.want {
+			t.Fatal("runway must use the selected rate")
+		}
+	}
+	if result := estimateWindowRate([]float64{10, 0}, 1); result.source != "none" {
+		t.Fatal("explicit window must not fall back to older usage")
+	}
+	if ValidWalletRateHours(2) || ValidWalletRateHours(-1) || ValidWalletRateHours(1000) {
+		t.Fatal("unsupported window accepted")
+	}
+}
+
+func TestWalletMeasuredRateRespectsSelectedWindow(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	samples := []WalletBalanceSample{}
+	for i := 0; i <= 48; i++ {
+		samples = append(samples, WalletBalanceSample{Identity: "fixture", Remaining: strconv.Itoa(100 - i), CheckedAt: now.Add(-time.Duration(48-i) * 15 * time.Minute)})
+	}
+	wide, ok := estimateMeasuredRate(samples, "fixture", now, 24)
+	if !ok || wide.hours != 12 {
+		t.Fatal("24h window should retain all available samples")
+	}
+	narrow, ok := estimateMeasuredRate(samples, "fixture", now, 6)
+	if !ok || narrow.hours != 6 || narrow.window != "6h" {
+		t.Fatal("6h window includes out-of-window samples")
+	}
 }

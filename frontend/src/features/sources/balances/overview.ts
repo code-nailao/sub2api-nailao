@@ -1,4 +1,6 @@
 import { apiClient } from '@/api/client'
+import type { AdminGroup } from '@/types'
+import type { AccountBalance } from './types'
 
 // Read-only aggregation returned by GET /admin/accounts/wallet-overview. The
 // server never triggers an upstream query for this call.
@@ -23,17 +25,21 @@ export interface WalletOverviewMember {
   type: string
   base_host?: string
   representative: boolean
+  group_ids?: number[]
+  schedulable: boolean
 }
 
 export interface WalletOverviewRow {
   key: string
   name: string
+  query_url?: string
   suggested_name?: string
   name_stale?: boolean
   kind: WalletOverviewKind
   wallet_id?: string
   provider?: string
   ip_only: boolean
+  group_ids?: number[]
   members: WalletOverviewMember[]
   balance: WalletOverviewBalance | null
   cost_1h: number
@@ -54,6 +60,7 @@ export interface WalletOverviewRow {
 }
 
 export interface WalletOverview {
+  rate_hours?: number
   generated_at: string
   refresh_every_seconds: number
   window_hours: number
@@ -69,9 +76,13 @@ export interface WalletOverview {
 }
 
 export const balanceOverviewAPI = {
-  async overview(signal?: AbortSignal): Promise<WalletOverview> {
-    const { data } = await apiClient.get<WalletOverview>('/admin/accounts/wallet-overview', { signal, timeout: 20000 })
+  async overview(signal?: AbortSignal, rateHours = 0): Promise<WalletOverview> {
+    const { data } = await apiClient.get<WalletOverview>('/admin/accounts/wallet-overview', { signal, params: { rate_hours: rateHours }, timeout: 20000 })
     return data
+  },
+  /** Renames only the overview label; membership, balances and alerts stay untouched. */
+  async rename(key: string, name: string): Promise<void> {
+    await apiClient.put('/admin/accounts/wallet-overview/name', { key, name }, { timeout: 30000 })
   }
 }
 
@@ -166,4 +177,102 @@ export function memberHosts(row: WalletOverviewRow): string[] {
     if (member.base_host) hosts.add(member.base_host)
   }
   return [...hosts]
+}
+
+/** Union of the row and member groups; the overview API publishes both. */
+export function rowGroupIDs(row: WalletOverviewRow): number[] {
+  const seen = new Set<number>(row.group_ids ?? [])
+  for (const member of row.members ?? []) {
+    for (const id of member.group_ids ?? []) seen.add(id)
+  }
+  return [...seen].filter((id) => id > 0).sort((a, b) => a - b)
+}
+
+/** The group that decides where the row sits in the default grouped order. */
+export function primaryGroup(row: WalletOverviewRow, byID: Map<number, AdminGroup>): AdminGroup | null {
+  let best: AdminGroup | null = null
+  for (const id of rowGroupIDs(row)) {
+    const group = byID.get(id)
+    if (!group) continue
+    if (!best || group.sort_order < best.sort_order || (group.sort_order === best.sort_order && group.id < best.id)) {
+      best = group
+    }
+  }
+  return best
+}
+
+/** A row counts as enabled while at least one member is active. */
+export function rowEnabled(row: WalletOverviewRow): boolean {
+  return row.members.some((member) => member.status === 'active')
+}
+
+/** A row counts as schedulable while at least one member can take traffic. */
+export function rowSchedulable(row: WalletOverviewRow): boolean {
+  return row.members.some((member) => member.schedulable)
+}
+
+/**
+ * Default order: group sort order from 「分组管理」, then the backend's
+ * urgency order inside each group. Rows without groups go last.
+ */
+export function sortRowsByGroup<T extends WalletOverviewRow>(rows: T[], byID: Map<number, AdminGroup>): T[] {
+  return rows
+    .map((row, index) => ({ row, index, group: primaryGroup(row, byID) }))
+    .sort((a, b) => {
+      if (!a.group && !b.group) return a.index - b.index
+      if (!a.group) return 1
+      if (!b.group) return -1
+      if (a.group.sort_order !== b.group.sort_order) return a.group.sort_order - b.group.sort_order
+      if (a.group.id !== b.group.id) return a.group.id - b.group.id
+      return a.index - b.index
+    })
+    .map((item) => item.row)
+}
+
+/** Accept the former single exclusion and the multi-group preference. */
+export function normalizeExcludedGroups(value: unknown): number[] {
+  const values = Array.isArray(value) ? value : [value]
+  return [...new Set(values.filter((id): id is number =>
+    typeof id === 'number' && Number.isSafeInteger(id) && (id > 0 || id === -1)
+  ))].sort((a, b) => a - b)
+}
+
+/** Exclusions win over inclusion; shared wallets are never split or double-counted. */
+export function matchesOverviewGroups(row: WalletOverviewRow, include: number, excluded: number[]): boolean {
+  const ids = rowGroupIDs(row)
+  const matches = (group: number) => group === -1 ? ids.length === 0 : ids.includes(group)
+  return !excluded.some(matches) && (!include || matches(include))
+}
+
+/** Adapt the published overview snapshot for the existing account balance cell. */
+export function overviewBalanceSummary(row: WalletOverviewRow): AccountBalance {
+  const member = row.members.find(value => value.representative) ?? row.members[0]
+  const value = row.balance
+  const status = value?.status === 'ok' || value?.status === 'ready'
+    ? row.below_threshold ? 'low' : 'ready'
+    : value?.status === 'error' || value?.status === 'rebind_required' || value?.status === 'unit_unconfirmed'
+      ? value.status : 'pending'
+  return {
+    account_id: member?.account_id ?? 0,
+    wallet_id: row.wallet_id,
+    query_url: row.query_url,
+    supported: true,
+    status,
+    binding_revision: 0,
+    shared_count: row.kind === 'wallet' ? row.members.length : 1,
+    balance: value?.remaining !== undefined && value.unit && value.checked_at
+      ? { account_id: member?.account_id ?? 0, remaining: value.remaining, used: '', unit: value.unit, checked_at: value.checked_at } : null,
+    last_checked_at: value?.checked_at ?? null,
+    stale: value?.stale ?? false,
+    error: value?.error
+  }
+}
+
+export function overviewSiteURL(row: WalletOverviewRow): string | null {
+  if (!row.query_url) return null
+  try {
+    const url = new URL(row.query_url)
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null
+    return url.href
+  } catch { return null }
 }

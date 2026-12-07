@@ -25,14 +25,48 @@ func (h *AccountHandler) GetWalletOverview(c *gin.Context) {
 		response.Error(c, 503, "Wallet overview unavailable")
 		return
 	}
+	rateHours := 0
+	if raw := c.Query("rate_hours"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || !service.ValidWalletRateHours(value) {
+			response.BadRequest(c, "Invalid rate window")
+			return
+		}
+		rateHours = value
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
-	overview, err := h.walletOverview.Get(ctx, time.Now().UTC())
+	overview, err := h.walletOverview.Get(ctx, time.Now().UTC(), rateHours)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 	response.Success(c, overview)
+}
+
+type renameWalletRowRequest struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// RenameWalletRow changes only the overview display label. It never edits the
+// upstream account, wallet membership, balance or alert rule.
+func (h *AccountHandler) RenameWalletRow(c *gin.Context) {
+	if h.walletOverview == nil {
+		response.Error(c, 503, "Wallet overview unavailable")
+		return
+	}
+	var req renameWalletRowRequest
+	if !decodeWalletManagement(c, &req) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+	if err := h.walletOverview.Rename(ctx, req.Key, req.Name, walletAdminID(c)); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"ok": true})
 }
 
 // GetAutomaticWallet uses the existing account configuration without disclosing it.

@@ -55,6 +55,7 @@ type walletCacheEntry struct {
 	at    time.Time
 }
 type AccountWalletReader struct {
+	encryptor   SecretEncryptor
 	Manager     *WalletManager
 	test        *AccountTestService
 	store       AccountWalletSnapshotRepository
@@ -75,8 +76,11 @@ type AccountWalletReader struct {
 	closing     bool
 }
 
-func NewAccountWalletReader(test *AccountTestService) *AccountWalletReader {
+func NewAccountWalletReader(test *AccountTestService, encryptors ...SecretEncryptor) *AccountWalletReader {
 	reader := &AccountWalletReader{test: test, cache: make(map[string]walletCacheEntry), slots: make(chan struct{}, accountWalletConcurrency), siteSlots: make(map[string]int)}
+	if len(encryptors) > 0 {
+		reader.encryptor = encryptors[0]
+	}
 	reader.asyncCtx, reader.asyncCancel = context.WithCancel(context.Background())
 	reader.asyncJobs = make(map[string]*walletAsyncJob)
 	_, _ = rand.Read(reader.proofKey[:])
@@ -121,7 +125,18 @@ func AccountWalletIdentity(a *Account) string {
 	if a.Proxy != nil {
 		proxyURL = a.Proxy.URL()
 	}
-	b, _ := json.Marshal([]any{a.ID, a.CreatedAt, a.Platform, a.Type, a.ParentAccountID, a.Credentials, a.ProxyID, proxyURL, a.Extra[AccountWalletConfigExtraKey]})
+	credentials := a.Credentials
+	// A separately verified key is independent of model-call key rotation.
+	// Preserve the exact legacy identity when no dedicated key is configured.
+	if accountWalletKeyCiphertext(a) != "" {
+		credentials = make(map[string]any, len(a.Credentials))
+		for k, v := range a.Credentials {
+			if k != "api_key" {
+				credentials[k] = v
+			}
+		}
+	}
+	b, _ := json.Marshal([]any{a.ID, a.CreatedAt, a.Platform, a.Type, a.ParentAccountID, credentials, a.ProxyID, proxyURL, a.Extra[AccountWalletConfigExtraKey]})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -273,7 +288,11 @@ func (s *AccountWalletReader) fetch(ctx context.Context, a *Account) AccountWall
 		return walletFailure("invalid_base_url")
 	}
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Authorization", "Bearer "+a.GetCredential("api_key"))
+	_, queryKey, keyErr := s.queryCredential(a)
+	if keyErr != nil {
+		return walletFailure("wallet_query_key_unavailable")
+	}
+	request.Header.Set("Authorization", "Bearer "+queryKey)
 	if custom == "" {
 		a.ApplyHeaderOverrides(request.Context(), request.Header)
 	}

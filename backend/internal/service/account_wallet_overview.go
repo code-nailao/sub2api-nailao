@@ -12,8 +12,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
+
+var ErrWalletRowNotFound = infraerrors.NotFound("wallet_overview_row", "Upstream row not found")
 
 // This overview is read-only. It aggregates wallet membership, the latest
 // displayed balance and usage_logs into one row per upstream site so an
@@ -61,16 +64,19 @@ type WalletOverviewBalance struct {
 }
 
 type WalletOverviewMember struct {
-	AccountID      int64  `json:"account_id"`
-	Name           string `json:"name"`
-	Status         string `json:"status"`
-	Platform       string `json:"platform"`
-	Type           string `json:"type"`
-	BaseHost       string `json:"base_host,omitempty"`
-	Representative bool   `json:"representative"`
+	AccountID      int64   `json:"account_id"`
+	Name           string  `json:"name"`
+	Status         string  `json:"status"`
+	Platform       string  `json:"platform"`
+	Type           string  `json:"type"`
+	BaseHost       string  `json:"base_host,omitempty"`
+	Representative bool    `json:"representative"`
+	GroupIDs       []int64 `json:"group_ids,omitempty"`
+	Schedulable    bool    `json:"schedulable"`
 }
 
 type WalletOverviewRow struct {
+	QueryURL       string                 `json:"query_url,omitempty"`
 	Key            string                 `json:"key"`
 	Name           string                 `json:"name"`
 	SuggestedName  string                 `json:"suggested_name,omitempty"`
@@ -79,6 +85,7 @@ type WalletOverviewRow struct {
 	WalletID       string                 `json:"wallet_id,omitempty"`
 	Provider       string                 `json:"provider,omitempty"`
 	IPOnly         bool                   `json:"ip_only"`
+	GroupIDs       []int64                `json:"group_ids,omitempty"`
 	Members        []WalletOverviewMember `json:"members"`
 	Balance        *WalletOverviewBalance `json:"balance"`
 	Cost1h         float64                `json:"cost_1h"`
@@ -108,6 +115,7 @@ type WalletOverviewSummary struct {
 }
 
 type WalletOverview struct {
+	RateHours    int                   `json:"rate_hours"`
 	GeneratedAt  time.Time             `json:"generated_at"`
 	RefreshEvery int                   `json:"refresh_every_seconds"`
 	WindowHours  int                   `json:"window_hours"`
@@ -116,6 +124,7 @@ type WalletOverview struct {
 }
 
 type walletOverviewInput struct {
+	RateHours int
 	Now       time.Time
 	Accounts  []*Account
 	Registry  WalletRegistry
@@ -181,6 +190,7 @@ func BuildWalletOverview(in walletOverviewInput) WalletOverview {
 	}
 	return WalletOverview{
 		GeneratedAt:  now,
+		RateHours:    in.RateHours,
 		RefreshEvery: int(AccountWalletRefreshInterval.Seconds()),
 		WindowHours:  int(walletOverviewWindow.Hours()),
 		Summary:      summary,
@@ -200,6 +210,8 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 		Balance:    walletOverviewBalance(members, profile, in, snapshots),
 		RateSource: "none",
 	}
+	row.GroupIDs = walletOverviewGroupIDs(row.Members)
+	row.QueryURL = walletOverviewQueryURL(members, profile, in.Registry)
 	if profile != nil {
 		row.WalletID = profile.ID
 		row.Provider = profile.Provider
@@ -208,6 +220,12 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 	}
 	row.SuggestedName = suggestWalletName(members)
 	row.NameStale = profile != nil && walletNameLooksLegacy(name) && row.SuggestedName != "" && row.SuggestedName != name
+	if alias, ok := in.Registry.DisplayNames[key]; ok && strings.TrimSpace(alias.Name) != "" {
+		// An operator-chosen label wins over the derived site name; it is not
+		// stale, so the tidy-up hint disappears for that row.
+		row.Name = strings.TrimSpace(alias.Name)
+		row.NameStale = false
+	}
 	row.Cost1h, row.Cost6h, row.Cost24h, row.Cost72h = walletCosts(members, hourly)
 	for _, a := range members {
 		row.Requests24h += in.Requests[a.ID]
@@ -345,9 +363,27 @@ func walletOverviewMembers(members []*Account, profile *ManagedWallet) []WalletO
 		list = append(list, WalletOverviewMember{
 			AccountID: a.ID, Name: a.Name, Status: a.Status, Platform: a.Platform, Type: a.Type,
 			BaseHost: host, Representative: profile != nil && profile.RepresentativeID == a.ID,
+			GroupIDs: append([]int64(nil), a.GroupIDs...), Schedulable: a.IsSchedulable(),
 		})
 	}
 	return list
+}
+
+// walletOverviewGroupIDs is the union of every member's groups, sorted so the
+// frontend can pick the earliest group order deterministically.
+func walletOverviewGroupIDs(members []WalletOverviewMember) []int64 {
+	seen := map[int64]bool{}
+	ids := []int64{}
+	for _, m := range members {
+		for _, id := range m.GroupIDs {
+			if id > 0 && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
 }
 
 func walletOverviewBalance(members []*Account, profile *ManagedWallet, in walletOverviewInput,
@@ -443,14 +479,18 @@ func walletCosts(members []*Account, hourly map[int64][]float64) (h1, h6, h24, h
 
 func walletRate(members []*Account, profile *ManagedWallet, in walletOverviewInput,
 	hourly map[int64][]float64) (*float64, string, string, float64) {
-	var series []float64
+	// A shared wallet includes consumption from every member.
+	series := make([]float64, int(walletOverviewWindow.Hours()))
 	for _, a := range members {
-		s := hourly[a.ID]
-		if len(s) > len(series) {
-			series = s
+		values := hourly[a.ID]
+		for i := 0; i < len(values) && i < len(series); i++ {
+			series[len(series)-1-i] += values[len(values)-1-i]
 		}
 	}
 	estimate := estimateUsageRate(series)
+	if in.RateHours > 0 {
+		estimate = estimateWindowRate(series, in.RateHours)
+	}
 	// Measured balance deltas are unit-agnostic and account for recharging.
 	var rep *Account
 	if profile != nil && profile.RepresentativeID != 0 {
@@ -465,7 +505,7 @@ func walletRate(members []*Account, profile *ManagedWallet, in walletOverviewInp
 		rep = members[0]
 	}
 	if rep != nil {
-		if measured, ok := estimateMeasuredRate(in.Samples[rep.ID], AccountWalletIdentity(rep), in.Now); ok {
+		if measured, ok := estimateMeasuredRate(in.Samples[rep.ID], AccountWalletIdentity(rep), in.Now, in.RateHours); ok {
 			rate := measured.perHour
 			return &rate, "measured", measured.window, measured.hours
 		}
@@ -652,10 +692,14 @@ type measuredRate struct {
 
 // estimateMeasuredRate sums only balance decreases between consecutive samples.
 // Recharges (increases) reset the reference value but never count as usage.
-func estimateMeasuredRate(samples []WalletBalanceSample, identity string, now time.Time) (measuredRate, bool) {
+func estimateMeasuredRate(samples []WalletBalanceSample, identity string, now time.Time, selectedHours ...int) (measuredRate, bool) {
+	window := 24
+	if len(selectedHours) > 0 && selectedHours[0] > 0 {
+		window = selectedHours[0]
+	}
 	points := make([]WalletBalanceSample, 0, len(samples))
 	for _, s := range samples {
-		if s.Identity != identity || s.CheckedAt.Before(now.Add(-24*time.Hour)) {
+		if s.Identity != identity || s.CheckedAt.Before(now.Add(-time.Duration(window)*time.Hour)) || s.CheckedAt.After(now) {
 			continue
 		}
 		if _, err := strconv.ParseFloat(s.Remaining, 64); err != nil {
@@ -682,7 +726,7 @@ func estimateMeasuredRate(samples []WalletBalanceSample, identity string, now ti
 	if hours < walletOverviewMeasuredMinH || len(points) < walletOverviewMeasuredMinP {
 		return measuredRate{}, false
 	}
-	return measuredRate{perHour: burn / hours, window: "24h", hours: hours}, true
+	return measuredRate{perHour: burn / hours, window: strconv.Itoa(window) + "h", hours: hours}, true
 }
 
 func medianOf(values []float64) float64 {
@@ -870,7 +914,14 @@ func NewWalletOverviewService(accounts AccountRepository, registry WalletRegistr
 	return &WalletOverviewService{accounts: accounts, registry: registry, snapshots: snapshots, usage: usage, samples: samples}
 }
 
-func (s *WalletOverviewService) Get(ctx context.Context, now time.Time) (WalletOverview, error) {
+func (s *WalletOverviewService) Get(ctx context.Context, now time.Time, selectedHours ...int) (WalletOverview, error) {
+	rateHours := 0
+	if len(selectedHours) > 0 {
+		rateHours = selectedHours[0]
+	}
+	if !ValidWalletRateHours(rateHours) {
+		return WalletOverview{}, infraerrors.BadRequest("invalid_rate_hours", "Unsupported rate window")
+	}
 	all, err := s.accounts.ListAllWithFilters(ctx, "", "", "", "", 0, "")
 	if err != nil {
 		return WalletOverview{}, err
@@ -890,7 +941,7 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time) (WalletO
 	if err != nil {
 		return WalletOverview{}, err
 	}
-	in := walletOverviewInput{Now: now, Accounts: accounts, Registry: registry, Snapshots: snapshots,
+	in := walletOverviewInput{RateHours: rateHours, Now: now, Accounts: accounts, Registry: registry, Snapshots: snapshots,
 		Samples: map[int64][]WalletBalanceSample{}, Hourly: map[int64][]WalletHourlyCost{}, Requests: map[int64]int64{}}
 	if len(ids) > 0 && s.samples != nil {
 		samples, err := s.samples.Since(ctx, ids, now.Add(-walletOverviewWindow))
@@ -922,4 +973,98 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time) (WalletO
 		}
 	}
 	return BuildWalletOverview(in), nil
+}
+
+// Rename changes only the display label the overview shows. A merged wallet
+// updates its profile name so the accounts page agrees; an unmerged site or
+// single account keeps a display-name override in the registry. Account names,
+// membership, balances and alert rules are untouched, and the wallet revision
+// is left as-is so queued alert mails stay eligible.
+func (s *WalletOverviewService) Rename(ctx context.Context, key, name string, adminID int64) error {
+	key = strings.TrimSpace(key)
+	name = strings.TrimSpace(name)
+	if key == "" || name == "" || utf8.RuneCountInString(name) > 160 {
+		return ErrWalletSetup
+	}
+	overview, err := s.Get(ctx, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	var target *WalletOverviewRow
+	for i := range overview.Rows {
+		if overview.Rows[i].Key == key {
+			target = &overview.Rows[i]
+			break
+		}
+	}
+	if target == nil {
+		return ErrWalletRowNotFound
+	}
+	now := time.Now().UTC()
+	return s.registry.Change(ctx, func(state *WalletRegistry) error {
+		state.Initialize()
+		if target.Kind == "wallet" && target.WalletID != "" {
+			profile, ok := state.Profiles[target.WalletID]
+			if !ok {
+				return ErrWalletRowNotFound
+			}
+			profile.Name = name
+			profile.UpdatedBy = adminID
+			profile.UpdatedAt = now
+			state.Profiles[profile.ID] = profile
+			delete(state.DisplayNames, key)
+			return nil
+		}
+		state.DisplayNames[key] = WalletDisplayName{Name: name, UpdatedBy: adminID, UpdatedAt: now}
+		return nil
+	})
+}
+
+// Use only a configured balance origin. Calling endpoints may be private IPs or
+// API-only hosts and must not be guessed as a browser destination.
+func walletOverviewQueryURL(members []*Account, profile *ManagedWallet, registry WalletRegistry) string {
+	if profile != nil && profile.Provider == "new" {
+		source, ok := registry.Sources[profile.SourceID]
+		if !ok {
+			return ""
+		}
+		normalized, _ := NormalizeAccountWalletURL(source.Origin)
+		return normalized
+	}
+	for _, member := range members {
+		if profile != nil && member.ID != profile.RepresentativeID {
+			continue
+		}
+		normalized, err := NormalizeAccountWalletURL(accountWalletCustomURL(member))
+		if err == nil {
+			return normalized
+		}
+	}
+	return ""
+}
+
+func ValidWalletRateHours(hours int) bool {
+	return hours == 0 || hours == 1 || hours == 6 || hours == 24 || hours == 72
+}
+
+// An explicit window uses its own hourly mean, never an automatic wider fallback.
+func estimateWindowRate(series []float64, hours int) usageRateEstimate {
+	if !ValidWalletRateHours(hours) || hours == 0 {
+		return usageRateEstimate{source: "none"}
+	}
+	sum, nonzero := 0.0, 0
+	for i := len(series) - 1; i >= 0 && len(series)-i <= hours; i-- {
+		sum += series[i]
+		if series[i] > 0 {
+			nonzero++
+		}
+	}
+	if nonzero == 0 {
+		return usageRateEstimate{source: "none", window: strconv.Itoa(hours) + "h"}
+	}
+	source := "estimated"
+	if nonzero < min(hours, 8) {
+		source = "low_sample"
+	}
+	return usageRateEstimate{perHour: sum / float64(hours), source: source, window: strconv.Itoa(hours) + "h", hours: float64(hours)}
 }

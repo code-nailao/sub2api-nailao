@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh/sourcesBalance'
 import WalletManagementDrawer from '../WalletManagementDrawer.vue'
@@ -28,18 +28,173 @@ function fixture(): WalletSettingsView {
       { id: 3, name: 'Other wallet', platform: 'openai', site: 'wallet.example', wallet_id: 'sub:other', verified: true, needs_confirmation: false }],
     wallets: [], default_recipients: ['admin@example.invalid'], deliveries: [], bridge_ready: true }
 }
-function render() {
-  return mount(WalletManagementDrawer, { props: { account: { id: 1, name: 'Plus', type: 'apikey', platform: 'openai' } },
+function render(options: { initialTab?: 'alerts' | 'members' | 'query'; initialMemberIds?: number[] } = { initialTab: 'alerts' }) {
+  return mount(WalletManagementDrawer, { props: { account: { id: 1, name: 'Plus', type: 'apikey', platform: 'openai' }, ...options },
     global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })],
       stubs: { BaseDialog: { template: '<section><slot /><slot name="footer" /></section>' } } } })
 }
 describe('shared wallet management', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-25T06:02:00Z'))
     Object.values(api).forEach(mock => mock.mockReset())
     api.get.mockResolvedValue(fixture())
     api.save.mockResolvedValue(fixture().wallet)
     api.summaries.mockResolvedValue([{ account_id: 1, supported: true, status: 'ready', wallet_id: 'sub:fixture' }])
   })
+  afterEach(() => vi.useRealTimers())
+
+  it('opens query settings by default, including after closing and reopening', async () => {
+    const wrapper = render({})
+    await flushPromises()
+    expect(wrapper.get('#wallet-tab-query').attributes('aria-selected')).toBe('true')
+    await wrapper.get('#wallet-tab-alerts').trigger('click')
+    await wrapper.setProps({ account: null })
+    await wrapper.setProps({ account: { id: 1, name: 'Plus', type: 'apikey', platform: 'openai' } })
+    await flushPromises()
+    expect(wrapper.get('#wallet-tab-query').attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('separates query configuration actions from wallet saving', async () => {
+    const wrapper = render({})
+    await flushPromises()
+    expect(wrapper.find('[data-testid="wallet-save-settings"]').exists()).toBe(false)
+    await wrapper.get('#wallet-tab-members').trigger('click')
+    expect(wrapper.find('[data-testid="wallet-save-settings"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('can configure queries and return to the merge draft without unrelated tabs', async () => {
+    const value = fixture()
+    value.wallet.id = ''; value.wallet.revision = 0; value.balance.stale = true
+    value.members[0].wallet_id = undefined; value.candidates[0].wallet_id = undefined
+    api.get.mockResolvedValue(value)
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2] })
+    await flushPromises()
+    const name = wrapper.get('#wallet-panel-members input[maxlength="160"]')
+    await name.setValue('Shared fixture')
+    await wrapper.findAll('button').find(button => button.text() === '查询设置')!.trigger('click')
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="wallet-save-settings"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="merge-back"]').trigger('click')
+    expect((wrapper.get('#wallet-panel-members input[maxlength="160"]').element as HTMLInputElement).value).toBe('Shared fixture')
+    expect(wrapper.text()).toContain('已选择 2 个')
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('explains the required merge step and refuses a one-channel merge', async () => {
+    const value = fixture()
+    value.wallet.id = ''; value.wallet.revision = 0
+    value.members[0].wallet_id = undefined; value.candidates[0].wallet_id = undefined
+    api.get.mockResolvedValue(value)
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2] })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="merge-blocker"]').text()).toContain('请勾选确认')
+    await wrapper.findAll('#wallet-panel-members input[type="checkbox"]')[1].setValue(false)
+    expect(wrapper.get('[data-testid="merge-blocker"]').text()).toContain('至少选择两个渠道')
+    expect(wrapper.get('[data-testid="wallet-save-settings"]').attributes('disabled')).toBeDefined()
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('labels stale balances honestly and explains why verification is needed', async () => {
+    const value = fixture()
+    value.wallet.id = ''; value.wallet.revision = 0; value.balance.stale = true
+    value.members[0].wallet_id = undefined; value.candidates[0].wallet_id = undefined
+    api.get.mockResolvedValue(value)
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('已过期')
+    expect(wrapper.text()).not.toContain('余额已更新')
+    expect(wrapper.get('[data-testid="merge-blocker"]').text()).toContain('请先验证')
+    wrapper.unmount()
+  })
+
+  it('rejects expired successful verification even if the response stale flag is false', async () => {
+    vi.setSystemTime(new Date('2026-10-25T06:13:00Z'))
+    const value = fixture()
+    value.wallet.id = ''; value.wallet.revision = 0
+    value.members[0].wallet_id = undefined; value.candidates[0].wallet_id = undefined
+    api.get.mockResolvedValue(value)
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('已过期')
+    expect(wrapper.get('[data-testid="merge-blocker"]').text()).toContain('请先验证')
+    expect(wrapper.get('[data-testid="wallet-save-settings"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('keeps merge candidates focused and exposes other channels only on request', async () => {
+    const value = fixture()
+    value.wallet.id = ''; value.wallet.revision = 0
+    value.members[0].wallet_id = undefined; value.candidates[0].wallet_id = undefined
+    api.get.mockResolvedValue(value)
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('确认合并')
+    expect(wrapper.text()).not.toContain('Other wallet')
+    expect(wrapper.find('input[type="search"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="merge-representative"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="wallet-other-channels"]').trigger('click')
+    expect(wrapper.text()).toContain('Other wallet')
+    expect(wrapper.find('input[type="search"]').exists()).toBe(true)
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('prefills overview candidates without saving or verifying until explicitly confirmed', async () => {
+    const value = fixture()
+    value.wallet.id = ''; value.wallet.revision = 0
+    value.members[0].wallet_id = undefined
+    value.candidates[0].wallet_id = undefined
+    api.get.mockResolvedValue(value)
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2, 3, 999] })
+    await flushPromises()
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="wallet-summary"]').exists()).toBe(false)
+    expect(wrapper.find('#wallet-panel-members').exists()).toBe(true)
+    const choices = wrapper.findAll('#wallet-panel-members input[type="checkbox"]')
+    expect((choices[0].element as HTMLInputElement).checked).toBe(true)
+    expect((choices[1].element as HTMLInputElement).checked).toBe(true)
+    expect((choices[2].element as HTMLInputElement).checked).toBe(false)
+    expect(choices[2].attributes('disabled')).toBeDefined()
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.verify).not.toHaveBeenCalled()
+    const save = wrapper.get('[data-testid="wallet-save-settings"]')
+    expect(save.attributes('disabled')).toBeDefined()
+    await choices.at(-1)!.setValue(true)
+    await save.trigger('click'); await flushPromises()
+    expect(api.save.mock.calls[0][1]).toMatchObject({ members: [1, 2], confirm_shared: true, representative_id: 1 })
+    wrapper.unmount()
+  })
+
+  it('does not apply stale overview suggestions to an already managed wallet', async () => {
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2] })
+    await flushPromises()
+    const choices = wrapper.findAll('#wallet-panel-members input[type="checkbox"]')
+    expect((choices[1].element as HTMLInputElement).checked).toBe(false)
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.verify).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('retains balance verification requirements for the overview shortcut', async () => {
+    const value = fixture()
+    value.wallet.id = ''; value.wallet.revision = 0
+    value.members[0].wallet_id = undefined; value.candidates[0].wallet_id = undefined
+    value.balance.stale = true
+    api.get.mockResolvedValue(value)
+    const wrapper = render({ initialTab: 'members', initialMemberIds: [1, 2] })
+    await flushPromises()
+    await wrapper.findAll('#wallet-panel-members input[type="checkbox"]').at(-1)!.setValue(true)
+    const save = wrapper.get('[data-testid="wallet-save-settings"]')
+    expect(save.attributes('disabled')).toBeDefined()
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('saves explicit alert settings without leaking server-only alarm state', async () => {
     const value = fixture()
     Object.assign(value.wallet, { alarm: { low: true }, updated_at: 'server-only' })
@@ -47,7 +202,7 @@ describe('shared wallet management', () => {
     const wrapper = render(); await flushPromises()
     await wrapper.get('[role="switch"]').trigger('click')
     await wrapper.get('input[type="number"]').setValue('150')
-    await wrapper.findAll('button').find(button => button.text() === '保存设置')!.trigger('click')
+    await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click')
     await flushPromises()
     const sent = api.save.mock.calls[0][1]
     expect(sent.alert.enabled).toBe(true)
@@ -64,7 +219,7 @@ describe('shared wallet management', () => {
     const choices = wrapper.findAll('#wallet-panel-members input[type="checkbox"]')
     expect(choices[2].attributes('disabled')).toBeDefined()
     await choices[1].setValue(true)
-    const save = wrapper.findAll('button').find(button => button.text() === '保存设置')!
+    const save = wrapper.get('[data-testid="wallet-save-settings"]')
     expect(save.attributes('disabled')).toBeDefined()
     await wrapper.findAll('#wallet-panel-members input[type="checkbox"]').at(-1)!.setValue(true)
     await save.trigger('click'); await flushPromises()
@@ -109,12 +264,16 @@ describe('shared wallet management', () => {
     api.get.mockResolvedValueOnce(value)
     api.verify.mockResolvedValue({ status: 'ready', remaining: '500', unit: 'USD', checked_at: '2026-10-25T06:01:00Z', stale: false })
     const wrapper = render(); await flushPromises()
-    const save = wrapper.findAll('button').find(button => button.text() === '保存设置')!
+    let save = wrapper.get('[data-testid="wallet-save-settings"]')
     expect(save.attributes('disabled')).toBeDefined()
     await wrapper.get('#wallet-tab-query').trigger('click')
     await wrapper.get('[data-testid="wallet-verify-channel"]').trigger('click'); await flushPromises()
     expect(api.verify).toHaveBeenCalledWith(1, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('500.00 USD')
+    if (wrapper.find('#wallet-panel-query').exists()) {
+      await wrapper.get('#wallet-tab-members').trigger('click')
+      save = wrapper.get('[data-testid="wallet-save-settings"]')
+    }
     expect(save.attributes('disabled')).toBeUndefined()
     await save.trigger('click'); await flushPromises()
     expect(api.save.mock.calls[0][1]).toMatchObject({ id: '', revision: 0, representative_id: 1, members: [1], alert: { enabled: false, unit: 'USD' } })
@@ -135,10 +294,14 @@ describe('shared wallet management', () => {
     const wrapper = render(); await flushPromises()
     await wrapper.get('#wallet-tab-members').trigger('click')
     await wrapper.get('#wallet-panel-members select').setValue('sub:other'); await flushPromises()
-    const save = wrapper.findAll('button').find(button => button.text() === '保存设置')!
+    let save = wrapper.get('[data-testid="wallet-save-settings"]')
     expect(save.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('876.00 USD')
     await wrapper.findAll('#wallet-panel-members input[type="checkbox"]').at(-1)!.setValue(true)
+    if (wrapper.find('#wallet-panel-query').exists()) {
+      await wrapper.get('#wallet-tab-members').trigger('click')
+      save = wrapper.get('[data-testid="wallet-save-settings"]')
+    }
     expect(save.attributes('disabled')).toBeUndefined()
     await save.trigger('click'); await flushPromises()
     expect(api.save.mock.calls[0][1]).toMatchObject({ id: 'sub:other', revision: 7, representative_id: 3, members: [3, 1], confirm_shared: true })
@@ -155,12 +318,16 @@ describe('shared wallet management', () => {
     expect(wrapper.text()).not.toContain('2,162.48')
     await wrapper.get('#wallet-tab-members').trigger('click')
     await wrapper.findAll('#wallet-panel-members input[type="checkbox"]').at(-1)!.setValue(true)
-    const save = wrapper.findAll('button').find(button => button.text() === '保存设置')!
+    let save = wrapper.get('[data-testid="wallet-save-settings"]')
     expect(save.attributes('disabled')).toBeDefined()
     await wrapper.get('#wallet-tab-query').trigger('click')
     await wrapper.get('[data-testid="wallet-verify-channel"]').trigger('click'); await flushPromises()
     expect(api.verify).toHaveBeenCalledWith(2, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('75.00 USD')
+    if (wrapper.find('#wallet-panel-query').exists()) {
+      await wrapper.get('#wallet-tab-members').trigger('click')
+      save = wrapper.get('[data-testid="wallet-save-settings"]')
+    }
     expect(save.attributes('disabled')).toBeUndefined()
     await save.trigger('click'); await flushPromises()
     expect(api.save.mock.calls[0][1]).toMatchObject({ id: value.wallet.id, representative_id: 2, members: [1, 2], confirm_shared: true })
@@ -173,11 +340,15 @@ describe('shared wallet management', () => {
     api.get.mockResolvedValueOnce(value)
     api.verify.mockResolvedValue({ status: 'ready', remaining: '80', unit: 'USD', checked_at: '2026-10-25T06:01:00Z', stale: false })
     const wrapper = render(); await flushPromises()
-    const save = wrapper.findAll('button').find(button => button.text() === '保存设置')!
+    let save = wrapper.get('[data-testid="wallet-save-settings"]')
     expect(save.attributes('disabled')).toBeDefined()
     await wrapper.get('#wallet-tab-query').trigger('click')
     expect(wrapper.find('#wallet-panel-query select').exists()).toBe(false)
     await wrapper.get('[data-testid="wallet-verify-channel"]').trigger('click'); await flushPromises()
+    if (wrapper.find('#wallet-panel-query').exists()) {
+      await wrapper.get('#wallet-tab-members').trigger('click')
+      save = wrapper.get('[data-testid="wallet-save-settings"]')
+    }
     expect(save.attributes('disabled')).toBeUndefined()
     await save.trigger('click'); await flushPromises()
     expect(api.save.mock.calls[0][1]).toMatchObject({ id: value.wallet.id, revision: value.wallet.revision, members: [1], confirm_shared: true, alert: { enabled: true, threshold: '100', unit: 'USD' } })
@@ -194,7 +365,11 @@ describe('shared wallet management', () => {
     const wrapper = render(); await flushPromises()
     expect(wrapper.get('[role="switch"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('[role="switch"]').trigger('click')
-    const save = wrapper.findAll('button').find(button => button.text() === '保存设置')!
+    let save = wrapper.get('[data-testid="wallet-save-settings"]')
+    if (wrapper.find('#wallet-panel-query').exists()) {
+      await wrapper.get('#wallet-tab-members').trigger('click')
+      save = wrapper.get('[data-testid="wallet-save-settings"]')
+    }
     expect(save.attributes('disabled')).toBeUndefined()
     await save.trigger('click'); await flushPromises()
     expect(api.save.mock.calls[0][1]).toMatchObject({ id: value.wallet.id, members: [1, 2], confirm_shared: false, alert: { enabled: false } })
@@ -206,7 +381,7 @@ describe('shared wallet management', () => {
     const value = fixture(); value.members.push(value.candidates[1]); value.candidates[1].wallet_id = value.wallet.id
     api.get.mockResolvedValueOnce(value)
     const wrapper = render(); await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === '保存设置')!.trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click'); await flushPromises()
     expect(api.save.mock.calls[0][1].confirm_shared).toBe(false)
     wrapper.unmount()
   })
@@ -225,7 +400,8 @@ describe('shared wallet management', () => {
       balance: { remaining: '600', unit: 'USD', checked_at: '2026-10-25T06:01:00Z' }, stale: false })
     await flushPromises()
     expect(wrapper.text()).toContain('600.00 USD')
-    await wrapper.findAll('button').find(button => button.text() === '保存设置')!.trigger('click'); await flushPromises()
+    await wrapper.get('#wallet-tab-members').trigger('click')
+    await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click'); await flushPromises()
     expect(api.save.mock.calls[0][1]).toMatchObject({ members: [1, 2], confirm_shared: true, alert: { enabled: true, threshold: '150' } })
     wrapper.unmount()
   })

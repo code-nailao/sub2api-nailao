@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { balanceAPI } from '../api'
+import { balanceOverviewAPI } from '../overview'
 
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }))
 vi.mock('@/api/client', () => ({ apiClient: client }))
@@ -68,5 +69,14 @@ describe('six-minute wallet polling', () => {
     expect((await operation).verification_token).toBe('proof')
     expect(client.post.mock.calls[0][2].params.request_id).toBe(client.post.mock.calls[1][2].params.request_id)
     vi.useRealTimers()
+  })
+})
+
+describe('overview rate window transport', () => {
+  it('sends the selected window to the read-only overview endpoint', async () => {
+    client.get.mockResolvedValue({ data: { rows: [], rate_hours: 6 } })
+    const controller = new AbortController()
+    await balanceOverviewAPI.overview(controller.signal, 6)
+    expect(client.get).toHaveBeenLastCalledWith('/admin/accounts/wallet-overview', { signal: controller.signal, params: { rate_hours: 6 }, timeout: 20000 })
   })
 })

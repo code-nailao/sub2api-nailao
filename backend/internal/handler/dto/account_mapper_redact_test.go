@@ -155,3 +155,14 @@ func TestAccountFromService_RedactsGrokModelDiagnostics(t *testing.T) {
 	require.NotContains(t, string(listRaw), "grok_model_diagnostics")
 	require.NotContains(t, string(listRaw), "access-secret")
 }
+
+func TestAccountFromServiceShallow_RedactsWalletQueryCredential(t *testing.T) {
+	src := &service.Account{ID: 1, Extra: map[string]any{
+		service.AccountWalletConfigExtraKey: map[string]any{"url": "https://wallet.example", "query_key_encrypted": "ciphertext-fixture"},
+		"ordinary":                          "kept",
+	}}
+	result := AccountFromServiceShallow(src)
+	require.NotContains(t, result.Extra, service.AccountWalletConfigExtraKey)
+	require.Equal(t, "kept", result.Extra["ordinary"])
+	require.Contains(t, src.Extra, service.AccountWalletConfigExtraKey)
+}

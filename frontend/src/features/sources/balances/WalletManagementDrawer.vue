@@ -9,7 +9,7 @@ import { balanceErrorKey, decimalAmount } from './presentation'
 import { formatDateTime } from '@/utils/format'
 import type { AccountBalance, BalanceAccount, ManagedWallet, WalletSettingsInput, WalletSettingsView, WalletValue } from './types'
 
-const props = defineProps<{ account: BalanceAccount | null; summary?: AccountBalance }>()
+const props = defineProps<{ account: BalanceAccount | null; summary?: AccountBalance; initialTab?: 'alerts' | 'members' | 'query'; initialMemberIds?: number[] }>()
 const emit = defineEmits<{ close: []; changed: [summary: AccountBalance] }>()
 const { t } = useI18n()
 const label = (key: string, args: Record<string, unknown> = {}) => t(`sourcesBalance.management.${key}`, args)
@@ -19,7 +19,7 @@ const draftBalance = ref<WalletValue>()
 const originalWallet = ref<ManagedWallet>()
 const originalMembers = ref<number[]>([])
 const members = ref<number[]>([])
-const active = ref<'alerts' | 'members' | 'query'>('alerts')
+const active = ref<'alerts' | 'members' | 'query'>('query')
 const loading = ref(false)
 const saving = ref(false)
 const verifying = ref(false)
@@ -27,6 +27,8 @@ const choosing = ref(false)
 const error = ref('')
 const notice = ref('')
 const search = ref('')
+const showOtherChannels = ref(false)
+const mergeFlow = computed(() => Boolean(props.initialMemberIds?.length) && !view.value?.wallet.id)
 const email = ref('')
 const confirmed = ref(false)
 const explicitConfirmation = ref(false)
@@ -43,20 +45,34 @@ function project(wallet: ManagedWallet): ManagedWallet {
     alert: { ...wallet.alert, recipients: [...(wallet.alert.recipients ?? [])] } }
 }
 const walletBalance = computed(() => draftBalance.value)
+const freshnessNow = ref(Date.now())
+const freshnessTimer = setInterval(() => { freshnessNow.value = Date.now() }, 30_000)
+const balanceOutdated = computed(() => {
+  if (walletBalance.value?.stale) return true
+  if (!walletBalance.value?.checked_at) return false
+  const checkedAt = Date.parse(walletBalance.value.checked_at)
+  return !Number.isFinite(checkedAt) || freshnessNow.value - checkedAt > 12 * 60_000
+})
 const amount = computed(() => walletBalance.value?.remaining !== undefined ? decimalAmount(walletBalance.value.remaining) : '—')
 const unit = computed(() => walletBalance.value?.unit || draft.value?.alert.unit || '')
 const balanceStatus = computed(() => walletBalance.value?.querying ? t('sourcesBalance.refreshBusy')
   : walletBalance.value?.error ? t(walletBalance.value.error === 'upstream_timeout' ? 'sourcesBalance.queryTimeout' : 'sourcesBalance.failed')
+    : balanceOutdated.value ? t('sourcesBalance.stale')
     : walletBalance.value?.status === 'low' ? t('sourcesBalance.low')
       : walletBalance.value?.status === 'ready' ? label('updated') : t('sourcesBalance.pending'))
 const selected = computed(() => view.value?.candidates.filter(c => members.value.includes(c.id)) ?? [])
-const candidates = computed(() => (view.value?.candidates ?? []).filter(c => `${c.name} ${c.site} ${c.id}`.toLowerCase().includes(search.value.toLowerCase())))
+const candidates = computed(() => {
+  const scoped = mergeFlow.value && !showOtherChannels.value
+    ? (view.value?.candidates ?? []).filter(c => props.initialMemberIds?.includes(c.id) || members.value.includes(c.id))
+    : view.value?.candidates ?? []
+  return scoped.filter(c => `${c.name} ${c.site} ${c.id}`.toLowerCase().includes(search.value.toLowerCase()))
+})
 const topologyUnchanged = computed(() => Boolean(draft.value?.id && originalWallet.value &&
   draft.value.id === originalWallet.value.id && draft.value.provider === originalWallet.value.provider &&
   draft.value.source_id === originalWallet.value.source_id && draft.value.representative_id === originalWallet.value.representative_id &&
   members.value.length === originalMembers.value.length && members.value.every(id => originalMembers.value.includes(id))))
 const verifiedBalance = computed(() => Boolean(walletBalance.value && ['ready', 'low'].includes(walletBalance.value.status) &&
-  !walletBalance.value.stale && walletBalance.value.checked_at && walletBalance.value.unit && walletBalance.value.remaining !== undefined))
+  !balanceOutdated.value && walletBalance.value.checked_at && walletBalance.value.unit && walletBalance.value.remaining !== undefined))
 const queryAccount = computed<BalanceAccount | null>(() => {
   if (!props.account) return null
   const candidate = view.value?.candidates.find(c => c.id === draft.value?.representative_id)
@@ -67,6 +83,7 @@ const unitMismatch = computed(() => Boolean(draft.value?.alert.unit && walletBal
 const canSave = computed(() => {
   const wallet = draft.value
   if (!view.value?.bridge_ready || !wallet?.name.trim() || loading.value || saving.value || verifying.value || choosing.value || !members.value.length) return false
+  if (mergeFlow.value && members.value.length < 2) return false
   // Turning off an existing rule must not depend on the supplier being online
   // or implicitly confirm a changed channel identity.
   if (topologyUnchanged.value && !wallet.alert.enabled && !explicitConfirmation.value) return true
@@ -75,6 +92,16 @@ const canSave = computed(() => {
   const changedThreshold = wallet.alert.enabled && (!oldRule?.enabled || wallet.alert.threshold !== oldRule.threshold || wallet.alert.unit !== oldRule.unit)
   if ((!wallet.id || !topologyUnchanged.value || explicitConfirmation.value || changedThreshold) && !verifiedBalance.value) return false
   return !wallet.alert.enabled || !unitMismatch.value && wallet.alert.threshold.trim() !== ''
+})
+
+const mergeBlocker = computed(() => {
+  if (!mergeFlow.value || canSave.value || loading.value || saving.value || verifying.value || choosing.value) return ''
+  if (!view.value?.bridge_ready) return label('syncPending')
+  if (members.value.length < 2) return label('mergeNeedsMembers')
+  if (!draft.value?.name.trim()) return label('mergeNeedsName')
+  if (!verifiedBalance.value) return label('mergeNeedsVerification')
+  if (!confirmed.value || selected.value.some(candidate => candidate.needs_confirmation) && !explicitConfirmation.value) return label('mergeNeedsConfirmation')
+  return label('mergeCheckSettings')
 })
 
 function applyDraft(result: WalletSettingsView) {
@@ -103,6 +130,15 @@ async function load(preserve = false) {
     view.value = result
     if (!preserve || !draft.value) {
       applyDraft(result)
+      // Overview candidates are suggestions only. Recheck membership against fresh
+      // server data and still require explicit shared-wallet confirmation.
+      if (!result.wallet.id && props.initialMemberIds?.length) {
+        const suggested = new Set(props.initialMemberIds)
+        const available = result.candidates.filter(candidate => suggested.has(candidate.id) && !candidate.wallet_id)
+        members.value = [...new Set([...members.value, ...available.map(candidate => candidate.id)])]
+        confirmed.value = false
+        explicitConfirmation.value = false
+      }
     } else if (draft.value.id === result.wallet.id && draft.value.representative_id === result.wallet.representative_id) {
       draftBalance.value = { ...result.balance }
       if (!draft.value.alert.unit) draft.value.alert.unit = result.balance.unit || ''
@@ -115,11 +151,12 @@ async function load(preserve = false) {
 watch(() => props.account?.id, () => {
   ++operation
   view.value = undefined; draft.value = undefined; draftBalance.value = undefined; originalWallet.value = undefined; originalMembers.value = []; members.value = []; preview.value = undefined
-  active.value = 'alerts'; search.value = ''; email.value = ''; notice.value = ''; saving.value = false; verifying.value = false; choosing.value = false; explicitConfirmation.value = false
+  showOtherChannels.value = false;
+  active.value = props.initialTab ?? 'query'; search.value = ''; email.value = ''; notice.value = ''; saving.value = false; verifying.value = false; choosing.value = false; explicitConfirmation.value = false
   if (props.account) void load()
   else { ++epoch; controller?.abort() }
 }, { immediate: true })
-onBeforeUnmount(() => { ++epoch; controller?.abort() })
+onBeforeUnmount(() => { ++epoch; controller?.abort(); clearInterval(freshnessTimer) })
 
 function toggleMember(id: number, checked: boolean) {
   if (id === props.account?.id || id === draft.value?.representative_id) return
@@ -238,21 +275,26 @@ async function queryChanged(summary: AccountBalance) {
 </script>
 
 <template>
-  <BaseDialog :show="Boolean(account)" :title="label('title')" placement="right" :show-close-button="true" :close-on-escape="true" @close="emit('close')">
-    <div class="space-y-5" data-testid="wallet-management">
+  <BaseDialog :show="Boolean(account)" :title="label(mergeFlow ? 'mergeTitle' : 'title')" placement="right" body-class="[scrollbar-gutter:stable] overflow-x-hidden" :show-close-button="true" :close-on-escape="true" @close="emit('close')">
+    <div class="min-w-0 space-y-4 [overflow-wrap:anywhere]" data-testid="wallet-management">
       <p v-if="loading" role="status" class="text-sm text-gray-500">{{ t('sourcesBalance.loading') }}</p>
-      <section v-if="view" class="space-y-2 border-b border-gray-100 pb-5 dark:border-dark-700">
-        <div class="flex items-center justify-between gap-3"><h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ draft?.name || view.wallet.name }}</h3><span class="rounded-md px-2 py-1 text-xs" :class="walletBalance?.status === 'ready' && !walletBalance?.stale ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300'">{{ balanceStatus }}</span></div>
-        <p class="break-all text-xs text-gray-500">{{ walletBalance?.query_url || account?.name }}</p>
-        <p class="break-all text-3xl font-semibold tabular-nums text-gray-900 dark:text-white">{{ amount }} <span class="text-sm font-normal text-gray-500">{{ unit }}</span></p>
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500"><span>{{ walletBalance?.checked_at ? t('sourcesBalance.lastSuccess', { time: formatDateTime(walletBalance.checked_at) }) : t('sourcesBalance.never') }}</span><button type="button" class="min-h-9 text-primary-600 dark:text-primary-400" @click="active = 'members'">{{ label('sharedCount', { count: view.members.length }) }} →</button></div>
-        <p v-if="walletBalance?.error" class="text-xs text-amber-700 dark:text-amber-300">{{ t(balanceErrorKey(walletBalance)) }}</p>
+      <section v-if="view && !mergeFlow" class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800" data-testid="wallet-summary">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="min-w-0 break-words text-sm font-medium text-gray-900 dark:text-white">{{ draft?.name || view.wallet.name }}</h3>
+          <span class="text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{{ amount }} <span class="text-xs font-normal text-gray-500">{{ unit }}</span></span>
+        </div>
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+          <span :class="balanceOutdated || walletBalance?.error ? 'text-amber-700 dark:text-amber-300' : ''">{{ balanceStatus }}</span>
+          <span>{{ walletBalance?.checked_at ? t('sourcesBalance.lastSuccess', { time: formatDateTime(walletBalance.checked_at) }) : t('sourcesBalance.never') }}</span>
+          <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" @click="active = 'members'">{{ label('channelCount', { count: view.members.length }) }}</button>
+        </div>
       </section>
-      <div class="flex gap-5 border-b border-gray-200 dark:border-dark-700" role="tablist" :aria-label="label('tabs')">
-        <button v-for="tab in (['alerts', 'members', 'query'] as const)" :id="`wallet-tab-${tab}`" :key="tab" type="button" role="tab" :aria-selected="active === tab" :aria-controls="`wallet-panel-${tab}`" class="min-h-11 border-b-2 px-1 text-sm" :class="active === tab ? 'border-primary-500 font-medium text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500'" @click="active = tab">{{ label(tab) }}</button>
+      <div v-if="!mergeFlow" class="flex gap-5 border-b border-gray-200 dark:border-dark-700" role="tablist" :aria-label="label('tabs')">
+        <button v-for="tab in (['query', 'members', 'alerts'] as const)" :id="`wallet-tab-${tab}`" :key="tab" type="button" role="tab" :aria-selected="active === tab" :aria-controls="`wallet-panel-${tab}`" class="min-h-11 border-b-2 px-1 text-sm" :class="active === tab ? 'border-primary-500 font-medium text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500'" @click="active = tab">{{ label(tab) }}</button>
       </div>
+      <button v-else-if="active === 'query'" type="button" data-testid="merge-back" class="text-sm text-primary-600 hover:underline dark:text-primary-400" @click="active = 'members'">← {{ label('backToMerge') }}</button>
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
-      <p v-if="notice" role="status" class="text-sm text-primary-700 dark:text-primary-300">{{ notice }}</p>
+      <p v-if="notice && !(notice === label('syncPending') && (active === 'query' || mergeFlow))" role="status" class="text-sm text-primary-700 dark:text-primary-300">{{ notice }}</p>
 
       <section v-if="active === 'alerts' && draft" id="wallet-panel-alerts" role="tabpanel" aria-labelledby="wallet-tab-alerts" class="space-y-5">
         <div v-if="unitMismatch" role="alert" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"><p>{{ label('unitChanged') }}</p><button type="button" class="mt-2 min-h-10 underline" @click="draft.alert.unit = walletBalance?.unit || ''; draft.alert.threshold = ''; preview = undefined">{{ label('useCurrentUnit', { unit: walletBalance?.unit }) }}</button></div>
@@ -268,22 +310,54 @@ async function queryChanged(summary: AccountBalance) {
         <details v-if="view?.deliveries.length" class="border-t border-gray-100 pt-3 dark:border-dark-700"><summary class="min-h-9 text-sm">{{ label('history') }}</summary><ul class="divide-y divide-gray-100 dark:divide-dark-700"><li v-for="item in view.deliveries" :key="item.id" class="py-3 text-xs"><div class="flex items-center justify-between gap-2"><span>{{ label(`delivery_${item.status}`) }}</span><span class="text-gray-500">{{ formatDateTime(item.updated_at) }}</span></div><p class="mt-1 break-all text-gray-500">{{ item.recipient }}</p></li></ul></details>
       </section>
 
-      <section v-if="active === 'members' && draft" id="wallet-panel-members" role="tabpanel" aria-labelledby="wallet-tab-members" class="space-y-4">
-        <p class="text-xs leading-relaxed text-gray-500">{{ label('membersHint') }}</p>
+      <section v-if="active === 'members' && draft" id="wallet-panel-members" :role="mergeFlow ? undefined : 'tabpanel'" :aria-labelledby="mergeFlow ? undefined : 'wallet-tab-members'" class="space-y-4">
+        <p class="text-xs leading-relaxed text-gray-500">{{ label(mergeFlow ? 'mergeHint' : 'membersHint') }}</p>
         <label class="block text-sm font-medium">{{ label('walletName') }}<input v-model="draft.name" class="input mt-2" maxlength="160" /></label>
-        <label v-if="!view?.wallet.id && view?.wallets.length" class="block text-sm font-medium">{{ label('existingWallet') }}<select v-model="existing" class="input mt-2" @change="chooseWallet"><option value="">{{ label('independentWallet') }}</option><option v-for="wallet in view.wallets" :key="wallet.id" :value="wallet.id">{{ wallet.name }}</option></select></label>
-        <input v-model="search" type="search" class="input" :aria-label="label('searchChannels')" :placeholder="label('searchChannels')" />
-        <div class="flex items-center justify-between text-xs text-gray-500"><span>{{ label('selectChannels') }}</span><span>{{ label('selectedCount', { count: members.length }) }}</span></div>
+        <label v-if="!view?.wallet.id && view?.wallets.length && (!mergeFlow || showOtherChannels)" class="block text-sm font-medium">{{ label('existingWallet') }}<select v-model="existing" class="input mt-2" @change="chooseWallet"><option value="">{{ label('independentWallet') }}</option><option v-for="wallet in view.wallets" :key="wallet.id" :value="wallet.id">{{ wallet.name }}</option></select></label>
+        <input v-if="!mergeFlow || showOtherChannels" v-model="search" type="search" class="input" :aria-label="label('searchChannels')" :placeholder="label('searchChannels')" />
+        <div class="flex items-center justify-between text-xs text-gray-500"><span>{{ label(mergeFlow ? 'mergeStepChannels' : 'selectChannels') }}</span><span>{{ label('selectedCount', { count: members.length }) }}</span></div>
         <div class="max-h-96 overflow-y-auto rounded-lg border border-gray-200 dark:border-dark-700"><label v-for="candidate in candidates" :key="candidate.id" class="flex min-h-16 items-center gap-3 border-b border-gray-100 p-3 last:border-0 dark:border-dark-700" :class="members.includes(candidate.id) ? 'bg-primary-50/50 dark:bg-primary-900/10' : ''"><input type="checkbox" :checked="members.includes(candidate.id)" :disabled="candidate.id === account?.id || candidate.id === draft.representative_id || Boolean(candidate.wallet_id && candidate.wallet_id !== draft.id)" class="h-4 w-4 shrink-0 accent-primary-600" @change="toggleMember(candidate.id, ($event.target as HTMLInputElement).checked)" /><span class="min-w-0 flex-1"><span class="block break-words text-xs font-medium">{{ candidate.name }}</span><span class="mt-1 block break-all text-[11px] text-gray-500">#{{ candidate.id }} · {{ candidate.site }}</span><span v-if="candidate.needs_confirmation" class="text-xs text-amber-700">{{ label('reconfirm') }}</span></span><span v-if="candidate.id === draft.representative_id && draft.provider === 'sub'" class="shrink-0 rounded bg-primary-50 px-1.5 py-1 text-[11px] text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ label('queryChannel') }}</span><span v-else-if="candidate.wallet_id && candidate.wallet_id !== draft.id" class="text-[11px] text-gray-500">{{ label('linkedElsewhere') }}</span></label></div>
+        <button v-if="mergeFlow" type="button" data-testid="wallet-other-channels" class="text-xs text-primary-600 hover:underline dark:text-primary-400" :aria-expanded="showOtherChannels" @click="showOtherChannels = !showOtherChannels; search = ''">{{ label(showOtherChannels ? 'hideOtherChannels' : 'showOtherChannels') }}</button>
+        <div v-if="mergeFlow && draft.provider === 'sub'" class="space-y-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
+          <label class="block text-sm font-medium">{{ label('mergeStepQuery') }}
+            <select v-model="draft.representative_id" class="input mt-2" :disabled="saving || verifying" data-testid="merge-representative" @change="changeQueryChannel">
+              <option v-for="candidate in selected" :key="candidate.id" :value="candidate.id">{{ candidate.name }}</option>
+            </select>
+          </label>
+          <div v-if="walletBalance?.remaining !== undefined" class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span class="font-semibold tabular-nums">{{ amount }} <span class="text-xs font-normal text-gray-500">{{ unit }}</span></span>
+            <span class="text-xs" :class="verifiedBalance ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'">{{ balanceStatus }}</span>
+          </div>
+          <p class="text-xs text-gray-500">{{ label('mergeQueryHint') }}</p>
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" class="btn btn-secondary" :disabled="saving || verifying || choosing" data-testid="merge-verify" @click="verify">{{ verifying ? t('sourcesBalance.testingWallet') : label('verifyChannel') }}</button>
+            <span v-if="verifiedBalance" class="text-xs text-emerald-600 dark:text-emerald-400">{{ label('mergeVerified') }}</span>
+            <button v-else type="button" class="text-xs text-primary-600 underline" @click="active = 'query'">{{ label('query') }}</button>
+          </div>
+        </div>
+        <p v-if="mergeFlow && members.length > 1" class="text-sm font-medium">{{ label('mergeStepConfirm') }}</p>
         <label v-if="members.length > 1" class="flex min-h-11 items-start gap-2 text-xs leading-relaxed"><input v-model="confirmed" type="checkbox" class="mt-1 accent-primary-600" @change="explicitConfirmation = confirmed" />{{ label('confirmShared') }}</label>
         <button v-if="view?.wallet.id" type="button" class="min-h-10 text-sm text-gray-500 underline decoration-gray-300 underline-offset-4" :disabled="saving" @click="unlink">{{ label('unlinkCurrent') }}</button>
       </section>
 
-      <section v-if="active === 'query'" id="wallet-panel-query" role="tabpanel" aria-labelledby="wallet-tab-query" class="space-y-5">
-        <template v-if="draft?.provider === 'sub'"><label v-if="selected.length > 1" class="block text-sm font-medium">{{ label('queryChannel') }}<select v-model="draft.representative_id" class="input mt-2" :disabled="saving || verifying" @change="changeQueryChannel"><option v-for="candidate in selected" :key="candidate.id" :value="candidate.id">{{ candidate.name }}</option></select></label><div class="flex flex-wrap items-center gap-3"><button type="button" class="btn btn-secondary" :disabled="saving || verifying || choosing" data-testid="wallet-verify-channel" @click="verify">{{ verifying ? t('sourcesBalance.testingWallet') : label('verifyChannel') }}</button><span class="text-xs text-gray-500">{{ label('verifyHint') }}</span></div><p v-if="verifying" role="status" class="text-xs text-gray-500">{{ t('sourcesBalance.queryWaiting') }}</p></template>
-        <BalanceDrawer :account="queryAccount" :summary="summary" :embedded="true" @close="emit('close')" @changed="queryChanged" />
+      <section v-if="active === 'query'" id="wallet-panel-query" :role="mergeFlow ? undefined : 'tabpanel'" :aria-labelledby="mergeFlow ? undefined : 'wallet-tab-query'" class="space-y-5">
+        <template v-if="draft?.provider === 'sub' && !mergeFlow"><label v-if="selected.length > 1" class="block text-sm font-medium">{{ label('queryChannel') }}<select v-model="draft.representative_id" class="input mt-2" :disabled="saving || verifying" @change="changeQueryChannel"><option v-for="candidate in selected" :key="candidate.id" :value="candidate.id">{{ candidate.name }}</option></select></label><div class="flex flex-wrap items-center gap-3"><button type="button" class="btn btn-secondary" :disabled="saving || verifying || choosing" data-testid="wallet-verify-channel" @click="verify">{{ verifying ? t('sourcesBalance.testingWallet') : label('verifyChannel') }}</button><span class="text-xs text-gray-500">{{ label('verifyHint') }}</span></div><p v-if="verifying" role="status" class="text-xs text-gray-500">{{ t('sourcesBalance.queryWaiting') }}</p></template>
+        <BalanceDrawer :account="queryAccount" :summary="summary" :provider="draft?.provider" :query-url="walletBalance?.query_url" :embedded="true" @close="emit('close')" @changed="queryChanged" />
       </section>
     </div>
-    <template #footer><div class="flex w-full flex-wrap items-center justify-between gap-3"><span class="text-xs text-gray-500">{{ label('sharedCount', { count: members.length || 1 }) }}</span><div class="flex gap-2"><button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('sourcesBalance.close') }}</button><button v-if="draft" type="button" class="btn btn-primary" :disabled="!canSave" @click="save">{{ saving ? label('saving') : label('save') }}</button></div></div></template>
+    <template #footer>
+      <div class="w-full space-y-2">
+        <p v-if="mergeBlocker && active !== 'query'" role="status" data-testid="merge-blocker" class="text-xs text-amber-700 dark:text-amber-300">{{ mergeBlocker }}</p>
+        <p v-if="active !== 'query' && !mergeFlow" class="text-xs text-gray-500">{{ label('walletSaveScope') }}</p>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <span class="text-xs text-gray-500">{{ label(mergeFlow ? 'selectedCount' : 'channelCount', { count: members.length || 1 }) }}</span>
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-secondary" @click="emit('close')">{{ t('sourcesBalance.close') }}</button>
+            <button v-if="mergeFlow && active === 'query'" type="button" class="btn btn-primary" @click="active = 'members'">{{ label('backToMerge') }}</button>
+            <button v-else-if="draft && active !== 'query'" type="button" data-testid="wallet-save-settings" class="btn btn-primary" :disabled="!canSave" @click="save">{{ saving ? label('saving') : label(mergeFlow ? 'mergeSave' : 'save') }}</button>
+          </div>
+        </div>
+      </div>
+    </template>
   </BaseDialog>
 </template>
