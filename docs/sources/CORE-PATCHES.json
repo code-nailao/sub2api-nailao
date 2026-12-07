@@ -7346,7 +7346,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "ea15ad7a07006e11c6de896039bfaeb73802d8f2bf436f84cb3bb0e08b5051a8",
+      "sha256": "984b784efc9d1af5fffdfbf5b3508cca37ee30095d1e3f6252f1d3880ba3264a",
       "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {

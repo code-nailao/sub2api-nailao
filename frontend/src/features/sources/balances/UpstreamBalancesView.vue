@@ -1017,14 +1017,14 @@ function resetGroupOrder() {
 }
 
 const columns = computed<Column[]>(() => [
-  { key: 'name', label: t('upstreamBalances.colUpstream'), sortable: true, class: 'w-[140px] !whitespace-normal !py-3' },
+  { key: 'name', label: t('upstreamBalances.colUpstream'), sortable: true, class: 'min-w-[180px] !whitespace-normal !py-3' },
   { key: 'member', label: t('upstreamBalances.colMember'), class: 'min-w-[260px] !whitespace-nowrap !py-3' },
-  { key: 'capacity', label: t('upstreamBalances.colCapacity'), class: 'w-[90px] !py-3' },
+  { key: 'capacity', label: t('upstreamBalances.colCapacity'), class: 'min-w-[100px] !py-3' },
   { key: 'usage', label: t('upstreamBalances.colUsage'), class: 'min-w-[320px] !whitespace-nowrap !py-3' },
-  { key: 'balance', label: t('upstreamBalances.colBalance'), sortable: true, class: 'w-[100px] !whitespace-normal !py-3' },
-  { key: 'rate', label: t('upstreamBalances.colRate'), sortable: true, class: 'w-[120px] !whitespace-normal !py-3' },
-  { key: 'hours', label: t('upstreamBalances.colHours'), sortable: true, class: 'w-[90px] !py-3' },
-  { key: 'shortfall', label: t('upstreamBalances.colShortfall'), class: 'w-[114px] !whitespace-normal !py-3' }
+  { key: 'balance', label: t('upstreamBalances.colBalance'), sortable: true, class: 'min-w-[140px] !whitespace-normal !py-3' },
+  { key: 'rate', label: t('upstreamBalances.colRate'), sortable: true, class: 'min-w-[160px] !whitespace-normal !py-3' },
+  { key: 'hours', label: t('upstreamBalances.colHours'), sortable: true, class: 'min-w-[130px] !py-3' },
+  { key: 'shortfall', label: t('upstreamBalances.colShortfall'), class: 'min-w-[220px] !whitespace-normal !py-3' }
 ])
 
 function isUrgent(row: WalletOverviewRow) {
