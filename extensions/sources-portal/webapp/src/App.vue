@@ -36,7 +36,7 @@ const nav: { id: SectionId; label: string; hint: string }[] = [
   { id: "hero", label: "首屏", hint: "主副标题、按钮、滚动亮点" },
   { id: "features", label: "功能卡片", hint: "首页 4 张能力卡，可拖拽排序" },
   { id: "contacts", label: "联系方式", hint: "客服入口与二维码，可拖拽排序" },
-  { id: "pricing", label: "价格区", hint: "实时模型广场价格与备用价格表" },
+  { id: "pricing", label: "价格区", hint: "模型广场价格与备用价格表" },
   { id: "footer", label: "页脚", hint: "页脚分组与链接，可拖拽排序" },
   { id: "history", label: "发布历史", hint: "历史版本恢复为草稿" },
 ];
@@ -792,7 +792,7 @@ function addPricingRow() {
             <div>
               <h2 class="text-base font-semibold">价格区</h2>
               <p class="text-xs text-slate-500">
-                首页价格区现在直接读取公开模型广场的实时价格，无需在此维护。
+                首页载入时从公开模型广场获取价格，广场报价无需在此维护。
               </p>
             </div>
             <label class="flex items-center gap-2 text-sm">
@@ -802,8 +802,8 @@ function addPricingRow() {
           <p
             class="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:bg-dark-700/50 dark:text-slate-300"
           >
-            访客首页会按分组展示模型广场的真实价格（含上下文、输入/输出、缓存读写）。
-            只有当广场接口不可用或无分组时，才回退到下面的“备用价格表”。
+            首页按模型展示报价，访客可按分组筛选。
+            广场接口不可用或未返回分组时，首页会显示下方的「备用价格表」。
           </p>
           <details
             class="rounded-lg border border-slate-200 dark:border-dark-700"
