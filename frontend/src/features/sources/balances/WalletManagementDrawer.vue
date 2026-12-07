@@ -61,6 +61,11 @@ const balanceStatus = computed(() => walletBalance.value?.querying ? t('sourcesB
     : walletBalance.value?.status === 'low' ? t('sourcesBalance.low')
       : walletBalance.value?.status === 'ready' ? label('updated') : t('sourcesBalance.pending'))
 const selected = computed(() => view.value?.candidates.filter(c => members.value.includes(c.id)) ?? [])
+const memberNeedsConfirmation = computed(() => selected.value.some(candidate => candidate.needs_confirmation))
+const queryNeedsRebind = computed(() => Boolean(draft.value?.id && draft.value.provider === 'sub' && (
+  memberNeedsConfirmation.value || walletBalance.value?.status === 'rebind_required' ||
+  view.value?.wallet.id === draft.value.id && view.value?.balance.status === 'rebind_required'
+)))
 const candidates = computed(() => {
   const scoped = mergeFlow.value && !showOtherChannels.value
     ? (view.value?.candidates ?? []).filter(c => props.initialMemberIds?.includes(c.id) || members.value.includes(c.id))
@@ -86,9 +91,10 @@ const canSave = computed(() => {
   if (mergeFlow.value && members.value.length < 2) return false
   // Turning off an existing rule must not depend on the supplier being online
   // or implicitly confirm a changed channel identity.
-  if (topologyUnchanged.value && !wallet.alert.enabled && !explicitConfirmation.value) return true
-  if (members.value.length > 1 && !confirmed.value || selected.value.some(candidate => candidate.needs_confirmation) && !explicitConfirmation.value) return false
   const oldRule = originalWallet.value?.alert
+  const needsConfirmation = queryNeedsRebind.value || memberNeedsConfirmation.value
+  if (topologyUnchanged.value && !wallet.alert.enabled && !explicitConfirmation.value && (!needsConfirmation || oldRule?.enabled)) return true
+  if (members.value.length > 1 && !confirmed.value || needsConfirmation && !explicitConfirmation.value) return false
   const changedThreshold = wallet.alert.enabled && (!oldRule?.enabled || wallet.alert.threshold !== oldRule.threshold || wallet.alert.unit !== oldRule.unit)
   if ((!wallet.id || !topologyUnchanged.value || explicitConfirmation.value || changedThreshold) && !verifiedBalance.value) return false
   return !wallet.alert.enabled || !unitMismatch.value && wallet.alert.threshold.trim() !== ''
@@ -262,6 +268,11 @@ async function queryChanged(summary: AccountBalance) {
   emit('changed', summary)
   const wallet = draft.value
   if (!wallet || summary.source_id || wallet.provider === 'new') { await load(); return }
+  if (summary.status === 'rebind_required' && summary.wallet_id === wallet.id && summary.account_id === wallet.representative_id) {
+    // Do not carry an earlier confirmation across a change in query identity.
+    confirmed.value = false; explicitConfirmation.value = false; notice.value = ''; preview.value = undefined
+    draftBalance.value = { status: summary.status, stale: false, error: summary.error }
+  }
   await load(true)
   if (draft.value !== wallet || summary.account_id !== wallet.representative_id ||
     summary.representative_id && summary.representative_id !== wallet.representative_id ||
@@ -341,7 +352,11 @@ async function queryChanged(summary: AccountBalance) {
       </section>
 
       <section v-if="active === 'query'" id="wallet-panel-query" :role="mergeFlow ? undefined : 'tabpanel'" :aria-labelledby="mergeFlow ? undefined : 'wallet-tab-query'" class="space-y-5">
-        <template v-if="draft?.provider === 'sub' && !mergeFlow"><label v-if="selected.length > 1" class="block text-sm font-medium">{{ label('queryChannel') }}<select v-model="draft.representative_id" class="input mt-2" :disabled="saving || verifying" @change="changeQueryChannel"><option v-for="candidate in selected" :key="candidate.id" :value="candidate.id">{{ candidate.name }}</option></select></label><div class="flex flex-wrap items-center gap-3"><button type="button" class="btn btn-secondary" :disabled="saving || verifying || choosing" data-testid="wallet-verify-channel" @click="verify">{{ verifying ? t('sourcesBalance.testingWallet') : label('verifyChannel') }}</button><span class="text-xs text-gray-500">{{ label('verifyHint') }}</span></div><p v-if="verifying" role="status" class="text-xs text-gray-500">{{ t('sourcesBalance.queryWaiting') }}</p></template>
+        <div v-if="queryNeedsRebind" role="status" class="space-y-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="wallet-rebind-next">
+          <p>{{ label(verifiedBalance ? 'rebindConfirmNext' : 'rebindVerifyFirst') }}</p>
+          <button v-if="verifiedBalance" type="button" class="text-primary-600 underline dark:text-primary-400" @click="active = 'members'">{{ label('members') }}</button>
+        </div>
+        <template v-if="draft?.provider === 'sub' && !mergeFlow"><label v-if="selected.length > 1" class="block text-sm font-medium">{{ label('queryChannel') }}<select v-model="draft.representative_id" class="input mt-2" :disabled="saving || verifying" @change="changeQueryChannel"><option v-for="candidate in selected" :key="candidate.id" :value="candidate.id">{{ candidate.name }}</option></select></label><div class="flex flex-wrap items-center gap-3"><button type="button" class="btn btn-secondary" :disabled="loading || saving || verifying || choosing" data-testid="wallet-verify-channel" @click="verify">{{ verifying ? t('sourcesBalance.testingWallet') : label('verifyChannel') }}</button><span class="text-xs text-gray-500">{{ label('verifyHint') }}</span></div><p v-if="verifying" role="status" class="text-xs text-gray-500">{{ t('sourcesBalance.queryWaiting') }}</p></template>
         <BalanceDrawer :account="queryAccount" :summary="summary" :provider="draft?.provider" :query-url="walletBalance?.query_url" :embedded="true" @close="emit('close')" @changed="queryChanged" />
       </section>
     </div>

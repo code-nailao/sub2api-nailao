@@ -84,6 +84,8 @@ export default {
     measuredRate: 'Measured balance drop',
     estimatedRate: 'From 24h usage',
     lowSampleRate: 'Thin sample, indicative',
+    rateUnitMismatch: 'Different units',
+    rateUnitMismatchHint: 'The balance is in {balanceUnit} and the burn rate is in {rateUnit}, so runway and shortfall cannot be calculated.',
     noRate: 'No estimate',
     hoursValue: '{hours} h',
     hoursLessThanOne: '< 1 h',

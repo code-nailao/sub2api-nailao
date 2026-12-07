@@ -23,12 +23,14 @@ func isClaudeAnthropicModel(model string) bool {
 // are left untouched. If the incoming Chat Completions payload explicitly sets
 // top-level cache_control to null or false, automatic injection is skipped; if
 // it supplies an ephemeral cache_control object, that object (including its
-// trimmed ttl) is preserved.
+// trimmed ttl) is preserved. The key's off mode disables only the implicit
+// default; it does not discard client-supplied cache settings.
 func applyChatCompletionsAnthropicAutoCache(
 	account *Account,
 	mappedModel string,
 	chatBody []byte,
 	anthropicReq *apicompat.AnthropicRequest,
+	cacheTTLMode string,
 ) {
 	if account == nil || anthropicReq == nil || anthropicReq.CacheControl != nil {
 		return
@@ -54,6 +56,9 @@ func applyChatCompletionsAnthropicAutoCache(
 		}
 	}
 
+	if cacheTTLMode == anthropicCacheTTLOff {
+		return
+	}
 	anthropicReq.CacheControl = &apicompat.AnthropicCacheControl{
 		Type: "ephemeral",
 	}

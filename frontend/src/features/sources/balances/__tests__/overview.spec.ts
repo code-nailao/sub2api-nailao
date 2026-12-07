@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AdminGroup } from '@/types'
 import {
+  coveragePercent,
   hoursText,
   matchesOverviewGroups,
   normalizeExcludedGroups,
@@ -14,6 +15,8 @@ import {
   severityOf,
   shortfallFor,
   sortRowsByGroup,
+  walletRateUnit,
+  walletRateUnitMismatch,
   type WalletOverviewMember,
   type WalletOverviewRow
 } from '../overview'
@@ -106,12 +109,24 @@ describe('overview estimates', () => {
   })
 
   it('computes the amount still missing for a target', () => {
-    const value = row('a', { balance: { remaining: '10', unit: 'CNY', status: 'ok', stale: false, source: 'portal' }, rate_per_hour: 2 })
+    const value = row('a', { balance: { remaining: '10', unit: 'CNY', status: 'ok', stale: false, source: 'portal' }, rate_per_hour: 2, rate_unit: 'CNY', rate_source: 'measured' })
     expect(shortfallFor(value, 24)).toBe(38)
     expect(shortfallFor(value, 5)).toBe(0)
     expect(shortfallFor(row('b'), 24)).toBeNull()
     expect(shortfallFor(row('c', { rate_per_hour: 0 }), 24)).toBeNull()
     expect(shortfallFor(row('d', { rate_per_hour: 2, balance: null }), 24)).toBeNull()
+  })
+
+  it('keeps USD usage estimates visible without comparing them to CNY balances', () => {
+    const value = row('currency', { rate_per_hour: 2, rate_source: 'estimated', rate_unit: 'USD', hours_remaining: 5 })
+    expect(walletRateUnit(value)).toBe('USD')
+    expect(walletRateUnitMismatch(value)).toBe(true)
+    expect(hoursText(value)).toBeNull()
+    expect(coveragePercent(value, 24)).toBe(0)
+    expect(shortfallFor(value, 24)).toBeNull()
+    expect(shortfallFor({ ...value, rate_unit: undefined }, 24)).toBeNull()
+    expect(shortfallFor({ ...value, balance: { ...value.balance!, unit: 'USD' } }, 24)).toBe(38)
+    expect(shortfallFor({ ...value, balance: { ...value.balance!, unit: undefined } }, 24)).toBeNull()
   })
 
   it('reports hours with a one-hour floor and days beyond three days', () => {

@@ -82,7 +82,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	anthropicReq.Stream = true
 	reqStream := true
 
-	applyChatCompletionsAnthropicAutoCache(account, upstreamModel, body, anthropicReq)
+	applyChatCompletionsAnthropicAutoCache(account, upstreamModel, body, anthropicReq, anthropicRequestCacheTTLMode(c, account))
 
 	logger.L().Debug("openai chat_completions: forwarding via native anthropic endpoint",
 		zap.Int64("account_id", account.ID),

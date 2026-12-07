@@ -241,7 +241,7 @@
           <template #cell-rate="{ row }">
             <p v-if="rateText(row)" class="font-medium tabular-nums text-gray-900 dark:text-white">
               {{ row.rate_source === 'measured'
-                ? t('upstreamBalances.perHour', { amount: rateText(row), unit: row.balance?.unit || '' })
+                ? t('upstreamBalances.perHour', { amount: rateText(row), unit: walletRateUnit(row) || '' })
                 : t('upstreamBalances.rateCost', { amount: rateText(row) }) }}
             </p>
             <p v-else class="text-gray-400 dark:text-dark-500">—</p>
@@ -251,17 +251,18 @@
           </template>
 
           <template #cell-hours="{ row }">
-            <p class="text-base font-semibold tabular-nums" :class="hoursTone(row)">
+            <p class="text-base font-semibold tabular-nums" :class="hoursTone(row)" :title="rateUnitHint(row)">
               {{ hoursLabel(row) }}
             </p>
-            <div class="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
+            <div v-if="hoursText(row) !== null" class="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
               <div
                 class="h-full rounded-full transition-all"
                 :class="barTone(row)"
                 :style="{ width: coveragePercent(row, coverageTarget) + '%' }"
               />
             </div>
-            <p class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.coverageTarget', { hours: targetHoursLabel(coverageTarget) }) }}</p>
+            <p v-if="hoursText(row) !== null" class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.coverageTarget', { hours: targetHoursLabel(coverageTarget) }) }}</p>
+            <p v-else-if="walletRateUnitMismatch(row)" class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.rateUnitMismatch') }}</p>
           </template>
 
           <template #cell-shortfall="{ row }">
@@ -271,7 +272,7 @@
                 :key="item.hours"
                 class="whitespace-nowrap"
                 :title="item.value === null
-                  ? t('upstreamBalances.noRate')
+                  ? rateUnitHint(row) || t('upstreamBalances.noRate')
                   : item.value <= 0
                     ? t('upstreamBalances.covered')
                     : '+' + estimateText(item.value) + ' ' + (row.balance?.unit || '')"
@@ -466,6 +467,8 @@ import {
   normalizeTargetHours,
   primaryGroup,
   rateText,
+  walletRateUnit,
+  walletRateUnitMismatch,
   rowEnabled,
   rowGroupIDs,
   rowSchedulable,
@@ -1004,6 +1007,13 @@ function rateCaption(row: WalletOverviewRow) {
   if (row.rate_source === 'none') return t('upstreamBalances.noRate')
   const key = row.rate_source === 'measured' ? 'rateMeasuredCaption' : row.rate_source === 'low_sample' ? 'rateSparseCaption' : 'rateEstimatedCaption'
   return t(`upstreamBalances.${key}`, { window: row.rate_window || '24h' })
+}
+
+function rateUnitHint(row: WalletOverviewRow) {
+  return walletRateUnitMismatch(row) ? t('upstreamBalances.rateUnitMismatchHint', {
+    balanceUnit: row.balance?.unit,
+    rateUnit: walletRateUnit(row)
+  }) : undefined
 }
 
 function rateDetails(row: WalletOverviewRow) {

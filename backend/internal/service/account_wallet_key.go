@@ -12,7 +12,7 @@ import (
 const walletQueryKeyField = "query_key_encrypted"
 
 // WalletQueryCredential is write-only. Empty mode preserves the saved mode;
-// empty Key in custom mode keeps the existing encrypted key.
+// empty Key in custom mode keeps the existing encrypted key on the same origin.
 type WalletQueryCredential struct {
 	Mode string `json:"key_mode"`
 	Key  string `json:"query_key"`
@@ -87,6 +87,22 @@ func (s *AccountWalletReader) queryCredential(a *Account, options ...WalletQuery
 		return "", "", ErrWalletQueryKeyUnavailable
 	}
 	return mode, key, nil
+}
+
+// Only an explicitly entered key may be used to test a different origin.
+// Check before decrypting the saved credential or starting an async query.
+func (s *AccountWalletReader) queryCredentialForTarget(a *Account, target string, options ...WalletQueryCredential) (string, string, error) {
+	input := WalletQueryCredential{}
+	if len(options) > 0 {
+		input = options[0]
+	}
+	if input.Key == "" && (input.Mode == "" || input.Mode == "custom") && accountWalletKeyCiphertext(a) != "" {
+		saved, err := NormalizeAccountWalletURL(accountWalletCustomURL(a))
+		if err != nil || saved != target {
+			return "", "", ErrWalletQueryKeyInvalid
+		}
+	}
+	return s.queryCredential(a, options...)
 }
 
 // Keep the pre-existing proof format for ordinary account-key queries.

@@ -19,11 +19,13 @@ const walletConfig = ref<WalletConfiguration>()
 const walletURL = ref('')
 const queryKeyMode = ref<'account' | 'custom'>('account')
 const queryKey = ref('')
-const queryKeyReady = computed(() => queryKeyMode.value === 'account' || Boolean(queryKey.value.trim() || walletConfig.value?.has_query_key))
 const probe = ref<WalletProbe>()
 const normalizedURL = computed(() => normalizeWalletURL(walletURL.value))
+const canReuseSavedQueryKey = computed(() => Boolean(walletConfig.value?.has_query_key && normalizedURL.value &&
+  normalizeWalletURL(walletConfig.value.url) === normalizedURL.value))
+const queryKeyReady = computed(() => queryKeyMode.value === 'account' || Boolean(queryKey.value.trim() || canReuseSavedQueryKey.value))
 const manualBound = computed(() => Boolean(current.value?.source_id || current.value?.status === 'rebind_required' && current.value.provider !== 'sub'))
-const canSaveWallet = computed(() => !manualBound.value && Boolean(walletConfig.value && probe.value?.verification_token && probe.value.url === normalizedURL.value && probe.value.wallet.status === 'ready'))
+const canSaveWallet = computed(() => !manualBound.value && queryKeyReady.value && Boolean(walletConfig.value && probe.value?.verification_token && probe.value.url === normalizedURL.value && probe.value.wallet.status === 'ready'))
 watch([walletURL, queryKeyMode, queryKey], () => { probe.value = undefined; error.value = ''; notice.value = '' })
 watch(mode, () => { probe.value = undefined; error.value = ''; notice.value = ''; editor.value = false; form.value.personal_token = ''; queryKey.value = '' })
 const editingID = ref<string | null>(null)
@@ -184,7 +186,22 @@ async function saveWallet(reset = false) {
     walletConfig.value = result; walletURL.value = result.url; queryKeyMode.value = result.key_mode ?? 'account'; queryKey.value = ''; probe.value = undefined
     await nextTick()
     if (!valid()) return
-    notice.value = t(reset ? 'sourcesBalance.walletReset' : 'sourcesBalance.walletSaved')
+    if (result.revision === config.revision) {
+      notice.value = t('sourcesBalance.walletUnchanged')
+      return
+    }
+    const savedLabel = reset ? 'sourcesBalance.walletReset' : 'sourcesBalance.walletSaved'
+    if (latest.provider === 'sub' && latest.wallet_id) {
+      // The new query identity needs explicit verification and membership
+      // confirmation. A normal wallet refresh cannot use an unconfirmed channel.
+      notice.value = t('sourcesBalance.walletSavedNeedsConfirmation')
+      const [latestSummary] = await balanceAPI.summaries([account.id], abort?.signal)
+      if (!valid() || !latestSummary) return
+      if (latestSummary.status !== 'rebind_required') notice.value = t(savedLabel)
+      publish(latestSummary)
+      return
+    }
+    notice.value = t(savedLabel)
     querying.value = true
     const automatic = await balanceAPI.automatic(account.id, true, abort?.signal)
     if (!valid()) return
@@ -334,7 +351,8 @@ async function save() {
               <label class="flex items-center gap-2 text-sm"><input v-model="queryKeyMode" type="radio" value="custom" name="wallet-key-mode" :disabled="busy" data-testid="wallet-key-custom" class="accent-primary-500" />{{ t('sourcesBalance.dedicatedKey') }}</label>
             </div>
             <template v-if="queryKeyMode === 'custom'">
-              <input v-model="queryKey" type="password" autocomplete="new-password" maxlength="1024" :disabled="busy" class="input mt-3" data-testid="wallet-query-key" :aria-label="t('sourcesBalance.dedicatedKey')" :placeholder="t(walletConfig?.has_query_key ? 'sourcesBalance.keepQueryKey' : 'sourcesBalance.enterQueryKey')" />
+              <input v-model="queryKey" type="password" autocomplete="new-password" maxlength="1024" :disabled="busy" class="input mt-3" data-testid="wallet-query-key" :aria-label="t('sourcesBalance.dedicatedKey')" :placeholder="t(canReuseSavedQueryKey ? 'sourcesBalance.keepQueryKey' : 'sourcesBalance.enterQueryKey')" />
+              <p v-if="walletConfig?.has_query_key && normalizedURL && !canReuseSavedQueryKey" class="mt-2 text-xs text-amber-700 dark:text-amber-300" data-testid="wallet-query-key-new-site">{{ t('sourcesBalance.queryKeyNewSite') }}</p>
               <p class="mt-2 text-xs text-gray-500">{{ t('sourcesBalance.dedicatedKeyHint') }}</p>
             </template>
             <p v-else class="mt-2 text-xs text-gray-500">{{ t('sourcesBalance.reuseKeyHint') }}</p>

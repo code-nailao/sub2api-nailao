@@ -65,6 +65,46 @@ describe('shared wallet management', () => {
     wrapper.unmount()
   })
 
+  it('requires fresh raw verification and agreement after changing a shared query identity', async () => {
+    const original = fixture()
+    original.candidates[1].wallet_id = original.wallet.id
+    original.members.push(original.candidates[1])
+    api.get.mockResolvedValue(original)
+    const wrapper = render({}); await flushPromises()
+    await wrapper.get('#wallet-tab-members').trigger('click')
+    const confirmation = wrapper.findAll('#wallet-panel-members input[type="checkbox"]').at(-1)!
+    expect((confirmation.element as HTMLInputElement).checked).toBe(true)
+    await confirmation.setValue(false)
+    await confirmation.setValue(true)
+    await wrapper.get('#wallet-tab-query').trigger('click')
+    const changed = {
+      account_id: 1, provider: 'sub', wallet_id: original.wallet.id, status: 'rebind_required',
+      balance: null, error: 'wallet_rebind_required'
+    }
+    const updated = { ...original, balance: { status: 'rebind_required', error: 'wallet_rebind_required', stale: false },
+      candidates: original.candidates.map(candidate => candidate.id === 1 ? { ...candidate, needs_confirmation: true } : candidate) }
+    api.get.mockResolvedValue(updated)
+    wrapper.findComponent({ name: 'BalanceDrawerStub' }).vm.$emit('changed', changed)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="wallet-rebind-next"]').text()).toContain('请先验证')
+    expect(api.save).not.toHaveBeenCalled()
+    await wrapper.get('#wallet-tab-members').trigger('click')
+    expect((wrapper.findAll('#wallet-panel-members input[type="checkbox"]').at(-1)!.element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.get('[data-testid="wallet-save-settings"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('#wallet-tab-query').trigger('click')
+    api.verify.mockResolvedValue({ ...original.balance, remaining: '200', checked_at: '2026-10-25T06:01:00Z' })
+    await wrapper.get('[data-testid="wallet-verify-channel"]').trigger('click'); await flushPromises()
+    expect(api.verify).toHaveBeenCalledWith(1, expect.any(AbortSignal))
+    expect(wrapper.get('[data-testid="wallet-rebind-next"]').text()).toContain('查询渠道已验证')
+    await wrapper.get('[data-testid="wallet-rebind-next"]').get('button').trigger('click')
+    expect(wrapper.get('[data-testid="wallet-save-settings"]').attributes('disabled')).toBeDefined()
+    await wrapper.findAll('#wallet-panel-members input[type="checkbox"]').at(-1)!.setValue(true)
+    expect(api.save).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click'); await flushPromises()
+    expect(api.save.mock.calls[0][1]).toMatchObject({ members: [1, 2], representative_id: 1, confirm_shared: true })
+    wrapper.unmount()
+  })
+
   it('can configure queries and return to the merge draft without unrelated tabs', async () => {
     const value = fixture()
     value.wallet.id = ''; value.wallet.revision = 0; value.balance.stale = true

@@ -198,7 +198,7 @@ func TestOpenAIResponsesCompletedEventIsEmpty(t *testing.T) {
 		{
 			name: "reasoning only with reasoning usage",
 			data: `{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"reasoning","id":"rs_1","encrypted_content":"enc"}],"usage":{"input_tokens":40,"output_tokens":9,"output_tokens_details":{"reasoning_tokens":9}}}}`,
-			want: true,
+			want: false,
 		},
 		{
 			name: "reasoning only with accumulated usage",
@@ -207,7 +207,7 @@ func TestOpenAIResponsesCompletedEventIsEmpty(t *testing.T) {
 				InputTokens:  40,
 				OutputTokens: 9,
 			},
-			want: true,
+			want: false,
 		},
 		{
 			name: "reasoning only with non-empty summary",
@@ -255,38 +255,45 @@ func TestOpenAIResponsesCompletedEventIsEmpty(t *testing.T) {
 	}
 }
 
-// TestOpenAIResponsesReasoningOnlyCompletedFailsOver verifies that a Responses
-// stream whose terminal output only holds reasoning items is treated as an
-// empty turn and failed over, even though usage reports reasoning tokens
-// (issue #8966).
-func TestOpenAIResponsesReasoningOnlyCompletedFailsOver(t *testing.T) {
+// Reasoning-only streams can be billed. Verify that both relay paths retain
+// usage and return the terminal event instead of starting a second attempt.
+func TestOpenAIResponsesReasoningOnlyCompletedWithUsageDoesNotFailOver(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	upstream := &httpUpstreamRecorder{resp: &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
-		Body: io.NopCloser(strings.NewReader(
-			"data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_reasoning\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\n" +
-				"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_reasoning\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":\"enc\"}],\"usage\":{\"input_tokens\":40,\"output_tokens\":9,\"total_tokens\":49,\"output_tokens_details\":{\"reasoning_tokens\":9}}}}\n\n",
-		)),
-	}}
-	svc := newOpenAIImageGenerationControlTestService(upstream)
-	c, recorder := newOpenAIImageGenerationControlTestContext(true, "codex_cli_rs/0.144.1")
-	account := newOpenAIImageGenerationControlTestAccount()
-	account.Extra = map[string]any{"openai_passthrough": true}
+	for _, tc := range []struct {
+		platform string
+		model    string
+	}{
+		{PlatformOpenAI, "gpt-5.6-sol"},
+		{PlatformGrok, "grok-4.7"},
+	} {
+		t.Run(tc.platform, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body: io.NopCloser(strings.NewReader(
+					"data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_reasoning\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\n" +
+						"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_reasoning\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":\"enc\"}],\"usage\":{\"input_tokens\":40,\"output_tokens\":9,\"total_tokens\":49,\"output_tokens_details\":{\"reasoning_tokens\":9}}}}\n\n",
+				)),
+			}}
+			svc := newOpenAIImageGenerationControlTestService(upstream)
+			c, recorder := newOpenAIImageGenerationControlTestContext(true, "codex_cli_rs/0.144.1")
+			account := newOpenAIImageGenerationControlTestAccount()
+			account.Platform = tc.platform
+			if tc.platform == PlatformOpenAI {
+				account.Extra = map[string]any{"openai_passthrough": true}
+			}
+			body := []byte(`{"model":"` + tc.model + `","stream":true,"input":"continue"}`)
 
-	body := []byte(`{
-		"model":"gpt-5.6-sol",
-		"stream":true,
-		"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"continue"}]}]
-	}`)
-
-	_, err := svc.Forward(context.Background(), c, account, body)
-	require.Error(t, err)
-	var failoverErr *UpstreamFailoverError
-	require.True(t, errors.As(err, &failoverErr), "reasoning-only completed must produce UpstreamFailoverError, got: %v", err)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-	require.Empty(t, recorder.Body.String(), "no empty success stream may reach the client")
+			result, err := svc.Forward(context.Background(), c, account, body)
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			require.Len(t, upstream.requests, 1)
+			require.Equal(t, 40, result.Usage.InputTokens)
+			require.Equal(t, 9, result.Usage.OutputTokens)
+			require.Equal(t, 1, strings.Count(recorder.Body.String(), `"type":"response.completed"`))
+		})
+	}
 }
 
 // TestOpenAIResponsesReasoningWithMessageCompletedSucceeds ensures reasoning

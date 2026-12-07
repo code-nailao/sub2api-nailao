@@ -64,12 +64,12 @@ func TestEstimateMeasuredRateIgnoresRechargeAndGaps(t *testing.T) {
 	balance := 100.0
 	for i := 0; i <= 36; i++ { // 36 ten-minute gaps = exactly 6h
 		at := start.Add(time.Duration(i) * 10 * time.Minute)
-		samples = append(samples, WalletBalanceSample{AccountID: 1, CheckedAt: at, Identity: identity, Remaining: formatTestAmount(balance)})
+		samples = append(samples, WalletBalanceSample{AccountID: 1, CheckedAt: at, Identity: identity, Unit: "CNY", Remaining: formatTestAmount(balance)})
 		balance -= 0.5
 	}
 	// A recharge in the middle must not count as negative burn.
 	samples[20].Remaining = formatTestAmount(balance + 40)
-	got, ok := estimateMeasuredRate(samples, identity, now)
+	got, ok := estimateMeasuredRate(samples, identity, "CNY", 0, now, 0)
 	if !ok {
 		t.Fatal("expected a measured rate")
 	}
@@ -77,10 +77,10 @@ func TestEstimateMeasuredRateIgnoresRechargeAndGaps(t *testing.T) {
 		t.Fatalf("unexpected measured rate %.3f/hour", got.perHour)
 	}
 	// Wrong identity and stale points must be excluded.
-	if _, ok := estimateMeasuredRate(samples, "other", now); ok {
+	if _, ok := estimateMeasuredRate(samples, "other", "CNY", 0, now, 0); ok {
 		t.Fatal("identity mismatch must not produce a measured rate")
 	}
-	if _, ok := estimateMeasuredRate(samples, identity, now.Add(48*time.Hour)); ok {
+	if _, ok := estimateMeasuredRate(samples, identity, "CNY", 0, now.Add(48*time.Hour), 0); ok {
 		t.Fatal("samples older than 24h must not produce a measured rate")
 	}
 }
@@ -89,9 +89,9 @@ func TestEstimateMeasuredRateNeedsEnoughHistory(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	var samples []WalletBalanceSample
 	for i := 0; i < 8; i++ {
-		samples = append(samples, WalletBalanceSample{AccountID: 1, CheckedAt: now.Add(-time.Duration(i) * time.Minute), Identity: "i", Remaining: formatTestAmount(float64(100 - i))})
+		samples = append(samples, WalletBalanceSample{AccountID: 1, CheckedAt: now.Add(-time.Duration(i) * time.Minute), Identity: "i", Unit: "CNY", Remaining: formatTestAmount(float64(100 - i))})
 	}
-	if _, ok := estimateMeasuredRate(samples, "i", now); ok {
+	if _, ok := estimateMeasuredRate(samples, "i", "CNY", 0, now, 0); ok {
 		t.Fatal("a few minutes of samples cannot establish a rate")
 	}
 }
@@ -449,11 +449,11 @@ func TestWalletExplicitRateWindowAndMemberSum(t *testing.T) {
 		hours int
 		want  float64
 	}{{1, 6}, {6, 6}, {24, 3.75}, {72, 3.25}} {
-		rate, _, window, _ := walletRate([]*Account{a, b}, nil, walletOverviewInput{Now: now, RateHours: tc.hours}, hourly)
-		if rate == nil || *rate != tc.want || window != strconv.Itoa(tc.hours)+"h" {
+		rate, unit, _, window, _ := walletRate([]*Account{a, b}, nil, walletOverviewInput{Now: now, RateHours: tc.hours}, hourly)
+		if rate == nil || *rate != tc.want || unit != "USD" || window != strconv.Itoa(tc.hours)+"h" {
 			t.Fatalf("window %d: rate=%v window=%s", tc.hours, rate, window)
 		}
-		row := WalletOverviewRow{Balance: &WalletOverviewBalance{Remaining: "90", Unit: "USD", Status: "ready"}, RatePerHour: rate}
+		row := WalletOverviewRow{Balance: &WalletOverviewBalance{Remaining: "90", Unit: "USD", Status: "ready"}, RatePerHour: rate, RateUnit: unit}
 		walletDerive(&row)
 		if row.HoursRemaining == nil || *row.HoursRemaining != 90/tc.want {
 			t.Fatal("runway must use the selected rate")
@@ -471,14 +471,73 @@ func TestWalletMeasuredRateRespectsSelectedWindow(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	samples := []WalletBalanceSample{}
 	for i := 0; i <= 48; i++ {
-		samples = append(samples, WalletBalanceSample{Identity: "fixture", Remaining: strconv.Itoa(100 - i), CheckedAt: now.Add(-time.Duration(48-i) * 15 * time.Minute)})
+		samples = append(samples, WalletBalanceSample{Identity: "fixture", Unit: "CNY", Remaining: strconv.Itoa(100 - i), CheckedAt: now.Add(-time.Duration(48-i) * 15 * time.Minute)})
 	}
-	wide, ok := estimateMeasuredRate(samples, "fixture", now, 24)
+	wide, ok := estimateMeasuredRate(samples, "fixture", "CNY", 0, now, 24)
 	if !ok || wide.hours != 12 {
 		t.Fatal("24h window should retain all available samples")
 	}
-	narrow, ok := estimateMeasuredRate(samples, "fixture", now, 6)
+	narrow, ok := estimateMeasuredRate(samples, "fixture", "CNY", 0, now, 6)
 	if !ok || narrow.hours != 6 || narrow.window != "6h" {
 		t.Fatal("6h window includes out-of-window samples")
+	}
+}
+
+func TestWalletUsageRateDoesNotDivideNonUSDBalance(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 5, 0, 0, time.UTC)
+	account := overviewTestAccount(1, "fixture", "https://wallet.example")
+	identity := AccountWalletIdentity(account)
+	for _, unit := range []string{"USD", "CNY", "TOKENS", ""} {
+		snapshot := AccountWalletSnapshot{AccountID: account.ID, Identity: identity,
+			Value: AccountWallet{Status: "ready", Remaining: "12", Unit: unit, CheckedAt: &now}}
+		overview := BuildWalletOverview(walletOverviewInput{Now: now, RateHours: 1, Accounts: []*Account{account},
+			Snapshots: []AccountWalletSnapshot{snapshot},
+			Hourly:    map[int64][]WalletHourlyCost{account.ID: {{AccountID: account.ID, Bucket: now.Add(-time.Hour), Cost: 2}}},
+		})
+		row := overview.Rows[0]
+		if row.RateUnit != "USD" || row.RatePerHour == nil || *row.RatePerHour != 2 || row.Cost1h != 2 {
+			t.Fatalf("wallet unit %q must retain USD usage: %+v", unit, row)
+		}
+		if unit == "USD" {
+			if row.HoursRemaining == nil || *row.HoursRemaining != 6 || overview.Summary.Urgent != 1 {
+				t.Fatalf("matching units must produce runway and urgency: %+v", row)
+			}
+		} else if row.HoursRemaining != nil || overview.Summary.Urgent != 0 {
+			t.Fatalf("wallet unit %q must not produce a false runway or urgency: %+v", unit, row)
+		}
+	}
+}
+
+func TestWalletMeasuredRateDoesNotBridgeChangedUnitsOrWallets(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 5, 0, 0, time.UTC)
+	var samples []WalletBalanceSample
+	for i := 0; i <= 72; i++ {
+		samples = append(samples, WalletBalanceSample{Identity: "fixture", Unit: "CNY", BalanceAccountID: 5,
+			Remaining: strconv.Itoa(500 - i), CheckedAt: now.Add(-time.Duration(72-i) * 5 * time.Minute)})
+	}
+	if rate, ok := estimateMeasuredRate(samples, "fixture", "CNY", 5, now, 24); !ok || rate.perHour != 12 {
+		t.Fatalf("consistent samples must estimate CNY usage: %+v", rate)
+	}
+	if _, ok := estimateMeasuredRate(samples, "fixture", "USD", 5, now, 24); ok {
+		t.Fatal("samples must match the displayed balance unit")
+	}
+	if _, ok := estimateMeasuredRate(samples, "fixture", "CNY", 8, now, 24); ok {
+		t.Fatal("samples from a different upstream wallet must not be used")
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*WalletBalanceSample)
+	}{
+		{"changed unit", func(s *WalletBalanceSample) { s.Unit = "USD" }},
+		{"changed upstream wallet", func(s *WalletBalanceSample) { s.BalanceAccountID = 8 }},
+		{"invalid amount", func(s *WalletBalanceSample) { s.Remaining = "NaN" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := append([]WalletBalanceSample(nil), samples...)
+			tc.change(&changed[35])
+			if _, ok := estimateMeasuredRate(changed, "fixture", "CNY", 5, now, 24); ok {
+				t.Fatal("a mismatched reading must break the chain, leaving less than six valid measured hours")
+			}
+		})
 	}
 }

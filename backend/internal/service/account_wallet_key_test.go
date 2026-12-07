@@ -125,3 +125,76 @@ func TestWalletSwitchingBackToCallingKeyBindsProofToThatKey(t *testing.T) {
 	require.False(t, reset.HasQueryKey)
 	require.NotContains(t, repo.config, walletQueryKeyField)
 }
+
+func TestWalletSavedDedicatedKeyCannotBeProbedOnAnotherOrigin(t *testing.T) {
+	calls := 0
+	reader, a := walletFixture(walletTransport{call: func(r *http.Request, _ string, _ int64) (*http.Response, error) {
+		calls++
+		if r.URL.Hostname() == "other.example" {
+			require.Equal(t, "Bearer replacement-fixture", r.Header.Get("Authorization"))
+		} else {
+			require.Equal(t, "wallet.example", r.URL.Hostname())
+			require.Equal(t, "Bearer saved-fixture", r.Header.Get("Authorization"))
+		}
+		return walletResponse(`{"mode":"unrestricted","isValid":true,"balance":1,"unit":"USD"}`), nil
+	}})
+	t.Cleanup(reader.Stop)
+	reader.encryptor = &liveAttestationAES{key: sha256.Sum256([]byte("wallet-test-encryption"))}
+	ciphertext, err := reader.encryptor.Encrypt(walletKeyPrefix(a) + "saved-fixture")
+	require.NoError(t, err)
+	a.Extra = map[string]any{AccountWalletConfigExtraKey: map[string]any{"url": "https://wallet.example", walletQueryKeyField: ciphertext}}
+	repo := &walletConfigRepository{}
+	reader.test.accountRepo = repo
+	revision := reader.Configuration(a).Revision
+	keep := WalletQueryCredential{Mode: "custom"}
+	for _, target := range []string{"https://other.example", "https://wallet.example:8443"} {
+		for _, input := range []WalletQueryCredential{keep, {}} {
+			_, err := reader.ProbeConfiguration(t.Context(), a, target, revision, input)
+			require.ErrorIs(t, err, ErrWalletQueryKeyInvalid)
+			_, err = reader.ProbeConfigurationAsync(t.Context(), a, target, revision, "wallet-probe-fixture", input)
+			require.ErrorIs(t, err, ErrWalletQueryKeyInvalid)
+			_, err = reader.SaveConfiguration(t.Context(), a, target, revision, "", input)
+			require.ErrorIs(t, err, ErrWalletQueryKeyInvalid)
+		}
+	}
+	require.Zero(t, calls, "blocked probes must not make any upstream request")
+	require.Zero(t, repo.calls)
+	probe, err := reader.ProbeConfiguration(t.Context(), a, "https://Wallet.Example:443/v1/", revision, keep)
+	require.NoError(t, err)
+	require.NotEmpty(t, probe.VerificationToken)
+	probe, err = reader.ProbeConfiguration(t.Context(), a, "https://other.example", revision, WalletQueryCredential{Mode: "custom", Key: "replacement-fixture"})
+	require.NoError(t, err)
+	require.NotEmpty(t, probe.VerificationToken)
+	require.Equal(t, 2, calls)
+}
+
+func TestWalletSavingSameDedicatedConfigPreservesCiphertextAndIdentity(t *testing.T) {
+	reader, a := walletFixture(walletTransport{call: func(*http.Request, string, int64) (*http.Response, error) {
+		return walletResponse(`{"mode":"unrestricted","isValid":true,"balance":1,"unit":"USD"}`), nil
+	}})
+	t.Cleanup(reader.Stop)
+	reader.encryptor = &liveAttestationAES{key: sha256.Sum256([]byte("wallet-test-encryption"))}
+	ciphertext, err := reader.encryptor.Encrypt(walletKeyPrefix(a) + "saved-fixture")
+	require.NoError(t, err)
+	a.Extra = map[string]any{AccountWalletConfigExtraKey: map[string]any{"url": "https://wallet.example", "version": "original", walletQueryKeyField: ciphertext}}
+	repo := &walletConfigRepository{}
+	reader.test.accountRepo = repo
+	identity, current := AccountWalletIdentity(a), reader.Configuration(a)
+	for _, input := range []WalletQueryCredential{{Mode: "custom"}, {Mode: "custom", Key: "saved-fixture"}} {
+		probe, err := reader.ProbeConfiguration(t.Context(), a, "https://wallet.example:443/v1", current.Revision, input)
+		require.NoError(t, err)
+		saved, err := reader.SaveConfiguration(t.Context(), a, probe.URL, current.Revision, probe.VerificationToken, input)
+		require.NoError(t, err)
+		require.Equal(t, current, saved)
+		require.Zero(t, repo.calls)
+		require.Equal(t, identity, AccountWalletIdentity(a))
+	}
+	input := WalletQueryCredential{Mode: "custom", Key: "replacement-fixture"}
+	probe, err := reader.ProbeConfiguration(t.Context(), a, current.URL, current.Revision, input)
+	require.NoError(t, err)
+	saved, err := reader.SaveConfiguration(t.Context(), a, current.URL, current.Revision, probe.VerificationToken, input)
+	require.NoError(t, err)
+	require.Equal(t, 1, repo.calls)
+	require.NotEqual(t, current.Revision, saved.Revision)
+	require.NotEqual(t, ciphertext, repo.config[walletQueryKeyField])
+}

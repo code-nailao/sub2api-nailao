@@ -75,6 +75,63 @@ func (s *GeminiMessagesCompatService) ForwardAsChatCompletions(
 	})
 }
 
+// An HTTP error from an intermediary is not evidence Gemini declined a
+// generation request. Only authentication, permission and rate limit refusals
+// or Gemini's explicit model-capacity rejection allow another submission.
+func geminiOpenAIExplicitRejection(status int, body []byte) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		return true
+	case http.StatusServiceUnavailable, 529:
+		if !gjson.ValidBytes(body) {
+			return false
+		}
+		rpcErr := gjson.GetBytes(body, "error")
+		if rpcErr.Get("code").Int() != int64(status) || rpcErr.Get("status").String() != googleRPCStatusUnavailable {
+			return false
+		}
+		for _, detail := range rpcErr.Get("details").Array() {
+			if detail.Get("@type").String() == googleRPCTypeErrorInfo && detail.Get("reason").String() == googleRPCReasonModelCapacityExhausted {
+				return true
+			}
+		}
+		message := strings.ToLower(strings.TrimSpace(rpcErr.Get("message").String()))
+		return message == "the model is overloaded." || message == "the model is overloaded. please try again later."
+	default:
+		return false
+	}
+}
+
+const (
+	geminiOpenAIUnknownOutcomeCode    = "upstream_outcome_unknown"
+	geminiOpenAIUnknownOutcomeMessage = "The upstream may have accepted the request, but the result is unknown. The request was not retried."
+)
+
+// Keep the protocol's error format when a slot-wait heartbeat has already
+// committed SSE. Return a plain error so the caller cannot fail over.
+func writeGeminiOpenAIUnknownOutcome(c *gin.Context, protocol geminiOpenAIProtocol, model string, status int) error {
+	MarkResponseCommitted(c)
+	if !c.Writer.Written() {
+		c.Header("X-Should-Retry", "false")
+		c.JSON(status, gin.H{"error": gin.H{
+			"type": "upstream_error", "code": geminiOpenAIUnknownOutcomeCode, "message": geminiOpenAIUnknownOutcomeMessage,
+		}})
+	} else if isEventStreamResponse(c.Writer.Header()) {
+		MarkOpsStreamFailure(c, "upstream_error", geminiOpenAIUnknownOutcomeCode, geminiOpenAIUnknownOutcomeMessage, status)
+		var frame string
+		if protocol == geminiOpenAIProtocolResponses {
+			frame = buildOpenAIResponseFailedSSE("", model, 0,
+				[]byte(`{"error":{"type":"upstream_error","code":"`+geminiOpenAIUnknownOutcomeCode+`"}}`), geminiOpenAIUnknownOutcomeMessage)
+		} else {
+			frame = buildChatStreamErrorSSE(geminiOpenAIUnknownOutcomeCode, geminiOpenAIUnknownOutcomeMessage)
+		}
+		if _, err := io.WriteString(c.Writer, frame); err == nil {
+			c.Writer.Flush()
+		}
+	}
+	return errors.New(geminiOpenAIUnknownOutcomeCode)
+}
+
 func (s *GeminiMessagesCompatService) writeGeminiOpenAIError(c *gin.Context, protocol geminiOpenAIProtocol, status int, errType, message string) error {
 	if protocol == geminiOpenAIProtocolResponses {
 		return s.writeGeminiResponsesError(c, status, errType, errType, "", message)
@@ -154,9 +211,21 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		}
 		requestIDHeader = idHeader
 
+		// The retry loop builds a new POST for explicit rejections. Do not let
+		// net/http replay a POST that may already have reached Gemini.
+		upstreamReq.GetBody = nil
+		upstreamReq, delivery := traceHTTPUpstreamDelivery(upstreamReq)
 		resp, err = s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
 		if err != nil {
-			return nil, s.handleUpstreamTransportError(ctx, c, account, err)
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			transportErr := s.handleUpstreamTransportError(ctx, c, account, err)
+			var failover *UpstreamFailoverError
+			if !errors.As(transportErr, &failover) || (resp == nil && delivery.definitelyUnsent(err)) {
+				return nil, transportErr
+			}
+			return nil, writeGeminiOpenAIUnknownOutcome(c, opts.protocol, originalModel, http.StatusBadGateway)
 		}
 
 		checked, rebuilt := s.checkErrorPolicyInLoop(ctx, account, resp, mappedModel)
@@ -169,7 +238,8 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		if resp.StatusCode >= 400 && s.shouldRetryGeminiUpstreamError(account, resp.StatusCode) {
 			respBody := s.readUpstreamErrorBody(resp)
 			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusForbidden && isGeminiInsufficientScope(resp.Header, respBody) {
+			if !geminiOpenAIExplicitRejection(resp.StatusCode, unwrapIfNeeded(account.Type == AccountTypeOAuth, respBody)) ||
+				(resp.StatusCode == http.StatusForbidden && isGeminiInsufficientScope(resp.Header, respBody)) {
 				resp = &http.Response{
 					StatusCode: resp.StatusCode,
 					Header:     resp.Header.Clone(),
@@ -237,7 +307,29 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		}
 		evBody := unwrapIfNeeded(account.Type == AccountTypeOAuth, respBody)
 
-		if s.shouldFailoverGeminiUpstreamError(resp.StatusCode) {
+		explicitRejection := geminiOpenAIExplicitRejection(resp.StatusCode, evBody)
+		if !explicitRejection && (resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode >= http.StatusInternalServerError) {
+			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(evBody)))
+			setOpsUpstreamError(c, resp.StatusCode, upstreamMsg, "")
+			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+				ProxyID:            opsUpstreamProxyID(account),
+				ProxyName:          opsUpstreamProxyName(account),
+				Platform:           account.Platform,
+				AccountID:          account.ID,
+				AccountName:        account.Name,
+				UpstreamStatusCode: resp.StatusCode,
+				UpstreamRequestID:  requestID,
+				Kind:               "http_error",
+				Message:            upstreamMsg,
+			})
+			status := http.StatusBadGateway
+			if resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusGatewayTimeout {
+				status = resp.StatusCode
+			}
+			return nil, writeGeminiOpenAIUnknownOutcome(c, opts.protocol, originalModel, status)
+		}
+
+		if explicitRejection && s.shouldFailoverGeminiUpstreamError(resp.StatusCode) {
 			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(evBody)))
 			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 				ProxyID:            opsUpstreamProxyID(account),

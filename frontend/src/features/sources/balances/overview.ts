@@ -48,6 +48,7 @@ export interface WalletOverviewRow {
   cost_72h: number
   requests_24h: number
   rate_per_hour?: number
+  rate_unit?: string
   rate_source: WalletOverviewRateSource
   rate_window?: string
   sample_hours?: number
@@ -102,8 +103,18 @@ export function balanceAmount(row: WalletOverviewRow): string {
   return row.balance?.remaining ?? ''
 }
 
+export function walletRateUnit(row: WalletOverviewRow): string | undefined {
+  return row.rate_unit?.trim() || (row.rate_source === 'estimated' || row.rate_source === 'low_sample' ? 'USD' : undefined)
+}
+
+export function walletRateUnitMismatch(row: WalletOverviewRow): boolean {
+  const unit = walletRateUnit(row)
+  const balanceUnit = row.balance?.unit?.trim()
+  return Boolean(unit && balanceUnit && unit !== balanceUnit)
+}
+
 export function hoursText(row: WalletOverviewRow): string | null {
-  if (row.hours_remaining === undefined) return null
+  if (row.hours_remaining === undefined || walletRateUnitMismatch(row)) return null
   if (row.hours_remaining < 1) return '<1'
   if (row.hours_remaining < 72) return row.hours_remaining.toFixed(row.hours_remaining < 10 ? 1 : 0)
   return (row.hours_remaining / 24).toFixed(1) + 'd'
@@ -111,7 +122,7 @@ export function hoursText(row: WalletOverviewRow): string | null {
 
 /** 0–100 for a target bar; comfortable rows stay pinned at 100. */
 export function coveragePercent(row: WalletOverviewRow, targetHours: number): number {
-  if (row.hours_remaining === undefined || targetHours <= 0) return 0
+  if (row.hours_remaining === undefined || targetHours <= 0 || walletRateUnitMismatch(row)) return 0
   return Math.max(0, Math.min(100, Math.round((row.hours_remaining / targetHours) * 100)))
 }
 
@@ -126,7 +137,8 @@ export const MAX_TARGET_HOURS = 24 * 30
 export function shortfallFor(row: WalletOverviewRow, hours: number): number | null {
   const rate = row.rate_per_hour
   const remaining = row.balance?.remaining
-  if (rate === undefined || !(rate > 0) || !remaining) return null
+  const unit = walletRateUnit(row)
+  if (rate === undefined || !Number.isFinite(rate) || rate <= 0 || !remaining || !unit || unit !== row.balance?.unit?.trim()) return null
   const amount = Number(remaining)
   if (!Number.isFinite(amount) || !(hours > 0)) return null
   return Math.max(0, rate * hours - amount)

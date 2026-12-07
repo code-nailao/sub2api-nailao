@@ -8,11 +8,11 @@ import (
 // This registry contains display metadata and alert state, never an upstream key.
 // One transactional row serializes explicit membership edits and delivery state.
 type WalletRegistry struct {
-	Version        int                           `json:"version"`
-	Profiles       map[string]ManagedWallet      `json:"profiles"`
-	Members        map[int64]WalletMember        `json:"members"`
-	Sources        map[string]PortalWalletSource `json:"sources"`
-	Deliveries     map[string]WalletDelivery     `json:"deliveries"`
+	Version    int                           `json:"version"`
+	Profiles   map[string]ManagedWallet      `json:"profiles"`
+	Members    map[int64]WalletMember        `json:"members"`
+	Sources    map[string]PortalWalletSource `json:"sources"`
+	Deliveries map[string]WalletDelivery     `json:"deliveries"`
 	// DisplayNames overrides the label of overview rows that have no wallet
 	// profile of their own (unmerged sites and single accounts). It never
 	// changes account names or wallet membership.

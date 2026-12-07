@@ -133,7 +133,7 @@ func (s *AccountWalletReader) ProbeConfigurationAsync(ctx context.Context, a *Ac
 	if err != nil {
 		return AccountWalletProbe{}, err
 	}
-	mode, queryKey, err := s.queryCredential(a, options...)
+	mode, queryKey, err := s.queryCredentialForTarget(a, target, options...)
 	if err != nil {
 		return AccountWalletProbe{}, err
 	}

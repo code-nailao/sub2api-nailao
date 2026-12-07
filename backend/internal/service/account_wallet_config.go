@@ -140,7 +140,7 @@ func (s *AccountWalletReader) ProbeConfiguration(ctx context.Context, a *Account
 	if err != nil {
 		return AccountWalletProbe{}, err
 	}
-	mode, key, err := s.queryCredential(a, options...)
+	mode, key, err := s.queryCredentialForTarget(a, target, options...)
 	if err != nil {
 		return AccountWalletProbe{}, err
 	}
@@ -163,7 +163,8 @@ func (s *AccountWalletReader) ProbeConfiguration(ctx context.Context, a *Account
 }
 
 func (s *AccountWalletReader) SaveConfiguration(ctx context.Context, a *Account, rawURL, revision, token string, options ...WalletQueryCredential) (AccountWalletConfig, error) {
-	if !hmac.Equal([]byte(revision), []byte(s.Configuration(a).Revision)) {
+	current := s.Configuration(a)
+	if !hmac.Equal([]byte(revision), []byte(current.Revision)) {
 		return AccountWalletConfig{}, ErrWalletConfigChanged
 	}
 	if rawURL == "" && len(options) > 0 && (options[0].Key != "" || options[0].Mode != "" && options[0].Mode != "account") {
@@ -180,7 +181,7 @@ func (s *AccountWalletReader) SaveConfiguration(ctx context.Context, a *Account,
 		if err != nil {
 			return AccountWalletConfig{}, err
 		}
-		mode, key, err = s.queryCredential(a, options...)
+		mode, key, err = s.queryCredentialForTarget(a, target, options...)
 		if err != nil {
 			return AccountWalletConfig{}, err
 		}
@@ -189,6 +190,24 @@ func (s *AccountWalletReader) SaveConfiguration(ctx context.Context, a *Account,
 		if !ok || err != nil || deadline <= time.Now().Unix() || deadline > time.Now().Add(5*time.Minute).Unix() ||
 			!hmac.Equal([]byte(signature), []byte(s.queryProof(a, target, expires, mode, key))) {
 			return AccountWalletConfig{}, ErrWalletNotVerified
+		}
+	}
+	// Rewriting either the version or the ciphertext would invalidate snapshots
+	// and shared membership even though the query configuration is unchanged.
+	if mode == current.KeyMode {
+		savedTarget := current.URL
+		var err error
+		if savedTarget != "" {
+			savedTarget, err = NormalizeAccountWalletURL(savedTarget)
+		}
+		if err == nil && savedTarget == target {
+			if mode == "account" {
+				return current, nil
+			}
+			_, savedKey, err := s.queryCredential(a)
+			if err == nil && hmac.Equal([]byte(savedKey), []byte(key)) {
+				return current, nil
+			}
 		}
 	}
 	if s.test == nil {

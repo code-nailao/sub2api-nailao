@@ -789,9 +789,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			// OpenAI Responses streams that terminate with a
 			// response.completed carrying no visible output (no message text,
-			// no tool call, possibly reasoning items only) are silent upstream
-			// refusals: fail over instead of recording a successful empty
-			// turn (issues #5009, #8966). Grok
+			// no tool call, possibly reasoning items only) and no confirmed
+			// usage can be silent upstream refusals. A metered completion
+			// must never be replayed merely because it has no visible output.
+			// Grok
 			// subscriptions behind vendor gateways show the same silent-refusal
 			// shape on /v1/responses (forwardGrokResponses reaches this same
 			// handler), so cover PlatformGrok too — the passthrough-path guard
@@ -1517,14 +1518,9 @@ func extractOpenAIUsageFromJSONBytes(body []byte) (OpenAIUsage, bool) {
 }
 
 // openAIResponsesCompletedEventIsEmpty reports whether a response.completed /
-// response.done SSE payload carries no visible output and no error. Emptiness is
-// classified by the terminal output items, not by usage: reasoning tokens are
-// billing-only, so a completion whose output holds nothing but reasoning items
-// is a silent empty turn (issue #8966). Usage is only a fallback for payloads
-// that carry no output items (missing, null or empty array), because OpenAI may
-// deliver usage on an earlier event and such partial terminal events must not
-// be failed over as empty. An empty terminal event after a stream with no
-// semantic output is treated as a silent upstream refusal (issues #5009, #7774).
+// response.done SSE payload can be treated as an empty upstream reply. Metered
+// usage, either on this event or reported earlier in this turn, takes priority
+// over output classification: even a reasoning-only completion can be billed.
 func openAIResponsesCompletedEventIsEmpty(data []byte, usage *OpenAIUsage) bool {
 	if len(data) == 0 || !gjson.ValidBytes(data) {
 		return false
@@ -1532,16 +1528,14 @@ func openAIResponsesCompletedEventIsEmpty(data []byte, usage *OpenAIUsage) bool 
 	if openAIResponsesCompletedHasError(data) {
 		return false
 	}
-	if output, ok := openAIResponsesCompletedOutput(data); ok && len(output.Array()) > 0 {
-		return !openAIResponsesOutputHasVisibleProduct(output)
-	}
-	if usage != nil && (usage.InputTokens > 0 || usage.OutputTokens > 0 ||
-		usage.ImageInputTokens > 0 || usage.ImageOutputTokens > 0 ||
-		usage.CacheCreationInputTokens > 0 || usage.CacheReadInputTokens > 0) {
+	if openAIUsageHasTokens(usage) {
 		return false
 	}
 	if gjson.GetBytes(data, "usage").Exists() || gjson.GetBytes(data, "response.usage").Exists() {
 		return false
+	}
+	if output, ok := openAIResponsesCompletedOutput(data); ok && len(output.Array()) > 0 {
+		return !openAIResponsesOutputHasVisibleProduct(output)
 	}
 	return true
 }

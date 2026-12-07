@@ -84,6 +84,8 @@ export default {
     measuredRate: '实测余额差',
     estimatedRate: '按近 24 小时用量',
     lowSampleRate: '样本少，仅供参考',
+    rateUnitMismatch: '单位不同',
+    rateUnitMismatchHint: '余额为 {balanceUnit}，消耗速度按 {rateUnit} 统计，无法计算可用时长和充值缺口。',
     noRate: '暂无估算',
     hoursValue: '{hours} 小时',
     hoursLessThanOne: '< 1 小时',
