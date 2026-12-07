@@ -7,9 +7,9 @@
           <div class="flex-1 sm:max-w-64">
             <input v-model="orderSearch" type="text" :placeholder="t('payment.admin.searchOrders')" class="input" @input="debounceLoadOrders" />
           </div>
-          <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-36" @change="loadOrders" />
-          <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" class="w-40" @change="loadOrders" />
-          <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-36" @change="loadOrders" />
+          <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-36" @change="handleFilterChange" />
+          <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" :aria-label="t('payment.orders.paymentMethod')" searchable class="w-48" @change="handleFilterChange" />
+          <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-36" @change="handleFilterChange" />
           <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
             <button @click="loadOrders" :disabled="ordersLoading" class="btn btn-secondary" :title="t('common.refresh')">
               <Icon name="refresh" size="md" :class="ordersLoading ? 'animate-spin' : ''" />
@@ -119,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminPaymentAPI } from '@/api/admin/payment'
@@ -167,12 +167,14 @@ function paymentAmountSymbol(order: PaymentOrder | null | undefined): string {
 }
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
+let ordersRequestID = 0
 function debounceLoadOrders() {
   if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => loadOrders(), 300)
+  debounceTimer = setTimeout(() => handleFilterChange(), 300)
 }
 
 async function loadOrders() {
+  const requestID = ++ordersRequestID
   ordersLoading.value = true
   try {
     const res = await adminPaymentAPI.getOrders({
@@ -180,15 +182,26 @@ async function loadOrders() {
       keyword: orderSearch.value || undefined, status: orderFilters.status || undefined,
       payment_type: orderFilters.payment_type || undefined, order_type: orderFilters.order_type || undefined,
     })
+    if (requestID !== ordersRequestID) return
     orders.value = res.data.items || []
     orderPagination.total = res.data.total || 0
   } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally { ordersLoading.value = false }
+    if (requestID === ordersRequestID) {
+      appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+    }
+  } finally {
+    if (requestID === ordersRequestID) ordersLoading.value = false
+  }
 }
 
 function handleOrderPageChange(page: number) { orderPagination.page = page; loadOrders() }
 function handleOrderPageSizeChange(size: number) { orderPagination.page_size = size; orderPagination.page = 1; loadOrders() }
+function handleFilterChange() {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  debounceTimer = null
+  orderPagination.page = 1
+  loadOrders()
+}
 
 const statusFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allStatuses') },
@@ -209,6 +222,10 @@ const paymentTypeFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allPaymentTypes') },
   { value: 'alipay', label: t('payment.methods.alipay') },
   { value: 'wxpay', label: t('payment.methods.wxpay') },
+  { value: 'usdt', label: t('payment.admin.allUSDTNetworks') },
+  // Include the full protocol catalog so disabled networks' historical orders remain searchable.
+  ...['usdt_bsc', 'usdt_arbitrum', 'usdt_tron', 'usdt_ethereum', 'usdt_polygon', 'usdt_solana', 'usdt_aptos', 'usdt_xlayer', 'usdt_plasma']
+    .map(value => ({ value, label: t(`payment.methods.${value}`) })),
   { value: 'stripe', label: t('payment.methods.stripe') },
   { value: 'airwallex', label: t('payment.methods.airwallex') },
 ])
@@ -320,4 +337,8 @@ async function handleQueryRefund(order: PaymentOrder) {
 function formatDateTime(dateStr: string): string { return formatOrderDateTime(dateStr) }
 
 onMounted(() => loadOrders())
+onBeforeUnmount(() => {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  ordersRequestID++
+})
 </script>

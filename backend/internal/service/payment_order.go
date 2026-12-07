@@ -967,7 +967,7 @@ func (s *PaymentService) AdminListOrders(ctx context.Context, userID int64, p Or
 		q = q.Where(paymentorder.OrderTypeEQ(p.OrderType))
 	}
 	if p.PaymentType != "" {
-		q = q.Where(paymentorder.PaymentTypeEQ(p.PaymentType))
+		q = q.Where(adminOrderPaymentTypeFilter(p.PaymentType))
 	}
 	if p.Keyword != "" {
 		q = q.Where(paymentorder.Or(
