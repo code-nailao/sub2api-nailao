@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-[1600px] space-y-3">
+    <div class="w-full min-w-0 space-y-3">
       <!-- Counts also act as status filters; avoid repeating a summary row. -->
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-dark-700 dark:bg-dark-800">
