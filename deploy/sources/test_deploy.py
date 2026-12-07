@@ -1314,6 +1314,46 @@ class DeployTest(unittest.TestCase):
                  if i["slot"] == "legacy" and i["role"] == "background" and i.get("found_at")]
         self.assertEqual(1, len(found), report["route_findings"])
 
+    def test_route_verification_prunes_only_excluded_findings_for_retired_endpoints(self):
+        self.deploy()
+        state = self.state()
+        current = state["current"]
+        previous = state["previous"]
+        v1 = deploy.RoleProbe(previous["slot"], "standby", "fixture-standby", 9433,
+                              False, "missing", "absent", deploy.now())
+        v2 = deploy.RoleProbe(previous["slot"], "serving", previous["containers"]["serving"],
+                              previous["ports"]["serving"], False, "stopped", "not ready", deploy.now())
+        excluded = deploy.route_issue("probe_not_usable", v1)
+        written = deploy.route_issue("written_role_exited", v1)
+        rollback_candidate = deploy.route_issue("probe_not_usable", v2)
+        state["route_findings"] = [excluded, written, rollback_candidate]
+        state["legacy_standby"] = [{"name": v1.name, "port": v1.port, "slots": [v1.slot], "phase": "recorded"}]
+        deploy.save_state(self.cfg, state)
+        d = deploy.Deployer(self.cfg, self.ops)
+        self.assertTrue(d.verify_loaded_route((current,)).clean)
+        self.assertEqual(state["route_findings"], self.state()["route_findings"])
+
+        state = self.state()
+        state["legacy_standby"][0]["phase"] = "stopped"
+        deploy.save_state(self.cfg, state)
+        ports = self.cfg.upstream_file
+        saved_route = self.ops.files[ports]
+        # A route which cannot be fully verified is not evidence for pruning.
+        self.ops.files[ports] = deploy.replace_admin_port(saved_route, 9455)
+        d.verify_loaded_route((current,))
+        self.assertEqual(state["route_findings"], self.state()["route_findings"])
+        self.ops.files[ports] = saved_route
+
+        self.assertTrue(d.verify_loaded_route((current,)).clean)
+        self.assertEqual([written, rollback_candidate], self.state()["route_findings"])
+        disk = Path(self.cfg.state_file).read_bytes()
+        report = deploy.status(self.cfg, self.ops)["route_findings"]
+        watch = [a["route_findings"] for a in deploy.watch_once(self.cfg, self.ops, {})
+                 if a["alert"] == ["route_findings"]]
+        self.assertEqual([written, rollback_candidate], report)
+        self.assertEqual([report], watch)
+        self.assertEqual(disk, Path(self.cfg.state_file).read_bytes())
+
     def test_route_state_comes_from_the_probe_after_the_write(self):
         """P3 / A#4: the pre-write probe decided what to write; it is not the
         state. When the background vanishes after the file was loaded, status
