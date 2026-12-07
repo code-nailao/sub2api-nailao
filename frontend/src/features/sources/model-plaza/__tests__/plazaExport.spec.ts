@@ -301,6 +301,13 @@ describe('complete price export', () => {
     expect(markdown).toContain('「DeepSeek 工具注入」开关只控制对话是否自动添加联网工具')
     expect(markdown).toContain('最多 10000 个计费字符')
 
+    for (const [index, names] of [[0, ['ori_question', 'localization', 'need_content']], [4, ['filter_markdown']]] as const) {
+      for (const name of names) {
+        expect(guide.tools[index].fields).toContainEqual(expect.objectContaining({ name, required: false }))
+        expect(markdown).toContain(`\`${name}\`（可选）`)
+      }
+    }
+
     const expected = [
       ['application/json', ['query'], '"count":3'],
       ['application/json', ['url'], '"url":"https://YOUR_PUBLIC_PAGE"'],

@@ -205,12 +205,12 @@ func deepSeekOggOpus(seconds float64) []byte {
 func TestDeepSeekStandaloneSearchKeepsItsBillingAndShape(t *testing.T) {
 	h := newDeepSeekToolsHarness(t, []Account{deepSeekToolsTestAccount(11, true)}, func(call deepSeekToolsCall) (*http.Response, error) {
 		require.Equal(t, "/v1/tools/search", call.path)
-		require.JSONEq(t, `{"query":"Python","count":3}`, string(call.body))
+		require.JSONEq(t, `{"query":"Python","count":3,"ori_question":"Where are the docs?","localization":"2001:db8::1","need_content":false}`, string(call.body))
 		return deepSeekJSONResponse(200, `{"results":[{"title":"A","site_name":"Example","authority":"high","rerank_score":0.9,"date":"2026-01-01","url":"https://example.com/a","summary":"s","snippet":"x"}]}`), nil
 	})
 	key := deepSeekToolsTestKey(deepSeekToolsAllPrices(), 10)
 	rec := httptest.NewRecorder()
-	h.serve(t, context.Background(), rec, key, DeepSeekToolSearch, "application/json", []byte(`{"query":"Python","count":3}`))
+	h.serve(t, context.Background(), rec, key, DeepSeekToolSearch, "application/json", []byte(`{"query":"  Python  ","count":3,"ori_question":"Where are the docs?","localization":"2001:db8::1","need_content":false}`))
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "https://example.com/a")
@@ -394,11 +394,11 @@ func TestDeepSeekTTSStreamsAudioAndCountsHanCharactersTwice(t *testing.T) {
 	audio := bytes.Repeat([]byte("RIFFaudio"), 10000)
 	h := newDeepSeekToolsHarness(t, []Account{deepSeekToolsTestAccount(11, true)}, func(call deepSeekToolsCall) (*http.Response, error) {
 		require.Equal(t, "/v1/tools/tts", call.path)
-		require.JSONEq(t, `{"text":"你好, ab","voice_id":"voice-a","format":"wav"}`, string(call.body))
+		require.JSONEq(t, `{"text":"你好, ab","voice_id":"voice-a","format":"wav","filter_markdown":false}`, string(call.body))
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"audio/wav"}}, Body: io.NopCloser(bytes.NewReader(audio))}, nil
 	})
 	rec := httptest.NewRecorder()
-	h.serve(t, context.Background(), rec, deepSeekToolsTestKey(deepSeekToolsAllPrices(), 10), DeepSeekToolTTS, "application/json", []byte(`{"text":"你好, ab","voice_id":"voice-a","format":"wav"}`))
+	h.serve(t, context.Background(), rec, deepSeekToolsTestKey(deepSeekToolsAllPrices(), 10), DeepSeekToolTTS, "application/json", []byte(`{"text":"你好, ab","voice_id":"voice-a","format":"wav","filter_markdown":false}`))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "audio/wav", rec.Header().Get("Content-Type"))
 	require.Equal(t, audio, rec.Body.Bytes())
@@ -743,6 +743,71 @@ func TestDeepSeekToolRequestAcceptsDocumentedInputs(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://example.com/x", req.AuditText)
 	require.Equal(t, 1, req.EstimateUnits)
+}
+
+func TestDeepSeekStandaloneToolOptionalFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, operation, input, want, audit string
+		units                               int
+	}{
+		{"search defaults", DeepSeekToolSearch, `{"query":"docs"}`, `{"query":"docs","count":10}`, "docs", 1},
+		{"search options", DeepSeekToolSearch, `{"query":"docs","ori_question":"原始问题","localization":"192.0.2.1","need_content":true}`, `{"query":"docs","count":10,"ori_question":"原始问题","localization":"192.0.2.1","need_content":true}`, "docs\n原始问题", 1},
+		{"search explicit empty options", DeepSeekToolSearch, `{"query":"docs","ori_question":null,"localization":"","need_content":false}`, `{"query":"docs","count":10,"localization":"","need_content":false}`, "docs", 1},
+		{"search max Unicode question", DeepSeekToolSearch, `{"query":"docs","ori_question":"` + strings.Repeat("字", 128) + `"}`, `{"query":"docs","count":10,"ori_question":"` + strings.Repeat("字", 128) + `"}`, "docs\n" + strings.Repeat("字", 128), 1},
+		{"tts default", DeepSeekToolTTS, `{"text":"**字**"}`, `{"text":"**字**"}`, "**字**", 6},
+		{"tts explicit true", DeepSeekToolTTS, `{"text":"**字**","filter_markdown":true}`, `{"text":"**字**","filter_markdown":true}`, "**字**", 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := PrepareDeepSeekToolRequest(tc.operation, "application/json", []byte(tc.input))
+			require.NoError(t, err)
+			require.JSONEq(t, tc.want, string(req.Body))
+			require.Equal(t, tc.audit, req.AuditText)
+			require.Equal(t, tc.units, req.EstimateUnits)
+			require.Equal(t, tc.units, req.MaxUnits)
+		})
+	}
+}
+
+func TestDeepSeekStandaloneToolRejectsInvalidOptionalFields(t *testing.T) {
+	for _, tc := range []struct{ operation, field, value string }{
+		{DeepSeekToolSearch, "ori_question", `""`},
+		{DeepSeekToolSearch, "ori_question", `"` + strings.Repeat("字", 129) + `"`},
+		{DeepSeekToolSearch, "ori_question", `1`},
+		{DeepSeekToolSearch, "localization", `null`},
+		{DeepSeekToolSearch, "localization", `{}`},
+		{DeepSeekToolSearch, "localization", `"example.com"`},
+		{DeepSeekToolSearch, "localization", `"192.0.2.1:80"`},
+		{DeepSeekToolSearch, "localization", `"2001:db8::1%eth0"`},
+		{DeepSeekToolSearch, "need_content", `null`},
+		{DeepSeekToolSearch, "need_content", `"true"`},
+		{DeepSeekToolTTS, "filter_markdown", `null`},
+		{DeepSeekToolTTS, "filter_markdown", `""`},
+		{DeepSeekToolTTS, "filter_markdown", `0`},
+	} {
+		t.Run(tc.operation+"/"+tc.field+"="+tc.value, func(t *testing.T) {
+			required := "query"
+			if tc.operation == DeepSeekToolTTS {
+				required = "text"
+			}
+			body := fmt.Sprintf(`{%q:"test",%q:%s}`, required, tc.field, tc.value)
+			_, err := PrepareDeepSeekToolRequest(tc.operation, "application/json", []byte(body))
+			var input *DeepSeekToolInputError
+			require.ErrorAs(t, err, &input)
+			require.Equal(t, http.StatusBadRequest, input.Status)
+			require.Contains(t, input.Message, tc.field)
+		})
+	}
+}
+
+func TestDeepSeekHostedSearchKeepsItsArgumentSchema(t *testing.T) {
+	body := []byte(`{"query":"  docs  "}`)
+	legacy, err := ValidateDeepSeekToolRequest(DeepSeekToolSearch, body)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"query":"docs","count":10}`, string(legacy))
+	for _, extra := range []string{`"ori_question":"docs?"`, `"localization":"192.0.2.1"`, `"need_content":false`} {
+		_, err := ValidateDeepSeekToolRequest(DeepSeekToolSearch, []byte(`{"query":"docs",`+extra+`}`))
+		require.ErrorContains(t, err, "unsupported search field")
+	}
 }
 
 // Only a well-formed single image is reserved as one page; anything that may

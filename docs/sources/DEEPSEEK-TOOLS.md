@@ -24,11 +24,11 @@ Key 上的「DeepSeek 工具注入」开关只控制是否自动添加搜索和�
 
 | 广场工具 ID | 接口 | 请求字段 |
 | --- | --- | --- |
-| `deepseek-tools-search` | `POST /v1/tools/search` | JSON：`query`（1–128 字符）；`count` 可选，1–50，默认 10 |
+| `deepseek-tools-search` | `POST /v1/tools/search` | JSON：`query`（1–128 字符）；可选 `count`（1–50，默认 10）、`ori_question`（原始问题，1–128 字符，`null` 视为省略）、`localization`（本地化 IPv4/IPv6 地址，空字符串表示不指定）、`need_content`（布尔值，是否包含网页正文，默认 `false`） |
 | `deepseek-tools-fetch` | `POST /v1/tools/fetch` | JSON：`url`，不带凭据的公网 HTTP 或 HTTPS 地址，最多 8192 字节 |
 | `deepseek-tools-ocr` | `POST /v1/tools/ocr` | multipart：`file`（最大 100 MiB）和 `purpose=text_recognition` |
 | `deepseek-tools-asr` | `POST /v1/tools/asr` | multipart：`file`，16 位 PCM WAV 或 Ogg Opus，最长 120 秒，最大 8 MiB |
-| `deepseek-tools-tts` | `POST /v1/tools/tts` | JSON：`text`（最多 10000 个计费字符）；`format` 可选，`wav` 或 `pcm`；`voice_id` 可选，非空白且最多 128 字节 |
+| `deepseek-tools-tts` | `POST /v1/tools/tts` | JSON：`text`（最多 10000 个计费字符）；可选 `format`（`wav` 或 `pcm`）、`voice_id`（非空白且最多 128 字节）、`filter_markdown`（布尔值，是否在朗读前去掉 Markdown 格式，默认 `true`） |
 
 搜索：
 
@@ -36,7 +36,7 @@ Key 上的「DeepSeek 工具注入」开关只控制是否自动添加搜索和�
 curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/search" \
   -H "Authorization: Bearer $YOUR_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"query":"Vue documentation","count":3}'
+  -d '{"query":"Vue documentation","count":3,"need_content":true}'
 ```
 
 网页抓取：将 `YOUR_PUBLIC_PAGE` 换成要抓取的公网地址（保留 `https://` 或使用 `http://`）。
@@ -71,7 +71,7 @@ TTS：成功响应为音频，示例保存为 `speech.wav`。
 curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/tts" \
   -H "Authorization: Bearer $YOUR_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"text":"Hello","format":"wav"}' \
+  -d '{"text":"Hello","format":"wav","filter_markdown":false}' \
   --fail --output speech.wav
 ```
 

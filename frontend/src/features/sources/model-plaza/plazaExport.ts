@@ -209,7 +209,10 @@ const TOOL_INPUTS: Record<PlazaTool, {
 }> = {
   search: { content_type: 'application/json', fields: [
     { name: 'query', required: true, constraints: '1–128 字符，不可为空白' },
-    { name: 'count', required: false, constraints: '整数 1–50，默认 10' }
+    { name: 'count', required: false, constraints: '整数 1–50，默认 10' },
+    { name: 'ori_question', required: false, constraints: '原始问题，1–128 字符；null 视为省略' },
+    { name: 'localization', required: false, constraints: '用于本地化结果的 IPv4 或 IPv6 地址；空字符串表示不指定' },
+    { name: 'need_content', required: false, constraints: '布尔值，是否在结果中包含网页正文，默认 false' }
   ] },
   fetch: { content_type: 'application/json', fields: [
     { name: 'url', required: true, constraints: '不带凭据的公网 HTTP/HTTPS URL，最多 8192 字节' }
@@ -224,7 +227,8 @@ const TOOL_INPUTS: Record<PlazaTool, {
   tts: { content_type: 'application/json', fields: [
     { name: 'text', required: true, constraints: '不可为空白，最多 10000 个计费字符；汉字计 2，其他字符计 1' },
     { name: 'format', required: false, constraints: 'wav 或 pcm；成功时返回音频' },
-    { name: 'voice_id', required: false, constraints: '非空白字符串，最多 128 字节' }
+    { name: 'voice_id', required: false, constraints: '非空白字符串，最多 128 字节' },
+    { name: 'filter_markdown', required: false, constraints: '布尔值，是否在朗读前去掉 Markdown 格式，默认 true' }
   ] }
 }
 
