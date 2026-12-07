@@ -5618,7 +5618,7 @@
         "account_wallet_management",
         "account_wallet_refresh"
       ],
-      "sha256": "0c4ad45077f314eaf556d5223bea5c808bd1548ee4e22e9a1967e067f6d85188",
+      "sha256": "fda0f557eff8a1c2d0c6e7107b0badbe90c471495e065bacd1234d740e5077df",
       "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Opens shared-wallet candidate suggestions from the overview in the members tab, rechecks them against current ownership and keeps explicit confirmation and balance verification. Focuses merge suggestions on the selected candidate group and exposes representative verification inline without bypassing confirmation. Separates focused merging from ordinary settings, avoids duplicate query save actions, and reserves scrollbar space in the wallet drawer. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
