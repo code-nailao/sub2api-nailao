@@ -2495,6 +2495,77 @@ docker kill --signal=TERM old-serving
         self.assertIn("timed out", self.history()[-1]["error"])
         self.assertFalse(any("oneoff" in name for name in self.ops.containers))
 
+    def test_migration_timeout_with_unconfirmed_one_off_removal_keeps_failed_progress(self):
+        self.deploy()
+        self.deploy(image="newer@sha256:3")
+        before = self.state()
+        run = self.ops.run
+
+        def timeout_and_leave_one_off(args, **kwargs):
+            if "-migrate-only" in self.ops.containers.get(args[-1], {}).get("cmd", []):
+                if args[:3] == ["docker", "start", "--attach"]:
+                    raise deploy.CommandTimedOut("fixture migration timed out")
+                if args[:3] == ["docker", "rm", "-f"]:
+                    return subprocess.CompletedProcess(args, 1)
+            return run(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=timeout_and_leave_one_off):
+            with self.assertRaisesRegex(deploy.FallbackFailed, "cleanup could not be confirmed.*timed out"):
+                self.deploy()
+        progress = self.state()["in_progress"]
+        self.assertEqual("failed", progress["phase"])
+        self.assertEqual("migrate", progress["step"])
+        self.assertEqual("cleanup", progress["one_off"]["stage"])
+        self.assertIn(progress["one_off"]["container"], self.ops.containers)
+        self.assertEqual("failed", self.history()[-1]["result"])
+        for key in ("current", "previous"):
+            self.assertEqual(before[key], self.state()[key])
+
+    def test_one_off_create_timeout_after_allocation_leaves_recovery_record(self):
+        before = self.state()
+        run = self.ops.run
+        created = []
+
+        def create_with_lost_result(args, **kwargs):
+            if args[:4] == ["docker", "image", "inspect", "--format"]:
+                return subprocess.CompletedProcess(args, 0, "sha256:" + "a" * 64 + "\n", "")
+            value = run(args, **kwargs)
+            if args[:2] == ["docker", "create"] and "-list-pending-migrations" in args:
+                created.append(args[args.index("--name") + 1])
+                raise deploy.CommandTimedOut("fixture create timed out")
+            return value
+
+        with mock.patch.object(self.ops, "run", side_effect=create_with_lost_result):
+            with self.assertRaisesRegex(deploy.FallbackFailed, "creation could not be confirmed.*timed out"):
+                self.deploy(hold_before_switch=True)
+        progress = self.state()["in_progress"]
+        self.assertEqual("preflight", progress["step"])
+        self.assertEqual("create", progress["one_off"]["stage"])
+        self.assertEqual(created[0], progress["one_off"]["container"])
+        self.assertIn(created[0], self.ops.containers)
+        self.assertNotIn(["docker", "start", "--attach", created[0]], self.ops.commands)
+        self.assertNotIn(["docker", "rm", "-f", created[0]], self.ops.commands)
+        self.assertEqual(before["current"], self.state()["current"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+
+    def test_one_off_removal_timeout_is_reconciled_if_docker_confirms_absence(self):
+        self.ops.pending = "002_add.sql"
+        run = self.ops.run
+
+        def remove_with_lost_result(args, **kwargs):
+            if args[:3] == ["docker", "rm", "-f"] and (
+                "-migrate-only" in self.ops.containers.get(args[-1], {}).get("cmd", [])
+            ):
+                run(args, **kwargs)
+                raise deploy.CommandTimedOut("fixture removal timed out")
+            return run(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=remove_with_lost_result):
+            self.deploy()
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("ok", self.history()[-1]["result"])
+        self.assertFalse(any("oneoff" in name for name in self.ops.containers))
+
     def test_preflight_refuses_running_backup_before_changing_release_state(self):
         old = self.state()["current"]["containers"]["background"]
         self.ops.runtime_extra[old] = {"scheduled_backup_remaining_seconds": 0}

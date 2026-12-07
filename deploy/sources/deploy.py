@@ -112,6 +112,16 @@ class FallbackFailed(DeployError):
     """Automatic recovery could not finish; needs a person."""
 
 
+class OneOffUnconfirmed(FallbackFailed):
+    """Report an uncertain one-off without forgetting it or reusing its name."""
+
+    def __init__(self, name: str, stage: str, error: str):
+        self.one_off = {"container": name, "stage": stage}
+        operation = "creation" if stage == "create" else "cleanup"
+        super().__init__(f"one-off {name} {operation} could not be confirmed: {error}. "
+                         "Verify the container before clearing in_progress.")
+
+
 class ServingCleanupFailed(FallbackFailed):
     """Traffic and background are back, but serving cleanup is incomplete."""
 
@@ -1079,7 +1089,13 @@ class Deployer:
         args += self.docker_env_args(role)
         args += self.mount_args(mounts + (extra_mounts or []))
         args += [image] + command
-        self.ops.run(args, mutate=False)
+        try:
+            self.ops.run(args, mutate=False)
+        except (subprocess.SubprocessError, KeyboardInterrupt) as err:
+            # A late docker create may still reserve this name. Do not start
+            # or remove a container without a successful creation receipt.
+            raise OneOffUnconfirmed(name, "create", str(err) or type(err).__name__) from err
+        failure: BaseException | None = None
         try:
             for network in self.cfg.networks[1:]:
                 self.ops.run(["docker", "network", "connect", network, name], mutate=False)
@@ -1088,8 +1104,31 @@ class Deployer:
                 tail = (proc.stderr or "").strip().splitlines()[-3:]
                 raise DeployError(f"{' '.join(command)} failed: " + " | ".join(tail))
             return proc.stdout
+        except (Exception, KeyboardInterrupt) as err:  # remember the original error if cleanup also fails
+            failure = err
+            raise
         finally:
-            self.ops.run(["docker", "rm", "-f", name], mutate=False, check=False)
+            self.remove_one_off(name, failure)
+
+    def remove_one_off(self, name: str, failure: BaseException | None) -> None:
+        try:
+            removed = self.ops.run(["docker", "rm", "-f", name], mutate=False, check=False,
+                                   timeout=DOCKER_STATUS_TIMEOUT_SECONDS)
+            if removed.returncode == 0:
+                return
+            cleanup_error: BaseException = DeployError(f"docker rm failed (exit {removed.returncode})")
+        except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+            cleanup_error = err
+        # Docker can remove the container even when its client times out; a
+        # failed listing, unlike a positive absence result, proves nothing.
+        with contextlib.suppress(DeployError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt):
+            if self.ops.container_missing(name):
+                if not isinstance(cleanup_error, KeyboardInterrupt):
+                    return
+        detail = str(cleanup_error) or type(cleanup_error).__name__
+        if failure is not None:
+            detail += f"; one-off command failed: {str(failure) or type(failure).__name__}"
+        raise OneOffUnconfirmed(name, "cleanup", detail) from cleanup_error
 
     @staticmethod
     def result_line(output: str, prefix: str) -> str:
@@ -2765,6 +2804,9 @@ class Deployer:
             record.update(result="failed", error=str(err), steps=self.timings, finished_at=now())
             failure: FallbackFailed | None = None
             try:
+                if isinstance(err, OneOffUnconfirmed) and not state.get("in_progress"):
+                    # The migration check runs before the first normal mark.
+                    self._mark(state, target, "preflight")
                 if not hold_before_switch or state.get("in_progress"):
                     failure = self._abort(state, target, err)
             finally:
@@ -3219,6 +3261,8 @@ class Deployer:
         progress["phase"] = "failed"
         progress["failed"] = str(err)
         progress["failed_at"] = now()
+        if isinstance(err, OneOffUnconfirmed):
+            progress["one_off"] = err.one_off
         fresh["in_progress"] = progress
         save_state(self.cfg, fresh)
 
