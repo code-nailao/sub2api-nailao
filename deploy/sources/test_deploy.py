@@ -2037,12 +2037,20 @@ class DeployTest(unittest.TestCase):
                       "stop points do not hold:\n- " + "\n- ".join(failures[:20]))
 
     # -- watch coverage (B segment: report, do not silently skip) -------------
-    def test_watch_keeps_both_slots_after_two_releases(self):
+    def test_watch_keeps_sampling_a_legacy_container_that_is_still_running(self):
         self.deploy()
         self.deploy(image="newer@sha256:3")
         self.assertEqual({"legacy", "a", "b"}, set(self.state()["slots"]))
-        self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
-        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.ops.containers["old-serving"]["State"].update(Running=True, Status="running")
+        http_json = self.ops.http_json
+
+        def failing_health(url, **kwargs):
+            if url.endswith(f":{LEGACY['ports']['serving']}/health"):
+                return 503, None
+            return http_json(url, **kwargs)
+
+        with mock.patch.object(self.ops, "http_json", side_effect=failing_health):
+            alerts = deploy.watch_once(self.cfg, self.ops, {})
         self.assertTrue(any(a.get("slot") == "legacy" and a.get("role") == "serving"
                             and "unhealthy" in a["alert"] for a in alerts), alerts)
 
@@ -4174,6 +4182,69 @@ docker kill --signal=TERM old-serving
         self.assertTrue(named, alerts)
         self.assertIn("missing", named[0]["alert"])
 
+    def test_watch_skips_stopped_retired_slots_but_not_the_current_slot(self):
+        self.deploy()
+        self.deploy(image="newer@sha256:3")
+        current = self.state()["current"]["containers"]["serving"]
+        self.ops.containers[current]["State"].update(Running=False, Status="exited")
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        unhealthy = {a.get("name") for a in alerts if "unhealthy" in a["alert"]}
+        self.assertEqual({current}, unhealthy, alerts)
+
+    def test_watch_reports_inactive_slot_when_the_route_still_names_it(self):
+        self.deploy()
+        previous = self.state()["previous"]
+        previous_bg = previous["containers"]["background"]
+        self.assertFalse(self.ops.containers[previous_bg]["State"]["Running"])
+        path = self.cfg.upstream_file
+        self.ops.files[path] = deploy.replace_admin_port(self.ops.files[path], previous["ports"]["background"])
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.assertTrue(any(a.get("name") == previous_bg and "unhealthy" in a["alert"] for a in alerts), alerts)
+        del self.ops.containers[previous_bg]
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.assertTrue(any(a.get("name") == previous_bg and "missing" in a["alert"] for a in alerts), alerts)
+
+    def test_watch_keeps_docker_alerts_when_upstream_file_cannot_be_verified(self):
+        self.deploy()
+        state = self.state()
+        current = state["current"]["containers"]["serving"]
+        previous = state["previous"]["containers"]["serving"]
+        self.ops.containers[current]["State"].update(Running=False, Status="exited")
+        read = self.ops.read_text
+        path = self.cfg.upstream_file
+        valid = self.ops.files[path]
+        for failure in (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "fixture"), PermissionError(),
+                        "# upstream sources_main_serving {\n# server 127.0.0.1:9401;\n}\n",
+                        valid + valid, valid.replace("max_fails=0;", "garbage;")):
+            with self.subTest(failure=failure):
+                def damaged(file):
+                    if file != path:
+                        return read(file)
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return failure
+
+                with mock.patch.object(self.ops, "read_text", side_effect=damaged):
+                    alerts = deploy.watch_once(self.cfg, self.ops, {})
+                    report = deploy.status(self.cfg, self.ops)
+                self.assertTrue(any(a["alert"] == ["route_unverified"] for a in alerts), alerts)
+                unhealthy = {a.get("name") for a in alerts if "unhealthy" in a["alert"]}
+                self.assertTrue({current, previous} <= unhealthy, alerts)
+                self.assertFalse(report["loaded_route"]["known"])
+
+    def test_watch_reports_stopped_held_candidate_and_ignores_its_absent_background(self):
+        self.deploy()
+        target = {**self.cfg.slot_view("b"), "image": "fixture"}
+        serving = target["containers"]["serving"]
+        self.ops.add(serving, target["ports"]["serving"], running=False)
+        state = self.state()
+        state["in_progress"] = {"phase": "held", "target": target,
+                                "containers": {"serving": self.ops.containers[serving]["Id"]}}
+        deploy.save_state(self.cfg, state)
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        candidate = [a for a in alerts if a.get("slot") == target["slot"]]
+        self.assertEqual([("serving", ["unhealthy"])], [(a["role"], a["alert"]) for a in candidate])
+
 
 
     def test_a_second_nginx_test_timeout_restores_the_file_and_reports(self):
@@ -4542,6 +4613,7 @@ class HoldTest(unittest.TestCase):
         # Read the same persisted state using a fresh process/ops fixture.
         restarted = HoldOps(self.tmp)
         restarted.containers = copy.deepcopy(self.ops.containers)
+        restarted.files[self.cfg.upstream_file] = self.ops.files[self.cfg.upstream_file]
         paused = deploy.status(self.cfg, restarted)["in_progress"]
         self.assertEqual("held", paused["phase"])
         self.assertGreaterEqual(paused["age_seconds"], self.cfg.hold_warning_seconds)

@@ -143,7 +143,7 @@ python3 deploy/sources/deploy.py --config <MAIN_CONFIG> abort
 
 守护期过后的回滚使用 `deploy.py rollback`：它复用上一槽位已停止的容器（不重新创建），按同样的顺序执行启动、后台交接、切流、守护和退役。
 
-守护只能发现切流后几分钟内的问题。常驻监测由 `deploy.py watch`（systemd 单元 `sources-main-watch.service`）负责：每 10 秒对当前版本采样健康状态、重启、OOM、内存和活跃请求数，超过阈值时向 journal 写一条预警。
+守护只能发现切流后几分钟内的问题。常驻监测由 `deploy.py watch`（systemd 单元 `sources-main-watch.service`）负责：每 10 秒对当前版本采样健康状态、重启、OOM、内存和活跃请求数，超过阈值时向 journal 写一条预警。 对已确认停止且未被路由或发布中的目标引用的旧容器，不再报不健康；仍在运行的旧实例和查询失败仍纳入监测。
 
 ## 无法自动恢复的情况
 
