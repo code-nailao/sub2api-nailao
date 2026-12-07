@@ -63,7 +63,11 @@ export interface SourceInput {
 
 export interface BalanceAccount { id: number; name: string; type: string; platform: string }
 
+export interface WalletQueryCredential { key_mode: 'account' | 'custom'; query_key?: string }
+
 export interface WalletConfiguration {
+  key_mode?: 'account' | 'custom'
+  has_query_key?: boolean
   url: string
   call_url: string
   revision: string
@@ -98,8 +102,8 @@ export interface WalletProbe {
 
 export interface BalanceAPI {
   walletConfiguration(accountID: number, signal?: AbortSignal): Promise<WalletConfiguration>
-  testWallet(accountID: number, url: string, revision: string, signal?: AbortSignal): Promise<WalletProbe>
-  saveWallet(accountID: number, url: string, revision: string, verificationToken?: string, signal?: AbortSignal): Promise<WalletConfiguration>
+  testWallet(accountID: number, url: string, revision: string, signal?: AbortSignal, credential?: WalletQueryCredential): Promise<WalletProbe>
+  saveWallet(accountID: number, url: string, revision: string, verificationToken?: string, signal?: AbortSignal, credential?: WalletQueryCredential): Promise<WalletConfiguration>
   automatic(accountID: number, refresh?: boolean, signal?: AbortSignal): Promise<AccountBalance>
   summaries(ids: number[], signal?: AbortSignal): Promise<AccountBalance[]>
   sources(signal?: AbortSignal): Promise<BalanceSource[]>
@@ -154,7 +158,7 @@ export interface WalletSettingsView {
   members: WalletCandidate[]
   candidates: WalletCandidate[]
   wallets: ManagedWallet[]
-  default_recipients: string[]
+  default_recipients: string[] | null
   deliveries: WalletDelivery[]
   bridge_ready: boolean
 }

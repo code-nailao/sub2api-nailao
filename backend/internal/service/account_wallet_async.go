@@ -122,7 +122,7 @@ func (s *AccountWalletReader) VerifyQueryChannelAsync(ctx context.Context, a *Ac
 	return result.Wallet
 }
 
-func (s *AccountWalletReader) ProbeConfigurationAsync(ctx context.Context, a *Account, rawURL, revision, requestID string) (AccountWalletProbe, error) {
+func (s *AccountWalletReader) ProbeConfigurationAsync(ctx context.Context, a *Account, rawURL, revision, requestID string, options ...WalletQueryCredential) (AccountWalletProbe, error) {
 	if !ValidWalletRequestID(requestID) || !hmac.Equal([]byte(revision), []byte(s.Configuration(a).Revision)) {
 		return AccountWalletProbe{}, ErrWalletConfigChanged
 	}
@@ -133,8 +133,12 @@ func (s *AccountWalletReader) ProbeConfigurationAsync(ctx context.Context, a *Ac
 	if err != nil {
 		return AccountWalletProbe{}, err
 	}
-	key := s.walletSignature("probe-job", AccountWalletIdentity(a), target, requestID)
+	mode, queryKey, err := s.queryCredentialForTarget(a, target, options...)
+	if err != nil {
+		return AccountWalletProbe{}, err
+	}
+	key := s.walletSignature("probe-job", AccountWalletIdentity(a), target, requestID, mode, queryKey)
 	return s.walletAsync(ctx, key, AccountWalletProbe{URL: target, Wallet: AccountWallet{Status: "pending"}}, func(call context.Context) (AccountWalletProbe, error) {
-		return s.ProbeConfiguration(call, a, target, revision)
+		return s.ProbeConfiguration(call, a, target, revision, options...)
 	})
 }

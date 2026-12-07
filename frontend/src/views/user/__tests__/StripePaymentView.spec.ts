@@ -10,7 +10,6 @@ const routeState = vi.hoisted(() => ({
 const routerPush = vi.hoisted(() => vi.fn())
 const getOrder = vi.hoisted(() => vi.fn())
 const paymentStore = vi.hoisted(() => ({
-  config: { stripe_publishable_key: 'pk_test' } as { stripe_publishable_key?: string },
   fetchConfig: vi.fn(),
   pollOrderStatus: vi.fn(),
 }))
@@ -82,6 +81,7 @@ function orderFactory(overrides: Partial<PaymentOrder> = {}): PaymentOrder {
     payment_type: 'stripe',
     out_trade_no: 'sub2_stripe_42',
     status: 'PENDING',
+    stripe_publishable_key: 'pk_test_original',
     order_type: 'balance',
     created_at: '2026-04-20T12:00:00Z',
     expires_at: '2026-04-20T12:30:00Z',
@@ -135,7 +135,6 @@ describe('StripePaymentView', () => {
     }
     routerPush.mockReset()
     getOrder.mockReset().mockResolvedValue({ data: orderFactory() })
-    paymentStore.config = { stripe_publishable_key: 'pk_test' }
     paymentStore.fetchConfig.mockReset().mockResolvedValue(undefined)
     paymentStore.pollOrderStatus.mockReset()
     loadStripe.mockReset().mockResolvedValue(stripeInstance)
@@ -159,7 +158,19 @@ describe('StripePaymentView', () => {
     await flushPromises()
 
     expect(getOrder).toHaveBeenCalledWith(42)
+    expect(loadStripe).toHaveBeenCalledWith('pk_test_original')
+    expect(paymentStore.fetchConfig).not.toHaveBeenCalled()
     expect(stripeInstance.confirmAlipayPayment).toHaveBeenCalledWith('pi_secret_42', expect.any(Object))
+  })
+
+  it('does not fall back to another merchant when the order key is unavailable', async () => {
+    getOrder.mockResolvedValue({ data: orderFactory({ stripe_publishable_key: undefined }) })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(paymentStore.fetchConfig).not.toHaveBeenCalled()
+    expect(loadStripe).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('payment.stripeNotConfigured')
   })
 
   it('ignores a client secret supplied in the URL query', async () => {
@@ -255,7 +266,7 @@ describe('StripePaymentView', () => {
     await flushPromises()
 
     expect(getOrder).toHaveBeenCalledWith(42)
-    expect(loadStripe).toHaveBeenCalledWith('pk_test')
+    expect(loadStripe).toHaveBeenCalledWith('pk_test_original')
     expect(wrapper.text()).toContain(formatPaymentAmount(103, 'HKD', 'zh-CN'))
   })
 })

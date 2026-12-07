@@ -492,7 +492,10 @@ func (h *PaymentHandler) GetConfig(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, cfg)
+	response.Success(c, struct {
+		*service.PaymentConfig
+		PausedUSDTNetworks []string `json:"paused_usdt_networks,omitempty"`
+	}{PaymentConfig: cfg, PausedUSDTNetworks: cfg.PausedUSDTNetworks})
 }
 
 // UpdateConfig updates the payment configuration.

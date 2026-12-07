@@ -150,6 +150,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 }
 
 func (s *PaymentService) validateOrderInput(ctx context.Context, req CreateOrderRequest, cfg *PaymentConfig) (*dbent.SubscriptionPlan, error) {
+	if !usdtNetworkAcceptsOrders(req.PaymentType, cfg.PausedUSDTNetworks) {
+		return nil, usdtNetworkUnavailable()
+	}
 	// 订单类型必须走白名单：未知类型会跳过充值开关与倍率计算，履约时却仍按余额到账。
 	switch req.OrderType {
 	case payment.OrderTypeBalance:
@@ -195,7 +198,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.validateRechargeCapacity(ctx, tx, req, sel, payAmount); err != nil {
+	inst, err := s.lockCheckoutProvider(ctx, tx, req, sel)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.validateRechargeCapacity(ctx, tx, req, sel, inst, payAmount); err != nil {
 		return nil, err
 	}
 	if req.rechargePricing != nil {
@@ -213,6 +220,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	}
 	if err := s.checkDailyLimit(ctx, tx, req.UserID, dailyAmount, cfg.DailyLimit); err != nil {
 		return nil, err
+	}
+	if req.OrderType == payment.OrderTypeSubscription {
+		if err := validateUSDTNetworkBeforeSubscriptionCommit(ctx, tx, req.PaymentType); err != nil {
+			return nil, err
+		}
 	}
 	tm := cfg.OrderTimeoutMin
 	if tm <= 0 {
@@ -364,6 +376,9 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 	}
 	if providerKey == payment.TypeStripe {
 		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
+		if key := strings.TrimSpace(sel.Config[payment.ConfigKeyPublishableKey]); key != "" {
+			snapshot["stripe_publishable_key"] = key
+		}
 	}
 	if providerKey == payment.TypeAirwallex {
 		if accountID := strings.TrimSpace(sel.Config["accountId"]); accountID != "" {
@@ -967,7 +982,7 @@ func (s *PaymentService) AdminListOrders(ctx context.Context, userID int64, p Or
 		q = q.Where(paymentorder.OrderTypeEQ(p.OrderType))
 	}
 	if p.PaymentType != "" {
-		q = q.Where(paymentorder.PaymentTypeEQ(p.PaymentType))
+		q = q.Where(adminOrderPaymentTypeFilter(p.PaymentType))
 	}
 	if p.Keyword != "" {
 		q = q.Where(paymentorder.Or(

@@ -384,7 +384,10 @@ func (h *PaymentHandler) GetOrder(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, sanitizePaymentOrderForResponse(order))
+	response.Success(c, struct {
+		*PaymentOrderResult
+		StripePublishableKey string `json:"stripe_publishable_key,omitempty"`
+	}{PaymentOrderResult: sanitizePaymentOrderForResponse(order), StripePublishableKey: h.paymentService.OrderStripePublishableKey(c.Request.Context(), order)})
 }
 
 // CancelOrder cancels a pending order for the authenticated user.

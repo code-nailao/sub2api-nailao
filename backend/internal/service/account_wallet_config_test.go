@@ -138,3 +138,25 @@ func TestWalletProbeDoesNotVerifyQuotaOrStaleValueAndConfigSeparatesCache(t *tes
 	require.Empty(t, config.URL)
 	require.NotEmpty(t, repo.config["version"], "reset keeps a new version to prevent replay")
 }
+
+func TestWalletSavingSameAccountKeyConfigurationOrAutomaticModeIsNoOp(t *testing.T) {
+	reader, a := walletFixture(walletTransport{call: func(*http.Request, string, int64) (*http.Response, error) {
+		return walletResponse(`{"mode":"unrestricted","isValid":true,"balance":1,"unit":"USD"}`), nil
+	}})
+	t.Cleanup(reader.Stop)
+	repo := &walletConfigRepository{}
+	reader.test.accountRepo = repo
+	initial := reader.Configuration(a)
+	reset, err := reader.SaveConfiguration(t.Context(), a, "", initial.Revision, "")
+	require.NoError(t, err)
+	require.Equal(t, initial, reset)
+	require.Zero(t, repo.calls)
+	a.Extra = map[string]any{AccountWalletConfigExtraKey: map[string]any{"url": "https://wallet.example", "version": "original"}}
+	current := reader.Configuration(a)
+	probe, err := reader.ProbeConfiguration(t.Context(), a, current.URL, current.Revision)
+	require.NoError(t, err)
+	saved, err := reader.SaveConfiguration(t.Context(), a, "https://wallet.example:443/v1", current.Revision, probe.VerificationToken)
+	require.NoError(t, err)
+	require.Equal(t, current, saved)
+	require.Zero(t, repo.calls)
+}

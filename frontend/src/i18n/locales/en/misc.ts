@@ -539,6 +539,7 @@ export default {
       searchOrders: 'Search orders...',
       allStatuses: 'All Statuses',
       allPaymentTypes: 'All Payment Types',
+      allUSDTNetworks: 'All USDT networks',
       allOrderTypes: 'All Order Types',
       orderDetail: 'Order Detail',
       orderType: 'Order Type',

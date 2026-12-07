@@ -117,9 +117,9 @@ python3 deploy/sources/deploy.py --config <MAIN_CONFIG> abort
 ```
 
 - `resume` 先核对候选容器身份、镜像、运行状态、`/health`、网络隔离、旧后台和配置。复检失败会保留暂停，修复后可重试。校验通过后，配置了共享别名时先停止候选 serving、重接网络并等它们重新就绪，再使用普通发布的后台交接、切流、守护和退役流程。若重新接入网络失败，`status` 保留失败步骤和原因，可检查目标槽位的容器和网络后人工处理。
-- `abort` 按暂停记录的容器 ID 停止并移除候选 serving，核实移除后清除暂停记录。已执行的只扩展迁移与已导出的资源保留。清理失败时会显示残留角色和状态，检查后可再次运行 `abort`。若暂停期间人工修改了路由配置，先核实并恢复预期路由，再清理候选实例。
+- `abort` 按暂停记录的容器 ID 停止并移除候选 serving，核实移除后清除暂停记录。已执行的只扩展迁移与已导出的资源保留。候选身份无法核实且尚未尝试变更容器时，保留暂停状态。通过检查后，在首次容器变更前保存 `aborting`；此后清理失败会显示残留角色和状态，检查后可再次运行 `abort`。若暂停期间人工修改了路由配置，先核实并恢复预期路由，再清理候选实例。
 
-`status` 在 `in_progress.phase=held` 时显示目标槽位、镜像、容器身份、暂停时间和已暂停时长。暂停时长达到 `hold_warning_seconds` 时会提示处理，默认一天。状态保存在本机状态文件，重启后仍可识别。发布只能由 `resume` 继续。
+`status` 在 `in_progress.phase=held` 时显示目标槽位、镜像、容器身份、暂停时间和已暂停时长。暂停时长达到 `hold_warning_seconds` 时会提示处理，默认一天。 无法解析暂停时间时仍显示候选状态，时长显示为未知。状态保存在本机状态文件，重启后仍可识别。发布只能由 `resume` 继续。
 
 `live_containers` 对每个候选角色显示 `/health` 的返回状态码 `health` 和就绪判定 `ready`。`health` 为 `0` 表示未收到可用响应，为 `null` 表示未探测。容器和镜像身份匹配、`/health` 返回 `200`，且运行时确认是就绪的 serving，`ready` 才为 `true`。暂停中的任一候选未就绪时，`status` 会列出角色，提示先排查或执行 `abort`。
 
@@ -143,7 +143,9 @@ python3 deploy/sources/deploy.py --config <MAIN_CONFIG> abort
 
 守护期过后的回滚使用 `deploy.py rollback`：它复用上一槽位已停止的容器（不重新创建），按同样的顺序执行启动、后台交接、切流、守护和退役。
 
-守护只能发现切流后几分钟内的问题。常驻监测由 `deploy.py watch`（systemd 单元 `sources-main-watch.service`）负责：每 10 秒对当前版本采样健康状态、重启、OOM、内存和活跃请求数，超过阈值时向 journal 写一条预警。
+守护只能发现切流后几分钟内的问题。常驻监测由 `deploy.py watch`（systemd 单元 `sources-main-watch.service`）负责：每 10 秒对当前版本采样健康状态、重启、OOM、内存和活跃请求数，超过阈值时向 journal 写一条预警。 对已确认停止且未被路由或发布中的目标引用的旧容器，不再报不健康；仍在运行的旧实例和查询失败仍纳入监测。
+
+`status.shared_alias` 和 `watch` 从配置网络的实际 Docker 端点核对共享 serving 别名。发布锁持有期间，允许当前槽位和已经确认 ID 与启动时间的候选进程同时提供别名；仅名字相同或尚在执行迁移时不豁免。完成后，仅已记录的原容器 ID 与启动时间一致的排空进程可暂时保留别名。同容器重启会结束原排空进程的豁免。出现其他提供者会报 `shared_alias_conflict`；Docker 无法完成核对时会报 `shared_alias_unverified`。这些信息只用于排查，不会触发断网、停止或删除。
 
 ## 无法自动恢复的情况
 

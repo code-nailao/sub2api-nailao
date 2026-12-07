@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 
+const roundSource = await readFile(new URL("./internal/portal/web/frame-round.js", import.meta.url), "utf8");
 const source = await readFile(new URL('./internal/portal/web/studio.js', import.meta.url), 'utf8');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const initialGroups = [{ id: 26, name: 'Images' }, { id: 27, name: 'Grok' }];
@@ -58,8 +59,9 @@ export async function createStudioFixture({ remembered, groupList = initialGroup
     this.setExport('openCustomSettings', (options) => settings.push({ kind: 'custom', ...options }));
     this.setExport('openGroupSettings', (options) => settings.push({ kind: 'manage', ...options }));
   }, { context });
+  const rounds = new vm.SourceTextModule(roundSource, { context });
   const module = new vm.SourceTextModule(source, { context });
-  await module.link((specifier) => specifier === './session.js' ? auth : dialogs);
+  await module.link((specifier) => ({ './session.js': auth, './studio-settings.js': dialogs, './frame-round.js': rounds })[specifier]);
   await module.evaluate();
   await flush();
   const send = (data, { from = studioWindow, fromOrigin = studioOrigin } = {}) => window.dispatchEvent(Object.assign(new Event('message'), { data, source: from, origin: fromOrigin }));

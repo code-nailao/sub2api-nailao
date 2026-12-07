@@ -308,6 +308,7 @@ type UpdateSettingsRequest struct {
 	PaymentOrderTimeoutMin           *int     `json:"payment_order_timeout_minutes"`
 	PaymentMaxPendingOrders          *int     `json:"payment_max_pending_orders"`
 	PaymentEnabledTypes              []string `json:"payment_enabled_types"`
+	PaymentPausedUSDTNetworks        []string `json:"payment_paused_usdt_networks"`
 	PaymentBalanceDisabled           *bool    `json:"payment_balance_disabled"`
 	PaymentBalanceRechargeMultiplier *float64 `json:"payment_balance_recharge_multiplier"`
 	PaymentSubscriptionUSDToCNYRate  *float64 `json:"payment_subscription_usd_to_cny_rate"`
@@ -2201,6 +2202,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			OrderTimeoutMin:               req.PaymentOrderTimeoutMin,
 			MaxPendingOrders:              req.PaymentMaxPendingOrders,
 			EnabledTypes:                  req.PaymentEnabledTypes,
+			PausedUSDTNetworks:            req.PaymentPausedUSDTNetworks,
 			BalanceDisabled:               req.PaymentBalanceDisabled,
 			BalanceRechargeMultiplier:     req.PaymentBalanceRechargeMultiplier,
 			SubscriptionUSDToCNYRate:      req.PaymentSubscriptionUSDToCNYRate,
@@ -2483,6 +2485,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PaymentOrderTimeoutMin:                                 updatedPaymentCfg.OrderTimeoutMin,
 		PaymentMaxPendingOrders:                                updatedPaymentCfg.MaxPendingOrders,
 		PaymentEnabledTypes:                                    updatedPaymentCfg.EnabledTypes,
+		PaymentPausedUSDTNetworks:                              updatedPaymentCfg.PausedUSDTNetworks,
 		PaymentBalanceDisabled:                                 updatedPaymentCfg.BalanceDisabled,
 		PaymentBalanceRechargeMultiplier:                       updatedPaymentCfg.BalanceRechargeMultiplier,
 		PaymentSubscriptionUSDToCNYRate:                        updatedPaymentCfg.SubscriptionUSDToCNYRate,
@@ -2569,7 +2572,7 @@ func hasPaymentFields(req UpdateSettingsRequest) bool {
 	return req.PaymentEnabled != nil || req.PaymentMinAmount != nil ||
 		req.PaymentMaxAmount != nil || req.PaymentDailyLimit != nil ||
 		req.PaymentOrderTimeoutMin != nil || req.PaymentMaxPendingOrders != nil ||
-		req.PaymentEnabledTypes != nil || req.PaymentBalanceDisabled != nil ||
+		req.PaymentEnabledTypes != nil || req.PaymentPausedUSDTNetworks != nil || req.PaymentBalanceDisabled != nil ||
 		req.PaymentBalanceRechargeMultiplier != nil || req.PaymentSubscriptionUSDToCNYRate != nil ||
 		req.PaymentRechargeFeeRate != nil ||
 		req.PaymentRechargeBonusTiers != nil || req.PaymentRechargeBonusMode != nil || req.PaymentRechargeBonusNotice != nil ||

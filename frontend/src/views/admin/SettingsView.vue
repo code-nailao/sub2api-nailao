@@ -8438,7 +8438,7 @@
                   }}</label>
                   <div class="mt-1.5 flex flex-wrap gap-2">
                     <button
-                      v-for="pt in allPaymentTypes"
+                      v-for="pt in providerPaymentTypes"
                       :key="pt.value"
                       type="button"
                       @click="togglePaymentType(pt.value)"
@@ -8475,6 +8475,30 @@
                         />
                       </svg>
                     </a>
+                  </p>
+                </div>
+                <div role="group" :aria-label="t('admin.settings.payment.usdtNetworkCheckout')">
+                  <p class="input-label">{{ t('admin.settings.payment.usdtNetworkCheckout') }}</p>
+                  <div class="mt-1.5 flex flex-wrap gap-2">
+                    <button
+                      v-for="network in usdtNetworkOptions"
+                      :key="network.value"
+                      type="button"
+                      :aria-pressed="isUSDTNetworkAllowed(network.value)"
+                      :disabled="saving"
+                      :class="[
+                        'rounded-lg border px-3 py-1.5 text-sm font-medium transition-all',
+                        isUSDTNetworkAllowed(network.value)
+                          ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
+                          : 'border-gray-300 bg-white text-gray-600 hover:border-gray-400 hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:border-dark-500',
+                      ]"
+                      @click="toggleUSDTNetwork(network.value)"
+                    >
+                      {{ network.label }}
+                    </button>
+                  </div>
+                  <p class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+                    {{ t('admin.settings.payment.usdtNetworkCheckoutHint') }}
                   </p>
                 </div>
                 <!-- Row 5: Help image + text -->
@@ -8528,7 +8552,7 @@
             v-if="form.payment_enabled"
             :providers="providers"
             :loading="providersLoading"
-            :can-create="hasAnyPaymentTypeEnabled"
+            :can-create="enabledProviderKeyOptions.length > 0"
             :enabled-payment-types="form.payment_enabled_types"
             :all-payment-types="allPaymentTypes"
             :redirect-label="t('admin.settings.payment.easypayRedirect')"
@@ -9915,6 +9939,7 @@ const form = reactive<SettingsForm>({
   payment_recharge_bonus_mode: "bonus",
   payment_recharge_bonus_notice: "",
   payment_enabled_types: [],
+  payment_paused_usdt_networks: [],
   payment_help_image_url: "",
   payment_help_text: "",
   payment_product_name_prefix: "",
@@ -11143,6 +11168,8 @@ async function loadSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    form.payment_paused_usdt_networks = settings.payment_paused_usdt_networks ?? [];
+    pausedUSDTNetworksDirty.value = false;
     // For this optional override, null explicitly selects per-account rates.
     if (settings.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
@@ -11821,6 +11848,9 @@ async function saveSettings() {
       payment_recharge_bonus_mode: form.payment_recharge_bonus_mode,
       payment_recharge_bonus_notice: form.payment_recharge_bonus_notice,
       payment_enabled_types: form.payment_enabled_types,
+      payment_paused_usdt_networks: pausedUSDTNetworksDirty.value
+        ? form.payment_paused_usdt_networks
+        : undefined,
       payment_load_balance_strategy: form.payment_load_balance_strategy,
       payment_product_name_prefix: form.payment_product_name_prefix,
       payment_product_name_suffix: form.payment_product_name_suffix,
@@ -11957,6 +11987,8 @@ async function saveSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    form.payment_paused_usdt_networks = updated.payment_paused_usdt_networks ?? [];
+    pausedUSDTNetworksDirty.value = false;
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }
@@ -12668,8 +12700,7 @@ async function saveBetaPolicySettings() {
 
 // ==================== Provider Management ====================
 
-const allPaymentTypes = computed(() => [
-  ...[{ value: "usdt_bsc", label: "USDT · BSC" }, { value: "usdt_arbitrum", label: "USDT · Arbitrum" }, { value: "usdt_tron", label: "USDT · TRON" }, { value: "usdt_ethereum", label: t("payment.methods.usdt_ethereum") }, { value: "usdt_xlayer", label: "USDT · X Layer" }],
+const providerPaymentTypes = computed(() => [
   { value: "easypay", label: t("payment.methods.easypay") },
   { value: "alipay", label: t("payment.methods.alipay") },
   { value: "wxpay", label: t("payment.methods.wxpay") },
@@ -12677,13 +12708,35 @@ const allPaymentTypes = computed(() => [
   { value: "airwallex", label: t("payment.methods.airwallex") },
 ]);
 
+const usdtNetworkOptions = computed(() => [
+  { value: "usdt_bsc", label: "USDT · BSC" },
+  { value: "usdt_arbitrum", label: "USDT · Arbitrum" },
+  { value: "usdt_tron", label: "USDT · TRON" },
+  { value: "usdt_ethereum", label: t("payment.methods.usdt_ethereum") },
+  { value: "usdt_xlayer", label: "USDT · X Layer" },
+  ...["usdt_polygon", "usdt_solana", "usdt_aptos", "usdt_plasma"].map((value) => ({
+    value,
+    label: t(`payment.methods.${value}`),
+  })),
+]);
+const allPaymentTypes = computed(() => [...usdtNetworkOptions.value, ...providerPaymentTypes.value]);
+const pausedUSDTNetworksDirty = ref(false);
+
+function isUSDTNetworkAllowed(type: string): boolean {
+  return !form.payment_paused_usdt_networks?.includes(type);
+}
+
+function toggleUSDTNetwork(type: string) {
+  const paused = form.payment_paused_usdt_networks ?? [];
+  form.payment_paused_usdt_networks = paused.includes(type)
+    ? paused.filter((item) => item !== type)
+    : [...paused, type];
+  pausedUSDTNetworksDirty.value = true;
+}
+
 function isPaymentTypeEnabled(type: string): boolean {
   return form.payment_enabled_types.includes(type);
 }
-
-const hasAnyPaymentTypeEnabled = computed(
-  () => form.payment_enabled_types.length > 0,
-);
 
 function togglePaymentType(type: string) {
   if (form.payment_enabled_types.includes(type)) {
@@ -12727,18 +12780,17 @@ const providerDialogRef = ref<InstanceType<
 > | null>(null);
 
 const providerKeyOptions = computed(() => [
-  { value: "bepusdt", label: "BEpusdt" },
   { value: "easypay", label: t("admin.settings.payment.providerEasypay") },
   { value: "alipay", label: t("admin.settings.payment.providerAlipay") },
   { value: "wxpay", label: t("admin.settings.payment.providerWxpay") },
   { value: "stripe", label: t("admin.settings.payment.providerStripe") },
   { value: "airwallex", label: t("admin.settings.payment.providerAirwallex") },
+  { value: "bepusdt", label: "BEpusdt" },
 ]);
 
-const enabledProviderKeyOptions = computed(() => {
-  const enabled = form.payment_enabled_types;
-  return providerKeyOptions.value.filter((opt) => enabled.includes(opt.value) || (opt.value === "bepusdt" && enabled.some((type) => type.startsWith("usdt_"))));
-});
+const enabledProviderKeyOptions = computed(() =>
+  providerKeyOptions.value.filter((opt) => opt.value === "bepusdt" || isPaymentTypeEnabled(opt.value)),
+);
 
 const loadBalanceOptions = computed(() => [
   {

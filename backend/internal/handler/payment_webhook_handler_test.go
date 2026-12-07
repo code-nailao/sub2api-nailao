@@ -173,6 +173,12 @@ func TestExtractOutTradeNo(t *testing.T) {
 			want:        "",
 		},
 		{
+			name:        "stripe payment intent metadata",
+			providerKey: payment.TypeStripe,
+			rawBody:     `{"type":"payment_intent.succeeded","data":{"object":{"metadata":{"orderId":"sub2_stripe_123"}}}}`,
+			want:        "sub2_stripe_123",
+		},
+		{
 			name:        "airwallex payment intent payload",
 			providerKey: payment.TypeAirwallex,
 			rawBody:     `{"name":"payment_intent.succeeded","data":{"object":{"merchant_order_id":"sub2_awx_123"}}}`,

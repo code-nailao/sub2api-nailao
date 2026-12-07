@@ -36,8 +36,8 @@ type BuildInfo struct {
 
 // ProvideAccountWalletReader shares durable snapshots between serving and the
 // unique background owner. The existing process-role gate owns the timer.
-func ProvideAccountWalletReader(test *AccountTestService, store AccountWalletSnapshotRepository, samples AccountWalletSamplesRepository, accounts AccountRepository, registry WalletRegistryRepository, settings SettingRepository, mail *EmailService, cfg *config.Config) *AccountWalletReader {
-	svc := NewAccountWalletReader(test)
+func ProvideAccountWalletReader(test *AccountTestService, store AccountWalletSnapshotRepository, samples AccountWalletSamplesRepository, accounts AccountRepository, registry WalletRegistryRepository, settings SettingRepository, mail *EmailService, cfg *config.Config, encryptor SecretEncryptor) *AccountWalletReader {
+	svc := NewAccountWalletReader(test, encryptor)
 	svc.store, svc.samples, svc.accounts = store, samples, accounts
 	svc.Manager = &WalletManager{Repo: registry, Reader: svc, Accounts: accounts, Settings: settings, Mail: mail, Samples: samples, IdentitySecret: cfg.JWT.Secret}
 	processrole.StartBackground("AccountWalletRefresh", svc.Start)

@@ -1,1 +1,2 @@
 # Reviewed exceptions to migration_lint.py: <filename> <reason>
+243_ollama_cloud_channel_monitor_provider.sql 原版 v0.2.28 原字节迁移，仅将渠道监控 provider 白名单扩为超集，无数据删除。

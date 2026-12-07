@@ -1,6 +1,32 @@
 export default {
   sourcesBalance: {
+    configLoadFailed: '查询配置暂时无法读取',
+    configLoadFailedHint: '未能确认当前余额来源和绑定，已暂停编辑。已保存的配置不会被清空，请检查余额服务连接后重新加载。',
+    savedSource: '已有余额来源',
+    sourcesUnavailable: 'New API 来源列表暂不可用，现有 Sub 查询配置仍可使用。',
+
     management: {
+      backToMerge: '返回合并确认',
+      channelCount: '{count} 个关联渠道',
+      mergeStepChannels: '1. 核对合并渠道',
+      mergeStepQuery: '2. 选择余额查询渠道',
+      mergeStepConfirm: '3. 确认共用余额',
+      walletSaveScope: '保存关联渠道及提醒设置；查询配置在查询页单独保存。',
+
+      mergeNeedsMembers: '至少选择两个渠道才能合并。',
+      mergeNeedsName: '请填写共享钱包名称。',
+      mergeNeedsVerification: '请先验证查询渠道的余额；已有验证可能已过期。',
+      mergeNeedsConfirmation: '请勾选确认：所选渠道共用同一个上游钱包。',
+      mergeCheckSettings: '请检查钱包设置与提醒单位后再保存。',
+
+      mergeTitle: '合并为共享钱包',
+      mergeHint: '将下方渠道归入同一个钱包：余额只展示一份，消耗合计。',
+      showOtherChannels: '选择其他渠道或已有钱包',
+      hideOtherChannels: '收起其他渠道',
+      mergeQueryHint: '此渠道提供共享钱包的余额，其他渠道只汇总消耗。',
+      mergeVerified: '已有有效的余额验证',
+      mergeSave: '确认合并',
+
       queryBeforeAlerts: '先成功查询余额，再设置对应单位的提醒。',
       unitChanged: '上游余额单位已变化，请重新设置提醒门槛，金额不会自动换算。',
       useCurrentUnit: '使用当前单位 {unit}，重新填写门槛',
@@ -50,6 +76,8 @@ export default {
       "searchChannels": "搜索渠道名称、ID 或站点",
       "selectChannels": "选择共享渠道",
       "selectedCount": "已选择 {count} 个",
+      rebindVerifyFirst: '钱包关联待确认。请先验证当前查询渠道，再到「关联渠道」确认并保存。',
+      rebindConfirmNext: '查询渠道已验证。请到「关联渠道」确认并保存，恢复钱包查询和提醒。',
       "reconfirm": "身份已变化，需要重新确认",
       "queryChannel": "用于查询的渠道",
       "linkedElsewhere": "已关联其他钱包",
@@ -62,7 +90,7 @@ export default {
       "saved": "余额关联与提醒设置已保存。",
       "unlinked": "当前渠道已解除关联，请重新查询它的独立余额。",
       "invalidEmail": "请填写有效的邮箱，最多添加 10 个。",
-      "syncPending": "余额来源正在同步，暂时只能查询，请稍后重新加载。",
+      "syncPending": "余额服务尚未就绪，暂不能保存钱包设置。请检查服务连接后重试。",
       "channelVerified": "查询成功：{amount} {unit}。保存设置后使用此渠道。"
 },
     queryTimeout: '查询超时', queryWaiting: '正在查询上游，最长等待 6 分钟。关闭此窗口后，已提交的查询仍会继续。', refreshBusy: '正在查询，请稍后',
@@ -72,9 +100,16 @@ export default {
     queryMode: '查询方式', modeAuto: '自动查询', modeSub: '自定义 Sub 地址', modeNew: 'New API 来源',
     modelURL: '模型调用地址', modelURLUnknown: '未配置调用地址', walletURL: '余额查询地址',
     walletURLHint: '填写 Sub 主站地址，支持根地址或 /v1 后缀。',
+    dedicatedKey: '使用独立的余额查询 Key',
+    dedicatedKeyHint: '仅用于查询余额，加密保存，不用于模型调用。更换后请重新测试；删除或更换调用 Key 不影响此查询。',
+    keepQueryKey: '同一站点留空可保留已保存的 Key',
+    queryKeyNewSite: '查询站点已更改，请输入用于新站点的 Key。原有 Key 不会发送到新站点。',
+    enterQueryKey: '填写用于查询余额的 Key',
     reuseKey: '使用当前账号已保存的 API Key', reuseKeyHint: '无需重新填写 Key。仅查询钱包余额。',
-    testWallet: '测试查询', testingWallet: '查询中…', saveWallet: '保存查询地址',
-    walletTitle: '账号钱包余额', walletSaved: '余额查询地址已保存', walletReset: '已恢复自动查询',
+    testWallet: '测试查询', testingWallet: '查询中…', saveWallet: '保存查询配置',
+    walletTitle: '账号钱包余额', walletSaved: '余额查询配置已保存', walletReset: '已恢复自动查询',
+    walletUnchanged: '查询配置未变更，已保留原设置。',
+    walletSavedNeedsConfirmation: '查询配置已保存，钱包关联需要重新确认。',
     walletVerified: '查询成功，可以保存此地址。', walletNotSupported: '该站点未开放 Sub 余额接口，请核对主站地址。',
     walletCredentialInvalid: 'Key 无效、无权限或被站点拦截，请核对地址与访问权限。',
     manualBindingFirst: '当前使用 New API 来源，请先解除关联，再设置 Sub 查询地址。',
@@ -109,6 +144,8 @@ export default {
     loadingFailure: '余额服务暂不可用，账号列表仍可正常操作。', pageRefreshFailure: '部分来源未能刷新，最后成功余额仍保留。',
     rebindHint: '账号调用身份已变化，请核对来源后重新关联。', sourceFailure: '查询失败，保留上次成功值。',
     errors: {
+      queryKeyInvalid: '请选择查询方式并填写有效的查询 Key。', queryKeyUnavailable: '查询 Key 无法读取，请重新填写并测试。',
+
       sourceLinked: '仍有渠道关联此余额来源，请先在「关联渠道」中全部解除后再删除。',
       sourceDeleting: '此余额来源正在删除，请完成删除或编辑来源后再关联。',
       walletMemberLinked: "所选渠道已关联其他钱包，请先解除原关联。",

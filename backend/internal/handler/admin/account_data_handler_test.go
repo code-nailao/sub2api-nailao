@@ -131,6 +131,28 @@ func TestExportDataIncludesSecrets(t *testing.T) {
 	require.Equal(t, "secret", resp.Data.Accounts[0].Credentials["token"])
 }
 
+func TestExportDataExcludesManagedWalletCredential(t *testing.T) {
+	router, adminSvc := setupAccountDataRouter()
+	adminSvc.accounts = []service.Account{{
+		ID: 1, Name: "wallet fixture", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "calling-fixture"},
+		Extra: map[string]any{
+			"note":                              "preserve",
+			service.AccountWalletConfigExtraKey: map[string]any{"url": "https://wallet.example", "query_key_encrypted": "ciphertext-fixture"},
+		},
+	}}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var resp dataResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Len(t, resp.Data.Accounts, 1)
+	require.Equal(t, "calling-fixture", resp.Data.Accounts[0].Credentials["api_key"])
+	require.Equal(t, map[string]any{"note": "preserve"}, resp.Data.Accounts[0].Extra)
+	require.NotContains(t, rec.Body.String(), "ciphertext-fixture")
+	require.Contains(t, adminSvc.accounts[0].Extra, service.AccountWalletConfigExtraKey)
+}
+
 func TestExportDataWithoutProxies(t *testing.T) {
 	router, adminSvc := setupAccountDataRouter()
 

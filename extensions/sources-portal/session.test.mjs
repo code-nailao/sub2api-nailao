@@ -245,3 +245,23 @@ test('a standalone page cannot ask itself to renew native credentials', async ()
   assert.equal(fixture.checks, 0);
   assert.equal(fixture.calls.length, 1);
 });
+
+test('a 401 from a retired workspace cannot lock, request refresh or replay', async () => {
+  for (const error of ['admin_login_required', 'other_failure']) {
+    let live = true;
+    const received = deferred(), release = deferred();
+    const fixture = await loadSession({ api: async () => {
+      received.resolve();
+      await release.promise;
+      return json(401, { error });
+    } });
+    const request = fixture.session.authorizedJSON('/api/studio/connection', { method: 'POST', body: { group_id: 1 }, isCurrent: () => live });
+    await received.promise;
+    live = false;
+    release.resolve();
+    await assert.rejects(request, /重新连接/);
+    assert.equal(fixture.locks, 0);
+    assert.equal(fixture.checks, 0);
+    assert.equal(fixture.calls.length, 1);
+  }
+});

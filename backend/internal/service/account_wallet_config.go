@@ -33,10 +33,12 @@ type AccountWalletConfigRepository interface {
 }
 
 type AccountWalletConfig struct {
-	URL       string `json:"url"`
-	CallURL   string `json:"call_url"`
-	Revision  string `json:"revision"`
-	Supported bool   `json:"supported"`
+	KeyMode     string `json:"key_mode"`
+	HasQueryKey bool   `json:"has_query_key"`
+	URL         string `json:"url"`
+	CallURL     string `json:"call_url"`
+	Revision    string `json:"revision"`
+	Supported   bool   `json:"supported"`
 }
 
 type AccountWalletProbe struct {
@@ -46,7 +48,7 @@ type AccountWalletProbe struct {
 }
 
 func walletAccountSupported(a *Account) bool {
-	return a != nil && a.Type == AccountTypeAPIKey && a.Platform != PlatformAntigravity && a.ParentAccountID == nil && a.GetCredential("api_key") != ""
+	return a != nil && a.Type == AccountTypeAPIKey && a.Platform != PlatformAntigravity && a.ParentAccountID == nil && (a.GetCredential("api_key") != "" || accountWalletKeyCiphertext(a) != "")
 }
 
 func accountWalletCallURL(a *Account) string {
@@ -109,7 +111,11 @@ func (s *AccountWalletReader) Configuration(a *Account) AccountWalletConfig {
 		u.RawFragment = ""
 		callURL = u.String()
 	}
-	return AccountWalletConfig{URL: accountWalletCustomURL(a), CallURL: callURL,
+	keyMode := "account"
+	if accountWalletKeyCiphertext(a) != "" {
+		keyMode = "custom"
+	}
+	return AccountWalletConfig{KeyMode: keyMode, HasQueryKey: keyMode == "custom", URL: accountWalletCustomURL(a), CallURL: callURL,
 		Revision: s.walletSignature("revision", AccountWalletIdentity(a)), Supported: walletAccountSupported(a)}
 }
 
@@ -123,7 +129,7 @@ func walletCandidate(a *Account, target string) *Account {
 	return &copy
 }
 
-func (s *AccountWalletReader) ProbeConfiguration(ctx context.Context, a *Account, rawURL, revision string) (AccountWalletProbe, error) {
+func (s *AccountWalletReader) ProbeConfiguration(ctx context.Context, a *Account, rawURL, revision string, options ...WalletQueryCredential) (AccountWalletProbe, error) {
 	if !walletAccountSupported(a) {
 		return AccountWalletProbe{}, ErrWalletUnsupported
 	}
@@ -134,20 +140,38 @@ func (s *AccountWalletReader) ProbeConfiguration(ctx context.Context, a *Account
 	if err != nil {
 		return AccountWalletProbe{}, err
 	}
-	wallet := s.readMemory(ctx, walletCandidate(a, target), true)
+	mode, key, err := s.queryCredentialForTarget(a, target, options...)
+	if err != nil {
+		return AccountWalletProbe{}, err
+	}
+	if key == "" {
+		return AccountWalletProbe{}, ErrWalletQueryKeyInvalid
+	}
+	candidate := walletCandidate(a, target)
+	candidate.Credentials = make(map[string]any, len(a.Credentials)+1)
+	for k, v := range a.Credentials {
+		candidate.Credentials[k] = v
+	}
+	candidate.Credentials["api_key"] = key
+	wallet := s.readMemory(ctx, candidate, true)
 	result := AccountWalletProbe{URL: target, Wallet: wallet}
 	if wallet.Status == "ready" && !wallet.Stale && wallet.CheckedAt != nil {
 		expires := strconv.FormatInt(wallet.CheckedAt.Add(5*time.Minute).Unix(), 10)
-		result.VerificationToken = expires + "." + s.walletSignature("probe", AccountWalletIdentity(a), target, expires)
+		result.VerificationToken = expires + "." + s.queryProof(a, target, expires, mode, key)
 	}
 	return result, nil
 }
 
-func (s *AccountWalletReader) SaveConfiguration(ctx context.Context, a *Account, rawURL, revision, token string) (AccountWalletConfig, error) {
-	if !hmac.Equal([]byte(revision), []byte(s.Configuration(a).Revision)) {
+func (s *AccountWalletReader) SaveConfiguration(ctx context.Context, a *Account, rawURL, revision, token string, options ...WalletQueryCredential) (AccountWalletConfig, error) {
+	current := s.Configuration(a)
+	if !hmac.Equal([]byte(revision), []byte(current.Revision)) {
 		return AccountWalletConfig{}, ErrWalletConfigChanged
 	}
+	if rawURL == "" && len(options) > 0 && (options[0].Key != "" || options[0].Mode != "" && options[0].Mode != "account") {
+		return AccountWalletConfig{}, ErrWalletQueryKeyInvalid
+	}
 	target := ""
+	mode, key := "account", ""
 	if rawURL != "" {
 		if !walletAccountSupported(a) {
 			return AccountWalletConfig{}, ErrWalletUnsupported
@@ -157,11 +181,33 @@ func (s *AccountWalletReader) SaveConfiguration(ctx context.Context, a *Account,
 		if err != nil {
 			return AccountWalletConfig{}, err
 		}
+		mode, key, err = s.queryCredentialForTarget(a, target, options...)
+		if err != nil {
+			return AccountWalletConfig{}, err
+		}
 		expires, signature, ok := strings.Cut(token, ".")
 		deadline, err := strconv.ParseInt(expires, 10, 64)
 		if !ok || err != nil || deadline <= time.Now().Unix() || deadline > time.Now().Add(5*time.Minute).Unix() ||
-			!hmac.Equal([]byte(signature), []byte(s.walletSignature("probe", AccountWalletIdentity(a), target, expires))) {
+			!hmac.Equal([]byte(signature), []byte(s.queryProof(a, target, expires, mode, key))) {
 			return AccountWalletConfig{}, ErrWalletNotVerified
+		}
+	}
+	// Rewriting either the version or the ciphertext would invalidate snapshots
+	// and shared membership even though the query configuration is unchanged.
+	if mode == current.KeyMode {
+		savedTarget := current.URL
+		var err error
+		if savedTarget != "" {
+			savedTarget, err = NormalizeAccountWalletURL(savedTarget)
+		}
+		if err == nil && savedTarget == target {
+			if mode == "account" {
+				return current, nil
+			}
+			_, savedKey, err := s.queryCredential(a)
+			if err == nil && hmac.Equal([]byte(savedKey), []byte(key)) {
+				return current, nil
+			}
 		}
 	}
 	if s.test == nil {
@@ -172,6 +218,13 @@ func (s *AccountWalletReader) SaveConfiguration(ctx context.Context, a *Account,
 		return AccountWalletConfig{}, infraerrors.New(http.StatusServiceUnavailable, "wallet_unavailable", "Balance configuration unavailable")
 	}
 	config := map[string]any{"url": target, "version": uuid.NewString()}
+	if mode == "custom" {
+		encrypted, err := s.encryptor.Encrypt(walletKeyPrefix(a) + key)
+		if err != nil {
+			return AccountWalletConfig{}, ErrWalletQueryKeyUnavailable
+		}
+		config[walletQueryKeyField] = encrypted
+	}
 	if err := repo.UpdateAccountWalletConfig(ctx, a, config); err != nil {
 		return AccountWalletConfig{}, err
 	}

@@ -509,6 +509,33 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 	if err != nil {
 		return err
 	}
+	if m.Samples != nil && len(in.Sources) > 0 {
+		// The incoming bindings are only used for the one-time legacy import.
+		// For subsequent samples, load the Main accounts from canonical links.
+		// A lookup failure may skip history, but must not block source sync.
+		if state, readErr := m.Repo.Read(ctx); readErr == nil && in.GeneratedAt.After(state.PortalSeenAt) {
+			updated := map[string]bool{}
+			for _, source := range in.Sources {
+				if portalBalanceAdvanced(state.Sources[source.ID], source) {
+					updated[source.ID] = true
+				}
+			}
+			var memberIDs []int64
+			for id, member := range state.Members {
+				profile := state.Profiles[member.WalletID]
+				if profile.Provider == "new" && updated[profile.SourceID] && accounts[id] == nil {
+					memberIDs = append(memberIDs, id)
+				}
+			}
+			if len(memberIDs) > 0 {
+				if members, lookupErr := m.accounts(ctx, memberIDs); lookupErr == nil {
+					for id, account := range members {
+						accounts[id] = account
+					}
+				}
+			}
+		}
+	}
 	var samples []WalletBalanceSample
 	err = m.Repo.Change(ctx, func(state *WalletRegistry) error {
 		samples = samples[:0]
@@ -527,6 +554,7 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 			}
 			sources[source.ID] = mergePortalWalletSource(state.Sources[source.ID], source)
 		}
+		previousSources := state.Sources
 		state.Sources = sources
 		state.PortalSeenAt = in.GeneratedAt
 		if !state.PortalImported {
@@ -550,17 +578,23 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 			state.PortalImported = true
 		}
 		if m.Samples != nil {
-			for _, source := range in.Sources {
-				if source.LastBalance == nil || source.LastBalance.Remaining == "" || source.AccountID <= 0 {
+			owners := map[string]int64{}
+			for id, account := range accounts {
+				member := state.Members[id]
+				profile := state.Profiles[member.WalletID]
+				if profile.Provider != "new" || !portalBalanceAdvanced(previousSources[profile.SourceID], sources[profile.SourceID]) ||
+					!walletAccountSupported(account) || member.Identity != AccountWalletIdentity(account) {
 					continue
 				}
-				member, ok := state.Members[source.AccountID]
-				if !ok || member.Identity == "" || member.Identity == "rebind_required" {
-					continue
+				if owner := owners[member.WalletID]; owner == 0 || id < owner {
+					owners[member.WalletID] = id
 				}
+			}
+			for walletID, id := range owners {
+				source := sources[state.Profiles[walletID].SourceID]
 				samples = append(samples, WalletBalanceSample{
-					AccountID: source.AccountID, CheckedAt: source.LastBalance.CheckedAt.UTC(),
-					Identity: member.Identity, Remaining: source.LastBalance.Remaining,
+					AccountID: id, CheckedAt: source.LastBalance.CheckedAt.UTC(),
+					Identity: portalWalletSampleIdentity(source, state.Members[id].Identity), Remaining: source.LastBalance.Remaining,
 					Unit: source.LastBalance.Unit, BalanceAccountID: source.LastBalance.AccountID,
 				})
 			}
@@ -576,6 +610,19 @@ func (m *WalletManager) SyncPortal(ctx context.Context, in PortalWalletSync) err
 		_ = m.Samples.Record(ctx, sample)
 	}
 	return nil
+}
+
+func portalBalanceAdvanced(previous, source PortalWalletSource) bool {
+	return source.LastBalance != nil && source.Revision >= previous.Revision &&
+		(previous.LastBalance == nil || source.LastBalance.CheckedAt.After(previous.LastBalance.CheckedAt))
+}
+
+// A Main channel can be relinked, and unrelated Portal sites can use the same
+// numeric upstream user ID. Scope history to both the source and the channel.
+func portalWalletSampleIdentity(source PortalWalletSource, memberIdentity string) string {
+	material, _ := json.Marshal([]string{"portal-wallet-sample/v1", source.ID, source.Origin, memberIdentity})
+	sum := sha256.Sum256(material)
+	return hex.EncodeToString(sum[:])
 }
 
 func walletRegistryError(err error) bool {

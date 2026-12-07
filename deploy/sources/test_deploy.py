@@ -138,6 +138,21 @@ class FakeOps(deploy.Ops):
                 c["HostConfig"]["RestartPolicy"]["Name"] = args[2].split("=", 1)[1]
         elif args[:3] == ["docker", "container", "ls"]:
             out = "\n".join(self.containers)
+        elif args[:3] == ["docker", "network", "inspect"]:
+            networks = []
+            for network in args[3:]:
+                if network == "--":
+                    continue
+                members = {}
+                for name, info in self.containers.items():
+                    self.settle_drain(info)
+                    endpoint = info["NetworkSettings"]["Networks"].get(network)
+                    if info["State"]["Running"] and endpoint and endpoint.get("EndpointID"):
+                        members[info["Id"]] = {"Name": name, "EndpointID": endpoint["EndpointID"]}
+                networks.append({"Name": network, "Id": network + "-id", "Containers": members})
+            out = json.dumps(networks)
+        elif args[:4] == ["docker", "container", "inspect", "--"]:
+            out = json.dumps([info for info in self.containers.values() if info["Id"] in args[4:]])
         elif args[:3] == ["docker", "image", "inspect"]:
             rc = 0 if args[3] in self.local_images else 1
         elif args[1:] == ["-T"]:
@@ -1314,6 +1329,46 @@ class DeployTest(unittest.TestCase):
                  if i["slot"] == "legacy" and i["role"] == "background" and i.get("found_at")]
         self.assertEqual(1, len(found), report["route_findings"])
 
+    def test_route_verification_prunes_only_excluded_findings_for_retired_endpoints(self):
+        self.deploy()
+        state = self.state()
+        current = state["current"]
+        previous = state["previous"]
+        v1 = deploy.RoleProbe(previous["slot"], "standby", "fixture-standby", 9433,
+                              False, "missing", "absent", deploy.now())
+        v2 = deploy.RoleProbe(previous["slot"], "serving", previous["containers"]["serving"],
+                              previous["ports"]["serving"], False, "stopped", "not ready", deploy.now())
+        excluded = deploy.route_issue("probe_not_usable", v1)
+        written = deploy.route_issue("written_role_exited", v1)
+        rollback_candidate = deploy.route_issue("probe_not_usable", v2)
+        state["route_findings"] = [excluded, written, rollback_candidate]
+        state["legacy_standby"] = [{"name": v1.name, "port": v1.port, "slots": [v1.slot], "phase": "recorded"}]
+        deploy.save_state(self.cfg, state)
+        d = deploy.Deployer(self.cfg, self.ops)
+        self.assertTrue(d.verify_loaded_route((current,)).clean)
+        self.assertEqual(state["route_findings"], self.state()["route_findings"])
+
+        state = self.state()
+        state["legacy_standby"][0]["phase"] = "stopped"
+        deploy.save_state(self.cfg, state)
+        ports = self.cfg.upstream_file
+        saved_route = self.ops.files[ports]
+        # A route which cannot be fully verified is not evidence for pruning.
+        self.ops.files[ports] = deploy.replace_admin_port(saved_route, 9455)
+        d.verify_loaded_route((current,))
+        self.assertEqual(state["route_findings"], self.state()["route_findings"])
+        self.ops.files[ports] = saved_route
+
+        self.assertTrue(d.verify_loaded_route((current,)).clean)
+        self.assertEqual([written, rollback_candidate], self.state()["route_findings"])
+        disk = Path(self.cfg.state_file).read_bytes()
+        report = deploy.status(self.cfg, self.ops)["route_findings"]
+        watch = [a["route_findings"] for a in deploy.watch_once(self.cfg, self.ops, {})
+                 if a["alert"] == ["route_findings"]]
+        self.assertEqual([written, rollback_candidate], report)
+        self.assertEqual([report], watch)
+        self.assertEqual(disk, Path(self.cfg.state_file).read_bytes())
+
     def test_route_state_comes_from_the_probe_after_the_write(self):
         """P3 / A#4: the pre-write probe decided what to write; it is not the
         state. When the background vanishes after the file was loaded, status
@@ -1365,6 +1420,65 @@ class DeployTest(unittest.TestCase):
         deployer._last_write_at = verification.at - 1
         deployer.finish_ok(verification, action="test")
         self.assertIsNone(self.state()["in_progress"])
+
+    def test_manual_rollback_records_unexpected_failure_after_switch(self):
+        self.deploy()
+        d = deploy.Deployer(self.cfg, self.ops)
+        with mock.patch.object(d, "guard", side_effect=RuntimeError("fixture guard failure")):
+            with self.assertRaisesRegex(RuntimeError, "fixture guard failure"):
+                d.rollback()
+        progress = deploy.status(self.cfg, self.ops)["in_progress"]
+        self.assertEqual("guard", progress["step"])
+        self.assertEqual("failed", progress["phase"])
+        self.assertIn("fixture guard failure", progress["failed"])
+        self.assertEqual(LEGACY["ports"]["background"], progress["admin_route"]["port"])
+        self.assertEqual("fixture guard failure", self.history()[-1]["error"])
+        self.assertTrue(any(a["alert"] == ["release_incomplete"] and "fixture guard failure" in a["reason"]
+                            for a in deploy.watch_once(self.cfg, self.ops, {})))
+
+    def test_manual_rollback_records_interruption_while_starting_previous_serving(self):
+        self.deploy()
+        d = deploy.Deployer(self.cfg, self.ops)
+        with mock.patch.object(d, "wait_ready", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                d.rollback()
+        self.assertEqual("start previous serving", self.state()["in_progress"]["step"])
+        self.assertEqual("KeyboardInterrupt", self.state()["in_progress"]["failed"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+        self.assertEqual(1, sum(info["State"]["Running"] for info in self.ops.containers.values()
+                                if info["role"] == "background"))
+
+    def test_manual_rollback_guard_recovery_does_not_recreate_progress(self):
+        self.deploy()
+        current = self.state()["current"]
+        # Run the actual guard and hand-back; fail only the rollback target.
+        self.ops.memory[LEGACY["containers"]["serving"]] = 23 * GIB
+        with self.assertRaisesRegex(deploy.DeployError, "guard failed.*previous release serves traffic"):
+            deploy.Deployer(self.cfg, self.ops).rollback()
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual(current, self.state()["current"])
+        self.assertEqual(self.upstreams_for(current), self.ops.loaded_upstreams)
+        self.assertEqual("failed", self.history()[-1]["result"])
+
+    def test_manual_rollback_interrupt_after_restoring_the_route_keeps_progress_clear(self):
+        self.deploy()
+        current = self.state()["current"]
+        self.ops.memory[LEGACY["containers"]["serving"]] = 23 * GIB
+        runner = deploy.Deployer(self.cfg, self.ops)
+        finish_ok = runner.finish_ok
+
+        def interrupt_after_recovery(verification, *, action):
+            finish_ok(verification, action=action)
+            if action == "guard rollback":
+                raise KeyboardInterrupt
+
+        with mock.patch.object(runner, "finish_ok", side_effect=interrupt_after_recovery):
+            with self.assertRaises(KeyboardInterrupt):
+                runner.rollback()
+        self.assertEqual(self.upstreams_for(current), self.ops.loaded_upstreams)
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+        self.assertEqual("KeyboardInterrupt", self.history()[-1]["error"])
 
     def test_a_refused_write_keeps_the_candidate_containers(self):
         """A#1: a snapshot that expired refuses the serving write. The
@@ -1460,7 +1574,8 @@ class DeployTest(unittest.TestCase):
 
         Each run writes the rollback route and then stops the previous primary
         and background just before the final re-probe after retirement. Both
-        runs end unfinished, and the second one records the same roles again: a
+        runs end unfinished. After the operator clears the first attempt's
+        recovery marker, the second run records the same roles again: a
         role that is down in this run is this run's finding, not a repeat of
         the last run's."""
         self.deploy()
@@ -1490,6 +1605,14 @@ class DeployTest(unittest.TestCase):
                                     f"{progress['route_issues']}")
                 self.assertEqual("failed", self.history()[before]["result"],
                                  f"rollback {attempt} was written into the history as a success")
+                if attempt == 1:
+                    with self.assertRaisesRegex(deploy.DeployError, "did not finish"):
+                        deploy.Deployer(self.cfg, self.ops).rollback()
+                    recovered = self.state()
+                    for name in ("old-serving", "old-bg"):
+                        self.ops.containers[name]["State"].update(Running=True, Status="running")
+                    recovered["in_progress"] = None
+                    deploy.save_state(self.cfg, recovered)
 
     def test_normal_release_probes_both_upstreams_before_clearing_progress(self):
         self.deploy()
@@ -1969,12 +2092,20 @@ class DeployTest(unittest.TestCase):
                       "stop points do not hold:\n- " + "\n- ".join(failures[:20]))
 
     # -- watch coverage (B segment: report, do not silently skip) -------------
-    def test_watch_keeps_both_slots_after_two_releases(self):
+    def test_watch_keeps_sampling_a_legacy_container_that_is_still_running(self):
         self.deploy()
         self.deploy(image="newer@sha256:3")
         self.assertEqual({"legacy", "a", "b"}, set(self.state()["slots"]))
-        self.ops.containers["old-serving"]["State"].update(Running=False, Status="exited")
-        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.ops.containers["old-serving"]["State"].update(Running=True, Status="running")
+        http_json = self.ops.http_json
+
+        def failing_health(url, **kwargs):
+            if url.endswith(f":{LEGACY['ports']['serving']}/health"):
+                return 503, None
+            return http_json(url, **kwargs)
+
+        with mock.patch.object(self.ops, "http_json", side_effect=failing_health):
+            alerts = deploy.watch_once(self.cfg, self.ops, {})
         self.assertTrue(any(a.get("slot") == "legacy" and a.get("role") == "serving"
                             and "unhealthy" in a["alert"] for a in alerts), alerts)
 
@@ -2416,6 +2547,146 @@ docker kill --signal=TERM old-serving
             self.deploy()
         self.assertIn("did not finish", str(ctx.exception))
         self.assertEqual([], self.ops.commands)
+
+    def test_manual_rollback_refuses_unfinished_release(self):
+        self.deploy()
+        state = self.state()
+        state["in_progress"] = {"step": "switch", "phase": "failed", "failed": "fixture failure"}
+        deploy.save_state(self.cfg, state)
+        self.ops.commands.clear()
+        history = self.history()
+        with self.assertRaisesRegex(deploy.DeployError, "did not finish"):
+            deploy.Deployer(self.cfg, self.ops).rollback()
+        self.assertEqual([], self.ops.commands)
+        self.assertEqual(state, self.state())
+        self.assertEqual(history, self.history())
+
+    def test_rejected_first_nginx_upstream_is_removed_without_reloading(self):
+        path = self.tmp / "first-upstreams.conf"
+        self.cfg.upstream_file = str(path)
+        commands = []
+
+        def reject(args, **kwargs):
+            commands.append(args)
+            self.assertTrue(path.is_file(), "the candidate must be present during validation")
+            return subprocess.CompletedProcess(args, 1)
+
+        ops = deploy.Ops(log=self.ops.log)
+        with mock.patch.object(ops, "run", side_effect=reject):
+            with self.assertRaisesRegex(deploy.DeployError, "rejected"):
+                deploy.Deployer(self.cfg, ops)._install(self.upstreams_for(LEGACY))
+        self.assertFalse(path.exists(), "rejected configuration must not survive the failed first write")
+        self.assertEqual([[self.cfg.nginx_bin, "-t"]], commands)
+
+    def test_unreadable_nginx_upstream_is_not_treated_as_absent(self):
+        existing = self.ops.files[self.cfg.upstream_file]
+        with mock.patch.object(self.ops, "read_text", side_effect=PermissionError):
+            with self.assertRaisesRegex(deploy.DeployError, "could not read"):
+                deploy.Deployer(self.cfg, self.ops)._install("candidate")
+        self.assertEqual(existing, self.ops.files[self.cfg.upstream_file])
+        self.assertEqual([], self.ops.commands)
+
+    def test_migration_command_timeout_records_failure_and_keeps_rollback_slot(self):
+        self.deploy()
+        self.deploy(image="newer@sha256:3")
+        state = self.state()
+        previous = state["previous"]
+        previous_serving = previous["containers"]["serving"]
+        self.assertIn(previous_serving, self.ops.containers)
+        self.ops.pending = "002_add.sql"
+        run = self.ops.run
+
+        def time_out(args, **kwargs):
+            if args[:3] == ["docker", "start", "--attach"] and (
+                "-migrate-only" in self.ops.containers[args[-1]].get("cmd", [])
+            ):
+                # Inject the subprocess failure at the real command wrapper.
+                with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(args, 900)):
+                    return deploy.Ops.run(self.ops, args, **kwargs)
+            return run(args, **kwargs)
+
+        self.ops.commands.clear()
+        with mock.patch.object(self.ops, "run", side_effect=time_out):
+            with self.assertRaisesRegex(deploy.DeployError, "timed out"):
+                self.deploy(image="candidate@sha256:4")
+        self.assertEqual(state["current"], self.state()["current"])
+        self.assertEqual(previous, self.state()["previous"])
+        self.assertIn(previous_serving, self.ops.containers)
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+        self.assertIn("timed out", self.history()[-1]["error"])
+        self.assertFalse(any("oneoff" in name for name in self.ops.containers))
+
+    def test_migration_timeout_with_unconfirmed_one_off_removal_keeps_failed_progress(self):
+        self.deploy()
+        self.deploy(image="newer@sha256:3")
+        before = self.state()
+        run = self.ops.run
+
+        def timeout_and_leave_one_off(args, **kwargs):
+            if "-migrate-only" in self.ops.containers.get(args[-1], {}).get("cmd", []):
+                if args[:3] == ["docker", "start", "--attach"]:
+                    raise deploy.CommandTimedOut("fixture migration timed out")
+                if args[:3] == ["docker", "rm", "-f"]:
+                    return subprocess.CompletedProcess(args, 1)
+            return run(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=timeout_and_leave_one_off):
+            with self.assertRaisesRegex(deploy.FallbackFailed, "cleanup could not be confirmed.*timed out"):
+                self.deploy()
+        progress = self.state()["in_progress"]
+        self.assertEqual("failed", progress["phase"])
+        self.assertEqual("migrate", progress["step"])
+        self.assertEqual("cleanup", progress["one_off"]["stage"])
+        self.assertIn(progress["one_off"]["container"], self.ops.containers)
+        self.assertEqual("failed", self.history()[-1]["result"])
+        for key in ("current", "previous"):
+            self.assertEqual(before[key], self.state()[key])
+
+    def test_one_off_create_timeout_after_allocation_leaves_recovery_record(self):
+        before = self.state()
+        run = self.ops.run
+        created = []
+
+        def create_with_lost_result(args, **kwargs):
+            if args[:4] == ["docker", "image", "inspect", "--format"]:
+                return subprocess.CompletedProcess(args, 0, "sha256:" + "a" * 64 + "\n", "")
+            value = run(args, **kwargs)
+            if args[:2] == ["docker", "create"] and "-list-pending-migrations" in args:
+                created.append(args[args.index("--name") + 1])
+                raise deploy.CommandTimedOut("fixture create timed out")
+            return value
+
+        with mock.patch.object(self.ops, "run", side_effect=create_with_lost_result):
+            with self.assertRaisesRegex(deploy.FallbackFailed, "creation could not be confirmed.*timed out"):
+                self.deploy(hold_before_switch=True)
+        progress = self.state()["in_progress"]
+        self.assertEqual("preflight", progress["step"])
+        self.assertEqual("create", progress["one_off"]["stage"])
+        self.assertEqual(created[0], progress["one_off"]["container"])
+        self.assertIn(created[0], self.ops.containers)
+        self.assertNotIn(["docker", "start", "--attach", created[0]], self.ops.commands)
+        self.assertNotIn(["docker", "rm", "-f", created[0]], self.ops.commands)
+        self.assertEqual(before["current"], self.state()["current"])
+        self.assertEqual("failed", self.history()[-1]["result"])
+
+    def test_one_off_removal_timeout_is_reconciled_if_docker_confirms_absence(self):
+        self.ops.pending = "002_add.sql"
+        run = self.ops.run
+
+        def remove_with_lost_result(args, **kwargs):
+            if args[:3] == ["docker", "rm", "-f"] and (
+                "-migrate-only" in self.ops.containers.get(args[-1], {}).get("cmd", [])
+            ):
+                run(args, **kwargs)
+                raise deploy.CommandTimedOut("fixture removal timed out")
+            return run(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=remove_with_lost_result):
+            self.deploy()
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("ok", self.history()[-1]["result"])
+        self.assertFalse(any("oneoff" in name for name in self.ops.containers))
 
     def test_preflight_refuses_running_backup_before_changing_release_state(self):
         old = self.state()["current"]["containers"]["background"]
@@ -3966,6 +4237,69 @@ docker kill --signal=TERM old-serving
         self.assertTrue(named, alerts)
         self.assertIn("missing", named[0]["alert"])
 
+    def test_watch_skips_stopped_retired_slots_but_not_the_current_slot(self):
+        self.deploy()
+        self.deploy(image="newer@sha256:3")
+        current = self.state()["current"]["containers"]["serving"]
+        self.ops.containers[current]["State"].update(Running=False, Status="exited")
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        unhealthy = {a.get("name") for a in alerts if "unhealthy" in a["alert"]}
+        self.assertEqual({current}, unhealthy, alerts)
+
+    def test_watch_reports_inactive_slot_when_the_route_still_names_it(self):
+        self.deploy()
+        previous = self.state()["previous"]
+        previous_bg = previous["containers"]["background"]
+        self.assertFalse(self.ops.containers[previous_bg]["State"]["Running"])
+        path = self.cfg.upstream_file
+        self.ops.files[path] = deploy.replace_admin_port(self.ops.files[path], previous["ports"]["background"])
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.assertTrue(any(a.get("name") == previous_bg and "unhealthy" in a["alert"] for a in alerts), alerts)
+        del self.ops.containers[previous_bg]
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        self.assertTrue(any(a.get("name") == previous_bg and "missing" in a["alert"] for a in alerts), alerts)
+
+    def test_watch_keeps_docker_alerts_when_upstream_file_cannot_be_verified(self):
+        self.deploy()
+        state = self.state()
+        current = state["current"]["containers"]["serving"]
+        previous = state["previous"]["containers"]["serving"]
+        self.ops.containers[current]["State"].update(Running=False, Status="exited")
+        read = self.ops.read_text
+        path = self.cfg.upstream_file
+        valid = self.ops.files[path]
+        for failure in (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "fixture"), PermissionError(),
+                        "# upstream sources_main_serving {\n# server 127.0.0.1:9401;\n}\n",
+                        valid + valid, valid.replace("max_fails=0;", "garbage;")):
+            with self.subTest(failure=failure):
+                def damaged(file):
+                    if file != path:
+                        return read(file)
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return failure
+
+                with mock.patch.object(self.ops, "read_text", side_effect=damaged):
+                    alerts = deploy.watch_once(self.cfg, self.ops, {})
+                    report = deploy.status(self.cfg, self.ops)
+                self.assertTrue(any(a["alert"] == ["route_unverified"] for a in alerts), alerts)
+                unhealthy = {a.get("name") for a in alerts if "unhealthy" in a["alert"]}
+                self.assertTrue({current, previous} <= unhealthy, alerts)
+                self.assertFalse(report["loaded_route"]["known"])
+
+    def test_watch_reports_stopped_held_candidate_and_ignores_its_absent_background(self):
+        self.deploy()
+        target = {**self.cfg.slot_view("b"), "image": "fixture"}
+        serving = target["containers"]["serving"]
+        self.ops.add(serving, target["ports"]["serving"], running=False)
+        state = self.state()
+        state["in_progress"] = {"phase": "held", "target": target,
+                                "containers": {"serving": self.ops.containers[serving]["Id"]}}
+        deploy.save_state(self.cfg, state)
+        alerts = deploy.watch_once(self.cfg, self.ops, {})
+        candidate = [a for a in alerts if a.get("slot") == target["slot"]]
+        self.assertEqual([("serving", ["unhealthy"])], [(a["role"], a["alert"]) for a in candidate])
+
 
 
     def test_a_second_nginx_test_timeout_restores_the_file_and_reports(self):
@@ -4092,7 +4426,7 @@ class HoldOps(FakeOps):
             network = args[args.index("--network") + 1]
             aliases = [arg for i, arg in enumerate(args) if i and args[i - 1] == "--network-alias"]
             self.containers[name]["NetworkSettings"]["Networks"] = {network: {"Aliases": aliases}}
-        if args[:2] == ["docker", "network"]:
+        if args[:3] in (["docker", "network", "disconnect"], ["docker", "network", "connect"]):
             networks = self.containers[name]["NetworkSettings"]["Networks"]
             if args[2] == "disconnect":
                 del networks[args[-2]]
@@ -4298,7 +4632,33 @@ class HoldTest(unittest.TestCase):
         self.assertIn("identity of held serving", error)
         self.assertEqual([], self.ops.mutations)
         self.assertTrue(self.ops.containers[name]["State"]["Running"])
-        self.assertEqual("aborting", self.state()["in_progress"]["phase"])
+        self.assertEqual(held, self.state()["in_progress"])
+
+    def test_resume_with_a_removed_candidate_keeps_the_pause(self):
+        held = self.hold()
+        del self.ops.containers[held["target"]["containers"]["serving"]]
+        saved = Path(self.cfg.state_file).read_bytes()
+        self.ops.mutations.clear()
+        result, error = self.cli("resume")
+        self.assertEqual(1, result)
+        self.assertIn("held serving is missing", error)
+        self.assertIn("Pause retained", error)
+        self.assertEqual([], self.ops.mutations)
+        self.assertEqual(saved, Path(self.cfg.state_file).read_bytes())
+
+    def test_status_with_unreadable_pause_timestamp_still_reports_candidate(self):
+        self.hold()
+        for invalid in (None, "not a timestamp", "2020-01-01T00:00:00"):
+            with self.subTest(invalid=invalid):
+                state = self.state()
+                state["in_progress"]["held_at"] = invalid
+                deploy.save_state(self.cfg, state)
+                saved = Path(self.cfg.state_file).read_bytes()
+                progress = deploy.status(self.cfg, self.ops)["in_progress"]
+                self.assertIsNone(progress["age_seconds"])
+                self.assertIn("pause age is unknown", progress["warning"])
+                self.assertTrue(progress["live_containers"]["serving"]["ready"])
+                self.assertEqual(saved, Path(self.cfg.state_file).read_bytes())
 
     def test_status_and_watch_distinguish_a_pause_after_restart_from_a_failed_release(self):
         held = self.hold()
@@ -4308,6 +4668,7 @@ class HoldTest(unittest.TestCase):
         # Read the same persisted state using a fresh process/ops fixture.
         restarted = HoldOps(self.tmp)
         restarted.containers = copy.deepcopy(self.ops.containers)
+        restarted.files[self.cfg.upstream_file] = self.ops.files[self.cfg.upstream_file]
         paused = deploy.status(self.cfg, restarted)["in_progress"]
         self.assertEqual("held", paused["phase"])
         self.assertGreaterEqual(paused["age_seconds"], self.cfg.hold_warning_seconds)

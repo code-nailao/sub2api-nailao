@@ -224,3 +224,31 @@ func TestAuditRecordsEveryMCPOAuthReadWithGrant(t *testing.T) {
 	require.Equal(t, "grant-1", logs[0].Extra["mcp_grant_id"])
 	require.Equal(t, "admin_list_users", logs[0].Extra["mcp_tool"])
 }
+
+func TestWalletQueryCredentialBodiesAreOmittedFromAudit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repository := &auditCaptureRepository{}
+	auditService := service.NewAuditLogService(repository, nil)
+	auditService.Start()
+	router := gin.New()
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(auditService)))
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/admin/accounts/balance-config/test"},
+		{http.MethodPut, "/api/v1/admin/accounts/balance-config"},
+	} {
+		router.Handle(route.method, route.path, func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+		request := httptest.NewRequest(route.method, route.path, bytes.NewBufferString(`{"key_mode":"custom","query_key":"query-key-audit-canary"}`))
+		request.Header.Set("Content-Type", "application/json")
+		result := httptest.NewRecorder()
+		router.ServeHTTP(result, request)
+		require.Equal(t, http.StatusOK, result.Code)
+	}
+	auditService.Stop()
+	repository.mu.Lock()
+	defer repository.mu.Unlock()
+	require.Len(t, repository.logs, 2)
+	for _, entry := range repository.logs {
+		require.Equal(t, "<credential-bearing body omitted>", entry.RequestBody)
+		require.NotContains(t, entry.RequestBody, "query-key-audit-canary")
+	}
+}

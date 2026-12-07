@@ -1,5 +1,6 @@
 import { authorizedJSON, clearSession, currentToken } from "./session.js";
 import { openCustomSettings, openGroupSettings } from "./studio-settings.js";
+import { frameRounds } from "./frame-round.js";
 
 const params = new URLSearchParams(location.search);
 const frame = document.querySelector("#studio");
@@ -17,10 +18,11 @@ const home = document.querySelector("#canvas-home");
 const customButton = document.querySelector("#canvas-custom");
 const manageButton = document.querySelector("#canvas-manage");
 const ownKeyButton = document.querySelector("#canvas-own-key");
-let studioURL, configuration, hostConfig;
-let ack = false, generation = 0, locked = false, connecting = false, bootstrapping = false, resaveHint = false, resaveClearRequestId = null;
+const rounds = frameRounds();
+let studioURL, configuration, confirmedConfiguration, hostConfig, groupsRead;
+let ack = false, readySeen = false, locked = false, connecting = false, bootstrapping = false, resaveHint = false, resaveClearRequestId = null;
 let sendTimer, checkTimer, startupTimer;
-const granted = new Map();
+const granted = new Map(), restores = new Map();
 // The user's own-key connection is addressed like a group, by a reserved ID.
 let custom = { groupId: 0, enabled: false, configured: false };
 const validRequestID = (value) => typeof value === "string" && /^[\w-]{16,80}$/.test(value);
@@ -77,9 +79,10 @@ function setShell() {
 function lock(text) {
   if (locked) return;
   locked = true;
-  generation++;
-  configuration = null;
+  rounds.restart();
+  configuration = confirmedConfiguration = null;
   granted.clear();
+  restores.clear();
   ack = false;
   clearInterval(sendTimer);
   clearInterval(checkTimer);
@@ -101,8 +104,8 @@ document.querySelector("#canvas-connection-menu").addEventListener("keydown", (e
   event.currentTarget.open = false;
   event.currentTarget.querySelector("summary")?.focus();
 });
-async function api(path, body) {
-  const result = await authorizedJSON(path, { method: body ? "POST" : "GET", body });
+async function api(path, body, isCurrent) {
+  const result = await authorizedJSON(path, { method: body ? "POST" : "GET", body, isCurrent });
   if (path === "/api/canvas/connection" && result.status === 409 && result.data?.error === CUSTOM_CONNECTION_NEEDS_UPDATE) {
     throw Error(typeof result.data.message === "string" && result.data.message
       ? result.data.message : "密钥所在的分组已经变化，请重新保存自定义连接。", { cause: CUSTOM_CONNECTION_NEEDS_UPDATE });
@@ -113,27 +116,78 @@ async function api(path, body) {
     : "授权暂不可用，请稍后重试；不会自动换组或创建新任务。");
   return result.data;
 }
+function composeConfiguration(active) {
+  return { ...active,
+    connections: [...granted.values()].flatMap((item) => item.connections),
+    capabilities: [...granted.values()].flatMap((item) => item.capabilities), requestId: crypto.randomUUID() };
+}
 function send() {
   if (!locked && configuration && frame.contentWindow && !ack) {
     frame.contentWindow.postMessage({ type: "sub2api:media-studio-config", payload: configuration }, studioURL.origin);
   }
 }
-function startSending(current) {
-  if (current !== generation || locked || !configuration) return;
+function startSending() {
+  if (locked || ack || !configuration) return;
+  const pending = configuration;
   send();
   clearInterval(sendTimer);
   let attempts = 0;
-  sendTimer = setInterval(() => {
-    if (current !== generation || ack || locked) { clearInterval(sendTimer); return; }
+  const timer = sendTimer = setInterval(() => {
+    if (sendTimer !== timer || pending !== configuration || ack || locked) return;
     if (++attempts > 30) {
-      clearInterval(sendTimer);
+      clearInterval(timer);
+      sendTimer = undefined;
       recover("画布尚未确认连接。可重试确认；不会重新生成或重复提交任务。");
       return;
     }
     send();
   }, 500);
 }
-frame.addEventListener("load", () => startSending(generation));
+// The published client sends one ready per managed boot. Its first ready can
+// precede load; either event may ask us to send the current configuration.
+// Only a later ready starts a fresh delivery (and requires a fresh ACK).
+function canvasReady() {
+  if (!readySeen) {
+    readySeen = true;
+    if (!ack) startSending();
+    return;
+  }
+  rounds.restart();
+  clearInterval(sendTimer);
+  restores.clear();
+  const pending = confirmedConfiguration ?? (ack ? null : configuration);
+  // A switch not yet acknowledged by the old child must not become active in
+  // its replacement. An authorization already in flight is not replayed.
+  connecting = ack = false;
+  select.disabled = false;
+  if (!pending) {
+    configuration = null;
+    frame.hidden = true;
+    notifyHost(false);
+    return;
+  }
+  if (configuration?.requestId === resaveClearRequestId && pending !== configuration) resaveClearRequestId = null;
+  const active = granted.get(pending.selectedConnectionId);
+  if (!active) {
+    configuration = null;
+    frame.hidden = true;
+    notifyHost(false);
+    return;
+  }
+  configuration = composeConfiguration(active);
+  if (pending.requestId === resaveClearRequestId) resaveClearRequestId = configuration.requestId;
+  select.value = pending.selectedConnectionId.slice(6);
+  frame.hidden = true;
+  if (!resaveHint) showState("loading", "正在恢复画布连接，已有任务会保留…");
+  notifyHost(false);
+  armStartupTimeout();
+  startSending();
+}
+frame.addEventListener("load", () => {
+  if (locked || ack || !configuration) return;
+  if (!readySeen && !sendTimer) startSending();
+  else send();
+});
 
 window.addEventListener("message", async (event) => {
   const data = event.data;
@@ -146,45 +200,66 @@ window.addEventListener("message", async (event) => {
     hostConfig = { requestId: data.requestId, revision: data.revision, shellMode: data.shellMode,
       standaloneUrl: standalone.href, theme: data.theme, lang: typeof data.lang === "string" ? data.lang.slice(0, 20) : "zh" };
     setShell();
-    if (ack && !locked) notifyHost(true);
+    if (ack && !locked && !resaveHint) notifyHost(true);
     return;
   }
   if (locked || event.source !== frame.contentWindow || event.origin !== studioURL?.origin || !configuration) return;
-  if (data?.type === "sub2api:canvas-ready") { ack = false; startSending(generation); return; }
+  if (data?.type === "sub2api:canvas-ready") { canvasReady(); return; }
   if (data?.type === "sub2api:canvas-restore-connection") {
+    if (!ack || connecting) return;
     const connectionId = data.connectionId, requestId = data.requestId;
     if (typeof connectionId !== "string" || !/^group-[1-9][0-9]*$/.test(connectionId) || typeof requestId !== "string" || !/^[a-f0-9-]{36}$/.test(requestId)) return;
-    const current = generation, target = frame.contentWindow;
+    if (restores.get(connectionId) === requestId) return;
+    restores.set(connectionId, requestId);
+    const stillInRound = rounds.capture(), target = event.source;
+    const isCurrent = () => !locked && stillInRound() && restores.get(connectionId) === requestId;
     try {
-      const config = await api("/api/canvas/connection", { group_id: Number(connectionId.slice(6)), restore_only: true });
-      if (current !== generation || target !== frame.contentWindow || locked) return;
+      const config = await api("/api/canvas/connection", { group_id: Number(connectionId.slice(6)), restore_only: true }, isCurrent);
+      if (!isCurrent()) return;
       granted.set(connectionId, config);
       target.postMessage({ type: "sub2api:media-studio-config", payload: { ...config, requestId, selectActive: false } }, studioURL.origin);
     } catch (error) {
-      if (current !== generation || target !== frame.contentWindow || locked) return;
+      if (!isCurrent()) return;
       target.postMessage({ type: "sub2api:canvas-restore-error", connectionId, requestId }, studioURL.origin);
-      if (error.cause === CUSTOM_CONNECTION_NEEDS_UPDATE) { resaveHint = true; resaveClearRequestId = null; recover(error.message); }
+      if (error.cause === CUSTOM_CONNECTION_NEEDS_UPDATE) {
+        resaveHint = true;
+        resaveClearRequestId = null;
+        granted.delete(connectionId);
+        if (confirmedConfiguration?.selectedConnectionId === connectionId) confirmedConfiguration = null;
+        recover(error.message);
+      }
+    } finally {
+      if (isCurrent()) restores.delete(connectionId);
     }
     return;
   }
-  if (data?.type !== "sub2api:media-studio-config-applied" || data?.payload?.status !== "applied" || data?.payload?.requestId !== configuration.requestId || data?.payload?.profileId !== `sub2api-media-studio-group-${select.value}`) return;
-  const receivedGeneration = generation;
+  const pending = configuration;
+  if (connecting || ack || data?.type !== "sub2api:media-studio-config-applied" || data.payload?.status !== "applied" ||
+      data.payload.requestId !== pending.requestId || data.payload.profileId !== `sub2api-media-studio-${pending.selectedConnectionId}`) return;
+  const isCurrent = rounds.capture();
   try { await currentToken(); } catch { return; }
-  if (receivedGeneration !== generation || event.source !== frame.contentWindow || locked) return;
+  if (locked || !isCurrent() || ack || pending !== configuration) return;
   ack = true;
+  confirmedConfiguration = pending;
+  rounds.connectionChanged();
   clearInterval(sendTimer);
+  sendTimer = undefined;
   clearTimeout(startupTimer);
-  if (data.payload.requestId === resaveClearRequestId) { resaveHint = false; resaveClearRequestId = null; }
+  if (pending.requestId === resaveClearRequestId) { resaveHint = false; resaveClearRequestId = null; }
   // A stale custom connection keeps its hint instead of revealing the page.
   if (!resaveHint) { frame.hidden = false; showState("ready"); }
   applyAppearance();
-  notifyHost(true);
+  notifyHost(!resaveHint);
 });
 async function connect() {
   if (locked || connecting || !studioURL || !/^[1-9][0-9]*$/.test(select.value)) return false;
-  const current = ++generation;
+  rounds.connectionChanged();
+  restores.clear();
+  const stillInRound = rounds.capture();
+  const isCurrent = () => !locked && stillInRound();
   const previous = configuration;
   const previousAck = ack;
+  const groupId = Number(select.value);
   connecting = true;
   select.disabled = true;
   showState("loading", "正在连接所选分组…");
@@ -192,20 +267,18 @@ async function connect() {
   clearInterval(sendTimer);
   armStartupTimeout();
   try {
-    const config = await api("/api/canvas/connection", { group_id: Number(select.value) });
-    if (current !== generation || locked) return false;
+    const config = await api("/api/canvas/connection", { group_id: groupId }, isCurrent);
+    if (!isCurrent()) return false;
     granted.set(config.selectedConnectionId, config);
-    configuration = { ...config,
-      connections: [...granted.values()].flatMap((item) => item.connections),
-      capabilities: [...granted.values()].flatMap((item) => item.capabilities), requestId: crypto.randomUUID() };
+    configuration = composeConfiguration(config);
     // Only this new configuration's acknowledgement clears a re-save hint.
     resaveClearRequestId = configuration.requestId;
     ack = false;
     if (!frame.getAttribute("src")) frame.src = studioURL.href;
-    else startSending(current);
+    else startSending();
     return true;
   } catch (error) {
-    if (current !== generation || locked) return false;
+    if (!isCurrent()) return false;
     configuration = previous;
     ack = previousAck;
     if (previous) select.value = previous.selectedConnectionId.slice(6);
@@ -214,7 +287,7 @@ async function connect() {
     recover(error.message);
     return false;
   } finally {
-    if (current === generation && !locked) {
+    if (isCurrent()) {
       connecting = false;
       select.disabled = false;
       retry.disabled = bootstrapping;
@@ -229,16 +302,21 @@ retry.onclick = () => {
     // Resend the existing configuration, not a second authorization request.
     showState("loading", "正在确认画布连接…");
     armStartupTimeout();
-    startSending(generation);
+    startSending();
     return;
   }
-  if (configuration && ack) { showState("ready"); notifyHost(true); return; }
+  if (configuration && ack && !frame.hidden) { showState("ready"); notifyHost(true); return; }
   void connect();
 };
 function watchSession() {
   clearInterval(checkTimer);
   checkTimer = setInterval(() => {
-    if (!locked && document.visibilityState === "visible") void api("/api/canvas/groups").catch((error) => { if (!resaveHint) recover(error.message); });
+    if (locked || connecting || document.visibilityState !== "visible") return;
+    const read = groupsRead = rounds.capture();
+    const isCurrent = () => !locked && groupsRead === read && read();
+    void api("/api/canvas/groups", undefined, isCurrent).catch((error) => {
+      if (isCurrent() && !resaveHint) recover(error.message);
+    });
   }, 30000);
 }
 const noGroups = () => custom.enabled
@@ -268,9 +346,11 @@ function renderGroups(data, keep) {
 // selected entry changed (or selectId asks for one).
 async function reloadGroups(selectId) {
   if (locked || connecting || bootstrapping || !studioURL) return;
+  const read = groupsRead = rounds.capture();
+  const isCurrent = () => !locked && groupsRead === read && read();
   try {
-    const data = await api("/api/canvas/groups");
-    if (locked) return;
+    const data = await api("/api/canvas/groups", undefined, isCurrent);
+    if (!isCurrent()) return;
     const previous = select.value;
     const count = renderGroups(data, selectId || previous);
     select.disabled = !count;
@@ -281,18 +361,27 @@ async function reloadGroups(selectId) {
     select.onchange = connect;
     if ((selectId || select.value !== previous || !configuration) && await connect()) watchSession();
   } catch (error) {
-    if (!locked) recover(error.message);
+    if (isCurrent()) recover(error.message);
   }
 }
 const connectionMenu = document.querySelector("#canvas-connection-menu");
 function openCustomConnectionSettings() {
   if (locked) return;
   connectionMenu.open = false;
-  openCustomSettings({ onSaved: (configured) => {
+  const isCurrent = rounds.capture();
+  openCustomSettings({ isCurrent, onSaved: (configured) => {
+    if (!isCurrent()) return;
+    rounds.connectionChanged();
     // Saving or removing is the explicit handling that clears the hint.
     resaveHint = false;
     resaveClearRequestId = null;
     const removedId = `group-${custom.groupId}`;
+    if (confirmedConfiguration?.selectedConnectionId === removedId) confirmedConfiguration = null;
+    if (configuration?.selectedConnectionId === removedId) {
+      configuration = null;
+      ack = false;
+      clearInterval(sendTimer);
+    }
     if (configured) {
       // The refresh below connects to the newly saved connection.
       showState("loading", "正在连接所选分组…");
@@ -304,7 +393,6 @@ function openCustomConnectionSettings() {
       notifyHost(true);
     } else {
       // The page was using the removed connection: drop it and reconnect.
-      if (configuration?.selectedConnectionId === removedId) { configuration = null; ack = false; }
       frame.hidden = true;
       recover("自定义连接已移除，正在刷新分组…");
     }
@@ -317,7 +405,8 @@ customButton.onclick = ownKeyButton.onclick = openCustomConnectionSettings;
 manageButton.onclick = () => {
   if (locked) return;
   connectionMenu.open = false;
-  openGroupSettings({ onSaved: () => void reloadGroups("") });
+  const isCurrent = rounds.capture();
+  openGroupSettings({ isCurrent, onSaved: () => { if (isCurrent()) void reloadGroups(""); } });
 };
 async function bootstrap() {
   if (locked || bootstrapping) return;

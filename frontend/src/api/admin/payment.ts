@@ -24,6 +24,7 @@ export interface AdminPaymentConfig {
   order_timeout_minutes: number
   max_pending_orders: number
   enabled_payment_types: string[]
+  paused_usdt_networks?: string[]
   balance_disabled: boolean
   balance_recharge_multiplier: number
   subscription_usd_to_cny_rate: number
@@ -44,6 +45,7 @@ export interface UpdatePaymentConfigRequest {
   order_timeout_minutes?: number
   max_pending_orders?: number
   enabled_payment_types?: string[]
+  paused_usdt_networks?: string[]
   balance_disabled?: boolean
   balance_recharge_multiplier?: number
   subscription_usd_to_cny_rate?: number

@@ -93,7 +93,7 @@ function checkParentSession() {
 
 // One transport boundary for every authenticated UI. A late response must not
 // refill a cleared page or deliver a key after logout/account switch.
-/** @param {string} path @param {{method?:string,body?:unknown,rawBody?:Blob,contentType?:string,responseType?:string}} options */
+/** @param {string} path @param {{method?:string,body?:unknown,rawBody?:Blob,contentType?:string,responseType?:string,isCurrent?:()=>boolean}} options */
 export async function authorizedJSON(path, options = {}) {
   const url = new URL(path, location.origin);
   if (
@@ -102,6 +102,19 @@ export async function authorizedJSON(path, options = {}) {
   ) {
     throw Error("扩展接口地址无效");
   }
+  // A workbench request may lose its recipient while authentication or the
+  // response is pending. An obsolete 401 must not lock a newer document or
+  // start a native session check/replay for the old one. Current requests still
+  // use the normal session checks; account changes still lock via storage.
+  const requireCurrent = () => {
+    if (options.isCurrent?.() === false) throw Error("工作区已重新连接，请重新操作。");
+  };
+  const readToken = async () => {
+    requireCurrent();
+    const token = await currentToken();
+    requireCurrent();
+    return token;
+  };
   const request = {
     method: options.method || "GET",
     credentials: "omit",
@@ -119,6 +132,7 @@ export async function authorizedJSON(path, options = {}) {
         : { body: JSON.stringify(options.body) }),
   };
   const send = async (token) => {
+    requireCurrent();
     const response = await fetch(url, {
       ...request,
       headers: { ...request.headers, Authorization: "Bearer " + token },
@@ -129,21 +143,23 @@ export async function authorizedJSON(path, options = {}) {
         : options.responseType === "blob" && response.ok
           ? await response.blob()
           : await response.json();
-    await currentToken();
+    await readToken();
     return { ok: response.ok, status: response.status, data };
   };
-  const token = await currentToken();
+  const token = await readToken();
   let result = await send(token);
+  requireCurrent();
   // This exact error is emitted by Portal's identity middleware before dispatch.
   // Other 4xx, 5xx and network/unknown outcomes must never replay a business write.
   if (result.status === 401 && result.data?.error === "admin_login_required") {
-    let freshToken = await currentToken();
+    let freshToken = await readToken();
     if (freshToken === token) {
       await checkParentSession();
-      freshToken = await currentToken();
+      freshToken = await readToken();
     }
     if (freshToken !== token) result = await send(freshToken);
   }
+  requireCurrent();
   if (result.status === 401) clearSession();
   return result;
 }

@@ -74,6 +74,9 @@ HANDOFF_RECOVERY_SECONDS = 30
 # Reserve time to record failure and restore the policy if exit is still unknown.
 HANDOFF_RECOVERY_CLEANUP_SECONDS = 5
 DOCKER_STATUS_TIMEOUT_SECONDS = 30
+ALIAS_OBSERVATION_SECONDS = 5
+ALIAS_CANDIDATE_STEPS = {"start serving", "activate held serving", "start previous serving",
+                         "background handoff", "switch", "guard"}
 RUNTIME_STATUS_TIMEOUT_SECONDS = 5
 # One route decision is taken from one snapshot of probes. The budget bounds
 # how long the snapshot may spend probing at all; the TTL bounds how long a
@@ -104,8 +107,22 @@ class DeployError(Exception):
         self.cleanup_deadline = cleanup_deadline
 
 
+class CommandTimedOut(DeployError, subprocess.SubprocessError):
+    """The client did not finish; a mutating command may already have taken effect."""
+
+
 class FallbackFailed(DeployError):
     """Automatic recovery could not finish; needs a person."""
+
+
+class OneOffUnconfirmed(FallbackFailed):
+    """Report an uncertain one-off without forgetting it or reusing its name."""
+
+    def __init__(self, name: str, stage: str, error: str):
+        self.one_off = {"container": name, "stage": stage}
+        operation = "creation" if stage == "create" else "cleanup"
+        super().__init__(f"one-off {name} {operation} could not be confirmed: {error}. "
+                         "Verify the container before clearing in_progress.")
 
 
 class ServingCleanupFailed(FallbackFailed):
@@ -331,7 +348,10 @@ class Ops:
         if self.dry_run and mutate:
             self.log("DRY-RUN " + shlex.join(args))
             return subprocess.CompletedProcess(args, 0, "", "")
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        try:
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise CommandTimedOut(f"command timed out after {timeout:g}s: {shlex.join(args[:4])} ...") from None
         if check and proc.returncode != 0:
             tail = (proc.stderr or proc.stdout).strip().splitlines()[-5:]
             raise DeployError(f"command failed ({proc.returncode}): {shlex.join(args[:4])} ...: " + " | ".join(tail))
@@ -387,6 +407,12 @@ class Ops:
             fh.write(text)
         os.chmod(tmp, mode)
         os.replace(tmp, target)
+
+    def remove_file(self, path: str) -> None:
+        if self.dry_run:
+            self.log(f"DRY-RUN remove {path}")
+            return
+        Path(path).unlink(missing_ok=True)
 
     def meminfo_available(self) -> int:
         for line in Path("/proc/meminfo").read_text().splitlines():
@@ -473,6 +499,39 @@ def loaded_upstream_ports(text: str) -> tuple[list[int], int | None]:
     admin = re.search(r"upstream sources_main_admin \{.*?server 127\.0\.0\.1:(\d+)", text, re.S)
     ports = [int(p) for p in re.findall(r"server 127\.0\.0\.1:(\d+)", serving.group(0))] if serving else []
     return ports, (int(admin.group(1)) if admin else None)
+
+
+def observe_upstream_ports(cfg: Config, ops: Ops) -> tuple[list[int], int | None, bool]:
+    """Read the managed file without letting an unreadable route stop monitoring."""
+    try:
+        text = re.sub(r"#[^\n]*", "", ops.read_text(cfg.upstream_file))
+    except (OSError, UnicodeError):
+        return [], None, False
+
+    def ports(name: str, maximum: int) -> list[int]:
+        block = rf"\bupstream\s+{name}\s*\{{"
+        if len(re.findall(block, text)) != 1:
+            return []
+        match = re.search(block + r"([^{}]*)\}", text)
+        if match is None:
+            return []
+        found: list[int] = []
+        for directive in re.findall(r"([^;]+);|([^;]+)\Z", match[1]):
+            raw, trailing = (part.strip() for part in directive)
+            if trailing:
+                return []
+            if not raw or re.fullmatch(rf"zone\s+{name}\s+[0-9]+[kKmM]|keepalive\s+[0-9]+", raw):
+                continue
+            server = re.fullmatch(r"server\s+127\.0\.0\.1:([0-9]{1,5})"
+                                  r"(?:\s+(?:backup|max_fails=[0-9]+|fail_timeout=[0-9]+[smhdw]?))*", raw)
+            if server is None or not 0 < int(server[1]) < 65536:
+                return []
+            found.append(int(server[1]))
+        return found if 0 < len(found) <= maximum and len(set(found)) == len(found) else []
+
+    serving = ports("sources_main_serving", 2)
+    admin = next(iter(ports("sources_main_admin", 1)), None)
+    return serving, admin, bool(serving) and admin is not None
 
 
 LEGACY_UPSTREAM = re.compile(r"sources_main_\d{3}_serving")
@@ -702,6 +761,8 @@ class Deployer:
         # whose slot the current write was not given (the admin entry usually
         # belongs to the other slot), and it still has to be verified.
         self._view_index: dict[str, dict[str, Any]] = {}
+        self._retiring_alias: dict[str, str] | None = None
+        self._alias_candidate: dict[str, str] | None = None
 
     # helpers ---------------------------------------------------------------
     def log(self, msg: str) -> None:
@@ -1025,7 +1086,7 @@ class Deployer:
             args += ["--mount", spec]
         return args
 
-    def create(self, target: Target, role: str, *, include_serving_alias: bool = True) -> None:
+    def create(self, target: Target, role: str, *, include_serving_alias: bool = True) -> str:
         name = target.containers[role]
         shared_alias = self.cfg.serving_alias if include_serving_alias and role in SERVING_ROLES else ""
         self.prepare_per_container_copies(role, name)
@@ -1044,12 +1105,32 @@ class Deployer:
         args += self.docker_env_args(role)
         args += self.mount_args(self.mounts_for(role, name))
         args.append(target.image_id or target.image)
-        self.ops.run(args, mutate=True)
+        created = self.ops.run(args, mutate=True)
         aliases = ["--alias", name]
         if shared_alias:
             aliases += ["--alias", shared_alias]
         for network in self.cfg.networks[1:]:
             self.ops.run(["docker", "network", "connect", *aliases, network, name], mutate=True)
+        return created.stdout.strip()
+
+    def record_alias_candidate(self, name: str, cid: str) -> None:
+        """An overlap is allowed only for the exact process we just started."""
+        if self.ops.dry_run or not self.cfg.serving_alias or not legacy_module().CONTAINER_ID.fullmatch(cid):
+            return
+        with contextlib.suppress(DeployError, OSError, ValueError, subprocess.SubprocessError):
+            info = self.ops.inspect(name, timeout=ALIAS_OBSERVATION_SECONDS) or {}
+            process = info.get("State") or {}
+            started = process.get("StartedAt")
+            if (info.get("Id") != cid or process.get("Running") is not True
+                    or process.get("Restarting") or not isinstance(started, str) or not started):
+                return
+            self._alias_candidate = {"id": cid, "name": name, "started_at": started}
+            state = load_state(self.cfg)
+            progress = state.get("in_progress") or {}
+            if (progress.get("phase") == "deploying" and progress.get("step") in ALIAS_CANDIDATE_STEPS
+                    and (progress.get("target") or {}).get("containers", {}).get("serving") == name):
+                progress["alias_candidate"] = self._alias_candidate
+                save_state(self.cfg, state)
 
     def one_off(self, image: str, role: str, command: list[str], extra_mounts: list[Mount] | None = None,
                 timeout: float = 600, mutate: bool = False) -> str:
@@ -1066,7 +1147,13 @@ class Deployer:
         args += self.docker_env_args(role)
         args += self.mount_args(mounts + (extra_mounts or []))
         args += [image] + command
-        self.ops.run(args, mutate=False)
+        try:
+            self.ops.run(args, mutate=False)
+        except (subprocess.SubprocessError, KeyboardInterrupt) as err:
+            # A late docker create may still reserve this name. Do not start
+            # or remove a container without a successful creation receipt.
+            raise OneOffUnconfirmed(name, "create", str(err) or type(err).__name__) from err
+        failure: BaseException | None = None
         try:
             for network in self.cfg.networks[1:]:
                 self.ops.run(["docker", "network", "connect", network, name], mutate=False)
@@ -1075,8 +1162,31 @@ class Deployer:
                 tail = (proc.stderr or "").strip().splitlines()[-3:]
                 raise DeployError(f"{' '.join(command)} failed: " + " | ".join(tail))
             return proc.stdout
+        except (Exception, KeyboardInterrupt) as err:  # remember the original error if cleanup also fails
+            failure = err
+            raise
         finally:
-            self.ops.run(["docker", "rm", "-f", name], mutate=False, check=False)
+            self.remove_one_off(name, failure)
+
+    def remove_one_off(self, name: str, failure: BaseException | None) -> None:
+        try:
+            removed = self.ops.run(["docker", "rm", "-f", name], mutate=False, check=False,
+                                   timeout=DOCKER_STATUS_TIMEOUT_SECONDS)
+            if removed.returncode == 0:
+                return
+            cleanup_error: BaseException = DeployError(f"docker rm failed (exit {removed.returncode})")
+        except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+            cleanup_error = err
+        # Docker can remove the container even when its client times out; a
+        # failed listing, unlike a positive absence result, proves nothing.
+        with contextlib.suppress(DeployError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt):
+            if self.ops.container_missing(name):
+                if not isinstance(cleanup_error, KeyboardInterrupt):
+                    return
+        detail = str(cleanup_error) or type(cleanup_error).__name__
+        if failure is not None:
+            detail += f"; one-off command failed: {str(failure) or type(failure).__name__}"
+        raise OneOffUnconfirmed(name, "cleanup", detail) from cleanup_error
 
     @staticmethod
     def result_line(output: str, prefix: str) -> str:
@@ -1204,8 +1314,10 @@ class Deployer:
         # exactly what was there before this write.
         try:
             previous = self.ops.read_text(self.cfg.upstream_file)
-        except OSError:
+        except FileNotFoundError:
             previous = None
+        except (OSError, UnicodeError) as err:
+            raise FallbackFailed(f"could not read the previous upstream file; no route was written: {err}") from err
         if before_write is not None:
             before_write(previous)
         self.ops.write_file_atomic(self.cfg.upstream_file, text)
@@ -1215,9 +1327,15 @@ class Deployer:
             # that cannot be run - means Nginx never loaded this text. The disk
             # must not keep it either, or `status` would report a route nobody
             # serves from.
-            if previous is not None:
+            try:
+                if previous is None:
+                    self.ops.remove_file(self.cfg.upstream_file)
+                    return DeployError(f"{why}; rejected file removed, routing unchanged")
                 self.ops.write_file_atomic(self.cfg.upstream_file, previous)
-            return DeployError(f"{why}; previous file restored, routing unchanged")
+                return DeployError(f"{why}; previous file restored, routing unchanged")
+            except OSError as err:
+                return FallbackFailed(f"{why}; could not restore the upstream file state: {err}. "
+                                      "Do not reload until the file has been corrected.")
 
         try:
             test = self.ops.run([self.cfg.nginx_bin, "-t"], mutate=True, check=False,
@@ -1373,10 +1491,9 @@ class Deployer:
             progress, state = self._route_progress()
             progress["serving_route"] = serving_route
             progress["admin_route"] = admin_route
-            healthy = {(probe.slot, probe.role) for probe in snapshot.probes.values() if probe.usable}
-            if healthy:
-                state["route_findings"] = [i for i in state.get("route_findings") or []
-                                           if (i["slot"], i["role"]) not in healthy]
+            if state.get("route_findings"):
+                state["route_findings"] = self.keep_route_findings(state, verification, views,
+                                                                    serving_ports, admin_port)
             admin_move = self._admin_move
             if admin_move is None and isinstance(state.get("last_route"), dict):
                 admin_move = state["last_route"].get("admin_move")
@@ -1390,6 +1507,37 @@ class Deployer:
             save_state(self.cfg, state)
         except Exception as err:  # noqa: BLE001
             self.log(f"   WARNING: could not record the route verification: {err}")
+
+    def keep_route_findings(self, state: dict[str, Any], verification: Verification,
+                            views: tuple[dict[str, Any], ...], serving_ports: list[int],
+                            admin_port: int | None) -> list[dict[str, Any]]:
+        probes = [p for p in verification.snapshot.probes.values() if p.usable]
+        healthy = {(p.slot, p.role, p.port, p.name) for p in probes}
+        # A clean snapshot of zero or only some recognized roles is not a
+        # verification of the full route. Preserve evidence in that case.
+        verified = (verification.clean and bool(serving_ports) and admin_port is not None
+                    and (self._last_write_at is None or verification.at > self._last_write_at)
+                    and admin_port in {p.port for p in probes if p.role == "background"}
+                    and set(serving_ports) <= {p.port for p in probes if p.role in SERVING_ROLES})
+        progress = state.get("in_progress") or {}
+        retained = [state.get("current"), state.get("previous"), progress.get("target"),
+                    progress.get("expected_current"), *(state.get("slots") or {}).values(), *views]
+        retained_roles = {(view["slot"], role, port) for view in retained if view
+                          for role, port in (view.get("ports") or {}).items()}
+        retained_legacy_ports = {legacy.get("port") for legacy in state.get("legacy_standby") or []
+                                 if legacy.get("phase") not in ("missing", "removed", "stopped")}
+        findings = []
+        for issue in state["route_findings"]:
+            slot, role, port, name = (issue.get(k) for k in ("slot", "role", "port", "name"))
+            if (slot, role, port, name) in healthy:
+                continue
+            if (verified and issue.get("kind") in ("probe_not_usable", "probe_budget_exhausted")
+                    and isinstance(slot, str) and isinstance(role, str) and type(port) is int
+                    and port not in serving_ports and port != admin_port
+                    and port not in retained_legacy_ports and (slot, role, port) not in retained_roles):
+                continue
+            findings.append(issue)
+        return findings
 
     def known_views(self, views: tuple[dict[str, Any], ...] | list[dict[str, Any]]
                     ) -> tuple[dict[str, Any], ...]:
@@ -2629,6 +2777,10 @@ class Deployer:
                 raise DeployError(f"could not confirm the state of serving container {name}")
             if not running:
                 continue
+            started_at = info["State"].get("StartedAt")
+            if self.cfg.serving_alias and info.get("Id") and started_at:
+                self._retiring_alias = {"id": info["Id"], "started_at": started_at, "name": name,
+                                        "slot": view["slot"], "alias": self.cfg.serving_alias}
             self.ops.run(["docker", "update", "--restart=no", name], mutate=True,
                          timeout=self.recovery_timeout(deadline, 600))
             port = view["ports"][role]
@@ -2725,8 +2877,10 @@ class Deployer:
                 for role in ROLES:
                     self.ops.run(["docker", "rm", "-f", target.containers[role]], mutate=True, check=False)
                 for role in SERVING_ROLES:
-                    self.create(target, role, include_serving_alias=not hold_before_switch)
+                    cid = self.create(target, role, include_serving_alias=not hold_before_switch)
                     self.ops.run(["docker", "start", target.containers[role]], mutate=True)
+                    if not hold_before_switch:
+                        self.record_alias_candidate(target.containers[role], cid)
                 if not self.ops.dry_run:
                     for role in SERVING_ROLES:
                         self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
@@ -2743,11 +2897,16 @@ class Deployer:
         except DeployError as err:
             record.update(result="failed", error=str(err), steps=self.timings, finished_at=now())
             failure: FallbackFailed | None = None
-            if not hold_before_switch or state.get("in_progress"):
-                failure = self._abort(state, target, err)
-            # A failed dry run changed nothing; a record would read like a failed release.
-            if not self.ops.dry_run:
-                append_history(self.cfg, record)
+            try:
+                if isinstance(err, OneOffUnconfirmed) and not state.get("in_progress"):
+                    # The migration check runs before the first normal mark.
+                    self._mark(state, target, "preflight")
+                if not hold_before_switch or state.get("in_progress"):
+                    failure = self._abort(state, target, err)
+            finally:
+                # A failed dry run changed nothing; a record would read like a failed release.
+                if not self.ops.dry_run:
+                    append_history(self.cfg, record)
             if failure is not None:
                 raise failure from err
             raise
@@ -2901,6 +3060,7 @@ class Deployer:
                               network, cid], mutate=True)
             self.ops.run(["docker", "update", "--restart=unless-stopped", cid], mutate=True)
             self.ops.run(["docker", "start", cid], mutate=True)
+            self.record_alias_candidate(name, cid)
         if not self.ops.dry_run:
             for role in SERVING_ROLES:
                 self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
@@ -2969,9 +3129,6 @@ class Deployer:
         progress = {**held, "phase": "aborting"}
         phase = held["phase"]
         try:
-            if not self.ops.dry_run:
-                save_state(self.cfg, {**state, "in_progress": progress})
-                phase = "aborting"
             for role in SERVING_ROLES:
                 name = target.containers[role]
                 cid = held["containers"][role]
@@ -2980,6 +3137,12 @@ class Deployer:
                     continue
                 if not info or info.get("Id") != cid:
                     raise DeployError(f"could not confirm identity of held {role}. Container was left in place")
+                if not self.ops.dry_run and phase != "aborting":
+                    # A rejected identity check must leave the pause resumable.
+                    # Journal immediately before the first Docker mutation:
+                    # its result might be lost after the daemon applies it.
+                    save_state(self.cfg, {**state, "in_progress": progress})
+                    phase = "aborting"
                 self.stop_held_serving(name, info)
                 self.ops.run(["docker", "rm", cid], mutate=True, timeout=DOCKER_STATUS_TIMEOUT_SECONDS)
                 if not self.ops.dry_run:
@@ -3008,20 +3171,28 @@ class Deployer:
         state = load_state(self.cfg)
         legacy_module().require_migrated(state)
         self.require_no_hold(state)
+        if state.get("in_progress"):
+            raise DeployError("a previous release did not finish; inspect with 'status' and resolve before rolling back")
         current, previous = state.get("current"), state.get("previous")
         if not current or not previous:
             raise DeployError("no previous release recorded; nothing to roll back to")
         self.check_running_backup(current, allow_running_backup)
+        previous_serving_id = ""
         for role in ("serving", "background"):
-            if not self.ops.inspect(previous["containers"][role]):
+            info = self.ops.inspect(previous["containers"][role])
+            if not info:
                 raise DeployError(f"previous container {previous['containers'][role]} no longer exists")
+            if role == "serving":
+                previous_serving_id = info.get("Id") or ""
         target = Target.from_view(previous, self.cfg.runtime_token_file)
         record: dict[str, Any] = {"started_at": now(), "action": "rollback", "image": target.image, "slot": target.slot}
         try:
+            self._mark(state, target, "start previous serving")
             with self.step("start previous serving"):
                 self.ops.run(["docker", "update", "--restart=unless-stopped",
                               target.containers["serving"]], mutate=True)
                 self.ops.run(["docker", "start", target.containers["serving"]], mutate=True)
+                self.record_alias_candidate(target.containers["serving"], previous_serving_id)
                 if not self.ops.dry_run:
                     self.wait_ready(target.ports["serving"], self.token_for(previous, "serving"),
                                     "serving", self.cfg.ready_timeout)
@@ -3043,9 +3214,30 @@ class Deployer:
                     except FallbackFailed as gate:
                         failure = gate
                         self._record_unrestored(state, gate)
+                else:
+                    # A successful guard recovery can already have cleared
+                    # progress before reporting the failed rollback attempt.
+                    self._record_unrestored(load_state(self.cfg), FallbackFailed(str(err)),
+                                            refresh_route_issues=False)
                 record.update(result="failed", error=str(failure), steps=self.timings, finished_at=now())
                 append_history(self.cfg, record)
             raise failure from err
+        except (Exception, KeyboardInterrupt) as err:  # noqa: BLE001 - record then re-raise the original
+            if not self.ops.dry_run and record.get("result") != "ok":
+                reason = str(err) or type(err).__name__
+                try:
+                    # Only the durable progress can say the operation is still
+                    # unfinished. The guard may have just cleared it on disk.
+                    self._record_unrestored(load_state(self.cfg), FallbackFailed(reason),
+                                            refresh_route_issues=False)
+                except (Exception, KeyboardInterrupt) as record_err:  # noqa: BLE001 - don't hide the original error
+                    self.log(f"   WARNING: could not record rollback state: {record_err}")
+                try:
+                    record.update(result="failed", error=reason, steps=self.timings, finished_at=now())
+                    append_history(self.cfg, record)
+                except OSError as record_err:
+                    self.log(f"   WARNING: could not record rollback history: {record_err}")
+            raise
 
     def _finish_switch(self, state: dict[str, Any], current: dict[str, Any], target: Target,
                        record: dict[str, Any], create_background: bool) -> None:
@@ -3154,6 +3346,8 @@ class Deployer:
                 if key in fresh:
                     state[key] = fresh[key]
         progress = {"target": target.view(), "step": step, "since": now(), "phase": "deploying"}
+        if self._alias_candidate and step in ALIAS_CANDIDATE_STEPS:
+            progress["alias_candidate"] = self._alias_candidate
         for key in ("serving_route", "admin_route", "admin_move", "route_issues"):
             if key in recorded:
                 progress[key] = recorded[key]
@@ -3162,7 +3356,7 @@ class Deployer:
             fresh["in_progress"] = progress
             save_state(self.cfg, fresh)
 
-    def _record_unrestored(self, state: dict[str, Any], err: FallbackFailed) -> None:
+    def _record_unrestored(self, state: dict[str, Any], err: FallbackFailed, *, refresh_route_issues: bool = True) -> None:
         """Keep in_progress, with why, so the next run refuses and 'status'
         shows what a person has to do. Route evidence recorded by an earlier
         probe is merged in, never overwritten by a later step."""
@@ -3187,13 +3381,18 @@ class Deployer:
         # findings are merged in too: they may have been cleared from the file
         # by a verification that came after them.
         merged = {issue_key(i): i for i in progress.get("route_issues") or []}
-        for issue in self.pending_route_issues() + list(recorded.get("route_issues") or []):
+        # A rollback can fail while reading the route. Preserve earlier probe
+        # evidence without depending on that read to record the new failure.
+        pending = self.pending_route_issues() if refresh_route_issues else list(self._findings.values())
+        for issue in pending + list(recorded.get("route_issues") or []):
             merged[issue_key(issue)] = issue
         if merged:
             progress["route_issues"] = list(merged.values())
         progress["phase"] = "failed"
         progress["failed"] = str(err)
         progress["failed_at"] = now()
+        if isinstance(err, OneOffUnconfirmed):
+            progress["one_off"] = err.one_off
         fresh["in_progress"] = progress
         save_state(self.cfg, fresh)
 
@@ -3224,7 +3423,14 @@ class Deployer:
             self._record_unrestored(state, failure)
             self.log(f"FAILED AND NOT CLEANED UP: {failure}")
             return failure
-        if step in (None, "migrate", "start serving", "background handoff", "switch"):
+        if isinstance(err, CommandTimedOut) and step not in (None, "migrate"):
+            # The Docker client can time out after a create/start or while a
+            # route is live. Do not make cleanup decisions on a lost result.
+            failure = FallbackFailed(f"{err}; operation outcome is unconfirmed. Check the target slot "
+                                     "and live routing before clearing in_progress.")
+            self._record_unrestored(state, failure)
+            return failure
+        if step in ("start serving", "background handoff", "switch"):
             # A failure after a second write leaves the first one loaded, so the
             # route can already be serving from the candidate. Removing that
             # container would point Nginx at a port nobody answers on: whatever
@@ -3248,7 +3454,7 @@ class Deployer:
                             if not self.ops.container_missing(name, timeout=timeout):
                                 raise DeployError(f"could not remove {name} (exit {result.returncode})")
                 except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as cleanup_err:
-                    if deadline is None:
+                    if deadline is None and not isinstance(cleanup_err, CommandTimedOut):
                         raise
                     failure = FallbackFailed(f"{err}. Incomplete serving cleanup: {cleanup_err}. "
                                              "Check the target slot before clearing in_progress.")
@@ -3320,6 +3526,8 @@ class Deployer:
         if not self.ops.dry_run:
             fresh = load_state(self.cfg)
             fresh["in_progress"] = None
+            if self._retiring_alias is not None:
+                fresh["shared_alias_retiring"] = self._retiring_alias
             save_state(self.cfg, fresh)
 
 
@@ -3365,6 +3573,142 @@ ABORT_INTERRUPTED = "The release lock is free but paused release cleanup remains
 ROUTE_SYNC_INTERRUPTED = "Route sync requires manual verification of live routing; do not use release resume or abort."
 
 
+def release_writer_active(cfg: Config) -> bool:
+    try:
+        with Path(cfg.lock_file).open("rb") as lock:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def shared_alias_status(cfg: Config, ops: Ops, state: dict[str, Any],
+                        serving_ports: list[int]) -> dict[str, Any]:
+    """Check actual Docker DNS providers. Never authorize lifecycle changes."""
+    report: dict[str, Any] = {"verified": False, "retiring": None, "alerts": []}
+    current = state.get("current")
+    if not (cfg.serving_alias and current):
+        return report
+    deadline = ops.monotonic() + ALIAS_OBSERVATION_SECONDS
+    legacy = legacy_module()
+    alias = legacy._dns_name(cfg.serving_alias)
+    expected = {current["containers"].get("serving")}
+    if (current.get("ports") or {}).get("standby") in serving_ports:
+        # Observe an unmigrated, still-routed standby without treating a
+        # detached or migrated standby as an expected provider.
+        expected.add(current["containers"].get("standby"))
+    progress = state.get("in_progress") or {}
+    target = progress.get("target") or {}
+    candidate = progress.get("alias_candidate") or {}
+    if (progress.get("phase") != "deploying" or progress.get("step") not in ALIAS_CANDIDATE_STEPS
+            or progress.get("failed") or candidate.get("name") != (target.get("containers") or {}).get("serving")
+            or not candidate.get("id") or not candidate.get("started_at") or not release_writer_active(cfg)):
+        candidate = {}
+    retiring = state.get("shared_alias_retiring") or {}
+    if retiring.get("alias") != cfg.serving_alias:
+        retiring = {}
+    addresses: dict[str, dict[str, Any]] = {}
+    problems: set[str] = set()
+
+    def inspect(args: list[str]) -> list[dict[str, Any]]:
+        remain = deadline - ops.monotonic()
+        if remain <= 0:
+            raise DeployError("Docker alias observation budget expired")
+        result = ops.run(args, mutate=False, check=False, timeout=remain)
+        if ops.monotonic() > deadline:
+            raise DeployError("Docker alias observation budget expired")
+        if result.returncode:
+            problems.add("Docker returned incomplete inspection results")
+        result_rows = json.loads(result.stdout)
+        if not isinstance(result_rows, list) or not all(isinstance(row, dict) for row in result_rows):
+            raise DeployError("unexpected Docker inspection response")
+        return result_rows
+
+    members: dict[str, list[tuple[str, str, str, str]]] = {}
+    networks = set(cfg.networks)
+    try:
+        inspected = inspect(["docker", "network", "inspect", "--", *sorted(networks)])
+        seen = set()
+        for network in inspected:
+            name, network_id = network.get("Name"), network.get("Id")
+            if (not isinstance(name, str) or name not in networks or name in seen
+                    or not isinstance(network_id, str) or not network_id
+                    or not isinstance(network.get("Containers"), dict)):
+                problems.add("Docker network membership could not be verified")
+                continue
+            seen.add(name)
+            for cid, endpoint in network["Containers"].items():
+                if (not legacy.CONTAINER_ID.fullmatch(cid) or not isinstance(endpoint, dict)
+                        or any(not isinstance(endpoint.get(key), str) or not endpoint[key]
+                               for key in ("EndpointID", "Name"))):
+                    problems.add("Docker network endpoint identity could not be verified")
+                    continue
+                members.setdefault(cid, []).append((name, network_id, endpoint["EndpointID"], endpoint["Name"]))
+        if seen != networks:
+            problems.add("not all configured Docker networks could be inspected")
+    except (DeployError, OSError, subprocess.SubprocessError, ValueError, TypeError):
+        problems.add("Docker network membership could not be verified")
+
+    ids = sorted(members)
+    for i in range(0, len(ids), 50):
+        batch = set(ids[i:i + 50])
+        try:
+            containers = inspect(["docker", "container", "inspect", "--", *sorted(batch)])
+        except (DeployError, OSError, subprocess.SubprocessError, ValueError, TypeError):
+            problems.add("Docker alias provider could not be inspected")
+            continue
+        for info in containers:
+            cid = info.get("Id")
+            if not isinstance(cid, str) or cid not in batch:
+                problems.add("Docker container inspection identity could not be verified")
+                continue
+            batch.remove(cid)
+            process = info.get("State") or {}
+            container_name = info.get("Name") or ""
+            if (not isinstance(container_name, str) or not container_name.startswith("/")
+                    or not isinstance(process, dict) or process.get("Running") is not True or process.get("Restarting")):
+                problems.add("Docker membership changed during alias observation")
+                continue
+            name = container_name.lstrip("/")
+            endpoints = (info.get("NetworkSettings") or {}).get("Networks") or {}
+            for network, network_id, endpoint_id, member_name in members[cid]:
+                try:
+                    ep = endpoints.get(network) or {}
+                    if (ep.get("NetworkID") != network_id or ep.get("EndpointID") != endpoint_id
+                            or member_name != name):
+                        raise DeployError("endpoint changed")
+                    names = legacy._reported_dns_names(ep) | legacy._identity_dns_names(info)
+                    names.add(legacy._docker_hostname(info))
+                except (DeployError, TypeError, AttributeError):
+                    problems.add("Docker endpoint aliases could not be verified")
+                    continue
+                if alias in names:
+                    provider = addresses.setdefault(cid, {"id": cid, "name": name, "networks": [],
+                                                          "started_at": process.get("StartedAt")})
+                    provider["networks"].append(network)
+        if batch:
+            problems.add("not all Docker alias providers could be inspected")
+
+    overlaps = addresses.get(retiring.get("id"))
+    same_generation = (overlaps is not None and overlaps["started_at"] == retiring.get("started_at")
+                       and overlaps["name"] == retiring.get("name"))
+    if retiring:
+        phase = "active" if same_generation else "ended" if overlaps is not None or not problems else "unknown"
+        report["retiring"] = {**retiring, "state": phase}
+    report["verified"] = not problems
+    report["providers"] = list(addresses.values())
+    report["alerts"] = [{"alert": ["shared_alias_conflict"], **provider} for cid, provider in addresses.items()
+                        if provider["name"] not in expected and not (same_generation and cid == retiring["id"])
+                        and not (cid == candidate.get("id") and provider["name"] == candidate.get("name")
+                                 and provider["started_at"] == candidate.get("started_at"))]
+    if problems:
+        report["alerts"].append({"alert": ["shared_alias_unverified"], "reason": "; ".join(sorted(problems))})
+    return report
+
+
 def held_containers(cfg: Config, ops: Ops, held: dict[str, Any], *, probe_health: bool = True) -> dict[str, Any]:
     deployer = Deployer(cfg, ops)
     containers = {}
@@ -3393,13 +3737,13 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress")
     deployer = Deployer(cfg, ops)
-    serving_ports, admin_port = deployer.loaded_route_ports()
+    serving_ports, admin_port, route_known = observe_upstream_ports(cfg, ops)
     report: dict[str, Any] = {
         "in_progress": progress,
         "migration_required": legacy_module().needs_migration(state),
         "legacy_standby": state.get("legacy_standby") or [],
         # What Nginx was last told, read from the file rather than assumed.
-        "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port},
+        "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port, "known": route_known},
         # The probe that justified the last route write; survives a successful
         # release, which clears in_progress.
         "last_route": state.get("last_route"),
@@ -3411,10 +3755,14 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
         "slots": sorted((state.get("slots") or {}).keys()),
     }
     if progress and progress.get("phase") in ("held", "aborting"):
-        held_at = dt.datetime.fromisoformat(progress["held_at"])
-        age = max(0, int((dt.datetime.now(dt.timezone.utc) - held_at).total_seconds()))
+        age = None
+        with contextlib.suppress(TypeError, ValueError):
+            held_at = dt.datetime.fromisoformat(progress.get("held_at"))
+            age = max(0, int((dt.datetime.now(dt.timezone.utc) - held_at).total_seconds()))
         live = held_containers(cfg, ops, progress)
         warnings = []
+        if age is None:
+            warnings.append("pause age is unknown (invalid or missing held_at)")
         if progress["phase"] == "aborting":
             warnings.append(ABORT_INTERRUPTED if lock_free and not progress.get("reason") else
                             "paused release cleanup is incomplete. Inspect the containers and retry 'abort'")
@@ -3423,7 +3771,7 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
             if not_ready:
                 warnings.append(f"Held candidates are not ready ({', '.join(not_ready)}). "
                                 "Investigate or run 'abort' before resuming.")
-            if age >= cfg.hold_warning_seconds:
+            if age is not None and age >= cfg.hold_warning_seconds:
                 warnings.append("release has been paused for a long time. Verify it, then resume or abort")
         identities = {role: {"id": cid, "image_id": progress["image_id"]}
                       for role, cid in progress["containers"].items()}
@@ -3454,6 +3802,8 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
                                          "restart_policy": (((info or {}).get("HostConfig") or {})
                                                             .get("RestartPolicy") or {}).get("Name")}
         report[key] = entry
+    if cfg.serving_alias and state.get("current"):
+        report["shared_alias"] = shared_alias_status(cfg, ops, state, serving_ports)
     return report
 
 
@@ -3466,6 +3816,10 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     state, lock_free = observe_release(cfg)
     progress = state.get("in_progress") or {}
     alerts: list[dict[str, Any]] = []
+    serving_ports, admin_port, route_known = observe_upstream_ports(cfg, ops)
+    if not route_known and state.get("current"):
+        alerts.append({"alert": ["route_unverified"], "at": now(),
+                       "reason": "could not verify configured serving and admin upstreams"})
     for entry in state.get("legacy_standby") or []:
         reason = entry.get("last_error")
         if not reason and lock_free and entry.get("phase") in legacy_module().TRANSIENT_PHASES:
@@ -3506,10 +3860,15 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
                                                if role in recorded}}
         views.setdefault(target["slot"], target)
     deployer = Deployer(cfg, ops)
+    current_slot = (state.get("current") or {}).get("slot")
+    routed_ports = {*serving_ports, admin_port}
     t = ops.monotonic()
     for slot, view in sorted(views.items()):
         for role, name in view["containers"].items():
             info, missing = deployer.inspect_or_missing(name)
+            port = view["ports"][role]
+            required_now = slot == current_slot or port in routed_ports
+            is_target = target is not None and target["containers"].get(role) == name
             if info is None and not missing:
                 # "Cannot check" and "confirmed absent" are different facts. A
                 # retired slot whose containers Docker confirms are gone is
@@ -3518,24 +3877,24 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
                                "detail": f"could not inspect {name}; this slot was not checked",
                                "at": now()})
                 continue
-            if info is None and missing and view["slot"] == (state.get("current") or {}).get("slot"):
-                # Docker confirmed it is gone. In a retired slot that is
-                # expected; in the live slot it is the outage itself. Naming it
-                # is the only useful sample - there is no container to sample.
-                alerts.append({"slot": slot, "role": role, "name": name, "alert": ["missing"],
-                               "detail": f"{name} does not exist; slot {slot} cannot serve {role}",
-                               "at": now()})
+            if info is None:
+                # The background of a staged/activating release may not have
+                # been created yet. Only held serving and roles already in use
+                # are required to exist before their next deployment step.
+                if required_now or (is_target and progress.get("phase") == "held"):
+                    alerts.append({"slot": slot, "role": role, "name": name, "alert": ["missing"],
+                                   "detail": f"{name} does not exist; slot {slot} cannot serve {role}",
+                                   "at": now()})
                 continue
-            if not info and view["slot"] != (state.get("current") or {}).get("slot"):
-                # A retired slot's containers are gone on purpose. Reporting them
-                # as unhealthy would keep a permanent red dot for something nobody
-                # needs to act on; only the live slot's absence is a problem.
+            s = info.get("State", {})
+            if (route_known and not required_now and not is_target and s.get("Running") is False
+                    and s.get("Status") == "exited" and not s.get("OOMKilled")):
+                # A stopped rollback slot is retained on purpose. Keep sampling
+                # running/draining containers and keep explicit Docker faults.
                 continue
             token = None
             with contextlib.suppress(OSError):
                 token = deployer.token_for(view, role)
-            s = info.get("State", {})
-            port = view["ports"][role]
             try:
                 status_code, _ = ops.http_json(f"http://127.0.0.1:{port}/health")
             except Exception:  # noqa: BLE001 - no answer is unhealthy, not a crash
@@ -3579,6 +3938,8 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     if state.get("route_findings"):
         alerts.append({"alert": ["route_findings"], "route_findings": state["route_findings"],
                        "at": now()})
+    for alert in shared_alias_status(cfg, ops, state, serving_ports)["alerts"]:
+        alerts.append({**alert, "at": now()})
     return alerts
 
 

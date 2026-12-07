@@ -36,11 +36,12 @@ const (
 	OrderStatusRefundFailed      = payment.OrderStatusRefundFailed
 )
 
+// The receipt-based payment path sends late payments to explicit review.
+const paymentGraceMinutes = 5
+
 const (
 	// defaultMaxPendingOrders and defaultOrderTimeoutMin are defined in
 	// payment_config_service.go alongside other payment configuration defaults.
-	paymentGraceMinutes = 5
-
 	defaultPageSize    = 20
 	maxPageSize        = 100
 	topUsersLimit      = 10

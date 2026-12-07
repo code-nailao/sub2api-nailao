@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -204,4 +205,83 @@ func TestWalletBridgeImportsExistingNewLinksOnlyOnce(t *testing.T) {
 	require.NoError(t, m.SyncPortal(context.Background(), input))
 	state, _ = repo.Read(context.Background())
 	require.Empty(t, state.Members[1].WalletID, "legacy file must not resurrect an unlinked membership")
+}
+
+type portalWalletSamplesFixture struct {
+	AccountWalletSamplesRepository
+	byAccount map[int64][]WalletBalanceSample
+}
+
+func (s *portalWalletSamplesFixture) Record(_ context.Context, sample WalletBalanceSample) error {
+	s.byAccount[sample.AccountID] = append(s.byAccount[sample.AccountID], sample)
+	return nil
+}
+
+func TestWalletPortalHistoryTracksCanonicalChannelAndSource(t *testing.T) {
+	ctx := context.Background()
+	m, repo, _, _ := managedWalletFixture(t)
+	repo.state.PortalImported = false
+	accounts, ok := m.Accounts.(*walletAccountsFixture)
+	require.True(t, ok)
+	account := accounts.rows[1]
+	samples := &portalWalletSamplesFixture{byAccount: map[int64][]WalletBalanceSample{}}
+	m.Samples = samples
+	source := deletionSourceFixture(t)
+	source.LastBalance.Unit = "CNY"
+	other := deletionSourceFixture(t)
+	other.ID = "source2"
+	other.LastBalance.Unit = source.LastBalance.Unit
+	require.NotEqual(t, account.ID, source.AccountID)
+	require.Equal(t, source.AccountID, other.AccountID)
+
+	var input PortalWalletSync
+	require.NoError(t, json.Unmarshal([]byte(`{"bindings":[{"account_id":1,"source_id":"source1","revision":7}]}`), &input))
+	input.Bindings[0].Marker = SourcesBalanceMarker(account, m.IdentitySecret)
+	now := time.Now().UTC()
+	for i := 0; i <= 36; i++ {
+		reading := *source.LastBalance
+		reading.CheckedAt = now.Add(-time.Duration(36-i) * 10 * time.Minute)
+		reading.Remaining = strconv.Itoa(100 - i)
+		source.LastBalance = &reading
+		input.GeneratedAt = now.Add(time.Duration(i+1) * time.Millisecond)
+		input.Sources = []PortalWalletSource{source, other}
+		require.NoError(t, m.SyncPortal(ctx, input))
+		// The legacy file is not needed after the canonical link is imported.
+		input.Bindings = nil
+	}
+	require.Len(t, samples.byAccount[account.ID], 37)
+	require.Empty(t, samples.byAccount[source.AccountID])
+	require.Equal(t, source.AccountID, samples.byAccount[account.ID][0].BalanceAccountID)
+	row := func() WalletOverviewRow {
+		state, err := repo.Read(ctx)
+		require.NoError(t, err)
+		overview := BuildWalletOverview(walletOverviewInput{
+			Now: input.GeneratedAt, RateHours: 24, Accounts: []*Account{account}, Registry: state, Samples: samples.byAccount,
+			Hourly: map[int64][]WalletHourlyCost{account.ID: {{AccountID: account.ID, Bucket: input.GeneratedAt.Add(-time.Hour), Cost: 1}}},
+		})
+		require.Len(t, overview.Rows, 1)
+		return overview.Rows[0]
+	}
+	measured := row()
+	require.Equal(t, "measured", measured.RateSource)
+	require.Equal(t, "CNY", measured.RateUnit)
+	require.Equal(t, 6.0, *measured.RatePerHour)
+	require.NotNil(t, measured.HoursRemaining)
+
+	input.GeneratedAt = input.GeneratedAt.Add(time.Millisecond)
+	reading := *source.LastBalance
+	reading.Unit = "TOKENS"
+	reading.CheckedAt = input.GeneratedAt
+	source.LastBalance = &reading
+	input.Sources[0] = source
+	require.NoError(t, m.SyncPortal(ctx, input))
+	changedUnit := row()
+	require.Equal(t, "USD", changedUnit.RateUnit)
+	require.Nil(t, changedUnit.HoursRemaining)
+
+	require.NoError(t, m.BindSource(ctx, account.ID, other.ID, other.Revision, 7, 9))
+	relinked := row()
+	require.Equal(t, "CNY", relinked.Balance.Unit)
+	require.Equal(t, "USD", relinked.RateUnit)
+	require.Nil(t, relinked.HoursRemaining, "a different source with the same upstream user ID must not reuse history")
 }
