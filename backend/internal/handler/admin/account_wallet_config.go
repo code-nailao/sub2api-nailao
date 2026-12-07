@@ -13,6 +13,7 @@ import (
 )
 
 type walletConfigInput struct {
+	service.WalletQueryCredential
 	URL               string `json:"url"`
 	Revision          string `json:"revision"`
 	VerificationToken string `json:"verification_token"`
@@ -69,7 +70,7 @@ func (h *AccountHandler) changeWalletConfiguration(c *gin.Context, probe bool) {
 		return
 	}
 	if !probe {
-		value, err := h.automaticWallet.SaveConfiguration(ctx, a, input.URL, input.Revision, input.VerificationToken)
+		value, err := h.automaticWallet.SaveConfiguration(ctx, a, input.URL, input.Revision, input.VerificationToken, input.WalletQueryCredential)
 		if !response.ErrorFrom(c, err) {
 			response.Success(c, value)
 		}
@@ -82,9 +83,9 @@ func (h *AccountHandler) changeWalletConfiguration(c *gin.Context, probe bool) {
 			response.BadRequest(c, "Invalid wallet request ID")
 			return
 		}
-		value, err = h.automaticWallet.ProbeConfigurationAsync(ctx, a, input.URL, input.Revision, requestID)
+		value, err = h.automaticWallet.ProbeConfigurationAsync(ctx, a, input.URL, input.Revision, requestID, input.WalletQueryCredential)
 	} else {
-		value, err = h.automaticWallet.ProbeConfiguration(ctx, a, input.URL, input.Revision)
+		value, err = h.automaticWallet.ProbeConfiguration(ctx, a, input.URL, input.Revision, input.WalletQueryCredential)
 	}
 	if response.ErrorFrom(c, err) {
 		return

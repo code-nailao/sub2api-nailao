@@ -63,6 +63,7 @@ export function balanceErrorKey(error: unknown): string {
     source_not_verified: 'notVerified', account_identity_changed: 'rebind',
     source_requires_successful_identity_check: 'notVerified', account_binding_changed: 'conflict',
     wallet_config_changed: 'conflict', wallet_url_invalid: 'invalidOrigin', invalid_base_url: 'invalidOrigin',
+    wallet_query_key_invalid: 'queryKeyInvalid', wallet_query_key_unavailable: 'queryKeyUnavailable',
     wallet_not_verified: 'walletNotVerified', wallet_unsupported: 'walletUnsupported'
   }
   if (known[code]) return `sourcesBalance.errors.${known[code]}`

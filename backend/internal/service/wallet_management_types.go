@@ -13,8 +13,12 @@ type WalletRegistry struct {
 	Members        map[int64]WalletMember        `json:"members"`
 	Sources        map[string]PortalWalletSource `json:"sources"`
 	Deliveries     map[string]WalletDelivery     `json:"deliveries"`
-	PortalSeenAt   time.Time                     `json:"portal_seen_at"`
-	PortalImported bool                          `json:"portal_imported"`
+	// DisplayNames overrides the label of overview rows that have no wallet
+	// profile of their own (unmerged sites and single accounts). It never
+	// changes account names or wallet membership.
+	DisplayNames   map[string]WalletDisplayName `json:"display_names"`
+	PortalSeenAt   time.Time                    `json:"portal_seen_at"`
+	PortalImported bool                         `json:"portal_imported"`
 }
 
 func (v *WalletRegistry) Initialize() {
@@ -32,6 +36,9 @@ func (v *WalletRegistry) Initialize() {
 	}
 	if v.Deliveries == nil {
 		v.Deliveries = map[string]WalletDelivery{}
+	}
+	if v.DisplayNames == nil {
+		v.DisplayNames = map[string]WalletDisplayName{}
 	}
 }
 
@@ -71,6 +78,14 @@ type ManagedWallet struct {
 	Alarm            WalletAlarm     `json:"alarm"`
 	UpdatedBy        int64           `json:"updated_by"`
 	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+// WalletDisplayName is an operator-chosen overview label. It is stored next to
+// the wallet registry so it survives restarts without touching account data.
+type WalletDisplayName struct {
+	Name      string    `json:"name"`
+	UpdatedBy int64     `json:"updated_by"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type PortalWalletSource struct {

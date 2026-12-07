@@ -3,6 +3,9 @@
 package repository
 
 import (
+	"encoding/json"
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,4 +65,44 @@ func TestWalletConfigCASPreservesModelCredentialsAndConcurrentExtra(t *testing.T
 	require.NoError(t, err)
 	current.CreatedAt = current.CreatedAt.Add(-time.Second)
 	require.ErrorIs(t, repo.UpdateAccountWalletConfig(ctx, current, config), service.ErrWalletConfigChanged)
+}
+
+func TestWalletDedicatedKeyPersistenceAndCallingCredentialEdits(t *testing.T) {
+	tx := testEntTx(t)
+	ctx := dbent.NewTxContext(t.Context(), tx)
+	repo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+	a := &service.Account{Name: "dedicated-wallet-fixture", Platform: "openai", Type: "apikey", Status: "active", Concurrency: 1, Priority: 50,
+		Credentials: map[string]any{"api_key": "calling-fixture", "base_url": "https://direct.example/v1"}}
+	require.NoError(t, repo.Create(ctx, a))
+	a, err := repo.GetByID(ctx, a.ID)
+	require.NoError(t, err)
+	cfg := &config.Config{Totp: config.TotpConfig{EncryptionKey: strings.Repeat("42", 32)}}
+	encryptor, err := NewAESEncryptor(cfg)
+	require.NoError(t, err)
+	ciphertext, err := encryptor.Encrypt("dedicated-query-fixture")
+	require.NoError(t, err)
+	queryConfig := map[string]any{"url": "https://wallet.example", "version": "dedicated-fixture", "query_key_encrypted": ciphertext}
+	require.NoError(t, repo.UpdateAccountWalletConfig(ctx, a, queryConfig))
+	a, err = repo.GetByID(ctx, a.ID)
+	require.NoError(t, err)
+	encoded, err := json.Marshal(a.Extra)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "dedicated-query-fixture")
+	identity := service.AccountWalletIdentity(a)
+	a.Credentials["api_key"] = "rotated-calling-fixture"
+	require.NoError(t, repo.Update(ctx, a))
+	a, err = repo.GetByID(ctx, a.ID)
+	require.NoError(t, err)
+	require.Equal(t, identity, service.AccountWalletIdentity(a))
+	require.Equal(t, queryConfig, a.Extra[service.AccountWalletConfigExtraKey])
+	delete(a.Credentials, "api_key")
+	require.NoError(t, repo.UpdateCredentials(ctx, a.ID, a.Credentials))
+	a, err = repo.GetByID(ctx, a.ID)
+	require.NoError(t, err)
+	require.Equal(t, identity, service.AccountWalletIdentity(a))
+	restarted, err := NewAESEncryptor(cfg)
+	require.NoError(t, err)
+	clear, err := restarted.Decrypt(a.Extra[service.AccountWalletConfigExtraKey].(map[string]any)["query_key_encrypted"].(string))
+	require.NoError(t, err)
+	require.Equal(t, "dedicated-query-fixture", clear)
 }

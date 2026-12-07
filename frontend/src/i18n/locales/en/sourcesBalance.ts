@@ -1,6 +1,32 @@
 export default {
   sourcesBalance: {
+    configLoadFailed: 'Query settings could not be loaded',
+    configLoadFailedHint: 'The balance source and binding could not be confirmed, so editing is paused. Saved settings are kept. Check the balance service connection and reload.',
+    savedSource: 'Existing balance source',
+    sourcesUnavailable: 'The New API source list is unavailable. Existing Sub query settings remain usable.',
+
     management: {
+      backToMerge: 'Back to merge confirmation',
+      channelCount: '{count} linked channels',
+      mergeStepChannels: '1. Review channels',
+      mergeStepQuery: '2. Choose the balance query channel',
+      mergeStepConfirm: '3. Confirm the shared balance',
+      walletSaveScope: 'Saves linked channels and alerts. Query settings are saved separately on the query page.',
+
+      mergeNeedsMembers: 'Select at least two channels to merge.',
+      mergeNeedsName: 'Enter a shared wallet name.',
+      mergeNeedsVerification: 'Verify the query channel balance first; the previous verification may have expired.',
+      mergeNeedsConfirmation: 'Confirm that the selected channels share the same upstream wallet.',
+      mergeCheckSettings: 'Check wallet settings and alert units before saving.',
+
+      mergeTitle: 'Merge into a shared wallet',
+      mergeHint: 'Review the candidate channels, choose a query channel and confirm they share one balance. The wallet balance is shown once and consumption is combined; balances are not added and calling settings stay unchanged.',
+      showOtherChannels: 'Choose other channels or an existing wallet',
+      hideOtherChannels: 'Hide other channels',
+      mergeQueryHint: 'This channel supplies the shared balance. Consumption is combined across members.',
+      mergeVerified: 'A valid balance verification is available',
+      mergeSave: 'Confirm merge',
+
       queryBeforeAlerts: 'Query a valid wallet balance before configuring alerts in its unit.',
       unitChanged: 'The upstream balance unit changed. Set a new threshold; amounts are not converted automatically.',
       useCurrentUnit: 'Use {unit} and enter a new threshold',
@@ -62,7 +88,7 @@ export default {
       "saved": "Wallet links and alert settings saved.",
       "unlinked": "Channel unlinked. Query its independent balance again.",
       "invalidEmail": "Enter a valid email address. Up to 10 recipients are supported.",
-      "syncPending": "Wallet sources are synchronizing. Queries remain available; reload shortly.",
+      "syncPending": "The balance service is not ready. Wallet settings cannot be saved. Check the service connection and retry.",
       "channelVerified": "Query succeeded: {amount} {unit}. Save to use this channel."
 },
     queryTimeout: 'Query timed out', queryWaiting: 'Querying upstream (up to 6 minutes). Submitted queries continue after this window closes.', refreshBusy: 'Query in progress',
@@ -72,9 +98,13 @@ export default {
     queryMode: 'Query mode', modeAuto: 'Automatic', modeSub: 'Custom Sub URL', modeNew: 'New API source',
     modelURL: 'Model API URL', modelURLUnknown: 'No model URL configured', walletURL: 'Balance query URL',
     walletURLHint: 'Use the Sub main site URL, with an optional /v1 suffix.',
+    dedicatedKey: 'Use a separate balance query key',
+    dedicatedKeyHint: 'Encrypted and used only for balance queries, never model calls. Test again after replacing it. Rotating or deleting the calling key does not affect this query.',
+    keepQueryKey: 'Saved; leave blank to keep or enter a replacement',
+    enterQueryKey: 'Enter the balance query key',
     reuseKey: 'Use this account’s saved API key', reuseKeyHint: 'No need to enter the key again. Queries wallet balance only.',
-    testWallet: 'Test query', testingWallet: 'Querying…', saveWallet: 'Save query URL',
-    walletTitle: 'Account wallet balance', walletSaved: 'Balance query URL saved', walletReset: 'Automatic query restored',
+    testWallet: 'Test query', testingWallet: 'Querying…', saveWallet: 'Save query settings',
+    walletTitle: 'Account wallet balance', walletSaved: 'Balance query settings saved', walletReset: 'Automatic query restored',
     walletVerified: 'Query succeeded. You can save this URL.', walletNotSupported: 'This site does not expose the Sub wallet endpoint. Check the main site URL.',
     walletCredentialInvalid: 'The key is invalid, lacks permission, or the site blocked the request. Check the URL and access.',
     manualBindingFirst: 'A New API source is active. Unlink it before configuring a Sub URL.',
@@ -109,6 +139,8 @@ export default {
     loadingFailure: 'Balance service unavailable. Account management remains available.', pageRefreshFailure: 'Some sources could not refresh. Last successful balances are retained.',
     rebindHint: 'The account credentials changed. Review the source and link it again.', sourceFailure: 'Query failed. Showing the last successful balance.',
     errors: {
+      queryKeyInvalid: 'Choose a credential mode and provide a valid query key.', queryKeyUnavailable: 'The saved query key is unavailable. Enter it again and test.',
+
       sourceLinked: 'Channels still use this balance source. Unlink them in Linked channels before deleting it.',
       sourceDeleting: 'Deletion is reserved for this balance source. Finish deletion or edit the source before linking it.',
       walletMemberLinked: "A selected channel already belongs to another wallet. Unlink it first.",

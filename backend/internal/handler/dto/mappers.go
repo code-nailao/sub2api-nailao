@@ -445,7 +445,8 @@ func redactAccountManagedExtra(extra map[string]any) map[string]any {
 			} else {
 				redacted[key] = value
 			}
-		case service.OllamaCloudUsageSessionExtraKey,
+		case service.AccountWalletConfigExtraKey,
+			service.OllamaCloudUsageSessionExtraKey,
 			service.OllamaCloudUsageAutoRefreshExtraKey,
 			service.OllamaCloudUsageSnapshotExtraKey,
 			service.OpenCodeGoUsageAutoRefreshExtraKey,
