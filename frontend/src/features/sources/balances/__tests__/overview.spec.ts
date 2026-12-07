@@ -9,6 +9,7 @@ import UpstreamBalancesView from '../UpstreamBalancesView.vue'
 import {
   balanceOverviewAPI,
   coveragePercent,
+  hasFreshWalletBalance,
   hoursText,
   matchesOverviewGroups,
   normalizeExcludedGroups,
@@ -16,14 +17,17 @@ import {
   overviewSiteURL,
   normalizeTargetHours,
   primaryGroup,
+  rateText,
   rowEnabled,
   rowGroupIDs,
   rowSchedulable,
   severityOf,
   shortfallFor,
   sortRowsByGroup,
+  walletNoObservedDebit,
   walletRateUnit,
   walletRateUnitMismatch,
+  type WalletOverviewBalance,
   type WalletOverviewMember,
   type WalletOverviewRow
 } from '../overview'
@@ -111,47 +115,151 @@ describe('overview group helpers', () => {
   })
 })
 
+const AS_OF = Date.parse('2026-01-01T00:15:00Z')
+const freshBalance: WalletOverviewBalance = {
+  remaining: '10', unit: 'CNY', checked_at: '2026-01-01T00:10:00Z', status: 'ok', stale: false, source: 'portal'
+}
+
+function measuredRow(fields: Partial<WalletOverviewRow> = {}): WalletOverviewRow {
+  return row('measured', { balance: freshBalance, rate_source: 'measured', rate_per_hour: 2, rate_unit: 'CNY', hours_remaining: 5, ...fields })
+}
+
 describe('overview estimates', () => {
   it('normalizes targets: positive, bounded, deduplicated and sorted', () => {
     expect(normalizeTargetHours([48, 6, 6, 0, -2, 721, 12])).toEqual([6, 12, 48])
     expect(normalizeTargetHours([0.256, 0.5])).toEqual([0.26, 0.5])
   })
 
-  it('computes the amount still missing for a target', () => {
-    const value = row('a', { balance: { remaining: '10', unit: 'CNY', status: 'ok', stale: false, source: 'portal' }, rate_per_hour: 2, rate_unit: 'CNY', rate_source: 'measured' })
-    expect(shortfallFor(value, 24)).toBe(38)
-    expect(shortfallFor(value, 5)).toBe(0)
-    expect(shortfallFor(row('b'), 24)).toBeNull()
-    expect(shortfallFor(row('c', { rate_per_hour: 0 }), 24)).toBeNull()
-    expect(shortfallFor(row('d', { rate_per_hour: 2, balance: null }), 24)).toBeNull()
+  it.each(['ready', 'ok', 'low'])('derives runway and shortfall with a fresh %s balance and a measured debit', (status) => {
+    const value = measuredRow({ balance: { ...freshBalance, status } })
+    expect(hoursText(value, AS_OF)).toBe('5.0')
+    expect(shortfallFor(value, 24, AS_OF)).toBe(38)
+    expect(shortfallFor(value, 5, AS_OF)).toBe(0)
+    expect(coveragePercent(value, 10, AS_OF)).toBe(50)
+    expect(coveragePercent(value, 1, AS_OF)).toBe(100)
   })
 
-  it('keeps USD usage estimates visible without comparing them to CNY balances', () => {
-    const value = row('currency', { rate_per_hour: 2, rate_source: 'estimated', rate_unit: 'USD', hours_remaining: 5 })
+  it.each(['estimated', 'low_sample'] as const)('keeps the %s cost rate visible without treating even same-unit costs as a wallet debit', (rate_source) => {
+    const value = measuredRow({ rate_source, rate_unit: undefined, balance: { ...freshBalance, unit: 'USD' } })
+    expect(rateText(value)).toBe('2.00')
     expect(walletRateUnit(value)).toBe('USD')
-    expect(walletRateUnitMismatch(value)).toBe(true)
-    expect(hoursText(value)).toBeNull()
-    expect(coveragePercent(value, 24)).toBe(0)
-    expect(shortfallFor(value, 24)).toBeNull()
-    expect(shortfallFor({ ...value, rate_unit: undefined }, 24)).toBeNull()
-    expect(shortfallFor({ ...value, balance: { ...value.balance!, unit: 'USD' } }, 24)).toBe(38)
-    expect(shortfallFor({ ...value, balance: { ...value.balance!, unit: undefined } }, 24)).toBeNull()
+    expect(walletRateUnitMismatch(value)).toBe(false)
+    expect(hoursText(value, AS_OF)).toBeNull()
+    expect(coveragePercent(value, 24, AS_OF)).toBe(0)
+    expect(shortfallFor(value, 24, AS_OF)).toBeNull()
+    expect(severityOf(value, AS_OF)).toBe('healthy')
+  })
+
+  it.each<[string, Partial<WalletOverviewRow>]>([
+    ['expired flag', { balance: { ...freshBalance, stale: true } }],
+    ['query failure', { balance: { ...freshBalance, status: 'error' } }],
+    ['query error with retained balance', { balance: { ...freshBalance, error: 'query_failed' } }],
+    ['pending query', { balance: { ...freshBalance, status: 'pending' } }],
+    ['wallet identity change', { balance: { ...freshBalance, status: 'rebind_required' } }],
+    ['missing checked time', { balance: { ...freshBalance, checked_at: undefined } }],
+    ['future checked time', { balance: { ...freshBalance, checked_at: '2026-01-01T00:16:00Z' } }],
+    ['invalid decimal', { balance: { ...freshBalance, remaining: '0x42' } }],
+    ['blank balance', { balance: { ...freshBalance, remaining: '  ' } }],
+    ['missing balance unit', { balance: { ...freshBalance, unit: undefined } }],
+    ['different rate unit', { rate_unit: 'USD' }],
+    ['missing rate unit', { rate_unit: undefined }],
+    ['negative debit', { rate_per_hour: -2 }],
+    ['invalid debit', { rate_per_hour: Number.NaN }],
+    ['missing runway', { hours_remaining: undefined }],
+    ['invalid runway', { hours_remaining: Number.POSITIVE_INFINITY }],
+    ['unconfirmed shared wallet', { kind: 'candidate' }],
+  ])('does not display a forecast for %s', (_name, fields) => {
+    const value = measuredRow(fields)
+    expect(hoursText(value, AS_OF)).toBeNull()
+    expect(coveragePercent(value, 24, AS_OF)).toBe(0)
+    expect(shortfallFor(value, 24, AS_OF)).toBeNull()
+    expect(severityOf(value, AS_OF)).not.toBe('critical')
+  })
+
+  it('stops deriving runway from a retained snapshot when the fresh balance expires', () => {
+    const value = measuredRow()
+    const boundary = Date.parse(freshBalance.checked_at!) + 15 * 60 * 1000
+    expect(hasFreshWalletBalance(value, boundary)).toBe(true)
+    expect(hoursText(value, boundary)).toBe('5.0')
+    expect(hasFreshWalletBalance(value, boundary + 1)).toBe(false)
+    expect(hoursText(value, boundary + 1)).toBeNull()
+    expect(shortfallFor(value, 24, boundary + 1)).toBeNull()
+    expect(severityOf({ ...value, below_threshold: true }, boundary + 1)).toBe('unknown')
+  })
+
+  it('displays a measured zero as no debit observed rather than unlimited runway or coverage', () => {
+    const value = measuredRow({ rate_per_hour: 0, hours_remaining: undefined })
+    expect(rateText(value)).toBe('0')
+    expect(walletNoObservedDebit(value, AS_OF)).toBe(true)
+    expect(hoursText(value, AS_OF)).toBeNull()
+    expect(coveragePercent(value, 24, AS_OF)).toBe(0)
+    expect(shortfallFor(value, 24, AS_OF)).toBeNull()
+    expect(severityOf(value, AS_OF)).toBe('healthy')
   })
 
   it('reports hours with a one-hour floor and days beyond three days', () => {
-    expect(hoursText(row('a'))).toBeNull()
-    expect(hoursText(row('b', { hours_remaining: 0.4 }))).toBe('<1')
-    expect(hoursText(row('c', { hours_remaining: 9.94 }))).toBe('9.9')
-    expect(hoursText(row('d', { hours_remaining: 90 }))).toBe('3.8d')
+    expect(hoursText(measuredRow({ hours_remaining: 0.4 }), AS_OF)).toBe('<1')
+    expect(hoursText(measuredRow({ hours_remaining: 9.94 }), AS_OF)).toBe('9.9')
+    expect(hoursText(measuredRow({ hours_remaining: 90 }), AS_OF)).toBe('3.8d')
   })
 
-  it('grades a row by the most urgent fact first', () => {
-    expect(severityOf(row('a', { hours_remaining: 6 }))).toBe('critical')
-    expect(severityOf(row('b', { below_threshold: true, hours_remaining: 40 }))).toBe('critical')
-    expect(severityOf(row('c', { balance: { status: 'error', stale: false, source: 'none' } }))).toBe('unknown')
-    expect(severityOf(row('d', { hours_remaining: 30 }))).toBe('warning')
-    expect(severityOf(row('e', { hours_remaining: 60 }))).toBe('healthy')
+  it('keeps a genuine low-balance threshold independent of the runway estimate', () => {
+    expect(severityOf(measuredRow(), AS_OF)).toBe('critical')
+    expect(severityOf(measuredRow({ below_threshold: true, rate_source: 'estimated', hours_remaining: undefined }), AS_OF)).toBe('critical')
+    expect(severityOf(measuredRow({ hours_remaining: 30 }), AS_OF)).toBe('warning')
+    expect(severityOf(measuredRow({ hours_remaining: 60 }), AS_OF)).toBe('healthy')
+    expect(severityOf(measuredRow({ below_threshold: true, balance: { ...freshBalance, stale: true } }), AS_OF)).toBe('unknown')
   })
+})
+
+it('labels cost statistics as reference, shows a measured zero and omits false recharge warnings', async () => {
+  vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+  vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue({
+    generated_at: new Date(AS_OF).toISOString(), refresh_every_seconds: 300, window_hours: 72,
+    summary: { total: 3, wallet: 0, candidate: 0, urgent: 1, attention: 1, unknown: 0 },
+    rows: [
+      { ...measuredRow(), key: 'reference', rate_source: 'estimated', rate_unit: 'USD', rate_window: '72h', balance: { ...freshBalance, unit: 'USD' }, reasons: ['recharge_within_24h'], needs_attention: true },
+      { ...measuredRow(), key: 'zero', rate_per_hour: 0, hours_remaining: undefined, reasons: ['no_consumption'] },
+      { ...measuredRow(), key: 'trusted', reasons: ['recharge_within_24h'] },
+    ]
+  })
+  try {
+    const view = shallowMount(UpstreamBalancesView, {
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false })],
+        renderStubDefaultSlot: true,
+        stubs: {
+          RouterLink: RouterLinkStub,
+          DataTable: {
+            props: ['data'],
+            template: `<div><section v-for="row in data" :key="row.key" :data-row="row.key">
+              <div data-cell="rate"><slot name="cell-rate" :row="row" /></div>
+              <div data-cell="hours"><slot name="cell-hours" :row="row" /></div>
+              <div data-cell="shortfall"><slot name="cell-shortfall" :row="row" /></div>
+              <div data-cell="alert"><slot name="cell-alert" :row="row" /></div>
+            </section></div>`
+          }
+        }
+      }
+    })
+    await flushPromises()
+    const reference = view.get('[data-row="reference"]')
+    expect(reference.get('[data-cell="rate"]').text()).toContain('Main cost reference')
+    expect(reference.get('[data-cell="rate"] p[title]').attributes('title')).toContain('not an upstream wallet debit')
+    expect(reference.get('[data-cell="hours"]').text()).toBe('Awaiting measurements')
+    expect(reference.get('[data-cell="shortfall"]').text()).not.toContain('+')
+    expect(reference.get('[data-cell="alert"]').text()).not.toContain('Top up within 24 hours')
+    const zero = view.get('[data-row="zero"]')
+    expect(zero.get('[data-cell="rate"]').text()).toContain('0 CNY/h')
+    expect(zero.get('[data-cell="rate"]').text()).toContain('No debit observed')
+    expect(zero.get('[data-cell="hours"]').text()).toBe('—')
+    expect(zero.get('[data-cell="shortfall"]').text()).not.toContain('✓')
+    expect(view.get('[data-row="trusted"] [data-cell="alert"]').text()).toContain('Top up within 24 hours')
+    await view.findAll('button').find(button => button.text().startsWith('Within 24h'))!.trigger('click')
+    expect(view.findAll('[data-row]').map(section => section.attributes('data-row'))).toEqual(['trusted'])
+  } finally {
+    vi.restoreAllMocks()
+  }
 })
 
 describe('persistent group exclusions', () => {

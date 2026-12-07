@@ -89,13 +89,12 @@ export const balanceOverviewAPI = {
 
 export type OverviewSeverity = 'critical' | 'warning' | 'healthy' | 'unknown'
 
-/** One glance should answer “who do I recharge now?”; thresholds mirror the rows. */
-export function severityOf(row: WalletOverviewRow): OverviewSeverity {
-  if (row.hours_remaining !== undefined && row.hours_remaining < 24) return 'critical'
-  if (row.below_threshold) return 'critical'
-  if (row.balance?.status && ['error', 'pending', 'rebind_required'].includes(row.balance.status)) return 'unknown'
-  if (!row.balance || row.balance.stale) return 'unknown'
-  if (row.hours_remaining !== undefined && row.hours_remaining < 48) return 'warning'
+/** One glance should answer “who do I recharge now?”; thresholds are independent of runway. */
+export function severityOf(row: WalletOverviewRow, now = Date.now()): OverviewSeverity {
+  if (!hasFreshWalletBalance(row, now)) return 'unknown'
+  const hours = walletRunwayHours(row, now)
+  if (walletBelowThreshold(row, now) || (hours !== null && hours < 24)) return 'critical'
+  if (hours !== null && hours < 48) return 'warning'
   return 'healthy'
 }
 
@@ -113,17 +112,65 @@ export function walletRateUnitMismatch(row: WalletOverviewRow): boolean {
   return Boolean(unit && balanceUnit && unit !== balanceUnit)
 }
 
-export function hoursText(row: WalletOverviewRow): string | null {
-  if (row.hours_remaining === undefined || walletRateUnitMismatch(row)) return null
-  if (row.hours_remaining < 1) return '<1'
-  if (row.hours_remaining < 72) return row.hours_remaining.toFixed(row.hours_remaining < 10 ? 1 : 0)
-  return (row.hours_remaining / 24).toFixed(1) + 'd'
+const WALLET_BALANCE_MAX_AGE_MS = 15 * 60 * 1000
+
+/** Match the server freshness gate, including while the page retains a failed refresh. */
+function freshWalletAmount(row: WalletOverviewRow, now: number): number | null {
+  const balance = row.balance
+  if (!balance || balance.stale || balance.error || !balance.unit?.trim() ||
+      !['ready', 'ok', 'low'].includes(balance.status)) return null
+  const checkedAt = Date.parse(balance.checked_at ?? '')
+  if (!Number.isFinite(checkedAt) || checkedAt > now || now - checkedAt > WALLET_BALANCE_MAX_AGE_MS) return null
+  const raw = balance.remaining?.trim()
+  if (!raw || !/^-?\d+(?:\.\d+)?$/.test(raw)) return null
+  const amount = Number(raw)
+  return Number.isFinite(amount) ? amount : null
+}
+
+export function hasFreshWalletBalance(row: WalletOverviewRow, now = Date.now()): boolean {
+  return freshWalletAmount(row, now) !== null
+}
+
+export function walletBelowThreshold(row: WalletOverviewRow, now = Date.now()): boolean {
+  return row.kind !== 'candidate' && row.below_threshold && hasFreshWalletBalance(row, now)
+}
+
+function observedWalletRate(row: WalletOverviewRow, now: number) {
+  const rate = row.rate_per_hour
+  if (row.kind === 'candidate' || row.rate_source !== 'measured' || rate === undefined || !Number.isFinite(rate) || rate < 0 ||
+      !row.rate_unit?.trim() || row.rate_unit.trim() !== row.balance?.unit?.trim()) return null
+  const amount = freshWalletAmount(row, now)
+  return amount === null ? null : { amount, rate }
+}
+
+export function walletNoObservedDebit(row: WalletOverviewRow, now = Date.now()): boolean {
+  return observedWalletRate(row, now)?.rate === 0
+}
+
+function walletRunway(row: WalletOverviewRow, now: number) {
+  const observed = observedWalletRate(row, now)
+  const hours = row.hours_remaining
+  if (!observed || observed.rate === 0 || hours === undefined || !Number.isFinite(hours) || hours < 0) return null
+  return { ...observed, hours }
+}
+
+export function walletRunwayHours(row: WalletOverviewRow, now = Date.now()): number | null {
+  return walletRunway(row, now)?.hours ?? null
+}
+
+export function hoursText(row: WalletOverviewRow, now = Date.now()): string | null {
+  const hours = walletRunwayHours(row, now)
+  if (hours === null) return null
+  if (hours < 1) return '<1'
+  if (hours < 72) return hours.toFixed(hours < 10 ? 1 : 0)
+  return (hours / 24).toFixed(1) + 'd'
 }
 
 /** 0–100 for a target bar; comfortable rows stay pinned at 100. */
-export function coveragePercent(row: WalletOverviewRow, targetHours: number): number {
-  if (row.hours_remaining === undefined || targetHours <= 0 || walletRateUnitMismatch(row)) return 0
-  return Math.max(0, Math.min(100, Math.round((row.hours_remaining / targetHours) * 100)))
+export function coveragePercent(row: WalletOverviewRow, targetHours: number, now = Date.now()): number {
+  const hours = walletRunwayHours(row, now)
+  if (hours === null || !Number.isFinite(targetHours) || targetHours <= 0) return 0
+  return Math.min(100, Math.round((hours / targetHours) * 100))
 }
 
 /** Default shortfall targets; the page lets the operator pick any hour count. */
@@ -134,14 +181,11 @@ export const MAX_TARGET_HOURS = 24 * 30
  * Amount still needed for the balance to last `hours` at the current burn rate.
  * Returns null when the estimate cannot be made; 0 means the target is covered.
  */
-export function shortfallFor(row: WalletOverviewRow, hours: number): number | null {
-  const rate = row.rate_per_hour
-  const remaining = row.balance?.remaining
-  const unit = walletRateUnit(row)
-  if (rate === undefined || !Number.isFinite(rate) || rate <= 0 || !remaining || !unit || unit !== row.balance?.unit?.trim()) return null
-  const amount = Number(remaining)
-  if (!Number.isFinite(amount) || !(hours > 0)) return null
-  return Math.max(0, rate * hours - amount)
+export function shortfallFor(row: WalletOverviewRow, hours: number, now = Date.now()): number | null {
+  const runway = walletRunway(row, now)
+  if (!runway || !Number.isFinite(hours) || hours <= 0) return null
+  const gap = runway.rate * hours - runway.amount
+  return Number.isFinite(gap) ? Math.max(0, gap) : null
 }
 
 /** Short, locale-neutral money text for estimates (exact balance stays a string). */
@@ -167,9 +211,10 @@ export function normalizeTargetHours(values: number[]): number[] {
 }
 
 export function rateText(row: WalletOverviewRow): string | null {
-  if (row.rate_per_hour === undefined || row.rate_per_hour <= 0) return null
-  const value = row.rate_per_hour < 0.01 ? row.rate_per_hour.toFixed(4) : row.rate_per_hour.toFixed(2)
-  return value
+  const rate = row.rate_per_hour
+  if (rate === undefined || !Number.isFinite(rate) || rate < 0) return null
+  if (rate === 0) return row.rate_source === 'measured' ? '0' : null
+  return rate < 0.01 ? rate.toFixed(4) : rate.toFixed(2)
 }
 
 export function relativeTime(iso: string | undefined, now = Date.now()): string | null {

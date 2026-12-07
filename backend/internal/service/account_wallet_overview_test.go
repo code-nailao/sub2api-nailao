@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
 
 func overviewTestAccount(id int64, name, baseURL string) *Account {
@@ -149,10 +151,12 @@ func TestBuildWalletOverviewRowsAndUrgency(t *testing.T) {
 			"w-mixed": {ID: "w-mixed", Name: "mixed", Provider: "sub", RepresentativeID: 6},
 		},
 		Members: map[int64]WalletMember{
-			1: {WalletID: "w-flownode"}, 2: {WalletID: "w-flownode"},
-			3: {WalletID: "new:src-seed"},
+			1: {WalletID: "w-flownode", Identity: AccountWalletIdentity(rep)},
+			2: {WalletID: "w-flownode", Identity: AccountWalletIdentity(friend)},
+			3: {WalletID: "new:src-seed", Identity: AccountWalletIdentity(portalRep)},
 			6: {WalletID: "w-mixed"}, 7: {WalletID: "w-mixed"},
 		},
+		PortalSeenAt: now,
 		Sources: map[string]PortalWalletSource{
 			"src-seed": {ID: "src-seed", Name: "种豆", AccountID: 3, Status: "ready",
 				LastBalance: &struct {
@@ -167,10 +171,9 @@ func TestBuildWalletOverviewRowsAndUrgency(t *testing.T) {
 		AccountID: 1, Identity: AccountWalletIdentity(rep),
 		Value: AccountWallet{Status: "ready", Remaining: "30", Unit: "USD", CheckedAt: &checked},
 	}}
-	// One dollar per hour for the whole window; measured samples are absent so
-	// the usage_logs estimate drives hours remaining.
+	// Account costs are a reference even when a wallet balance is available.
 	hourly := map[int64][]WalletHourlyCost{}
-	start := now.Truncate(time.Hour).Add(-72*time.Hour + time.Hour)
+	start := now.Add(-72 * time.Hour)
 	for i := 0; i < 72; i++ {
 		hourly[1] = append(hourly[1], WalletHourlyCost{AccountID: 1, Bucket: start.Add(time.Duration(i) * time.Hour), Cost: 1})
 	}
@@ -196,11 +199,8 @@ func TestBuildWalletOverviewRowsAndUrgency(t *testing.T) {
 	if flownode.Kind != "wallet" || flownode.Balance == nil || flownode.Balance.Remaining != "30" {
 		t.Fatalf("unexpected representative balance: %+v", flownode.Balance)
 	}
-	if flownode.RateSource != "estimated" || flownode.HoursRemaining == nil {
-		t.Fatalf("expected estimated rate and hours, got %+v", flownode)
-	}
-	if h := *flownode.HoursRemaining; h < 29 || h > 31 {
-		t.Fatalf("expected ~30h remaining, got %.2f", h)
+	if flownode.RateSource != "estimated" || flownode.RatePerHour == nil || *flownode.RatePerHour != 1 || flownode.HoursRemaining != nil {
+		t.Fatalf("expected account cost reference without runway, got %+v", flownode)
 	}
 	if !flownode.BelowThreshold {
 		t.Fatal("30 USD is at or below the 40 USD alert threshold")
@@ -343,9 +343,32 @@ func (s *overviewRenameRegistry) Change(_ context.Context, change func(*WalletRe
 
 type overviewRenameSnapshots struct {
 	AccountWalletSnapshotRepository
+	listed bool
 }
 
 func (s *overviewRenameSnapshots) List(context.Context) ([]AccountWalletSnapshot, error) {
+	s.listed = true
+	return nil, nil
+}
+
+type overviewRenameStatistics struct {
+	UsageLogRepository
+	AccountWalletSamplesRepository
+	queried bool
+}
+
+func (s *overviewRenameStatistics) Since(context.Context, []int64, time.Time) ([]WalletBalanceSample, error) {
+	s.queried = true
+	return nil, nil
+}
+
+func (s *overviewRenameStatistics) GetAccountHourlyCosts(context.Context, []int64, time.Time, time.Time) ([]WalletHourlyCost, error) {
+	s.queried = true
+	return nil, nil
+}
+
+func (s *overviewRenameStatistics) GetAccountWindowStatsBatch(context.Context, []int64, time.Time) (map[int64]*usagestats.AccountStats, error) {
+	s.queried = true
 	return nil, nil
 }
 
@@ -407,6 +430,37 @@ func TestWalletOverviewRenameWalletAndUnmergedRow(t *testing.T) {
 	}
 }
 
+func TestWalletOverviewRenameDoesNotReadSnapshotsOrStatistics(t *testing.T) {
+	member := overviewTestAccount(1, "wallet member", "https://api.grouped.example/v1")
+	ip := overviewTestAccount(2, "wallet alias member", "http://192.0.2.9")
+	loose := overviewTestAccount(3, "loose", "http://192.0.2.9")
+	registry := &overviewRenameRegistry{state: WalletRegistry{
+		Profiles: map[string]ManagedWallet{"w-1": {ID: "w-1", Revision: 4, Name: "original"}},
+		Members:  map[int64]WalletMember{1: {WalletID: "w-1"}, 2: {WalletID: "w-1"}},
+	}}
+	snapshots := &overviewRenameSnapshots{}
+	stats := &overviewRenameStatistics{}
+	svc := NewWalletOverviewService(&overviewRenameAccounts{accounts: []Account{*member, *ip, *loose}}, registry, snapshots, stats, stats)
+	ctx := context.Background()
+
+	if err := svc.Rename(ctx, "w-1", "Renamed wallet", 1); err != nil {
+		t.Fatalf("rename wallet: %v", err)
+	}
+	if err := svc.Rename(ctx, "site:grouped", "Renamed candidate", 1); err != nil {
+		t.Fatalf("rename unmerged row by its visible alias key: %v", err)
+	}
+	if got := registry.state.DisplayNames["site:grouped"].Name; got != "Renamed candidate" {
+		t.Fatalf("unexpected saved name: %q", got)
+	}
+	registry.state.Members[3] = WalletMember{WalletID: "w-1"}
+	if err := svc.Rename(ctx, "site:grouped", "Obsolete candidate", 1); !errors.Is(err, ErrWalletRowNotFound) {
+		t.Fatalf("a now-merged row must not be renamed: %v", err)
+	}
+	if snapshots.listed || stats.queried {
+		t.Fatal("changing a name must not depend on snapshots or usage statistics")
+	}
+}
+
 func TestWalletOverviewUsesConfiguredQuerySiteOnly(t *testing.T) {
 	member := func(id int64, raw string) *Account {
 		return &Account{ID: id, Credentials: map[string]any{"base_url": "https://api.example/v1"},
@@ -453,11 +507,6 @@ func TestWalletExplicitRateWindowAndMemberSum(t *testing.T) {
 		if rate == nil || *rate != tc.want || unit != "USD" || window != strconv.Itoa(tc.hours)+"h" {
 			t.Fatalf("window %d: rate=%v window=%s", tc.hours, rate, window)
 		}
-		row := WalletOverviewRow{Balance: &WalletOverviewBalance{Remaining: "90", Unit: "USD", Status: "ready"}, RatePerHour: rate, RateUnit: unit}
-		walletDerive(&row)
-		if row.HoursRemaining == nil || *row.HoursRemaining != 90/tc.want {
-			t.Fatal("runway must use the selected rate")
-		}
 	}
 	if result := estimateWindowRate([]float64{10, 0}, 1); result.source != "none" {
 		t.Fatal("explicit window must not fall back to older usage")
@@ -483,7 +532,7 @@ func TestWalletMeasuredRateRespectsSelectedWindow(t *testing.T) {
 	}
 }
 
-func TestWalletUsageRateDoesNotDivideNonUSDBalance(t *testing.T) {
+func TestWalletUsageRateIsReferenceRegardlessOfBalanceUnit(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 5, 0, 0, time.UTC)
 	account := overviewTestAccount(1, "fixture", "https://wallet.example")
 	identity := AccountWalletIdentity(account)
@@ -498,12 +547,8 @@ func TestWalletUsageRateDoesNotDivideNonUSDBalance(t *testing.T) {
 		if row.RateUnit != "USD" || row.RatePerHour == nil || *row.RatePerHour != 2 || row.Cost1h != 2 {
 			t.Fatalf("wallet unit %q must retain USD usage: %+v", unit, row)
 		}
-		if unit == "USD" {
-			if row.HoursRemaining == nil || *row.HoursRemaining != 6 || overview.Summary.Urgent != 1 {
-				t.Fatalf("matching units must produce runway and urgency: %+v", row)
-			}
-		} else if row.HoursRemaining != nil || overview.Summary.Urgent != 0 {
-			t.Fatalf("wallet unit %q must not produce a false runway or urgency: %+v", unit, row)
+		if row.HoursRemaining != nil || overview.Summary.Urgent != 0 {
+			t.Fatalf("the cost reference must not produce runway or urgency, even when the units match: %+v", row)
 		}
 	}
 }

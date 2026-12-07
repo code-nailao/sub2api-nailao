@@ -15,7 +15,7 @@
     },
     {
       "path": "backend/cmd/server/VERSION",
-      "sha256": "7c141124d234a295634392499fcc8219e1fd2b4311c84e02e3086ae6d5aca0e3",
+      "sha256": "8942510fda86ccb48f4c3535ddca9566e67d480a5a74a4f7c2c9f51b9ca256b8",
       "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Marks the fork version that carried the embedded Studio changes. Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material. Marks the fork version that made the optional image ledger and pending-hold interfaces safe to construct at start-up and made start-up diagnostics visible regardless of log level. This file holds the fork's own version number, which does not follow upstream. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
       "features": [
         "account_wallet_refresh",
@@ -7313,7 +7313,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "8ffc2724e08878742e450b2778d5d2dae8420a765818034754dfc48319ce2783",
+      "sha256": "17ebb96d46116e2366fa51cc1b6261b2d252e2dcd34eee71907f3421fc5d3416",
       "reason": "Aggregates hourly per-account cost over the overview window; read-only and used only by the wallet overview. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7321,7 +7321,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "d1919c03a74fd658a3effd9dcb8daf190d8c153340b787214f75403a35ce3ffa",
+      "sha256": "1a6518d724bdecd402a65e29c7e3ad4b28cee708c75f2545a5c77594a735d804",
       "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7329,7 +7329,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "4813dabc082863e3d2008c50bf342414d53350782f0fd6fae3401bb6dcff98c2",
+      "sha256": "7d0d2a6cc270d171bd45a6b7494ba0e44c7ac2fffcfe0a6d61d2f7e7afc1ca5d",
       "reason": "Covers rate estimation damping, measured-rate handling, site grouping and urgency ordering for the wallet overview. Also covers group roll-up and display-name rename behavior. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7346,7 +7346,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "1545f84ff59defa7f0933e763111c5e1b341d597e885c317c649175ef46b12ac",
+      "sha256": "000c65bbc1ce1470b74bdf94d3f0a2e58be51cd6e889f4df4e1480587a57d464",
       "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7354,7 +7354,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "8ce7f9f43759ac59c2de23b0c9ffb5887b7bc742cbb7e7703002ae11ee510ed8",
+      "sha256": "85e3032c9fde09ec473a785294c45164f590ed3f3c00acdad89c5c9c2676db9b",
       "reason": "Client types and display helpers for the wallet overview, including operator-chosen shortfall targets and per-row severity. Adds group and schedulability fields, the display-name rename call and group ordering helpers. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7362,7 +7362,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "d8122b35a3d03829a240f3a9aaa33400d4fcf4c68031c4befc047a3d20610361",
+      "sha256": "fe3964ae752858fdd45b7c4e3cd70a28acfb7fcb3d94c58b171c123eba00cff3",
       "reason": "English copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7370,7 +7370,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "c6b271bf0923f7f87473a616e8f7a8a4628391a4258bb9e913bd352abe6e19a1",
+      "sha256": "85bb4eb4024aae37038ab090a0c17995859e42a9ac6f44bcb3e72f2f79b8fb17",
       "reason": "Chinese copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
     },
     {
@@ -7379,7 +7379,7 @@
         "account_wallet_overview"
       ],
       "reason": "Covers group union and primary selection, grouped ordering, member status roll-up, target normalization, shortfall, hours text and severity for the wallet overview. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
-      "sha256": "d74988d9f9fde6bb6ad9a8ebfdc65eb7bbd6c9ecd32638e1baf0833cab70e400"
+      "sha256": "b17bbbad601b69d620df5c935edadccaeb51f16b2690c03d7d3857b703e07d45"
     },
     {
       "path": "backend/internal/handler/dto/account_mapper_redact_test.go",
@@ -7599,11 +7599,27 @@
     },
     {
       "path": "backend/internal/repository/usage_log_repo_wallet_overview_integration_test.go",
-      "sha256": "e65b19690ab257c6f143e06e10b5ada38e5e66892ef9815364eae0aa8ac36727",
+      "sha256": "5c8578128e4759c53204b3ea74e7bac2b7f2722fdcce34ec313fcff49db895f3",
       "reason": "Preserves reviewed credential isolation, safe replay and unit-consistent wallet calculations during the upstream update. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
       "features": [
         "upstream_028_compatibility"
       ]
+    },
+    {
+      "path": "backend/internal/service/account_wallet_runway_test.go",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "81f44e1113ac8bbe0941d02353cca3b9a6cc02e43d608caf6f792fd83b67444d",
+      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/__tests__/rename.spec.ts",
+      "features": [
+        "upstream_wallet_overview"
+      ],
+      "sha256": "ff5ee060dbe41ac68921129d6acf5d146b804457bfaa96745cdac0c43d1aacb8",
+      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation."
     }
   ],
   "scope": [

@@ -45,8 +45,9 @@ export default {
     coverageLabel: '可用时长覆盖目标',
     coverageOption: '覆盖：{hours}h',
     rateMeasuredCaption: '近 {window} 实测',
-    rateEstimatedCaption: '近 {window} 估算',
-    rateSparseCaption: '近 {window} · 样本少',
+    rateHistoricalCaption: '近 {window} 历史实测',
+    rateReferenceCaption: '近 {window} · 本站成本参考',
+    rateReferenceHint: '此处是本站的账号统计成本，不是上游钱包扣减，不能用于推算可用时长或缺口。',
     colRate: '消耗速度',
     colHours: '预计可用',
     colShortfall: '缺口（按目标时长）',
@@ -62,7 +63,6 @@ export default {
     covered: '已覆盖',
     ipLinked: 'IP 关联',
     rateCost: '≈ ${amount}/小时',
-    cost24h: '近 24 小时 ${amount} · {count} 次请求',
     coverageTarget: '覆盖目标 {hours}',
 
     kindWallet: '共享钱包',
@@ -79,14 +79,19 @@ export default {
     stale: '数据过期',
     unknownBalance: '未知',
     untitled: '未命名',
-    noConsumption: '近期无消耗',
+    noConsumption: '未观察到扣减',
     perHour: '{amount} {unit}/小时',
     measuredRate: '实测余额差',
     estimatedRate: '按近 24 小时用量',
     lowSampleRate: '样本少，仅供参考',
     rateUnitMismatch: '单位不同',
     rateUnitMismatchHint: '余额为 {balanceUnit}，消耗速度按 {rateUnit} 统计，无法计算可用时长和充值缺口。',
-    noRate: '暂无估算',
+    noRate: '暂无速率',
+    runwayPending: '待实测',
+    runwayPendingHint: '需要更多同一钱包的有效余额样本，才能推算可用时长和缺口。',
+    runwayBalanceHint: '余额未知、已过期或查询失败，暂不推算。',
+    runwayCandidateHint: '渠道尚未确认共用同一钱包，不能合算可用时长或缺口。',
+    runwayNoDebitHint: '本次采样未观察到余额扣减，无法推算可用时长或缺口。',
     hoursValue: '{hours} 小时',
     hoursLessThanOne: '< 1 小时',
     daysValue: '{days} 天',
@@ -113,7 +118,6 @@ export default {
       same_site_not_merged: '同站点有多个账号未合并',
       ip_linked_unverified: '按 IP 关联，尚未验证',
       wallet_name_legacy: '钱包名称还是旧的账号格式',
-      no_consumption: '近期没有消耗',
       no_balance_source: '没有可用的余额来源'
     },
 
@@ -121,6 +125,6 @@ export default {
     noMatches: '没有符合当前筛选条件的上游。',
     loadFailed: '加载失败，请稍后重试。',
     unavailable: '余额总览暂不可用。',
-    freshnessHint: '可用时长 = 当前余额 ÷ 近期消耗速度；只统计已成功查询的余额。'
+    freshnessHint: '仅使用有效余额和同一钱包的实测扣减速度计算。'
   }
 }

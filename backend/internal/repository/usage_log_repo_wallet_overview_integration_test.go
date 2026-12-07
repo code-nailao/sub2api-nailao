@@ -50,7 +50,9 @@ func TestWalletOverviewHourlyCostsUseExactRollingBounds(t *testing.T) {
 	require.Len(t, rows, 2)
 	require.True(t, start.Add(-time.Hour).Equal(rows[0].Bucket))
 	require.Equal(t, 100.0, rows[0].Cost)
+	require.EqualValues(t, 1, rows[0].Requests)
 	require.Equal(t, account.ID, rows[1].AccountID)
 	require.True(t, start.Equal(rows[1].Bucket))
 	require.Equal(t, 13.0, rows[1].Cost, "The final bucket includes the whole rolling hour, not the current calendar hour")
+	require.EqualValues(t, 3, rows[1].Requests)
 }
