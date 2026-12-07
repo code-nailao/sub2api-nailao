@@ -4298,7 +4298,33 @@ class HoldTest(unittest.TestCase):
         self.assertIn("identity of held serving", error)
         self.assertEqual([], self.ops.mutations)
         self.assertTrue(self.ops.containers[name]["State"]["Running"])
-        self.assertEqual("aborting", self.state()["in_progress"]["phase"])
+        self.assertEqual(held, self.state()["in_progress"])
+
+    def test_resume_with_a_removed_candidate_keeps_the_pause(self):
+        held = self.hold()
+        del self.ops.containers[held["target"]["containers"]["serving"]]
+        saved = Path(self.cfg.state_file).read_bytes()
+        self.ops.mutations.clear()
+        result, error = self.cli("resume")
+        self.assertEqual(1, result)
+        self.assertIn("held serving is missing", error)
+        self.assertIn("Pause retained", error)
+        self.assertEqual([], self.ops.mutations)
+        self.assertEqual(saved, Path(self.cfg.state_file).read_bytes())
+
+    def test_status_with_unreadable_pause_timestamp_still_reports_candidate(self):
+        self.hold()
+        for invalid in (None, "not a timestamp", "2020-01-01T00:00:00"):
+            with self.subTest(invalid=invalid):
+                state = self.state()
+                state["in_progress"]["held_at"] = invalid
+                deploy.save_state(self.cfg, state)
+                saved = Path(self.cfg.state_file).read_bytes()
+                progress = deploy.status(self.cfg, self.ops)["in_progress"]
+                self.assertIsNone(progress["age_seconds"])
+                self.assertIn("pause age is unknown", progress["warning"])
+                self.assertTrue(progress["live_containers"]["serving"]["ready"])
+                self.assertEqual(saved, Path(self.cfg.state_file).read_bytes())
 
     def test_status_and_watch_distinguish_a_pause_after_restart_from_a_failed_release(self):
         held = self.hold()
