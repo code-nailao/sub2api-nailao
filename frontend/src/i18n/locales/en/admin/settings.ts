@@ -787,6 +787,8 @@ export default {
         enabledHint: 'Enable or disable the payment system',
         enabledPaymentTypes: 'Enabled Providers',
         enabledPaymentTypesHint: 'Disabling a provider will also disable its instances.',
+        usdtNetworkCheckout: 'USDT networks accepting new orders',
+        usdtNetworkCheckoutHint: 'After saving, switched-off networks stop accepting new orders. A network must also be supported by an enabled provider instance. Existing orders can still be verified and completed.',
         findProvider: 'Looking for a suitable EasyPay provider?',
         minAmount: 'Minimum Amount',
         maxAmount: 'Maximum Amount',

@@ -671,6 +671,7 @@ export interface SystemSettings {
   payment_order_timeout_minutes: number;
   payment_max_pending_orders: number;
   payment_enabled_types: string[];
+  payment_paused_usdt_networks?: string[];
   payment_balance_disabled: boolean;
   payment_balance_recharge_multiplier: number;
   payment_subscription_usd_to_cny_rate: number;
@@ -1003,6 +1004,7 @@ export interface UpdateSettingsRequest {
   payment_order_timeout_minutes?: number;
   payment_max_pending_orders?: number;
   payment_enabled_types?: string[];
+  payment_paused_usdt_networks?: string[];
   payment_balance_disabled?: boolean;
   payment_balance_recharge_multiplier?: number;
   payment_subscription_usd_to_cny_rate?: number;

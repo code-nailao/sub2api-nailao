@@ -606,10 +606,11 @@
       "path": "backend/internal/handler/admin/payment_handler.go",
       "features": [
         "verified_native_payment",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "a681e2bfe2e1d3a82d400acf54851a310847ad139ad17aaf52a86fa16455e1ce",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "812469e0d005176154341d1581f0cccf7541a24d730e27b23dd0ebb22b14167d",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Returns the paused USDT network list to administrators without exposing it through the user payment configuration response."
     },
     {
       "path": "backend/internal/handler/admin/setting_handler.go",
@@ -617,10 +618,11 @@
         "group_service_tier_pricing",
         "monitor_timing",
         "model_plaza_cn_note",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "b3e2315e3b56301ae04e675e53d38f5511c2c53355e23fed2841c7940ca6fef0",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Returns the recommended-group settings in the admin settings read."
+      "sha256": "a8463d88123b05acd2eee4c9b428245b4bddcc5eb2e55c1ac00f28637265f2cd",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Returns the recommended-group settings in the admin settings read. Reads the saved per-network USDT checkout pauses separately from the legacy provider selection list."
     },
     {
       "path": "backend/internal/handler/admin/setting_handler_audit.go",
@@ -661,10 +663,11 @@
       "features": [
         "monitor_timing",
         "model_plaza_cn_note",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "ac14bf2a1f6b3fdd780a4a852e3e5d6c0303f60a0725a7027f628132dbcb2578",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Accepts the recommended-group settings as optional fields: omitted or null keeps the stored value, an empty list or string clears it, and the list is normalized on write."
+      "sha256": "cd29007d3e9455081b866eaf6c2a4c417637390e03ad55300f9eac9688d50d5f",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Accepts the recommended-group settings as optional fields: omitted or null keeps the stored value, an empty list or string clears it, and the list is normalized on write. Saves and returns the optional USDT new-order pause list; omission retains the current list and an empty list clears it."
     },
     {
       "path": "backend/internal/handler/admin/sources_openai_manual_refresh_test.go",
@@ -826,10 +829,11 @@
         "group_service_tier_pricing",
         "monitor_timing",
         "model_plaza_cn_note",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "bddbf4891214fce47eb3bd4dac2c89325a67ec856158cc2fa31142d229996991",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin and public settings DTOs."
+      "sha256": "7e4d4895e4814939076887565cbc9472b6b55cfda83a8785382611589d711555",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin and public settings DTOs. Projects the saved USDT checkout pause list to administrators."
     },
     {
       "path": "backend/internal/handler/dto/types.go",
@@ -1142,10 +1146,11 @@
       "path": "backend/internal/payment/acceptance/native_postgres_test.go",
       "features": [
         "verified_native_payment",
-        "easypay_v1_verified_settlement"
+        "easypay_v1_verified_settlement",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "a1c104b164a443b30824628db56a0ca990ef8326910661378d8b569a0efd442d",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "702e9d7faad4fab689577b2451e7701fe37668a34e1bbd177a9059d5000e8c0f",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Verifies in isolated PostgreSQL with a simulated gateway that a paused network is hidden and rejected, an alternate network still creates orders, and an old order is settled once under its original snapshot."
     },
     {
       "path": "backend/internal/payment/bepusdt.go",
@@ -3985,10 +3990,11 @@
       "path": "backend/internal/service/payment_config_limits.go",
       "features": [
         "payment_method_display_names",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "2c000c8157de7c7fc4204b1599640a74462a9ba88fa56edbd937f019d41d44a1",
-      "reason": "Uses the fork’s payment display name resolver in the existing method limits response, preserving provider selection, currency and limit behavior. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "da7bc5928da16c818e9397236cbca2303c98981e9b395a130eea7856939c2abe",
+      "reason": "Uses the fork’s payment display name resolver in the existing method limits response, preserving provider selection, currency and limit behavior. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Filters paused USDT networks from checkout and method limits before computing their combined amount range."
     },
     {
       "path": "backend/internal/service/payment_config_providers.go",
@@ -4023,10 +4029,11 @@
       "features": [
         "verified_native_payment",
         "payment_method_recharge_policy",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "4e92de9922cd9fff0485f5c45c52891d3aadd7419fd4bf5e91a16f68edbbcf22",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps accepted checkouts verifiable when local persistence fails and prevents late creation failures from overwriting confirmed payment states."
+      "sha256": "9171356578f28a36c3ea3f277ffb7b1a2776f1dc5dbaa5052ae59a85bda110e4",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps accepted checkouts verifiable when local persistence fails and prevents late creation failures from overwriting confirmed payment states. Checks the network pause for new order and quote validation and rechecks a subscription under its local order transaction."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle.go",
@@ -4975,10 +4982,11 @@
       "path": "frontend/src/api/admin/payment.ts",
       "features": [
         "verified_native_payment",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "6a0941b7c8a68b3da721cdfeba6d66cb249a8c6b40a09cd91952037ed736ea80",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "70b93fb3b10463f94d5feb1c5eeec820ca5b6c49cd6cb1b25352727060d31ad1",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Types the optional USDT network pause list on payment configuration requests and responses."
     },
     {
       "path": "frontend/src/api/admin/settings.ts",
@@ -4986,10 +4994,11 @@
         "group_service_tier_pricing",
         "monitor_timing",
         "model_plaza_cn_note",
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "76c4422aab7685b7c231f73fb14c28945f7729fcca6eb9d122ffd0d278855600",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types."
+      "sha256": "8f6dabcf0bb1567e1cb6d0b01ba462713a39a45be0e562465aaab3c42b388f12",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Types the optional USDT network pause list on system settings requests and responses."
     },
     {
       "path": "frontend/src/api/channelMonitorV2.ts",
@@ -5437,10 +5446,11 @@
     {
       "path": "frontend/src/components/payment/PaymentProviderList.vue",
       "features": [
-        "payment_method_display_names"
+        "payment_method_display_names",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "fbb5bc95d69e0c56dc8482c9aa0a4013a10fe812d2d535b5e70ce5f0ce81645d",
-      "reason": "Enables the native USDT provider card for editing when a supported network is globally enabled."
+      "sha256": "ecc2071e6b2d83294ea680dda83252a678f808788bb2213a223d2f465ed3cb84",
+      "reason": "Enables the native USDT provider card for editing when a supported network is globally enabled. Keeps native USDT provider instances editable when their networks stop taking new orders."
     },
     {
       "path": "frontend/src/components/payment/PaymentStatusPanel.vue",
@@ -5475,10 +5485,11 @@
       "path": "frontend/src/components/payment/__tests__/PaymentProviderList.spec.ts",
       "features": [
         "payment_method_display_names",
-        "payment_ethereum_option"
+        "payment_ethereum_option",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "cbedf492676421888c78b06ad334474a3977959071e3cec39087994cb2fa71ad",
-      "reason": "Exercises native USDT card editability and forwarding of the edit action when a supported network is enabled. Allows native provider editing when Ethereum is an enabled supported network."
+      "sha256": "05057de7e627d9a29f606e5727cf0bdd2004bfdd6cae2897c0c7041987538033",
+      "reason": "Exercises native USDT card editability and forwarding of the edit action when a supported network is enabled. Allows native provider editing when Ethereum is an enabled supported network. Checks that native USDT provider editing is independent of the legacy enabled types list."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentStatusPanel.spec.ts",
@@ -6019,10 +6030,11 @@
         "shared_recommendation_scope",
         "payment_method_display_names",
         "payment_method_recharge_policy",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "79daaf5601588b18c9064e5ec2a4c56cc033566f772f8d5276419a22c2af03ab",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
+      "sha256": "221e5b4c7965ea64c0aae0e392247e2c602295b4473f565c6378ce0810b3caa2",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -6157,10 +6169,11 @@
         "shared_recommendation_scope",
         "payment_method_display_names",
         "payment_method_recharge_policy",
-        "easypay_v2_verified_settlement"
+        "easypay_v2_verified_settlement",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "26f9dc63ac4b25c84b94c869e480bc566ea73233289d20e6e64484f51fbe1528",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes."
+      "sha256": "f824b490141bd6da968dd3cf417e3245c1be92200a469891747b451a180904ef",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -6507,10 +6520,11 @@
         "key_recommended_groups",
         "model_plaza_reference_prices",
         "payment_method_recharge_policy",
-        "payment_ethereum_option"
+        "payment_ethereum_option",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "d9ace1513e324db60c9c35dd545e5234b081ebbae9c7f13eff5e7dbe19cfc634",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation."
+      "sha256": "6b0158a477beee7384c95830b36394c9394ee5280f7b6d3c00c04abc2adc7125",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -6551,10 +6565,11 @@
       "features": [
         "monitor_timing",
         "key_recommended_groups",
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_usdt_network_checkout_pause"
       ],
-      "sha256": "00f1e24b89f0d648759b46b505b748a1b46f60e5d8c2e5a46982dd1a6216f1dc",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "4370ddeccc51ad5f56f30b731f43cfcd02e1d232f9fb2ce29f6af8a37134518a",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance."
     },
     {
       "path": "frontend/src/views/admin/orders/AdminOrdersView.vue",
@@ -6960,10 +6975,11 @@
     {
       "path": "backend/internal/service/payment_config_service.go",
       "features": [
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_usdt_network_checkout_pause"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
-      "sha256": "2eb70af4abb4df093bfd3815de519aec86331fcd6e9898b2b8eda53658944150"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Stores and loads the per-network USDT checkout pause list independently of the legacy provider selection list.",
+      "sha256": "2e0d4342b89522f2cb10edb4139c0c1d61630151b43458975db64cb22990f4fe"
     },
     {
       "path": "backend/internal/service/payment_fulfillment_test.go",
@@ -6976,10 +6992,11 @@
     {
       "path": "backend/internal/service/sources_payment_checkout_postgres_test.go",
       "features": [
-        "payment_method_recharge_policy"
+        "payment_method_recharge_policy",
+        "payment_usdt_network_checkout_pause"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote.",
-      "sha256": "b2232411aaa0652ce6902ee4a0c6bc5b8891d25009c7a6112528544f50389554"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that a network paused while checkout waits for the provider row is rejected before a new order is committed.",
+      "sha256": "25390919c2a948e5c5402c263fee0eb998f3ee43ce20c235566b5f5b1e10c6db"
     },
     {
       "path": "backend/internal/service/sources_payment_checkout_test.go",
@@ -7340,6 +7357,22 @@
       ],
       "sha256": "c695c39f21d53f20c894c2ac8fed77170e13b371999e35a3248239307c24adc8",
       "reason": "Chinese copy for the upstream wallet overview page."
+    },
+    {
+      "path": "backend/internal/service/sources_payment_usdt_network_pause.go",
+      "sha256": "cf5f0c1a5ed47a25c00718598e33181f858e3b6e45dde5670f73a1e76b7eba49",
+      "features": [
+        "payment_usdt_network_checkout_pause"
+      ],
+      "reason": "Defines independent, default-empty USDT network pauses, checks known network aliases without changing existing order methods, and rechecks subscription checkout before the local order commit."
+    },
+    {
+      "path": "backend/internal/service/sources_payment_usdt_network_pause_test.go",
+      "sha256": "694262d8d1c7e185e4a36512854eb9535d29e0db139e8f5b39607212d888eb92",
+      "features": [
+        "payment_usdt_network_checkout_pause"
+      ],
+      "reason": "Verifies default compatibility, alias matching, validation, omission, explicit clearing and consistent checkout limits for per-network USDT pauses."
     }
   ],
   "scope": [

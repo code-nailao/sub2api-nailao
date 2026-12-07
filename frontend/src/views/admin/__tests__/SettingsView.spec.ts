@@ -1272,6 +1272,40 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(payload).not.toHaveProperty("payment_visible_method_wxpay_source");
     expect(payload).not.toHaveProperty("payment_visible_method_alipay_enabled");
     expect(payload).not.toHaveProperty("payment_visible_method_wxpay_enabled");
+    expect(payload?.payment_paused_usdt_networks).toBeUndefined();
+  });
+
+  it("saves only the selected USDT network pause without editing any provider instance", async () => {
+    const legacyEnabledTypes = ["usdt_bsc", "usdt_arbitrum", "easypay"];
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, payment_enabled_types: legacyEnabledTypes });
+    const wrapper = mountView();
+    await flushPromises();
+    await openPaymentTab(wrapper);
+
+    const group = wrapper.get('[aria-label="admin.settings.payment.usdtNetworkCheckout"]');
+    const bsc = group.findAll("button").find((button) => button.text() === "USDT · BSC")!;
+    const arbitrum = group.findAll("button").find((button) => button.text() === "USDT · Arbitrum")!;
+    expect(bsc.attributes("aria-pressed")).toBe("true");
+    await bsc.trigger("click");
+    expect(bsc.attributes("aria-pressed")).toBe("false");
+    expect(arbitrum.attributes("aria-pressed")).toBe("true");
+    expect(updateProvider).not.toHaveBeenCalled();
+    expect(updateSettings).not.toHaveBeenCalled();
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      payment_enabled_types: legacyEnabledTypes,
+      payment_paused_usdt_networks: ["usdt_bsc"],
+    }));
+    expect(bsc.attributes("aria-pressed")).toBe("false");
+
+    await bsc.trigger("click");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ payment_paused_usdt_networks: [] }));
+    expect(updateProvider).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
   it("submits the admin recharge affiliate rebate setting", async () => {

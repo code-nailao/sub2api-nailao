@@ -22,10 +22,23 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 	}
 	typeInstances := pcGroupByPaymentType(instances)
 	typeInstances = s.pcApplyEnabledVisibleMethodInstances(ctx, typeInstances, instances)
+	var paused []string
+	for method := range typeInstances {
+		if checkoutUSDTNetwork(method) != "" {
+			paused, err = readPausedUSDTNetworks(ctx, s.settingRepo)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	resp := &MethodLimitsResponse{
 		Methods: make(map[string]MethodLimits, len(typeInstances)),
 	}
 	for pt, insts := range typeInstances {
+		if !usdtNetworkAcceptsOrders(pt, paused) {
+			continue
+		}
 		currency, ok := s.pcAggregateMethodCurrency(insts)
 		if !ok {
 			continue
@@ -91,6 +104,10 @@ func (s *PaymentConfigService) pcApplyEnabledVisibleMethodInstances(ctx context.
 
 // GetMethodLimits returns per-payment-type limits from enabled provider instances.
 func (s *PaymentConfigService) GetMethodLimits(ctx context.Context, types []string) ([]MethodLimits, error) {
+	paused, err := s.pausedUSDTNetworksForMethods(ctx, types)
+	if err != nil {
+		return nil, err
+	}
 	instances, err := s.entClient.PaymentProviderInstance.Query().
 		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
 	if err != nil {
@@ -98,6 +115,9 @@ func (s *PaymentConfigService) GetMethodLimits(ctx context.Context, types []stri
 	}
 	result := make([]MethodLimits, 0, len(types))
 	for _, pt := range types {
+		if !usdtNetworkAcceptsOrders(pt, paused) {
+			continue
+		}
 		var matching []*dbent.PaymentProviderInstance
 		for _, inst := range instances {
 			if payment.InstanceSupportsType(inst.SupportedTypes, pt) {
@@ -114,6 +134,15 @@ func (s *PaymentConfigService) GetMethodLimits(ctx context.Context, types []stri
 		result = append(result, ml)
 	}
 	return result, nil
+}
+
+func (s *PaymentConfigService) pausedUSDTNetworksForMethods(ctx context.Context, methods []string) ([]string, error) {
+	for _, method := range methods {
+		if checkoutUSDTNetwork(method) != "" {
+			return readPausedUSDTNetworks(ctx, s.settingRepo)
+		}
+	}
+	return nil, nil
 }
 
 func (s *PaymentConfigService) ValidateMethodCurrencyConsistency(ctx context.Context, paymentType string) (string, error) {
