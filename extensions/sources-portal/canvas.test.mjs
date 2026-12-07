@@ -157,7 +157,8 @@ test('saving an own-key connection from the empty state connects to it', async (
   assert.equal(connections(f)[0].options.body.group_id, CUSTOM_ID);
   f.loaded(); await f.ack();
   assert.equal(f.frame.hidden, false);
-  // Removing it leaves nothing to connect to, and no second authorization.
+  // A new dialog removes the connection; the previous save callback retired.
+  f.elements['#canvas-own-key'].onclick();
   f.state.custom = 'available';
   f.settings.at(-1).onSaved(false);
   await flush(); await flush();
@@ -300,4 +301,68 @@ test('non-stale connection failures keep the released wording', async () => {
   await flush();
   assert.equal(f.settings.length, 0);
   assert.equal(connections(f).length, 2);
+});
+
+test('a Canvas restart cancels an old task restore and starts a new configuration delivery', async () => {
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const f = await fixture({ custom: 'configured', connection: (options, config) => options.body.restore_only
+    ? pending : { ok: true, status: 200, data: config(options.body.group_id) } });
+  f.host(); f.send({ type: 'sub2api:canvas-ready' }); await f.ack();
+  const earlier = f.last('sub2api:media-studio-config').payload.requestId;
+  const restore = { type: 'sub2api:canvas-restore-connection', connectionId: `group-${CUSTOM_ID}`, requestId: '01234567-1234-1234-1234-000000000066' };
+  f.send(restore);
+  await flush();
+  f.send({ type: 'sub2api:canvas-ready' });
+  finish({ ok: false, status: 409, data: { error: 'custom_connection_needs_update', message: '重新保存' } });
+  await flush();
+  assert.equal(f.last('sub2api:canvas-restore-error'), undefined);
+  assert.notEqual(f.last('sub2api:media-studio-config').payload.requestId, earlier);
+  await f.ack();
+  assert.equal(f.document.body.dataset.state, 'ready');
+});
+
+test('Canvas restart preserves its last confirmed group while a new selection is pending', async () => {
+  let finish;
+  const response = new Promise((resolve) => { finish = resolve; });
+  const f = await fixture({ connection: (options, config) => options.body.group_id === 26 ? { ok: true, data: config(26) } : response });
+  f.send({ type: 'sub2api:canvas-ready' });
+  await f.ack();
+  const old = f.last('sub2api:media-studio-config').payload.requestId;
+  // The first load can arrive after the client confirmed its configuration.
+  f.loaded();
+  assert.equal(f.last('sub2api:media-studio-config').payload.requestId, old);
+  f.select.value = '27';
+  const selecting = f.select.onchange();
+  f.send({ type: 'sub2api:canvas-ready' });
+  finish({ ok: false, status: 503 });
+  await selecting;
+  assert.equal(f.select.value, '26');
+  assert.notEqual(f.last('sub2api:media-studio-config').payload.requestId, old);
+  await f.ack({ requestId: old });
+  assert.equal(f.frame.hidden, true);
+  await f.ack();
+  f.loaded();
+  assert.equal(f.frame.hidden, false);
+  assert.equal(f.document.body.dataset.state, 'ready');
+  assert.equal(connections(f).length, 2);
+});
+
+test('Canvas ignores metadata and settings completions from before the latest ready', async () => {
+  let finish, reads = 0;
+  const response = new Promise((resolve) => { finish = resolve; });
+  const f = await fixture({ groupsResponse: () => ++reads === 1 ? { ok: true, data: {
+    user_id: 9, canvas_url: 'https://canvas.example/infinite/canvas', main_origin: 'https://main.example',
+    custom: { group_id: CUSTOM_ID, enabled: true, configured: true }, groups: [{ id: 26, name: 'Images' }],
+  } } : response });
+  f.send({ type: 'sub2api:canvas-ready' }); await f.ack();
+  f.elements['#canvas-custom'].onclick();
+  [...f.timers.values()].find((entry) => entry.delay === 30000).callback();
+  f.send({ type: 'sub2api:canvas-ready' }); await f.ack();
+  f.settings.at(-1).onSaved(true);
+  finish({ ok: false, status: 503 });
+  await flush();
+  assert.equal(reads, 2);
+  assert.equal(f.document.body.dataset.state, 'ready');
+  assert.equal(f.frame.hidden, false);
 });

@@ -419,3 +419,84 @@ test('non-stale connection failures keep the released wording', async () => {
   assert.equal(f.settings.length, 0);
   assert.equal(f.calls.filter((call) => call.path.endsWith('/connection')).length, 2);
 });
+
+test('a new Studio ready before iframe load abandons the old custom selection and restores the acknowledged group', async () => {
+  let finish;
+  const deferred = new Promise((resolve) => { finish = resolve; });
+  const f = await fixture({ custom: 'configured', connection: (options, config) => options.body.group_id === CUSTOM_ID
+    ? deferred : { ok: true, status: 200, data: config(options.body.group_id) } });
+  const oldShell = await f.integrate();
+  const old = { type: 'sub2api:image-studio-select-group', version: 1, requestId: 'old-studio-selection', revision: oldShell.revision, groupId: CUSTOM_ID };
+  f.send(old);
+  await flush();
+  const before = f.studioMessages.length;
+  f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
+  finish(staleConnection);
+  await flush();
+  assert.equal(f.studioMessages.slice(before).some((m) => m.requestId === old.requestId), false);
+  const bootstrap = f.last('sub2api:image-studio-config');
+  assert.equal(bootstrap.payload.selectedConnectionId, 'group-26');
+  assert.equal(bootstrap.requestId, undefined);
+  await f.ackConnection();
+  const recovered = await f.ackShell();
+  assert.equal(recovered.selectedGroupId, 26);
+  assert.equal(f.retry.textContent, '重试连接');
+  assert.equal(f.document.body.dataset.state, 'ready');
+});
+
+test('Studio repeated startup ready and a late iframe load do not replay an acknowledged connection', async () => {
+  const f = await fixture();
+  const ready = { type: 'sub2api:image-studio-shell-ready', version: 1 };
+  f.send(ready);
+  await f.ackConnection();
+  const old = await f.ackShell();
+  // The published client's initialized effect queues the second ready after
+  // the queued shell's ACK, even if a resource is still delaying iframe load.
+  f.send(ready);
+  const current = await f.ackShell();
+  assert.ok(current.revision > old.revision);
+  const count = f.studioMessages.length;
+  f.frame.dispatchEvent(new Event('load'));
+  assert.equal(f.studioMessages.length, count);
+  assert.equal(f.frameSets, 1);
+  assert.equal(connections(f), 1);
+  assert.equal(f.frame.hidden, false);
+  assert.equal(f.document.body.dataset.state, 'ready');
+});
+
+test('Studio restart retires an ACK waiting for session validation', async () => {
+  let release, hold = false;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const f = await fixture({ session: async () => { if (hold) await gate; } });
+  const oldShell = await f.integrate();
+  f.send(select(27, oldShell.revision, 'old-session-ack-0001'));
+  await flush();
+  hold = true;
+  const oldAck = f.ackConnection();
+  f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
+  release();
+  await oldAck;
+  assert.equal(f.values.get('sources:studio:last-group:9'), '26');
+  assert.equal(f.last('sub2api:image-studio-shell-config').selectedGroupId, 26);
+  assert.equal(f.last('sub2api:image-studio-select-group-result'), undefined);
+});
+
+test('Studio restart retires a pending metadata poll and an old settings callback', async () => {
+  let finish, reads = 0;
+  const gate = new Promise((resolve) => { finish = resolve; });
+  const groups = { user_id: 9, groups: [{ id: 26, name: 'Images' }], studio_url: 'https://studio.example', main_origin: 'https://main.example',
+    custom: { group_id: CUSTOM_ID, setup_id: SETUP_ID, enabled: true }, viewer: { balance: 1 } };
+  const f = await fixture({ groupsResponse: () => ++reads === 1 ? { ok: true, data: groups } : gate });
+  const shell = await f.integrate();
+  f.send(select(SETUP_ID, shell.revision, 'old-custom-save-0001'));
+  const poll = [...f.timers.values()].find((entry) => entry.delay === 30000).callback();
+  f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
+  f.settings.at(-1).onSaved(true);
+  finish({ ok: true, data: { ...groups, groups: [], viewer: { balance: 999 } } });
+  await poll;
+  assert.equal(f.state.reloads, 0);
+  assert.equal(f.values.get('sources:studio:last-group:9'), '26');
+  const fresh = await f.ackShell();
+  assert.equal(fresh.selectedGroupId, 26);
+  assert.equal(fresh.viewer.balance, 1);
+});
