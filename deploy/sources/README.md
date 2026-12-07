@@ -52,7 +52,7 @@ ssh <host> 'sudo -n journalctl -fu sources-deploy'
 | 静态资源 | `-export-web-assets`：把新版本资源追加到固定目录（不删除、不覆盖） | 退出 |
 | 启动新 serving | 目标槽位的单个 serving 容器，等待就绪 | 删除新容器，退出 |
 | 后台交接 | 旧后台收到一次 SIGTERM。支持只读排空的旧后台继续提供普通管理读接口，旧版本可能中断管理读。工具定期复查定时备份状态，查询失败时退避重试。Docker 确认旧后台退出或容器已移除后，新后台才启动并持锁就绪 | 发送 SIGTERM 返回失败后，Docker 和运行态查询共用 30 秒确认窗口。确认发出停止信号后，若常规等待和适用的备份等待均已到期，则用同一个 30 秒窗口确认退出并尝试恢复。到期仍无法恢复时，工具保留失败原因并释放发布锁 |
-| 切流 | 重写 `00-sources-main-upstreams.conf`，`nginx -t`，reload 一次 | `nginx -t` 失败：恢复原文件，把后台交还旧版本 |
+| 切流 | 重写 `00-sources-main-upstreams.conf`，`nginx -t`，reload 一次 | `nginx -t` 失败：恢复原文件；首次写入时删除被拒绝的新文件；不会 reload |
 | 守护 | 5 分钟：新主实例就绪、无重启和 OOM、内存不超过上限 70% 且 30 秒内涨幅不超过 4GiB、公网健康、Nginx 连不上新端口的次数 | 流量切回旧槽位，后台交还旧版本，新 serving 停止并保留供排查 |
 | 退役 | 旧 serving 重启策略改为 `no`，排空，发 SIGTERM，不等待 | — |
 
@@ -76,7 +76,9 @@ ssh <host> 'sudo -n /opt/sources-deploy/bin/deploy.py status'
 
 如果 `status` 里显示 `in_progress.phase=held`，使用 `resume` 完成发布，或用 `abort` 移除候选实例。`phase=aborting` 时，检查剩余容器后重试 `abort`。启动暂停、演练和验证步骤见[暂停发布](../../docs/sources/DEPLOY.md#暂停发布)。
 
-发布因错误或中断留下 `in_progress` 时，下一次 `main` 会拒绝执行。先用 `status` 和 `docker ps` 确认现场，处理完后再把 `state.json` 的 `in_progress` 清空。`FAILED AND NOT RESTORED` 时原因写在 `in_progress.failed`。`status` 里的 `restart_policy` 可用来确认容器的重启策略。
+发布因错误或中断留下 `in_progress` 时，下一次 `main` 或 `rollback` 都会拒绝执行。先用 `status` 和 `docker ps` 确认现场，处理完后再把 `state.json` 的 `in_progress` 清空。`FAILED AND NOT RESTORED` 时原因写在 `in_progress.failed`。`status` 里的 `restart_policy` 可用来确认容器的重启策略。
+
+一次性检查、迁移或导出容器的创建或清理结果无法确认时，`in_progress.one_off` 保留容器名称和操作阶段。确认这个容器的实际状态、完成清理并核对服务后，再解除发布阻塞。
 
 常规排空、备份延长和恢复等待期间，Docker 的 `inspect` 和容器列表查询共用当前期限。超过 `background_exit_timeout` 和适用的备份等待期后，状态查询、退出确认、恢复后台和清理新 serving 共用一个 30 秒恢复窗口。备份状态读不到时在窗口内重试。切流前若确认旧后台退出，就按原重启策略恢复当前槽位。若 Docker 确认旧容器已被移除，则继续交接给已准备好的目标后台。恢复就绪检查为写失败记录预留最后 5 秒。切流失败或守护失败后若进入恢复窗口，交还后台后的 serving 清理仍沿用原截止时间。清理未完成时会留下失败记录并释放发布锁。详见 [发布与部署](../../docs/sources/DEPLOY.md)。
 
