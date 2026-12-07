@@ -1,5 +1,5 @@
 {
-  "upstream": "4f41f253f4422753ce7ba16f7ad7ab5d0bdf05e5",
+  "upstream": "1ba895e11553de878f6a1f2af02f9293b5687a4b",
   "review": "This ledger lists every upstream file under backend, frontend and Dockerfile that differs from the pinned upstream baseline, including files the fork adds. Each entry records the sha256 of the exact content that was reviewed, the features that need the change, and why. Any change to a listed file, or any newly changed upstream file, must update this ledger in the same change.",
   "files": [
     {
@@ -127,8 +127,8 @@
         "upstream_022_request_speed_root_upstream_integration",
         "account_wallet_overview"
       ],
-      "sha256": "de5593df99d1bd3110f40badd27785bf1cb701de23134dd55877470e24b451c3",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service."
+      "sha256": "8b9d8e645f642b9b387a2466e207873d4677e231ab72296b7590054a3a7f6a91",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/cmd/server/wire_gen_test.go",
@@ -238,8 +238,8 @@
       "features": [
         "monitor_v1_ordering"
       ],
-      "sha256": "479fe047d978004af91bc7c81f61ade6b46e627f091c3f250316d5a361e4e922",
-      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Generated Ent code for the schema change."
+      "sha256": "70f6259359595a11be5a3c1eb89a810d5152dce5db912fc00bdeee8911328e7a",
+      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Generated Ent code for the schema change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/ent/channelmonitor/where.go",
@@ -330,8 +330,8 @@
         "upstream_022_request_speed_data",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "e46fe6e77908b3cfd7f27ecb7de46c50fd7144c516beff7c7b2c8db3c0db4196",
-      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Generated Ent code for the schema change. Generated schema adds the defaulted cache TTL mode column and adjusts existing field indexes without changing their meaning."
+      "sha256": "646aebe8142dad9e73bbbfba1f28692c0809ea01486905e7c087ba94f5472809",
+      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Generated Ent code for the schema change. Generated schema adds the defaulted cache TTL mode column and adjusts existing field indexes without changing their meaning. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/ent/mutation.go",
@@ -382,8 +382,8 @@
       "features": [
         "monitor_v1_ordering"
       ],
-      "sha256": "51dd4e5b2ab2812b256baff8cd06e5d336d833170514099b576e707d6c832180",
-      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Ent schema definition for the added fields."
+      "sha256": "8431688d08935c7c2ec69c88ee6005f45f156adc10fab3861bc61a8382da0dff",
+      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Ent schema definition for the added fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/ent/schema/group.go",
@@ -475,8 +475,8 @@
       "features": [
         "grok_content_rejection_billing"
       ],
-      "sha256": "6a1f8ca75c30e1005684e7e6d82c579c304a6d3d69d27aed5623bc955d1bad7f",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file reads an optional legacy profile id from private configuration."
+      "sha256": "c6ed330c52662724aec27c6cc0b9f688e1cf4e2abad11e2ffc4b2ba653b5b24b",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file reads an optional legacy profile id from private configuration. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/config/media_engine_legacy_name_test.go",
@@ -521,8 +521,8 @@
     },
     {
       "path": "backend/internal/handler/admin/account_handler.go",
-      "sha256": "9add22564c2c52cdbb9029be25a80f1bd9cb9ede68e5b18fc3ad1e4ec9592d68",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service.",
+      "sha256": "f86c6715a4b40a3de260c8c3ae47f70c696202dda073d5eb7a4d1cdbd112cd94",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
       "features": [
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_data",
@@ -564,8 +564,8 @@
         "channel_monitor_usage_group",
         "monitor_v1_ordering"
       ],
-      "sha256": "83d7a8d798f8b2ae91d019b1744bd80c2501e8dceff9e138902efd1df553e751",
-      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material."
+      "sha256": "e922611c32fd77f25afeac307c01c476d1c61db91d588520bb5d916b8bc059d5",
+      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/admin/channel_monitor_sort.go",
@@ -746,8 +746,8 @@
       "features": [
         "group_service_tier_pricing"
       ],
-      "sha256": "8aa47ca84214d9aca4886a439476580b45a0f6027a088c4a65a20b20e7278e8d",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages."
+      "sha256": "6c59684f299e705178ca84460ebbb6414abc4d3c051dbcfefde0ca27ec502cbc",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/deepseek_chat_tool_filter_test.go",
@@ -809,8 +809,8 @@
         "upstream_022_request_speed_data",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "b3f57670858f86037e9f816058fffe1168bc1aa97002ff8bcc7ca562e7836dfe",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Maps the saved Key cache TTL mode into the existing user-facing Key DTO."
+      "sha256": "70ffcc42ad962f566d44b7587a47fa361bc10e176b46ce69a51d5faa1153a422",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Maps the saved Key cache TTL mode into the existing user-facing Key DTO. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/dto/request_speed_test.go",
@@ -869,24 +869,24 @@
       "features": [
         "deepseek_tool_discovery"
       ],
-      "sha256": "f6e0a1f245c3eb36839b4aeda3265b1f433d00d216cd1de792eff6565a0ad267",
-      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths."
+      "sha256": "db79df73c66b1d70841a1b8beb4c8c47978abc8b1e85862147d9c3d59c15669c",
+      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/gateway_helper.go",
       "features": [
         "paid_submission_no_replay"
       ],
-      "sha256": "03ec6721dc93908e956217399f05d9b90e8162971fe1b5fc0a254480fbe55dce",
-      "reason": "Sends the opted-in retry header before the initial queue heartbeat commits the response."
+      "sha256": "97e54c1277e7a089491e9d76136ad7c1eaf49f68fbaf8031bbe9350ed54ffd63",
+      "reason": "Sends the opted-in retry header before the initial queue heartbeat commits the response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/grok_media.go",
       "features": [
         "grok_content_rejection_billing"
       ],
-      "sha256": "84cbff308bd2e43fc57a5c2b63b7ed60df8939ff123953fdea71b13475f9a04e",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks."
+      "sha256": "abdf3f6772fc8dc581e073e35352bf463d068222751ec411b87624fbadebe6aa",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/grok_media_rejection.go",
@@ -963,8 +963,8 @@
         "deepseek_builtin_tools",
         "grok_content_rejection_billing"
       ],
-      "sha256": "61b8800ca7586ba5ddc8c671bc422b841c9edfc755adce2ec38d9027cce73fce",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Excludes local DeepSeek Chat tool validation rejections from account failure samples."
+      "sha256": "0f48de36335fc6828b2f36b82fba704a69b10b102663cbaa9ec6dfe47b9c53ed",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Excludes local DeepSeek Chat tool validation rejections from account failure samples. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/openai_deepseek_tools.go",
@@ -1000,8 +1000,8 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "6ded27809374eed3572e3b4dce009dbfcbd6e1df66b6b15f15120d9072754ec0",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response."
+      "sha256": "df6a1384bdc92f986ab4756f6c46cd7d91188edd6c108d29caa477c2a56e94e7",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go",
@@ -1013,11 +1013,11 @@
     },
     {
       "path": "backend/internal/handler/openai_images.go",
-      "sha256": "c6d413469833f8cac24fd6693502752ca337fcc2d80bdf8fa04a53372e1f1ce0",
+      "sha256": "a710bde7f680104e876cb9a5f02c4ecf1822ca3a4fb5b3ecd040a3235777e29d",
       "features": [
         "image_result_confirmation"
       ],
-      "reason": "Sets the no-retry header before a nonstream image heartbeat can commit the response, so an unconfirmed paid submission is not replayed by clients."
+      "reason": "Sets the no-retry header before a nonstream image heartbeat can commit the response, so an unconfirmed paid submission is not replayed by clients. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/openai_images_result_billing_test.go",
@@ -1135,8 +1135,8 @@
         "media_engine_native_boundary",
         "account_wallet_overview"
       ],
-      "sha256": "ac58cc589cb705c05b64dc588b0b89b8dad03aaf1c16e83aa849f049f62e7050",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler."
+      "sha256": "9b7cb29f749797ea836741f63663460dda8298e5a3e03db6cfdb96ecda18c10c",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/payment/acceptance/native_postgres_test.go",
@@ -1462,8 +1462,8 @@
     },
     {
       "path": "backend/internal/repository/account_repo.go",
-      "sha256": "f9317544797fe8f21cab0858d86e8e4445ec735365fa779b8ee1f8808574641f",
-      "reason": "Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Uses the scoped administrator transaction for conditional credential persistence and publishes the scheduler snapshot after commit. Reads within the account refresh session and commits the conditional credentials update as a single statement independent of the lock wait.",
+      "sha256": "ee0ef7ab7eaa8eadb114a8283c1ffd535431a20d2a1dacd6814fc550c7dabf2a",
+      "reason": "Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Uses the scoped administrator transaction for conditional credential persistence and publishes the scheduler snapshot after commit. Reads within the account refresh session and commits the conditional credentials update as a single statement independent of the lock wait. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
       "features": [
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_data",
@@ -1886,8 +1886,8 @@
         "deepseek_chat_transport_safety",
         "upstream_022_request_speed_root_upstream_integration"
       ],
-      "sha256": "c9b3409a4e9105ff23815a97c44465d55425a8c97cc7d5f4afd11d2c52c04df7",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Starts delivery observation before host validation and client acquisition so an observed request that never obtains a connection or attempts a write is eligible for failover."
+      "sha256": "5926e3c1b9aa538a37425e428f5c2e7f75fc42e2fd754c376634f97558defbb3",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Starts delivery observation before host validation and client acquisition so an observed request that never obtains a connection or attempts a write is eligible for failover. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/repository/http_upstream_wallet_test.go",
@@ -1943,8 +1943,8 @@
       "features": [
         "upstream_022_request_speed_data"
       ],
-      "sha256": "be7770a71fffab1d072f10d88b3aa87bc0df43014360b9ff644901743172875a",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields."
+      "sha256": "ebb9ee76dbd6ab4504d14f46e6776ef2caf7608f69df6e246cc8cf0a0225c4b0",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/repository/service_tier_persistence_integration_test.go",
@@ -1998,12 +1998,12 @@
     },
     {
       "path": "backend/internal/repository/sources_oauth_rotation_integration_test.go",
-      "sha256": "b162a1b85b072da20efd2feba78fdb493e20a051b1a55bff860db7107df30b8a",
+      "sha256": "02c48d80043b13e42379bad7358cd0ed500742a87aff9a2754d1dc544971a50f",
       "features": [
         "release_handoff_p1",
         "openai_manual_oauth_rotation"
       ],
-      "reason": "Verifies with a disposable database that conditional OpenAI credential persistence keeps a newer durable rotation when an older snapshot tries to save. Verifies conditional writes use the same transaction as the scoped account lock and are rolled back with the transaction. Verifies that rotated credentials survive request cancellation between the conditional update and the scoped refresh commit. The scoped rotation test verifies that the OAuth call runs outside a write transaction and that session locks are released after the detached write."
+      "reason": "Verifies with a disposable database that conditional OpenAI credential persistence keeps a newer durable rotation when an older snapshot tries to save. Verifies conditional writes use the same transaction as the scoped account lock and are rolled back with the transaction. Verifies that rotated credentials survive request cancellation between the conditional update and the scoped refresh commit. The scoped rotation test verifies that the OAuth call runs outside a write transaction and that session locks are released after the detached write. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/repository/sources_serving_startup.go",
@@ -2223,8 +2223,8 @@
         "key_recommended_groups",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "7d1cbe12263f684ac08f26c3c3b824179ec24c142c8b383ff8f415268b1f77ea",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. The API contract snapshot includes the deliberate added fields. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings golden contract. Covers the additive Key cache TTL response field and the inherit default in creation and paginated API contracts."
+      "sha256": "57d57d1d777edca1edc01ae6cd0d12ec0164b2191d0fb1a005acc02750dd574f",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. The API contract snapshot includes the deliberate added fields. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings golden contract. Covers the additive Key cache TTL response field and the inherit default in creation and paginated API contracts. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/server/middleware/api_key_auth.go",
@@ -2317,8 +2317,8 @@
         "deepseek_builtin_tools",
         "deepseek_tool_endpoints"
       ],
-      "sha256": "a9f7d7139a697a5ba3ea68da1b46130a1d52994cc7e921fd7c86a76c80dc7674",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Preserves standalone tool upload admission before body reads, then uses upstream duplicate field rejection after the model allowlist and before composite routing."
+      "sha256": "d2b3b9809989ca95afef1b6c79f17896bf6941410a2b7bc9d6854530c3f31783",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Preserves standalone tool upload admission before body reads, then uses upstream duplicate field rejection after the model allowlist and before composite routing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/server/routes/gateway_request_field_conflict_test.go",
@@ -2343,8 +2343,8 @@
         "deepseek_builtin_tools",
         "deepseek_tool_endpoints"
       ],
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Tests for this behaviour.",
-      "sha256": "3e6f615dc8fdc753ca076bf6e5f744d4300e974064c03c6d6f06558c0cc3befb"
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Tests for this behaviour. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "e049084d48043bee6afb228e9762b268744b82ac28f9637c93271149da3a71ac"
     },
     {
       "path": "backend/internal/server/routes/sources_deepseek_ingress_test.go",
@@ -2377,8 +2377,8 @@
       "features": [
         "upstream_022_request_speed_data"
       ],
-      "sha256": "9b1e5b9638443432c51c09dd50845ea693bcdf3c251732a4b546eddad029ca4a",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields."
+      "sha256": "9b2edc3c688841c1f69541464206305092e6eef570073769a33d7fa7da8fa0f2",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/account_group.go",
@@ -2409,8 +2409,8 @@
       "features": [
         "upstream_022_request_speed_data"
       ],
-      "sha256": "982cabbd20af2c4505a8644144a80143844c2160145903d06f81bffb30bdd366",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields."
+      "sha256": "ed9212699168c2780a9ddc5aa5d0a6d9dd1605fad2d9a375ef70b9223190715d",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/account_wallet.go",
@@ -2481,8 +2481,8 @@
         "deepseek_builtin_tools",
         "upstream_022_request_speed_data"
       ],
-      "sha256": "8ba750c7d50cb63f80383dc3352f766309e2f6a25a673d0129013e49200b7556",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields."
+      "sha256": "e65584caa7da45c3be89dbb18f968e59e6cd874be864328e5b63402973a927c5",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/admin_group.go",
@@ -2492,8 +2492,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_data"
       ],
-      "sha256": "cc60de4b1decb7fd16fd1542d88988fc9b294578dca87c7f09c3fc69ce195b6b",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields."
+      "sha256": "dd4743b9b256306d23f9d69c88333ccc0861d7b4369d9b67884f06a5686d8616",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/admin_group_duplicate.go",
@@ -2531,8 +2531,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_data"
       ],
-      "sha256": "15ae4d97ca0c60bde0054be877579966405bcde17e71c71ab9e6a8ffddc08e27",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields."
+      "sha256": "f58105357f1b1e1d08dd29b5c84d6dd5b66439b81da3738945787c0d064807bd",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/api_key.go",
@@ -2615,8 +2615,8 @@
         "upstream_022_request_speed_data",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "9ef86a14399576c2ca188cab6832a318611fce694ecabe2b430f7711884b94fe",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Validates the supported Key cache TTL modes, defaults creation to inherit and preserves omitted update fields."
+      "sha256": "221ebb204f67545f4522d090294c12e4f6cc2e077b9ec94d71c14dfaf7e227ff",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Validates the supported Key cache TTL modes, defaults creation to inherit and preserves omitted update fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/audit_log_service.go",
@@ -2726,8 +2726,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_billing"
       ],
-      "sha256": "29142f4addb9bc155e9a586df0211b6b404f0f4265876a9ec947ac36c8fa733a",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to."
+      "sha256": "f6a86566555e2f7a01690da14478e94a7375b5df8b73bc9211f9ca0464fa3f33",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/channel_available.go",
@@ -2744,16 +2744,16 @@
         "monitor_streaming",
         "monitor_timing"
       ],
-      "sha256": "dd431c6ac34ebddc3b37bc3247b327fe2d6974ba62e93e880ef1924d2151f168",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Parses a monitor probe as SSE when its overriding request body sets stream to true, checking for a terminal success event, in-stream errors, truncation and size limits for OpenAI-compatible Chat and Responses."
+      "sha256": "826024a98749ac8efa4955addbf8aa08d3a889e0869c0f35f15e42d77f60117b",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Parses a monitor probe as SSE when its overriding request body sets stream to true, checking for a terminal success event, in-stream errors, truncation and size limits for OpenAI-compatible Chat and Responses. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/channel_monitor_const.go",
       "features": [
         "monitor_timing"
       ],
-      "sha256": "92b01d4b4da3d2779f4b3d37d18f39a3a02bef78499e4e1b9d9a7f2896c79f78",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit."
+      "sha256": "02462d798a1a4fe6a5cfa39e10c677ff6db77ae0dbd7df16cf09bd6fa0b54fca",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/channel_monitor_runner.go",
@@ -2894,8 +2894,8 @@
       "features": [
         "group_service_tier_pricing"
       ],
-      "sha256": "0cddb5c5299b0eabce5644199dfe2588ef1f91e29b2a75e20b9e406008e47ce1",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages."
+      "sha256": "c5f72f7ac029ab135006c012adbbdc1f1a84b8cb6eae407242902b10825ad6e4",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/content_moderation.go",
@@ -3184,8 +3184,8 @@
         "model_plaza_cn_note",
         "key_recommended_groups"
       ],
-      "sha256": "078406f2be1455a47741b051a851973e9343bbd40cfb09c99ff4ef47659e973c",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the key_recommended_group_ids and key_recommended_label setting keys."
+      "sha256": "a0b503ca244e35bc2ee1f70d7ae906cf362c4f6a183f474013ad80ecba86693c",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the key_recommended_group_ids and key_recommended_label setting keys. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/external_log_cleanup.go",
@@ -3216,8 +3216,8 @@
       "features": [
         "key_anthropic_cache_ttl"
       ],
-      "reason": "Applies Key cache TTL to existing cache controls and passes the accepted wire-body target to streamed responses and asynchronous billing.",
-      "sha256": "432598b9b102af5004b8aef0156531a3294d900a775e99dfdc58e560fa777e39"
+      "reason": "Applies Key cache TTL to existing cache controls and passes the accepted wire-body target to streamed responses and asynchronous billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "999ccd5e25fff0f10935a7b5638e0480e1863109fab6e4135029a643931a7741"
     },
     {
       "path": "backend/internal/service/gateway_bedrock.go",
@@ -3232,24 +3232,24 @@
       "features": [
         "key_anthropic_cache_ttl"
       ],
-      "reason": "Suppresses inherited TTL injection for explicit Key modes and records the accepted wire-body target after request cleanup and retries.",
-      "sha256": "718ba1bf6f9fc6474d5812cbb55add732ba4ca2dfac9ad36c96dccaeb5b56cf2"
+      "reason": "Suppresses inherited TTL injection for explicit Key modes and records the accepted wire-body target after request cleanup and retries. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "58d0eb3d822b20b87b44eeba13312b4d0a8d0c876c2be0d9d1dfe0c9008de5bf"
     },
     {
       "path": "backend/internal/service/gateway_forward_as_chat_completions.go",
       "features": [
         "key_anthropic_cache_ttl"
       ],
-      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Chat Completions usage billing.",
-      "sha256": "eea948e3048989afa1d8510161dd3d76f8be504a21af87b161dd7772eb289a5e"
+      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Chat Completions usage billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "7714d577f9fd0bf424338074a4e65b552532d0c5b3fefb6d51ed1d757506dd5f"
     },
     {
       "path": "backend/internal/service/gateway_forward_as_responses.go",
       "features": [
         "key_anthropic_cache_ttl"
       ],
-      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Responses usage billing.",
-      "sha256": "7d376166b3979653cdf29143f7687529cbf5aafa91a65822deb645e1ac80ee0f"
+      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Responses usage billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "4aa6f053587d045bc218624bfb393d6bf6ef9f5dde4c52053a304d8e3ece4705"
     },
     {
       "path": "backend/internal/service/gateway_service.go",
@@ -3259,16 +3259,16 @@
         "deepseek_tool_discovery",
         "paid_submission_no_replay"
       ],
-      "sha256": "ae56364d8f37096dfcdbf66732a4efd853559af3a617ffeaef889059fe7bb4ea",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Adds an internal forward-result field for the cache TTL actually present on the accepted upstream request. Records whether a dedicated DeepSeek catalog has a schedulable account without a model mapping and merges the supported built-in IDs with the configured mappings for ordinary dedicated DeepSeek discovery. The shared catalog cache still provides the mapping-only projection to Composite and other existing callers. Omits the alternate scheduler retry signal for a connection reset that does not prove non-delivery."
+      "sha256": "960cdc02882b05e246b7eb405789acc6e41e5eda1d5c18a92bcda686b98c9d85",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Adds an internal forward-result field for the cache TTL actually present on the accepted upstream request. Records whether a dedicated DeepSeek catalog has a schedulable account without a model mapping and merges the supported built-in IDs with the configured mappings for ordinary dedicated DeepSeek discovery. The shared catalog cache still provides the mapping-only projection to Composite and other existing callers. Omits the alternate scheduler retry signal for a connection reset that does not prove non-delivery. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/gateway_upstream_request.go",
       "features": [
         "key_anthropic_cache_ttl"
       ],
-      "reason": "Uses the isolated Key cache TTL helper after existing request cleanup, without creating cache breakpoints.",
-      "sha256": "d0958eba21daecae9230bf3012c0ab71cce3b609be1907be954d16cc9980c3f3"
+      "reason": "Uses the isolated Key cache TTL helper after existing request cleanup, without creating cache breakpoints. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "8deeae0440bef7ce5906f10cc1cb88cfa07d71d6db5cea1b29a3494ca7844eb8"
     },
     {
       "path": "backend/internal/service/gateway_upstream_response.go",
@@ -3288,8 +3288,8 @@
         "upstream_022_request_speed_billing",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "c42a95bfdee9142068421c35be127d36e2a481e8fb4351a46ff4842431c83ec4",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Resolves Key, account and global TTL precedence for billing; explicit modes require the accepted wire-body target and leave cache-read usage unchanged."
+      "sha256": "f09dbb2345bed9d3255d414b8da45cf64eaff36555071e556ef3970fffe95795",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Resolves Key, account and global TTL precedence for billing; explicit modes require the accepted wire-body target and leave cache-read usage unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/gemini_cached_content.go",
@@ -3491,8 +3491,8 @@
       "features": [
         "group_service_tier_pricing"
       ],
-      "sha256": "ef97e67df01b47e7d009c034db45c350b10f34a45cbe31ca32c896c1502f29df",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages."
+      "sha256": "725261241bcc8a0cf30a4653e69d878a7e588e2cc747529ca624ba858279e5ac",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/oauth_refresh_api.go",
@@ -3512,19 +3512,19 @@
     },
     {
       "path": "backend/internal/service/ollama_cloud_usage.go",
-      "sha256": "68cb4e4f4707e95ccf323e19df63978e723b66141e2b095b30c31a65227053b3",
+      "sha256": "86a02bf19c103e5731ceab8aef6502b3a88ce5ff17808840abbc8fa0b85f8240",
       "features": [
         "native_process_lifecycle"
       ],
-      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services."
+      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_account_scheduler.go",
       "features": [
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "c6a2d9cef4d74524bc7cff48514b0cdfdc456bf44e90d57c8dab444bf3461abd",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "ee1ab8a7c0508e1a74e99f1e89dcd9f7ecd73d039c05b66ac1ed2d600035abfa",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_alpha_search.go",
@@ -3549,8 +3549,8 @@
         "deepseek_chat_transport_safety",
         "deepseek_tool_compat"
       ],
-      "reason": "Turns DeepSeek thinking off for the one request that forces a tool call, because the provider rejects a forced tool_choice while thinking is on; other requests and other providers are forwarded unchanged. One call at the shared Chat Completions outbound point. For DeepSeek groups with tools off, a Chat transport error permits failover only when delivery tracking confirms the request did not obtain a connection or write request bytes. Makes the protected POST body non-replayable by the underlying HTTP client, including HTTP/2 retries after REFUSED_STREAM. Uses the inbound protocol to keep the existing bridge preparation. In native Chat it respects the final thinking state after forced tool selection and supports aliases on direct DeepSeek routes. Shared OpenCode routes still require a mapped DeepSeek model before adding reasoning placeholders. Native Chat reasoning and tool pairing share the same DeepSeek route classification. Checks the final hosted native Chat body after all edits, attempting JSON whitespace compaction only when it exceeds the configured limit.",
-      "sha256": "c0066fd1ea305e76b5623d5bea4b2a9970547db692d5acc2887d3fbf5538779a"
+      "reason": "Turns DeepSeek thinking off for the one request that forces a tool call, because the provider rejects a forced tool_choice while thinking is on; other requests and other providers are forwarded unchanged. One call at the shared Chat Completions outbound point. For DeepSeek groups with tools off, a Chat transport error permits failover only when delivery tracking confirms the request did not obtain a connection or write request bytes. Makes the protected POST body non-replayable by the underlying HTTP client, including HTTP/2 retries after REFUSED_STREAM. Uses the inbound protocol to keep the existing bridge preparation. In native Chat it respects the final thinking state after forced tool selection and supports aliases on direct DeepSeek routes. Shared OpenCode routes still require a mapped DeepSeek model before adding reasoning placeholders. Native Chat reasoning and tool pairing share the same DeepSeek route classification. Checks the final hosted native Chat body after all edits, attempting JSON whitespace compaction only when it exceeds the configured limit. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "374844f8735ec29904a3a03c5b2c929ec5569b41d41ad3d26b0fa1f0aa28323d"
     },
     {
       "path": "backend/internal/service/openai_gateway_chat_completions.go",
@@ -3561,16 +3561,16 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "73951159e27152da36e1ffa97c813396539a361d923cd0b78cb6fe25439ca18f",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Passes the inbound protocol to raw Chat forwarding to scope tool history pairing to native Chat. Routes hosted Chat to the final send limit for native Chat and preserves the assembled body limit before converting to another protocol."
+      "sha256": "ac6a02a8c370aa3240fd14114f35c59f71156edaa4d00dfe795c0fed7c9ae6e2",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Passes the inbound protocol to raw Chat forwarding to scope tool history pairing to native Chat. Routes hosted Chat to the final send limit for native Chat and preserves the assembled body limit before converting to another protocol. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_chat_completions_anthropic_native.go",
       "features": [
         "paid_submission_no_replay"
       ],
-      "sha256": "67f261f309d4e34255572faeec3c7728a472ea3f3cc00ec9bb004500603770c9",
-      "reason": "Applies native Anthropic tool selection to 408 classification after converting a Chat request."
+      "sha256": "2ce9797b48ae1157a3188d8a80ecdd8b90ffd858a259f14ba15d83bf3cf1f345",
+      "reason": "Applies native Anthropic tool selection to 408 classification after converting a Chat request. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_chat_completions_raw.go",
@@ -3579,8 +3579,8 @@
         "grok_content_rejection_billing",
         "paid_submission_no_replay"
       ],
-      "sha256": "1e77ae69ad51b3170b9aaca84b60b3a7fbbe1f9572aab8c33f9795d9e4244531",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Normalizes tool call and result pairing in native Chat for direct DeepSeek routes including aliases, and for mapped DeepSeek models on recognized OpenCode routes. Responses-shaped input keeps the existing conversion. Passes the inbound protocol to the shared sender for native Chat reasoning checks."
+      "sha256": "07f041366c0b4f026859b78865bcd23d759af6273f407fe2f937a22c37862d1b",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Normalizes tool call and result pairing in native Chat for direct DeepSeek routes including aliases, and for mapped DeepSeek models on recognized OpenCode routes. Responses-shaped input keeps the existing conversion. Passes the inbound protocol to the shared sender for native Chat reasoning checks. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_forward.go",
@@ -3591,8 +3591,8 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "665917592459c886a8ff0967c1d6cc52f0d6e674749e112a4fe9258954d954f6",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Returns a terminal non-retryable 408 when a Responses image submission may already have been accepted. Handles HTTP 408 from the hosted DeepSeek loop at the gateway boundary so the Chat filtering implementation can stay aligned with main. Stops Responses requests with hosted search tools after HTTP 408 and marks the outcome as unknown. Applies the hosted tool classifier to paid Responses timeouts. Uses the effective hosted-tool classifier for a Responses timeout. Emits a terminal Responses event on an already-open SSE stream when a hosted submission returns HTTP 408. On native HTTP Responses, disables automatic body replay and retries an upstream reset once only when the first attempt is known unsent."
+      "sha256": "d4b5932341e7f8f8d23dcb119b01e47e49d1008187871f2a2eff1a922ebfef92",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Returns a terminal non-retryable 408 when a Responses image submission may already have been accepted. Handles HTTP 408 from the hosted DeepSeek loop at the gateway boundary so the Chat filtering implementation can stay aligned with main. Stops Responses requests with hosted search tools after HTTP 408 and marks the outcome as unknown. Applies the hosted tool classifier to paid Responses timeouts. Uses the effective hosted-tool classifier for a Responses timeout. Emits a terminal Responses event on an already-open SSE stream when a hosted submission returns HTTP 408. On native HTTP Responses, disables automatic body replay and retries an upstream reset once only when the first attempt is known unsent. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_grok.go",
@@ -3620,16 +3620,16 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "6b9aa8eee3f4a9875e71dd4813a85c9d28d1d638d8d00d25589309f6e0317555",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Uses the shared hosted tool forwarder to stop on an unconfirmed first-turn timeout. Returns a terminal Anthropic-format timeout for Messages that have sent a hosted tool to Responses."
+      "sha256": "b88d3eb7a79e53f64dbc864a487e8c30e00c500ec21b04e16527c7ec40c1efd7",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Uses the shared hosted tool forwarder to stop on an unconfirmed first-turn timeout. Returns a terminal Anthropic-format timeout for Messages that have sent a hosted tool to Responses. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_messages_anthropic_native.go",
       "features": [
         "paid_submission_no_replay"
       ],
-      "sha256": "4439ab07c4588b5c38a75bbf1ee372939e1ee9657d3411c420793e63dcaac783",
-      "reason": "Applies native Anthropic tool selection to 408 classification for Messages sent to the native endpoint."
+      "sha256": "142a7c350e57ca28b4a1e238a6bfa04063fdaf7cdcd25c2d355b16970281c6cb",
+      "reason": "Applies native Anthropic tool selection to 408 classification for Messages sent to the native endpoint. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_messages_anthropic_native_test.go",
@@ -3646,8 +3646,8 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "3f669504357d4caf70ee59bb111b8dca7017017806ae1644f3fd04fc6170731f",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Identifies the Messages bridge to the shared Chat sender so existing reasoning compatibility is retained."
+      "sha256": "632286f98eb4e7f769ce9d8348db0da948e2367fdd597f6cfad1bff3397bc01c",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Identifies the Messages bridge to the shared Chat sender so existing reasoning compatibility is retained. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_passthrough.go",
@@ -3656,8 +3656,8 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_root_upstream_integration"
       ],
-      "sha256": "dccec1de2a5946a93f36c0af29ae813ec481a95ce385a7b04e0cd8caac70c5d2",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output."
+      "sha256": "e4b706d71287f380bbf7d4c5e6266bd13d85b780fc170ac81e70157d8fde9247",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_record_usage_test.go",
@@ -3690,8 +3690,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "39a543c4ea1e0361e32cf01b33ffbb71761d043d40ade9bed1453f309d956924",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "c275e1f4b925580b65287eae9182cac34812c3209b5fd478c1ae94b683da50c8",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_response_handling.go",
@@ -3700,8 +3700,8 @@
         "upstream_022_request_speed_gateway",
         "paid_submission_no_replay"
       ],
-      "sha256": "754362c871cf1e9a84adb9770706e9f13d7bfd7c37a0140b485a0fbe4b391282",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received."
+      "sha256": "5af9a20f38a013565f799af3c4a7d34d038e17ca19adf7a9866de02f96746a8e",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_responses_anthropic_native.go",
@@ -3717,16 +3717,16 @@
         "deepseek_chat_tool_pairing",
         "paid_submission_no_replay"
       ],
-      "sha256": "c230ba629009a91c3ab38e8857fa569e106b7933ceca0b16cb091a40e2153e79",
-      "reason": "Identifies the Responses bridge to the shared Chat sender so existing reasoning placeholders are retained when native Chat gets stricter placeholder checks. Provides the shared native Chat DeepSeek route classification used for both tool pairing and reasoning placeholders."
+      "sha256": "b34460466d6ca8a3b3015fe5d44246e9b188745872b3747939fda12076bc1540",
+      "reason": "Identifies the Responses bridge to the shared Chat sender so existing reasoning placeholders are retained when native Chat gets stricter placeholder checks. Provides the shared native Chat DeepSeek route classification used for both tool pairing and reasoning placeholders. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_scheduling.go",
       "features": [
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "c4677f48d42ee69cbdaca245b53089f9bbbfe4e2c2c28cb539b70159879db11f",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "3cf1fecbdaae1c2003d090a10e2dc011bd1a7f9fc829906a4d300402e1aeb303",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_service.go",
@@ -3736,16 +3736,16 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "1f13214503458312bd6fff4b7765ccd7f3fe2cbd24c89bc173aa3fc86b16af2e",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "7b3cba533c97b158ea8bad55832313c328b3f2213662e1abb2d1ddf030a22c83",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_upstream_errors.go",
       "features": [
         "paid_submission_no_replay"
       ],
-      "sha256": "9440b6bc4d67ba580de80a074c4dc170e6a4bd05cbfda7125c5267ca2cd1255f",
-      "reason": "Recognizes hosted Responses search declarations and reports a terminal HTTP 408 for paid submissions with an unknown outcome. Classifies provider-hosted retrieval and connector tools by category, protects unknown hosted tool types and keeps confirmed client-executed tools separate. Classifies effective hosted tools after protocol conversion, preserves a 408 failover for a forced declared client function and returns a terminal error in the client protocol. Resolves client-only tool restrictions and namespaced function selections before excluding hosted tools. Encodes a terminal response.failed event for a paid timeout after Responses streaming has started. Resolves native Anthropic tool choices against unambiguous client-tool declarations while preserving the inbound error protocol. Named Anthropic selections that cannot be matched are terminal on HTTP 408 even if the declaration list has no hosted tools. Requires an actual tools array before allowing a forced Anthropic client tool to fail over."
+      "sha256": "f6fc941c5f80cdd3da059d016de3257ba444c3ee45df8fa0826b33fbabaa17db",
+      "reason": "Recognizes hosted Responses search declarations and reports a terminal HTTP 408 for paid submissions with an unknown outcome. Classifies provider-hosted retrieval and connector tools by category, protects unknown hosted tool types and keeps confirmed client-executed tools separate. Classifies effective hosted tools after protocol conversion, preserves a 408 failover for a forced declared client function and returns a terminal error in the client protocol. Resolves client-only tool restrictions and namespaced function selections before excluding hosted tools. Encodes a terminal response.failed event for a paid timeout after Responses streaming has started. Resolves native Anthropic tool choices against unambiguous client-tool declarations while preserving the inbound error protocol. Named Anthropic selections that cannot be matched are terminal on HTTP 408 even if the declaration list has no hosted tools. Requires an actual tools array before allowing a forced Anthropic client tool to fail over. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_gateway_usage.go",
@@ -3755,8 +3755,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_billing"
       ],
-      "sha256": "6d2cc8ec8523e4f1e35c3f93abd632747fd14ff78466105f2c338cda77190b71",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to."
+      "sha256": "1514dd76ce76c19083b17a4fafd9b4ea40aab8b36a0de790be7e09d92b1db0f1",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_group_service_tier.go",
@@ -3769,20 +3769,20 @@
     },
     {
       "path": "backend/internal/service/openai_images.go",
-      "sha256": "8abbdb4db2828c9899821c3d7912b99f1d79aaad1e5c1c1b454f7e2ace5c3017",
+      "sha256": "6e32374edd6c7e43649d59476315bc0d4a41cfb1c8c987443d223de1fa78fdf4",
       "features": [
         "paid_submission_no_replay",
         "image_result_confirmation"
       ],
-      "reason": "Keeps OpenAI Images API key submissions from switching accounts on a 408 when acceptance cannot be determined. Checks synchronous Images output before response backfill and requested-count fallback; rejects error envelopes and unconfirmed results through the existing terminal image-error path without billing or failover."
+      "reason": "Keeps OpenAI Images API key submissions from switching accounts on a 408 when acceptance cannot be determined. Checks synchronous Images output before response backfill and requested-count fallback; rejects error envelopes and unconfirmed results through the existing terminal image-error path without billing or failover. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_images_responses.go",
-      "sha256": "489fc39f54fcf7b0d4090aacb95840f27e26466d6ffcd64c930c58777295cc74",
+      "sha256": "0bf1b79c6ba656744d7ad7e442784854301a31bd3f616a3ab61b590a9eafc719",
       "features": [
         "paid_submission_no_replay"
       ],
-      "reason": "Keeps OpenAI OAuth image submissions from switching accounts on a 408 and marks the response against automatic client replay."
+      "reason": "Keeps OpenAI OAuth image submissions from switching accounts on a 408 and marks the response against automatic client replay. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_images_test.go",
@@ -3829,8 +3829,8 @@
       "features": [
         "grok_content_rejection_billing"
       ],
-      "sha256": "589b6b201046eca7026ae9c365514332ffb88b4270475f79c8010f0d2dce6a96",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks."
+      "sha256": "2c4f08126c43b33a8a3129c52500eea50b4fc6ea9f862334cf39cdc0b09a7166",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_profit_control.go",
@@ -3885,8 +3885,8 @@
       "features": [
         "deepseek_chat_transport_safety"
       ],
-      "sha256": "3394e0abcd16c13b30237337f4338427372a10831891163e6c50076428b0cc46",
-      "reason": "Uses documentation addresses and placeholders in the proxy failure and account cooldown fixture."
+      "sha256": "c71e8c10b97ceede4ae40c1efd90d911d6c7554ce52cd26a546378e453f80755",
+      "reason": "Uses documentation addresses and placeholders in the proxy failure and account cooldown fixture. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_upstream_transport_error_test.go",
@@ -3902,16 +3902,16 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "82c8675568da2710499f68018a83cd32b2e75e4f2adf1c95a94db59f8ec3c327",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "3f2abeba81a5376a5a364a73e2b922a9117c9e4550b0b75375a4187c5a889459",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_support.go",
       "features": [
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "58fa21eb34df1be986a6ec26b90e33d32134bb3cd82cf6a6fb20a557e56886cd",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "7484883116a8e11b93e96cfca085b2b935c92d6529e90e0c189fba450ff5a1b1",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_v2.go",
@@ -3929,16 +3929,16 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "331e0525f382f3f9305062fd2084817b4f0286925c476449d20f3be157dc7006",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge."
+      "sha256": "eba1efdea71473ac0e0d548340734e2f0d0188d2d93a4671140f6c7941360056",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_ws_http_bridge_resume_test.go",
-      "sha256": "3cd4e2a67c46dc55a15667dc2f05212aa6bfffc9ce11ae3f72afafe51b457ba9",
+      "sha256": "9273090b517fa42a68c83f0e7731789c81205a5fa6dae11e22bd83af89f7a330",
       "features": [
         "paid_submission_no_replay"
       ],
-      "reason": "Covers the single terminal error frame for an image submission that times out in the WebSocket HTTP bridge."
+      "reason": "Covers the single terminal error frame for an image submission that times out in the WebSocket HTTP bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/openai_ws_http_bridge_test.go",
@@ -3954,8 +3954,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "1f1997f6842f4d5707b10c7cd5a2cfe739c7c60095955eed023b5793993215c6",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "e2c5ee8a6f896a000b766982db2572ce6050989df956fa7d76919347a31a2f81",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/opencode_go_usage.go",
@@ -4015,8 +4015,8 @@
         "verified_native_payment",
         "easypay_v1_verified_settlement"
       ],
-      "sha256": "e5c0185d667f35c2033182249fcd277b58f93263a77b2ee40a6e364ab86c8566",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement."
+      "sha256": "33da9d0a0ac67c38afc94ad9cbc0d38cbc077fac19dd529c4fbc407d1d714e09",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/payment_order.go",
@@ -4035,8 +4035,8 @@
         "verified_native_payment",
         "easypay_v1_verified_settlement"
       ],
-      "sha256": "123fe601d59ed535953bf5e8f638d7caa8c76b19df059979102db533791127c7",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Removes an unused wrapper while keeping production provider selection and verification unchanged."
+      "sha256": "5381f3da45dfc84913d896a13fc9e4918bb34bb4e69a982df0eb90e80de20718",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Removes an unused wrapper while keeping production provider selection and verification unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle_test.go",
@@ -4044,8 +4044,8 @@
         "cross_instance_payment_provider",
         "verified_native_payment"
       ],
-      "sha256": "a0537e6e428e3ea503e3532fe74e960458cd67b3d5f9a285c4285163bb55b18d",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour."
+      "sha256": "28e2c9a359c6311dd834f54b2324a5175b9ebffad2b992a676983828c5003338",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/payment_post_commit.go",
@@ -4084,8 +4084,8 @@
         "verified_native_payment",
         "payment_method_recharge_policy"
       ],
-      "sha256": "4e05a984fe64019368cd6c93b3d6acabcddb6dc470a76c66098567e91c1c0b45",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "ad67d6c3d3844b38c243cad0a0b79827858a42bbccbaa7ee444397955864898a",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/payment_verified.go",
@@ -4229,8 +4229,8 @@
       "features": [
         "key_anthropic_cache_ttl"
       ],
-      "reason": "Covers mode validation and persistence, provider scope, forwarding and billing precedence, accepted request cleanup, sparse SSE counters and no-breakpoint compatibility.",
-      "sha256": "b3e6b7672fa2db7ec5ad9aecc664d7345a328537630e214fd5e6b2d7aceeff83"
+      "reason": "Covers mode validation and persistence, provider scope, forwarding and billing precedence, accepted request cleanup, sparse SSE counters and no-breakpoint compatibility. Covers explicit automatic-cache opt-out and v0.2.28 default cache injection with key TTL billing.",
+      "sha256": "e6de969d4708554c8b5c32e388b0e60fd6b4acd0db2b9e4ef303dfdc97795c8f"
     },
     {
       "path": "backend/internal/service/sources_background_lifecycle_test.go",
@@ -4452,11 +4452,11 @@
     },
     {
       "path": "backend/internal/service/upstream_billing_probe.go",
-      "sha256": "effe87e18af59411b59af16b9b473bf184588c78e829349c99e7c71fc7cc73d4",
+      "sha256": "43ca9f6579ad6b2092ce49bb16723c0b8a5bf686fd90619b993fd874cf49a6c9",
       "features": [
         "native_process_lifecycle"
       ],
-      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services."
+      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/service/upstream_rejection.go",
@@ -4968,8 +4968,8 @@
         "monitor_timing",
         "monitor_v1_ordering"
       ],
-      "sha256": "921f76883e88a18867416858898f9f25c6ccab9d82ea2d62975c43267b4dd2e6",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration."
+      "sha256": "55f2e9f42738ff12d829cb108184da96184e19dc5d47f63cc39ac535ecc4c8a6",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/api/admin/payment.ts",
@@ -4988,8 +4988,8 @@
         "model_plaza_cn_note",
         "key_recommended_groups"
       ],
-      "sha256": "76c4422aab7685b7c231f73fb14c28945f7729fcca6eb9d122ffd0d278855600",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types."
+      "sha256": "549f8993c6a6cee956a7c9372f5bb50233fd9e41106b84c70ed7a44f40e3d38f",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/api/channelMonitorV2.ts",
@@ -5053,8 +5053,8 @@
         "deepseek_builtin_tools",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "add67cae88b358ab9c843bfd353f92883a8cdb137f6c81e7853e0d56c20b0a40",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import."
+      "sha256": "d711c7992ee49ca2f293f36f8104f8b43bc24cd1f5a6ae35cd32a94c15e27c07",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/components/account/DeepSeekToolAccountFields.vue",
@@ -5075,8 +5075,8 @@
         "grok_content_rejection_billing",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "0c88da1bf7c6ab13b2392b738a51bc3c4c5132498efd9d14d56a70abb899f4df",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import."
+      "sha256": "c95cd9c72eb837f60f91430ec6f95a5336d6d20f5b71e0e159194a5ac2918244",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/components/account/ModelWhitelistSelector.vue",
@@ -5194,8 +5194,8 @@
       "features": [
         "monitor_v1_ordering"
       ],
-      "sha256": "0e35a3eb28b1f16d99ed9c8e28eb6962e13688b36100dd93b3d44ba6c940772c",
-      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration."
+      "sha256": "bff1e5028dbce521b509491e9781b009dda503b56df80e4da7419bc26e650b0f",
+      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/components/admin/usage/UsageTable.vue",
@@ -5250,8 +5250,8 @@
       "features": [
         "admin_channel_list_group_order"
       ],
-      "sha256": "8c4ae7b6cdb4ab502ba6cd27bfe6d44a37733e390bc76d1b358c2762efa73d6f",
-      "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged."
+      "sha256": "fa8281f11472aa2688688815d9c710f51b54bf85cde187622223f5c304230cb8",
+      "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/components/common/PendingChargesNotice.vue",
@@ -6006,8 +6006,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "3bf1ad326810dc2228b4a642eaa90a4e198c4dabdc4b01ff4aefc676063d36ef",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings."
+      "sha256": "62eb1eaa5a88f07eb94147807100c76ee343d97dddc9ea73bc78662ee7667748",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/settings.ts",
@@ -6056,8 +6056,8 @@
         "shared_model_plaza_component",
         "model_plaza_reference_prices"
       ],
-      "sha256": "1d030aae15a925f9b05186394f194a193d0448f1da725b55e8357e87ce9807d9",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents."
+      "sha256": "94a0e332a15c24597f8a318ac8d171bd631bcb8b8ad1f6029a2c8fae29ca8069",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/i18n/locales/en/deepseekTools.ts",
@@ -6144,8 +6144,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "4250400410f564bdc0d64b2abaad4ea6c929715c256e2269c03d6c12391ff81b",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings."
+      "sha256": "6deb7426ee60364bc39d59c2c56a4811a80eb37b1e8c99255dab47ae7746b8ba",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/settings.ts",
@@ -6194,8 +6194,8 @@
         "shared_model_plaza_component",
         "model_plaza_reference_prices"
       ],
-      "sha256": "71b520650e7f623b4d6b04dee68b40f60831d81949adb913581b67195c497ea8",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents."
+      "sha256": "e6e471829879a532ae567f90a29cfb905274bd33032774554c364df50339caee",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/i18n/locales/zh/deepseekTools.ts",
@@ -6305,8 +6305,8 @@
         "key_recommended_groups",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "b3de306b2d1d4403411eb99b07818b88bd05e960c33d1d2266d55518b6135372",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Adds the recommended-group fields to the public settings type. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change."
+      "sha256": "3ee406556ac8f4a6adec982c64788101dc8b346353dbec5449a828ac98ac7a18",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Adds the recommended-group fields to the public settings type. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/types/payment.ts",
@@ -6494,8 +6494,8 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "3c622117bc0d2d94ba51537de4888188a48b1a3c1c0e92ebf33e43244188b298",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import."
+      "sha256": "66b2b28e5c987c4ee6780cd097f6c25f49fd141fe191007e2866b58e5af1684c",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/views/admin/SettingsView.vue",
@@ -6553,8 +6553,8 @@
         "key_recommended_groups",
         "payment_method_recharge_policy"
       ],
-      "sha256": "00f1e24b89f0d648759b46b505b748a1b46f60e5d8c2e5a46982dd1a6216f1dc",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote."
+      "sha256": "87c8fd16b2abb495bed995303e09ec19b495e7738e9beb3c42f8b269b357ca5e",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/views/admin/orders/AdminOrdersView.vue",
@@ -6599,8 +6599,8 @@
         "key_more_settings",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "c941ad9d5775fa80948c2df38403def5a9063fc7eace6a801008e909f4e3a925",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds the recommended-scope switch to the create-key dialog; the scoped groups drive the provider counts and the group dropdown while the edit dialog and list filter keep all groups. Uses a single DeepSeek tool-injection switch below the key group selector while preserving existing inherited values and omitting the field for other platforms. Disabling it only opts out of automatic search and fetch injection; explicit tools and standalone endpoints retain their existing behavior. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Reserves scrollbar space in the Key dialog to keep disclosure widths stable."
+      "sha256": "8daf40fabbcfadafe146e8a3263f22ddfd06bbe872aa80b1409f6391916501a4",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds the recommended-scope switch to the create-key dialog; the scoped groups drive the provider counts and the group dropdown while the edit dialog and list filter keep all groups. Uses a single DeepSeek tool-injection switch below the key group selector while preserving existing inherited values and omitting the field for other platforms. Disabling it only opts out of automatic search and fetch injection; explicit tools and standalone endpoints retain their existing behavior. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Reserves scrollbar space in the Key dialog to keep disclosure widths stable. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/views/user/UsageView.vue",
@@ -6645,8 +6645,8 @@
         "key_more_settings",
         "key_anthropic_cache_ttl"
       ],
-      "sha256": "d067d309379eb3bd83bed090e508c9baae2a59412155d67bf6a0440d0d2e2622",
-      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change."
+      "sha256": "d640b6fac42f67f597223b9176acdcc6090b8c0cc253ec13653312f7c42d48b1",
+      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/src/views/user/__tests__/UsageView.spec.ts",
@@ -6848,16 +6848,16 @@
       "features": [
         "dependency_security"
       ],
-      "sha256": "a0cec906365d0858d09def811d11981202dc23a6e96514058f14466ef6845984",
-      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes."
+      "sha256": "068a0fa95715709e5ad1ed896e53e0cdfeaf486ef32de5ab879dbd0803a49cd5",
+      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "frontend/pnpm-lock.yaml",
       "features": [
         "dependency_security"
       ],
-      "sha256": "f6bac7f35a666c0196548bbd827fcaabde73302d54b4312f528cb455652c0663",
-      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions."
+      "sha256": "ebd4e728952a3c5ca7c9c77c53808e74ea968d7119be53229acc8e0981321abf",
+      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
       "path": "backend/internal/handler/admin/sources_payment_method_policy.go",
@@ -6970,8 +6970,8 @@
       "features": [
         "easypay_v1_verified_settlement"
       ],
-      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement.",
-      "sha256": "5ce4db94381e9515c1198ced578bbc9abb4d35f9ff908e9cc89f03e1f76855f4"
+      "reason": "Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "9f59a33837be25d7668f7e5fa8b780c4fb68730cf4ad2d619abe3d6935d80379"
     },
     {
       "path": "backend/internal/service/sources_payment_checkout_postgres_test.go",

@@ -71,12 +71,18 @@ func TestAnthropicKeyCacheTTLRequests(t *testing.T) {
 		}
 	}
 	key := &APIKey{AnthropicCacheTTLMode: "5m", Group: &Group{Platform: PlatformAnthropic}}
-	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	const syntheticAnthropicBase = "https://anthropic.example"
+	account := &Account{
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeAPIKey,
+		Credentials: map[string]any{"base_url": syntheticAnthropicBase},
+	}
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	c.Set("api_key", key)
-	_, wire, err := (&GatewayService{cfg: &config.Config{}}).buildUpstreamRequest(context.Background(), c, account, []byte(payload), "fixture-only", "apikey", "claude-sonnet-4", false, false)
+	req, wire, err := (&GatewayService{cfg: &config.Config{}}).buildUpstreamRequest(context.Background(), c, account, []byte(payload), "fixture-only", "apikey", "claude-sonnet-4", false, false)
 	require.NoError(t, err)
+	require.Equal(t, syntheticAnthropicBase+"/v1/messages?beta=true", req.URL.String())
 	require.Equal(t, payload, string(wire))
 }
 
@@ -232,6 +238,8 @@ func TestAnthropicKeyCacheTTLFollowsAcceptedWireBody(t *testing.T) {
 	const plainMessages = `{"model":"claude-sonnet-4-5","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`
 	const markedMessages = `{"model":"claude-sonnet-4-5","max_tokens":16,"cache_control":{"type":"ephemeral","ttl":"1h"},"messages":[{"role":"user","content":"hello"}]}`
 	const retryMessages = `{"model":"claude-sonnet-4-5","max_tokens":16,"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_fixture","name":"example","input":{},"cache_control":{"type":"ephemeral"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fixture","content":"done"}]}]}`
+	const plainChat = `{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hello"}]}`
+	const uncachedChat = `{"model":"claude-sonnet-4-5","cache_control":false,"messages":[{"role":"user","content":"hello"}]}`
 	for _, test := range []struct {
 		name, body, path, accountType, want string
 		passthrough, retry                  bool
@@ -241,7 +249,8 @@ func TestAnthropicKeyCacheTTLFollowsAcceptedWireBody(t *testing.T) {
 		{"passthrough/no breakpoint", plainMessages, "/v1/messages", AccountTypeAPIKey, "", true, false},
 		{"passthrough/already matches", markedMessages, "/v1/messages", AccountTypeAPIKey, "1h", true, false},
 		{"native/retry removes last breakpoint", retryMessages, "/v1/messages", AccountTypeAPIKey, "", false, true},
-		{"chat/no breakpoint", `{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hello"}]}`, "/v1/chat/completions", AccountTypeAPIKey, "", false, false},
+		{"chat/explicitly disables automatic cache", uncachedChat, "/v1/chat/completions", AccountTypeAPIKey, "", false, false},
+		{"chat/default automatic cache uses key TTL", plainChat, "/v1/chat/completions", AccountTypeAPIKey, "1h", false, false},
 		{"responses/no breakpoint", `{"model":"claude-sonnet-4-5","input":"hello"}`, "/v1/responses", AccountTypeAPIKey, "", false, false},
 		{"chat/mimicry adds breakpoint", `{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hello"}],"tools":[{"type":"function","function":{"name":"example","parameters":{"type":"object"}}}]}`, "/v1/chat/completions", AccountTypeOAuth, "1h", false, false},
 		{"responses/mimicry adds breakpoint", `{"model":"claude-sonnet-4-5","input":"hello","tools":[{"type":"function","name":"example","parameters":{"type":"object"}}]}`, "/v1/responses", AccountTypeOAuth, "1h", false, false},
@@ -298,6 +307,16 @@ func TestAnthropicKeyCacheTTLFollowsAcceptedWireBody(t *testing.T) {
 				require.Len(t, upstream.requestBodies, 3)
 				require.Equal(t, "1h", gjson.GetBytes(upstream.requestBodies[0], "messages.1.content.0.cache_control.ttl").String())
 				require.NotContains(t, string(upstream.requestBodies[2]), `"cache_control"`)
+			}
+			if test.path == "/v1/chat/completions" && test.accountType == AccountTypeAPIKey {
+				require.Len(t, upstream.requestBodies, 1)
+				wire := upstream.requestBodies[0]
+				if test.want == "" {
+					require.NotContains(t, string(wire), `"cache_control"`)
+				} else {
+					require.Equal(t, "ephemeral", gjson.GetBytes(wire, "cache_control.type").String())
+					require.Equal(t, test.want, gjson.GetBytes(wire, "cache_control.ttl").String())
+				}
 			}
 			require.Equal(t, test.want, result.anthropicCacheTTLTarget)
 			require.NoError(t, svc.RecordUsage(context.Background(), &RecordUsageInput{Result: result, APIKey: key, User: &User{ID: 2}, Account: account}))

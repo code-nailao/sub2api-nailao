@@ -115,7 +115,7 @@ func TestScopedOAuthRotationPersistsAfterHTTPContextCancellation(t *testing.T) {
 	requestCtx, cancelRequest := context.WithCancel(adminaccess.WithPrincipal(t.Context(), principal))
 	defer cancelRequest()
 	admin := service.NewAdminService(nil, nil, nil, repo, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-		integrationEntClient, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		integrationEntClient, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	scoped := admin.(service.ScopedAdminAccounts)
 	canceled, cancelBeforeRefresh := context.WithCancel(adminaccess.WithPrincipal(t.Context(), principal))
 	cancelBeforeRefresh()

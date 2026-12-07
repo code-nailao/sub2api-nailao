@@ -6,7 +6,7 @@
 
 ## 对照基线与完整性
 
-- 原版基线：[.upstream-sub2api](.upstream-sub2api) 记录固定的原版版本、提交和镜像摘要（当前为 v0.2.27）。本仓库版本见 `backend/cmd/server/VERSION`，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 原版基线：[.upstream-sub2api](.upstream-sub2api) 记录固定的原版版本、提交和镜像摘要（当前为 v0.2.28）。本仓库版本见 `backend/cmd/server/VERSION`，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 - 核心逐文件登记：[CORE-PATCHES.json](docs/sources/CORE-PATCHES.json) 列出 `backend/`、`frontend/`、`Dockerfile` 中每个相对原版有变化的文件、修改后的 sha256 和功能标签；说明见 [CORE-PATCHES.md](docs/sources/CORE-PATCHES.md)。不允许目录级豁免。
 - 全仓路径对照方法见 [UPSTREAM-DIFF.md](docs/sources/UPSTREAM-DIFF.md)。
 - 二开代码按位置分三类：原版文件上的小挂接（受上面的清单约束）、`backend/` 和 `frontend/` 中带 `sources` 前缀或位于 `features/sources/` 的新增文件、`extensions/` 下的独立模块。

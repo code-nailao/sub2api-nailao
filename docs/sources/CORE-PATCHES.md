@@ -19,6 +19,8 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 上游同步
 
+当前固定基线为 v0.2.28；同步保留钱包、标准计费、严格付款核验及未知付费结果不重放边界。上游自动缓存默认行为与 WebSocket 续链错误处理变化在发版说明中列出。
+
 同步一个新的原版版本时：先固定新基线，再把原版增量应用到本仓库；与已登记文件重叠的路径逐个审查、合并，保留二开语义；原版新增的迁移保持原字节，并通过 `migration_lint.py`（例外登记在 `deploy/sources/migration-allow.txt`）。本仓库的 `VERSION` 不跟随原版。
 
 ## 分组说明
