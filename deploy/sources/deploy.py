@@ -2969,9 +2969,6 @@ class Deployer:
         progress = {**held, "phase": "aborting"}
         phase = held["phase"]
         try:
-            if not self.ops.dry_run:
-                save_state(self.cfg, {**state, "in_progress": progress})
-                phase = "aborting"
             for role in SERVING_ROLES:
                 name = target.containers[role]
                 cid = held["containers"][role]
@@ -2980,6 +2977,12 @@ class Deployer:
                     continue
                 if not info or info.get("Id") != cid:
                     raise DeployError(f"could not confirm identity of held {role}. Container was left in place")
+                if not self.ops.dry_run and phase != "aborting":
+                    # A rejected identity check must leave the pause resumable.
+                    # Journal immediately before the first Docker mutation:
+                    # its result might be lost after the daemon applies it.
+                    save_state(self.cfg, {**state, "in_progress": progress})
+                    phase = "aborting"
                 self.stop_held_serving(name, info)
                 self.ops.run(["docker", "rm", cid], mutate=True, timeout=DOCKER_STATUS_TIMEOUT_SECONDS)
                 if not self.ops.dry_run:
@@ -3411,10 +3414,14 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
         "slots": sorted((state.get("slots") or {}).keys()),
     }
     if progress and progress.get("phase") in ("held", "aborting"):
-        held_at = dt.datetime.fromisoformat(progress["held_at"])
-        age = max(0, int((dt.datetime.now(dt.timezone.utc) - held_at).total_seconds()))
+        age = None
+        with contextlib.suppress(TypeError, ValueError):
+            held_at = dt.datetime.fromisoformat(progress.get("held_at"))
+            age = max(0, int((dt.datetime.now(dt.timezone.utc) - held_at).total_seconds()))
         live = held_containers(cfg, ops, progress)
         warnings = []
+        if age is None:
+            warnings.append("pause age is unknown (invalid or missing held_at)")
         if progress["phase"] == "aborting":
             warnings.append(ABORT_INTERRUPTED if lock_free and not progress.get("reason") else
                             "paused release cleanup is incomplete. Inspect the containers and retry 'abort'")
@@ -3423,7 +3430,7 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
             if not_ready:
                 warnings.append(f"Held candidates are not ready ({', '.join(not_ready)}). "
                                 "Investigate or run 'abort' before resuming.")
-            if age >= cfg.hold_warning_seconds:
+            if age is not None and age >= cfg.hold_warning_seconds:
                 warnings.append("release has been paused for a long time. Verify it, then resume or abort")
         identities = {role: {"id": cid, "image_id": progress["image_id"]}
                       for role, cid in progress["containers"].items()}
