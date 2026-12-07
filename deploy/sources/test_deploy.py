@@ -138,6 +138,21 @@ class FakeOps(deploy.Ops):
                 c["HostConfig"]["RestartPolicy"]["Name"] = args[2].split("=", 1)[1]
         elif args[:3] == ["docker", "container", "ls"]:
             out = "\n".join(self.containers)
+        elif args[:3] == ["docker", "network", "inspect"]:
+            networks = []
+            for network in args[3:]:
+                if network == "--":
+                    continue
+                members = {}
+                for name, info in self.containers.items():
+                    self.settle_drain(info)
+                    endpoint = info["NetworkSettings"]["Networks"].get(network)
+                    if info["State"]["Running"] and endpoint and endpoint.get("EndpointID"):
+                        members[info["Id"]] = {"Name": name, "EndpointID": endpoint["EndpointID"]}
+                networks.append({"Name": network, "Id": network + "-id", "Containers": members})
+            out = json.dumps(networks)
+        elif args[:4] == ["docker", "container", "inspect", "--"]:
+            out = json.dumps([info for info in self.containers.values() if info["Id"] in args[4:]])
         elif args[:3] == ["docker", "image", "inspect"]:
             rc = 0 if args[3] in self.local_images else 1
         elif args[1:] == ["-T"]:
@@ -4092,7 +4107,7 @@ class HoldOps(FakeOps):
             network = args[args.index("--network") + 1]
             aliases = [arg for i, arg in enumerate(args) if i and args[i - 1] == "--network-alias"]
             self.containers[name]["NetworkSettings"]["Networks"] = {network: {"Aliases": aliases}}
-        if args[:2] == ["docker", "network"]:
+        if args[:3] in (["docker", "network", "disconnect"], ["docker", "network", "connect"]):
             networks = self.containers[name]["NetworkSettings"]["Networks"]
             if args[2] == "disconnect":
                 del networks[args[-2]]

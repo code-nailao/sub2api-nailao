@@ -74,6 +74,7 @@ HANDOFF_RECOVERY_SECONDS = 30
 # Reserve time to record failure and restore the policy if exit is still unknown.
 HANDOFF_RECOVERY_CLEANUP_SECONDS = 5
 DOCKER_STATUS_TIMEOUT_SECONDS = 30
+ALIAS_OBSERVATION_SECONDS = 5
 RUNTIME_STATUS_TIMEOUT_SECONDS = 5
 # One route decision is taken from one snapshot of probes. The budget bounds
 # how long the snapshot may spend probing at all; the TTL bounds how long a
@@ -702,6 +703,7 @@ class Deployer:
         # whose slot the current write was not given (the admin entry usually
         # belongs to the other slot), and it still has to be verified.
         self._view_index: dict[str, dict[str, Any]] = {}
+        self._retiring_alias: dict[str, str] | None = None
 
     # helpers ---------------------------------------------------------------
     def log(self, msg: str) -> None:
@@ -2629,6 +2631,10 @@ class Deployer:
                 raise DeployError(f"could not confirm the state of serving container {name}")
             if not running:
                 continue
+            started_at = info["State"].get("StartedAt")
+            if self.cfg.serving_alias and info.get("Id") and started_at:
+                self._retiring_alias = {"id": info["Id"], "started_at": started_at, "name": name,
+                                        "slot": view["slot"], "alias": self.cfg.serving_alias}
             self.ops.run(["docker", "update", "--restart=no", name], mutate=True,
                          timeout=self.recovery_timeout(deadline, 600))
             port = view["ports"][role]
@@ -3320,6 +3326,8 @@ class Deployer:
         if not self.ops.dry_run:
             fresh = load_state(self.cfg)
             fresh["in_progress"] = None
+            if self._retiring_alias is not None:
+                fresh["shared_alias_retiring"] = self._retiring_alias
             save_state(self.cfg, fresh)
 
 
@@ -3363,6 +3371,137 @@ def observe_release(cfg: Config) -> tuple[dict[str, Any], bool]:
 RELEASE_INTERRUPTED = "The release lock is free but a release step remains. Check live routing and containers before recovery."
 ABORT_INTERRUPTED = "The release lock is free but paused release cleanup remains. Check the containers and retry 'abort'."
 ROUTE_SYNC_INTERRUPTED = "Route sync requires manual verification of live routing; do not use release resume or abort."
+
+
+def release_writer_active(cfg: Config) -> bool:
+    try:
+        with Path(cfg.lock_file).open("rb") as lock:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def shared_alias_status(cfg: Config, ops: Ops, state: dict[str, Any],
+                        serving_ports: list[int]) -> dict[str, Any]:
+    """Check actual Docker DNS providers. Never authorize lifecycle changes."""
+    report: dict[str, Any] = {"verified": False, "retiring": None, "alerts": []}
+    current = state.get("current")
+    if not (cfg.serving_alias and current):
+        return report
+    deadline = ops.monotonic() + ALIAS_OBSERVATION_SECONDS
+    legacy = legacy_module()
+    alias = legacy._dns_name(cfg.serving_alias)
+    expected = {current["containers"].get("serving")}
+    if (current.get("ports") or {}).get("standby") in serving_ports:
+        # Observe an unmigrated, still-routed standby without treating a
+        # detached or migrated standby as an expected provider.
+        expected.add(current["containers"].get("standby"))
+    progress = state.get("in_progress") or {}
+    target = progress.get("target") or {}
+    if progress.get("phase") == "deploying" and not progress.get("failed") and release_writer_active(cfg):
+        expected.add((target.get("containers") or {}).get("serving"))
+    retiring = state.get("shared_alias_retiring") or {}
+    if retiring.get("alias") != cfg.serving_alias:
+        retiring = {}
+    addresses: dict[str, dict[str, Any]] = {}
+    problems: set[str] = set()
+
+    def inspect(args: list[str]) -> list[dict[str, Any]]:
+        remain = deadline - ops.monotonic()
+        if remain <= 0:
+            raise DeployError("Docker alias observation budget expired")
+        result = ops.run(args, mutate=False, check=False, timeout=remain)
+        if ops.monotonic() > deadline:
+            raise DeployError("Docker alias observation budget expired")
+        if result.returncode:
+            problems.add("Docker returned incomplete inspection results")
+        result_rows = json.loads(result.stdout)
+        if not isinstance(result_rows, list) or not all(isinstance(row, dict) for row in result_rows):
+            raise DeployError("unexpected Docker inspection response")
+        return result_rows
+
+    members: dict[str, list[tuple[str, str, str, str]]] = {}
+    networks = set(cfg.networks)
+    try:
+        inspected = inspect(["docker", "network", "inspect", "--", *sorted(networks)])
+        seen = set()
+        for network in inspected:
+            name, network_id = network.get("Name"), network.get("Id")
+            if (not isinstance(name, str) or name not in networks or name in seen
+                    or not isinstance(network_id, str) or not network_id
+                    or not isinstance(network.get("Containers"), dict)):
+                problems.add("Docker network membership could not be verified")
+                continue
+            seen.add(name)
+            for cid, endpoint in network["Containers"].items():
+                if (not legacy.CONTAINER_ID.fullmatch(cid) or not isinstance(endpoint, dict)
+                        or any(not isinstance(endpoint.get(key), str) or not endpoint[key]
+                               for key in ("EndpointID", "Name"))):
+                    problems.add("Docker network endpoint identity could not be verified")
+                    continue
+                members.setdefault(cid, []).append((name, network_id, endpoint["EndpointID"], endpoint["Name"]))
+        if seen != networks:
+            problems.add("not all configured Docker networks could be inspected")
+    except (DeployError, OSError, subprocess.SubprocessError, ValueError, TypeError):
+        problems.add("Docker network membership could not be verified")
+
+    ids = sorted(members)
+    for i in range(0, len(ids), 50):
+        batch = set(ids[i:i + 50])
+        try:
+            containers = inspect(["docker", "container", "inspect", "--", *sorted(batch)])
+        except (DeployError, OSError, subprocess.SubprocessError, ValueError, TypeError):
+            problems.add("Docker alias provider could not be inspected")
+            continue
+        for info in containers:
+            cid = info.get("Id")
+            if not isinstance(cid, str) or cid not in batch:
+                problems.add("Docker container inspection identity could not be verified")
+                continue
+            batch.remove(cid)
+            process = info.get("State") or {}
+            container_name = info.get("Name") or ""
+            if (not isinstance(container_name, str) or not container_name.startswith("/")
+                    or not isinstance(process, dict) or process.get("Running") is not True or process.get("Restarting")):
+                problems.add("Docker membership changed during alias observation")
+                continue
+            name = container_name.lstrip("/")
+            endpoints = (info.get("NetworkSettings") or {}).get("Networks") or {}
+            for network, network_id, endpoint_id, member_name in members[cid]:
+                try:
+                    ep = endpoints.get(network) or {}
+                    if (ep.get("NetworkID") != network_id or ep.get("EndpointID") != endpoint_id
+                            or member_name != name):
+                        raise DeployError("endpoint changed")
+                    names = legacy._reported_dns_names(ep) | legacy._identity_dns_names(info)
+                    names.add(legacy._docker_hostname(info))
+                except (DeployError, TypeError, AttributeError):
+                    problems.add("Docker endpoint aliases could not be verified")
+                    continue
+                if alias in names:
+                    provider = addresses.setdefault(cid, {"id": cid, "name": name, "networks": [],
+                                                          "started_at": process.get("StartedAt")})
+                    provider["networks"].append(network)
+        if batch:
+            problems.add("not all Docker alias providers could be inspected")
+
+    overlaps = addresses.get(retiring.get("id"))
+    same_generation = (overlaps is not None and overlaps["started_at"] == retiring.get("started_at")
+                       and overlaps["name"] == retiring.get("name"))
+    if retiring:
+        phase = "active" if same_generation else "ended" if overlaps is not None or not problems else "unknown"
+        report["retiring"] = {**retiring, "state": phase}
+    report["verified"] = not problems
+    report["providers"] = list(addresses.values())
+    report["alerts"] = [{"alert": ["shared_alias_conflict"], **provider} for cid, provider in addresses.items()
+                        if provider["name"] not in expected and not (same_generation and cid == retiring["id"])]
+    if problems:
+        report["alerts"].append({"alert": ["shared_alias_unverified"], "reason": "; ".join(sorted(problems))})
+    return report
 
 
 def held_containers(cfg: Config, ops: Ops, held: dict[str, Any], *, probe_health: bool = True) -> dict[str, Any]:
@@ -3454,6 +3593,8 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
                                          "restart_policy": (((info or {}).get("HostConfig") or {})
                                                             .get("RestartPolicy") or {}).get("Name")}
         report[key] = entry
+    if cfg.serving_alias and state.get("current"):
+        report["shared_alias"] = shared_alias_status(cfg, ops, state, serving_ports)
     return report
 
 
@@ -3579,6 +3720,9 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
     if state.get("route_findings"):
         alerts.append({"alert": ["route_findings"], "route_findings": state["route_findings"],
                        "at": now()})
+    serving_ports, _ = Deployer(cfg, ops).loaded_route_ports()
+    for alert in shared_alias_status(cfg, ops, state, serving_ports)["alerts"]:
+        alerts.append({**alert, "at": now()})
     return alerts
 
 
