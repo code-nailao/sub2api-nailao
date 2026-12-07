@@ -6848,16 +6848,16 @@
       "features": [
         "dependency_security"
       ],
-      "sha256": "ce8f3d7f0e2d48819f8c66e1523ed9b76099dbf5232ffa26861fbdf7dfcc50af",
-      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes."
+      "sha256": "a0cec906365d0858d09def811d11981202dc23a6e96514058f14466ef6845984",
+      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes."
     },
     {
       "path": "frontend/pnpm-lock.yaml",
       "features": [
         "dependency_security"
       ],
-      "sha256": "7a877183efb0b80463f8ec4fe4de7915995d01b46657edef9931706256b5c9a8",
-      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j."
+      "sha256": "f6bac7f35a666c0196548bbd827fcaabde73302d54b4312f528cb455652c0663",
+      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions."
     },
     {
       "path": "backend/internal/handler/admin/sources_payment_method_policy.go",
