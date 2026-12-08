@@ -7350,8 +7350,8 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "3fe9b9e2407f58229a8ee65396689074e8ccc26e47a5d0f1523aeb5132764eff",
-      "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Provides a full-width channel table with native metrics, debounced filters, stable single-line usage, fresh balance state and currency-aware sorting; stops polling after unmount."
+      "sha256": "101827ce7e26dd266e5469b11c6d763e9242f84dd7c0a930c9946d48771bb0c0",
+      "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Provides a full-width channel table with native metrics, debounced filters, stable single-line usage, fresh balance state and currency-aware sorting; stops polling after unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages."
     },
     {
       "path": "frontend/src/features/sources/balances/overview.ts",
@@ -7622,8 +7622,8 @@
       "features": [
         "upstream_wallet_overview"
       ],
-      "sha256": "2554029d91696cb999a0c416fa908673bf2302e91c03d01cfb43f24415698e83",
-      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation. Covers display-name interactions and prevents polling from restarting after an early unmount."
+      "sha256": "dd25707d9fb2553b445465085f62079334aaef13fc0d75862627fc70d3a1a7b5",
+      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation. Covers display-name interactions and prevents polling from restarting after an early unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages."
     },
     {
       "path": "frontend/src/components/account/AccountUsageCell.vue",
