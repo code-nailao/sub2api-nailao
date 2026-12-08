@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises, RouterLinkStub, shallowMount } from '
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
+import Pagination from '@/components/common/Pagination.vue'
 import common from '@/i18n/locales/en/common'
 import messages from '@/i18n/locales/en/upstreamBalances'
 import UpstreamBalancesView from '../UpstreamBalancesView.vue'
@@ -31,7 +32,9 @@ function mountOverview(renderTable = false) {
         RouterLink: RouterLinkStub,
         BaseDialog: { props: ['show', 'title'], template: '<section v-if="show" role="dialog" :aria-label="title"><slot /><slot name="footer" /></section>' },
         DataTable: renderTable ? false : { props: ['data'], template: '<div><slot v-for="row in data" name="cell-name" :row="row" /></div>' },
-        Pagination: renderTable ? false : true
+        Pagination: renderTable ? false : true,
+        Select: renderTable ? false : true,
+        Teleport: true
       }
     }
   })
@@ -140,28 +143,45 @@ describe('overview rename dialog', () => {
 
 
 describe('overview channel table', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+      matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    })))
+  })
+
   afterEach(() => {
+    localStorage.removeItem('table-page-size')
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
-  it('keeps a wallet together at the page boundary and renders its balance once', async () => {
-    vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
-      matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn()
-    })))
+  it('shows the native page size selector even when all wallets fit on one page', async () => {
+    vi.stubGlobal('__APP_CONFIG__', { table_default_page_size: 50, table_page_size_options: [10, 50] })
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(fixture())
+    const view = mountOverview(true)
+    await flushPromises()
+
+    expect(view.getComponent(Pagination).props()).toMatchObject({ page: 1, total: 2, pageSize: 50 })
+    expect(view.get('.page-size-select button').text()).toBe('50')
+  })
+
+  it('uses the system default, keeps a wallet together, and reloads the first page after a size change', async () => {
+    vi.stubGlobal('__APP_CONFIG__', { table_default_page_size: 10, table_page_size_options: [5, 10, 20] })
+    localStorage.setItem('table-page-size', '20')
     const data = fixture()
     const member = (id: number, name: string): WalletOverviewMember => ({
       account_id: id, name, status: 'active', platform: 'openai', type: 'apikey',
       representative: false, schedulable: true
     })
-    data.rows = Array.from({ length: 21 }, (_, index) => ({
-      ...data.rows[0], key: `wallet-${index}`, name: `Wallet ${index}`,
+    data.rows = Array.from({ length: 12 }, (_, index) => ({
+      ...data.rows[0], key: `wallet-${index}`, name: `Wallet ${index + 1}`,
       members: [member(index + 1, `Channel ${index + 1}`)]
     }))
-    data.rows[19].kind = 'wallet'
-    data.rows[19].members.push(member(22, 'Shared channel'))
+    data.rows[9].kind = 'wallet'
+    data.rows[9].members.push(member(13, 'Shared channel'))
     vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
-    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const overview = vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
     const list = vi.spyOn(walletChannelMetricsAPI, 'list').mockResolvedValue({
       generated_at: data.generated_at, window_start: data.generated_at, window_end: data.generated_at,
       timezone: 'UTC', channels: []
@@ -170,20 +190,34 @@ describe('overview channel table', () => {
     await flushPromises()
 
     const rows = view.findAll('tbody tr[data-row-id]')
-    expect(rows).toHaveLength(21)
-    expect(rows[19].text()).toContain('Channel 20')
-    expect(rows[20].text()).toContain('Shared channel')
-    expect(rows[20].text()).not.toContain('Wallet 20')
-    expect(rows[19].find('td[rowspan="2"] account-balance-cell-stub').exists()).toBe(true)
-    expect(rows[20].find('account-balance-cell-stub').exists()).toBe(false)
-    expect(list.mock.calls[0]?.[0]).toContain(22)
-    expect(list.mock.calls[0]?.[0]).not.toContain(21)
+    expect(rows).toHaveLength(11)
+    const pagination = view.getComponent(Pagination)
+    expect(pagination.props()).toMatchObject({ page: 1, pageSize: 10, total: 12 })
+    expect(rows[9].text()).toContain('Channel 10')
+    expect(rows[10].text()).toContain('Shared channel')
+    expect(rows[10].find(renameButton).exists()).toBe(false)
+    expect(rows[9].find('td[rowspan="2"] account-balance-cell-stub').exists()).toBe(true)
+    expect(rows[10].find('account-balance-cell-stub').exists()).toBe(false)
+    expect(list.mock.calls[0]?.slice(0, 2)).toEqual([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13], true])
 
     await view.get('nav[aria-label="Pagination"] button:last-child').trigger('click')
     await flushPromises()
-    expect(view.findAll('tbody tr[data-row-id]')).toHaveLength(1)
-    expect(view.get('tbody tr[data-row-id]').text()).toContain('Channel 21')
-    expect(list.mock.calls.at(-1)?.slice(0, 2)).toEqual([[21], true])
+    expect(pagination.props('page')).toBe(2)
+    expect(view.findAll('tbody tr[data-row-id]')).toHaveLength(2)
+    expect(view.get('tbody tr[data-row-id]').text()).toContain('Channel 11')
+    expect(list.mock.calls.at(-1)?.slice(0, 2)).toEqual([[11, 12], true])
+
+    await view.get('.page-size-select button').trigger('click')
+    const options = view.findAll('[role="option"]')
+    expect(options.map(option => option.text())).toEqual(['5', '10', '20'])
+    await options[0].trigger('click')
+    await flushPromises()
+    expect(pagination.props()).toMatchObject({ page: 1, pageSize: 5, total: 12 })
+    expect(view.findAll('tbody tr[data-row-id]')).toHaveLength(5)
+    expect(view.get('tbody tr[data-row-id]').text()).toContain('Channel 1')
+    expect(list.mock.calls.map(([ids]) => ids)).toEqual([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13], [11, 12], [1, 2, 3, 4, 5]])
+    expect(overview).toHaveBeenCalledOnce()
+    expect(localStorage.getItem('table-page-size')).toBe('5')
   })
 })
 

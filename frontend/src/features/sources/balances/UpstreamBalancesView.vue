@@ -315,12 +315,12 @@
           </template>
         </DataTable>
         <Pagination
-          v-if="orderedWallets.length > WALLETS_PER_PAGE"
+          v-if="orderedWallets.length > 0"
           :page="currentPage"
-          :page-size="WALLETS_PER_PAGE"
+          :page-size="pageSize"
           :total="orderedWallets.length"
-          :show-page-size-selector="false"
           @update:page="goToPage"
+          @update:pageSize="handlePageSizeChange"
         />
       </div>
     </div>
@@ -447,6 +447,7 @@ import { useI18n } from 'vue-i18n'
 import { useIntervalFn } from '@vueuse/core'
 import type { AdminGroup, GroupPlatform } from '@/types'
 import { adminAPI } from '@/api/admin'
+import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -535,7 +536,6 @@ const COVERAGE_STORAGE_KEY = 'sources.walletOverview.coverageTarget'
 const FILTERS_STORAGE_KEY = 'sources.walletOverview.filters'
 const PRESET_TARGETS = [6, 12, 24, 48]
 const DEFAULT_COVERAGE_TARGET = 24
-const WALLETS_PER_PAGE = 20
 const CHANNEL_COLUMNS = new Set(['member', 'capacity', 'usage'])
 const UNGROUPED_FILTER = -1
 const STATUS_FILTERS: StatusFilter[] = ['all', 'enabled', 'disabled', 'schedulable', 'unschedulable']
@@ -569,6 +569,7 @@ const filter = ref<FilterKey>('all')
 const searchInput = ref('')
 const search = ref('')
 const page = ref(1)
+const pageSize = ref(getPersistedPageSize())
 const customInput = ref('')
 const targets = ref<number[]>(loadTargets())
 const targetsOpen = ref(false)
@@ -954,13 +955,13 @@ function sortByColumn<T extends WalletOverviewRow>(list: T[], key: string, order
 const orderedWallets = computed(() => sortKey.value
   ? sortByColumn(filteredRows.value, sortKey.value, sortOrder.value)
   : sortRowsByGroup(filteredRows.value, groupsByID.value, excludedGroups.value, includeGroup.value))
-const currentPage = computed(() => Math.min(page.value, Math.max(1, Math.ceil(orderedWallets.value.length / WALLETS_PER_PAGE))))
+const currentPage = computed(() => Math.min(page.value, Math.max(1, Math.ceil(orderedWallets.value.length / pageSize.value))))
 watch(currentPage, value => { page.value = value })
 watch([search, includeGroup, excludedGroups, statusFilter, filter], () => goToPage(1), { deep: true })
 
 const pageWallets = computed(() => {
-  const start = (currentPage.value - 1) * WALLETS_PER_PAGE
-  return orderedWallets.value.slice(start, start + WALLETS_PER_PAGE)
+  const start = (currentPage.value - 1) * pageSize.value
+  return orderedWallets.value.slice(start, start + pageSize.value)
 })
 const walletGroupCounts = computed(() => {
   const counts = new Map<number | null, number>()
@@ -1035,6 +1036,11 @@ function goToPage(value: number) {
     const element = tableRef.value?.tableWrapperEl
     if (element) element.scrollTop = 0
   })
+}
+
+function handlePageSizeChange(size: number) {
+  pageSize.value = size
+  goToPage(1)
 }
 
 function handleSort(key: string, order: 'asc' | 'desc') {
