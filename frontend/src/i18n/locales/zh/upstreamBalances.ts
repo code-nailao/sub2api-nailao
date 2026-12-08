@@ -1,5 +1,16 @@
 export default {
   upstreamBalances: {
+    walletFilterCount: '数量按钱包去重；分组视图分页按渠道展示行计数。',
+    viewMode: '展示方式',
+    walletView: '钱包视图',
+    groupView: '分组视图',
+    walletViewHint: '共享余额合并展示',
+    groupViewHint: '按组逐渠道展示 · 共享余额不累加',
+    fullGroupUsage: '全组用量',
+    groupUsageHint: '与分组管理一致，展示整个分组的用量，不随渠道筛选改变。渠道用量窗口仍为账号整体用量。',
+    groupCapacityHint: '与分组管理一致，展示关联账号的共享容量占用。',
+    manageGroup: '分组管理',
+
     title: '上游余额',
     description: '按分组查看钱包余额、预计可用时长及各渠道的容量与用量。',
     refresh: '刷新',
@@ -12,12 +23,12 @@ export default {
     filterUrgent: '24 小时内',
     filterUnknown: '未知/过期',
     filterCandidate: '待合并',
-    searchPlaceholder: '搜索上游名称或站点',
+    searchPlaceholder: '搜索上游、渠道或站点',
 
     includeGroup: '包含分组',
     excludeGroup: '排除分组',
     exclusionHint: '勾选不需要查看的分组，可多选。立即生效并记住设置；清除临时筛选不会清空此名单。右侧数字为关联钱包数。',
-    exclusionSharedHint: '仅排除所选分组；钱包仍关联其他未排除分组时继续显示，并按剩余分组排序。共享钱包余额只显示一次。',
+    exclusionSharedHint: '只隐藏没有剩余匹配分组的渠道。钱包按可见渠道的分组排列，共享余额只显示一次。',
     clearExclusions: '清空排除',
     sortUnitHint: '金额和速度按币种分别排序，不进行汇率换算。',
     groupsFailed: '分组加载失败，请点击刷新重试。已保存的排除仍然生效。',
@@ -78,6 +89,7 @@ export default {
     kindCandidate: '同站候选',
     kindAccount: '独立钱包',
     members: '{count} 个渠道',
+    membersVisible: '显示 {visible}/{total} 个渠道',
     memberGroups: '分组：{names}',
     memberRepresentative: '查询渠道',
     nameStale: '名称待整理',
@@ -116,7 +128,8 @@ export default {
     openSite: '打开上游余额查询站点',
     configureSite: '暂无可用站点；点击右侧余额可配置查询来源',
     memberSchedulable: '可调用',
-    memberPaused: '已暂停调度',
+    memberPaused: '已关闭调用',
+    memberTemporarilyUnavailable: '暂不可调度',
 
     reason: {
       balance_unknown: '余额未知或查询失败',

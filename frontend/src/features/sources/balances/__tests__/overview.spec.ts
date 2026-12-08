@@ -12,21 +12,19 @@ import { walletChannelMetricsAPI } from '../channelMetrics'
 import {
   balanceOverviewAPI,
   coveragePercent,
+  compareOverviewGroups,
   hasFreshWalletBalance,
   hoursText,
-  matchesOverviewGroups,
+  memberCallingEnabled,
+  memberGroupIDs,
   normalizeExcludedGroups,
   overviewBalanceSummary,
   overviewSiteURL,
   normalizeTargetHours,
   primaryGroup,
   rateText,
-  rowEnabled,
-  rowGroupIDs,
-  rowSchedulable,
   severityOf,
   shortfallFor,
-  sortRowsByGroup,
   walletNoObservedDebit,
   walletRateUnit,
   walletRateUnitMismatch,
@@ -74,47 +72,26 @@ function row(key: string, fields: Partial<WalletOverviewRow> = {}): WalletOvervi
   }
 }
 
-describe('overview group helpers', () => {
-  it('unions row and member groups, drops invalid ids and sorts the result', () => {
-    const value = row('a', {
-      group_ids: [7, 0],
-      members: [member(1, { group_ids: [3, 7] }), member(2, { group_ids: [-4, 9] })]
-    })
-    expect(rowGroupIDs(value)).toEqual([3, 7, 9])
+describe('overview channel helpers', () => {
+  it('uses only valid memberships belonging to the channel', () => {
+    expect(memberGroupIDs(member(1, { group_ids: [0, 3, -1, 7] }))).toEqual([3, 7])
+    expect(memberGroupIDs(member(2))).toEqual([])
   })
 
-  it('picks the group with the earliest sort order, then the smaller id', () => {
-    const byID = new Map<number, AdminGroup>([
-      [1, group(1, 30)],
-      [2, group(2, 10)],
-      [3, group(3, 10)]
-    ])
-    expect(primaryGroup(row('a', { group_ids: [1, 3, 2] }), byID)?.id).toBe(2)
-    expect(primaryGroup(row('b', { group_ids: [1] }), byID)?.id).toBe(1)
-    expect(primaryGroup(row('c'), byID)).toBeNull()
-    expect(primaryGroup(row('d', { group_ids: [99] }), byID)).toBeNull()
+  it('picks the earliest visible group or the explicitly included group', () => {
+    const byID = new Map<number, AdminGroup>([[1, group(1, 30)], [2, group(2, 10)], [3, group(3, 10)]])
+    expect(primaryGroup([1, 3, 2], byID)?.id).toBe(2)
+    expect(primaryGroup([1, 3, 2], byID, 1)?.id).toBe(1)
+    expect(primaryGroup([99, -1], byID)).toBeNull()
+    expect([null, group(1, 30), group(3, 10), group(2, 10)].sort(compareOverviewGroups).map(item => item?.id))
+      .toEqual([2, 3, 1, undefined])
   })
 
-  it('orders rows by group sort order and keeps ungrouped rows last', () => {
-    const byID = new Map<number, AdminGroup>([
-      [1, group(1, 20)],
-      [2, group(2, 10)]
-    ])
-    const rows = [
-      row('ungrouped'),
-      row('late', { group_ids: [1] }),
-      row('early-b', { group_ids: [2] }),
-      row('early-a', { group_ids: [2] })
-    ]
-    expect(sortRowsByGroup(rows, byID).map((item) => item.key))
-      .toEqual(['early-b', 'early-a', 'late', 'ungrouped'])
-  })
-
-  it('treats a row as enabled and schedulable when any member is', () => {
-    expect(rowEnabled(row('a', { members: [member(1, { status: 'inactive' })] }))).toBe(false)
-    expect(rowEnabled(row('b', { members: [member(1, { status: 'inactive' }), member(2)] }))).toBe(true)
-    expect(rowSchedulable(row('c', { members: [member(1, { schedulable: false })] }))).toBe(false)
-    expect(rowSchedulable(row('d', { members: [member(1, { schedulable: false }), member(2)] }))).toBe(true)
+  it('distinguishes the configured calling switch from current schedulability', () => {
+    expect(memberCallingEnabled(member(1, { status: 'active', scheduling_enabled: false, schedulable: false }))).toBe(false)
+    expect(memberCallingEnabled(member(2, { status: 'active', scheduling_enabled: true, schedulable: false }))).toBe(true)
+    expect(memberCallingEnabled(member(3, { schedulable: true }))).toBe(true)
+    expect(memberCallingEnabled(member(4, { schedulable: false }))).toBe(false)
   })
 })
 
@@ -236,7 +213,7 @@ it('never shows local cost as an upstream rate and labels how much of the window
           RouterLink: RouterLinkStub,
           DataTable: {
             props: ['data'],
-            template: `<div><section v-for="row in data" :key="row.key" :data-row="row.key">
+            template: `<div><section v-for="row in data" :key="row.channel_key" :data-row="row.wallet.key">
               <div data-cell="rate"><slot name="cell-rate" :row="row" /></div>
               <div data-cell="hours"><slot name="cell-hours" :row="row" /></div>
               <div data-cell="shortfall"><slot name="cell-shortfall" :row="row" /></div>
@@ -273,34 +250,6 @@ describe('persistent group exclusions', () => {
     expect(normalizeExcludedGroups({ excluded: [3] })).toEqual([])
   })
 
-  it('excludes every selected group while keeping the rest together', () => {
-    const list = [row('pool-a', { group_ids: [1] }), row('pool-b', { group_ids: [2] }), row('external', { group_ids: [3] }), row('ungrouped')]
-    expect(list.filter(value => matchesOverviewGroups(value, 0, [1, 2])).map(value => value.key)).toEqual(['external', 'ungrouped'])
-    expect(list.filter(value => matchesOverviewGroups(value, 3, [1, 2])).map(value => value.key)).toEqual(['external'])
-  })
-
-  it('keeps a shared wallet when any group remains visible', () => {
-    const shared = row('shared', { members: [member(1, { group_ids: [1] }), member(2, { group_ids: [3] })] })
-    expect(matchesOverviewGroups(shared, 3, [1])).toBe(true)
-    expect(matchesOverviewGroups(shared, 3, [2])).toBe(true)
-    expect(matchesOverviewGroups(shared, 1, [1])).toBe(false)
-  })
-
-  it('keeps multi-group channels and hides them only when all groups are excluded', () => {
-    const shared = row('shared', { members: [member(1, { group_ids: [1, 3] })] })
-    expect(matchesOverviewGroups(shared, 0, [1])).toBe(true)
-    expect(matchesOverviewGroups(shared, 3, [1])).toBe(true)
-    expect(matchesOverviewGroups(shared, 0, [1, 3])).toBe(false)
-    const groups = new Map([[1, group(1, 1)], [2, group(2, 2)], [3, group(3, 3)]])
-    expect(primaryGroup(shared, groups, [1])?.id).toBe(3)
-    expect(sortRowsByGroup([shared, row('other', { group_ids: [2] })], groups, [1]).map(r => r.key)).toEqual(['other', 'shared'])
-  })
-
-  it('supports ungrouped inclusion and exclusion without affecting grouped wallets', () => {
-    expect(matchesOverviewGroups(row('none'), 0, [-1])).toBe(false)
-    expect(matchesOverviewGroups(row('none'), -1, [2])).toBe(true)
-    expect(matchesOverviewGroups(row('grouped', { group_ids: [2] }), 0, [-1])).toBe(true)
-  })
 })
 
 describe('overview configuration shortcuts', () => {
@@ -403,6 +352,37 @@ describe('overview group preferences', () => {
     vi.restoreAllMocks()
   })
 
+  it('shows channels in each matching group, reuses group summaries and restores wallet mode', async () => {
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([group(1, 2), group(2, 1)])
+    const capacity = vi.spyOn(adminAPI.groups, 'getCapacitySummary').mockResolvedValue([])
+    const usage = vi.spyOn(adminAPI.groups, 'getUsageSummary').mockResolvedValue([])
+    const wallet = row('shared', { kind: 'wallet', members: [
+      member(1, { group_ids: [1, 2] }), member(2, { group_ids: [1] })
+    ] })
+    const view = mountGroupedOverview([wallet])
+    await flushPromises()
+    const table = view.getComponent(DataTable)
+    expect(table.props('data')).toHaveLength(2)
+    expect(capacity).not.toHaveBeenCalled()
+    await view.findAll('button').find(button => button.text() === 'Group view')!.trigger('click')
+    await flushPromises()
+    const data = table.props('data')
+    expect(data.map(item => [item.group_id, item.member.account_id])).toEqual([[2, 1], [1, 1], [1, 2]])
+    expect(new Set(data.map(item => item.channel_key)).size).toBe(3)
+    expect(data.map(item => table.props('cellRowspan')(item, { key: 'balance' }))).toEqual([1, 1, 1])
+    expect(data.every(item => item.wallet.members.length === 2)).toBe(true)
+    expect(capacity).toHaveBeenCalledOnce()
+    expect(usage).toHaveBeenCalledOnce()
+    expect(localStorage.getItem('sources.walletOverview.viewMode')).toBe('group')
+    table.vm.$emit('sort', 'balance', 'desc')
+    await flushPromises()
+    expect(table.props('data').map(item => item.group_first)).toEqual([true, true, false])
+    await view.findAll('button').find(button => button.text() === 'Wallet view')!.trigger('click')
+    await flushPromises()
+    expect(table.props('data')).toHaveLength(2)
+    localStorage.removeItem('sources.walletOverview.viewMode')
+  })
+
   it('recovers group names on manual refresh without dropping exclusions after an initial read error', async () => {
     const preferences = { include: 0, exclude: [2], status: 'all' }
     localStorage.setItem(filtersKey, JSON.stringify(preferences))
@@ -415,7 +395,7 @@ describe('overview group preferences', () => {
     ])
     await flushPromises()
     const table = view.getComponent(DataTable)
-    expect(table.props('data').map(row => row.key)).toEqual(['visible'])
+    expect(table.props('data').map(row => row.wallet.key)).toEqual(['visible'])
     expect(JSON.parse(localStorage.getItem(filtersKey)!)).toEqual(preferences)
     expect(view.findAll('button').find(button => button.text().startsWith('Exclude group'))?.attributes('title')).toBe('')
     expect(groups).toHaveBeenCalledTimes(1)
@@ -424,7 +404,7 @@ describe('overview group preferences', () => {
     await flushPromises()
     expect(groups).toHaveBeenCalledTimes(2)
     expect(view.findAll('button').find(button => button.text().startsWith('Exclude group'))?.attributes('title')).toBe('G2')
-    expect(table.props('data').map(row => row.key)).toEqual(['visible'])
+    expect(table.props('data').map(row => row.wallet.key)).toEqual(['visible'])
     expect(JSON.parse(localStorage.getItem(filtersKey)!)).toEqual(preferences)
   })
 
@@ -439,11 +419,39 @@ describe('overview group preferences', () => {
     await flushPromises()
     const table = view.getComponent(DataTable)
     const data = table.props('data')
-    expect(data.map(r => r.key)).toEqual(['other', 'shared', 'shared'])
+    expect(data.map(r => r.wallet.key)).toEqual(['other', 'shared', 'shared'])
     expect(data.map(r => r.group_label)).toEqual(['G2', 'G3', 'G3'])
     expect(data.map(r => r.group_first)).toEqual([true, true, false])
     const balance = { key: 'balance' }
     expect(data.map(r => table.props('cellRowspan')(r, balance))).toEqual([1, 2, 0])
+  })
+
+  it.each([
+    { include: 0, exclude: [1], ids: [2, 3] },
+    { include: 0, exclude: [1, 3], ids: [3] },
+    { include: -1, exclude: [], ids: [3] },
+    { include: 0, exclude: [-1], ids: [1, 2] },
+    { include: 3, exclude: [1], ids: [2] },
+    { include: 3, exclude: [3], ids: [] }
+  ])('filters each membership with inclusion $include and exclusions $exclude', async ({ include, exclude, ids }) => {
+    localStorage.setItem(filtersKey, JSON.stringify({ include, exclude, status: 'all' }))
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([group(1, 1), group(3, 3)])
+    const wallet = row('shared', { kind: 'wallet', members: [
+      member(1, { group_ids: [1], representative: true }),
+      member(2, { group_ids: [1, 3] }),
+      member(3)
+    ] })
+    const view = mountGroupedOverview([wallet])
+    await flushPromises()
+    const data = view.getComponent(DataTable).props('data')
+    expect(data.map(item => item.member.account_id)).toEqual(ids)
+    for (const item of data) {
+      expect(item.wallet).toEqual(wallet)
+      expect(item.member_count).toBe(ids.length)
+    }
+    const calls = vi.mocked(walletChannelMetricsAPI.list).mock.calls
+    if (ids.length) expect(calls.at(-1)?.[0]).toEqual(ids)
+    else expect(calls).toHaveLength(0)
   })
 
   it.each([[2, 'G2'], [-1, 'Ungrouped']])('labels saved inclusion %s when its group has no wallets', async (include, label) => {
@@ -471,7 +479,7 @@ describe('overview group preferences', () => {
       await vi.advanceTimersByTimeAsync(299)
       expect(table.props('data')).toHaveLength(2)
       await vi.advanceTimersByTimeAsync(1)
-      expect(table.props('data').map(row => row.key)).toEqual(['alpha'])
+      expect(table.props('data').map(row => row.wallet.key)).toEqual(['alpha'])
       await input.setValue('bravo')
       await view.findAll('button').find(button => button.text() === messages.upstreamBalances.resetFilters)!.trigger('click')
       await vi.advanceTimersByTimeAsync(300)
@@ -495,7 +503,7 @@ describe('overview group preferences', () => {
     const table = view.getComponent(DataTable)
     table.vm.$emit('sort', 'balance', 'desc')
     await flushPromises()
-    expect(table.props('data').map(row => row.key)).toEqual(['cny-high', 'cny-low', 'usd-high', 'usd-low'])
+    expect(table.props('data').map(row => row.wallet.key)).toEqual(['cny-high', 'cny-low', 'usd-high', 'usd-low'])
   })
 
 })

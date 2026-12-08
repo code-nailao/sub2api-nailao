@@ -1,5 +1,16 @@
 export default {
   upstreamBalances: {
+    walletFilterCount: 'Counts are unique wallets; group-view pagination counts displayed channel rows.',
+    viewMode: 'View mode',
+    walletView: 'Wallet view',
+    groupView: 'Group view',
+    walletViewHint: 'Shared wallet balances shown together',
+    groupViewHint: 'Channels by group · Shared balances are not additive',
+    fullGroupUsage: 'Full group usage',
+    groupUsageHint: 'Same whole-group usage as group management, independent of channel filters. Channel windows show account-wide usage.',
+    groupCapacityHint: 'Same shared account capacity as group management.',
+    manageGroup: 'Manage groups',
+
     title: 'Upstream balances',
     description: 'View wallet balances and runway alongside channel capacity and usage.',
     refresh: 'Refresh',
@@ -12,12 +23,12 @@ export default {
     filterUrgent: 'Within 24h',
     filterUnknown: 'Unknown / stale',
     filterCandidate: 'Merge candidates',
-    searchPlaceholder: 'Search upstream name or site',
+    searchPlaceholder: 'Search upstream, channel, or site',
 
     includeGroup: 'Include group',
     excludeGroup: 'Exclude group',
     exclusionHint: 'Select groups to hide. Changes apply immediately and persist in this browser. Clearing temporary filters keeps this list. Counts show associated wallets.',
-    exclusionSharedHint: 'Only selected groups are excluded. Wallets with other visible groups remain, ordered by those groups. Shared balances are shown once.',
+    exclusionSharedHint: 'Channels stay visible if any matching group remains. Wallets follow the visible channels’ group order, and shared balances are shown once.',
     clearExclusions: 'Clear exclusions',
     sortUnitHint: 'Balances and rates sort within each currency; no exchange-rate conversion is applied.',
     groupsFailed: 'Groups could not load. Click Refresh to retry. Saved exclusions remain active.',
@@ -78,6 +89,7 @@ export default {
     kindCandidate: 'Same-site candidates',
     kindAccount: 'Independent wallet',
     members: '{count} channels',
+    membersVisible: 'Showing {visible}/{total} channels',
     memberGroups: 'Groups: {names}',
     memberRepresentative: 'Query channel',
     nameStale: 'Name to tidy',
@@ -116,7 +128,8 @@ export default {
     openSite: 'Open the upstream balance site',
     configureSite: 'No site available; click the balance to configure its source',
     memberSchedulable: 'Callable',
-    memberPaused: 'Scheduling paused',
+    memberPaused: 'Calling disabled',
+    memberTemporarilyUnavailable: 'Temporarily unavailable',
 
     reason: {
       balance_unknown: 'Balance unknown or query failed',

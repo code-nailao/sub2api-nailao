@@ -26,6 +26,8 @@ export interface WalletOverviewMember {
   base_host?: string
   representative: boolean
   group_ids?: number[]
+  /** Manual scheduling switch; older responses exposed only effective schedulability. */
+  scheduling_enabled?: boolean
   schedulable: boolean
 }
 
@@ -280,55 +282,31 @@ export function memberHosts(row: WalletOverviewRow): string[] {
   return [...hosts]
 }
 
-/** Union of the row and member groups; the overview API publishes both. */
-export function rowGroupIDs(row: WalletOverviewRow): number[] {
-  const seen = new Set<number>(row.group_ids ?? [])
-  for (const member of row.members ?? []) {
-    for (const id of member.group_ids ?? []) seen.add(id)
-  }
-  return [...seen].filter((id) => id > 0).sort((a, b) => a - b)
+export function memberGroupIDs(member: WalletOverviewMember): number[] {
+  return (member.group_ids ?? []).filter(id => id > 0)
 }
 
-/** The group that decides where the row sits in the default grouped order. */
-export function primaryGroup(row: WalletOverviewRow, byID: Map<number, AdminGroup>, excluded: number[] = [], include = 0): AdminGroup | null {
+export function memberCallingEnabled(member: WalletOverviewMember): boolean {
+  return member.scheduling_enabled ?? member.schedulable
+}
+
+/** Choose from the group memberships of the channels still visible. */
+export function primaryGroup(ids: Iterable<number>, byID: Map<number, AdminGroup>, include = 0): AdminGroup | null {
   let best: AdminGroup | null = null
-  for (const id of rowGroupIDs(row)) {
-    if (excluded.includes(id) || (include !== 0 && include !== id)) continue
+  for (const id of ids) {
+    if (include !== 0 && include !== id) continue
     const group = byID.get(id)
     if (!group) continue
-    if (!best || group.sort_order < best.sort_order || (group.sort_order === best.sort_order && group.id < best.id)) {
-      best = group
-    }
+    if (compareOverviewGroups(group, best) < 0) best = group
   }
   return best
 }
 
-/** A row counts as enabled while at least one member is active. */
-export function rowEnabled(row: WalletOverviewRow): boolean {
-  return row.members.some((member) => member.status === 'active')
-}
-
-/** A row counts as schedulable while at least one member can take traffic. */
-export function rowSchedulable(row: WalletOverviewRow): boolean {
-  return row.members.some((member) => member.schedulable)
-}
-
-/**
- * Default order: group sort order from 「分组管理」, then the backend's
- * urgency order inside each group. Rows without groups go last.
- */
-export function sortRowsByGroup<T extends WalletOverviewRow>(rows: T[], byID: Map<number, AdminGroup>, excluded: number[] = [], include = 0): T[] {
-  return rows
-    .map((row, index) => ({ row, index, group: primaryGroup(row, byID, excluded, include) }))
-    .sort((a, b) => {
-      if (!a.group && !b.group) return a.index - b.index
-      if (!a.group) return 1
-      if (!b.group) return -1
-      if (a.group.sort_order !== b.group.sort_order) return a.group.sort_order - b.group.sort_order
-      if (a.group.id !== b.group.id) return a.group.id - b.group.id
-      return a.index - b.index
-    })
-    .map((item) => item.row)
+/** Group management order; rows without a visible group go last. */
+export function compareOverviewGroups(left: AdminGroup | null, right: AdminGroup | null): number {
+  if (!left) return right ? 1 : 0
+  if (!right) return -1
+  return left.sort_order - right.sort_order || left.id - right.id
 }
 
 /** Accept the former single exclusion and the multi-group preference. */
@@ -337,14 +315,6 @@ export function normalizeExcludedGroups(value: unknown): number[] {
   return [...new Set(values.filter((id): id is number =>
     typeof id === 'number' && Number.isSafeInteger(id) && (id > 0 || id === -1)
   ))].sort((a, b) => a - b)
-}
-
-/** Remove excluded group memberships, not wallets which still belong to visible groups. */
-export function matchesOverviewGroups(row: WalletOverviewRow, include: number, excluded: number[]): boolean {
-  const ids = rowGroupIDs(row)
-  if (!ids.length) return !excluded.includes(-1) && (include === 0 || include === -1)
-  const visible = ids.filter(id => !excluded.includes(id))
-  return visible.length > 0 && (include === 0 || visible.includes(include))
 }
 
 /** Adapt the published overview snapshot for the existing account balance cell. */
