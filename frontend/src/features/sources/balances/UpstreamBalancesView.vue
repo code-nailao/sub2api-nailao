@@ -1,26 +1,35 @@
 <template>
   <AppLayout>
     <div class="w-full min-w-0 space-y-3">
-      <!-- Counts also act as status filters; avoid repeating a summary row. -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-dark-700 dark:bg-dark-800">
-          <button
-            v-for="tab in tabs"
-            :key="tab.key"
-            type="button"
-            :aria-pressed="filter === tab.key"
-            class="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
-            :class="filter === tab.key
-              ? 'bg-primary-500 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100 dark:text-dark-300 dark:hover:bg-dark-700'"
-            @click="filter = tab.key"
-          >
-            {{ tab.label }}
-            <span
-              class="ml-1 rounded-full px-1.5 py-0.5 text-[11px] tabular-nums"
-              :class="filter === tab.key ? 'bg-white/20' : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-dark-400'"
-            >{{ tab.count }}</span>
-          </button>
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex min-w-0 max-w-full items-center gap-3 overflow-x-auto">
+          <div class="inline-flex shrink-0 rounded-lg bg-gray-100 p-1 dark:bg-dark-800" role="group" :aria-label="t('upstreamBalances.viewMode')" :title="t(viewMode === 'group' ? 'upstreamBalances.groupViewHint' : 'upstreamBalances.walletViewHint')">
+            <button v-for="mode in (['wallet', 'group'] as const)" :key="mode" type="button"
+              :aria-pressed="viewMode === mode" class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+              :class="viewMode === mode ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700 dark:text-primary-400' : 'text-gray-500 dark:text-dark-400'"
+              @click="viewMode = mode">{{ t(mode === 'wallet' ? 'upstreamBalances.walletView' : 'upstreamBalances.groupView') }}</button>
+          </div>
+          <!-- Counts also act as status filters. -->
+          <div class="inline-flex shrink-0 gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-dark-700 dark:bg-dark-800">
+            <button
+              v-for="tab in tabs"
+              :key="tab.key"
+              type="button"
+              :aria-pressed="filter === tab.key"
+              :title="t('upstreamBalances.walletFilterCount')"
+              class="whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
+              :class="filter === tab.key
+                ? 'bg-primary-500 text-white shadow-sm'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-dark-300 dark:hover:bg-dark-700'"
+              @click="filter = tab.key"
+            >
+              {{ tab.label }}
+              <span
+                class="ml-1 rounded-full px-1.5 py-0.5 text-[11px] tabular-nums"
+                :class="filter === tab.key ? 'bg-white/20' : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-dark-400'"
+              >{{ tab.count }}</span>
+            </button>
+          </div>
         </div>
         <div class="ml-auto flex shrink-0 items-center gap-2">
           <span v-if="overview" class="text-xs text-gray-400 dark:text-dark-500" :title="t('upstreamBalances.autoRefresh', { minutes: refreshMinutes })">
@@ -132,71 +141,78 @@
           <template #before-row="{ row, columnCount }">
             <tr v-if="row.group_first" class="bg-gray-50 dark:bg-dark-800/80">
               <td :colspan="columnCount" class="px-3 py-2">
-                <WalletGroupLabel :label="row.group_label" :count="row.group_count" :platform="row.group_platform" />
+                <div class="flex items-center gap-6 whitespace-nowrap">
+                  <WalletGroupLabel :label="row.group_label" :count="row.group_count" :platform="row.group_platform" />
+                  <WalletGroupMetrics v-if="viewMode === 'group' && row.group_id !== null" :group-id="row.group_id" :capacity="groupCapacity.get(row.group_id)" :usage="groupUsage.get(row.group_id)" :capacity-failed="capacityFailed" :usage-failed="usageFailed" />
+                </div>
               </td>
             </tr>
           </template>
 
           <template #before-mobile-row="{ row }">
-            <WalletGroupLabel v-if="row.group_first" :label="row.group_label" :count="row.group_count" :platform="row.group_platform" />
+            <div v-if="row.group_first" class="space-y-2 overflow-x-auto">
+              <WalletGroupLabel :label="row.group_label" :count="row.group_count" :platform="row.group_platform" />
+              <WalletGroupMetrics v-if="viewMode === 'group' && row.group_id !== null" :group-id="row.group_id" :capacity="groupCapacity.get(row.group_id)" :usage="groupUsage.get(row.group_id)" :capacity-failed="capacityFailed" :usage-failed="usageFailed" />
+            </div>
           </template>
 
           <template #cell-name="{ row }">
             <div class="min-w-0 max-w-[13rem] whitespace-normal text-left">
               <div class="flex flex-wrap items-center gap-1.5">
                 <a
-                  v-if="overviewSiteURL(row)"
-                  :href="overviewSiteURL(row)!"
+                  v-if="overviewSiteURL(row.wallet)"
+                  :href="overviewSiteURL(row.wallet)!"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="group inline-flex max-w-full min-w-0 items-start gap-1 font-medium text-gray-900 hover:text-primary-600 hover:underline dark:text-white dark:hover:text-primary-400"
                   :title="t('upstreamBalances.openSite')"
                 >
-                  <span class="line-clamp-2 min-w-0 break-words" :title="row.name">{{ row.name }}</span>
+                  <span class="line-clamp-2 min-w-0 break-words" :title="row.wallet.name">{{ row.wallet.name }}</span>
                   <Icon name="arrowRight" size="sm" class="shrink-0 text-gray-300 group-hover:text-primary-500 dark:text-dark-500" />
                 </a>
                 <span
                   v-else
                   class="line-clamp-2 min-w-0 break-words font-medium text-gray-900 dark:text-white"
-                  :title="`${row.name} · ${t('upstreamBalances.configureSite')}`"
-                >{{ row.name }}</span>
-                <span class="rounded px-1.5 py-0.5 text-[11px] font-medium" :class="kindBadge(row.kind)">{{ kindLabel(row) }}</span>
+                  :title="`${row.wallet.name} · ${t('upstreamBalances.configureSite')}`"
+                >{{ row.wallet.name }}</span>
+                <span class="rounded px-1.5 py-0.5 text-[11px] font-medium" :class="kindBadge(row.wallet.kind)">{{ kindLabel(row.wallet) }}</span>
                 <button
-                  v-if="row.kind === 'candidate'"
+                  v-if="row.wallet.kind === 'candidate'"
                   type="button"
                   class="rounded px-1.5 py-0.5 text-xs font-medium text-primary-600 hover:bg-primary-50 dark:text-primary-400 dark:hover:bg-primary-500/10"
-                  @click="openMerge(row)"
+                  @click="openMerge(row.wallet)"
                 >{{ t('upstreamBalances.merge') }}</button>
-                <span v-if="row.ip_only" class="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-600 dark:bg-violet-500/10 dark:text-violet-400">{{ t('upstreamBalances.ipLinked') }}</span>
+                <span v-if="row.wallet.ip_only" class="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-600 dark:bg-violet-500/10 dark:text-violet-400">{{ t('upstreamBalances.ipLinked') }}</span>
                 <button
                   class="rounded p-0.5 text-gray-300 hover:bg-gray-100 hover:text-primary-600 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-primary-400"
                   :title="t('upstreamBalances.rename')"
                   :aria-label="t('upstreamBalances.rename')"
-                  @click.stop="openRename(row)"
+                  @click.stop="openRename(row.wallet)"
                 >
                   <Icon name="edit" size="sm" />
                 </button>
               </div>
-              <div v-if="row.members.length > 1 || memberHosts(row).length" class="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-gray-500 dark:text-dark-400">
-                <span v-if="row.members.length > 1">{{ t('upstreamBalances.members', { count: row.members.length }) }}</span>
-                <span v-if="memberHosts(row).length" class="max-w-full truncate" :title="memberHosts(row).join(' · ')">{{ memberHosts(row)[0] }}</span>
+              <div v-if="row.wallet.members.length > 1 || memberHosts(row.wallet).length" class="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-gray-500 dark:text-dark-400">
+                <span v-if="viewMode === 'wallet' && row.member_count < row.wallet.members.length">{{ t('upstreamBalances.membersVisible', { visible: row.member_count, total: row.wallet.members.length }) }}</span>
+                <span v-else-if="row.wallet.members.length > 1">{{ t('upstreamBalances.members', { count: row.wallet.members.length }) }}</span>
+                <span v-if="memberHosts(row.wallet).length" class="max-w-full truncate" :title="memberHosts(row.wallet).join(' · ')">{{ memberHosts(row.wallet)[0] }}</span>
               </div>
-              <p v-if="row.name_stale && row.suggested_name" class="mt-1 max-w-full truncate text-xs text-amber-600 dark:text-amber-400" :title="t('upstreamBalances.suggestedName', { name: row.suggested_name })">
-                {{ t('upstreamBalances.suggestedName', { name: row.suggested_name }) }}
+              <p v-if="row.wallet.name_stale && row.wallet.suggested_name" class="mt-1 max-w-full truncate text-xs text-amber-600 dark:text-amber-400" :title="t('upstreamBalances.suggestedName', { name: row.wallet.suggested_name })">
+                {{ t('upstreamBalances.suggestedName', { name: row.wallet.suggested_name }) }}
               </p>
             </div>
           </template>
 
           <template #cell-member="{ row }">
             <div v-if="row.member" class="flex min-h-10 min-w-0 flex-col justify-center text-left">
-              <p v-if="row.member_index > 0" class="mb-0.5 text-xs text-gray-500 dark:text-dark-400 md:hidden">{{ row.name }}</p>
+              <p v-if="row.member_index > 0" class="mb-0.5 text-xs text-gray-500 dark:text-dark-400 md:hidden">{{ row.wallet.name }}</p>
               <router-link
                 :to="{ path: '/admin/accounts', query: { search: row.member.name } }"
                 class="block max-w-[20rem] truncate text-sm leading-5 md:max-w-none text-gray-800 hover:text-primary-600 hover:underline dark:text-dark-100 dark:hover:text-primary-400"
                 :title="row.member.name"
               >{{ row.member.name }}</router-link>
               <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-gray-500 dark:text-dark-400">
-                <span v-if="row.members.length > 1 && row.member.representative" class="text-primary-600 dark:text-primary-400">{{ t('upstreamBalances.memberRepresentative') }}</span>
+                <span v-if="row.wallet.members.length > 1 && row.member.representative" class="text-primary-600 dark:text-primary-400">{{ t('upstreamBalances.memberRepresentative') }}</span>
                 <span :class="row.member.schedulable ? 'text-emerald-700 dark:text-emerald-400' : ''">{{ memberStatusLabel(row.member) }}</span>
                 <span v-if="row.member_group_labels" :title="t('upstreamBalances.memberGroups', { names: row.member_group_labels })">
                   <Icon name="link" size="xs" aria-hidden="true" />
@@ -213,11 +229,11 @@
 
           <template #cell-balance="{ row }">
             <AccountBalanceCell
-              :summary="overviewBalanceSummary(row, balanceNow)"
+              :summary="overviewBalanceSummary(row.wallet, balanceNow)"
               :supported="true"
-              @configure="openBalance(row)"
+              @configure="openBalance(row.wallet)"
             />
-            <span class="sr-only">{{ sourceLabel(row) }}</span>
+            <span class="sr-only">{{ sourceLabel(row.wallet) }}</span>
           </template>
 
           <template #cell-capacity="{ row }">
@@ -263,41 +279,41 @@
           </template>
 
           <template #cell-rate="{ row }">
-            <div class="max-w-[8rem] whitespace-normal" :title="runwayHint(row)">
-              <p v-if="observedRate(row) !== null" class="font-medium tabular-nums text-gray-900 dark:text-white">
-                {{ t('upstreamBalances.perHour', { amount: rateText(row), unit: walletRateUnit(row) || '' }) }}
+            <div class="max-w-[8rem] whitespace-normal" :title="runwayHint(row.wallet)">
+              <p v-if="observedRate(row.wallet) !== null" class="font-medium tabular-nums text-gray-900 dark:text-white">
+                {{ t('upstreamBalances.perHour', { amount: rateText(row.wallet), unit: walletRateUnit(row.wallet) || '' }) }}
               </p>
               <p v-else class="text-gray-500 dark:text-dark-400">—</p>
-              <p class="mt-0.5 text-[11px] text-gray-500 dark:text-dark-400">{{ rateCaption(row) }}</p>
+              <p class="mt-0.5 text-[11px] text-gray-500 dark:text-dark-400">{{ rateCaption(row.wallet) }}</p>
             </div>
           </template>
 
           <template #cell-hours="{ row }">
-            <p class="font-medium tabular-nums" :class="hoursTone(row)" :title="runwayHint(row)">
-              {{ hoursLabel(row) }}
+            <p class="font-medium tabular-nums" :class="hoursTone(row.wallet)" :title="runwayHint(row.wallet)">
+              {{ hoursLabel(row.wallet) }}
             </p>
-            <div v-if="walletRunwayHours(row, balanceNow) !== null" class="mt-1.5 h-1.5 w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
+            <div v-if="walletRunwayHours(row.wallet, balanceNow) !== null" class="mt-1.5 h-1.5 w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
               <div
                 class="h-full rounded-full transition-all"
-                :class="barTone(row)"
-                :style="{ width: coveragePercent(row, coverageTarget, balanceNow) + '%' }"
+                :class="barTone(row.wallet)"
+                :style="{ width: coveragePercent(row.wallet, coverageTarget, balanceNow) + '%' }"
               />
             </div>
-            <p v-if="walletRunwayHours(row, balanceNow) !== null" class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.coverageTarget', { hours: targetHoursLabel(coverageTarget) }) }}</p>
+            <p v-if="walletRunwayHours(row.wallet, balanceNow) !== null" class="mt-1 text-[11px] text-gray-400 dark:text-dark-500">{{ t('upstreamBalances.coverageTarget', { hours: targetHoursLabel(coverageTarget) }) }}</p>
           </template>
 
           <template #cell-shortfall="{ row }">
             <div class="whitespace-normal">
-              <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums" :title="runwayHint(row)">
+              <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums" :title="runwayHint(row.wallet)">
                 <span v-for="hour in targets" :key="hour" class="whitespace-nowrap">
                   <span class="text-gray-500 dark:text-dark-400">{{ targetHoursLabel(hour) }}</span>
-                  <span class="ml-1" :class="shortfallTone(shortfallFor(row, hour, balanceNow))" :title="formatShortfall(shortfallFor(row, hour, balanceNow), row.balance?.unit ?? '')">
-                    {{ conciseShortfall(shortfallFor(row, hour, balanceNow)) }}
+                  <span class="ml-1" :class="shortfallTone(shortfallFor(row.wallet, hour, balanceNow))" :title="formatShortfall(shortfallFor(row.wallet, hour, balanceNow), row.wallet.balance?.unit ?? '')">
+                    {{ conciseShortfall(shortfallFor(row.wallet, hour, balanceNow)) }}
                   </span>
                 </span>
               </div>
-              <p v-if="row.alert_threshold || alertReasons(row).length" class="mt-0.5 max-w-full truncate text-xs" :class="walletBelowThreshold(row, balanceNow) || isUrgent(row) ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'" :title="alertHint(row)">
-                {{ alertLabel(row) }}
+              <p v-if="row.wallet.alert_threshold || alertReasons(row.wallet).length" class="mt-0.5 max-w-full truncate text-xs" :class="walletBelowThreshold(row.wallet, balanceNow) || isUrgent(row.wallet) ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'" :title="alertHint(row.wallet)">
+                {{ alertLabel(row.wallet) }}
               </p>
               <p v-else class="mt-0.5 text-[11px] text-gray-500 dark:text-dark-400">{{ t('upstreamBalances.noThreshold') }}</p>
             </div>
@@ -458,6 +474,8 @@ import AccountUsageStatsBadges from '@/components/account/AccountUsageStatsBadge
 import CapacityBadge from '@/components/account/CapacityBadge.vue'
 import WalletManagementDrawer from './WalletManagementDrawer.vue'
 import WalletGroupLabel from './WalletGroupLabel.vue'
+import WalletGroupMetrics from './WalletGroupMetrics.vue'
+import { useWalletGroupMetrics } from './groupMetrics'
 import { useWalletChannelMetrics } from './channelMetrics'
 import type { BalanceAccount } from './types'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -468,12 +486,14 @@ import {
   DEFAULT_TARGET_HOURS,
   MAX_TARGET_HOURS,
   balanceOverviewAPI,
+  compareOverviewGroups,
   coveragePercent,
   estimateText,
   hasFreshWalletBalance,
   hoursText,
   memberHosts,
-  matchesOverviewGroups,
+  memberCallingEnabled,
+  memberGroupIDs,
   normalizeExcludedGroups,
   overviewBalanceSummary,
   overviewSiteURL,
@@ -486,12 +506,8 @@ import {
   walletRateUnit,
   walletRateUnitMismatch,
   walletRunwayHours,
-  rowEnabled,
-  rowGroupIDs,
-  rowSchedulable,
   severityOf,
   shortfallFor,
-  sortRowsByGroup,
   targetHoursLabel,
   type OverviewSeverity,
   type WalletOverview,
@@ -510,12 +526,25 @@ interface GroupOption {
   count: number
 }
 
-interface TableRow extends WalletOverviewRow {
+interface DisplayChannel {
+  member: WalletOverviewMember
+  groups: number[]
+}
+
+interface DisplayWallet {
+  wallet: WalletOverviewRow
+  channels: DisplayChannel[]
+  group: AdminGroup | null
+}
+
+interface TableRow {
+  wallet: WalletOverviewRow
   channel_key: string
-  member: WalletOverviewMember | null
+  member: WalletOverviewMember
   member_index: number
   member_count: number
   member_group_labels: string
+  group_id: number | null
   group_label: string
   group_platform?: GroupPlatform
   group_first: boolean
@@ -568,6 +597,15 @@ const error = ref('')
 const filter = ref<FilterKey>('all')
 const searchInput = ref('')
 const search = ref('')
+const viewMode = ref<'wallet' | 'group'>(loadViewMode())
+function loadViewMode(): 'wallet' | 'group' {
+  try { return localStorage.getItem('sources.walletOverview.viewMode') === 'group' ? 'group' : 'wallet' } catch { return 'wallet' }
+}
+const { capacity: groupCapacity, usage: groupUsage, capacityFailed, usageFailed, refresh: refreshGroupMetrics } = useWalletGroupMetrics(computed(() => viewMode.value === 'group'))
+watch(viewMode, value => {
+  try { localStorage.setItem('sources.walletOverview.viewMode', value) } catch { /* Optional preference. */ }
+  goToPage(1)
+})
 const page = ref(1)
 const pageSize = ref(getPersistedPageSize())
 const customInput = ref('')
@@ -768,14 +806,21 @@ onBeforeUnmount(() => {
 const rows = computed(() => overview.value?.rows ?? [])
 const groupsByID = computed(() => new Map(groups.value.map((group) => [group.id, group])))
 
-const groupOptions = computed<GroupOption[]>(() => {
+const linkedWalletCounts = computed(() => {
   const counts = new Map<number, number>()
-  let ungrouped = 0
   for (const row of rows.value) {
-    const ids = rowGroupIDs(row)
-    if (ids.length === 0) ungrouped++
+    const ids = new Set(row.members.flatMap(member => {
+      const groups = memberGroupIDs(member)
+      return groups.length ? groups : [UNGROUPED_FILTER]
+    }))
     for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1)
   }
+  return counts
+})
+
+const groupOptions = computed<GroupOption[]>(() => {
+  const counts = linkedWalletCounts.value
+  const ungrouped = counts.get(UNGROUPED_FILTER) ?? 0
   const options = groups.value
     .filter((group) => (counts.get(group.id) ?? 0) > 0 || group.id === includeGroup.value)
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
@@ -792,9 +837,9 @@ const exclusionOptions = computed<GroupOption[]>(() => [
     value: group.id,
     platform: group.platform,
     label: group.name,
-    count: rows.value.filter((row) => rowGroupIDs(row).includes(group.id)).length
+    count: linkedWalletCounts.value.get(group.id) ?? 0
   })),
-  { value: UNGROUPED_FILTER, label: t('upstreamBalances.ungrouped'), count: rows.value.filter((row) => !rowGroupIDs(row).length).length }
+  { value: UNGROUPED_FILTER, label: t('upstreamBalances.ungrouped'), count: linkedWalletCounts.value.get(UNGROUPED_FILTER) ?? 0 }
 ])
 
 const excludedGroupNames = computed(() => exclusionOptions.value
@@ -866,40 +911,50 @@ function openMerge(row: WalletOverviewRow) {
   mergeAccount.value = { id: member.account_id, name: member.name, type: member.type, platform: member.platform }
 }
 
-function matchesStatusFilter(row: WalletOverviewRow): boolean {
+function matchesStatusFilter(member: WalletOverviewMember): boolean {
   switch (statusFilter.value) {
-    case 'enabled': return rowEnabled(row)
-    case 'disabled': return !rowEnabled(row)
-    case 'schedulable': return rowSchedulable(row)
-    case 'unschedulable': return !rowSchedulable(row)
+    case 'enabled': return memberCallingEnabled(member) && member.schedulable
+    case 'disabled': return !memberCallingEnabled(member)
+    case 'schedulable': return member.schedulable
+    case 'unschedulable': return !member.schedulable
     default: return true
   }
 }
 
-const baseRows = computed(() => {
+const baseRows = computed<DisplayWallet[]>(() => {
   const query = search.value.trim().toLowerCase()
-  return rows.value.filter((row) => {
-    if (!matchesOverviewGroups(row, includeGroup.value, excludedGroups.value) || !matchesStatusFilter(row)) return false
-    if (!query) return true
-    return [row.name, row.suggested_name ?? '', ...row.members.map((member) => member.name), ...memberHosts(row)]
-      .some((value) => value.toLowerCase().includes(query))
+  const include = includeGroup.value
+  const excluded = new Set(excludedGroups.value)
+  return rows.value.flatMap(wallet => {
+    const walletMatches = !query || [wallet.name, wallet.suggested_name ?? '', overviewSiteURL(wallet) ?? '', ...memberHosts(wallet)]
+      .some(value => value.toLowerCase().includes(query))
+    const channels = wallet.members.flatMap(member => {
+      if (!matchesStatusFilter(member) || (!walletMatches && !member.name.toLowerCase().includes(query))) return []
+      const memberships = memberGroupIDs(member)
+      const visible = (memberships.length ? memberships : [UNGROUPED_FILTER]).filter(id => !excluded.has(id))
+      if (!visible.length || (include !== 0 && !visible.includes(include))) return []
+      return [{ member, groups: visible }]
+    })
+    if (!channels.length) return []
+    const group = primaryGroup(channels.flatMap(channel => channel.groups), groupsByID.value, include)
+    return [{ wallet, channels, group }]
   })
 })
 
 const tabs = computed(() => [
   { key: 'all' as FilterKey, label: t('upstreamBalances.filterAll'), count: baseRows.value.length },
-  { key: 'urgent' as FilterKey, label: t('upstreamBalances.filterUrgent'), count: baseRows.value.filter(isUrgent).length },
-  { key: 'unknown' as FilterKey, label: t('upstreamBalances.filterUnknown'), count: baseRows.value.filter(isUnknown).length },
-  { key: 'attention' as FilterKey, label: t('upstreamBalances.summaryAttention'), count: baseRows.value.filter(needsAttention).length },
-  { key: 'candidate' as FilterKey, label: t('upstreamBalances.filterCandidate'), count: baseRows.value.filter((row) => row.kind === 'candidate').length }
+  { key: 'urgent' as FilterKey, label: t('upstreamBalances.filterUrgent'), count: baseRows.value.filter(({ wallet }) => isUrgent(wallet)).length },
+  { key: 'unknown' as FilterKey, label: t('upstreamBalances.filterUnknown'), count: baseRows.value.filter(({ wallet }) => isUnknown(wallet)).length },
+  { key: 'attention' as FilterKey, label: t('upstreamBalances.summaryAttention'), count: baseRows.value.filter(({ wallet }) => needsAttention(wallet)).length },
+  { key: 'candidate' as FilterKey, label: t('upstreamBalances.filterCandidate'), count: baseRows.value.filter(({ wallet }) => wallet.kind === 'candidate').length }
 ])
 
 const filteredRows = computed(() => {
   const list = baseRows.value
-  if (filter.value === 'urgent') return list.filter(isUrgent)
-  if (filter.value === 'unknown') return list.filter(isUnknown)
-  if (filter.value === 'attention') return list.filter(needsAttention)
-  if (filter.value === 'candidate') return list.filter((row) => row.kind === 'candidate')
+  if (filter.value === 'urgent') return list.filter(({ wallet }) => isUrgent(wallet))
+  if (filter.value === 'unknown') return list.filter(({ wallet }) => isUnknown(wallet))
+  if (filter.value === 'attention') return list.filter(({ wallet }) => needsAttention(wallet))
+  if (filter.value === 'candidate') return list.filter(({ wallet }) => wallet.kind === 'candidate')
   return list
 })
 
@@ -925,19 +980,19 @@ function columnValue(row: WalletOverviewRow, key: string): string | number | nul
   }
 }
 
-function sortByColumn<T extends WalletOverviewRow>(list: T[], key: string, order: 'asc' | 'desc'): T[] {
+function sortByColumn(list: DisplayWallet[], key: string, order: 'asc' | 'desc'): DisplayWallet[] {
   const sign = order === 'desc' ? -1 : 1
   return list
     .map((row, index) => ({ row, index }))
     .sort((a, b) => {
-      const left = columnValue(a.row, key)
-      const right = columnValue(b.row, key)
+      const left = columnValue(a.row.wallet, key)
+      const right = columnValue(b.row.wallet, key)
       if (left === null && right === null) return a.index - b.index
       if (left === null) return 1
       if (right === null) return -1
       if (key === 'balance' || key === 'rate') {
-        const leftUnit = (key === 'balance' ? a.row.balance?.unit : walletRateUnit(a.row))?.trim() ?? ''
-        const rightUnit = (key === 'balance' ? b.row.balance?.unit : walletRateUnit(b.row))?.trim() ?? ''
+        const leftUnit = (key === 'balance' ? a.row.wallet.balance?.unit : walletRateUnit(a.row.wallet))?.trim() ?? ''
+        const rightUnit = (key === 'balance' ? b.row.wallet.balance?.unit : walletRateUnit(b.row.wallet))?.trim() ?? ''
         if (leftUnit !== rightUnit) {
           if (!leftUnit) return 1
           if (!rightUnit) return -1
@@ -952,9 +1007,17 @@ function sortByColumn<T extends WalletOverviewRow>(list: T[], key: string, order
     .map((item) => item.row)
 }
 
-const orderedWallets = computed(() => sortKey.value
-  ? sortByColumn(filteredRows.value, sortKey.value, sortOrder.value)
-  : sortRowsByGroup(filteredRows.value, groupsByID.value, excludedGroups.value, includeGroup.value))
+const orderedWallets = computed(() => {
+  const sorted = sortKey.value
+    ? sortByColumn(filteredRows.value, sortKey.value, sortOrder.value)
+    : [...filteredRows.value]
+  if (viewMode.value === 'wallet') return sortKey.value ? sorted : sorted.sort((a, b) => compareOverviewGroups(a.group, b.group))
+  // Each group-channel occurrence is a row; wallet identity and amounts stay canonical.
+  return sorted.flatMap(({ wallet, channels }) => channels.flatMap(channel => {
+    const ids = includeGroup.value ? [includeGroup.value] : [...new Set(channel.groups.map(id => groupsByID.value.has(id) ? id : UNGROUPED_FILTER))]
+    return ids.map(id => ({ wallet, channels: [channel], group: groupsByID.value.get(id) ?? null }))
+  })).sort((a, b) => compareOverviewGroups(a.group, b.group))
+})
 const currentPage = computed(() => Math.min(page.value, Math.max(1, Math.ceil(orderedWallets.value.length / pageSize.value))))
 watch(currentPage, value => { page.value = value })
 watch([search, includeGroup, excludedGroups, statusFilter, filter], () => goToPage(1), { deep: true })
@@ -965,8 +1028,8 @@ const pageWallets = computed(() => {
 })
 const walletGroupCounts = computed(() => {
   const counts = new Map<number | null, number>()
-  for (const row of orderedWallets.value) {
-    const id = primaryGroup(row, groupsByID.value, excludedGroups.value, includeGroup.value)?.id ?? null
+  for (const { group } of orderedWallets.value) {
+    const id = group?.id ?? null
     counts.set(id, (counts.get(id) ?? 0) + 1)
   }
   return counts
@@ -974,33 +1037,32 @@ const walletGroupCounts = computed(() => {
 
 const tableRows = computed<TableRow[]>(() => {
   let previous: number | null | undefined
-  return pageWallets.value.flatMap(row => {
-    const group = primaryGroup(row, groupsByID.value, excludedGroups.value, includeGroup.value)
+  return pageWallets.value.flatMap(({ wallet, channels, group }) => {
     const groupID = group?.id ?? null
     const first = groupID !== previous
     previous = groupID
-    const members = row.members.length ? row.members : [null]
-    return members.map((member, index) => ({
-      ...row,
-      channel_key: JSON.stringify([row.key, member?.account_id ?? null]),
+    return channels.map(({ member, groups }, index) => ({
+      wallet,
+      channel_key: JSON.stringify([wallet.key, member.account_id, viewMode.value === 'group' ? groupID : null]),
       member,
       member_index: index,
-      member_count: members.length,
-      member_group_labels: memberGroupLabels(member, sortKey.value ? null : groupID),
+      member_count: channels.length,
+      member_group_labels: memberGroupLabels(groups, sortKey.value && viewMode.value === 'wallet' ? null : groupID),
+      group_id: groupID,
       group_label: group?.name ?? t('upstreamBalances.ungrouped'),
       group_platform: group?.platform,
-      group_first: !sortKey.value && first && index === 0,
+      group_first: (viewMode.value === 'group' || !sortKey.value) && first && index === 0,
       group_count: walletGroupCounts.value.get(groupID) ?? 0
     }))
   })
 })
 
 function walletCellRowspan(row: TableRow, column: Column) {
-  if (CHANNEL_COLUMNS.has(column.key)) return 1
+  if (viewMode.value === 'group' || CHANNEL_COLUMNS.has(column.key)) return 1
   return row.member_index === 0 ? row.member_count : 0
 }
 
-const pageMemberIDs = computed(() => [...new Set(pageWallets.value.flatMap(wallet => wallet.members.map(member => member.account_id)))].sort((a, b) => a - b))
+const pageMemberIDs = computed(() => [...new Set(pageWallets.value.flatMap(({ channels }) => channels.map(({ member }) => member.account_id)))].sort((a, b) => a - b))
 const channelMetrics = useWalletChannelMetrics(pageMemberIDs)
 const metricsReadClock = ref(Date.now())
 useIntervalFn(() => { metricsReadClock.value = Date.now() }, 10_000)
@@ -1026,7 +1088,7 @@ function usageWindowTime(iso: string, timezone: string) {
 }
 
 async function refreshOverview() {
-  await Promise.all([load(), channelMetrics.refresh(), loadGroups()])
+  await Promise.all([load(), channelMetrics.refresh(), loadGroups(), refreshGroupMetrics()])
   if (!disposed) sanitizeFilters()
 }
 
@@ -1120,15 +1182,16 @@ function concurrencyIsStale(row: TableRow) {
     metricsReadClock.value - metrics.concurrencyReadAt > 35_000
 }
 
-function memberGroupLabels(member: WalletOverviewMember | null, shownGroupID: number | null) {
-  return (member?.group_ids ?? [])
+function memberGroupLabels(groups: number[], shownGroupID: number | null) {
+  return groups
     .flatMap(id => id === shownGroupID ? [] : groupsByID.value.get(id)?.name ?? [])
     .join(' · ')
 }
 
 function memberStatusLabel(member: WalletOverviewMember): string {
+  if (!memberCallingEnabled(member)) return t('upstreamBalances.memberPaused')
   if (member.schedulable) return t('upstreamBalances.memberSchedulable')
-  return member.status === 'active' ? t('upstreamBalances.memberPaused') : member.status
+  return t('upstreamBalances.memberTemporarilyUnavailable')
 }
 
 function severity(row: WalletOverviewRow): OverviewSeverity {

@@ -4,16 +4,35 @@ import { createI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Pagination from '@/components/common/Pagination.vue'
 import common from '@/i18n/locales/en/common'
+import sourcesBalance from '@/i18n/locales/en/sourcesBalance'
 import messages from '@/i18n/locales/en/upstreamBalances'
+import type { AdminGroup } from '@/types'
+import AccountBalanceCell from '../AccountBalanceCell.vue'
 import UpstreamBalancesView from '../UpstreamBalancesView.vue'
+import WalletManagementDrawer from '../WalletManagementDrawer.vue'
 import { walletChannelMetricsAPI } from '../channelMetrics'
 import { balanceOverviewAPI, type WalletOverview, type WalletOverviewMember, type WalletOverviewRow } from '../overview'
 
 enableAutoUnmount(afterEach)
 
+function channel(id: number, name: string, fields: Partial<WalletOverviewMember> = {}): WalletOverviewMember {
+  return {
+    account_id: id, name, status: 'active', platform: 'openai', type: 'apikey',
+    representative: false, schedulable: true, scheduling_enabled: true, ...fields
+  }
+}
+
+beforeEach(() => {
+  vi.spyOn(walletChannelMetricsAPI, 'list').mockResolvedValue({
+    generated_at: '2026-01-01T00:00:00Z', window_start: '2026-01-01T00:00:00Z',
+    window_end: '2026-01-01T00:00:00Z', timezone: 'UTC', channels: []
+  })
+})
+afterEach(() => vi.restoreAllMocks())
+
 function fixture(): WalletOverview {
-  const rows = ['first', 'second'].map<WalletOverviewRow>(key => ({
-    key, name: key, kind: 'account', ip_only: false, members: [], balance: null,
+  const rows = ['first', 'second'].map<WalletOverviewRow>((key, index) => ({
+    key, name: key, kind: 'account', ip_only: false, members: [channel(index + 1, `Channel ${index + 1}`)], balance: null,
     cost_1h: 0, cost_6h: 0, cost_24h: 0, cost_72h: 0, requests_24h: 0,
     rate_source: 'none', below_threshold: false, needs_attention: false
   }))
@@ -26,14 +45,17 @@ function fixture(): WalletOverview {
 function mountOverview(renderTable = false) {
   return shallowMount(UpstreamBalancesView, {
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, ...messages } }, missingWarn: false })],
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, ...sourcesBalance, ...messages } }, missingWarn: false })],
       renderStubDefaultSlot: true,
       stubs: {
         RouterLink: RouterLinkStub,
         BaseDialog: { props: ['show', 'title'], template: '<section v-if="show" role="dialog" :aria-label="title"><slot /><slot name="footer" /></section>' },
         DataTable: renderTable ? false : { props: ['data'], template: '<div><slot v-for="row in data" name="cell-name" :row="row" /></div>' },
+        AccountBalanceCell: renderTable ? false : true,
         Pagination: renderTable ? false : true,
+        SearchInput: renderTable ? false : true,
         Select: renderTable ? false : true,
+        WalletGroupLabel: renderTable ? false : true,
         Teleport: true
       }
     }
@@ -54,8 +76,6 @@ describe('overview rename dialog', () => {
   beforeEach(() => {
     vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
   })
-  afterEach(() => vi.restoreAllMocks())
-
   it('uses names only as site links and keeps unavailable sites as plain text', async () => {
     const data = fixture()
     data.rows[0].query_url = 'https://wallet.example'
@@ -150,8 +170,9 @@ describe('overview channel table', () => {
   })
 
   afterEach(() => {
+    localStorage.removeItem('sources.walletOverview.viewMode')
     localStorage.removeItem('table-page-size')
-    vi.restoreAllMocks()
+    localStorage.removeItem('sources.walletOverview.filters')
     vi.unstubAllGlobals()
   })
 
@@ -169,17 +190,14 @@ describe('overview channel table', () => {
   it('uses the system default, keeps a wallet together, and reloads the first page after a size change', async () => {
     vi.stubGlobal('__APP_CONFIG__', { table_default_page_size: 10, table_page_size_options: [5, 10, 20] })
     localStorage.setItem('table-page-size', '20')
+    localStorage.setItem('sources.walletOverview.filters', JSON.stringify({ include: 0, exclude: [], status: 'enabled' }))
     const data = fixture()
-    const member = (id: number, name: string): WalletOverviewMember => ({
-      account_id: id, name, status: 'active', platform: 'openai', type: 'apikey',
-      representative: false, schedulable: true
-    })
     data.rows = Array.from({ length: 12 }, (_, index) => ({
       ...data.rows[0], key: `wallet-${index}`, name: `Wallet ${index + 1}`,
-      members: [member(index + 1, `Channel ${index + 1}`)]
+      members: [channel(index + 1, `Channel ${index + 1}`)]
     }))
     data.rows[9].kind = 'wallet'
-    data.rows[9].members.push(member(13, 'Shared channel'))
+    data.rows[9].members.push(channel(13, 'Shared channel'), channel(14, 'Filtered channel', { scheduling_enabled: false, schedulable: false }))
     vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
     const overview = vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
     const list = vi.spyOn(walletChannelMetricsAPI, 'list').mockResolvedValue({
@@ -196,8 +214,8 @@ describe('overview channel table', () => {
     expect(rows[9].text()).toContain('Channel 10')
     expect(rows[10].text()).toContain('Shared channel')
     expect(rows[10].find(renameButton).exists()).toBe(false)
-    expect(rows[9].find('td[rowspan="2"] account-balance-cell-stub').exists()).toBe(true)
-    expect(rows[10].find('account-balance-cell-stub').exists()).toBe(false)
+    expect(rows[9].find('td[rowspan="2"] [data-testid="account-balance-cell"]').exists()).toBe(true)
+    expect(rows[10].find('[data-testid="account-balance-cell"]').exists()).toBe(false)
     expect(list.mock.calls[0]?.slice(0, 2)).toEqual([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13], true])
 
     await view.get('nav[aria-label="Pagination"] button:last-child').trigger('click')
@@ -218,6 +236,80 @@ describe('overview channel table', () => {
     expect(list.mock.calls.map(([ids]) => ids)).toEqual([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13], [11, 12], [1, 2, 3, 4, 5]])
     expect(overview).toHaveBeenCalledOnce()
     expect(localStorage.getItem('table-page-size')).toBe('5')
+  })
+
+  it.each(['wallet', 'group'])('only shows callable channels for enabled filter in %s view while preserving the hidden query channel', async (mode) => {
+    localStorage.setItem('sources.walletOverview.viewMode', mode)
+    vi.spyOn(adminAPI.groups, 'getCapacitySummary').mockResolvedValue([])
+    vi.spyOn(adminAPI.groups, 'getUsageSummary').mockResolvedValue([])
+    const data = fixture()
+    data.rows = [{
+      ...data.rows[0], kind: 'wallet', name: 'Shared wallet',
+      balance: { remaining: '10', unit: 'USD', status: 'ready', checked_at: data.generated_at, stale: false, source: 'automatic' },
+      members: [
+        channel(1, 'Query channel', { representative: true, scheduling_enabled: false, schedulable: false }),
+        channel(2, 'Callable channel'),
+        channel(3, 'Cooling channel', { schedulable: false })
+      ]
+    }]
+    localStorage.setItem('sources.walletOverview.filters', JSON.stringify({ include: 0, exclude: [], status: 'enabled' }))
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const list = vi.mocked(walletChannelMetricsAPI.list)
+    const view = mountOverview(true)
+    await flushPromises()
+
+    expect(view.findAll('tbody tr[data-row-id]')).toHaveLength(1)
+    if (mode === 'wallet') expect(view.get('tbody').text()).toContain('Showing 1/3 channels')
+    expect(view.get('tbody').text()).not.toContain('Query channel')
+    expect(view.get('tbody').text()).not.toContain('Cooling channel')
+    const cell = view.getComponent(AccountBalanceCell)
+    expect(cell.props('summary')).toMatchObject({ account_id: 1, shared_count: 3, balance: { remaining: '10' } })
+    expect(cell.element.closest('td')?.getAttribute('rowspan') ?? '1').toBe('1')
+    expect(list.mock.calls.map(([ids]) => ids)).toEqual([[2]])
+    await cell.get('button').trigger('click')
+    expect(view.getComponent(WalletManagementDrawer).props()).toMatchObject({ account: { id: 1 }, initialTab: 'query' })
+
+    for (const [label, names, ids] of [
+      ['Calling disabled', ['Query channel'], [1]],
+      ['Schedulable', ['Callable channel'], [2]],
+      ['Not schedulable', ['Query channel', 'Cooling channel'], [1, 3]]
+    ] as const) {
+      await view.get('button[aria-label="Any status"]').trigger('click')
+      await view.findAll('[role="option"]').find(option => option.text() === label)!.trigger('click')
+      await flushPromises()
+      expect(view.findAll('tbody tr[data-row-id] a').map(link => link.text())).toEqual(names)
+      expect(list.mock.lastCall?.[0]).toEqual(ids)
+    }
+  })
+
+  it('requires inclusion and status on the same channel and keeps all original merge candidates', async () => {
+    const data = fixture()
+    data.rows = [{
+      ...data.rows[0], kind: 'candidate', name: 'Shared site',
+      members: [channel(1, 'First channel', { group_ids: [1], scheduling_enabled: false, schedulable: false }),
+        channel(2, 'Second channel', { group_ids: [2] })]
+    }]
+    localStorage.setItem('sources.walletOverview.filters', JSON.stringify({ include: 1, exclude: [], status: 'enabled' }))
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([
+      { id: 1, name: 'First group', sort_order: 1 }, { id: 2, name: 'Second group', sort_order: 2 }
+    ] as AdminGroup[])
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const list = vi.mocked(walletChannelMetricsAPI.list)
+    const view = mountOverview(true)
+    await flushPromises()
+    expect(view.findAll('tbody tr[data-row-id]')).toHaveLength(0)
+    expect(view.findComponent(Pagination).exists()).toBe(false)
+    expect(list).not.toHaveBeenCalled()
+
+    await view.get('button[aria-label="Include group"]').trigger('click')
+    await view.findAll('[role="option"]').find(option => option.text() === 'Second group')!.trigger('click')
+    await flushPromises()
+    expect(view.findAll('tbody tr[data-row-id] a').map(link => link.text())).toEqual(['Second channel'])
+    expect(view.get('tbody').text()).toContain('Second group')
+    expect(list.mock.lastCall?.[0]).toEqual([2])
+    await view.findAll('tbody button').find(button => button.text() === 'Merge')!.trigger('click')
+    expect(view.getComponent(WalletManagementDrawer).props()).toMatchObject({ account: { id: 1 }, initialTab: 'members', initialMemberIds: [1, 2] })
   })
 })
 

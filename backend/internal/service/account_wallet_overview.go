@@ -81,7 +81,10 @@ type WalletOverviewMember struct {
 	BaseHost       string  `json:"base_host,omitempty"`
 	Representative bool    `json:"representative"`
 	GroupIDs       []int64 `json:"group_ids,omitempty"`
-	Schedulable    bool    `json:"schedulable"`
+	// SchedulingEnabled is the account's manual switch; Schedulable includes
+	// account state, rate limits, cooldowns and other runtime restrictions.
+	SchedulingEnabled bool `json:"scheduling_enabled"`
+	Schedulable       bool `json:"schedulable"`
 }
 
 type WalletOverviewRow struct {
@@ -496,7 +499,7 @@ func walletOverviewMembers(members []*Account, profile *ManagedWallet) []WalletO
 		list = append(list, WalletOverviewMember{
 			AccountID: a.ID, Name: a.Name, Status: a.Status, Platform: a.Platform, Type: a.Type,
 			BaseHost: host, Representative: profile != nil && profile.RepresentativeID == a.ID,
-			GroupIDs: append([]int64(nil), a.GroupIDs...), Schedulable: a.IsSchedulable(),
+			GroupIDs: append([]int64(nil), a.GroupIDs...), SchedulingEnabled: a.Schedulable, Schedulable: a.IsSchedulable(),
 		})
 	}
 	return list

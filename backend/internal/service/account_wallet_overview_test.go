@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strconv"
@@ -320,6 +321,43 @@ func TestBuildWalletOverviewExposesGroupsAndDisplayName(t *testing.T) {
 	}
 	if row.Members[1].Schedulable || len(row.Members[1].GroupIDs) != 1 {
 		t.Fatalf("disabled member must stay unschedulable: %+v", row.Members[1])
+	}
+}
+
+func TestWalletOverviewMemberSeparatesSchedulingSwitchFromEligibility(t *testing.T) {
+	resetAt := time.Now().Add(time.Hour)
+	for _, tc := range []struct {
+		name        string
+		enabled     bool
+		resetAt     *time.Time
+		schedulable bool
+	}{
+		{name: "manually suspended"},
+		{name: "enabled but rate limited", enabled: true, resetAt: &resetAt},
+		{name: "eligible for scheduling", enabled: true, schedulable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := overviewTestAccount(1, "Channel fixture", "https://upstream.example/v1")
+			a.Schedulable = tc.enabled
+			a.RateLimitResetAt = tc.resetAt
+			members := walletOverviewMembers([]*Account{a}, nil)
+			payload, err := json.Marshal(members[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var member struct {
+				Status            string `json:"status"`
+				SchedulingEnabled *bool  `json:"scheduling_enabled"`
+				Schedulable       *bool  `json:"schedulable"`
+			}
+			if err := json.Unmarshal(payload, &member); err != nil {
+				t.Fatal(err)
+			}
+			if member.Status != StatusActive || member.SchedulingEnabled == nil || *member.SchedulingEnabled != tc.enabled ||
+				member.Schedulable == nil || *member.Schedulable != tc.schedulable {
+				t.Fatalf("expected active channel with scheduling_enabled=%t and schedulable=%t, got %s", tc.enabled, tc.schedulable, payload)
+			}
+		})
 	}
 }
 
