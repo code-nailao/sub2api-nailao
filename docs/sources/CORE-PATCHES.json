@@ -7754,7 +7754,7 @@
       "features": [
         "account_wallet_overview"
       ],
-      "sha256": "f0ac388de98f32457ea210eb7f359890ad84dfdaca79d80ddebb463d20ef2494",
+      "sha256": "5e71b44d1d8a41668a9798ce55e22cee088108c3908bcdf9db53f94c9c9d1e68",
       "reason": "Tests wallet choices against live supported members, bounded pagination and read failures without deleting historical records."
     }
   ],

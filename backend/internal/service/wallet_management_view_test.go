@@ -43,7 +43,9 @@ func (r *walletViewAccountsFixture) GetByIDs(ctx context.Context, ids []int64) (
 func walletViewFixture(t *testing.T, pages [][]int64) (*WalletManager, *walletRegistryFixture, *walletViewAccountsFixture) {
 	t.Helper()
 	m, repo, _, _ := managedWalletFixture(t)
-	accounts := &walletViewAccountsFixture{walletAccountsFixture: m.Accounts.(*walletAccountsFixture), pages: pages}
+	fixture, ok := m.Accounts.(*walletAccountsFixture)
+	require.True(t, ok)
+	accounts := &walletViewAccountsFixture{walletAccountsFixture: fixture, pages: pages}
 	m.Accounts = accounts
 	return m, repo, accounts
 }
