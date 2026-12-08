@@ -42,14 +42,29 @@ func TestWalletRegistryAtomicEditsSuppressDuplicateSchedules(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, ok)
 	}
-	require.NoError(t, repo.Change(ctx, func(s *service.WalletRegistry) error {
-		s.Profiles["sub:fixture"] = service.ManagedWallet{ID: "sub:fixture", Revision: 1, Provider: "sub", RepresentativeID: second.ID}
+	// Seed a member row with a still-scheduled historical snapshot directly so
+	// a metadata write which accidentally reconciles schedules is observable.
+	const profileID = "sub:fixture"
+	require.NoError(t, repo.ChangeMetadata(ctx, func(state *service.WalletRegistry) error {
+		state.Profiles[profileID] = service.ManagedWallet{ID: profileID, Revision: 1, Provider: "sub", RepresentativeID: second.ID, Name: "Before"}
 		for _, account := range []*service.Account{first, second} {
-			s.Members[account.ID] = service.WalletMember{WalletID: "sub:fixture", Identity: service.AccountWalletIdentity(account), Revision: 1}
+			state.Members[account.ID] = service.WalletMember{WalletID: profileID, Identity: service.AccountWalletIdentity(account), Revision: 1}
 		}
 		return nil
 	}))
+	manager := &service.WalletManager{Repo: repo}
+	_, err := manager.RenameProfile(ctx, profileID, "After", "Before", 1)
+	require.NoError(t, err)
 	var firstDue, secondDue bool
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT next_check_at IS NOT NULL FROM sources_account_wallet_snapshots WHERE account_id=$1`, first.ID).Scan(&firstDue))
+	require.True(t, firstDue, "a metadata-only rename must not touch balance scheduling")
+
+	require.NoError(t, repo.Change(ctx, func(s *service.WalletRegistry) error {
+		wallet := s.Profiles[profileID]
+		wallet.Name = "Fixture wallet"
+		s.Profiles[profileID] = wallet
+		return nil
+	}))
 	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT next_check_at IS NOT NULL FROM sources_account_wallet_snapshots WHERE account_id=$1`, first.ID).Scan(&firstDue))
 	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT next_check_at IS NOT NULL FROM sources_account_wallet_snapshots WHERE account_id=$1`, second.ID).Scan(&secondDue))
 	require.False(t, firstDue)

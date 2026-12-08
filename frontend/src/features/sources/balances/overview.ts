@@ -290,9 +290,10 @@ export function rowGroupIDs(row: WalletOverviewRow): number[] {
 }
 
 /** The group that decides where the row sits in the default grouped order. */
-export function primaryGroup(row: WalletOverviewRow, byID: Map<number, AdminGroup>): AdminGroup | null {
+export function primaryGroup(row: WalletOverviewRow, byID: Map<number, AdminGroup>, excluded: number[] = [], include = 0): AdminGroup | null {
   let best: AdminGroup | null = null
   for (const id of rowGroupIDs(row)) {
+    if (excluded.includes(id) || (include !== 0 && include !== id)) continue
     const group = byID.get(id)
     if (!group) continue
     if (!best || group.sort_order < best.sort_order || (group.sort_order === best.sort_order && group.id < best.id)) {
@@ -316,9 +317,9 @@ export function rowSchedulable(row: WalletOverviewRow): boolean {
  * Default order: group sort order from 「分组管理」, then the backend's
  * urgency order inside each group. Rows without groups go last.
  */
-export function sortRowsByGroup<T extends WalletOverviewRow>(rows: T[], byID: Map<number, AdminGroup>): T[] {
+export function sortRowsByGroup<T extends WalletOverviewRow>(rows: T[], byID: Map<number, AdminGroup>, excluded: number[] = [], include = 0): T[] {
   return rows
-    .map((row, index) => ({ row, index, group: primaryGroup(row, byID) }))
+    .map((row, index) => ({ row, index, group: primaryGroup(row, byID, excluded, include) }))
     .sort((a, b) => {
       if (!a.group && !b.group) return a.index - b.index
       if (!a.group) return 1
@@ -338,11 +339,12 @@ export function normalizeExcludedGroups(value: unknown): number[] {
   ))].sort((a, b) => a - b)
 }
 
-/** Exclusions win over inclusion; shared wallets are never split or double-counted. */
+/** Remove excluded group memberships, not wallets which still belong to visible groups. */
 export function matchesOverviewGroups(row: WalletOverviewRow, include: number, excluded: number[]): boolean {
   const ids = rowGroupIDs(row)
-  const matches = (group: number) => group === -1 ? ids.length === 0 : ids.includes(group)
-  return !excluded.some(matches) && (!include || matches(include))
+  if (!ids.length) return !excluded.includes(-1) && (include === 0 || include === -1)
+  const visible = ids.filter(id => !excluded.includes(id))
+  return visible.length > 0 && (include === 0 || visible.includes(include))
 }
 
 /** Adapt the published overview snapshot for the existing account balance cell. */

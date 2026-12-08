@@ -17,7 +17,7 @@ export default {
     includeGroup: 'Include group',
     excludeGroup: 'Exclude group',
     exclusionHint: 'Select groups to hide. Changes apply immediately and persist in this browser. Clearing temporary filters keeps this list. Counts show associated wallets.',
-    exclusionSharedHint: 'A wallet linked to any excluded group is hidden as a whole. Shared wallets are never split.',
+    exclusionSharedHint: 'Only selected groups are excluded. Wallets with other visible groups remain, ordered by those groups. Shared balances are shown once.',
     clearExclusions: 'Clear exclusions',
     sortUnitHint: 'Balances and rates sort within each currency; no exchange-rate conversion is applied.',
     groupsFailed: 'Groups could not load. Click Refresh to retry. Saved exclusions remain active.',

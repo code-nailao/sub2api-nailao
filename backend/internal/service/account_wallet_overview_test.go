@@ -344,6 +344,10 @@ func (s *overviewRenameRegistry) Change(_ context.Context, change func(*WalletRe
 	return change(&s.state)
 }
 
+func (s *overviewRenameRegistry) ChangeMetadata(ctx context.Context, change func(*WalletRegistry) error) error {
+	return s.Change(ctx, change)
+}
+
 type overviewRenameSnapshots struct {
 	AccountWalletSnapshotRepository
 	listed bool

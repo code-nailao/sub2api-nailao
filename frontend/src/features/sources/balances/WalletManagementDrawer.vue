@@ -232,7 +232,7 @@ async function writeSettings<T>(write: (signal?: AbortSignal) => Promise<T>, acc
 async function save() {
   const account = props.account, wallet = draft.value
   if (!account || !wallet || !canSave.value) return
-  const input: WalletSettingsInput = { ...project(wallet), members: [...members.value], confirm_shared: explicitConfirmation.value && confirmed.value }
+  const input: WalletSettingsInput = { ...project(wallet), ...(wallet.id ? { expected_name: originalWallet.value?.name } : {}), members: [...members.value], confirm_shared: explicitConfirmation.value && confirmed.value }
   const rebind = input.confirm_shared && queryNeedsRebind.value
   await writeSettings(signal => walletManagementAPI.save(account.id, input, signal), saved => {
     if (originalWallet.value?.id !== saved.id || originalWallet.value?.representative_id !== saved.representative_id || rebind) {

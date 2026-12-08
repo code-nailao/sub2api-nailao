@@ -145,6 +145,18 @@ type WalletDelivery struct {
 type WalletRegistryRepository interface {
 	Read(context.Context) (WalletRegistry, error)
 	Change(context.Context, func(*WalletRegistry) error) error
+	// ChangeMetadata serializes with settings changes but does not reconcile
+	// balance refresh schedules. Only use it for metadata such as names.
+	ChangeMetadata(context.Context, func(*WalletRegistry) error) error
+}
+
+// WalletProfileCleanupInput identifies a single reviewed historical profile and
+// its full set of member bindings. An empty member set must be sent explicitly.
+type WalletProfileCleanupInput struct {
+	ID              string          `json:"id"`
+	Revision        int64           `json:"revision"`
+	ExpectedName    *string         `json:"expected_name"`
+	MemberRevisions map[int64]int64 `json:"member_revisions"`
 }
 
 type WalletEmailSender interface {
@@ -165,6 +177,7 @@ type WalletSettingsInput struct {
 	ID               string          `json:"id"`
 	Revision         int64           `json:"revision"`
 	Name             string          `json:"name"`
+	ExpectedName     *string         `json:"expected_name,omitempty"`
 	Provider         string          `json:"provider"`
 	RepresentativeID int64           `json:"representative_id"`
 	SourceID         string          `json:"source_id"`

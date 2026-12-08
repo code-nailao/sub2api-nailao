@@ -17,7 +17,7 @@ export default {
     includeGroup: '包含分组',
     excludeGroup: '排除分组',
     exclusionHint: '勾选不需要查看的分组，可多选。立即生效并记住设置；清除临时筛选不会清空此名单。右侧数字为关联钱包数。',
-    exclusionSharedHint: '钱包只要关联任一已排除分组，就会整体隐藏；共享钱包不会拆分。',
+    exclusionSharedHint: '仅排除所选分组；钱包仍关联其他未排除分组时继续显示，并按剩余分组排序。共享钱包余额只显示一次。',
     clearExclusions: '清空排除',
     sortUnitHint: '金额和速度按币种分别排序，不进行汇率换算。',
     groupsFailed: '分组加载失败，请点击刷新重试。已保存的排除仍然生效。',

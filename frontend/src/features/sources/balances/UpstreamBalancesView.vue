@@ -953,7 +953,7 @@ function sortByColumn<T extends WalletOverviewRow>(list: T[], key: string, order
 
 const orderedWallets = computed(() => sortKey.value
   ? sortByColumn(filteredRows.value, sortKey.value, sortOrder.value)
-  : sortRowsByGroup(filteredRows.value, groupsByID.value))
+  : sortRowsByGroup(filteredRows.value, groupsByID.value, excludedGroups.value, includeGroup.value))
 const currentPage = computed(() => Math.min(page.value, Math.max(1, Math.ceil(orderedWallets.value.length / WALLETS_PER_PAGE))))
 watch(currentPage, value => { page.value = value })
 watch([search, includeGroup, excludedGroups, statusFilter, filter], () => goToPage(1), { deep: true })
@@ -965,7 +965,7 @@ const pageWallets = computed(() => {
 const walletGroupCounts = computed(() => {
   const counts = new Map<number | null, number>()
   for (const row of orderedWallets.value) {
-    const id = primaryGroup(row, groupsByID.value)?.id ?? null
+    const id = primaryGroup(row, groupsByID.value, excludedGroups.value, includeGroup.value)?.id ?? null
     counts.set(id, (counts.get(id) ?? 0) + 1)
   }
   return counts
@@ -974,7 +974,7 @@ const walletGroupCounts = computed(() => {
 const tableRows = computed<TableRow[]>(() => {
   let previous: number | null | undefined
   return pageWallets.value.flatMap(row => {
-    const group = primaryGroup(row, groupsByID.value)
+    const group = primaryGroup(row, groupsByID.value, excludedGroups.value, includeGroup.value)
     const groupID = group?.id ?? null
     const first = groupID !== previous
     previous = groupID

@@ -163,6 +163,7 @@ export interface WalletSettingsView {
   bridge_ready: boolean
 }
 export interface WalletSettingsInput extends ManagedWallet {
+  expected_name?: string
   members: number[]
   confirm_shared: boolean
 }

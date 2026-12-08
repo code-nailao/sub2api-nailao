@@ -374,6 +374,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.PUT("/wallet-overview/name", h.Admin.Account.RenameWalletRow)
 		accounts.GET("/wallet-settings", h.Admin.Account.GetManagedWallet)
 		accounts.PUT("/wallet-settings", h.Admin.Account.SaveManagedWallet)
+		accounts.PUT("/wallet-settings/name", h.Admin.Account.RenameManagedWallet)
+		accounts.POST("/wallet-settings/cleanup", h.Admin.Account.CleanupHistoricalWallet)
 		accounts.DELETE("/wallet-settings", h.Admin.Account.UnlinkManagedWallet)
 		accounts.POST("/wallet-settings/preview", h.Admin.Account.PreviewWalletMail)
 		accounts.POST("/wallet-settings/verify-channel", h.Admin.Account.VerifyWalletChannel)

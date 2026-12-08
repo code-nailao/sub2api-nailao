@@ -311,7 +311,7 @@ describe('shared wallet management', () => {
       await wrapper.get('#wallet-panel-members input[maxlength="160"]').setValue('Next edit')
       await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click')
       await flushPromises()
-      expect(api.save.mock.calls[1][1]).toMatchObject({ revision: saved.revision, name: 'Next edit' })
+      expect(api.save.mock.calls[1][1]).toMatchObject({ revision: saved.revision, name: 'Next edit', expected_name: saved.name })
     } finally {
       wrapper.unmount()
     }

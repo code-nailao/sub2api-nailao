@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -40,6 +41,55 @@ func (r *walletDeletionRegistry) Change(ctx context.Context, apply func(*service
 	}
 	r.state = next
 	return nil
+}
+
+func (r *walletDeletionRegistry) ChangeMetadata(ctx context.Context, apply func(*service.WalletRegistry) error) error {
+	return r.Change(ctx, apply)
+}
+
+func TestWalletRenameProfileHandlerRequiresExpectedNameAndFullAdmin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const id = "sub:fixture"
+	for _, tc := range []struct {
+		name, body string
+		restricted bool
+		status     int
+	}{
+		{"rename", `{"id":"sub:fixture","name":"After","expected_name":"Before"}`, false, http.StatusOK},
+		{"missing expectation", `{"id":"sub:fixture","name":"After"}`, false, http.StatusBadRequest},
+		{"null expectation", `{"id":"sub:fixture","name":"After","expected_name":null}`, false, http.StatusBadRequest},
+		{"unknown field", `{"id":"sub:fixture","name":"After","expected_name":"Before","revision":1}`, false, http.StatusBadRequest},
+		{"stale expectation", `{"id":"sub:fixture","name":"After","expected_name":"Old"}`, false, http.StatusConflict},
+		{"restricted key", `{"id":"sub:fixture","name":"After","expected_name":"Before"}`, true, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := service.ManagedWallet{ID: id, Revision: 1, Name: "Before", Provider: "sub"}
+			repo := &walletDeletionRegistry{state: service.WalletRegistry{Profiles: map[string]service.ManagedWallet{id: profile}}}
+			reader := service.NewAccountWalletReader(nil)
+			t.Cleanup(reader.Stop)
+			reader.Manager = &service.WalletManager{Repo: repo}
+			h := &AccountHandler{automaticWallet: reader}
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPut, "/wallet-settings/name", strings.NewReader(tc.body))
+			if tc.restricted {
+				ctx := adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{})
+				c.Request = c.Request.WithContext(ctx)
+			}
+			h.RenameManagedWallet(c)
+			require.Equal(t, tc.status, rec.Code)
+			if tc.status == http.StatusOK {
+				var payload struct {
+					Data map[string]string `json:"data"`
+				}
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+				require.Equal(t, map[string]string{"id": id, "name": "After"}, payload.Data)
+				require.Equal(t, "After", repo.state.Profiles[id].Name)
+			} else {
+				require.Equal(t, profile, repo.state.Profiles[id])
+			}
+		})
+	}
 }
 
 func TestWalletSourceDeletionHandlerBoundsAndAcknowledgesExactReservation(t *testing.T) {

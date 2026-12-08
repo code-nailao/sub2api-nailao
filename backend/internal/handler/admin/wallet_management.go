@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -71,6 +73,59 @@ func (h *AccountHandler) SaveManagedWallet(c *gin.Context) {
 	result, err := m.Save(c.Request.Context(), a.ID, walletAdminID(c), input)
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, result)
+	}
+}
+
+// RenameManagedWallet changes the configured name independently of membership,
+// alerts and balance schedules, including for profiles with no live accounts.
+func (h *AccountHandler) RenameManagedWallet(c *gin.Context) {
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Forbidden(c, "Full administrator access required")
+		return
+	}
+	m := h.walletManager(c)
+	if m == nil {
+		return
+	}
+	var in struct {
+		ID           string  `json:"id"`
+		Name         string  `json:"name"`
+		ExpectedName *string `json:"expected_name"`
+	}
+	if !decodeWalletManagement(c, &in) {
+		return
+	}
+	if in.ExpectedName == nil {
+		response.BadRequest(c, "Expected wallet name is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	name, err := m.RenameProfile(ctx, in.ID, in.Name, *in.ExpectedName, walletAdminID(c))
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, gin.H{"id": strings.TrimSpace(in.ID), "name": name})
+	}
+}
+
+// CleanupHistoricalWallet removes only a historical Sub profile with exact
+// expected settings, after the repository proves it has no active use.
+func (h *AccountHandler) CleanupHistoricalWallet(c *gin.Context) {
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Forbidden(c, "Full administrator access required")
+		return
+	}
+	m := h.walletManager(c)
+	if m == nil {
+		return
+	}
+	var input service.WalletProfileCleanupInput
+	if !decodeWalletManagement(c, &input) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	if err := m.CleanupHistoricalProfile(ctx, input); !response.ErrorFrom(c, err) {
+		response.Success(c, gin.H{"id": input.ID, "deleted": true})
 	}
 }
 
