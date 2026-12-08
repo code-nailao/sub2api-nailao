@@ -35,6 +35,14 @@ func (r *walletRegistryRepository) Read(ctx context.Context) (service.WalletRegi
 }
 
 func (r *walletRegistryRepository) Change(ctx context.Context, change func(*service.WalletRegistry) error) error {
+	return r.change(ctx, change, true)
+}
+
+func (r *walletRegistryRepository) ChangeMetadata(ctx context.Context, change func(*service.WalletRegistry) error) error {
+	return r.change(ctx, change, false)
+}
+
+func (r *walletRegistryRepository) change(ctx context.Context, change func(*service.WalletRegistry) error, reconcileSchedules bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -55,9 +63,12 @@ func (r *walletRegistryRepository) Change(ctx context.Context, change func(*serv
 	if err != nil {
 		return err
 	}
-	previousMembers := make(map[int64]service.WalletMember, len(state.Members))
-	for id, member := range state.Members {
-		previousMembers[id] = member
+	var previousMembers map[int64]service.WalletMember
+	if reconcileSchedules {
+		previousMembers = make(map[int64]service.WalletMember, len(state.Members))
+		for id, member := range state.Members {
+			previousMembers[id] = member
+		}
 	}
 	if err = change(&state); err != nil {
 		return err
@@ -72,6 +83,9 @@ func (r *walletRegistryRepository) Change(ctx context.Context, change func(*serv
 	if !bytes.Equal(before, after) {
 		if _, err = tx.ExecContext(ctx, `UPDATE sources_wallet_management SET value=$1::jsonb,updated_at=NOW() WHERE id=1`, string(after)); err != nil {
 			return err
+		}
+		if !reconcileSchedules {
+			return tx.Commit()
 		}
 		// Only representatives remain due. This is atomic with the membership
 		// change, so old non-representative rows cannot starve the due-page scan.

@@ -42,6 +42,10 @@ func (r *walletRegistryFixture) Change(ctx context.Context, f func(*WalletRegist
 	return nil
 }
 
+func (r *walletRegistryFixture) ChangeMetadata(ctx context.Context, f func(*WalletRegistry) error) error {
+	return r.Change(ctx, f)
+}
+
 type walletAccountsFixture struct {
 	AccountRepository
 	rows map[int64]*Account
@@ -123,6 +127,81 @@ func TestWalletSharedMembershipRequiresConfirmationAndKeepsIdentities(t *testing
 	input.ID, input.Revision = wallet.ID, 0
 	_, err = m.Save(ctx, 1, 9, input)
 	require.ErrorIs(t, err, ErrWalletRegistryConflict)
+}
+
+func TestWalletRenameProfileChangesOnlyMetadata(t *testing.T) {
+	ctx := context.Background()
+	stamp := time.Now().UTC().Add(-time.Hour)
+	profile := ManagedWallet{ID: "sub:fixture", Revision: 4, Name: "Old name", Provider: "sub", RepresentativeID: 1,
+		Alert: WalletAlertRule{Enabled: true, Threshold: "10", Unit: "USD"}, Alarm: WalletAlarm{Low: true, Episode: "fixture"}, UpdatedBy: 1, UpdatedAt: stamp}
+	repo := &walletRegistryFixture{state: WalletRegistry{
+		Profiles: map[string]ManagedWallet{profile.ID: profile},
+		// There is no live account repository and no ready bridge.
+		Members:      map[int64]WalletMember{1: {WalletID: profile.ID, Identity: "historic", Revision: 2}},
+		Deliveries:   map[string]WalletDelivery{"pending": {WalletID: profile.ID, WalletRevision: profile.Revision, Status: "pending"}},
+		DisplayNames: map[string]WalletDisplayName{profile.ID: {Name: "Overview alias"}},
+	}}
+	m := &WalletManager{Repo: repo}
+	before, err := repo.Read(ctx)
+	require.NoError(t, err)
+	name, err := m.RenameProfile(ctx, profile.ID, "  Configured name  ", profile.Name, 2)
+	require.NoError(t, err)
+	require.Equal(t, "Configured name", name)
+	after, err := repo.Read(ctx)
+	require.NoError(t, err)
+	updated := after.Profiles[profile.ID]
+	require.Equal(t, name, updated.Name)
+	require.EqualValues(t, 2, updated.UpdatedBy)
+	require.True(t, updated.UpdatedAt.After(stamp))
+	before.Profiles[profile.ID] = ManagedWallet{ID: profile.ID, Revision: profile.Revision, Name: name,
+		Provider: profile.Provider, RepresentativeID: profile.RepresentativeID, Alert: profile.Alert, Alarm: profile.Alarm, UpdatedBy: 2, UpdatedAt: updated.UpdatedAt}
+	require.Equal(t, before, after, "no other registry state should change")
+
+	_, err = m.RenameProfile(ctx, profile.ID, "Concurrent name", profile.Name, 3)
+	require.ErrorIs(t, err, ErrWalletRegistryConflict)
+	_, err = m.RenameProfile(ctx, "sub:missing", "New name", "", 3)
+	require.ErrorIs(t, err, ErrWalletProfileNotFound)
+	_, err = m.RenameProfile(ctx, profile.ID, strings.Repeat("名", 161), name, 3)
+	require.ErrorIs(t, err, ErrWalletSetup)
+	_, err = m.RenameProfile(ctx, profile.ID, name, name, 3)
+	require.NoError(t, err)
+	unchanged, err := repo.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, after, unchanged, "failed requests and a no-op must not change the wallet")
+}
+
+func TestWalletSaveDoesNotOverwriteConcurrentProfileName(t *testing.T) {
+	m, _, _, _ := managedWalletFixture(t)
+	ctx := context.Background()
+	input := WalletSettingsInput{Name: "Configured wallet", Provider: "sub", RepresentativeID: 1, Members: []int64{1}}
+	wallet, err := m.Save(ctx, 1, 9, input)
+	require.NoError(t, err)
+	input.ID, input.Revision = wallet.ID, wallet.Revision
+
+	originalName := input.Name
+	name, err := m.RenameProfile(ctx, wallet.ID, "Maintenance name", originalName, 8)
+	require.NoError(t, err)
+
+	// Both an older browser and a modern, stale drawer must reload.
+	_, err = m.Save(ctx, 1, 9, input)
+	require.ErrorIs(t, err, ErrWalletRegistryConflict)
+	input.ExpectedName = &originalName
+	_, err = m.Save(ctx, 1, 9, input)
+	require.ErrorIs(t, err, ErrWalletRegistryConflict)
+	input.Name = name
+	_, err = m.Save(ctx, 1, 9, input)
+	require.ErrorIs(t, err, ErrWalletRegistryConflict, "even a matching submission cannot waive a stale explicit expected_name")
+
+	// An old client can still save unrelated settings with the current name.
+	input.ExpectedName = nil
+	updated, err := m.Save(ctx, 1, 9, input)
+	require.NoError(t, err)
+	require.Equal(t, name, updated.Name)
+	input.ExpectedName = &name
+	input.Revision, input.Name = updated.Revision, "Edited in drawer"
+	updated, err = m.Save(ctx, 1, 9, input)
+	require.NoError(t, err)
+	require.Equal(t, input.Name, updated.Name)
 }
 
 func TestWalletSavePreservesLegacyMultibyteName(t *testing.T) {

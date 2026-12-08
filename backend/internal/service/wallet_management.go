@@ -21,6 +21,7 @@ import (
 )
 
 var ErrWalletRegistryConflict = infraerrors.Conflict("wallet_settings_changed", "Wallet settings changed; reload before saving")
+var ErrWalletProfileNotFound = infraerrors.NotFound("wallet_profile_not_found", "Wallet not found")
 var ErrWalletMemberLinked = infraerrors.Conflict("wallet_member_linked", "A selected channel belongs to another wallet")
 var ErrWalletRebind = infraerrors.Conflict("wallet_rebind_required", "Channel identity changed; confirm wallet membership again")
 var ErrWalletSetup = infraerrors.BadRequest("wallet_settings_invalid", "Check the wallet, verified query channel, threshold and recipients")
@@ -211,50 +212,93 @@ func (m *WalletManager) View(ctx context.Context, accountID int64) (WalletSettin
 	}
 	view := WalletSettingsView{Wallet: w, Members: []WalletCandidate{}, Candidates: []WalletCandidate{}, Wallets: []ManagedWallet{}, DefaultRecipients: m.DefaultRecipients(ctx), Deliveries: []WalletDelivery{}, BridgeReady: state.PortalImported}
 	view.Balance = m.Reader.Read(ctx, a, false)
-	memberAccounts, err := m.accounts(ctx, walletMembers(state, w.ID))
+	memberIDs := walletMembers(state, w.ID)
+	memberAccounts, err := m.accounts(ctx, memberIDs)
 	if err != nil {
 		return view, err
 	}
-	for _, p := range state.Profiles {
-		if len(walletMembers(state, p.ID)) == 0 {
-			continue
+	seenAccounts := map[int64]bool{}
+	selectableWallets := map[string]bool{}
+	addCandidate := func(candidate *Account) {
+		if candidate == nil || seenAccounts[candidate.ID] {
+			return
 		}
-		view.Wallets = append(view.Wallets, p)
+		seenAccounts[candidate.ID] = true
+		if !walletAccountSupported(candidate) {
+			return
+		}
+		member := state.Members[candidate.ID]
+		item := WalletCandidate{Platform: candidate.Platform, ID: candidate.ID, Name: candidate.Name, WalletID: member.WalletID}
+		if member.WalletID != "" {
+			selectableWallets[member.WalletID] = true
+		}
+		if member.WalletID == w.ID && w.ID != "" {
+			hydrated := memberAccounts[candidate.ID]
+			item.NeedsConfirmation = hydrated == nil || member.Identity != AccountWalletIdentity(hydrated)
+		}
+		if u, e := url.Parse(accountWalletCallURL(candidate)); e == nil {
+			item.Site = u.Host
+		}
+		if candidate.ID == w.RepresentativeID {
+			item.Verified = view.Balance.CheckedAt != nil && view.Balance.Status == "ready"
+		}
+		view.Candidates = append(view.Candidates, item)
+		if member.WalletID == w.ID && w.ID != "" || w.ID == "" && candidate.ID == accountID {
+			view.Members = append(view.Members, item)
+		}
 	}
-	sort.Slice(view.Wallets, func(i, j int) bool { return view.Wallets[i].Name < view.Wallets[j].Name })
 	// The native repository bounds each page to 1000. Search stays local to the
 	// displayed candidates; no credential is returned in the management DTO.
-	for page := 1; page <= 10; page++ {
-		candidates, result, err := m.Accounts.List(ctx, pagination.PaginationParams{Page: page, PageSize: 1000, SortBy: "id", SortOrder: "asc"})
+	const candidatePageSize, candidatePageLimit = 1000, 10
+	truncated := false
+	for page := 1; page <= candidatePageLimit; page++ {
+		candidates, result, err := m.Accounts.List(ctx, pagination.PaginationParams{Page: page, PageSize: candidatePageSize, SortBy: "id", SortOrder: "asc"})
 		if err != nil {
 			return view, err
 		}
 		for i := range candidates {
-			candidate := &candidates[i]
-			if !walletAccountSupported(candidate) {
-				continue
-			}
-			member := state.Members[candidate.ID]
-			item := WalletCandidate{Platform: candidate.Platform, ID: candidate.ID, Name: candidate.Name, WalletID: member.WalletID}
-			if member.WalletID == w.ID && w.ID != "" {
-				hydrated := memberAccounts[candidate.ID]
-				item.NeedsConfirmation = hydrated == nil || member.Identity != AccountWalletIdentity(hydrated)
-			}
-			if u, e := url.Parse(accountWalletCallURL(candidate)); e == nil {
-				item.Site = u.Host
-			}
-			if candidate.ID == w.RepresentativeID {
-				item.Verified = view.Balance.CheckedAt != nil && view.Balance.Status == "ready"
-			}
-			view.Candidates = append(view.Candidates, item)
-			if member.WalletID == w.ID && w.ID != "" || w.ID == "" && candidate.ID == accountID {
-				view.Members = append(view.Members, item)
-			}
+			addCandidate(&candidates[i])
 		}
 		if result == nil || page >= result.Pages {
 			break
 		}
+		truncated = page == candidatePageLimit
 	}
+	if truncated {
+		// Keep the open wallet's full live membership. For any other wallet
+		// not seen in the scan, the drawer needs one candidate to open it.
+		addCandidate(a)
+		for _, id := range memberIDs {
+			addCandidate(memberAccounts[id])
+		}
+		var unseenMembers []int64
+		for id, member := range state.Members {
+			if _, exists := state.Profiles[member.WalletID]; exists && member.WalletID != w.ID && !selectableWallets[member.WalletID] && !seenAccounts[id] {
+				unseenMembers = append(unseenMembers, id)
+			}
+		}
+		sort.Slice(unseenMembers, func(i, j int) bool { return unseenMembers[i] < unseenMembers[j] })
+		for len(unseenMembers) > 0 {
+			n := min(candidatePageSize, len(unseenMembers))
+			batch := unseenMembers[:n]
+			unseenMembers = unseenMembers[n:]
+			hydrated, err := m.accounts(ctx, batch)
+			if err != nil {
+				return view, err
+			}
+			for _, id := range batch {
+				if !selectableWallets[state.Members[id].WalletID] {
+					addCandidate(hydrated[id])
+				}
+			}
+		}
+	}
+	for _, p := range state.Profiles {
+		if selectableWallets[p.ID] {
+			view.Wallets = append(view.Wallets, p)
+		}
+	}
+	sort.Slice(view.Wallets, func(i, j int) bool { return view.Wallets[i].Name < view.Wallets[j].Name })
 	for _, delivery := range state.Deliveries {
 		if delivery.WalletID == w.ID {
 			delivery.HTML = ""
@@ -302,12 +346,45 @@ func normalizeWalletRule(rule WalletAlertRule) (WalletAlertRule, error) {
 	return rule, nil
 }
 
+const maxWalletNameRunes = 160
+
+func validWalletProfileName(name string) bool {
+	return name != "" && len(name) <= maxWalletNameRunes*utf8.UTFMax && utf8.ValidString(name) && utf8.RuneCountInString(name) <= maxWalletNameRunes
+}
+
+// RenameProfile compares the exact current name under the registry lock. It
+// does not require a live member, an upstream query or a Portal sync.
+func (m *WalletManager) RenameProfile(ctx context.Context, id, name, expectedName string, adminID int64) (string, error) {
+	id, name = strings.TrimSpace(id), strings.TrimSpace(name)
+	if id == "" || len(id) > 128 || !utf8.ValidString(id) || !validWalletProfileName(name) || len(expectedName) > maxWalletNameRunes*utf8.UTFMax || !utf8.ValidString(expectedName) {
+		return "", ErrWalletSetup
+	}
+	err := m.Repo.ChangeMetadata(ctx, func(state *WalletRegistry) error {
+		profile, exists := state.Profiles[id]
+		if !exists {
+			return ErrWalletProfileNotFound
+		}
+		if profile.Name != expectedName {
+			return ErrWalletRegistryConflict
+		}
+		if profile.Name != name {
+			profile.Name = name
+			profile.UpdatedBy = adminID
+			profile.UpdatedAt = time.Now().UTC()
+			state.Profiles[id] = profile
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 func (m *WalletManager) Save(ctx context.Context, accountID, adminID int64, in WalletSettingsInput) (ManagedWallet, error) {
-	const maxNameRunes = 160
 	var zero ManagedWallet
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > maxNameRunes*utf8.UTFMax || !utf8.ValidString(in.Name) || utf8.RuneCountInString(in.Name) > maxNameRunes ||
-		len(in.Members) == 0 || len(in.Members) > 1000 || (in.Provider != "sub" && in.Provider != "new") {
+	if !validWalletProfileName(in.Name) || len(in.Members) == 0 || len(in.Members) > 1000 || (in.Provider != "sub" && in.Provider != "new") {
 		return zero, ErrWalletSetup
 	}
 	rule, err := normalizeWalletRule(in.Alert)
@@ -365,6 +442,17 @@ func (m *WalletManager) Save(ctx context.Context, accountID, adminID int64, in W
 		old, found := state.Profiles[in.ID]
 		if found && old.Revision != in.Revision || !found && (in.Revision != 0 || !newProfile) {
 			return ErrWalletRegistryConflict
+		}
+		if found {
+			// Clients which do not send an original name may leave the name
+			// unchanged, but cannot overwrite a separate metadata rename.
+			expected := in.Name
+			if in.ExpectedName != nil {
+				expected = *in.ExpectedName
+			}
+			if expected != old.Name {
+				return ErrWalletRegistryConflict
+			}
 		}
 		if found && (old.Provider != in.Provider || old.SourceID != in.SourceID) {
 			return ErrWalletSetup

@@ -51,12 +51,16 @@ func TestWalletOverviewChannelMetricsRouteRequiresFullAdmin(t *testing.T) {
 		{name: "full admin reaches handler", auth: "Bearer full-admin-fixture", status: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			const path = "/api/v1/admin/accounts/wallet-overview/channels"
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"account_ids":[1]}`))
-			req.Header.Set("Authorization", tc.auth)
-			router.ServeHTTP(rec, req)
-			require.Equal(t, tc.status, rec.Code)
+			for _, route := range []struct{ method, path, body string }{
+				{http.MethodPost, "/api/v1/admin/accounts/wallet-overview/channels", `{"account_ids":[1]}`},
+				{http.MethodPut, "/api/v1/admin/accounts/wallet-settings/name", `{"id":"sub:fixture","name":"After","expected_name":"Before"}`},
+			} {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
+				req.Header.Set("Authorization", tc.auth)
+				router.ServeHTTP(rec, req)
+				require.Equal(t, tc.status, rec.Code, route.path)
+			}
 		})
 	}
 }

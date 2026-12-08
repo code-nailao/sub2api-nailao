@@ -1243,7 +1243,7 @@ func (s *WalletOverviewService) Rename(ctx context.Context, key, name string, ad
 		accounts = append(accounts, &all[i])
 	}
 	now := time.Now().UTC()
-	return s.registry.Change(ctx, func(state *WalletRegistry) error {
+	return s.registry.ChangeMetadata(ctx, func(state *WalletRegistry) error {
 		state.Initialize()
 		// Check identity against the locked registry. A stale unmerged row
 		// must not receive a new alias after all its accounts were merged.
