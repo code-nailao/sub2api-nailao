@@ -680,10 +680,11 @@
     {
       "path": "backend/internal/handler/admin/wallet_management.go",
       "features": [
-        "account_wallet_management"
+        "account_wallet_management",
+        "account_wallet_historical_cleanup"
       ],
-      "sha256": "8ccdcf4b6eb4d94d62d56b6d0dd981e21f0603a3b4d5f0c2e28b6f0cac832dab",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships."
+      "sha256": "465dfa129726ea9951265543a0a510d335e34b94330aee2b65f8fc23b4ffaf56",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
     },
     {
       "path": "backend/internal/handler/admin/wallet_source_deletion.go",
@@ -2312,10 +2313,11 @@
         "media_engine_native_boundary",
         "monitor_v1_ordering",
         "model_plaza_reference_prices",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "account_wallet_historical_cleanup"
       ],
-      "sha256": "d0b3ed76d335cde19bc0131737a8d72596a8d9deefca4a1f1db6a6c865c38483",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships."
+      "sha256": "dc8755555ac0f2a0c190d20de9596708d7a9fcdc9c6417cedb3559de1436b8cf",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -4693,10 +4695,11 @@
       "features": [
         "account_wallet_management",
         "account_wallet_refresh",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "account_wallet_historical_cleanup"
       ],
-      "sha256": "77d7a7ddfe2c484dad0650dee4a98f416115be5422c38c49e7f1b624d38082ef",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also records Portal balance pushes as samples for the overview. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Includes effective Portal conversion provenance in sample identity and validates wallet names by Unicode character count. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships."
+      "sha256": "b91e39030fe72bfecd540a11a538fb730f62a5e07a327d8ee9a495307d9dc08c",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also records Portal balance pushes as samples for the overview. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Includes effective Portal conversion provenance in sample identity and validates wallet names by Unicode character count. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
     },
     {
       "path": "backend/internal/service/wallet_management_controls_test.go",
@@ -4726,10 +4729,11 @@
       "path": "backend/internal/service/wallet_management_types.go",
       "features": [
         "account_wallet_management",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "account_wallet_historical_cleanup"
       ],
-      "sha256": "cc8a632b43320f1264c506afb83381f946cb9fff82dc73aa113c876b4c8c87e3",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Stores operator-chosen display names for rows without a wallet profile. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keeps display aliases separate from configuration names and adds optional conversion provenance to Portal snapshots. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships."
+      "sha256": "c7361877675cb99a707e7445020dcfe1f78d6d9304571ebd046b3100a5cbb0d9",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Stores operator-chosen display names for rows without a wallet profile. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keeps display aliases separate from configuration names and adds optional conversion provenance to Portal snapshots. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
     },
     {
       "path": "backend/internal/service/wallet_membership.go",
@@ -7664,10 +7668,11 @@
     {
       "path": "backend/internal/server/routes/account_wallet_overview_channels_routes_test.go",
       "features": [
-        "upstream_wallet_overview"
+        "upstream_wallet_overview",
+        "account_wallet_historical_cleanup"
       ],
-      "sha256": "e91972f28403e23f05d9362a92b48f231ba3d8439a9bf42963f590c67e1f60b2",
-      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+      "sha256": "6ebffa5519fae1aed805c0d635633d2731c3a7ac69172f1a1ec469cee27eec3a",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
     },
     {
       "path": "backend/internal/service/account_wallet_overview_channels.go",
@@ -7756,6 +7761,30 @@
       ],
       "sha256": "5e71b44d1d8a41668a9798ce55e22cee088108c3908bcdf9db53f94c9c9d1e68",
       "reason": "Tests wallet choices against live supported members, bounded pagination and read failures without deleting historical records."
+    },
+    {
+      "path": "backend/internal/handler/admin/wallet_profile_cleanup_test.go",
+      "features": [
+        "account_wallet_historical_cleanup"
+      ],
+      "reason": "Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history.",
+      "sha256": "95c8d6a8ca8f4a9199aeb488c60f6cb8b081de5f507dd38b8c3eadd64abaceee"
+    },
+    {
+      "path": "backend/internal/repository/wallet_profile_cleanup.go",
+      "features": [
+        "account_wallet_historical_cleanup"
+      ],
+      "reason": "Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Rejects noncanonical member keys and registry field spellings before and after locking.",
+      "sha256": "3b5a1821c6aad7f3bdecdadd38f4e023ca57f167e15c9c13b6d9b7eec6091032"
+    },
+    {
+      "path": "backend/internal/repository/wallet_profile_cleanup_integration_test.go",
+      "features": [
+        "account_wallet_historical_cleanup"
+      ],
+      "reason": "Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Rejects noncanonical member keys and registry field spellings before and after locking.",
+      "sha256": "5b6c907c83caa8ecb0bb841481acf07ffcabb3e4ccc6bb49a27e40e49a0ab6d2"
     }
   ],
   "scope": [

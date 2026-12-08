@@ -107,6 +107,28 @@ func (h *AccountHandler) RenameManagedWallet(c *gin.Context) {
 	}
 }
 
+// CleanupHistoricalWallet removes only a historical Sub profile with exact
+// expected settings, after the repository proves it has no active use.
+func (h *AccountHandler) CleanupHistoricalWallet(c *gin.Context) {
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Forbidden(c, "Full administrator access required")
+		return
+	}
+	m := h.walletManager(c)
+	if m == nil {
+		return
+	}
+	var input service.WalletProfileCleanupInput
+	if !decodeWalletManagement(c, &input) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	if err := m.CleanupHistoricalProfile(ctx, input); !response.ErrorFrom(c, err) {
+		response.Success(c, gin.H{"id": input.ID, "deleted": true})
+	}
+}
+
 func (h *AccountHandler) UnlinkManagedWallet(c *gin.Context) {
 	m := h.walletManager(c)
 	if m == nil {

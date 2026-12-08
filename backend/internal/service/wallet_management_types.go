@@ -150,6 +150,15 @@ type WalletRegistryRepository interface {
 	ChangeMetadata(context.Context, func(*WalletRegistry) error) error
 }
 
+// WalletProfileCleanupInput identifies a single reviewed historical profile and
+// its full set of member bindings. An empty member set must be sent explicitly.
+type WalletProfileCleanupInput struct {
+	ID              string          `json:"id"`
+	Revision        int64           `json:"revision"`
+	ExpectedName    *string         `json:"expected_name"`
+	MemberRevisions map[int64]int64 `json:"member_revisions"`
+}
+
 type WalletEmailSender interface {
 	SendEmail(context.Context, string, string, string) error
 }

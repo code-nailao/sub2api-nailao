@@ -381,6 +381,34 @@ func (m *WalletManager) RenameProfile(ctx context.Context, id, name, expectedNam
 	return name, nil
 }
 
+var ErrWalletCleanupReferenced = infraerrors.Conflict("wallet_cleanup_referenced", "The wallet still has a source, a live channel, or an unverified historical reference")
+var ErrWalletCleanupActivity = infraerrors.Conflict("wallet_cleanup_activity", "The wallet has a running query or an unfinished notification")
+var ErrWalletCleanupBusy = infraerrors.Conflict("wallet_cleanup_busy", "The wallet or its channels are being updated; retry after rechecking")
+
+type walletProfileCleanupRepository interface {
+	CleanupHistoricalProfile(context.Context, WalletProfileCleanupInput) error
+}
+
+// CleanupHistoricalProfile uses the repository's atomic registry and account
+// checks. A filtered account lookup cannot prove an account is soft-deleted.
+func (m *WalletManager) CleanupHistoricalProfile(ctx context.Context, in WalletProfileCleanupInput) error {
+	if in.ID == "" || in.ID != strings.TrimSpace(in.ID) || len(in.ID) > 128 || !utf8.ValidString(in.ID) ||
+		in.Revision <= 0 || in.ExpectedName == nil || len(*in.ExpectedName) > maxWalletNameRunes*utf8.UTFMax || !utf8.ValidString(*in.ExpectedName) ||
+		in.MemberRevisions == nil || len(in.MemberRevisions) > 1000 {
+		return ErrWalletSetup
+	}
+	for id, revision := range in.MemberRevisions {
+		if id <= 0 || revision < 0 {
+			return ErrWalletSetup
+		}
+	}
+	repo, ok := m.Repo.(walletProfileCleanupRepository)
+	if !ok {
+		return infraerrors.New(503, "wallet_cleanup_unavailable", "Historical wallet cleanup unavailable")
+	}
+	return repo.CleanupHistoricalProfile(ctx, in)
+}
+
 func (m *WalletManager) Save(ctx context.Context, accountID, adminID int64, in WalletSettingsInput) (ManagedWallet, error) {
 	var zero ManagedWallet
 	in.Name = strings.TrimSpace(in.Name)
