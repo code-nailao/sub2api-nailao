@@ -28,7 +28,7 @@ beforeEach(() => {
   mocks.errors.mockResolvedValue({ items: [] })
   mocks.users.mockResolvedValue({ items: [] })
 })
-afterEach(() => wrappers.splice(0).forEach(w => w.unmount()))
+afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.useRealTimers(); vi.restoreAllMocks() })
 function render() {
   const wrapper = mount(ChannelStatusV2View, { global: { stubs: {
     AppLayout: { template: '<div><slot /></div>' }, ChannelCardBoard: true,
@@ -144,5 +144,46 @@ describe('V2 card view integration', () => {
     await flushPromises()
     expect(wrapper.getComponent(ChannelCardBoard).props('rows').map((value: { group_id: number }) => value.group_id)).toEqual([2])
     expect(wrapper.getComponent(ChannelCardBoard).props('groups')).toEqual([])
+  })
+})
+
+
+describe('V2 refresh recovery and freshness', () => {
+  it('automatically retries when the first load fails, without waiting for the aggregation interval', async () => {
+    vi.useFakeTimers()
+    mocks.snapshot.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = render()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.findComponent(ChannelCardBoard).exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.snapshot).toHaveBeenCalledTimes(2)
+    expect(wrapper.findComponent(ChannelCardBoard).exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('pauses hidden polling and reads immediately on returning to the page', async () => {
+    vi.useFakeTimers()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    render()
+    await vi.advanceTimersByTimeAsync(0)
+    visibility.mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(mocks.snapshot).toHaveBeenCalledTimes(1)
+    visibility.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.snapshot).toHaveBeenCalledTimes(2)
+  })
+
+  it('marks delayed matrix data instead of letting a newer snapshot hide the delay', async () => {
+    vi.useFakeTimers()
+    mocks.matrix.mockResolvedValue({ coverage: { ...coverage, aggregation_lag_seconds: 600 }, group_by: 'platform_group', items: [row(1)] })
+    const wrapper = render()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.get('[data-testid="monitor-statistics-delayed"]').text()).toContain('channelMonitorV2.statisticsDelayed')
+    mocks.matrix.mockResolvedValue({ coverage, group_by: 'platform_group', items: [row(1)] })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(wrapper.find('[data-testid="monitor-statistics-delayed"]').exists()).toBe(false)
   })
 })
