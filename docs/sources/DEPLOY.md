@@ -133,7 +133,7 @@ python3 deploy/sources/deploy.py --config <MAIN_CONFIG> abort
 
 - 运行时接口不再报告 `ready`；
 - 容器重启或被 OOM 终止；
-- 内存超过容器上限的 70%，或 30 秒内上涨超过 4 GiB；
+- 内存超过容器上限的 70%；默认从接流开始检查 30 秒内上涨超过 4 GiB。可配置 `guard_memory_warmup_seconds` 为接流初期留出预热时间，只延后增长检测，预热结束后重新积累窗口；绝对内存上限、OOM、重启、就绪、公网健康和连接错误检查全程有效；
 - 公网健康检查连续 3 次失败（失败原因里写明最后一次的状态码，例如 `public health failed 3 times in a row (last status 403)`）；
 - Nginx 错误日志里连接新实例端口失败（连接拒绝、upstream 超时）累计达到 10 次。
 
@@ -142,6 +142,8 @@ python3 deploy/sources/deploy.py --config <MAIN_CONFIG> abort
 守护失败时，脚本立即把 upstream 文件切回上一槽位并 reload，把后台交还旧版本，然后尝试停止新 serving 并**保留**这些容器供排查。若交还后台进入恢复窗口，检查容器、更新重启策略、排空请求和发送 SIGTERM 都只用该窗口的余下时间。`inspect` 失败时用容器列表核实。只有容器状态已确认停止，或列表确认容器已移除，才跳过清理。状态仍无法确认时保留 `in_progress.failed`。
 
 守护期过后的回滚使用 `deploy.py rollback`：它复用上一槽位已停止的容器（不重新创建），按同样的顺序执行启动、后台交接、切流、守护和退役。
+
+启用内存预热时，总守护时间为 `guard_memory_warmup_seconds + guard_seconds`，不会压缩预热后的观测期。预热期最大 300 秒。启用预热后若没有取得间隔不超过 30 秒的两个有效内存样本完成增长检查，则守护失败。预热后至少观察 30 秒；若首次有效内存样本因探测延迟才取得，会进一步保留完整的 30 秒增长窗口。
 
 守护只能发现切流后几分钟内的问题。常驻监测由 `deploy.py watch`（systemd 单元 `sources-main-watch.service`）负责：每 10 秒对当前版本采样健康状态、重启、OOM、内存和活跃请求数，超过阈值时向 journal 写一条预警。 对已确认停止且未被路由或发布中的目标引用的旧容器，不再报不健康；仍在运行的旧实例和查询失败仍纳入监测。
 

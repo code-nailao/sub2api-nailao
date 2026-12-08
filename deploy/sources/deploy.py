@@ -60,6 +60,8 @@ PENDING_PREFIX = "SOURCES_PENDING_MIGRATIONS"
 CHECK_PREFIX = "SOURCES_STARTUP_CHECK_OK"
 ASSETS_PREFIX = "SOURCES_WEB_ASSETS_EXPORTED"
 GIB = 1 << 30
+GUARD_MEMORY_WINDOW_SECONDS = 30
+MAX_GUARD_MEMORY_WARMUP_SECONDS = 300
 # Sent on every request. Some edge protection in front of a public endpoint
 # rejects the default urllib client identity, which would fail the public
 # health check for reasons unrelated to the release.
@@ -229,6 +231,7 @@ class Config:
     guard_interval: int = 10
     guard_memory_fraction: float = 0.7
     guard_memory_jump_gib: float = 4.0
+    guard_memory_warmup_seconds: float = 0
     guard_connect_errors: int = 10
     watch_active_http: int = 1200
     watch_memory_gib: float = 12.0
@@ -257,6 +260,20 @@ class Config:
         for role in ("serving", "background"):
             if role not in self.env_files:
                 raise DeployError(f"config: env file for {role} is required")
+        warmup = self.guard_memory_warmup_seconds
+        if type(warmup) not in (int, float) or not 0 <= warmup <= MAX_GUARD_MEMORY_WARMUP_SECONDS:
+            raise DeployError("config: guard_memory_warmup_seconds must be a number between 0 and "
+                              f"{MAX_GUARD_MEMORY_WARMUP_SECONDS} seconds")
+        if warmup:
+            if (type(self.guard_seconds) not in (int, float)
+                    or not GUARD_MEMORY_WINDOW_SECONDS <= self.guard_seconds <= sys.float_info.max
+                    or warmup + self.guard_seconds > sys.float_info.max):
+                raise DeployError(f"config: guard_seconds must allow at least {GUARD_MEMORY_WINDOW_SECONDS}s "
+                                  "of observation after a memory warmup, with a finite total duration")
+            if (type(self.guard_interval) not in (int, float)
+                    or not 0 < self.guard_interval < GUARD_MEMORY_WINDOW_SECONDS):
+                raise DeployError(f"config: guard_interval must be positive and less than "
+                                  f"{GUARD_MEMORY_WINDOW_SECONDS}s with a memory warmup")
 
     def container(self, slot: str, role: str) -> str:
         return f"{self.name_prefix}-{slot}-{role}"
@@ -2394,9 +2411,14 @@ class Deployer:
         log_offset = self.ops.file_size(self.cfg.nginx_error_log)
         new_ports = {str(target.ports[r]) for r in SERVING_ROLES}
         samples: list[tuple[float, int]] = []
+        compared_memory_growth = False
         public_failures = 0
         public_status = 200
-        deadline = self.ops.monotonic() + self.cfg.guard_seconds
+        warmup = self.cfg.guard_memory_warmup_seconds
+        warmup_until = self.ops.monotonic() + warmup
+        deadline = warmup_until + self.cfg.guard_seconds
+        if warmup:
+            self.log(f"   Memory growth warmup: {warmup}s; other checks remain active")
         while True:
             reason = None
             runtime = self.runtime(port, token)
@@ -2411,11 +2433,19 @@ class Deployer:
             memory = self.container_memory(info)
             if reason is None and memory is not None:
                 t = self.ops.monotonic()
-                samples = [(ts, m) for ts, m in samples if t - ts <= 30] + [(t, memory)]
                 if limit and memory > limit * self.cfg.guard_memory_fraction:
                     reason = f"memory {memory / GIB:.1f}GiB above {self.cfg.guard_memory_fraction:.0%} of limit"
-                elif memory - min(m for _, m in samples) > self.cfg.guard_memory_jump_gib * GIB:
-                    reason = f"memory grew more than {self.cfg.guard_memory_jump_gib}GiB within 30s"
+                elif t >= warmup_until:
+                    if warmup and not samples:
+                        # A slow probe or transiently unreadable cgroup may delay
+                        # the baseline. Still leave a full window after it.
+                        deadline = max(deadline, t + GUARD_MEMORY_WINDOW_SECONDS)
+                    samples = [(ts, m) for ts, m in samples if t - ts <= GUARD_MEMORY_WINDOW_SECONDS]
+                    compared_memory_growth = compared_memory_growth or bool(samples)
+                    samples.append((t, memory))
+                    if memory - min(m for _, m in samples) > self.cfg.guard_memory_jump_gib * GIB:
+                        reason = (f"memory grew more than {self.cfg.guard_memory_jump_gib}GiB "
+                                  f"within {GUARD_MEMORY_WINDOW_SECONDS}s")
             if reason is None:
                 public_status, _ = self.ops.http_json(self.cfg.public_health_url, timeout=10)
                 public_failures = public_failures + 1 if public_status != 200 else 0
@@ -2428,9 +2458,20 @@ class Deployer:
             if reason:
                 raise self.fail_back_to_previous(target, previous, reason)
 
-            if self.ops.monotonic() >= deadline:
+            t = self.ops.monotonic()
+            if t >= deadline:
+                if warmup and not compared_memory_growth:
+                    reason = (f"no two readable memory samples within {GUARD_MEMORY_WINDOW_SECONDS}s after warmup"
+                              if samples else "no readable memory samples after warmup")
+                    raise self.fail_back_to_previous(target, previous, reason)
                 return
-            self.ops.sleep(self.cfg.guard_interval)
+            delay = self.cfg.guard_interval
+            if warmup:
+                # Sample at the boundary even if the configured interval does
+                # not divide the warmup or observation duration evenly.
+                next_boundary = warmup_until if t < warmup_until else deadline
+                delay = min(delay, next_boundary - t)
+            self.ops.sleep(delay)
 
     def refused_service_route(self, target: Target, previous: dict[str, Any], reason: str,
                               err: BaseException) -> FallbackFailed:

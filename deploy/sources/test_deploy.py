@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
@@ -604,6 +605,101 @@ class DeployTest(unittest.TestCase):
         self.assertIn("sources-main-a-serving", self.ops.containers, "kept for inspection")
         self.assertEqual("legacy", self.state()["current"]["slot"])
         self.assertIsNone(self.state()["in_progress"])
+
+    def guard_with_memory(self, readings):
+        target = deploy.Target.from_view(self.cfg.slot_view("a"), self.cfg.runtime_token_file)
+        self.ops.add(target.containers["serving"], target.ports["serving"])
+        deployer = deploy.Deployer(self.cfg, self.ops)
+
+        def memory(_info):
+            gib = next(gib for at, gib in reversed(readings) if at <= self.ops.clock)
+            return gib * GIB if gib is not None else None
+
+        with (mock.patch.object(self.ops, "monotonic", side_effect=lambda: self.ops.clock),
+              mock.patch.object(deployer, "container_memory", side_effect=memory),
+              mock.patch.object(deployer, "fail_back_to_previous",
+                                side_effect=lambda _target, _previous, reason: deploy.DeployError(reason))):
+            deployer.guard(target, LEGACY)
+
+    def test_guard_does_not_carry_memory_warmup_samples_into_observation(self):
+        self.cfg.guard_memory_warmup_seconds = 25
+        self.cfg.guard_seconds = 30
+        self.guard_with_memory([(0, 1), (10, 6)])
+        self.assertEqual(55, self.ops.clock)
+
+    def test_guard_checks_the_hard_memory_limit_during_warmup(self):
+        self.cfg.guard_memory_warmup_seconds = 25
+        with self.assertRaisesRegex(deploy.DeployError, "above 70% of limit"):
+            self.guard_with_memory([(0, 1), (10, 20), (20, 1)])
+        self.assertEqual(10, self.ops.clock)
+
+    def test_guard_checks_public_health_during_memory_warmup(self):
+        self.cfg.guard_memory_warmup_seconds = 25
+        self.ops.public_status = 503
+        with self.assertRaisesRegex(deploy.DeployError, "public health failed 3 times in a row"):
+            self.guard_with_memory([(0, 1)])
+        self.assertEqual(20, self.ops.clock)
+
+    def test_guard_checks_memory_growth_from_the_end_of_warmup(self):
+        self.cfg.guard_memory_warmup_seconds = 25
+        with self.assertRaisesRegex(deploy.DeployError, r"memory grew more than .* within 30s"):
+            self.guard_with_memory([(0, 1), (10, 6), (26, 11)])
+        self.assertEqual(35, self.ops.clock)
+
+    def test_guard_keeps_observing_if_the_first_post_warmup_sample_is_late(self):
+        self.cfg.guard_memory_warmup_seconds = 25
+        self.cfg.guard_seconds = 30
+        with self.assertRaisesRegex(deploy.DeployError, r"memory grew more than .* within 30s"):
+            self.guard_with_memory([(0, None), (45, 1), (61, 6)])
+        self.assertEqual(65, self.ops.clock)
+
+    def test_guard_rejects_missing_memory_samples_after_warmup(self):
+        self.cfg.guard_memory_warmup_seconds = 25
+        self.cfg.guard_seconds = 30
+        with self.assertRaisesRegex(deploy.DeployError, "no readable memory samples after warmup"):
+            self.guard_with_memory([(0, 1), (25, None)])
+        self.assertEqual(55, self.ops.clock)
+
+    def test_guard_requires_a_growth_comparison_after_warmup(self):
+        self.cfg.guard_memory_warmup_seconds = 25
+        self.cfg.guard_seconds = 30
+        with self.assertRaisesRegex(deploy.DeployError, "no two readable memory samples within 30s after warmup"):
+            self.guard_with_memory([(0, None), (45, 1), (46, None)])
+        self.assertEqual(75, self.ops.clock)
+
+    def test_guard_default_checks_memory_growth_from_the_first_sample(self):
+        with self.assertRaisesRegex(deploy.DeployError, r"memory grew more than .* within 30s"):
+            self.guard_with_memory([(0, 1), (10, 6)])
+        self.assertEqual(10, self.ops.clock)
+
+    def test_guard_default_does_not_require_memory_samples(self):
+        self.guard_with_memory([(0, None)])
+        self.assertEqual(self.cfg.guard_seconds, self.ops.clock)
+
+    def test_guard_memory_warmup_config_keeps_a_full_observation_window(self):
+        path = self.tmp / "main.json"
+        raw = asdict(self.cfg)
+        raw.pop("guard_memory_warmup_seconds", None)
+        path.write_text(json.dumps(raw))
+        self.assertEqual(0, deploy.Config.load(path).guard_memory_warmup_seconds)
+        raw["guard_memory_warmup_seconds"] = 300
+        path.write_text(json.dumps(raw))
+        self.assertEqual(300, deploy.Config.load(path).guard_memory_warmup_seconds)
+
+        for overrides, field in (
+            ({"guard_memory_warmup_seconds": -1}, "guard_memory_warmup_seconds"),
+            ({"guard_memory_warmup_seconds": 301}, "guard_memory_warmup_seconds"),
+            ({"guard_memory_warmup_seconds": True}, "guard_memory_warmup_seconds"),
+            ({"guard_memory_warmup_seconds": "30"}, "guard_memory_warmup_seconds"),
+            ({"guard_memory_warmup_seconds": float("nan")}, "guard_memory_warmup_seconds"),
+            ({"guard_memory_warmup_seconds": float("inf")}, "guard_memory_warmup_seconds"),
+            ({"guard_seconds": 29}, "guard_seconds"),
+            ({"guard_interval": 30}, "guard_interval"),
+        ):
+            with self.subTest(overrides=overrides):
+                path.write_text(json.dumps({**raw, **overrides}))
+                with self.assertRaisesRegex(deploy.DeployError, field):
+                    deploy.Config.load(path)
 
     def test_guard_rollback_keeps_admin_on_the_answering_owner_until_the_previous_background_is_ready(self):
         self.ops.memory_after_switch = 20 * GIB
