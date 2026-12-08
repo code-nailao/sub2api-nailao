@@ -279,11 +279,21 @@ describe('persistent group exclusions', () => {
     expect(list.filter(value => matchesOverviewGroups(value, 3, [1, 2])).map(value => value.key)).toEqual(['external'])
   })
 
-  it('excludes an entire shared wallet on any member match and gives exclusion priority', () => {
+  it('keeps a shared wallet when any group remains visible', () => {
     const shared = row('shared', { members: [member(1, { group_ids: [1] }), member(2, { group_ids: [3] })] })
-    expect(matchesOverviewGroups(shared, 3, [1])).toBe(false)
+    expect(matchesOverviewGroups(shared, 3, [1])).toBe(true)
     expect(matchesOverviewGroups(shared, 3, [2])).toBe(true)
     expect(matchesOverviewGroups(shared, 1, [1])).toBe(false)
+  })
+
+  it('keeps multi-group channels and hides them only when all groups are excluded', () => {
+    const shared = row('shared', { members: [member(1, { group_ids: [1, 3] })] })
+    expect(matchesOverviewGroups(shared, 0, [1])).toBe(true)
+    expect(matchesOverviewGroups(shared, 3, [1])).toBe(true)
+    expect(matchesOverviewGroups(shared, 0, [1, 3])).toBe(false)
+    const groups = new Map([[1, group(1, 1)], [2, group(2, 2)], [3, group(3, 3)]])
+    expect(primaryGroup(shared, groups, [1])?.id).toBe(3)
+    expect(sortRowsByGroup([shared, row('other', { group_ids: [2] })], groups, [1]).map(r => r.key)).toEqual(['other', 'shared'])
   })
 
   it('supports ungrouped inclusion and exclusion without affecting grouped wallets', () => {
@@ -416,6 +426,24 @@ describe('overview group preferences', () => {
     expect(view.findAll('button').find(button => button.text().startsWith('Exclude group'))?.attributes('title')).toBe('G2')
     expect(table.props('data').map(row => row.key)).toEqual(['visible'])
     expect(JSON.parse(localStorage.getItem(filtersKey)!)).toEqual(preferences)
+  })
+
+  it('places a multi-group wallet under a remaining group without duplicating its balance', async () => {
+    localStorage.setItem(filtersKey, JSON.stringify({ include: 0, exclude: [1], status: 'all' }))
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([group(1, 1), group(2, 2), group(3, 3)])
+    const view = mountGroupedOverview([
+      row('shared', { kind: 'wallet', members: [member(1, { group_ids: [1, 3] }), member(2, { group_ids: [3] })] }),
+      row('other', { members: [member(3, { group_ids: [2] })] }),
+      row('hidden', { members: [member(4, { group_ids: [1] })] })
+    ])
+    await flushPromises()
+    const table = view.getComponent(DataTable)
+    const data = table.props('data')
+    expect(data.map(r => r.key)).toEqual(['other', 'shared', 'shared'])
+    expect(data.map(r => r.group_label)).toEqual(['G2', 'G3', 'G3'])
+    expect(data.map(r => r.group_first)).toEqual([true, true, false])
+    const balance = { key: 'balance' }
+    expect(data.map(r => table.props('cellRowspan')(r, balance))).toEqual([1, 2, 0])
   })
 
   it.each([[2, 'G2'], [-1, 'Ungrouped']])('labels saved inclusion %s when its group has no wallets', async (include, label) => {
