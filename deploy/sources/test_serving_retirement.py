@@ -298,6 +298,37 @@ class DeferredServingRetirementTest(unittest.TestCase):
         self.finalize(entry, path)
         self.assertEqual([], self.ops.commands[before:])
 
+    def test_same_second_process_start_and_removal_keep_subsecond_order(self):
+        real_datetime = dt.datetime
+        removed_at = real_datetime(2020, 1, 1, 0, 0, 0, 500000, tzinfo=dt.timezone.utc)
+
+        class FixedDateTime(real_datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return removed_at if tz is not None else removed_at.replace(tzinfo=None)
+
+        old = self.state()["current"]["containers"]["serving"]
+        self.ops.containers[old]["State"]["StartedAt"] = "2020-01-01T00:00:00.0894673Z"
+        with mock.patch.object(self.module.dt, "datetime", FixedDateTime):
+            self.runner().deploy("example/new@sha256:2")
+        self.workers = [self.workers[-1]]
+        entry = self.pending_for(old)
+        fence = self.state()["serving_retirement_fences"][str(entry["port"])]
+        self.assertEqual("2020-01-01T00:00:00.500000+00:00", fence["at"])
+        self.assertEqual(fence["at"], self.state()["serving_alias_exposures"][0]["recorded_at"])
+        path, _ = self.evidence_for(entry)
+        self.finalize(entry, path)
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+
+    def test_subsecond_removal_before_process_start_is_still_rejected(self):
+        old = self.state()["current"]["containers"]["serving"]
+        self.ops.containers[old]["State"]["StartedAt"] = "2020-01-01T00:00:00.500000Z"
+        with mock.patch.object(self.module, "_now", return_value="2020-01-01T00:00:00.089467+00:00"):
+            old, entry, path, _ = self.prepared_retirement()
+        with self.assertRaisesRegex(deploy.DeployError, "predates the serving process"):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+
     def test_alias_only_candidate_can_retire_after_internal_work_finishes(self):
         candidate = self.fail_before_first_reload()
         entry = self.pending_for(candidate)

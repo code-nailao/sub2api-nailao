@@ -15,6 +15,13 @@ from typing import Any
 
 import deploy
 
+
+def _now() -> str:
+    # These events are ordered against Docker's subsecond StartedAt, unlike
+    # the human-readable deployment history timestamps.
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec='microseconds')
+
+
 # Run in the Nginx host's PID/network namespace. Only identities, port states
 # and process start ticks leave this probe; no request data or environment.
 PROBE = r'''
@@ -140,7 +147,7 @@ def record_alias_start(runner: Any, view: dict[str, Any]) -> None:
         state.setdefault('serving_alias_exposure_history', []).append(prior)
         entries.remove(prior)
     entries.append({'container_id': info['Id'], 'name': name, 'image_id': info.get('Image'),
-                    'port': port, 'recorded_at': deploy.now(), 'observation': sample,
+                    'port': port, 'recorded_at': _now(), 'observation': sample,
                     'previous_started_at': (info.get('State') or {}).get('StartedAt'), 'started_at': None,
                     'upstream_sha256': hashlib.sha256(text.encode()).hexdigest()})
     _save(runner, state)
@@ -186,7 +193,7 @@ def record_route_change(runner: Any, old: str | None, new: str) -> dict[str, Any
         exposure = {'port': port, 'container_id': info['Id'], 'started_at': started}
         if exposure not in entries:
             entries.append(exposure)
-    fence = {'at': deploy.now(), 'before_ports': before_ports, 'after_ports': after_ports,
+    fence = {'at': _now(), 'before_ports': before_ports, 'after_ports': after_ports,
              'before_sha256': hashlib.sha256((old or '').encode()).hexdigest(),
              'after_sha256': hashlib.sha256(new.encode()).hexdigest(), 'observation': sample,
              'reload_confirmed': False}
@@ -259,7 +266,7 @@ def defer(runner: Any, view: dict[str, Any], reason: str = 'route switched') -> 
     entries = state.setdefault('serving_retirements', [])
     entry = {'container_id': info['Id'], 'name': name, 'image_id': info.get('Image'),
              'started_at': process['StartedAt'], 'view': view, 'port': view['ports']['serving'],
-             'phase': 'pending', 'recorded_at': deploy.now(), 'reason': reason,
+             'phase': 'pending', 'recorded_at': _now(), 'reason': reason,
              'alias_retained': bool(runner.cfg.serving_alias)}
     prior = next((x for x in entries if x['container_id'] == entry['container_id']), None)
     if prior:
@@ -376,7 +383,7 @@ def _verify(runner: Any, entry: dict[str, Any], evidence: dict[str, Any]) -> dic
         if (runtime.get('role') != 'serving' or not runtime.get('instance_id')
                 or any(runtime.get(k) != 0 for k in ('active_http', 'active_images', 'unresolved_images', 'hijacked'))):
             raise deploy.DeployError('old serving still has active or unverified work; retained')
-    return {'checked_at': deploy.now(), 'observation': sample, 'upstream_sha256': required['upstream_sha256']}
+    return {'checked_at': _now(), 'observation': sample, 'upstream_sha256': required['upstream_sha256']}
 
 
 def finalize(runner: Any, container_id: str, *, evidence_file: str, timeout: int = 300) -> None:
@@ -424,7 +431,7 @@ def finalize(runner: Any, container_id: str, *, evidence_file: str, timeout: int
                 or process.get('Restarting') or process.get('Running') is not True
                 or ((info.get('HostConfig') or {}).get('RestartPolicy') or {}).get('Name') != 'no'):
             raise deploy.DeployError('serving identity or restart policy changed before TERM; retained')
-        _update(runner, container_id, term_attempted_at=deploy.now())
+        _update(runner, container_id, term_attempted_at=_now())
         runner.ops.run(['docker', 'kill', '--signal=TERM', container_id], mutate=True, timeout=10)
     _wait_exit(runner, entry, timeout)
 
@@ -442,7 +449,7 @@ def _wait_exit(runner: Any, entry: dict[str, Any], timeout: int) -> None:
         if not info or info.get('Id') != container_id or process.get('StartedAt') != entry['started_at']:
             raise deploy.DeployError('serving identity changed while waiting for exit')
         if process.get('Running') is False:
-            _update(runner, container_id, phase='retired', retired_at=deploy.now(), exit_code=process.get('ExitCode'))
+            _update(runner, container_id, phase='retired', retired_at=_now(), exit_code=process.get('ExitCode'))
             runner.log('serving exit confirmed; container retained')
             return
         if runner.ops.monotonic() >= deadline:
@@ -464,7 +471,7 @@ def activated(runner: Any, view: dict[str, Any]) -> None:
                 raise deploy.DeployError('a serving already sent TERM cannot be promoted as retained')
             if entry.get('started_at') != (info.get('State') or {}).get('StartedAt'):
                 raise deploy.DeployError('retained serving process restarted before activation')
-            entry.update(phase='active', activated_at=deploy.now())
+            entry.update(phase='active', activated_at=_now())
     _save(runner, state)
 
 
