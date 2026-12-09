@@ -6,6 +6,7 @@
 | --- | --- |
 | `deploy.py` | 唯一的发布入口：`main <image>`、`rollback`、`status`、`watch`、`adopt`，以及 Main 路由预览和同步 `route [--sync]` |
 | `legacy_standby.py` | 显式旧状态迁移和遗留容器退役，由 `migrate-state`、`retire-legacy` 调用 |
+| `serving_retirement.py` | 接流实例的代际、引用和延迟退役记录，由发布流程及 `retire-pending` 调用 |
 | `portal.py` | Portal 的发布逻辑，由 `deploy.py` 的 `portal <image>`、`portal-rollback`、`portal-status`、`portal-adopt` 调用（见下文“Portal”） |
 | `migration_lint.py` | CI 检查：新迁移只能扩展结构，破坏性变更必须放进带 `contract` 的迁移 |
 | `sources-main-watch.service` | 常驻监测（只写 journal，第一版不推送） |
@@ -64,6 +65,23 @@ ssh <host> 'sudo -n journalctl -fu sources-deploy'
 
 两个槽位 A、B 轮流使用，容器名固定为 `sources-main-{a,b}-{serving,background}`。发到某个槽位时，那里原有的容器（上上个版本）会被删除，所以始终只保留一个可回滚的上一版本。
 
+## 保留旧接流实例，延后退役
+
+配置 `defer_serving_retirement: true` 可启用保守的接流退役流程。切流和守护通过后，新版本登记为当前版本，旧 serving 保持监听和网络，`status` 单独显示待退役记录。自动回滚和部分切流失败同样保留可能接过流的 serving，不因新路由已经移走便强制删除。
+
+每次 Main 路由 reload 前记录 Nginx 进程代际，确认新 worker 出现后才记录已加载。带共享别名的候选在启动前登记身份，即使首次 reload 前失败，也保留可能已接受内部请求的实例，须显式退役。目标槽有待退役实例、旧 worker 或有效 TCP 引用时，拒绝复用，演练也执行这些只读检查。该模式不会强停旧 worker，也不会主动断开旧实例的共享网络别名。内部调用可能继续使用旧实例，维护者需验证调用方已停止引用；旧实例可能因此保留较长时间，应预留新旧实例并存的内存。
+
+在相关旧 worker 退出、旧端口无有效连接、实例无在途任务，并核对外部路由和内部调用方后，使用带时间戳的私有证据执行：
+
+```bash
+python3 deploy.py --config <MAIN_CONFIG> retire-pending \
+  --container-id <EXACT_CONTAINER_ID> --evidence-file <PRIVATE_EVIDENCE_JSON>
+```
+
+证据包含 `checked_at`、`container_id`、`started_at`、当前 upstream 文件的 `upstream_sha256`，以及 `external_routes_verified`、`internal_clients_verified` 两个确认值和对应的 `external_routes_note`、`internal_clients_note`。证据须在五分钟内；它不能替代程序的代际、连接和身份检查。检查通过后只发送正常退出信号，确认退出才记为已退役；超时保留记录，不强杀、不删除容器。中断后重跑只核对同一进程，不重复发送已记录的退出信号。
+
+此模式保护接流实例的在途请求，不改变唯一后台的交接过程。后台交接期间仍可能出现管理写入暂停，不能据此承诺所有接口零中断。默认未启用时保留原发布行为；即使后来关闭配置，已有待退役记录仍需处理后才能复用目标槽。
+
 ## 回滚和查看状态
 
 ```bash
@@ -92,7 +110,7 @@ ssh <host> 'sudo -n /opt/sources-deploy/bin/deploy.py status'
 
 在一台已经运行着 Main（serving、后台各一个容器）的主机上接入本工具。每步都可单独回退。
 
-1. **安装工具**：把同一提交的 `deploy.py`、`portal.py`、`legacy_standby.py` 一起安装到 `/opt/sources-deploy/bin/`，只有 root 可写。
+1. **安装工具**：把同一提交的 `deploy.py`、`portal.py`、`legacy_standby.py`、`serving_retirement.py` 一起安装到 `/opt/sources-deploy/bin/`，只有 root 可写。
 2. **记录现状**：
 
    ```bash

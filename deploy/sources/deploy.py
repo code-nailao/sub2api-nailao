@@ -237,6 +237,7 @@ class Config:
     watch_memory_gib: float = 12.0
     extra_env: dict[str, dict[str, str]] = field(default_factory=dict)
     hold_warning_seconds: int = 86400
+    defer_serving_retirement: bool = False
 
     @classmethod
     def load(cls, path: str) -> "Config":
@@ -250,6 +251,8 @@ class Config:
         return cfg
 
     def validate(self) -> None:
+        if type(self.defer_serving_retirement) is not bool:
+            raise DeployError("config: defer_serving_retirement must be boolean")
         if set(self.slots) != {"a", "b"}:
             raise DeployError("config: slots must be exactly a and b")
         ports = [p for slot in self.slots.values() for p in (slot[r] for r in ROLES)]
@@ -1361,6 +1364,14 @@ class Deployer:
             raise restore(f"nginx -t could not finish ({err})") from err
         if test.returncode != 0:
             raise restore(f"nginx -t rejected the upstream file (exit {test.returncode})")
+        # Persist exposure before a reload can be delivered. Portal does not
+        # participate in Main's serving lifecycle journal.
+        fence = None
+        if isinstance(self.cfg, Config):
+            try:
+                fence = retirement_module().record_route_change(self, previous, text)
+            except (DeployError, OSError, ValueError, subprocess.SubprocessError) as err:
+                raise restore(f"could not record Nginx generation ({err})") from err
         # A zero exit means the signal was accepted, not that Nginx loaded the
         # file. `_loaded` records only what this process told it to load.
         try:
@@ -1379,6 +1390,8 @@ class Deployer:
                               "until it is verified again") from err
         self._loaded = text
         self._last_write_at = self.ops.monotonic()
+        if fence is not None:
+            retirement_module().confirm_route_change(self, fence)
 
     def install_upstreams(self, text: str) -> None:
         """Bridge for an older Portal module during a tool directory upgrade."""
@@ -2040,6 +2053,7 @@ class Deployer:
     # steps ------------------------------------------------------------------
     def preflight(self, state: dict[str, Any], target: Target, reuse: bool,
                   allow_public_health_failure: bool = False) -> list[str]:
+        retirement_module().preflight(self, target)
         problems = nginx_ready_for_fixed_upstreams(
             self.ops.run([self.cfg.nginx_bin, "-T"], mutate=False, timeout=60).stdout)
         current = state.get("current")
@@ -2574,11 +2588,14 @@ class Deployer:
         verification = self.settle_loaded_route(
             (previous, target.view()), note="guard rollback: after retiring the candidate serving")
         try:
+            retirement_module().activated(self, previous)
             self.finish_ok(verification, action="guard rollback")
         except FallbackFailed as failure:
             self.record_guard_failure(target, failure)
             raise failure from None
-        return DeployError(f"{restored}; the new serving containers were stopped and kept for inspection")
+        outcome = ("the new serving is retained pending explicit retirement" if retirement_module().enabled(self)
+                   else "the new serving containers were stopped and kept for inspection")
+        return DeployError(f"{restored}; {outcome}")
 
     def hand_back(self, target: Target, previous: dict[str, Any], *, check_health: bool = False) -> float | None:
         """Return background ownership to the release that still serves traffic."""
@@ -2800,6 +2817,9 @@ class Deployer:
 
     def retire_serving(self, view: dict[str, Any], *, deadline: float | None = None,
                        require_known_state: bool = False) -> None:
+        if retirement_module().enabled(self):
+            retirement_module().defer(self, view)
+            return
         for role in SERVING_ROLES:
             name = view["containers"].get(role)
             if not name:
@@ -2919,8 +2939,11 @@ class Deployer:
                     self.ops.run(["docker", "rm", "-f", target.containers[role]], mutate=True, check=False)
                 for role in SERVING_ROLES:
                     cid = self.create(target, role, include_serving_alias=not hold_before_switch)
+                    if not hold_before_switch:
+                        retirement_module().record_alias_start(self, target.view())
                     self.ops.run(["docker", "start", target.containers[role]], mutate=True)
                     if not hold_before_switch:
+                        retirement_module().confirm_alias_start(self, target.view())
                         self.record_alias_candidate(target.containers[role], cid)
                 if not self.ops.dry_run:
                     for role in SERVING_ROLES:
@@ -3100,7 +3123,9 @@ class Deployer:
                 self.ops.run(["docker", "network", "connect", "--alias", name, "--alias", self.cfg.serving_alias,
                               network, cid], mutate=True)
             self.ops.run(["docker", "update", "--restart=unless-stopped", cid], mutate=True)
+            retirement_module().record_alias_start(self, target.view())
             self.ops.run(["docker", "start", cid], mutate=True)
+            retirement_module().confirm_alias_start(self, target.view())
             self.record_alias_candidate(name, cid)
         if not self.ops.dry_run:
             for role in SERVING_ROLES:
@@ -3224,15 +3249,18 @@ class Deployer:
             if not info:
                 raise DeployError(f"previous container {previous['containers'][role]} no longer exists")
             if role == "serving":
+                retirement_module().check_reactivation(self, previous, info)
                 previous_serving_id = info.get("Id") or ""
         target = Target.from_view(previous, self.cfg.runtime_token_file)
         record: dict[str, Any] = {"started_at": now(), "action": "rollback", "image": target.image, "slot": target.slot}
         try:
             self._mark(state, target, "start previous serving")
             with self.step("start previous serving"):
+                retirement_module().record_alias_start(self, target.view())
                 self.ops.run(["docker", "update", "--restart=unless-stopped",
                               target.containers["serving"]], mutate=True)
                 self.ops.run(["docker", "start", target.containers["serving"]], mutate=True)
+                retirement_module().confirm_alias_start(self, target.view())
                 self.record_alias_candidate(target.containers["serving"], previous_serving_id)
                 if not self.ops.dry_run:
                     self.wait_ready(target.ports["serving"], self.token_for(previous, "serving"),
@@ -3241,6 +3269,8 @@ class Deployer:
         except DeployError as err:
             failure: DeployError = err
             if not self.ops.dry_run:
+                if retirement_module().exposed(self, target.view()):
+                    retirement_module().defer(self, target.view(), "failed rollback exposed this serving")
                 if isinstance(err, FallbackFailed):
                     self._record_unrestored(state, err)
                 elif isinstance(err, BackgroundRestored) and self.pending_route_issues():
@@ -3357,6 +3387,7 @@ class Deployer:
                 self._record_unrestored(state, failure)
                 raise failure
             self.finish_ok(verification, action="release")
+        retirement_module().activated(self, view)
         view["deployed_at"] = now()
         # Re-read so the durable route evidence written during the switch is
         # kept; saving the in-memory copy would drop it.
@@ -3447,6 +3478,8 @@ class Deployer:
         if self.ops.dry_run:
             self.log(f"FAILED: {err}")
             return None
+        if retirement_module().exposed(self, target.view()):
+            retirement_module().defer(self, target.view(), "interrupted or failed release exposed this serving")
         if isinstance(err, FallbackFailed):
             # Keep in_progress so the next run refuses until a person resolves
             # it, and keep why, so 'status' shows what needs doing.
@@ -3487,6 +3520,10 @@ class Deployer:
                         name = target.containers[role]
                         if target.ports[role] in in_route:
                             kept.append(f"{name} (port {target.ports[role]})")
+                            continue
+                        if retirement_module().exposed(self, target.view()):
+                            retirement_module().defer(self, target.view(), "failed release may have received traffic")
+                            self.log(f"   {name} is retained pending explicit serving retirement")
                             continue
                         result = self.ops.run(["docker", "rm", "-f", name], mutate=True, check=False,
                                               timeout=self.recovery_timeout(deadline, 600))
@@ -3570,6 +3607,12 @@ class Deployer:
             if self._retiring_alias is not None:
                 fresh["shared_alias_retiring"] = self._retiring_alias
             save_state(self.cfg, fresh)
+
+
+def retirement_module():
+    sys.modules.setdefault("deploy", sys.modules[__name__])
+    import serving_retirement
+    return serving_retirement
 
 
 def legacy_module():
@@ -3739,10 +3782,18 @@ def shared_alias_status(cfg: Config, ops: Ops, state: dict[str, Any],
     if retiring:
         phase = "active" if same_generation else "ended" if overlaps is not None or not problems else "unknown"
         report["retiring"] = {**retiring, "state": phase}
+    retained = {entry.get("container_id"): entry for entry in state.get("serving_retirements", [])
+                if entry.get("phase") in ("pending", "stopping") and entry.get("alias_retained")}
+    retained_ids = {cid for cid, provider in addresses.items() if cid in retained
+                    and provider["name"] == retained[cid].get("name")
+                    and provider["started_at"] == retained[cid].get("started_at")}
+    report["retained_serving"] = [{**addresses[cid], "phase": retained[cid]["phase"]}
+                                  for cid in sorted(retained_ids)]
     report["verified"] = not problems
     report["providers"] = list(addresses.values())
     report["alerts"] = [{"alert": ["shared_alias_conflict"], **provider} for cid, provider in addresses.items()
-                        if provider["name"] not in expected and not (same_generation and cid == retiring["id"])
+                        if provider["name"] not in expected and cid not in retained_ids
+                        and not (same_generation and cid == retiring["id"])
                         and not (cid == candidate.get("id") and provider["name"] == candidate.get("name")
                                  and provider["started_at"] == candidate.get("started_at"))]
     if problems:
@@ -3783,6 +3834,9 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
         "in_progress": progress,
         "migration_required": legacy_module().needs_migration(state),
         "legacy_standby": state.get("legacy_standby") or [],
+        "serving_retirements": state.get("serving_retirements") or [],
+        "serving_retirement_pending": any(item.get("phase") in ("pending", "stopping")
+                                           for item in state.get("serving_retirements") or []),
         # What Nginx was last told, read from the file rather than assumed.
         "loaded_route": {"serving_ports": serving_ports, "admin_port": admin_port, "known": route_known},
         # The probe that justified the last route write; survives a successful
@@ -4122,6 +4176,10 @@ def main(argv: list[str] | None = None) -> int:
     p_retire.add_argument("--evidence-file", help="private JSON attesting external routes and internal-client verification")
     p_retire.add_argument("--remove", action="store_true", help="explicitly remove a previously stopped legacy container")
     p_retire.add_argument("--timeout", type=int, default=300, help="bounded retirement wait in seconds")
+    p_pending = sub.add_parser("retire-pending", help="verify and stop one retained serving process; never force-remove")
+    p_pending.add_argument("--container-id", required=True)
+    p_pending.add_argument("--evidence-file", required=True, help="private evidence of external and internal ingress quiescence")
+    p_pending.add_argument("--timeout", type=int, default=300)
     p_route = sub.add_parser("route", help="preview the current release's single serving route")
     p_route.add_argument("--sync", action="store_true",
                          help="validate the current endpoints and reconcile the serving route under the release lock")
@@ -4195,6 +4253,9 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "retire-legacy":
                 legacy_module().retire_legacy(deployer, args.container_id, evidence_file=args.evidence_file,
                                               remove=args.remove, timeout=args.timeout)
+            elif args.command == "retire-pending":
+                retirement_module().finalize(deployer, args.container_id,
+                                             evidence_file=args.evidence_file, timeout=args.timeout)
             elif args.command == "main":
                 deployer.deploy(args.image, allow_contract=args.allow_contract,
                                 allow_public_health_failure=args.allow_public_health_failure,
