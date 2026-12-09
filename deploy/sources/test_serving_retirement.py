@@ -1,0 +1,597 @@
+"""Deferred retirement preserves endpoints still reachable by earlier workers."""
+import copy
+import datetime as dt
+import hashlib
+import importlib
+import json
+import subprocess
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import deploy
+import test_deploy
+
+
+class DeferredServingRetirementTest(unittest.TestCase):
+    def setUp(self):
+        fixture = test_deploy.DeployTest()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        self.cfg, self.ops, self.tmp = fixture.cfg, fixture.ops, fixture.tmp
+        self.state, self.history = fixture.state, fixture.history
+        self.cfg.defer_serving_retirement = True
+        self.started = "2020-01-01T00:00:00+00:00"
+        for value in self.ops.containers.values():
+            value["State"]["StartedAt"] = self.started
+            value["Image"] = "sha256:old-fixture"
+            for endpoint in value["NetworkSettings"]["Networks"].values():
+                endpoint["Aliases"] = []
+        self.module = importlib.import_module("serving_retirement")
+        self.master = {"pid": 100, "start": 1000}
+        self.workers = [{"pid": 101, "start": 1001, "exiting": False}]
+        self.tcp = []
+        self.observations = []
+        self.http_calls = []
+        self.reload_count = 0
+        self.reload_failure = None
+        self.run_original = self.ops.run
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(self.module, "observe", side_effect=self.observe).start()
+        mock.patch.object(self.ops, "run", side_effect=self.run_command).start()
+        original_http = self.ops.http_json
+
+        def http(url, **kwargs):
+            self.http_calls.append((url, kwargs))
+            status, value = original_http(url, **kwargs)
+            if isinstance(value, dict) and value.get("role") == "serving":
+                value = {"active_images": 0, "unresolved_images": 0, "hijacked": 0, **value}
+            return status, value
+
+        mock.patch.object(self.ops, "http_json", side_effect=http).start()
+
+    def observe(self, cfg, ops, ports):
+        sample = {"verified": True, "boot_id": "fixture-boot", "master": copy.deepcopy(self.master),
+                  "workers": copy.deepcopy(self.workers),
+                  "tcp": [copy.deepcopy(item) for item in self.tcp if item["port"] in ports]}
+        self.observations.append((list(ports), sample))
+        return sample
+
+    def run_command(self, args, **kwargs):
+        # The real Docker CLI accepts both names and IDs. The shared fixture
+        # historically keyed mutation commands by name only.
+        normalized = list(args)
+        if args[:2] in (["docker", "kill"], ["docker", "update"], ["docker", "start"]):
+            name = next((name for name, value in self.ops.containers.items()
+                         if value["Id"] == args[-1]), None)
+            if name:
+                normalized[-1] = name
+        was_running = None
+        if normalized[:2] == ["docker", "start"]:
+            info = self.ops.containers.get(normalized[-1])
+            if info and info["State"]["Running"]:
+                was_running = info["State"]["StartedAt"]
+        result = self.run_original(normalized, **kwargs)
+        if normalized[:2] == ["docker", "create"] and "--name" in normalized:
+            name = normalized[normalized.index("--name") + 1]
+            aliases = [normalized[i + 1] for i, value in enumerate(normalized[:-1])
+                       if value == "--network-alias"]
+            for endpoint in self.ops.containers[name]["NetworkSettings"]["Networks"].values():
+                endpoint["Aliases"] = list(aliases)
+        if normalized[:2] == ["docker", "start"] and "--attach" not in normalized:
+            started = was_running or (dt.datetime.fromisoformat(self.started) +
+                                      dt.timedelta(seconds=self.ops.clock + 1)).isoformat()
+            self.ops.containers[normalized[-1]]["State"]["StartedAt"] = started
+        if args == [self.cfg.nginx_bin, "-s", "reload"]:
+            self.reload_count += 1
+            for worker in self.workers:
+                worker["exiting"] = True
+            self.workers.append({"pid": 101 + self.reload_count,
+                                 "start": 1001 + self.reload_count,
+                                 "exiting": False})
+            if self.reload_failure == self.reload_count:
+                raise subprocess.TimeoutExpired(args, kwargs.get("timeout", 1))
+        return result
+
+    def runner(self):
+        return deploy.Deployer(self.cfg, self.ops)
+
+    def pending(self):
+        return self.state().get("serving_retirements", [])
+
+    def pending_for(self, name):
+        entries = [entry for entry in self.pending() if entry["name"] == name]
+        self.assertEqual(1, len(entries), self.pending())
+        return entries[0]
+
+    def assert_preserved(self, name):
+        self.assertIn(name, self.ops.containers)
+        self.assertTrue(self.ops.containers[name]["State"]["Running"])
+        identifier = self.ops.containers[name]["Id"]
+        created = [index for index, cmd in enumerate(self.ops.commands)
+                   if cmd[:2] == ["docker", "create"] and "--name" in cmd
+                   and cmd[cmd.index("--name") + 1] == name]
+        start = created[-1] + 1 if created else 0
+        damaging = [cmd for cmd in self.ops.commands[start:]
+                    if cmd[:2] in (["docker", "kill"], ["docker", "rm"])
+                    and cmd[-1] in (name, identifier)]
+        self.assertEqual([], damaging)
+        port = self.ops.containers[name]["port"]
+        self.assertFalse(any(url == f"http://127.0.0.1:{port}/internal/sources/drain"
+                             for url, _ in self.http_calls))
+
+    def test_success_keeps_previous_serving_and_records_pending_after_restart(self):
+        old = self.state()["current"]["containers"]["serving"]
+        old_id = self.ops.containers[old]["Id"]
+        self.runner().deploy("example/new@sha256:2")
+        self.assert_preserved(old)
+        entry = self.pending_for(old)
+        self.assertEqual(old_id, entry["container_id"])
+        self.assertEqual(self.started, entry["started_at"])
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("a", self.state()["current"]["slot"])
+        self.assertEqual("ok", self.history()[-1]["result"])
+        before = Path(self.cfg.state_file).read_bytes()
+        self.runner()
+        report = deploy.status(self.cfg, self.ops)
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        self.assertIn(entry, report["serving_retirements"])
+
+    def test_guard_rollback_keeps_candidate_while_old_workers_can_reference_it(self):
+        self.ops.memory_after_switch = 20 * test_deploy.GIB
+        with self.assertRaises(deploy.DeployError):
+            self.runner().deploy("example/new@sha256:2")
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+        self.assert_preserved(candidate)
+        self.pending_for(candidate)
+        self.assertEqual("legacy", self.state()["current"]["slot"])
+        self.assertEqual([test_deploy.LEGACY["ports"]["serving"]],
+                         deploy.loaded_upstream_ports(self.ops.loaded_upstreams)[0])
+
+    def test_unknown_first_reload_does_not_force_remove_exposed_candidate(self):
+        self.reload_failure = 1
+        with self.assertRaises(deploy.DeployError):
+            self.runner().deploy("example/new@sha256:2")
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+        self.assert_preserved(candidate)
+        self.pending_for(candidate)
+
+    def test_partial_second_reload_does_not_force_remove_exposed_candidate(self):
+        self.reload_failure = 2
+        with self.assertRaises(deploy.DeployError):
+            self.runner().deploy("example/new@sha256:2")
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+        self.assert_preserved(candidate)
+        self.pending_for(candidate)
+
+    def fail_before_first_reload(self):
+        runner = self.runner()
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+
+        def handoff_failure(*args, **kwargs):
+            # A request can enter through Docker DNS as soon as start returns,
+            # even though Nginx has never selected this candidate.
+            self.ops.containers[candidate]["active_http"] = int(bool(self.cfg.serving_alias))
+            raise deploy.DeployError("synthetic handoff failure after internal ingress")
+
+        with mock.patch.object(runner, "handoff_background", side_effect=handoff_failure):
+            with self.assertRaises(deploy.DeployError):
+                runner.deploy("example/new@sha256:2")
+        self.assertEqual(0, self.reload_count)
+        return candidate
+
+    def test_internal_request_before_first_reload_survives_failed_handoff(self):
+        candidate = self.fail_before_first_reload()
+        self.assert_preserved(candidate)
+        self.pending_for(candidate)
+        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("legacy", self.state()["current"]["slot"])
+
+    def test_alias_intent_is_durable_before_start_even_when_start_reply_is_lost(self):
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+        original = self.ops.run
+
+        def lost_reply(args, **kwargs):
+            if args == ["docker", "start", candidate]:
+                intents = self.state().get("serving_alias_exposures", [])
+                self.assertTrue(any(item["container_id"] == self.ops.containers[candidate]["Id"]
+                                    for item in intents))
+                original(args, **kwargs)
+                self.ops.containers[candidate]["active_http"] = 1
+                raise deploy.DeployError("synthetic lost start reply")
+            return original(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=lost_reply):
+            with self.assertRaises(deploy.DeployError):
+                self.runner().deploy("example/new@sha256:2")
+        self.assertEqual(0, self.reload_count)
+        self.assert_preserved(candidate)
+        self.pending_for(candidate)
+
+    def test_no_shared_alias_does_not_claim_pre_reload_exposure(self):
+        self.cfg.serving_alias = ""
+        candidate = self.fail_before_first_reload()
+        self.assertNotIn(candidate, self.ops.containers)
+        self.assertEqual([], self.state().get("serving_alias_exposures", []))
+
+    def test_slot_preflight_rejects_exiting_worker_without_creating_candidate(self):
+        self.workers[0]["exiting"] = True
+        with self.assertRaises(deploy.DeployError):
+            self.runner().deploy("example/new@sha256:2")
+        permanent = [cmd for cmd in self.ops.commands if cmd[:2] == ["docker", "create"]
+                     and "oneoff" not in cmd[cmd.index("--name") + 1]]
+        self.assertEqual([], permanent)
+        self.assert_preserved("old-serving")
+
+    def test_slot_preflight_rejects_existing_target_port_reference(self):
+        self.tcp = [{"port": self.cfg.slots["a"]["serving"], "state": "ESTAB"}]
+        with self.assertRaises(deploy.DeployError):
+            self.runner().deploy("example/new@sha256:2")
+        permanent = [cmd for cmd in self.ops.commands if cmd[:2] == ["docker", "create"]
+                     and "oneoff" not in cmd[cmd.index("--name") + 1]]
+        self.assertEqual([], permanent)
+        self.assert_preserved("old-serving")
+
+    def test_dry_run_preflight_still_checks_real_worker_and_tcp_evidence(self):
+        self.ops.dry_run = True
+        before = Path(self.cfg.state_file).read_bytes()
+        target = deploy.Target.from_view({**self.cfg.slot_view("a"), "image": "example/new@sha256:2"},
+                                         self.cfg.runtime_token_file)
+        for exiting, tcp in ((True, []), (False, [{"port": target.ports["serving"], "state": "01"}])):
+            with self.subTest(exiting=exiting):
+                self.workers[0]["exiting"], self.tcp = exiting, tcp
+                with self.assertRaises(deploy.DeployError):
+                    self.module.preflight(self.runner(), target)
+        self.assertEqual(2, len(self.observations))
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+
+    def test_pending_slot_is_not_reused_even_if_process_was_stopped_out_of_band(self):
+        self.runner().deploy("example/new@sha256:2")
+        # Finish the observed Nginx generations, then deploy to the other slot.
+        self.workers = [self.workers[-1]]
+        self.runner().deploy("example/newer@sha256:3")
+        self.workers = [self.workers[-1]]
+        retired = self.state()["previous"]["containers"]["serving"]
+        self.ops.containers[retired]["State"].update(Running=False, Status="exited")
+        before = len(self.ops.commands)
+        with self.assertRaises(deploy.DeployError):
+            self.runner().deploy("example/newest@sha256:4")
+        self.assertFalse(any(cmd[:2] == ["docker", "rm"] and cmd[-1] == retired
+                             for cmd in self.ops.commands[before:]))
+        self.pending_for(retired)
+
+    def prepared_retirement(self):
+        old = self.state()["current"]["containers"]["serving"]
+        self.runner().deploy("example/new@sha256:2")
+        self.workers = [self.workers[-1]]
+        entry = self.pending_for(old)
+        path, evidence = self.evidence_for(entry)
+        return old, entry, path, evidence
+
+    def evidence_for(self, entry):
+        evidence = {
+            "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "container_id": entry["container_id"], "started_at": entry["started_at"],
+            "upstream_sha256": hashlib.sha256(self.ops.files[self.cfg.upstream_file].encode()).hexdigest(),
+            "external_routes_verified": True, "internal_clients_verified": True,
+            "external_routes_note": "All synthetic ingress entries now select the candidate.",
+            "internal_clients_note": "Synthetic internal clients have finished old connections.",
+        }
+        path = self.tmp / "retirement-evidence.json"
+        path.write_text(json.dumps(evidence))
+        return path, evidence
+
+    def finalize(self, entry, path, **kwargs):
+        return self.module.finalize(self.runner(), entry["container_id"],
+                                    evidence_file=str(path), **kwargs)
+
+    def test_explicit_finalize_stops_once_and_retains_container(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.finalize(entry, path)
+        self.assertIn(old, self.ops.containers)
+        self.assertFalse(self.ops.containers[old]["State"]["Running"])
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+        stop = [cmd for cmd in self.ops.commands if cmd[:2] == ["docker", "kill"] and cmd[-1] == old]
+        self.assertEqual(1, len(stop))
+        self.assertIn("--signal=TERM", stop[0])
+        before = len(self.ops.commands)
+        self.finalize(entry, path)
+        self.assertEqual([], self.ops.commands[before:])
+
+    def test_same_second_process_start_and_removal_keep_subsecond_order(self):
+        real_datetime = dt.datetime
+        removed_at = real_datetime(2020, 1, 1, 0, 0, 0, 500000, tzinfo=dt.timezone.utc)
+
+        class FixedDateTime(real_datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return removed_at if tz is not None else removed_at.replace(tzinfo=None)
+
+        old = self.state()["current"]["containers"]["serving"]
+        self.ops.containers[old]["State"]["StartedAt"] = "2020-01-01T00:00:00.0894673Z"
+        with mock.patch.object(self.module.dt, "datetime", FixedDateTime):
+            self.runner().deploy("example/new@sha256:2")
+        self.workers = [self.workers[-1]]
+        entry = self.pending_for(old)
+        fence = self.state()["serving_retirement_fences"][str(entry["port"])]
+        self.assertEqual("2020-01-01T00:00:00.500000+00:00", fence["at"])
+        self.assertEqual(fence["at"], self.state()["serving_alias_exposures"][0]["recorded_at"])
+        path, _ = self.evidence_for(entry)
+        self.finalize(entry, path)
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+
+    def test_subsecond_removal_before_process_start_is_still_rejected(self):
+        old = self.state()["current"]["containers"]["serving"]
+        self.ops.containers[old]["State"]["StartedAt"] = "2020-01-01T00:00:00.500000Z"
+        with mock.patch.object(self.module, "_now", return_value="2020-01-01T00:00:00.089467+00:00"):
+            old, entry, path, _ = self.prepared_retirement()
+        with self.assertRaisesRegex(deploy.DeployError, "predates the serving process"):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+
+    def test_alias_only_candidate_can_retire_after_internal_work_finishes(self):
+        candidate = self.fail_before_first_reload()
+        entry = self.pending_for(candidate)
+        path, _ = self.evidence_for(entry)
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path)
+        self.assert_preserved(candidate)
+        self.ops.containers[candidate]["active_http"] = 0
+        self.finalize(entry, path)
+        self.assertEqual("retired", self.pending_for(candidate)["phase"])
+        self.assertEqual(0, self.reload_count)
+
+    def test_nginx_exposed_alias_candidate_still_requires_removal_fence(self):
+        self.runner().deploy("example/new@sha256:2")
+        old = self.state()["current"]["containers"]["serving"]
+        self.workers = [self.workers[-1]]
+        self.runner().deploy("example/newer@sha256:3")
+        self.workers = [self.workers[-1]]
+        entry = self.pending_for(old)
+        state = self.state()
+        del state["serving_retirement_fences"][str(entry["port"])]
+        deploy.save_state(self.cfg, state)
+        path, _ = self.evidence_for(entry)
+        with self.assertRaisesRegex(deploy.DeployError, "no confirmed route-removal"):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+
+    def test_automatic_restart_before_disabling_restart_cannot_receive_old_term(self):
+        old, entry, path, _ = self.prepared_retirement()
+        original = self.ops.run
+
+        def restarted(args, **kwargs):
+            if args[:3] == ["docker", "update", "--restart=no"]:
+                self.ops.containers[old]["State"]["StartedAt"] = "2021-01-01T00:00:00+00:00"
+            return original(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=restarted):
+            with self.assertRaisesRegex(deploy.DeployError, "before TERM"):
+                self.finalize(entry, path)
+        self.assert_preserved(old)
+        self.assertNotIn("term_attempted_at", self.pending_for(old))
+
+    def test_finalize_rejects_same_worker_identity_even_if_no_longer_marked_exiting(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.workers.append({"pid": 101, "start": 1001, "exiting": False})
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+
+    def test_pid_reuse_with_a_new_start_is_not_mistaken_for_old_worker(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.workers.append({"pid": 101, "start": 9999, "exiting": False})
+        self.finalize(entry, path)
+        self.assertFalse(self.ops.containers[old]["State"]["Running"])
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+
+    def test_finalize_rejects_changed_container_process_or_image_identity(self):
+        old, entry, path, _ = self.prepared_retirement()
+        for mutation in ("container", "process", "image"):
+            with self.subTest(mutation=mutation):
+                original = copy.deepcopy(self.ops.containers[old])
+                if mutation == "container":
+                    self.ops.containers[old]["Id"] = "replacement-container"
+                elif mutation == "process":
+                    self.ops.containers[old]["State"]["StartedAt"] = "replacement-process"
+                else:
+                    self.ops.containers[old]["Image"] = "sha256:replacement"
+                with self.assertRaises(deploy.DeployError):
+                    self.finalize(entry, path)
+                self.assert_preserved(old)
+                self.ops.containers[old] = original
+
+    def test_finalize_rejects_changed_master_or_boot(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.master["start"] += 1
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+
+    def test_finalize_rejects_tcp_reference_even_after_old_workers_exit(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.tcp = [{"port": entry["port"], "state": "ESTAB"}]
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+
+    def test_finalize_requires_current_internal_client_evidence(self):
+        old, entry, path, evidence = self.prepared_retirement()
+        for update in ({"internal_clients_verified": False},
+                       {"internal_clients_note": ""},
+                       {"checked_at": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=6)).isoformat()},
+                       {"upstream_sha256": "unrelated-route"}):
+            with self.subTest(update=update):
+                path.write_text(json.dumps(evidence | update))
+                with self.assertRaises(deploy.DeployError):
+                    self.finalize(entry, path)
+                self.assert_preserved(old)
+
+    def test_finalize_refuses_active_application_work(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.ops.containers[old]["active_http"] = 1
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+
+    def test_finalize_timeout_preserves_pending_without_force_stop(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.ops.drain_seconds[old] = 20
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path, timeout=2)
+        pending = self.pending_for(old)
+        self.assertEqual("stopping", pending["phase"])
+        self.assertTrue(pending.get("term_attempted_at"))
+        self.assertTrue(self.ops.containers[old]["State"]["Running"])
+        self.assertFalse(any(cmd[:2] == ["docker", "rm"] and cmd[-1] == old
+                             for cmd in self.ops.commands))
+        self.ops.sleep(25)
+        self.finalize(entry, path, timeout=2)
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+        stop = [cmd for cmd in self.ops.commands if cmd[:2] == ["docker", "kill"] and cmd[-1] == old]
+        self.assertEqual(1, len(stop))
+
+    def test_manual_rollback_reactivates_the_same_retained_process(self):
+        old, entry, _, _ = self.prepared_retirement()
+        candidate = self.state()["current"]["containers"]["serving"]
+        self.runner().rollback()
+        self.assertEqual(old, self.state()["current"]["containers"]["serving"])
+        self.assertEqual(entry["started_at"], self.ops.containers[old]["State"]["StartedAt"])
+        self.assertEqual("active", self.pending_for(old)["phase"])
+        self.assertEqual("pending", self.pending_for(candidate)["phase"])
+        self.assert_preserved(old)
+        self.assert_preserved(candidate)
+
+    def test_failed_rollback_records_restarted_retired_process_before_any_reload(self):
+        self.runner().deploy("example/new@sha256:2")
+        old = self.state()["current"]["containers"]["serving"]
+        self.workers = [self.workers[-1]]
+        self.runner().deploy("example/newer@sha256:3")
+        self.workers = [self.workers[-1]]
+        finished = self.pending_for(old)
+        path, _ = self.evidence_for(finished)
+        self.finalize(finished, path)
+        runner = self.runner()
+        reloads = self.reload_count
+
+        def restored_handoff(*args, **kwargs):
+            self.ops.containers[old]["active_http"] = 1
+            raise deploy.BackgroundRestored("synthetic current background restored")
+
+        with mock.patch.object(runner, "handoff_background", side_effect=restored_handoff):
+            with self.assertRaises(deploy.BackgroundRestored):
+                runner.rollback()
+        entry = self.pending_for(old)
+        self.assertEqual("pending", entry["phase"])
+        self.assertNotEqual(finished["started_at"], entry["started_at"])
+        self.assertTrue(self.ops.containers[old]["State"]["Running"])
+        self.assertEqual(reloads, self.reload_count)
+        self.assertIsNone(self.state()["in_progress"])
+        path, _ = self.evidence_for(entry)
+        with self.assertRaisesRegex(deploy.DeployError, "active or unverified work"):
+            self.finalize(entry, path)
+        self.ops.containers[old]["active_http"] = 0
+        self.finalize(entry, path)
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+
+    def test_manual_rollback_refuses_a_process_whose_term_was_already_attempted(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.ops.drain_seconds[old] = 20
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path, timeout=2)
+        before = len(self.ops.commands)
+        with self.assertRaises(deploy.DeployError):
+            self.runner().rollback()
+        self.assertFalse(any(cmd[:2] == ["docker", "start"]
+                             for cmd in self.ops.commands[before:]))
+        self.assertEqual("stopping", self.pending_for(old)["phase"])
+
+    def test_manual_rollback_refuses_a_stopped_process_not_explicitly_finalized(self):
+        old, _, _, _ = self.prepared_retirement()
+        self.ops.containers[old]["State"].update(Running=False, Status="exited")
+        before = len(self.ops.commands)
+        with self.assertRaises(deploy.DeployError):
+            self.runner().rollback()
+        self.assertFalse(any(cmd[:2] == ["docker", "start"]
+                             for cmd in self.ops.commands[before:]))
+
+    def test_finalization_cli_requires_the_shared_release_lock(self):
+        with (mock.patch.object(deploy.Config, "load", return_value=self.cfg),
+              mock.patch.object(deploy, "Ops", return_value=self.ops),
+              mock.patch.object(self.module, "finalize") as finalize,
+              deploy.release_lock(self.cfg.lock_file)):
+            code = deploy.main(["--config", "example.json", "retire-pending",
+                                "--container-id", "fixture-id", "--evidence-file", "fixture-evidence.json"])
+        self.assertEqual(1, code)
+        finalize.assert_not_called()
+
+    def test_unknown_reload_generation_keeps_exposed_serving_without_term(self):
+        real_run = self.run_original
+        def no_worker_generation(args, **kwargs):
+            return real_run(args, **kwargs)
+        with mock.patch.object(self.ops, "run", side_effect=no_worker_generation):
+            with self.assertRaises(deploy.DeployError):
+                self.runner().deploy("example/new@sha256:2")
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+        self.assert_preserved(candidate)
+        self.pending_for(candidate)
+
+    def test_finalize_resume_while_stopping_does_not_repeat_term(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.ops.drain_seconds[old] = 20
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path, timeout=2)
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path, timeout=2)
+        self.assertEqual("stopping", self.pending_for(old)["phase"])
+        stop = [cmd for cmd in self.ops.commands if cmd[:2] == ["docker", "kill"] and cmd[-1] == old]
+        self.assertEqual(1, len(stop))
+
+    def test_failed_probe_cannot_be_interpreted_as_no_workers_or_no_tcp(self):
+        with mock.patch.object(self.module, "observe", return_value={"verified": False, "workers": [], "tcp": []}):
+            with self.assertRaises(deploy.DeployError):
+                self.runner().deploy("example/new@sha256:2")
+        self.assertEqual(0, self.reload_count)
+        self.assert_preserved("old-serving")
+
+    def test_disabled_mode_still_blocks_known_pending_slot_reuse(self):
+        self.runner().deploy("example/new@sha256:2")
+        self.workers = [self.workers[-1]]
+        self.runner().deploy("example/newer@sha256:3")
+        self.cfg.defer_serving_retirement = False
+        with self.assertRaises(deploy.DeployError):
+            self.runner().deploy("example/newest@sha256:4")
+
+    def test_restarted_retired_container_gets_new_pending_identity_and_fence(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.finalize(entry, path)
+        finished = copy.deepcopy(self.pending_for(old))
+        self.runner().rollback()
+        restarted_at = self.ops.containers[old]["State"]["StartedAt"]
+        self.assertNotEqual(finished["started_at"], restarted_at)
+        self.workers = [self.workers[-1]]
+        self.runner().rollback()
+        new_entry = self.pending_for(old)
+        self.assertEqual("pending", new_entry["phase"])
+        self.assertEqual(restarted_at, new_entry["started_at"])
+        self.assertNotIn("term_attempted_at", new_entry)
+        self.assertIn(finished, self.state()["serving_retirement_history"])
+        fence = self.state()["serving_retirement_fences"][str(new_entry["port"])]
+        self.assertGreaterEqual(dt.datetime.fromisoformat(fence["at"]),
+                                dt.datetime.fromisoformat(new_entry["started_at"]))
+
+    def test_finalization_failure_before_term_can_retry_with_fresh_evidence(self):
+        old, entry, path, evidence = self.prepared_retirement()
+        self.tcp = [{"port": entry["port"], "state": "ESTAB"}]
+        with self.assertRaises(deploy.DeployError):
+            self.finalize(entry, path)
+        self.assertEqual("pending", self.pending_for(old)["phase"])
+        self.assertNotIn("term_attempted_at", self.pending_for(old))
+        self.tcp = []
+        path.write_text(json.dumps(evidence | {"checked_at": dt.datetime.now(dt.timezone.utc).isoformat()}))
+        self.finalize(entry, path)
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+
+
+if __name__ == "__main__":
+    unittest.main()
