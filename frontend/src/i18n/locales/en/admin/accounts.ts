@@ -1211,6 +1211,15 @@ export default {
       concurrency: 'Concurrency',
       loadFactor: 'Load Factor',
       loadFactorHint: 'Higher load factor increases scheduling frequency',
+      loadFactorQuick: {
+        hint: 'At the same load, a higher load factor increases scheduling chances without changing the concurrency limit. When unset, it follows concurrency.',
+        inherited: 'Follows concurrency',
+        decrease: 'Decrease load factor by 1',
+        increase: 'Increase load factor by 1',
+        editHint: 'Click to enter an integer from 1 to 10000; leave empty to follow concurrency',
+        invalid: 'Load factor must be an integer from 1 to 10000; leave empty to follow concurrency',
+        failed: 'Failed to update load factor'
+      },
       priority: 'Priority',
       priorityHint: 'Lower value accounts are used first',
       billingRateMultiplier: 'Billing Rate Multiplier',
