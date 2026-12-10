@@ -161,7 +161,7 @@ function mountUsageView() {
         DateRangePicker: true,
         Icon: true,
         UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
-        UsageTable: { ...chartStub, props: ['columns'] },
+        UsageTable: { ...chartStub, props: ['columns', 'showAccountBilling', 'showUpstreamEndpoint'] },
         UserErrorRequestsTable: { name: 'UserErrorRequestsTable', props: ['rows', 'total', 'loading'], template: '<div />' },
         ModelDistributionChart: chartStub,
         GroupDistributionChart: chartStub,
@@ -275,7 +275,11 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView()
     await flushPromises()
 
-    expect(wrapper.findComponent(UsageTable).props('columns').map((column: { key: string }) => column.key)).toContain('latency')
+    const table = wrapper.findComponent(UsageTable)
+    const columnKeys = table.props('columns').map((column: { key: string }) => column.key)
+    expect(columnKeys).toEqual(expect.arrayContaining(['latency', 'cache_hit_rate']))
+    expect(columnKeys).not.toContain('account')
+    expect(table.props()).toMatchObject({ showAccountBilling: false, showUpstreamEndpoint: false })
     expect(query).toHaveBeenCalled()
     expect(getStats).toHaveBeenCalled()
     expect(getDashboardModels).toHaveBeenCalled()
