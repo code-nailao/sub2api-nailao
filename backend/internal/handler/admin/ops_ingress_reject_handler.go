@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -92,6 +93,25 @@ func (h *OpsHandler) ListIngressRejects(c *gin.Context) {
 		return
 	}
 	response.Success(c, result)
+}
+
+// GetCapacityRejectSummary is an independent, site-wide read of persisted local
+// capacity rejects. It is not part of the dashboard snapshot or SLA metrics.
+func (h *OpsHandler) GetCapacityRejectSummary(c *gin.Context) {
+	if h.opsService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Capacity rejection summary unavailable")
+		return
+	}
+	summary, err := h.opsService.GetCapacityRejectSummary(c.Request.Context())
+	if errors.Is(err, service.ErrCapacityRejectSummaryUnavailable) {
+		response.Error(c, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, summary)
 }
 
 func (h *OpsHandler) GetIngressRejectHealth(c *gin.Context) {

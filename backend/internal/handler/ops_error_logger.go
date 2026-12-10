@@ -1115,11 +1115,11 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		}
 
 		status := c.Writer.Status()
-		if reason, ok := opsGatewayCapacityReject(c, status); ok && ops.AcceptsIngressRejects() {
+		if rejection, ok := opsGatewayCapacityReject(c, status); ok && ops.AcceptsIngressRejects() {
 			if !shouldSkipFinalOpsFailure(c) && !shouldSkipOpsErrorLog(c.Request.Context(), ops, "", "", c.Request.URL.Path) {
 				// The outer access logger records this admission rejection once, using
 				// the existing bounded aggregator and access log sampler.
-				middleware2.MarkIngressRejected(c, reason)
+				middleware2.MarkGatewayCapacityIngressRejected(c, rejection.reason, rejection.scope)
 			}
 			return
 		}
@@ -1303,27 +1303,27 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 
 // Preserve the existing detailed row when the same request has evidence of an
 // upstream failure (including a failed attempt before it ran out of local slots).
-func opsGatewayCapacityReject(c *gin.Context, status int) (middleware2.IngressRejectReason, bool) {
+func opsGatewayCapacityReject(c *gin.Context, status int) (opsGatewayCapacityRejection, bool) {
 	value, exists := c.Get(opsGatewayCapacityRejectKey)
-	reason, ok := value.(middleware2.IngressRejectReason)
+	rejection, ok := value.(opsGatewayCapacityRejection)
 	if !exists || !ok || hasOpsUpstreamErrorContext(c) ||
 		c.GetString(service.OpsUpstreamErrorMessageKey) != "" || c.GetString(service.OpsUpstreamErrorDetailKey) != "" {
-		return "", false
+		return opsGatewayCapacityRejection{}, false
 	}
 	if status == http.StatusTooManyRequests {
-		return reason, true
+		return rejection, true
 	}
 	// A queue heartbeat can already have committed a 2xx status. Aggregate only
 	// a confirmed local 429 terminal frame, not another previously marked error.
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return "", false
+		return opsGatewayCapacityRejection{}, false
 	}
 	streamErrs := service.GetOpsStreamErrors(c)
 	if len(streamErrs) != 1 {
-		return "", false
+		return opsGatewayCapacityRejection{}, false
 	}
 	err := streamErrs[0]
-	return reason, err.Turn == 0 && err.IntendedStatus == http.StatusTooManyRequests &&
+	return rejection, err.Turn == 0 && err.IntendedStatus == http.StatusTooManyRequests &&
 		err.ErrType == "rate_limit_error" && !err.CountTowardsSLA && !err.RequestScoped &&
 		!err.SkipMonitoring && err.UpstreamStatus == 0 && err.UpstreamMessage == "" &&
 		err.UpstreamDetail == "" && len(err.UpstreamErrors) == 0

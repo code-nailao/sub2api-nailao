@@ -775,6 +775,16 @@ export default {
           openaiQuotaAutoPauseRange: 'OpenAI quota auto-pause threshold must be between 0 and 100'
         }
       },
+      gatewayCapacity: {
+        title: 'Site-wide capacity rejects',
+        period: '5 minute buckets · {from} to {to}',
+        unavailable: 'Temporarily unavailable',
+        loading: 'Loading',
+        queueFull: 'Queue full',
+        concurrencyLimit: 'Concurrency limit',
+        lastMinuteRate: 'Rejects/s (last minute)',
+        note: 'Persisted site-wide aggregates only; platform, group and time filters do not apply. Request totals, QPS and business-limit metrics exclude these rejects, as do SLA and upstream errors. Batch writes may lag.'
+      },
       concurrency: {
         title: 'Concurrency / Queue',
         byPlatform: 'By Platform',
@@ -813,11 +823,11 @@ export default {
       },
       tooltips: {
         outputTps: 'Percentiles of each valid usage record’s output tokens / total duration, including first-token wait, within the selected time, platform and group. Output may include reasoning tokens; they are not added again. P50 is the median; P5/P10 show slower requests. Higher is faster. Excludes images, Live and records without positive output or duration. Samples come from retained usage logs; — means no samples or temporarily unavailable statistics.',
-        totalRequests: 'Total number of requests (including both successful and failed requests) in the selected time window.',
-        throughputTrend: 'Requests/QPS + Tokens/TPS in the selected window.',
+        totalRequests: 'Successful and failed requests with detail records in the selected window. Aggregated local capacity rejects are shown separately.',
+        throughputTrend: 'Requests/QPS and tokens/TPS in the selected window. Aggregated local capacity rejects are shown separately.',
         switchRateTrend: 'Trend of account switches / total requests over the last 5 hours (avg switches).',
         latencyHistogram: 'Request duration distribution (ms) for successful requests.',
-        errorTrend: 'Error counts over time (SLA scope excludes business limits; upstream excludes 429/529).',
+        errorTrend: 'Error trend excluding aggregated local capacity rejects. SLA excludes business limits; the upstream series excludes 429/529.',
         errorDistribution: 'Error distribution by status code (SLA scope, excluding business limits).',
         goroutines:
           'Number of Go runtime goroutines (lightweight threads). There is no absolute "safe" number—use your historical baseline. Heuristic: <2k is common; 2k–8k watch; >8k plus rising queue/latency often suggests blocking/leaks.',
@@ -826,7 +836,7 @@ export default {
         db: 'Database connection pool status, including active, idle, and waiting connections.',
         redis: 'Redis connection pool status, showing active and idle connections.',
         jobs: 'Background job execution status, including last run time, success time, and error information.',
-        qps: 'Queries Per Second (QPS) and Tokens Per Second (TPS), real-time system throughput.',
+        qps: 'Real-time queries and tokens per second. QPS excludes aggregated local capacity rejects.',
         tokens: 'Total number of tokens processed in the current time window.',
         sla: 'Service Level Agreement success rate, excluding business limits (e.g., insufficient balance, quota exceeded).',
         errors: 'Error statistics, including total errors, error rate, and upstream error rate.',

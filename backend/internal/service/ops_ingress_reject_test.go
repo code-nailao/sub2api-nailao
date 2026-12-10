@@ -49,21 +49,21 @@ func TestOpsIngressRejectAggregatorUsesGlobalBucketCapacity(t *testing.T) {
 		ip := fmt.Sprintf("target-%d", i)
 		key := ingressRejectKey{reason: "invalid_api_key", routeFamily: "messages", protocol: "anthropic", clientIP: ip}
 		if ingressRejectHash(key)%ingressRejectShardCount == 0 {
-			a.RecordIngressReject(key.reason, key.routeFamily, key.protocol, ip, 0, 0, "")
+			a.RecordIngressReject(key.reason, key.routeFamily, key.protocol, ip, 0, 0, nil)
 			inserted++
 		}
 	}
 	require.Equal(t, int64(600), a.Health().Cardinality)
 
 	for i := 0; i < ingressRejectMaxEntries; i++ {
-		a.RecordIngressReject("invalid_api_key", "messages", "anthropic", fmt.Sprintf("rotating-%d", i), 0, 0, "")
+		a.RecordIngressReject("invalid_api_key", "messages", "anthropic", fmt.Sprintf("rotating-%d", i), 0, 0, nil)
 	}
 	health := a.Health()
-	require.Equal(t, int64(ingressRejectMaxEntries), health.Cardinality)
+	require.Equal(t, int64(ingressRejectMaxEntries-2), health.Cardinality)
 	require.Greater(t, health.Overflowed, uint64(0))
 
 	a.snapshotAndEnqueue(false)
-	require.Equal(t, int64(ingressRejectMaxEntries), a.Health().Cardinality, "periodic flush must retain the minute budget")
+	require.Equal(t, int64(ingressRejectMaxEntries-2), a.Health().Cardinality, "periodic flush must retain the minute budget")
 	a.Stop()
 }
 
@@ -80,7 +80,7 @@ func TestOpsIngressRejectAggregatorConcurrentCountAndStopFlush(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < perGoroutine; j++ {
-				a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0, "")
+				a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0, nil)
 			}
 		}()
 	}
@@ -91,14 +91,14 @@ func TestOpsIngressRejectAggregatorConcurrentCountAndStopFlush(t *testing.T) {
 	require.Equal(t, int64(goroutines*perGoroutine), repo.requests)
 	repo.mu.Unlock()
 	require.False(t, a.Health().Accepting)
-	a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0, "")
+	a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0, nil)
 }
 
 func TestOpsIngressRejectAggregatorRetriesBoundedPendingBatch(t *testing.T) {
 	repo := &ingressRejectRepoStub{failCount: 1}
 	a := NewOpsIngressRejectAggregator(repo)
 	a.accepting.Store(true)
-	a.RecordIngressReject("group_deleted", "messages", "anthropic", "192.0.2.20", 1, 2, "")
+	a.RecordIngressReject("group_deleted", "messages", "anthropic", "192.0.2.20", 1, 2, nil)
 	a.snapshotAndEnqueue(false)
 	a.flushPending()
 	health := a.Health()
@@ -117,13 +117,58 @@ func TestOpsIngressRejectAggregatorRetriesBoundedPendingBatch(t *testing.T) {
 
 func TestIngressRejectSampleExtremaSurviveOutOfOrderRecording(t *testing.T) {
 	bucket := time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
-	item := aggregateFromKey(ingressRejectKey{}, bucket, bucket.Add(5*time.Second), "synthetic-middle")
-	item.addSample(bucket.Add(7*time.Second), "synthetic-last")
-	item.addSample(bucket.Add(2*time.Second), "synthetic-first")
-	item.addSample(bucket.Add(6*time.Second), "synthetic-other")
+	item := aggregateFromKey(ingressRejectKey{}, bucket, bucket.Add(5*time.Second), &OpsIngressRejectSample{Scope: "user", WireStatus: 429})
+	item.addSample(bucket.Add(7*time.Second), &OpsIngressRejectSample{Scope: "image", WireStatus: 200})
+	item.addSample(bucket.Add(2*time.Second), &OpsIngressRejectSample{Scope: "account", WireStatus: 429})
+	item.addSample(bucket.Add(6*time.Second), &OpsIngressRejectSample{Scope: "user", WireStatus: 200})
 	require.EqualValues(t, 4, item.RequestCount)
-	require.Equal(t, "synthetic-first", item.FirstRequestID)
+	require.Equal(t, &OpsIngressRejectSample{Scope: "account", WireStatus: 429}, item.FirstSample)
 	require.Equal(t, bucket.Add(2*time.Second), item.FirstSeen)
-	require.Equal(t, "synthetic-last", item.LastRequestID)
+	require.Equal(t, &OpsIngressRejectSample{Scope: "image", WireStatus: 200}, item.LastSample)
 	require.Equal(t, bucket.Add(7*time.Second), item.LastSeen)
+}
+
+func TestIngressRejectCapacityReasonsSurviveCardinalityOverflow(t *testing.T) {
+	a := NewOpsIngressRejectAggregator(&ingressRejectRepoStub{})
+	a.accepting.Store(true)
+	bucket := time.Now().UTC().Truncate(ingressRejectBucketSize)
+	a.ensureBucket(bucket)
+	a.cardinality.Store(ingressRejectMaxEntries - int64(len(ingressRejectOverflowReasons)))
+	for _, reason := range []string{IngressRejectGatewayQueueFull, IngressRejectGatewayConcurrencyLimit, "invalid_api_key"} {
+		a.recordOverflow(reason, bucket, bucket.Add(time.Second), nil)
+	}
+	rows := a.snapshotLocked(false)
+	require.Len(t, rows, 3)
+	for _, row := range rows {
+		require.Contains(t, ingressRejectOverflowReasons, row.RejectReason)
+		require.Equal(t, "other", row.RouteFamily)
+		require.Equal(t, "0.0.0.0", row.ClientIP)
+		require.Nil(t, row.UserID)
+		require.Nil(t, row.APIKeyID)
+	}
+	require.EqualValues(t, 1, a.Health().GatewayQueueFullOverflowed)
+	require.EqualValues(t, 1, a.Health().GatewayConcurrencyLimitOverflowed)
+	require.Equal(t, "process", a.Health().Scope)
+}
+
+func TestIngressRejectReportsCapacityDropsOnlyWhenPendingLimitExceeded(t *testing.T) {
+	repo := &ingressRejectRepoStub{failCount: ingressRejectMaxPendingBatches}
+	a := NewOpsIngressRejectAggregator(repo)
+	rows := []*OpsIngressRejectAggregate{
+		{RejectReason: IngressRejectGatewayQueueFull, RequestCount: 7},
+		{RejectReason: IngressRejectGatewayConcurrencyLimit, RequestCount: 3},
+	}
+	for i := 0; i < ingressRejectMaxPendingBatches; i++ {
+		a.enqueue(rows)
+		a.flushPending()
+		require.Zero(t, a.Health().Dropped, "flush failure leaves pending counts to retry")
+	}
+	a.enqueue(rows)
+	require.EqualValues(t, ingressRejectMaxPendingBatches, a.Health().PendingBatches)
+	require.EqualValues(t, 10, a.Health().Dropped)
+	require.EqualValues(t, 7, a.Health().GatewayQueueFullDropped)
+	require.EqualValues(t, 3, a.Health().GatewayConcurrencyLimitDropped)
+	a.flushPending()
+	require.Zero(t, a.Health().PendingBatches)
+	require.EqualValues(t, 10*ingressRejectMaxPendingBatches, a.Health().Flushed)
 }

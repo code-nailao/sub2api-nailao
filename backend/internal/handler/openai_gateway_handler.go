@@ -2894,7 +2894,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	if err != nil {
 		reqLog.Warn("openai.account_slot_quick_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err), gatewayCapacitySystemLogField(err))
 		status, errType, code, message := concurrencyErrorResponse(err, "account")
-		markOpsGatewayCapacityReject(c, status, code)
+		markOpsGatewayCapacityReject(c, status, code, "account")
 		writeError(status, errType, code, message)
 		return nil, openAISlotAcquireFailed
 	}
@@ -2925,7 +2925,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 			zap.Int64("account_id", account.ID),
 			zap.Int("max_waiting", selection.WaitPlan.MaxWaiting),
 		)
-		markOpsGatewayCapacityReject(c, http.StatusTooManyRequests, gatewayQueueFullCode)
+		markOpsGatewayCapacityReject(c, http.StatusTooManyRequests, gatewayQueueFullCode, "account")
 		writeError(http.StatusTooManyRequests, "rate_limit_error", gatewayQueueFullCode, "Too many pending requests, please retry later")
 		return nil, openAISlotAcquireFailed
 	}
@@ -2950,7 +2950,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	if err != nil {
 		reqLog.Warn("openai.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err), gatewayCapacitySystemLogField(err))
 		status, errType, code, message := concurrencyErrorResponse(err, "account")
-		markOpsGatewayCapacityReject(c, status, code)
+		markOpsGatewayCapacityReject(c, status, code, "account")
 		writeError(status, errType, code, message)
 		return nil, openAISlotAcquireFailed
 	}
@@ -4223,6 +4223,7 @@ func (h *OpenAIGatewayHandler) acquireImageGenerationSlot(c *gin.Context, stream
 	if acquired {
 		return release, true
 	}
+	markOpsGatewayCapacityReject(c, http.StatusTooManyRequests, gatewayConcurrencyLimitCode, "image")
 	h.handleStreamingAwareErrorWithCode(c, http.StatusTooManyRequests, "rate_limit_error", gatewayConcurrencyLimitCode, "Image generation concurrency limit exceeded, please retry later", streamStarted, false)
 	return nil, false
 }
@@ -4230,6 +4231,7 @@ func (h *OpenAIGatewayHandler) acquireImageGenerationSlot(c *gin.Context, stream
 // handleConcurrencyError handles concurrency-related acquire errors.
 func (h *OpenAIGatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotType string, streamStarted bool) {
 	status, errType, code, message := concurrencyErrorResponse(err, slotType)
+	markOpsGatewayCapacityReject(c, status, code, capacityRejectScope(err, slotType))
 	h.handleStreamingAwareErrorWithCode(c, status, errType, code, message, streamStarted, false)
 }
 
@@ -4455,9 +4457,6 @@ func (h *OpenAIGatewayHandler) handleStreamingAwareErrorWithCode(
 	streamStarted bool,
 	countTowardsSLA bool,
 ) {
-	if !countTowardsSLA {
-		markOpsGatewayCapacityReject(c, status, code)
-	}
 	// body-signal compact 心跳可能已把响应头提交为 200：先停心跳（建立
 	// happens-before，接管 ResponseWriter），并升级为流内错误处理。
 	if service.StopOpenAICompactSSEKeepaliveCommitted(c) {

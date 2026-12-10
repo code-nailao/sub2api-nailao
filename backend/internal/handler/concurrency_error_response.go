@@ -44,16 +44,33 @@ func concurrencyErrorResponse(err error, slotType string) (int, string, string, 
 
 // Only the gateway's own capacity writers can opt a request into aggregation.
 // Upstream responses are never classified by matching their body or status alone.
-func markOpsGatewayCapacityReject(c *gin.Context, status int, code string) {
+type opsGatewayCapacityRejection struct {
+	reason middleware.IngressRejectReason
+	scope  string
+}
+
+func markOpsGatewayCapacityReject(c *gin.Context, status int, code, scope string) {
 	if status != http.StatusTooManyRequests {
 		return
 	}
 	switch code {
 	case gatewayQueueFullCode:
-		c.Set(opsGatewayCapacityRejectKey, middleware.IngressRejectGatewayQueueFull)
+		c.Set(opsGatewayCapacityRejectKey, opsGatewayCapacityRejection{reason: middleware.IngressRejectGatewayQueueFull, scope: scope})
 	case gatewayConcurrencyLimitCode:
-		c.Set(opsGatewayCapacityRejectKey, middleware.IngressRejectGatewayConcurrencyLimit)
+		c.Set(opsGatewayCapacityRejectKey, opsGatewayCapacityRejection{reason: middleware.IngressRejectGatewayConcurrencyLimit, scope: scope})
 	}
+}
+
+func capacityRejectScope(err error, slotType string) string {
+	var queueFull *WaitQueueFullError
+	var concurrencyLimit *ConcurrencyError
+	if errors.As(err, &queueFull) && queueFull.SlotType != "" {
+		return queueFull.SlotType
+	}
+	if errors.As(err, &concurrencyLimit) && concurrencyLimit.SlotType != "" {
+		return concurrencyLimit.SlotType
+	}
+	return slotType
 }
 
 // Expected local capacity warnings stay in the process log but must not insert

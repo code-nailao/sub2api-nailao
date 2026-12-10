@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // IngressRejectReason identifies expected gateway admission failures that must
@@ -30,16 +32,24 @@ const (
 	IngressRejectInvalidAuthRateLimited  IngressRejectReason = "invalid_auth_rate_limited"
 	IngressRejectAPIKeyAuthOverloaded    IngressRejectReason = "api_key_auth_overloaded"
 	IngressRejectModelNotAllowed         IngressRejectReason = "model_not_allowed"
-	IngressRejectGatewayQueueFull        IngressRejectReason = "gateway_queue_full"
-	IngressRejectGatewayConcurrencyLimit IngressRejectReason = "gateway_concurrency_limit"
+	IngressRejectGatewayQueueFull        IngressRejectReason = service.IngressRejectGatewayQueueFull
+	IngressRejectGatewayConcurrencyLimit IngressRejectReason = service.IngressRejectGatewayConcurrencyLimit
 	// IngressRejectConflictingRequestFields：请求体同名字段重复声明（GHSA-p3r4-jcm3-2hph）。
 	IngressRejectConflictingRequestFields IngressRejectReason = "conflicting_request_fields"
 )
 
 const ingressRejectReasonContextKey = "ingress_reject_reason"
+const ingressRejectCapacityScopeContextKey = "ingress_reject_capacity_scope"
+
+// MarkGatewayCapacityIngressRejected is called only by the ops middleware after
+// it positively identifies a local capacity rejection with no upstream error.
+func MarkGatewayCapacityIngressRejected(c *gin.Context, reason IngressRejectReason, scope string) {
+	MarkIngressRejected(c, reason)
+	c.Set(ingressRejectCapacityScopeContextKey, scope)
+}
 
 type IngressRejectRecorder interface {
-	RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64, sampleRequestID string)
+	RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64, sample *service.OpsIngressRejectSample)
 }
 
 func invalidAuthClientKey(c *gin.Context) string {
@@ -126,15 +136,24 @@ func recordIngressReject(c *gin.Context, reason IngressRejectReason) {
 			userID = apiKey.User.ID
 		}
 	}
-	var sampleRequestID string
-	if reason == IngressRejectGatewayQueueFull || reason == IngressRejectGatewayConcurrencyLimit {
-		if raw, _ := c.Request.Context().Value(ctxkey.RequestID).(string); raw != "" {
-			if id, valid := normalizeCorrelationID(raw); valid {
-				sampleRequestID = id
-			}
+	var sample *service.OpsIngressRejectSample
+	if service.IsGatewayCapacityRejectReason(string(reason)) {
+		// Incoming correlation IDs may contain arbitrary text. They are not needed
+		// for identifying where and how this rejection happened.
+		raw, _ := c.Request.Context().Value(ctxkey.RequestID).(string)
+		requestID := ""
+		if _, err := uuid.Parse(raw); err == nil && len(raw) == 36 {
+			requestID = raw
 		}
+		scope := c.GetString(ingressRejectCapacityScopeContextKey)
+		switch scope {
+		case "user", "account", "image":
+		default:
+			scope = "unknown"
+		}
+		sample = &service.OpsIngressRejectSample{RequestID: requestID, Scope: scope, WireStatus: c.Writer.Status()}
 	}
-	holder.recorder.RecordIngressReject(string(reason), routeFamily, protocol, clientIP, userID, apiKeyID, sampleRequestID)
+	holder.recorder.RecordIngressReject(string(reason), routeFamily, protocol, clientIP, userID, apiKeyID, sample)
 }
 
 func normalizeIngressRejectIP(raw string) string {

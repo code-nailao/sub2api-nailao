@@ -73,7 +73,7 @@ func TestGatewayCapacityRejectsBatchInsteadOfQueueingDetailRows(t *testing.T) {
 
 	const requests = 512
 	for i := range requests {
-		id := fmt.Sprintf("synthetic-%03d", i)
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
 		response := serveCapacityRejectTestRequest(router, "/v1/messages", id)
 		require.Equal(t, http.StatusTooManyRequests, response.Code)
 		require.JSONEq(t, `{"type":"error","error":{"type":"rate_limit_error","code":"gateway_queue_full","message":"Too many pending requests, please retry later"}}`, response.Body.String())
@@ -100,8 +100,8 @@ func TestGatewayCapacityRejectsBatchInsteadOfQueueingDetailRows(t *testing.T) {
 		}
 	}
 	require.EqualValues(t, requests, count)
-	require.Equal(t, "synthetic-000", first.FirstRequestID)
-	require.Equal(t, "synthetic-511", last.LastRequestID)
+	require.Equal(t, &service.OpsIngressRejectSample{RequestID: "00000000-0000-4000-8000-000000000000", Scope: "user", WireStatus: 429}, first.FirstSample)
+	require.Equal(t, &service.OpsIngressRejectSample{RequestID: "00000000-0000-4000-8000-000000000511", Scope: "user", WireStatus: 429}, last.LastSample)
 }
 
 func TestGatewayCapacityRejectsForSSEAndGoogleKeepTheirWireFormat(t *testing.T) {
@@ -133,9 +133,9 @@ func TestGatewayCapacityRejectsForSSEAndGoogleKeepTheirWireFormat(t *testing.T) 
 	require.Contains(t, byProtocol, "openai")
 	require.Contains(t, byProtocol, "google")
 	require.Equal(t, "gateway_concurrency_limit", byProtocol["openai"].RejectReason)
-	require.Equal(t, "synthetic-stream", byProtocol["openai"].LastRequestID)
+	require.Equal(t, &service.OpsIngressRejectSample{Scope: "account", WireStatus: 200}, byProtocol["openai"].LastSample, "arbitrary correlation header is not persisted")
 	require.Equal(t, "gateway_queue_full", byProtocol["google"].RejectReason)
-	require.Equal(t, "synthetic-google", byProtocol["google"].LastRequestID)
+	require.Equal(t, &service.OpsIngressRejectSample{Scope: "account", WireStatus: 429}, byProtocol["google"].LastSample)
 }
 
 func TestGatewayCapacityAggregationPreservesOtherFailureDetailRows(t *testing.T) {

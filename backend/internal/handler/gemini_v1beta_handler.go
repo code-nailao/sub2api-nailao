@@ -996,12 +996,12 @@ func googleClientErrorType(status int) string {
 // 沿用 concurrencyErrorResponse 的统一映射（客户端断开为 499）。
 func googleConcurrencyError(c *gin.Context, err error, slotType string) {
 	status, errType, code, message := concurrencyErrorResponse(err, slotType)
-	markOpsGatewayCapacityReject(c, status, code)
+	markOpsGatewayCapacityReject(c, status, code, capacityRejectScope(err, slotType))
 	googleErrorWithType(c, status, errType, code, message)
 }
 
 func googleQueueFullError(c *gin.Context) {
-	markOpsGatewayCapacityReject(c, http.StatusTooManyRequests, gatewayQueueFullCode)
+	markOpsGatewayCapacityReject(c, http.StatusTooManyRequests, gatewayQueueFullCode, "account")
 	googleError(c, http.StatusTooManyRequests, "Too many pending requests, please retry later")
 }
 

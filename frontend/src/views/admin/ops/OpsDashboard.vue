@@ -39,6 +39,8 @@
         @exit-fullscreen="exitFullscreen"
       />
 
+      <OpsGatewayCapacityCard v-if="opsEnabled" :refresh-token="dashboardRefreshToken" />
+
       <!-- Row: Concurrency + Throughput -->
       <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 lg:grid-cols-4">
         <div class="lg:col-span-1 min-h-[360px]">
@@ -146,6 +148,7 @@ import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import OpsGatewayCapacityCard from '@/features/sources/ops/OpsGatewayCapacityCard.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import {
   opsAPI,

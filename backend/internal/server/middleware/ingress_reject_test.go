@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -16,7 +17,7 @@ type ingressRejectRecorderStub struct {
 	clientIP string
 }
 
-func (r *ingressRejectRecorderStub) RecordIngressReject(_, _, _, clientIP string, _, _ int64, _ string) {
+func (r *ingressRejectRecorderStub) RecordIngressReject(_, _, _, clientIP string, _, _ int64, _ *service.OpsIngressRejectSample) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls++

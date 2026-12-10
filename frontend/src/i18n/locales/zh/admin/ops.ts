@@ -776,6 +776,16 @@ export default {
           openaiQuotaAutoPauseRange: 'OpenAI 配额自动暂停阈值必须在 0-100 之间'
         }
       },
+      gatewayCapacity: {
+        title: '全站容量拒绝',
+        period: '近 5 个分钟桶 · {from} 至 {to}',
+        unavailable: '暂不可用',
+        loading: '加载中',
+        queueFull: '队列满',
+        concurrencyLimit: '并发超限',
+        lastMinuteRate: '末分钟拒绝/秒',
+        note: '仅统计已写入的全站聚合数据，不随平台、分组或时间筛选变化。总请求、QPS 和业务限流不含这些聚合拒绝；容量拒绝不计入 SLA 或上游错误。批量写入可能滞后。'
+      },
       concurrency: {
         title: '并发 / 排队',
         byPlatform: '按平台',
@@ -814,11 +824,11 @@ export default {
       },
       tooltips: {
         outputTps: '每条有效用量记录的输出 Token ÷ 总耗时（含首字等待），再按当前时间、平台和分组计算分位数。输出可含推理 Token，不重复相加。P50 为中位数，P5/P10 反映较慢请求；数值越高越快。排除图片、Live、无有效输出或耗时的记录。样本来自仍保留的使用明细；无样本或统计暂不可用时显示 —。',
-        totalRequests: '当前时间窗口内的总请求数和Token消耗量。',
-        throughputTrend: '当前窗口内的请求/QPS 与 token/TPS 趋势。',
+        totalRequests: '所选时间范围内已记明细的请求数（成功及失败）。已聚合的本地容量拒绝单独显示。',
+        throughputTrend: '所选时段的请求数、QPS、Token 数和 TPS，不含已聚合的本地容量拒绝。',
         switchRateTrend: '近5小时内账号切换次数 / 请求总数的趋势（平均切换次数）。',
         latencyHistogram: '成功请求的请求时长分布（毫秒）。',
-        errorTrend: '错误趋势（SLA 口径排除业务限制；上游错误率排除 429/529）。',
+        errorTrend: '错误趋势不含已聚合的本地容量拒绝；SLA 不含业务限流，上游不含 429/529。',
         errorDistribution: '按状态码统计的错误分布（SLA 口径，排除业务限制）。',
         upstreamErrors: '上游服务返回的错误，包括API提供商的错误响应（排除429/529限流错误）。',
         goroutines:
@@ -828,7 +838,7 @@ export default {
         db: '数据库连接池状态，包括活跃连接、空闲连接和等待连接数。',
         redis: 'Redis 连接池状态，显示活跃和空闲的连接数。',
         jobs: '后台任务执行状态，包括最近运行时间、成功时间和错误信息。',
-        qps: '每秒查询数（QPS）和每秒Token数（TPS），实时显示系统吞吐量。',
+        qps: '每秒查询数（QPS）和每秒 Token 数（TPS）。QPS 不含已聚合的本地容量拒绝。',
         tokens: '当前时间窗口内处理的总Token数量。',
         sla: '服务等级协议达成率，排除业务限制（如余额不足、配额超限）的成功请求占比。',
         errors: '错误统计，包括总错误数、错误率和上游错误率。',

@@ -758,8 +758,8 @@
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "b52f6979da88b85745fc18e2047e1635f05dd12f30b607559467e13ee5da23be",
-      "reason": "Marks trusted local 429 capacity responses for aggregation without changing their protocol. Distinguishes typed slot and queue warnings from real errors when indexing system logs."
+      "sha256": "f5dff234cc9fc1290c6396e288328fee9741f5476702b76a82b0967eb25a2cc6",
+      "reason": "Takes the capacity scope from the gateway decision and its typed slot error rather than response text or client input."
     },
     {
       "path": "backend/internal/handler/deepseek_chat_tool_filter_test.go",
@@ -883,8 +883,8 @@
         "deepseek_tool_discovery",
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "9f6f84fbd1f088501820e9c3571f989f6e0c8553dba8633b53a745ffb4f2685e",
-      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks local capacity failures from the native gateway writer and avoids indexing matching slot warnings one row per request."
+      "sha256": "c961be7d697268d176fafbd33d31c67c171abd575083f9259194535b7d0da13a",
+      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks local capacity failures from the native gateway writer and avoids indexing matching slot warnings one row per request. Marks local queue and slot decisions explicitly with their diagnostic scope."
     },
     {
       "path": "backend/internal/handler/gateway_helper.go",
@@ -1016,8 +1016,8 @@
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "97559d940f2f75a2252ebbaa00aca88f9ceeb0ea3d620b79405f64de42026756",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries."
+      "sha256": "d221d9e9303a607d68a03bc096303973ffa7c53c5dd20ba552a4bd81e836efe9",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries. Marks local slot and image limits at their decision points and records the diagnostic scope."
     },
     {
       "path": "backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go",
@@ -2320,15 +2320,16 @@
     {
       "path": "backend/internal/server/routes/admin.go",
       "features": [
-        "account_wallet_refresh",
-        "media_engine_native_boundary",
-        "monitor_v1_ordering",
-        "model_plaza_reference_prices",
+        "account_wallet_historical_cleanup",
         "account_wallet_overview",
-        "account_wallet_historical_cleanup"
+        "account_wallet_refresh",
+        "gateway_capacity_reject_aggregation",
+        "media_engine_native_boundary",
+        "model_plaza_reference_prices",
+        "monitor_v1_ordering"
       ],
-      "sha256": "dc8755555ac0f2a0c190d20de9596708d7a9fcdc9c6417cedb3559de1436b8cf",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
+      "sha256": "10ebad4d505fa5ef8f72aa4d580f18883fb3647fdca059eaf3b8aece3c4b7289",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -2346,6 +2347,14 @@
         "upstream_metadata_key_compatibility"
       ],
       "reason": "Verifies that distinct metadata keys including user_id and USER_ID reach the native Responses handler and that exact and escaped duplicates are rejected at ingress."
+    },
+    {
+      "path": "backend/internal/server/routes/ops_ingress_reject_routes_test.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "1994d3b934946dd431ef654ad5c700c5ef9227afadbca67c3473f3d439611041",
+      "reason": "Checks that neither unauthenticated users nor non-administrators can read the capacity summary."
     },
     {
       "path": "backend/internal/server/routes/payment.go",
@@ -6008,6 +6017,22 @@
       "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration."
     },
     {
+      "path": "frontend/src/features/sources/ops/OpsGatewayCapacityCard.vue",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "885707a2d4d0fa3c31eb8fdb8c13807afbc3c849bd2d1a9cd27306ca9c132cb5",
+      "reason": "Shows persisted local capacity rejections and the latest completed-minute rate independently of dashboard filters. Reloads with an abortable request and distinguishes unavailable data from zero."
+    },
+    {
+      "path": "frontend/src/features/sources/ops/__tests__/OpsGatewayCapacityCard.spec.ts",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "24cc324aab40ecaf8b4bd7f287a75eba36a78fc0c62dc7bd7acab4787626499a",
+      "reason": "Checks separate reason counts, the last-minute rate, cancellation of obsolete reads, and zero versus unavailable states."
+    },
+    {
       "path": "frontend/src/features/sources/pricing/serviceTiers.ts",
       "features": [
         "group_service_tier_pricing"
@@ -6056,6 +6081,14 @@
       ],
       "sha256": "600df8872cff7776b64b5c04f3c75b008b5cc3adc62c2eafdadcf187298232ca",
       "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the Group Order toolbar label for the admin channel list default ordering."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/ops.ts",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "f240dff69486b084ae839f9681150b08b612d9854669cf2b44b38dd157d22347",
+      "reason": "Labels the site-wide capacity metric independently from the detailed-request totals and filtered SLA metrics."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/overview.ts",
@@ -6206,6 +6239,14 @@
       ],
       "sha256": "7feb6ef2b94e2d9b9582a52f0adb0eec3caa8c152236656d6b4c15214f9f35e0",
       "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the Group Order toolbar label for the admin channel list default ordering."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/ops.ts",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "4ef4528a3aab9d256dade1c547f30d5a5fb9ff34f99e51768b77074842bc13d5",
+      "reason": "Labels the site-wide capacity metric independently from the detailed-request totals and filtered SLA metrics."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/overview.ts",
@@ -6642,6 +6683,14 @@
       "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance."
     },
     {
+      "path": "frontend/src/views/admin/ops/OpsDashboard.vue",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "1bbbfd5ab789eb0eb6cf4211f1b115bc752520190053f95aaf9e85300b9fc48a",
+      "reason": "Mounts the independent capacity tile without waiting for dashboard detail or merging the tile into time/platform/group filters."
+    },
+    {
       "path": "frontend/src/views/admin/orders/AdminOrdersView.vue",
       "features": [
         "verified_native_payment",
@@ -6930,24 +6979,24 @@
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "1c8e66f785db243dcd253d8b75f118366722c4255efebb03ea752d737cfc81ca",
-      "reason": "Marks Google queue exhaustion and slot-limit responses for aggregation without changing Google error payloads. Avoids per-request persistence of typed slot warnings."
+      "sha256": "4ceea870d2a855c0b9fcefb6ec0d81fa63a7b3b5b80d84b284258880aabf72ce",
+      "reason": "Marks Google queue exhaustion and slot-limit responses for aggregation without changing Google error payloads. Avoids per-request persistence of typed slot warnings. Records scope for Google-format local capacity rejects without changing the wire response."
     },
     {
       "path": "backend/internal/handler/ops_error_logger.go",
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "7300b0bbadff22fc7f78d04195097f31a9a3d73c808fea72ff4b41ca85b5a928",
-      "reason": "Redirects marked local gateway capacity rejections to the existing aggregate path. Keeps ordinary error records for upstream failures, auth failures, non-capacity timeouts, unrecognized responses and an inactive collector."
+      "sha256": "0116050ebff614b52608914fdde8eb6910db085a42758e55c8edb292fef0eac5",
+      "reason": "Hands the trusted scope to the common collector without overriding the upstream-detail safeguard."
     },
     {
       "path": "backend/internal/handler/ops_gateway_capacity_reject_test.go",
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "4fd7929105e9864f5fe63f899fb07b7d8974e10c66d63523e37d2e8418163d68",
-      "reason": "Exercises live router middleware with a synthetic aggregate repository, checking bounded writes, HTTP and SSE payloads, first and last samples, preservation of other failures and fallback without a running collector."
+      "sha256": "d996c4f35720f60b06518f3427e80bc92bd4c72b837636da7beb3f4e1f61d11f",
+      "reason": "Exercises live router middleware with a synthetic aggregate repository, checking bounded writes, HTTP and SSE payloads, first and last samples, preservation of other failures and fallback without a running collector. Verifies each extremum includes a bounded scope and wire status; arbitrary incoming correlation header text is not persisted."
     },
     {
       "path": "backend/internal/handler/security_audit_helper.go",
@@ -7466,8 +7515,8 @@
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "c0ad659c9fd1bdfb03d693aca49c05bcdc32ccde746ae6291ac48c41fba44d56",
-      "reason": "Adds two nullable correlation sample columns to the existing ingress rejection table, preserving legacy rows and previous writers."
+      "sha256": "e2aca0ad4cc242d8d5cafb952f8aea721f1e9ee84a86e70b53816f268a0634bd",
+      "reason": "Adds only two nullable structured sample columns to the existing minute aggregate, preserving existing rows and old writers."
     },
     {
       "path": "frontend/src/features/sources/balances/UpstreamBalancesView.vue",
@@ -7547,16 +7596,16 @@
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "ad268d539890270ef5a57acce608a72f1fd874b857d3878fcd10f71dee853a1e",
-      "reason": "Feeds local gateway capacity metadata through the existing bounded per-source aggregation with a normalized request correlation ID only for the new reasons."
+      "sha256": "ff6800a1f3680494010702dea6f1bec891cecdbfbe3b7ba0bd122deef20e2be0",
+      "reason": "Collects trusted scope and response status as a compact sample; only a UUID-shaped correlation identifier is accepted."
     },
     {
       "path": "backend/internal/server/middleware/ingress_reject_test.go",
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "d03c170360fb42285ba2559df9efe93adda69d0a7a8f01786f85ef4482d47618",
-      "reason": "Keeps the native ingress recorder regression fixture aligned with the optional request correlation sample."
+      "sha256": "0c4db288c3b199d034efffc1d2da18479db11743f09ed8d72173a07d373eb62b",
+      "reason": "Keeps the native recorder regression aligned with optional typed samples."
     },
     {
       "path": "backend/internal/service/account_wallet_key.go",
@@ -7812,16 +7861,16 @@
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "39ec64eb9e97b94efe0ce2a3cffc195bc5c39de4f579550d85194af7ab29da95",
-      "reason": "Accepts the two fixed gateway capacity rejection reasons in the existing administrator ingress-rejection API."
+      "sha256": "95e45ba49002f5608f28a81932059022b4ecda22f74b322e4cba26d4ed3f74c2",
+      "reason": "Adds an independent administrator summary endpoint for recent persisted gateway capacity rejects. It does not run a dashboard snapshot or hide unavailable data as zero."
     },
     {
       "path": "backend/internal/handler/admin/ops_ingress_reject_handler_test.go",
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "bbc3ded89689a2b33419a16a0ecdd4175ff352a511468c660bf47f8ca65d4344",
-      "reason": "Verifies that both new gateway capacity rejection reasons can be queried through the existing administrator endpoint."
+      "sha256": "3aed7bd3584de51fed6c0cf2e295a07c2ab6d2b0f2541a7bee70279fdb19143c",
+      "reason": "Verifies that both new gateway capacity rejection reasons can be queried through the existing administrator endpoint. Checks the short deadline, full minute window, independence from dashboard filters, and unavailable response."
     },
     {
       "path": "backend/internal/repository/account_wallet_overview_channels_integration_test.go",
@@ -7836,16 +7885,16 @@
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "da6d10dc37ec9f737922d81856b8d71169c118c9fb1a75cad9ec3c9c4d5f19cf",
-      "reason": "Retains first and last request samples paired with the minimum and maximum timestamps across batches while adding request counts; exposes nullable samples through the existing read path."
+      "sha256": "4eae8f3a16d4e2fea7aefb9e3bb387e06c03cc8e1d9902f011735db4f5da3793",
+      "reason": "Keeps typed sample fields together across timestamp extrema; queries a bounded whole-minute capacity summary with the existing reason and time index, without reading detailed logs."
     },
     {
       "path": "backend/internal/repository/ops_ingress_reject_samples_integration_test.go",
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "0fa0d97d7c49b3ae8bf9ef23924af8f7f9fd89315722173b01d503ceee1708ed",
-      "reason": "Uses isolated PostgreSQL to verify out-of-order upsert sample and count semantics and continued compatibility with writes from the previous schema contract."
+      "sha256": "0f088996329957c1315e2b4277b9e00890e1784acceda1c572f1b8cc517824ad",
+      "reason": "Uses isolated PostgreSQL to verify out-of-order upsert sample and count semantics and continued compatibility with writes from the previous schema contract. Also exercises structured sample reads and the interval boundaries, overflow inclusion, and exclusion of unrelated reasons for the capacity summary."
     },
     {
       "path": "backend/internal/server/routes/account_wallet_overview_channels_routes_test.go",
@@ -7925,16 +7974,16 @@
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "be5532dccd205ccbe1c36121eee0549fafc0f88ca7c094bc78e5884a153cdb38",
-      "reason": "Retains timestamp-paired first and last correlation samples in the existing collector without adding aggregation dimensions; exposes a lightweight lifecycle check for error routing."
+      "sha256": "bf8cc4a3d0f0898f121e88cff7df355e79ef206abba6c99b9790ff0aa1e27a75",
+      "reason": "Retains typed first and last samples; preserves capacity reasons during bounded cardinality overflow and reports actual queue drops by reason in process-local health. Provides the bounded recent site-wide summary independently of SLA."
     },
     {
       "path": "backend/internal/service/ops_ingress_reject_test.go",
       "features": [
         "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "204f969fb1ef66c22329ca93c989a637d89840677630d1f20a5e2d98f7daea88",
-      "reason": "Checks timestamp and correlation sample ordering independently of goroutine order and retains the collector capacity, shutdown and retry regressions."
+      "sha256": "93f22a19cded5ad8e2da6777594fd68119c83242d70a26e71900244fe0b89126",
+      "reason": "Verifies distinct capacity overflow reasons and queue-drop counters, including the distinction between retry and actual loss."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/overviewBalanceSummary.spec.ts",
