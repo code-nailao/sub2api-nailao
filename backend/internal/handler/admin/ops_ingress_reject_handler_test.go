@@ -39,3 +39,16 @@ func TestGetIngressRejectHealthAvailable(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.Contains(t, recorder.Body.String(), `"capacity":8192`)
 }
+
+func TestListIngressRejectsAcceptsGatewayReasons(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, reason := range []string{"gateway_queue_full", "gateway_concurrency_limit"} {
+		t.Run(reason, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/ops/ingress-rejections?reason="+reason, nil)
+			newIngressRejectHandlerForTest().ListIngressRejects(c)
+			require.Equal(t, http.StatusOK, recorder.Code)
+		})
+	}
+}

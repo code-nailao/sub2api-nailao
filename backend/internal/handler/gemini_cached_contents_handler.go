@@ -135,7 +135,7 @@ func (h *GatewayHandler) GeminiCachedContentsCreate(c *gin.Context) {
 	streamStarted := false
 	userReleaseFunc, err := geminiConcurrency.AcquireUserSlotWithWait(c, authSubject.UserID, authSubject.Concurrency, false, &streamStarted)
 	if err != nil {
-		reqLog.Warn("gemini.cached_content.user_slot_acquire_failed", zap.Error(err))
+		reqLog.Warn("gemini.cached_content.user_slot_acquire_failed", zap.Error(err), gatewayCapacitySystemLogField(err))
 		googleConcurrencyError(c, err, "user")
 		return
 	}
@@ -640,7 +640,7 @@ func (h *GatewayHandler) acquireGeminiCachedContentAccountSlot(c *gin.Context, r
 	if err != nil {
 		reqLog.Warn("gemini.cached_content.account_wait_counter_increment_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 	} else if !canWait {
-		googleError(c, http.StatusTooManyRequests, "Too many pending requests, please retry later")
+		googleQueueFullError(c)
 		return nil, false
 	}
 	streamStarted := false
@@ -649,7 +649,7 @@ func (h *GatewayHandler) acquireGeminiCachedContentAccountSlot(c *gin.Context, r
 		helper.DecrementAccountWaitCount(c.Request.Context(), account.ID)
 	}
 	if acquireErr != nil {
-		reqLog.Warn("gemini.cached_content.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(acquireErr))
+		reqLog.Warn("gemini.cached_content.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(acquireErr), gatewayCapacitySystemLogField(acquireErr))
 		googleConcurrencyError(c, acquireErr, "account")
 		return nil, false
 	}

@@ -140,7 +140,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 
 	userReleaseFunc, err := h.concurrencyHelper.AcquireUserSlotWithWait(c, subject.UserID, subject.Concurrency, reqStream, &streamStarted)
 	if err != nil {
-		reqLog.Warn("gateway.cc.user_slot_acquire_failed", zap.Error(err))
+		reqLog.Warn("gateway.cc.user_slot_acquire_failed", zap.Error(err), gatewayCapacitySystemLogField(err))
 		h.handleConcurrencyError(c, err, "user", streamStarted)
 		return
 	}
@@ -361,7 +361,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				&streamStarted,
 			)
 			if err != nil {
-				reqLog.Warn("gateway.cc.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+				reqLog.Warn("gateway.cc.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err), gatewayCapacitySystemLogField(err))
 				h.handleConcurrencyError(c, err, "account", streamStarted)
 				return
 			}

@@ -19,17 +19,31 @@ const (
 )
 
 type OpsIngressRejectAggregate struct {
-	ID           int64     `json:"id"`
-	BucketStart  time.Time `json:"bucket_start"`
-	RejectReason string    `json:"reject_reason"`
-	RouteFamily  string    `json:"route_family"`
-	Protocol     string    `json:"protocol"`
-	ClientIP     string    `json:"client_ip"`
-	UserID       *int64    `json:"user_id,omitempty"`
-	APIKeyID     *int64    `json:"api_key_id,omitempty"`
-	RequestCount int64     `json:"request_count"`
-	FirstSeen    time.Time `json:"first_seen"`
-	LastSeen     time.Time `json:"last_seen"`
+	ID             int64     `json:"id"`
+	BucketStart    time.Time `json:"bucket_start"`
+	RejectReason   string    `json:"reject_reason"`
+	RouteFamily    string    `json:"route_family"`
+	Protocol       string    `json:"protocol"`
+	ClientIP       string    `json:"client_ip"`
+	UserID         *int64    `json:"user_id,omitempty"`
+	APIKeyID       *int64    `json:"api_key_id,omitempty"`
+	RequestCount   int64     `json:"request_count"`
+	FirstSeen      time.Time `json:"first_seen"`
+	LastSeen       time.Time `json:"last_seen"`
+	FirstRequestID string    `json:"first_request_id,omitempty"`
+	LastRequestID  string    `json:"last_request_id,omitempty"`
+}
+
+// Keep sample IDs paired with their timestamps even when goroutines reach the
+// shard lock out of order. They do not participate in aggregation dimensions.
+func (item *OpsIngressRejectAggregate) addSample(now time.Time, requestID string) {
+	item.RequestCount++
+	if now.Before(item.FirstSeen) || (now.Equal(item.FirstSeen) && item.FirstRequestID == "") {
+		item.FirstSeen, item.FirstRequestID = now, requestID
+	}
+	if now.After(item.LastSeen) || (now.Equal(item.LastSeen) && item.LastRequestID == "") {
+		item.LastSeen, item.LastRequestID = now, requestID
+	}
 }
 
 type OpsIngressRejectFilter struct {
@@ -164,7 +178,7 @@ func (a *OpsIngressRejectAggregator) Stop() {
 	})
 }
 
-func (a *OpsIngressRejectAggregator) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64) {
+func (a *OpsIngressRejectAggregator) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64, sampleRequestID string) {
 	if a == nil || a.repo == nil || !a.accepting.Load() {
 		return
 	}
@@ -190,14 +204,13 @@ func (a *OpsIngressRejectAggregator) RecordIngressReject(reason, routeFamily, pr
 		shard := &a.shards[ingressRejectHash(key)%ingressRejectShardCount]
 		shard.mu.Lock()
 		if item := shard.items[key]; item != nil {
-			item.RequestCount++
-			item.LastSeen = now
+			item.addSample(now, sampleRequestID)
 			shard.mu.Unlock()
 			a.recordMu.RUnlock()
 			return
 		}
 		if a.reserveDimension() {
-			shard.items[key] = aggregateFromKey(key, bucket, now)
+			shard.items[key] = aggregateFromKey(key, bucket, now, sampleRequestID)
 			shard.mu.Unlock()
 			a.recordMu.RUnlock()
 			return
@@ -404,10 +417,11 @@ func ingressRejectHash(k ingressRejectKey) int {
 	return int(h & 0x7fffffff)
 }
 
-func aggregateFromKey(k ingressRejectKey, bucket, now time.Time) *OpsIngressRejectAggregate {
+func aggregateFromKey(k ingressRejectKey, bucket, now time.Time, sampleRequestID string) *OpsIngressRejectAggregate {
 	item := &OpsIngressRejectAggregate{
 		BucketStart: bucket, RejectReason: k.reason, RouteFamily: k.routeFamily, Protocol: k.protocol,
 		ClientIP: k.clientIP, RequestCount: 1, FirstSeen: now, LastSeen: now,
+		FirstRequestID: sampleRequestID, LastRequestID: sampleRequestID,
 	}
 	if k.userID > 0 {
 		value := k.userID
@@ -426,9 +440,15 @@ func (s *OpsService) SetIngressRejectAggregator(a *OpsIngressRejectAggregator) {
 	}
 }
 
-func (s *OpsService) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64) {
+// AcceptsIngressRejects is a lightweight check for error routing. When the
+// collector isn't active, gateway capacity errors retain their original log path.
+func (s *OpsService) AcceptsIngressRejects() bool {
+	return s != nil && s.ingressRejectAggregator != nil && s.ingressRejectAggregator.accepting.Load()
+}
+
+func (s *OpsService) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64, sampleRequestID string) {
 	if s != nil && s.ingressRejectAggregator != nil {
-		s.ingressRejectAggregator.RecordIngressReject(reason, routeFamily, protocol, clientIP, userID, apiKeyID)
+		s.ingressRejectAggregator.RecordIngressReject(reason, routeFamily, protocol, clientIP, userID, apiKeyID, sampleRequestID)
 	}
 }
 

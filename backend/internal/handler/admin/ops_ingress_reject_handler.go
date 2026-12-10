@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -17,6 +18,8 @@ var ingressRejectReasons = map[string]struct{}{
 	"api_key_auth_overloaded":   {},
 	"api_key_disabled":          {}, "ip_restricted": {}, "user_inactive": {}, "group_deleted": {},
 	"group_disabled": {}, "group_not_allowed": {}, "group_unassigned": {}, "other": {},
+	string(middleware.IngressRejectGatewayQueueFull):        {},
+	string(middleware.IngressRejectGatewayConcurrencyLimit): {},
 }
 
 var ingressRejectRouteFamilies = map[string]struct{}{

@@ -25,6 +25,14 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### 网关并发拒绝日志聚合
+
+标签：`gateway_capacity_reject_aggregation`。
+
+只聚合网关明确标记的两类本地拒绝：`gateway_queue_full` 和 `gateway_concurrency_limit`（含等待并发槽达到上限的本地 429）。HTTP 和已有心跳的 SSE 保留各自的状态码、错误体和文案；不以响应的状态、文案或上游错误码推断本地拒绝。若此前已有上游错误，保留现有明细。普通鉴权、上游失败和非并发超时继续走各自的原有日志路径。
+
+复用原生入站拒绝分钟聚合和定期批写；每个来源维度保留请求次数和首末样本的时间、请求编号，不存请求正文或凭据。管理员可在 `GET /api/v1/admin/ops/ingress-rejections` 使用 `reason` 筛选，并从对应 `/health` 查看现有刷盘、丢弃和溢出计数。新聚合的拒绝不再出现在逐条错误列表及基于该列表的统计中，历史记录不回填；同类并发警告仍可留在进程日志，但不另写一行系统日志索引。
+
 ### 模型广场参考价与完整下载
 
 标签：`model_plaza_reference_prices`、`model_plaza_complete_price_export`。

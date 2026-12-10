@@ -37,16 +37,17 @@ func (r *opsRepository) BatchUpsertIngressRejects(ctx context.Context, items []*
 
 		var query strings.Builder
 		_, _ = query.WriteString(`INSERT INTO ops_ingress_reject_aggregates
-  (bucket_start, reject_reason, route_family, protocol, client_ip, user_id, api_key_id, request_count, first_seen, last_seen)
+  (bucket_start, reject_reason, route_family, protocol, client_ip, user_id, api_key_id, request_count, first_seen, last_seen,
+   first_request_id, last_request_id)
 VALUES `)
-		args := make([]any, 0, len(valid)*10)
+		args := make([]any, 0, len(valid)*12)
 		for i, item := range valid {
 			if i > 0 {
 				_ = query.WriteByte(',')
 			}
 			base := len(args)
-			fmt.Fprintf(&query, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
-				base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10)
+			fmt.Fprintf(&query, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,NULLIF($%d,''),NULLIF($%d,''))",
+				base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10, base+11, base+12)
 			var userID, apiKeyID int64
 			if item.UserID != nil {
 				userID = *item.UserID
@@ -55,13 +56,24 @@ VALUES `)
 				apiKeyID = *item.APIKeyID
 			}
 			args = append(args, item.BucketStart.UTC(), item.RejectReason, item.RouteFamily, item.Protocol,
-				item.ClientIP, userID, apiKeyID, item.RequestCount, item.FirstSeen.UTC(), item.LastSeen.UTC())
+				item.ClientIP, userID, apiKeyID, item.RequestCount, item.FirstSeen.UTC(), item.LastSeen.UTC(),
+				item.FirstRequestID, item.LastRequestID)
 		}
 		_, _ = query.WriteString(`
 ON CONFLICT (bucket_start, reject_reason, route_family, protocol, client_ip, user_id, api_key_id)
 DO UPDATE SET request_count = ops_ingress_reject_aggregates.request_count + EXCLUDED.request_count,
               first_seen = LEAST(ops_ingress_reject_aggregates.first_seen, EXCLUDED.first_seen),
               last_seen = GREATEST(ops_ingress_reject_aggregates.last_seen, EXCLUDED.last_seen),
+              first_request_id = CASE
+                WHEN EXCLUDED.first_seen < ops_ingress_reject_aggregates.first_seen THEN EXCLUDED.first_request_id
+                WHEN EXCLUDED.first_seen = ops_ingress_reject_aggregates.first_seen
+                  THEN COALESCE(ops_ingress_reject_aggregates.first_request_id, EXCLUDED.first_request_id)
+                ELSE ops_ingress_reject_aggregates.first_request_id END,
+              last_request_id = CASE
+                WHEN EXCLUDED.last_seen > ops_ingress_reject_aggregates.last_seen THEN EXCLUDED.last_request_id
+                WHEN EXCLUDED.last_seen = ops_ingress_reject_aggregates.last_seen
+                  THEN COALESCE(ops_ingress_reject_aggregates.last_request_id, EXCLUDED.last_request_id)
+                ELSE ops_ingress_reject_aggregates.last_request_id END,
               updated_at = NOW()`)
 		if _, err := tx.ExecContext(ctx, query.String(), args...); err != nil {
 			return err
@@ -125,7 +137,8 @@ func (r *opsRepository) ListIngressRejects(ctx context.Context, filter *service.
 		return nil, err
 	}
 	args = append(args, pageSize, (page-1)*pageSize)
-	query := fmt.Sprintf(`SELECT id,bucket_start,reject_reason,route_family,protocol,host(client_ip),user_id,api_key_id,request_count,first_seen,last_seen
+	query := fmt.Sprintf(`SELECT id,bucket_start,reject_reason,route_family,protocol,host(client_ip),user_id,api_key_id,request_count,first_seen,last_seen,
+       COALESCE(first_request_id, ''), COALESCE(last_request_id, '')
 FROM ops_ingress_reject_aggregates %s ORDER BY bucket_start DESC,id DESC LIMIT $%d OFFSET $%d`, where, len(args)-1, len(args))
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -140,7 +153,8 @@ FROM ops_ingress_reject_aggregates %s ORDER BY bucket_start DESC,id DESC LIMIT $
 		item := &service.OpsIngressRejectAggregate{}
 		var userID, apiKeyID int64
 		if err := rows.Scan(&item.ID, &item.BucketStart, &item.RejectReason, &item.RouteFamily, &item.Protocol,
-			&item.ClientIP, &userID, &apiKeyID, &item.RequestCount, &item.FirstSeen, &item.LastSeen); err != nil {
+			&item.ClientIP, &userID, &apiKeyID, &item.RequestCount, &item.FirstSeen, &item.LastSeen,
+			&item.FirstRequestID, &item.LastRequestID); err != nil {
 			return nil, err
 		}
 		if userID > 0 {

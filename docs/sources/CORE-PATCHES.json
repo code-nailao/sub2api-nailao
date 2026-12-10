@@ -754,6 +754,14 @@
       "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
+      "path": "backend/internal/handler/concurrency_error_response.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "b52f6979da88b85745fc18e2047e1635f05dd12f30b607559467e13ee5da23be",
+      "reason": "Marks trusted local 429 capacity responses for aggregation without changing their protocol. Distinguishes typed slot and queue warnings from real errors when indexing system logs."
+    },
+    {
       "path": "backend/internal/handler/deepseek_chat_tool_filter_test.go",
       "features": [
         "deepseek_in_chat_tool_types"
@@ -872,10 +880,11 @@
     {
       "path": "backend/internal/handler/gateway_handler.go",
       "features": [
-        "deepseek_tool_discovery"
+        "deepseek_tool_discovery",
+        "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "db79df73c66b1d70841a1b8beb4c8c47978abc8b1e85862147d9c3d59c15669c",
-      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "9f6f84fbd1f088501820e9c3571f989f6e0c8553dba8633b53a745ffb4f2685e",
+      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks local capacity failures from the native gateway writer and avoids indexing matching slot warnings one row per request."
     },
     {
       "path": "backend/internal/handler/gateway_helper.go",
@@ -975,10 +984,11 @@
       "path": "backend/internal/handler/openai_deepseek_tools.go",
       "features": [
         "deepseek_builtin_tools",
-        "deepseek_tool_endpoints"
+        "deepseek_tool_endpoints",
+        "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "ec8fbc174d6095b91d2076a4a27cb77dbbfbf5507e8adcaed8577fd91d465670",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Authorizes standalone tools and applies the operation-specific body cap before shared gateway prereading; consumes the preread buffer without copying it."
+      "sha256": "acdd6943a7ca719aaf363435abebd397f1a241439ca61a94b9363f1ecae3d2b9",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Authorizes standalone tools and applies the operation-specific body cap before shared gateway prereading; consumes the preread buffer without copying it. Excludes typed local capacity warnings from system-log indexing without changing tool execution or error responses."
     },
     {
       "path": "backend/internal/handler/openai_deepseek_tools_slots_test.go",
@@ -1001,12 +1011,13 @@
       "path": "backend/internal/handler/openai_gateway_handler.go",
       "features": [
         "deepseek_builtin_tools",
+        "gateway_capacity_reject_aggregation",
         "grok_content_rejection_billing",
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "df6a1384bdc92f986ab4756f6c46cd7d91188edd6c108d29caa477c2a56e94e7",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "97559d940f2f75a2252ebbaa00aca88f9ceeb0ea3d620b79405f64de42026756",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries."
     },
     {
       "path": "backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go",
@@ -6883,6 +6894,62 @@
       "reason": "Verifies that asynchronous image generation and edits, and independent tools still run content moderation at admission when account exemptions are configured."
     },
     {
+      "path": "backend/internal/handler/gateway_handler_chat_completions.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "728ae736cc37e0b45c8e0c8c5082c6c91cb2c6c9fcf320978f7f4caf18519eb2",
+      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing."
+    },
+    {
+      "path": "backend/internal/handler/gateway_handler_responses.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "2aafb8561c13b47fe8a8632262f5564f01079b4f9d794ecba55448f2cd6ea22c",
+      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing."
+    },
+    {
+      "path": "backend/internal/handler/gateway_systemone.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "fb587113ea6d9c50c3ba16fdee03fe7cc9f6bd5eb408cd8d9da62badbc1cff84",
+      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing."
+    },
+    {
+      "path": "backend/internal/handler/gemini_cached_contents_handler.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "a95ba03660452d4df42ac01d9ae915f358e851a468b1fdaba3b6af66c458985c",
+      "reason": "Uses the shared Google capacity marker for account queue exhaustion and avoids per-request database indexing of typed slot warnings."
+    },
+    {
+      "path": "backend/internal/handler/gemini_v1beta_handler.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "1c8e66f785db243dcd253d8b75f118366722c4255efebb03ea752d737cfc81ca",
+      "reason": "Marks Google queue exhaustion and slot-limit responses for aggregation without changing Google error payloads. Avoids per-request persistence of typed slot warnings."
+    },
+    {
+      "path": "backend/internal/handler/ops_error_logger.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "7300b0bbadff22fc7f78d04195097f31a9a3d73c808fea72ff4b41ca85b5a928",
+      "reason": "Redirects marked local gateway capacity rejections to the existing aggregate path. Keeps ordinary error records for upstream failures, auth failures, non-capacity timeouts, unrecognized responses and an inactive collector."
+    },
+    {
+      "path": "backend/internal/handler/ops_gateway_capacity_reject_test.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "4fd7929105e9864f5fe63f899fb07b7d8974e10c66d63523e37d2e8418163d68",
+      "reason": "Exercises live router middleware with a synthetic aggregate repository, checking bounded writes, HTTP and SSE payloads, first and last samples, preservation of other failures and fallback without a running collector."
+    },
+    {
       "path": "backend/internal/handler/security_audit_helper.go",
       "features": [
         "admission_only_content_moderation"
@@ -7395,6 +7462,14 @@
       "reason": "Adds the append-only wallet sample table and its index. Additive only: no existing table, column or constraint changes."
     },
     {
+      "path": "backend/migrations/276_sources_ingress_reject_samples.sql",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "c0ad659c9fd1bdfb03d693aca49c05bcdc32ccde746ae6291ac48c41fba44d56",
+      "reason": "Adds two nullable correlation sample columns to the existing ingress rejection table, preserving legacy rows and previous writers."
+    },
+    {
       "path": "frontend/src/features/sources/balances/UpstreamBalancesView.vue",
       "features": [
         "account_wallet_overview",
@@ -7466,6 +7541,22 @@
       "features": [
         "account_wallet_refresh"
       ]
+    },
+    {
+      "path": "backend/internal/server/middleware/ingress_reject.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "ad268d539890270ef5a57acce608a72f1fd874b857d3878fcd10f71dee853a1e",
+      "reason": "Feeds local gateway capacity metadata through the existing bounded per-source aggregation with a normalized request correlation ID only for the new reasons."
+    },
+    {
+      "path": "backend/internal/server/middleware/ingress_reject_test.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "d03c170360fb42285ba2559df9efe93adda69d0a7a8f01786f85ef4482d47618",
+      "reason": "Keeps the native ingress recorder regression fixture aligned with the optional request correlation sample."
     },
     {
       "path": "backend/internal/service/account_wallet_key.go",
@@ -7717,12 +7808,44 @@
       "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
     },
     {
+      "path": "backend/internal/handler/admin/ops_ingress_reject_handler.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "39ec64eb9e97b94efe0ce2a3cffc195bc5c39de4f579550d85194af7ab29da95",
+      "reason": "Accepts the two fixed gateway capacity rejection reasons in the existing administrator ingress-rejection API."
+    },
+    {
+      "path": "backend/internal/handler/admin/ops_ingress_reject_handler_test.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "bbc3ded89689a2b33419a16a0ecdd4175ff352a511468c660bf47f8ca65d4344",
+      "reason": "Verifies that both new gateway capacity rejection reasons can be queried through the existing administrator endpoint."
+    },
+    {
       "path": "backend/internal/repository/account_wallet_overview_channels_integration_test.go",
       "features": [
         "upstream_wallet_overview"
       ],
       "sha256": "60dfdc5d78e815c03091ad3e63cdb197460e90ebcc5daf41469e9891b70b2952",
       "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+    },
+    {
+      "path": "backend/internal/repository/ops_ingress_reject_repo.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "da6d10dc37ec9f737922d81856b8d71169c118c9fb1a75cad9ec3c9c4d5f19cf",
+      "reason": "Retains first and last request samples paired with the minimum and maximum timestamps across batches while adding request counts; exposes nullable samples through the existing read path."
+    },
+    {
+      "path": "backend/internal/repository/ops_ingress_reject_samples_integration_test.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "0fa0d97d7c49b3ae8bf9ef23924af8f7f9fd89315722173b01d503ceee1708ed",
+      "reason": "Uses isolated PostgreSQL to verify out-of-order upsert sample and count semantics and continued compatibility with writes from the previous schema contract."
     },
     {
       "path": "backend/internal/server/routes/account_wallet_overview_channels_routes_test.go",
@@ -7796,6 +7919,22 @@
       ],
       "sha256": "cb2ca0e8d21df7a659fabf6695e318989c4063c8c8261e70887f203859d7f91b",
       "reason": "Covers exact wallet forecast boundaries and genuine small deficits."
+    },
+    {
+      "path": "backend/internal/service/ops_ingress_reject.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "be5532dccd205ccbe1c36121eee0549fafc0f88ca7c094bc78e5884a153cdb38",
+      "reason": "Retains timestamp-paired first and last correlation samples in the existing collector without adding aggregation dimensions; exposes a lightweight lifecycle check for error routing."
+    },
+    {
+      "path": "backend/internal/service/ops_ingress_reject_test.go",
+      "features": [
+        "gateway_capacity_reject_aggregation"
+      ],
+      "sha256": "204f969fb1ef66c22329ca93c989a637d89840677630d1f20a5e2d98f7daea88",
+      "reason": "Checks timestamp and correlation sample ordering independently of goroutine order and retains the collector capacity, shutdown and retry regressions."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/overviewBalanceSummary.spec.ts",

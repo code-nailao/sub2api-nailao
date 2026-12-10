@@ -90,7 +90,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 	streamStarted := false
 	userRelease, err := h.concurrencyHelper.AcquireUserSlotWithWait(c, subject.UserID, subject.Concurrency, false, &streamStarted)
 	if err != nil {
-		reqLog.Warn("systemone.user_slot_acquire_failed", zap.Error(err))
+		reqLog.Warn("systemone.user_slot_acquire_failed", zap.Error(err), gatewayCapacitySystemLogField(err))
 		h.handleConcurrencyError(c, err, "user", false)
 		return
 	}
@@ -174,7 +174,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 			}
 			accountRelease, err = h.concurrencyHelper.AcquireAccountSlotWithWaitTimeout(c, account.ID, selection.WaitPlan.MaxConcurrency, selection.WaitPlan.Timeout, false, &streamStarted)
 			if err != nil {
-				reqLog.Warn("systemone.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+				reqLog.Warn("systemone.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err), gatewayCapacitySystemLogField(err))
 				h.handleConcurrencyError(c, err, "account", false)
 				return
 			}

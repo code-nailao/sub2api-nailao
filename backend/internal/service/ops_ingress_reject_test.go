@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -48,14 +49,14 @@ func TestOpsIngressRejectAggregatorUsesGlobalBucketCapacity(t *testing.T) {
 		ip := fmt.Sprintf("target-%d", i)
 		key := ingressRejectKey{reason: "invalid_api_key", routeFamily: "messages", protocol: "anthropic", clientIP: ip}
 		if ingressRejectHash(key)%ingressRejectShardCount == 0 {
-			a.RecordIngressReject(key.reason, key.routeFamily, key.protocol, ip, 0, 0)
+			a.RecordIngressReject(key.reason, key.routeFamily, key.protocol, ip, 0, 0, "")
 			inserted++
 		}
 	}
 	require.Equal(t, int64(600), a.Health().Cardinality)
 
 	for i := 0; i < ingressRejectMaxEntries; i++ {
-		a.RecordIngressReject("invalid_api_key", "messages", "anthropic", fmt.Sprintf("rotating-%d", i), 0, 0)
+		a.RecordIngressReject("invalid_api_key", "messages", "anthropic", fmt.Sprintf("rotating-%d", i), 0, 0, "")
 	}
 	health := a.Health()
 	require.Equal(t, int64(ingressRejectMaxEntries), health.Cardinality)
@@ -79,7 +80,7 @@ func TestOpsIngressRejectAggregatorConcurrentCountAndStopFlush(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < perGoroutine; j++ {
-				a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0)
+				a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0, "")
 			}
 		}()
 	}
@@ -90,14 +91,14 @@ func TestOpsIngressRejectAggregatorConcurrentCountAndStopFlush(t *testing.T) {
 	require.Equal(t, int64(goroutines*perGoroutine), repo.requests)
 	repo.mu.Unlock()
 	require.False(t, a.Health().Accepting)
-	a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0)
+	a.RecordIngressReject("invalid_api_key", "responses", "openai", "192.0.2.10", 0, 0, "")
 }
 
 func TestOpsIngressRejectAggregatorRetriesBoundedPendingBatch(t *testing.T) {
 	repo := &ingressRejectRepoStub{failCount: 1}
 	a := NewOpsIngressRejectAggregator(repo)
 	a.accepting.Store(true)
-	a.RecordIngressReject("group_deleted", "messages", "anthropic", "192.0.2.20", 1, 2)
+	a.RecordIngressReject("group_deleted", "messages", "anthropic", "192.0.2.20", 1, 2, "")
 	a.snapshotAndEnqueue(false)
 	a.flushPending()
 	health := a.Health()
@@ -112,4 +113,17 @@ func TestOpsIngressRejectAggregatorRetriesBoundedPendingBatch(t *testing.T) {
 	require.Equal(t, int64(1), repo.requests)
 	require.GreaterOrEqual(t, repo.calls, 2)
 	repo.mu.Unlock()
+}
+
+func TestIngressRejectSampleExtremaSurviveOutOfOrderRecording(t *testing.T) {
+	bucket := time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+	item := aggregateFromKey(ingressRejectKey{}, bucket, bucket.Add(5*time.Second), "synthetic-middle")
+	item.addSample(bucket.Add(7*time.Second), "synthetic-last")
+	item.addSample(bucket.Add(2*time.Second), "synthetic-first")
+	item.addSample(bucket.Add(6*time.Second), "synthetic-other")
+	require.EqualValues(t, 4, item.RequestCount)
+	require.Equal(t, "synthetic-first", item.FirstRequestID)
+	require.Equal(t, bucket.Add(2*time.Second), item.FirstSeen)
+	require.Equal(t, "synthetic-last", item.LastRequestID)
+	require.Equal(t, bucket.Add(7*time.Second), item.LastSeen)
 }

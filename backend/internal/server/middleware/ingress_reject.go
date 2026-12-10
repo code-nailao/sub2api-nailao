@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/gin-gonic/gin"
 )
 
@@ -16,19 +17,21 @@ import (
 type IngressRejectReason string
 
 const (
-	IngressRejectQueryAPIKeyDeprecated  IngressRejectReason = "query_api_key_deprecated"
-	IngressRejectAPIKeyRequired         IngressRejectReason = "api_key_required"
-	IngressRejectInvalidAPIKey          IngressRejectReason = "invalid_api_key"
-	IngressRejectAPIKeyDisabled         IngressRejectReason = "api_key_disabled"
-	IngressRejectIPRestricted           IngressRejectReason = "ip_restricted"
-	IngressRejectUserInactive           IngressRejectReason = "user_inactive"
-	IngressRejectGroupDeleted           IngressRejectReason = "group_deleted"
-	IngressRejectGroupDisabled          IngressRejectReason = "group_disabled"
-	IngressRejectGroupNotAllowed        IngressRejectReason = "group_not_allowed"
-	IngressRejectGroupUnassigned        IngressRejectReason = "group_unassigned"
-	IngressRejectInvalidAuthRateLimited IngressRejectReason = "invalid_auth_rate_limited"
-	IngressRejectAPIKeyAuthOverloaded   IngressRejectReason = "api_key_auth_overloaded"
-	IngressRejectModelNotAllowed        IngressRejectReason = "model_not_allowed"
+	IngressRejectQueryAPIKeyDeprecated   IngressRejectReason = "query_api_key_deprecated"
+	IngressRejectAPIKeyRequired          IngressRejectReason = "api_key_required"
+	IngressRejectInvalidAPIKey           IngressRejectReason = "invalid_api_key"
+	IngressRejectAPIKeyDisabled          IngressRejectReason = "api_key_disabled"
+	IngressRejectIPRestricted            IngressRejectReason = "ip_restricted"
+	IngressRejectUserInactive            IngressRejectReason = "user_inactive"
+	IngressRejectGroupDeleted            IngressRejectReason = "group_deleted"
+	IngressRejectGroupDisabled           IngressRejectReason = "group_disabled"
+	IngressRejectGroupNotAllowed         IngressRejectReason = "group_not_allowed"
+	IngressRejectGroupUnassigned         IngressRejectReason = "group_unassigned"
+	IngressRejectInvalidAuthRateLimited  IngressRejectReason = "invalid_auth_rate_limited"
+	IngressRejectAPIKeyAuthOverloaded    IngressRejectReason = "api_key_auth_overloaded"
+	IngressRejectModelNotAllowed         IngressRejectReason = "model_not_allowed"
+	IngressRejectGatewayQueueFull        IngressRejectReason = "gateway_queue_full"
+	IngressRejectGatewayConcurrencyLimit IngressRejectReason = "gateway_concurrency_limit"
 	// IngressRejectConflictingRequestFields：请求体同名字段重复声明（GHSA-p3r4-jcm3-2hph）。
 	IngressRejectConflictingRequestFields IngressRejectReason = "conflicting_request_fields"
 )
@@ -36,7 +39,7 @@ const (
 const ingressRejectReasonContextKey = "ingress_reject_reason"
 
 type IngressRejectRecorder interface {
-	RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64)
+	RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64, sampleRequestID string)
 }
 
 func invalidAuthClientKey(c *gin.Context) string {
@@ -123,7 +126,15 @@ func recordIngressReject(c *gin.Context, reason IngressRejectReason) {
 			userID = apiKey.User.ID
 		}
 	}
-	holder.recorder.RecordIngressReject(string(reason), routeFamily, protocol, clientIP, userID, apiKeyID)
+	var sampleRequestID string
+	if reason == IngressRejectGatewayQueueFull || reason == IngressRejectGatewayConcurrencyLimit {
+		if raw, _ := c.Request.Context().Value(ctxkey.RequestID).(string); raw != "" {
+			if id, valid := normalizeCorrelationID(raw); valid {
+				sampleRequestID = id
+			}
+		}
+	}
+	holder.recorder.RecordIngressReject(string(reason), routeFamily, protocol, clientIP, userID, apiKeyID, sampleRequestID)
 }
 
 func normalizeIngressRejectIP(raw string) string {

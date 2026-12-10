@@ -31,6 +31,7 @@ const (
 	opsAccountIDKey              = "ops_account_id"
 	opsRoutingCapacityLimitedKey = "ops_routing_capacity_limited"
 	opsDedicatedErrorRecordedKey = "ops_dedicated_error_recorded"
+	opsGatewayCapacityRejectKey  = "ops_gateway_capacity_reject"
 
 	opsUpstreamModelKey = service.OpsUpstreamModelKey
 	opsRequestTypeKey   = "ops_request_type"
@@ -1114,6 +1115,14 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		}
 
 		status := c.Writer.Status()
+		if reason, ok := opsGatewayCapacityReject(c, status); ok && ops.AcceptsIngressRejects() {
+			if !shouldSkipFinalOpsFailure(c) && !shouldSkipOpsErrorLog(c.Request.Context(), ops, "", "", c.Request.URL.Path) {
+				// The outer access logger records this admission rejection once, using
+				// the existing bounded aggregator and access log sampler.
+				middleware2.MarkIngressRejected(c, reason)
+			}
+			return
+		}
 		body := w.capturedBytes()
 		parsed := parseOpsErrorResponse(body)
 		if !parsed.StreamFailure {
@@ -1290,6 +1299,34 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 
 		enqueueOpsErrorLog(ops, entry)
 	}
+}
+
+// Preserve the existing detailed row when the same request has evidence of an
+// upstream failure (including a failed attempt before it ran out of local slots).
+func opsGatewayCapacityReject(c *gin.Context, status int) (middleware2.IngressRejectReason, bool) {
+	value, exists := c.Get(opsGatewayCapacityRejectKey)
+	reason, ok := value.(middleware2.IngressRejectReason)
+	if !exists || !ok || hasOpsUpstreamErrorContext(c) ||
+		c.GetString(service.OpsUpstreamErrorMessageKey) != "" || c.GetString(service.OpsUpstreamErrorDetailKey) != "" {
+		return "", false
+	}
+	if status == http.StatusTooManyRequests {
+		return reason, true
+	}
+	// A queue heartbeat can already have committed a 2xx status. Aggregate only
+	// a confirmed local 429 terminal frame, not another previously marked error.
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return "", false
+	}
+	streamErrs := service.GetOpsStreamErrors(c)
+	if len(streamErrs) != 1 {
+		return "", false
+	}
+	err := streamErrs[0]
+	return reason, err.Turn == 0 && err.IntendedStatus == http.StatusTooManyRequests &&
+		err.ErrType == "rate_limit_error" && !err.CountTowardsSLA && !err.RequestScoped &&
+		!err.SkipMonitoring && err.UpstreamStatus == 0 && err.UpstreamMessage == "" &&
+		err.UpstreamDetail == "" && len(err.UpstreamErrors) == 0
 }
 
 func logOpsRecoveredUpstream(c *gin.Context, ops *service.OpsService, finalStatus int) {
