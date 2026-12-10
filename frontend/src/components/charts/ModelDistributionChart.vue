@@ -166,12 +166,11 @@
         </table>
       </div>
     </div>
-    <div
-      v-else-if="activeView === 'model_distribution'"
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-    >
-      {{ t('admin.dashboard.noDataAvailable') }}
-    </div>
+    <template v-else-if="activeView === 'model_distribution'">
+      <div v-if="!modelError" class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+        {{ t('admin.dashboard.noDataAvailable') }}
+      </div>
+    </template>
 
     <div v-else-if="rankingLoading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
@@ -243,7 +242,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
@@ -270,6 +269,7 @@ const props = withDefaults(defineProps<{
   rankingTotalRequests?: number
   rankingTotalTokens?: number
   loading?: boolean
+  modelError?: boolean
   metric?: DistributionMetric
   showSourceToggle?: boolean
   showMetricToggle?: boolean
@@ -290,6 +290,7 @@ const props = withDefaults(defineProps<{
   rankingTotalRequests: 0,
   rankingTotalTokens: 0,
   loading: false,
+  modelError: false,
   metric: 'tokens',
   showSourceToggle: false,
   showMetricToggle: false,
@@ -302,16 +303,37 @@ const props = withDefaults(defineProps<{
 const expandedKey = ref<string | null>(null)
 const breakdownItems = ref<UserBreakdownItem[]>([])
 const breakdownLoading = ref(false)
+let breakdownRequest = 0
+let breakdownController: AbortController | undefined
+
+const resetBreakdown = () => {
+  breakdownRequest++
+  breakdownController?.abort()
+  breakdownController = undefined
+  expandedKey.value = null
+  breakdownItems.value = []
+  breakdownLoading.value = false
+}
+
+watch([
+  () => props.startDate,
+  () => props.endDate,
+  () => props.filters,
+  () => props.source
+], resetBreakdown, { deep: true, flush: 'sync' })
+onBeforeUnmount(resetBreakdown)
 
 const toggleBreakdown = async (type: string, id: string) => {
   const key = `${type}-${id}`
-  if (expandedKey.value === key) {
-    expandedKey.value = null
-    return
-  }
+  const wasExpanded = expandedKey.value === key
+  resetBreakdown()
+  if (wasExpanded) return
+
+  const request = breakdownRequest
+  const controller = new AbortController()
+  breakdownController = controller
   expandedKey.value = key
   breakdownLoading.value = true
-  breakdownItems.value = []
   try {
     const res = await getUserBreakdown({
       ...props.filters,
@@ -319,12 +341,15 @@ const toggleBreakdown = async (type: string, id: string) => {
       end_date: props.endDate,
       model: id,
       model_source: props.source,
-    })
-    breakdownItems.value = res.users || []
+    }, controller.signal)
+    if (request === breakdownRequest) breakdownItems.value = res.users || []
   } catch {
-    breakdownItems.value = []
+    // The row starts empty; a failed request leaves it empty.
   } finally {
-    breakdownLoading.value = false
+    if (request === breakdownRequest) {
+      breakdownController = undefined
+      breakdownLoading.value = false
+    }
   }
 }
 

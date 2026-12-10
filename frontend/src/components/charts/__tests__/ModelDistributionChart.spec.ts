@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
+import type { UserBreakdownResponse } from '@/api/admin/dashboard'
+import UserBreakdownSubTable from '../UserBreakdownSubTable.vue'
 import ModelDistributionChart from '../ModelDistributionChart.vue'
+
+const { getUserBreakdown } = vi.hoisted(() => ({ getUserBreakdown: vi.fn() }))
+vi.mock('@/api/admin/dashboard', () => ({ getUserBreakdown }))
 
 const messages: Record<string, string> = {
   'admin.dashboard.modelDistribution': 'Model Distribution',
@@ -46,6 +51,21 @@ vi.mock('vue-chartjs', () => ({
     template: '<div class="chart-data">{{ JSON.stringify(data) }}</div>',
   },
 }))
+
+function deferredBreakdown() {
+  let resolve!: (value: UserBreakdownResponse) => void
+  const promise = new Promise<UserBreakdownResponse>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+function breakdown(email: string): UserBreakdownResponse {
+  return {
+    users: [{ user_id: 1, email, requests: 2, input_tokens: 3, output_tokens: 4,
+      cache_tokens: 0, total_tokens: 7, cost: 1, actual_cost: 1, account_cost: 1 }],
+    start_date: '',
+    end_date: ''
+  }
+}
 
 describe('ModelDistributionChart', () => {
   const modelStats = [
@@ -150,6 +170,115 @@ describe('ModelDistributionChart', () => {
     expect(wrapper.findAll('tbody tr')[0].findAll('td')).toHaveLength(5)
   })
 
+  it.each([
+    ['dates', { startDate: '2026-01-02', endDate: '2026-01-03' }, { start_date: '2026-01-02', end_date: '2026-01-03' }],
+    ['filters', { filters: { group_id: 2 } }, { group_id: 2 }],
+    ['source settings', { source: 'upstream' }, { model_source: 'upstream' }]
+  ] as const)('discards in-flight breakdowns when %s change, even after reopening the same row', async (_, props, expected) => {
+    const old = deferredBreakdown()
+    const latest = deferredBreakdown()
+    getUserBreakdown.mockReset().mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise)
+    const wrapper = mount(ModelDistributionChart, {
+      props: { modelStats, upstreamModelStats: modelStats, startDate: '2026-01-01', endDate: '2026-01-01' }
+    })
+    const row = () => wrapper.get('td[title="model-a"]')
+
+    try {
+      await row().trigger('click')
+      expect(wrapper.getComponent(UserBreakdownSubTable).props('loading')).toBe(true)
+      const oldSignal = getUserBreakdown.mock.calls[0][1] as AbortSignal
+      expect(oldSignal.aborted).toBe(false)
+      await wrapper.setProps(props)
+      expect(oldSignal.aborted).toBe(true)
+      expect(wrapper.findComponent(UserBreakdownSubTable).exists()).toBe(false)
+      await row().trigger('click')
+      expect(getUserBreakdown).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: 'model-a', ...expected }),
+        expect.objectContaining({ aborted: false })
+      )
+
+      old.resolve(breakdown('previous-range'))
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('previous-range')
+      expect(wrapper.getComponent(UserBreakdownSubTable).props('loading')).toBe(true)
+
+      latest.resolve(breakdown('current-range'))
+      await flushPromises()
+      expect(wrapper.getComponent(UserBreakdownSubTable).text()).toContain('current-range')
+      expect(wrapper.getComponent(UserBreakdownSubTable).props('loading')).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('invalidates breakdowns after choosing a different model or collapsing and reopening a row', async () => {
+    const firstModel = deferredBreakdown()
+    const closed = deferredBreakdown()
+    const reopened = deferredBreakdown()
+    getUserBreakdown.mockReset()
+      .mockReturnValueOnce(firstModel.promise).mockReturnValueOnce(closed.promise).mockReturnValueOnce(reopened.promise)
+    const wrapper = mount(ModelDistributionChart, { props: { modelStats } })
+    const modelB = () => wrapper.get('td[title="model-b"]')
+
+    try {
+      await wrapper.get('td[title="model-a"]').trigger('click')
+      await modelB().trigger('click')
+      expect(getUserBreakdown.mock.calls[0][1].aborted).toBe(true)
+      const closedSignal = getUserBreakdown.mock.calls[1][1] as AbortSignal
+      expect(closedSignal.aborted).toBe(false)
+      await modelB().trigger('click')
+      expect(closedSignal.aborted).toBe(true)
+      expect(wrapper.findComponent(UserBreakdownSubTable).exists()).toBe(false)
+      await modelB().trigger('click')
+
+      firstModel.resolve(breakdown('different-model'))
+      closed.resolve(breakdown('collapsed-model'))
+      await flushPromises()
+      expect(wrapper.getComponent(UserBreakdownSubTable).props('items')).toEqual([])
+      expect(wrapper.getComponent(UserBreakdownSubTable).props('loading')).toBe(true)
+
+      reopened.resolve(breakdown('reopened-model'))
+      await flushPromises()
+      expect(wrapper.getComponent(UserBreakdownSubTable).text()).toContain('reopened-model')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('aborts a pending breakdown when the chart unmounts', async () => {
+    const pending = deferredBreakdown()
+    getUserBreakdown.mockReset().mockReturnValueOnce(pending.promise)
+    const wrapper = mount(ModelDistributionChart, { props: { modelStats } })
+
+    await wrapper.get('td[title="model-a"]').trigger('click')
+    const signal = getUserBreakdown.mock.calls[0][1] as AbortSignal
+    expect(signal.aborted).toBe(false)
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+    pending.resolve(breakdown('closed-chart'))
+    await flushPromises()
+  })
+
+  it('suppresses the empty-model state after a failed load without hiding a successful ranking', async () => {
+    const wrapper = mount(ModelDistributionChart, {
+      props: {
+        modelStats: [],
+        modelError: true,
+        enableRankingView: true,
+        rankingItems: [{ user_id: 1, email: '', username: 'example', actual_cost: 1, requests: 2, tokens: 3 }],
+        rankingTotalActualCost: 1,
+        rankingTotalRequests: 2,
+        rankingTotalTokens: 3
+      }
+    })
+
+    expect(wrapper.text()).not.toContain('No data available')
+    expect(wrapper.find('.chart-data').exists()).toBe(false)
+    await wrapper.findAll('button').find(button => button.text() === 'User Spending Ranking')!.trigger('click')
+    expect(wrapper.get('tbody').text()).toContain('example')
+    wrapper.unmount()
+  })
+
   it('uses the dashboard user label policy and renders Others with a dedicated chart color', async () => {
     const wrapper = mount(ModelDistributionChart, {
       props: {
@@ -175,6 +304,7 @@ describe('ModelDistributionChart', () => {
     expect(rankingButton).toBeTruthy()
     await rankingButton!.trigger('click')
 
+    await wrapper.setProps({ startDate: '2026-01-02', endDate: '2026-01-03' })
     const chartData = JSON.parse(wrapper.find('.chart-data').text())
     expect(chartData.labels).toEqual([
       '#1 alpha',
