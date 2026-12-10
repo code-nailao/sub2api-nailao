@@ -5595,8 +5595,8 @@
       "features": [
         "account_load_factor_quick_edit"
       ],
-      "sha256": "6be503e9c02117abde22a63fed9d1e33f7b84e118550bf6f3f64ae39512cd45c",
-      "reason": "Adds a compact load-factor cell with inherited-concurrency display, bounded integer editing, debounced nudges and the original load_factor update contract. Supports page-owned persistence and busy state so virtual row lifetimes do not duplicate writes or lose results."
+      "sha256": "32ec97420c2114775bd1a81740c45a4027fd5b3ef976484a6cefb73d17952684",
+      "reason": "Adds a compact load-factor cell with inherited-concurrency display, bounded integer editing, debounced nudges and the original load_factor update contract. Supports page-owned persistence and busy state so virtual row lifetimes do not duplicate writes or lose results. Preparing the full edit dialog flushes confirmed clicks, including clicks paused by inline text editing, without submitting unconfirmed text; edit locking prevents new changes while the dialog loads."
     },
     {
       "path": "frontend/src/features/sources/accounts/__tests__/AccountLoadFactorCell.spec.ts",
@@ -6530,8 +6530,8 @@
         "account_upstream_balance",
         "account_wallet_overview"
       ],
-      "sha256": "198784ad4a25e3df0f8dab129dd60cf5bf1bf026e18e0768d9394cbbdf644f53",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules."
+      "sha256": "23cd2ae283c76379f1bc8f93acebf6f85a6ec4709b622d8fead79ac3822ffa0e",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -6590,8 +6590,8 @@
       "features": [
         "account_load_factor_quick_edit"
       ],
-      "sha256": "500a46819ed9e2e3abd4472d3aaa9856378c84803cd1f7aaf642f1f8d7737d8b",
-      "reason": "Verifies load-factor placement immediately before priority and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount."
+      "sha256": "c00231f9a398f30a0d8a4e70d926ba09f9c8ef2da3512e6627b6f21208691818",
+      "reason": "Verifies load-factor placement immediately before priority and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount. Also verifies fresh dialog reads after quick saves, preserved pre-input click intent, single failure feedback, hidden cells, blocked duplicate edits, page disposal and pending updates from a previous page."
     },
     {
       "path": "frontend/src/views/admin/__tests__/ChannelsView.groupOrder.spec.ts",
@@ -7866,6 +7866,38 @@
       ],
       "reason": "Reuses group management capacity and usage summaries in a read-only per-group channel view, without changing shared wallet identity or accounting.",
       "sha256": "0ba6199e80eda200b8368487cf9be5eb8844c13afc44debda1d5b692c66c4cc1"
+    },
+    {
+      "path": "frontend/src/api/admin/accounts.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "f93ebaac98cba098a322ffbf2860ee0268d8b219b0b606f7f56796920b4312c7",
+      "reason": "Serializes ordinary updates to the same account within this client and captures the JSON payload at submission, so adjacent quick edits do not overlap or change while queued. Keeps the native endpoint, response and per-field payload unchanged."
+    },
+    {
+      "path": "frontend/src/api/__tests__/admin.accounts.update.spec.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "fb786c109b4e5036c612a094108af2a7d604d28c32c67c54731e68f05a7fe04d",
+      "reason": "Exercises stale full-row response snapshots to verify sequential same-account writes, independent accounts, failure propagation without retry, queue draining and immutable submitted JSON payloads including reactive nested form data."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/accountUpdateQueue.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "691bcf9ce81db3593cbc5ef7ef6e21165cd1386bfaf5c5b86164f1fb26d82f72",
+      "reason": "Provides a per-account client update queue and drain operation. Failed requests retain their original errors without blocking later work; different accounts remain concurrent and completed queue entries are released."
+    },
+    {
+      "path": "frontend/src/components/account/AccountPriorityCell.vue",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "b44f7e7ece36fe7d8fae274cade378f0b07248f2ac38959e15c373cb89848d6f",
+      "reason": "Supports page-owned priority persistence and edit locking alongside the load-factor quick editor. Exposes preparation for the full edit dialog, preserving confirmed click intent while discarding unconfirmed text without duplicate saves."
     }
   ],
   "scope": [

@@ -5,7 +5,7 @@
       :class="state.editing || dirty
         ? 'border-primary-300 bg-primary-50/70 dark:border-primary-700 dark:bg-primary-900/20'
         : 'border-transparent hover:border-gray-200 hover:bg-gray-50 dark:hover:border-dark-600 dark:hover:bg-dark-700/60'"
-      :aria-busy="busy"
+      :aria-busy="isSaving"
     >
       <button
         type="button"
@@ -53,7 +53,7 @@
         @click="startEditing"
       >
         {{ effectiveValue }}
-        <span v-if="busy" class="absolute -right-0.5 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-primary-500" data-testid="account-load-factor-saving" />
+        <span v-if="isSaving" class="absolute -right-0.5 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-primary-500" data-testid="account-load-factor-saving" />
       </button>
 
       <button
@@ -105,6 +105,7 @@ const props = defineProps<{
   // Virtualized tables own persistence and row updates beyond cell lifetime.
   persist?: (id: number, value: number | null) => Promise<Account>
   saving?: boolean
+  editLocked?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'updated', account: Account): void
@@ -128,12 +129,14 @@ const newEditor = (account: LoadFactorAccount): EditorState => ({
 // A's first write settles, otherwise an older PUT could overwrite a newer one.
 const inFlightEditors = new Map<number, EditorState>()
 const state = ref(newEditor(props.account))
-const busy = computed(() => state.value.saving || props.saving === true)
+const isSaving = computed(() => state.value.saving || props.saving === true)
+const busy = computed(() => isSaving.value || props.editLocked === true)
 const inputRef = ref<HTMLInputElement | null>(null)
 const inheritedValue = computed(() => props.account.concurrency > 0 ? props.account.concurrency : 1)
 const effectiveValue = computed(() => state.value.draft ?? inheritedValue.value)
 const dirty = computed(() => state.value.draft !== state.value.baseline)
 let pending: SaveIntent | null = null
+let pausedClick: SaveIntent | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 let disposed = false
 
@@ -172,6 +175,7 @@ const flushPending = () => {
 }
 
 const scheduleSave = () => {
+  pausedClick = null
   clearPending()
   if (!dirty.value) return
   pending = { editor: state.value, value: state.value.draft }
@@ -182,6 +186,7 @@ watch(() => [props.account.id, props.account.load_factor] as const, ([id]) => {
   if (id !== state.value.id) {
     // Retain already-confirmed +/- clicks, always against their original ID.
     // Uncommitted text is discarded when the row changes identity.
+    pausedClick = null
     flushPending()
     state.value = inFlightEditors.get(id) ?? newEditor(props.account)
     return
@@ -202,6 +207,7 @@ const parseInput = (): number | null | undefined => {
 }
 
 const cancelInput = () => {
+  pausedClick = null
   clearPending()
   state.value.editing = false
   state.value.draft = state.value.baseline
@@ -225,13 +231,14 @@ const step = (delta: number) => {
 }
 
 const startEditing = async () => {
-  if (busy.value) return
+  if (busy.value || state.value.editing) return
+  pausedClick = pending
   clearPending()
   const editor = state.value
   editor.input = editor.draft === null ? '' : String(editor.draft)
   editor.editing = true
   await nextTick()
-  if (disposed || state.value !== editor || !editor.editing) return
+  if (disposed || state.value !== editor || !editor.editing || busy.value) return
   inputRef.value?.focus()
   inputRef.value?.select()
 }
@@ -247,11 +254,24 @@ const commitInput = () => {
   if (!state.value.editing || busy.value) return
   const value = parseInput()
   if (value === undefined) return rejectInput()
+  pausedClick = null
   state.value.editing = false
   state.value.draft = value
   clearPending()
   void save({ editor: state.value, value })
 }
+
+const prepareForEdit = () => {
+  if (!state.value.editing) return flushPending()
+  const confirmed = pausedClick
+  cancelInput()
+  if (confirmed) {
+    state.value.draft = confirmed.value
+    void save(confirmed)
+  }
+}
+
+defineExpose({ prepareForEdit })
 
 onBeforeUnmount(() => {
   // Flush only the confirmed click intent; typing is not an implicit commit.

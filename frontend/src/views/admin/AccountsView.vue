@@ -400,8 +400,11 @@
           </template>
           <template #cell-priority="{ row }">
             <AccountPriorityCell
+              :ref="cell => registerQuickEditCell('priority', row.id, cell)"
               :account="row"
-              @updated="handleAccountUpdated"
+              :saving="accountQuickSaves.priority.has(row.id)"
+              :persist="persistPriority"
+              :edit-locked="isQuickEditLocked(row.id)"
               @error="(message: string) => appStore.showError(message)"
             />
           </template>
@@ -413,9 +416,11 @@
           </template>
           <template #cell-load_factor="{ row }">
             <AccountLoadFactorCell
+              :ref="cell => registerQuickEditCell('load_factor', row.id, cell)"
               :account="row"
-              :saving="savingLoadFactors.has(row.id)"
+              :saving="accountQuickSaves.load_factor.has(row.id)"
               :persist="persistLoadFactor"
+              :edit-locked="isQuickEditLocked(row.id)"
               @error="(message: string) => appStore.showError(message)"
             />
           </template>
@@ -469,7 +474,14 @@
           </template>
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
-              <button @click="handleEdit(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400">
+              <!-- Keep focus in an inline input until handleEdit discards its unconfirmed text. -->
+              <button
+                @pointerdown.prevent
+                @click="handleEdit(row)"
+                :disabled="openingEditAccount !== null"
+                :aria-busy="openingEditAccount === row.id"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+              >
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" /></svg>
                 <span class="text-xs">{{ t('common.edit') }}</span>
               </button>
@@ -567,6 +579,7 @@ import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
 import AccountPriorityCell from '@/components/account/AccountPriorityCell.vue'
 import AccountLoadFactorCell from '@/features/sources/accounts/AccountLoadFactorCell.vue'
+import { drainAccountUpdates } from '@/features/sources/accounts/accountUpdateQueue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
@@ -1966,11 +1979,41 @@ const loadAccountDetails = async (account: Pick<AccountListItem, 'id'>): Promise
   }
 }
 
-const handleEdit = async (a: AccountListItem) => {
-  const account = await loadAccountDetails(a)
-  if (!account) return
-  edAcc.value = account
-  showEdit.value = true
+type QuickEditField = 'priority' | 'load_factor'
+type QuickEditCell = { prepareForEdit: () => void }
+const openingEditAccount = ref<number | null>(null)
+const quickEditCells: Record<QuickEditField, Map<number, QuickEditCell>> = {
+  priority: new Map(),
+  load_factor: new Map()
+}
+const registerQuickEditCell = (field: QuickEditField, id: number, instance: unknown) => {
+  const cell = instance as QuickEditCell | null
+  if (typeof cell?.prepareForEdit === 'function') quickEditCells[field].set(id, cell)
+  else quickEditCells[field].delete(id)
+}
+const isQuickEditLocked = (id: number) =>
+  openingEditAccount.value === id || (showEdit.value && edAcc.value?.id === id)
+
+const handleEdit = async (row: AccountListItem) => {
+  if (openingEditAccount.value !== null || showEdit.value) return
+  const id = row.id
+  openingEditAccount.value = id
+  try {
+    // Flush confirmed clicks before taking the edit form's account snapshot.
+    // A failed quick save already shows its error and must not block editing.
+    quickEditCells.priority.get(id)?.prepareForEdit()
+    quickEditCells.load_factor.get(id)?.prepareForEdit()
+    await Promise.allSettled([accountQuickSaves.priority.get(id), accountQuickSaves.load_factor.get(id)])
+    // An update queued before this page mounted can still be in flight.
+    await drainAccountUpdates(id)
+    if (openingEditAccount.value !== id) return
+    const account = await loadAccountDetails(row)
+    if (!account || openingEditAccount.value !== id) return
+    edAcc.value = account
+    showEdit.value = true
+  } finally {
+    if (openingEditAccount.value === id) openingEditAccount.value = null
+  }
 }
 const openMenu = (a: Account, e: MouseEvent) => {
   menu.acc = a
@@ -2384,28 +2427,30 @@ const handleAccountUpdated = (updatedAccount: Account) => {
 }
 
 // Keep writes owned by the page when a virtual row or hidden column unmounts.
-const savingLoadFactors = reactive(new Set<number>())
-const loadFactorSaves = new Map<number, Promise<Account>>()
-const persistLoadFactor = (id: number, value: number | null): Promise<Account> => {
-  const pending = loadFactorSaves.get(id)
+const accountQuickSaves: Record<QuickEditField, Map<number, Promise<Account>>> = {
+  priority: reactive(new Map()),
+  load_factor: reactive(new Map())
+}
+const persistQuickEdit = (field: QuickEditField, id: number, value: number): Promise<Account> => {
+  const saves = accountQuickSaves[field]
+  const pending = saves.get(id)
   if (pending) return pending
-  savingLoadFactors.add(id)
-  const request = adminAPI.accounts.update(id, { load_factor: value ?? 0 })
+  const request = adminAPI.accounts.update(id, { [field]: value })
     .then(updated => {
       handleAccountUpdated(updated)
       return updated
     })
     .catch((error: unknown) => {
-      appStore.showError(extractApiErrorMessage(error, t('admin.accounts.loadFactorQuick.failed')))
+      const fallback = field === 'priority' ? 'admin.accounts.priorityQuick.failed' : 'admin.accounts.loadFactorQuick.failed'
+      appStore.showError(extractApiErrorMessage(error, t(fallback)))
       throw error
     })
-    .finally(() => {
-      loadFactorSaves.delete(id)
-      savingLoadFactors.delete(id)
-    })
-  loadFactorSaves.set(id, request)
+    .finally(() => { saves.delete(id) })
+  saves.set(id, request)
   return request
 }
+const persistPriority = (id: number, value: number) => persistQuickEdit('priority', id, value)
+const persistLoadFactor = (id: number, value: number | null) => persistQuickEdit('load_factor', id, value ?? 0)
 const syncUpstreamGroup = async (account: AccountListItem) => {
   if (syncingUpstreamGroup.has(account.id)) return
   syncingUpstreamGroup.add(account.id)
@@ -2740,6 +2785,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  openingEditAccount.value = null
   upstreamBillingRateAbortController?.abort()
   if (usageBatchFlushTimer !== null) {
     clearTimeout(usageBatchFlushTimer)

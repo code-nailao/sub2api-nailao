@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
+import { enqueueAccountUpdate } from '@/features/sources/accounts/accountUpdateQueue'
 import type { Account } from '@/types'
 
-const { listAccounts, updateAccount, showError } = vi.hoisted(() => ({
+const { listAccounts, getAccount, updateAccount, showError } = vi.hoisted(() => ({
   listAccounts: vi.fn(),
+  getAccount: vi.fn(),
   updateAccount: vi.fn(),
   showError: vi.fn()
 }))
@@ -14,6 +16,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
       list: listAccounts,
+      getById: getAccount,
       update: updateAccount,
       listWithEtag: vi.fn(),
       getBatchTodayStats: vi.fn().mockResolvedValue({ stats: {} }),
@@ -53,9 +56,11 @@ const DataTableStub = {
         {{ column.sortable ? 'sortable' : 'fixed' }}
       </span>
       <button data-test="sort-priority" @click="$emit('sort', 'priority', 'desc')" />
-      <template v-if="columns.some(column => column.key === 'load_factor')">
-        <slot v-for="row in data" :key="row.id" name="cell-load_factor" :row="row" />
-      </template>
+      <div v-for="row in data" :key="row.id">
+        <slot v-if="columns.some(column => column.key === 'load_factor')" name="cell-load_factor" :row="row" />
+        <slot v-if="columns.some(column => column.key === 'priority')" name="cell-priority" :row="row" />
+        <slot name="cell-actions" :row="row" />
+      </div>
     </div>
   `
 }
@@ -85,7 +90,16 @@ function mountView() {
         ErrorPassthroughRulesModal: true,
         TLSFingerprintProfilesModal: true,
         CreateAccountModal: true,
-        EditAccountModal: true,
+        EditAccountModal: {
+          props: ['show', 'account'],
+          emits: ['close'],
+          template: `
+            <div v-if="show" data-test="edit-modal">
+              <span data-test="edit-detail">{{ account.priority }}:{{ account.load_factor }}</span>
+              <button data-test="close-edit" @click="$emit('close')" />
+            </div>
+          `
+        },
         BulkEditAccountModal: true,
         PlatformTypeBadge: true,
         AccountCapacityCell: true,
@@ -101,9 +115,29 @@ function mountView() {
   })
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((ok, fail) => { resolve = ok; reject = fail })
+  return { promise, resolve, reject }
+}
+
+function setUpAccount() {
+  const account = { id: 7, name: 'Example', platform: 'openai', type: 'apikey',
+    status: 'active', schedulable: true, concurrency: 8, load_factor: 4, priority: 3,
+    group_ids: [], extra: {} } as Account
+  listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+  getAccount.mockResolvedValue(account)
+  return account
+}
+
+const editButton = (wrapper: ReturnType<typeof mountView>) =>
+  wrapper.findAll('button').find(button => button.text() === 'common.edit')!
+
 describe('admin AccountsView scheduling column preferences', () => {
   beforeEach(() => {
     localStorage.clear()
+    getAccount.mockReset()
     updateAccount.mockReset()
     showError.mockReset()
     listAccounts.mockReset().mockResolvedValue({
@@ -181,10 +215,7 @@ describe('admin AccountsView scheduling column preferences', () => {
   })
 
   it.each([false, true])('keeps a pending load factor save owned by the page across column remounts (failure: %s)', async failure => {
-    const account = { id: 7, name: 'Example', platform: 'openai', type: 'apikey',
-      status: 'active', schedulable: true, concurrency: 8, load_factor: 4, priority: 3,
-      group_ids: [], extra: {} } as Account
-    listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+    const account = setUpAccount()
     let resolve!: (value: Account) => void
     let reject!: (error: Error) => void
     updateAccount.mockReturnValue(new Promise<Account>((ok, fail) => { resolve = ok; reject = fail }))
@@ -217,6 +248,200 @@ describe('admin AccountsView scheduling column preferences', () => {
       expect(showError).toHaveBeenCalledTimes(failure ? 1 : 0)
       expect(updateAccount).toHaveBeenCalledTimes(1)
     } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('flushes both confirmed clicks and waits for both saves before reading fresh edit values', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const account = setUpAccount()
+    const prioritySave = deferred<Account>()
+    const loadFactorSave = deferred<Account>()
+    const detail = deferred<Account>()
+    updateAccount.mockImplementation((_id, updates) =>
+      'priority' in updates ? prioritySave.promise : loadFactorSave.promise
+    )
+    getAccount.mockReturnValueOnce(detail.promise)
+    const wrapper = mountView()
+    await flushPromises()
+
+    try {
+      const priority = () => wrapper.get('[data-testid="account-priority-increment"]')
+      const loadFactor = () => wrapper.get('[data-testid="account-load-factor-increment"]')
+      await priority().trigger('click')
+      await loadFactor().trigger('click')
+      expect(updateAccount).not.toHaveBeenCalled()
+
+      await editButton(wrapper).trigger('click')
+      expect(updateAccount).toHaveBeenCalledTimes(2)
+      expect(updateAccount).toHaveBeenCalledWith(7, { priority: 4 })
+      expect(updateAccount).toHaveBeenCalledWith(7, { load_factor: 5 })
+      expect(getAccount).not.toHaveBeenCalled()
+      expect(editButton(wrapper).attributes('aria-busy')).toBe('true')
+      expect(wrapper.find('[data-test="edit-modal"]').exists()).toBe(false)
+
+      prioritySave.resolve({ ...account, priority: 4 })
+      await flushPromises()
+      expect(getAccount).not.toHaveBeenCalled()
+
+      const saved = { ...account, priority: 4, load_factor: 5 }
+      loadFactorSave.resolve(saved)
+      await flushPromises()
+      expect(getAccount).toHaveBeenCalledTimes(1)
+      expect(getAccount).toHaveBeenCalledWith(7)
+      expect(priority().attributes('disabled')).toBeDefined()
+      expect(loadFactor().attributes('disabled')).toBeDefined()
+      await priority().trigger('click')
+      await editButton(wrapper).trigger('click')
+
+      detail.resolve(saved)
+      await flushPromises()
+      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('4:5')
+      expect(priority().attributes('disabled')).toBeDefined()
+      expect(loadFactor().attributes('disabled')).toBeDefined()
+      await vi.advanceTimersByTimeAsync(450)
+      expect(getAccount).toHaveBeenCalledTimes(1)
+      expect(updateAccount).toHaveBeenCalledTimes(2)
+      expect(showError).not.toHaveBeenCalled()
+      await wrapper.get('[data-test="close-edit"]').trigger('click')
+      expect(priority().attributes('disabled')).toBeUndefined()
+      expect(loadFactor().attributes('disabled')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    ['priority', 'admin.accounts.columns.priority', { priority: 4 }],
+    ['load-factor', 'admin.accounts.loadFactor', { load_factor: 5 }]
+  ] as const)('opens with server values after a detached %s save fails once', async (field, label, payload) => {
+    setUpAccount()
+    const request = deferred<Account>()
+    updateAccount.mockReturnValueOnce(request.promise)
+    const wrapper = mountView()
+    await flushPromises()
+
+    try {
+      await wrapper.get(`[data-testid="account-${field}-increment"]`).trigger('click')
+      await wrapper.get('button[title="admin.accounts.moreActions"]').trigger('click')
+      await wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
+      expect(wrapper.find(`[data-testid="account-${field}-cell"]`).exists()).toBe(false)
+      expect(updateAccount).toHaveBeenCalledWith(7, payload)
+
+      await editButton(wrapper).trigger('click')
+      expect(getAccount).not.toHaveBeenCalled()
+      request.reject(new Error('Save failed'))
+      await flushPromises()
+      expect(showError).toHaveBeenCalledTimes(1)
+      expect(showError).toHaveBeenCalledWith('Save failed')
+      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('3:4')
+      expect(updateAccount).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['priority', 'load-factor'])('does not submit unconfirmed %s text when opening the edit modal', async field => {
+    setUpAccount()
+    const wrapper = mountView()
+    await flushPromises()
+
+    try {
+      await wrapper.get(`[data-testid="account-${field}-value"]`).trigger('click')
+      await wrapper.get(`[data-testid="account-${field}-input"]`).setValue('99')
+      const pointerDown = new Event('pointerdown', { bubbles: true, cancelable: true })
+      expect(editButton(wrapper).element.dispatchEvent(pointerDown)).toBe(false)
+      await editButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(wrapper.find(`[data-testid="account-${field}-input"]`).exists()).toBe(false)
+      expect(updateAccount).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('3:4')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    ['priority', { priority: 4 }, '4:4'],
+    ['load-factor', { load_factor: 5 }, '3:5']
+  ] as const)('preserves the earlier %s click when taking unconfirmed text to the edit modal', async (field, payload, detail) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const account = setUpAccount()
+    const save = deferred<Account>()
+    let saved = account
+    updateAccount.mockImplementationOnce(async () => {
+      saved = await save.promise
+      return saved
+    })
+    getAccount.mockImplementation(async () => saved)
+    const wrapper = mountView()
+    await flushPromises()
+
+    try {
+      await wrapper.get(`[data-testid="account-${field}-increment"]`).trigger('click')
+      await wrapper.get(`[data-testid="account-${field}-value"]`).trigger('click')
+      await wrapper.get(`[data-testid="account-${field}-input"]`).setValue('99')
+      expect(updateAccount).not.toHaveBeenCalled()
+
+      await editButton(wrapper).trigger('click')
+      expect(updateAccount).toHaveBeenCalledTimes(1)
+      expect(updateAccount).toHaveBeenCalledWith(7, payload)
+      expect(getAccount).not.toHaveBeenCalled()
+      save.resolve({ ...account, ...payload })
+      await flushPromises()
+
+      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe(detail)
+      await vi.advanceTimersByTimeAsync(450)
+      expect(updateAccount).toHaveBeenCalledTimes(1)
+    } finally {
+      save.resolve(account)
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not start a detail read after leaving the page while a quick save is pending', async () => {
+    const account = setUpAccount()
+    const request = deferred<Account>()
+    updateAccount.mockReturnValueOnce(request.promise)
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-priority-increment"]').trigger('click')
+    await editButton(wrapper).trigger('click')
+    expect(getAccount).not.toHaveBeenCalled()
+    wrapper.unmount()
+
+    request.resolve({ ...account, priority: 4 })
+    await flushPromises()
+    expect(updateAccount).toHaveBeenCalledTimes(1)
+    expect(getAccount).not.toHaveBeenCalled()
+  })
+
+  it('waits for same-account writes queued before this page mounted', async () => {
+    const account = setUpAccount()
+    const request = deferred<Account>()
+    let saved = account
+    const queued = enqueueAccountUpdate(account.id, async () => {
+      saved = await request.promise
+      return saved
+    })
+    getAccount.mockImplementation(async () => saved)
+    const wrapper = mountView()
+    await flushPromises()
+
+    try {
+      await editButton(wrapper).trigger('click')
+      expect(getAccount).not.toHaveBeenCalled()
+      request.resolve({ ...account, load_factor: 8 })
+      await queued
+      await flushPromises()
+      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('3:8')
+      expect(updateAccount).not.toHaveBeenCalled()
+    } finally {
+      request.resolve(account)
+      await queued
       wrapper.unmount()
     }
   })
