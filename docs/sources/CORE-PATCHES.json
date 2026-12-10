@@ -7919,8 +7919,8 @@
       "features": [
         "admin_dashboard_resilience"
       ],
-      "sha256": "e167c68cb09309ebcc07850aee121b3d09a2aa0dbed76ced0270183014668c78",
-      "reason": "Passes optional AbortSignal values through existing dashboard requests so obsolete charts and leaving-page loads can be cancelled without changing API payloads."
+      "sha256": "64dceb06b1c71de41eeedeac435439bf00da5e7db07a2d8f9501afe76dcdd45d",
+      "reason": "Passes optional AbortSignal values through existing dashboard requests so obsolete charts and leaving-page loads can be cancelled without changing API payloads. Uses a two-minute timeout only for the five heavy statistics endpoints while retaining the overview and shared client default."
     },
     {
       "path": "frontend/src/components/charts/ModelDistributionChart.vue",
@@ -7953,6 +7953,14 @@
       ],
       "sha256": "b8cabb5f8f9f136b9713afa43ddff9720155f16a07d6dc0e398bb9d7dd69de56",
       "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior."
+    },
+    {
+      "path": "frontend/src/api/__tests__/admin.dashboard.timeout.spec.ts",
+      "features": [
+        "admin_dashboard_resilience"
+      ],
+      "sha256": "967359e559beea4cc9cc1550068df4fb6d1c2738860cb7a5d590d6d25a260600",
+      "reason": "Verifies per-endpoint two-minute statistics timeout, cancellation propagation, unchanged overview defaults and manual retry after timeout."
     }
   ],
   "scope": [

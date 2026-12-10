@@ -16,6 +16,9 @@ import type {
   UsageRequestType
 } from '@/types'
 
+// Give usage aggregation more time without extending the overview's timeout.
+const DASHBOARD_STATISTICS_TIMEOUT_MS = 120_000
+
 /**
  * Get dashboard statistics
  * @returns Dashboard statistics including users, keys, accounts, and token usage
@@ -73,7 +76,11 @@ export interface TrendResponse {
  * @returns Usage trend data
  */
 export async function getUsageTrend(params?: TrendParams, signal?: AbortSignal): Promise<TrendResponse> {
-  const { data } = await apiClient.get<TrendResponse>('/admin/dashboard/trend', { params, signal })
+  const { data } = await apiClient.get<TrendResponse>('/admin/dashboard/trend', {
+    params,
+    signal,
+    timeout: DASHBOARD_STATISTICS_TIMEOUT_MS
+  })
   return data
 }
 
@@ -105,7 +112,11 @@ export interface ModelStatsResponse {
  * @returns Model usage statistics
  */
 export async function getModelStats(params?: ModelStatsParams, signal?: AbortSignal): Promise<ModelStatsResponse> {
-  const { data } = await apiClient.get<ModelStatsResponse>('/admin/dashboard/models', { params, signal })
+  const { data } = await apiClient.get<ModelStatsResponse>('/admin/dashboard/models', {
+    params,
+    signal,
+    timeout: DASHBOARD_STATISTICS_TIMEOUT_MS
+  })
   return data
 }
 
@@ -191,9 +202,14 @@ export interface UserBreakdownResponse {
   end_date: string
 }
 
-export async function getUserBreakdown(params: UserBreakdownParams): Promise<UserBreakdownResponse> {
+export async function getUserBreakdown(
+  params: UserBreakdownParams,
+  signal?: AbortSignal
+): Promise<UserBreakdownResponse> {
   const { data } = await apiClient.get<UserBreakdownResponse>('/admin/dashboard/user-breakdown', {
-    params
+    params,
+    signal,
+    timeout: DASHBOARD_STATISTICS_TIMEOUT_MS
   })
   return data
 }
@@ -265,7 +281,8 @@ export async function getUserUsageTrend(
 ): Promise<UserTrendResponse> {
   const { data } = await apiClient.get<UserTrendResponse>('/admin/dashboard/users-trend', {
     params,
-    signal
+    signal,
+    timeout: DASHBOARD_STATISTICS_TIMEOUT_MS
   })
   return data
 }
@@ -281,7 +298,8 @@ export async function getUserSpendingRanking(
 ): Promise<UserSpendingRankingResponse> {
   const { data } = await apiClient.get<UserSpendingRankingResponse>('/admin/dashboard/users-ranking', {
     params,
-    signal
+    signal,
+    timeout: DASHBOARD_STATISTICS_TIMEOUT_MS
   })
   return data
 }
