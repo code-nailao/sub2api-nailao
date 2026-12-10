@@ -186,10 +186,16 @@ describe('ModelDistributionChart', () => {
     try {
       await row().trigger('click')
       expect(wrapper.getComponent(UserBreakdownSubTable).props('loading')).toBe(true)
+      const oldSignal = getUserBreakdown.mock.calls[0][1] as AbortSignal
+      expect(oldSignal.aborted).toBe(false)
       await wrapper.setProps(props)
+      expect(oldSignal.aborted).toBe(true)
       expect(wrapper.findComponent(UserBreakdownSubTable).exists()).toBe(false)
       await row().trigger('click')
-      expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'model-a', ...expected }))
+      expect(getUserBreakdown).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: 'model-a', ...expected }),
+        expect.objectContaining({ aborted: false })
+      )
 
       old.resolve(breakdown('previous-range'))
       await flushPromises()
@@ -217,7 +223,11 @@ describe('ModelDistributionChart', () => {
     try {
       await wrapper.get('td[title="model-a"]').trigger('click')
       await modelB().trigger('click')
+      expect(getUserBreakdown.mock.calls[0][1].aborted).toBe(true)
+      const closedSignal = getUserBreakdown.mock.calls[1][1] as AbortSignal
+      expect(closedSignal.aborted).toBe(false)
       await modelB().trigger('click')
+      expect(closedSignal.aborted).toBe(true)
       expect(wrapper.findComponent(UserBreakdownSubTable).exists()).toBe(false)
       await modelB().trigger('click')
 
@@ -233,6 +243,20 @@ describe('ModelDistributionChart', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('aborts a pending breakdown when the chart unmounts', async () => {
+    const pending = deferredBreakdown()
+    getUserBreakdown.mockReset().mockReturnValueOnce(pending.promise)
+    const wrapper = mount(ModelDistributionChart, { props: { modelStats } })
+
+    await wrapper.get('td[title="model-a"]').trigger('click')
+    const signal = getUserBreakdown.mock.calls[0][1] as AbortSignal
+    expect(signal.aborted).toBe(false)
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+    pending.resolve(breakdown('closed-chart'))
+    await flushPromises()
   })
 
   it('suppresses the empty-model state after a failed load without hiding a successful ranking', async () => {

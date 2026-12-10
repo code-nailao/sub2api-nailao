@@ -304,9 +304,12 @@ const expandedKey = ref<string | null>(null)
 const breakdownItems = ref<UserBreakdownItem[]>([])
 const breakdownLoading = ref(false)
 let breakdownRequest = 0
+let breakdownController: AbortController | undefined
 
 const resetBreakdown = () => {
   breakdownRequest++
+  breakdownController?.abort()
+  breakdownController = undefined
   expandedKey.value = null
   breakdownItems.value = []
   breakdownLoading.value = false
@@ -327,6 +330,8 @@ const toggleBreakdown = async (type: string, id: string) => {
   if (wasExpanded) return
 
   const request = breakdownRequest
+  const controller = new AbortController()
+  breakdownController = controller
   expandedKey.value = key
   breakdownLoading.value = true
   try {
@@ -336,12 +341,15 @@ const toggleBreakdown = async (type: string, id: string) => {
       end_date: props.endDate,
       model: id,
       model_source: props.source,
-    })
+    }, controller.signal)
     if (request === breakdownRequest) breakdownItems.value = res.users || []
   } catch {
     // The row starts empty; a failed request leaves it empty.
   } finally {
-    if (request === breakdownRequest) breakdownLoading.value = false
+    if (request === breakdownRequest) {
+      breakdownController = undefined
+      breakdownLoading.value = false
+    }
   }
 }
 

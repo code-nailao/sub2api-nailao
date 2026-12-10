@@ -7927,16 +7927,16 @@
       "features": [
         "admin_dashboard_resilience"
       ],
-      "sha256": "e19b2f91472c45721234278bb999cea74f1574997b01a70fdbb6a1251b208016",
-      "reason": "Distinguishes failed initial model loading from a successful empty distribution while preserving the independently available spending ranking. Clears expanded user breakdowns on filter changes and ignores stale responses while preserving the selected chart tab."
+      "sha256": "00dce426e8bb335fda7e6e6f3111768d869dd4319e49312c086a19c2ae81e046",
+      "reason": "Distinguishes failed initial model loading from a successful empty distribution while preserving the independently available spending ranking. Clears expanded user breakdowns on filter changes and ignores stale responses while preserving the selected chart tab. Cancels obsolete breakdown requests on context changes, collapse and unmount."
     },
     {
       "path": "frontend/src/components/charts/__tests__/ModelDistributionChart.spec.ts",
       "features": [
         "admin_dashboard_resilience"
       ],
-      "sha256": "98119e5c900ec1703b80771373cae34227e302dc83a4fbb6637d42e7ba3e38bd",
-      "reason": "Verifies model failure does not appear as empty usage and does not hide a successful spending ranking. Covers obsolete breakdown responses after dates, filters, source or expanded rows change."
+      "sha256": "92c97a951114e6a5f7d4ffd16ea371d1afece382028cd8bdb9260e88966cab0a",
+      "reason": "Verifies model failure does not appear as empty usage and does not hide a successful spending ranking. Covers obsolete breakdown responses after dates, filters, source or expanded rows change. Cancels obsolete breakdown requests on context changes, collapse and unmount."
     },
     {
       "path": "frontend/src/views/admin/DashboardView.vue",
