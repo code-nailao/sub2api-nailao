@@ -38,6 +38,17 @@ func studioRegistryReadPath(u *url.URL) bool {
 	return u.RawPath == "" && u.RawQuery == "" && (u.Path == mainGroupListPath || mainGroupModelsPath.MatchString(u.Path))
 }
 
+func (s *Server) leaseMainAPI() (string, *http.Client, func()) {
+	if s.MainOrigins != nil {
+		return s.MainOrigins.lease(false)
+	}
+	origin := s.SubOrigin
+	if s.InternalSubOrigin != "" {
+		origin = s.InternalSubOrigin
+	}
+	return origin, s.AuthClient, func() {}
+}
+
 // mainAPI accepts only fixed internal paths constructed by this service. Credentials
 // never follow redirects, and forwarded client IP is accepted only from configured proxy peers.
 func (s *Server) mainAPI(r *http.Request, method, path string, body any, idempotency string, target any) error {
@@ -56,10 +67,8 @@ func (s *Server) mainAPI(r *http.Request, method, path string, body any, idempot
 		}
 		buf = bytes.NewReader(b)
 	}
-	origin := s.SubOrigin
-	if s.InternalSubOrigin != "" {
-		origin = s.InternalSubOrigin
-	}
+	origin, mainClient, release := s.leaseMainAPI()
+	defer release()
 	req, e := http.NewRequestWithContext(ctx, method, origin+path, buf)
 	if e != nil {
 		return ErrTransport
@@ -73,13 +82,18 @@ func (s *Server) mainAPI(r *http.Request, method, path string, body any, idempot
 	if idempotency != "" {
 		req.Header.Set("Idempotency-Key", idempotency)
 	}
+	// Keep the application idempotency key, but prevent net/http from
+	// replaying a write with a JSON body after an ambiguous connection error.
+	if method != http.MethodGet {
+		req.GetBody = nil
+	}
 	if e = s.forwardClient(r, req); e != nil {
 		return e
 	}
 	// Main owns session signature, expiry, revocation and optional IP/UA binding.
 	// A bnd claim can exist while Main has binding disabled; checking it here
 	// would reject native-valid sessions after a network or browser change.
-	client := *s.AuthClient
+	client := *mainClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	res, e := client.Do(req)
 	if e != nil {
@@ -172,10 +186,8 @@ func (s *Server) gatewayModels(r *http.Request, key, prefix string) ([]string, e
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	origin := s.SubOrigin
-	if s.InternalSubOrigin != "" {
-		origin = s.InternalSubOrigin
-	}
+	origin, mainClient, release := s.leaseMainAPI()
+	defer release()
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, origin+prefix+"/models", nil)
 	if e != nil {
 		return nil, ErrTransport
@@ -186,7 +198,7 @@ func (s *Server) gatewayModels(r *http.Request, key, prefix string) ([]string, e
 	if e = s.forwardClient(r, req); e != nil {
 		return nil, e
 	}
-	client := *s.AuthClient
+	client := *mainClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	res, e := client.Do(req)
 	if e != nil {

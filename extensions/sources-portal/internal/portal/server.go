@@ -22,6 +22,7 @@ var hashedPortalAsset = regexp.MustCompile(`^/home-assets/assets/[A-Za-z0-9_-]+-
 
 type Server struct {
 	InternalSubOrigin string
+	MainOrigins       *MainOrigins
 	TrustedProxies    []netip.Prefix
 	Studio            *StudioService
 	StudioURL         string

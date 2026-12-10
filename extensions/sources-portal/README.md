@@ -139,12 +139,30 @@ Portal 的状态目录由进程锁保证单写者，新进程要等旧进程退�
 ```
 
 - 与正常启动共用配置校验，失败信息一致：先校验各环境变量、master.key 与钱包桥密钥文件的权限和格式、`PORTAL_HOME_DIR/index.html`、`STUDIO_CONFIG_FILE`，再读取状态。正常启动也只在这些配置全部通过后才获取状态锁、初始化存储或执行迁移，配置错误不会改写中断任务或旧版状态。
-- 状态校验包含正常启动会读取的文件——`sources.json`（含用当前密钥解密每条来源）、`account-bindings.json`、`intelligence/state.json`（含解密监测 Key）、设置 `PORTAL_HOME_DIR` 时的 `home.json`、设置 `STUDIO_CONFIG_FILE` 时的 `studio-bindings.json`、`studio-registry.json`、`studio-custom.json`。不存在的状态文件按正常启动的方式视为空状态。
+- 状态校验包含正常启动会读取的文件——启用内部主站切换时的 `main-origin.json`，以及 `sources.json`（含用当前密钥解密每条来源）、`account-bindings.json`、`intelligence/state.json`（含解密监测 Key）、设置 `PORTAL_HOME_DIR` 时的 `home.json`、设置 `STUDIO_CONFIG_FILE` 时的 `studio-bindings.json`、`studio-registry.json`、`studio-custom.json`。不存在的状态文件按正常启动的方式视为空状态。
 - `PORTAL_DATA_DIR` 指向缺失路径时，正常启动会在绑定监听地址后创建目录。`-check-config` 要求目录已经存在，可以为空。路径指向普通文件、命名管道或无法解析的符号链接时，两种模式都会在写入状态前报同一配置错误。
 - `STUDIO_CONFIG_FILE` 须指向可读普通文件。两种模式都会拒绝命名管道等非普通文件并返回配置错误。
 - 两种启动模式都在打开状态前检查 `PORTAL_LISTEN` 的 `host:port` 格式。主机部分可以留空，也可以填写 IP 或合法主机名。端口必须填写十进制数字，范围为 0 至 65535。正常启动先绑定监听地址，绑定成功后才获取状态锁和恢复状态。HTTP 服务在状态初始化完成后开始处理请求。
 - 刻意不做：不取也不等待进程锁，不建目录，不写、改名、改权限或删除任何文件（启动迁移和中断任务的改写只校验输入、不落盘），不监听端口，不启动 worker，不访问网络。状态目录和密钥文件只读挂载时也能运行。旧进程运行中原子替换文件，检查期间读取是安全的。
 - 检查成功时 stdout 只输出一行 `SOURCES_PORTAL_CONFIG_OK`，退出码 0。检查失败时 stderr 输出一行错误信息，退出码 1。两种启动模式的配置错误使用相同消息，且不输出密钥或变量值。其他参数输出用法，退出码 2。
+
+## 不停 Portal 切换内部主站入口
+
+默认行为不变：`SUB_INTERNAL_ORIGIN` 仍是启动时的内部入口。部署时可额外配置 `SUB_INTERNAL_ORIGIN_CANDIDATES`（最多八个用逗号分隔的准确入口），启用本机切换。候选使用 `http://PRIVATE_IP:PORT`，只接受规范写法的私网或回环 IP 及显式端口，不接受 DNS、重定向或路径。显式配置和验证的是内网中由运维控制的固定入口；不要使用会在新旧实例间轮询的共享别名、客户端可修改的地址或会被其他服务复用的临时 IP。允许列表需要随 Portal 镜像或配置先部署一次；之后在该列表内切换不必重启 Portal。
+
+在已有发布锁下，先按现有 Main 部署流程确认候选的实例身份、健康和路由。若入口经过已有内部反代，保持原生身份与钱包权限、透明传递已核准的客户端 IP/UA，**禁止代理自动重试、重定向和改写原生错误回执**，不开放公网钱包桥路径。启用工作台或画布登记时，内部路由还须按原权限将分组读取送到可处理的 Main 入口，不能为通过预检放宽 serving 的管理门禁。Portal 预检从自身网络确认健康及原生身份拒绝；如果已启用钱包桥，用已有专用能力发送无法解码的请求，只接受原生的写入前拒绝，前置探测不会同步快照。Portal 不持有部署令牌。实例和反代真实后端的核对仍由发布流程完成，不能由任意 `200`、DNS 结果或探测错误页面代替。
+
+以 Portal 进程的操作系统用户执行，命令通过状态目录中的私有 Unix socket 联系在运行的进程，不暴露公网端口。第一条命令返回实际运行实例和代际；将其用于第二条命令防止基于过期观察切换：
+
+```sh
+sources-portal -main-origin-status
+sources-portal -switch-main-origin http://PRIVATE_IP:PORT PORTAL_INSTANCE GENERATION
+sources-portal -main-origin-status
+```
+
+预检或提交前写入失败会保持原入口。成功先原子保存 `main-origin.json`，再同时切换身份和钱包连接池；重启读取已保存的入口，移出允许列表会使启动检查拒绝。新调用不借用旧池，已经取得旧池的调用（包括正在接收的响应和钱包的显式旧格式兼容）在同一入口结束，期间不会被取消；响应结束后关闭旧空闲连接，不会把结果未知的写入改投新入口。失败时按错误原样返回。回退请对仍被允许且已验证的旧入口重新执行明确切换。若磁盘在文件替换后返回持久化不确定，当前进程保留旧入口并拒绝后续切换；先人工核对持久化状态与当前路由，不用该状态做退役依据。
+
+核验时对同一 `portal_instance` 比较切换前后代际：`current` 应为已确认的新入口，`draining` 包含尚在使用的旧代，以及其 `active_auth` 和 `active_wallet`；旧代从列表消失后，Portal 已关闭其连接池，不会对其发出新调用。带 `persistence_uncertain` 的状态、已重启进程的旧回执、或通过共享别名观察到的零计数都不能作为退役依据。这个查询只证明当前 Portal 实例，其他调用方、Nginx worker、容器身份和 TCP 仍按 [延后接流退役](../../docs/sources/DEPLOY.md#延后接流退役) 核对。实际地址、实例与回执仅存私有运维记录。
 
 ## 权限和会话边界
 
