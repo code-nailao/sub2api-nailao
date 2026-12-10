@@ -78,7 +78,11 @@ export default {
       groupPricingDesc: '设置批量折扣和冻结比例',
       systemSettings: '系统设置',
       configureSystem: '配置系统设置',
-      failedToLoad: '加载仪表盘数据失败'
+      failedToLoad: '加载仪表盘数据失败',
+      refreshFailed: '仪表盘概览刷新失败，当前显示上次加载的数据',
+      sectionLoadFailed: '加载{section}失败',
+      sectionRefreshFailed: '{section}刷新失败，当前显示上次加载的数据',
+      retry: '重试'
     },
 
     backup: {

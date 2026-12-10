@@ -1,12 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
+const { getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
   getSnapshotV2: vi.fn(),
+  getUsageTrend: vi.fn(),
+  getModelStats: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getUserSpendingRanking: vi.fn()
 }))
@@ -16,35 +18,14 @@ vi.mock('vue-chartjs', () => ({
 }))
 
 vi.mock('@/api/admin', () => ({
-  adminAPI: {
-    dashboard: {
-      getSnapshotV2,
-      getUserUsageTrend,
-      getUserSpendingRanking
-    }
-  }
+  adminAPI: { dashboard: { getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } }
 }))
 
-vi.mock('@/stores/app', () => ({
-  useAppStore: () => ({
-    showError: vi.fn()
-  })
-}))
-
-vi.mock('vue-router', () => ({
-  useRouter: () => ({
-    push: vi.fn()
-  })
-}))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
-  return {
-    ...actual,
-    useI18n: () => ({
-      t: (key: string) => key
-    })
-  }
+  return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
 })
 
 const formatLocalDate = (date: Date): string => {
@@ -55,120 +36,257 @@ const formatLocalDate = (date: Date): string => {
 }
 
 const createDashboardStats = (): DashboardStats => ({
-  total_users: 0,
-  today_new_users: 0,
-  active_users: 0,
-  hourly_active_users: 0,
+  total_users: 13,
+  today_new_users: 2,
+  active_users: 3,
+  hourly_active_users: 1,
   stats_updated_at: '',
   stats_stale: false,
-  total_api_keys: 0,
-  active_api_keys: 0,
-  total_accounts: 0,
-  normal_accounts: 0,
-  error_accounts: 0,
+  total_api_keys: 76,
+  active_api_keys: 10,
+  total_accounts: 2,
+  normal_accounts: 1,
+  error_accounts: 1,
   ratelimit_accounts: 0,
   overload_accounts: 0,
-  total_requests: 0,
-  total_input_tokens: 0,
-  total_output_tokens: 0,
+  total_requests: 12,
+  total_input_tokens: 100,
+  total_output_tokens: 32,
   total_cache_creation_tokens: 0,
   total_cache_read_tokens: 0,
-  total_tokens: 0,
-  total_cost: 0,
-  total_actual_cost: 0,
-  today_requests: 0,
-  today_input_tokens: 0,
-  today_output_tokens: 0,
+  total_tokens: 132,
+  total_cost: 4,
+  total_actual_cost: 3,
+  total_account_cost: 2.3456,
+  today_requests: 7,
+  today_input_tokens: 69,
+  today_output_tokens: 31,
   today_cache_creation_tokens: 0,
   today_cache_read_tokens: 0,
-  today_tokens: 0,
-  today_cost: 0,
-  today_actual_cost: 0,
-  average_duration_ms: 0,
-  uptime: 0,
-  rpm: 0,
-  tpm: 0
+  today_tokens: 100,
+  today_cost: 1.35,
+  today_actual_cost: 1.16,
+  today_account_cost: 0.6789,
+  average_duration_ms: 297,
+  uptime: 40,
+  rpm: 1,
+  tpm: 12
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function mountView() {
+  return mount(DashboardView, { global: { stubs: {
+    AppLayout: { template: '<div><slot /></div>' },
+    LoadingSpinner: true,
+    Icon: true,
+    DateRangePicker: true,
+    Select: true,
+    ModelDistributionChart: true,
+    TokenUsageTrend: true
+  } } })
+}
+
+const errorSelector = (section: string) => `[data-testid="dashboard-${section}-error"]`
+
+function selectDates(wrapper: ReturnType<typeof mountView>, startDate: string, endDate: string) {
+  const picker = wrapper.getComponent({ name: 'DateRangePicker' })
+  picker.vm.$emit('update:startDate', startDate)
+  picker.vm.$emit('update:endDate', endDate)
+  picker.vm.$emit('change', { startDate, endDate, preset: null })
+}
+
+const emptyRanking = () => ({
+  ranking: [],
+  total_actual_cost: 0,
+  total_requests: 0,
+  total_tokens: 0,
+  start_date: '',
+  end_date: ''
+})
+
+let wrapper: ReturnType<typeof mountView> | undefined
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  getSnapshotV2.mockReset().mockResolvedValue({ stats: createDashboardStats() })
+  getUsageTrend.mockReset().mockResolvedValue({ trend: [] })
+  getModelStats.mockReset().mockResolvedValue({ models: [] })
+  getUserUsageTrend.mockReset().mockResolvedValue({ trend: [] })
+  getUserSpendingRanking.mockReset().mockResolvedValue(emptyRanking())
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = undefined
 })
 
 describe('admin DashboardView', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
+  it('renders the real overview while processing the default chart requests one at a time', async () => {
+    const trend = deferred<{ trend: [] }>()
+    const models = deferred<{ models: [] }>()
+    const users = deferred<{ trend: [] }>()
+    getUsageTrend.mockReturnValueOnce(trend.promise)
+    getModelStats.mockReturnValueOnce(models.promise)
+    getUserUsageTrend.mockReturnValueOnce(users.promise)
 
-    getSnapshotV2.mockReset()
-    getUserUsageTrend.mockReset()
-    getUserSpendingRanking.mockReset()
-
-    getSnapshotV2.mockResolvedValue({
-      stats: createDashboardStats(),
-      trend: [],
-      models: []
-    })
-    getUserUsageTrend.mockResolvedValue({
-      trend: [],
-      start_date: '',
-      end_date: '',
-      granularity: 'hour'
-    })
-    getUserSpendingRanking.mockResolvedValue({
-      ranking: [],
-      total_actual_cost: 0,
-      total_requests: 0,
-      total_tokens: 0,
-      start_date: '',
-      end_date: ''
-    })
-  })
-
-  it('switches metrics and ignores a stale tokens response', async () => {
-    let resolveTokens!: (value: any) => void
-    getUserUsageTrend.mockImplementationOnce(() => new Promise(resolve => { resolveTokens = resolve }))
-    getUserUsageTrend.mockResolvedValueOnce({ trend: [{ date: '2026-01-01', user_id: 2, username: 'spender', email: '', requests: 1, tokens: 10, cost: 5, actual_cost: 5 }] })
-    const wrapper = mount(DashboardView, {
-      global: { stubs: {
-        AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
-        Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true,
-        TokenUsageTrend: true
-      } }
-    })
+    wrapper = mountView()
     await flushPromises()
-    expect(getUserUsageTrend).toHaveBeenCalledWith(expect.objectContaining({ metric: 'tokens', limit: 12 }))
-    await wrapper.findAll('button').find(button => button.text() === 'admin.dashboard.actualSpending')!.trigger('click')
-    expect(getUserUsageTrend).toHaveBeenCalledWith(expect.objectContaining({ metric: 'actual_cost', limit: 12 }))
-    await flushPromises()
-    const chart = wrapper.findComponent({ name: 'Line' })
-    expect(chart.props('data').datasets[0].data).toEqual([5])
-    expect(chart.props('options').scales.y.ticks.callback(5)).toBe('$5.00')
-    resolveTokens({ trend: [{ date: '2026-01-01', user_id: 1, username: 'tokens', email: '', requests: 1, tokens: 100, cost: 1, actual_cost: 1 }] })
-    await flushPromises()
-    expect(chart.props('data').datasets[0].data).toEqual([5])
-  })
-
-  it('uses last 24 hours as default dashboard range', async () => {
-    mount(DashboardView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          LoadingSpinner: true,
-          Icon: true,
-          DateRangePicker: true,
-          Select: true,
-          ModelDistributionChart: true,
-          TokenUsageTrend: true,
-          Line: true
-        }
-      }
-    })
-
-    await flushPromises()
-
-    const now = new Date()
-    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
 
     expect(getSnapshotV2).toHaveBeenCalledTimes(1)
-    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
+    expect(getSnapshotV2).toHaveBeenCalledWith({
+      include_stats: true,
+      include_trend: false,
+      include_model_stats: false,
+      include_group_stats: false,
+      include_users_trend: false
+    }, expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('76')
+    expect(wrapper.text()).toContain('$0.679')
+    expect(wrapper.text()).toContain('admin.dashboard.quickActions')
+    expect(wrapper.getComponent({ name: 'DateRangePicker' }).exists()).toBe(true)
+    const now = new Date()
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+    expect(getUsageTrend).toHaveBeenCalledWith({
       start_date: formatLocalDate(yesterday),
       end_date: formatLocalDate(now),
       granularity: 'hour'
-    }))
+    }, expect.any(AbortSignal))
+    expect(getModelStats).not.toHaveBeenCalled()
+    expect(getUserUsageTrend).not.toHaveBeenCalled()
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
+
+    trend.resolve({ trend: [] })
+    await flushPromises()
+    expect(getModelStats).toHaveBeenCalledTimes(1)
+    expect(getUserUsageTrend).not.toHaveBeenCalled()
+    models.resolve({ models: [] })
+    await flushPromises()
+    expect(getUserUsageTrend).toHaveBeenCalledTimes(1)
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
+    users.resolve({ trend: [] })
+    await flushPromises()
+    expect(getUserSpendingRanking).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the rest of the page accessible if the overview fails, and retries only the overview', async () => {
+    getSnapshotV2.mockRejectedValueOnce(new Error('Synthetic timeout'))
+    wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get(errorSelector('overview')).text()).toContain('admin.dashboard.failedToLoad')
+    expect(wrapper.getComponent({ name: 'DateRangePicker' }).exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('admin.dashboard.apiKeys')
+    expect(wrapper.text()).toContain('admin.dashboard.quickActions')
+    expect(getUsageTrend).toHaveBeenCalledTimes(1)
+
+    await wrapper.get(`${errorSelector('overview')} button`).trigger('click')
+    await flushPromises()
+    expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+    expect(getUsageTrend).toHaveBeenCalledTimes(1)
+    expect(wrapper.find(errorSelector('overview')).exists()).toBe(false)
+    expect(wrapper.text()).toContain('admin.dashboard.apiKeys')
+  })
+
+  it('preserves the last successful values on same-filter refresh and retries just the failed charts', async () => {
+    const point = { date: '2026-01-01 12:00', total_tokens: 58 }
+    getUsageTrend.mockResolvedValueOnce({ trend: [point] }).mockRejectedValueOnce(new Error('Synthetic trend failure'))
+    getUserSpendingRanking.mockRejectedValueOnce(new Error('Synthetic ranking failure'))
+    wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get(errorSelector('ranking')).text()).toContain('admin.dashboard.sectionLoadFailed')
+    await wrapper.get(`${errorSelector('ranking')} button`).trigger('click')
+    await flushPromises()
+    expect(getUserSpendingRanking).toHaveBeenCalledTimes(2)
+    expect(getUsageTrend).toHaveBeenCalledTimes(1)
+
+    getSnapshotV2.mockRejectedValueOnce(new Error('Synthetic overview refresh failure'))
+    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get(errorSelector('overview')).text()).toContain('admin.dashboard.refreshFailed')
+    expect(wrapper.get(errorSelector('trend')).text()).toContain('admin.dashboard.sectionRefreshFailed')
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('trendData')).toEqual([point])
+    expect(wrapper.text()).toContain('$0.679')
+
+    await wrapper.get(`${errorSelector('trend')} button`).trigger('click')
+    await flushPromises()
+    expect(getUsageTrend).toHaveBeenCalledTimes(3)
+    expect(getModelStats).toHaveBeenCalledTimes(2)
+    expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+    expect(wrapper.find(errorSelector('trend')).exists()).toBe(false)
+  })
+
+  it('cancels old range reads, coalesces superseded jobs, and never displays the old response under new dates', async () => {
+    const old = deferred<{ trend: { date: string }[] }>()
+    const current = deferred<{ trend: { date: string }[] }>()
+    getUsageTrend.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
+    wrapper = mountView()
+    await flushPromises()
+
+    selectDates(wrapper, '2026-01-01', '2026-01-01')
+    selectDates(wrapper, '2026-02-01', '2026-02-04')
+    expect(getUsageTrend.mock.calls[0][1].aborted).toBe(true)
+    expect(getSnapshotV2.mock.calls[0][1].aborted).toBe(false)
+
+    old.resolve({ trend: [{ date: 'old-date' }] })
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('trendData')).toEqual([])
+    expect(getUsageTrend).toHaveBeenCalledTimes(2)
+    expect(getUsageTrend).toHaveBeenLastCalledWith({ start_date: '2026-02-01', end_date: '2026-02-04', granularity: 'day' }, expect.any(AbortSignal))
+    expect(getModelStats).not.toHaveBeenCalled()
+
+    current.resolve({ trend: [{ date: 'current-date' }] })
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('trendData')).toEqual([{ date: 'current-date' }])
+    expect(getModelStats).toHaveBeenCalledWith({ start_date: '2026-02-01', end_date: '2026-02-04', model_source: 'requested' }, expect.any(AbortSignal))
+    expect(getUserSpendingRanking).toHaveBeenCalledWith({ start_date: '2026-02-01', end_date: '2026-02-04', limit: 12 }, expect.any(AbortSignal))
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+  })
+
+  it('switches user trend metrics without reloading unrelated sections or publishing an aborted response', async () => {
+    const old = deferred<{ trend: { date: string; user_id: number; tokens: number; actual_cost: number }[] }>()
+    getUserUsageTrend.mockReturnValueOnce(old.promise)
+    getUserUsageTrend.mockResolvedValueOnce({ trend: [{ date: '2026-01-01', user_id: 2, username: 'member', email: '', requests: 1, tokens: 10, cost: 5, actual_cost: 5 }] })
+    wrapper = mountView()
+    await flushPromises()
+
+    expect(getUserUsageTrend).toHaveBeenCalledWith(expect.objectContaining({ metric: 'tokens', limit: 12 }), expect.any(AbortSignal))
+    await wrapper.findAll('button').find(button => button.text() === 'admin.dashboard.actualSpending')!.trigger('click')
+    expect(getUserUsageTrend.mock.calls[0][1].aborted).toBe(true)
+    old.resolve({ trend: [{ date: '2026-01-01', user_id: 1, tokens: 100, actual_cost: 1 }] })
+    await flushPromises()
+
+    expect(getUserUsageTrend).toHaveBeenLastCalledWith(expect.objectContaining({ metric: 'actual_cost', limit: 12 }), expect.any(AbortSignal))
+    expect(getUsageTrend).toHaveBeenCalledTimes(1)
+    expect(getModelStats).toHaveBeenCalledTimes(1)
+    expect(getUserSpendingRanking).toHaveBeenCalledTimes(1)
+    const chart = wrapper.getComponent({ name: 'Line' })
+    expect(chart.props('data').datasets[0].data).toEqual([5])
+    expect(chart.props('options').scales.y.ticks.callback(5)).toBe('$5.00')
+  })
+
+  it('aborts the in-flight requests and discards queued chart reads on leaving the page', async () => {
+    const stats = deferred<{ stats: DashboardStats }>()
+    const trend = deferred<{ trend: [] }>()
+    getSnapshotV2.mockReturnValueOnce(stats.promise)
+    getUsageTrend.mockReturnValueOnce(trend.promise)
+    wrapper = mountView()
+    await flushPromises()
+    wrapper.unmount()
+    wrapper = undefined
+
+    expect(getSnapshotV2.mock.calls[0][1].aborted).toBe(true)
+    expect(getUsageTrend.mock.calls[0][1].aborted).toBe(true)
+    stats.resolve({ stats: createDashboardStats() })
+    trend.resolve({ trend: [] })
+    await flushPromises()
+    expect(getModelStats).not.toHaveBeenCalled()
+    expect(getUserUsageTrend).not.toHaveBeenCalled()
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
   })
 })
