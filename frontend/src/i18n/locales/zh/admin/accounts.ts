@@ -1324,6 +1324,15 @@ export default {
       concurrency: '并发数',
       loadFactor: '负载因子',
       loadFactorHint: '提高负载因子可以提高对账号的调度频率',
+      loadFactorQuick: {
+        hint: '同等负载下，调大负载因子可提高调度机会，但不改变并发上限；未设置时跟随并发数。',
+        inherited: '跟随并发',
+        decrease: '降低负载因子（减 1）',
+        increase: '提高负载因子（加 1）',
+        editHint: '点击输入 1–10000 的整数；留空恢复跟随并发数',
+        invalid: '负载因子必须为 1–10000 的整数；留空可恢复跟随并发数',
+        failed: '更新负载因子失败'
+      },
       priority: '优先级',
       priorityHint: '优先级越小的账号优先使用',
       billingRateMultiplier: '账号计费倍率',

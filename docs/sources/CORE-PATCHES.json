@@ -5591,6 +5591,22 @@
       "features": []
     },
     {
+      "path": "frontend/src/features/sources/accounts/AccountLoadFactorCell.vue",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "6be503e9c02117abde22a63fed9d1e33f7b84e118550bf6f3f64ae39512cd45c",
+      "reason": "Adds a compact load-factor cell with inherited-concurrency display, bounded integer editing, debounced nudges and the original load_factor update contract. Supports page-owned persistence and busy state so virtual row lifetimes do not duplicate writes or lose results."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/__tests__/AccountLoadFactorCell.spec.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "48dcbb88683187b6914643cf6fe66de3ed8ea630f73c3ac2b374770d3014e725",
+      "reason": "Covers inherited values, strict input bounds, clear-to-default updates, debounced writes, cancellation, failures, account identity changes and optional page-owned persistence for the load-factor cell."
+    },
+    {
       "path": "frontend/src/features/sources/balances/AccountBalanceCell.vue",
       "features": [
         "account_upstream_balance",
@@ -6013,6 +6029,14 @@
       "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
     },
     {
+      "path": "frontend/src/i18n/locales/en/admin/accounts.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "a0efec7bf822a3f8339cd1a0ca56a46a5776c703e53829355c07666878e75b0a",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency."
+    },
+    {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
       "features": [
         "group_service_tier_pricing",
@@ -6153,6 +6177,14 @@
       ],
       "sha256": "6060f5dec8b760530cf74476f9fea7cb0f098abfc1d896fceef0935fd3fe0d32",
       "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Locale strings."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/accounts.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "571faa3b985f4ff4dcb45655adbc8a6513b053d8a9e79dd3ba5064c72d8508a8",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -6494,11 +6526,12 @@
     {
       "path": "frontend/src/views/admin/AccountsView.vue",
       "features": [
+        "account_load_factor_quick_edit",
         "account_upstream_balance",
         "account_wallet_overview"
       ],
-      "sha256": "fb357eb3f288f3342699275ef80bdd49a31cddb78d758dc1e603b7e03e63511f",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write."
+      "sha256": "80ed96167a01d37193a33def243c0f9898e6c46b80107259896e641499518384",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column beside priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -6551,6 +6584,14 @@
       ],
       "sha256": "d76d9d63d4bbd5e1ce3e10fe967d01794d0512cb1c1e7b8eee281679b35b91c4",
       "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/AccountsView.priorityColumn.spec.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "6259115ec501ab72b7e9a9c494c6008b96eb5e064409190ff3a0b67611336ecd",
+      "reason": "Verifies load-factor placement and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount."
     },
     {
       "path": "frontend/src/views/admin/__tests__/ChannelsView.groupOrder.spec.ts",

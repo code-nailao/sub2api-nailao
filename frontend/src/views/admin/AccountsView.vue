@@ -405,6 +405,20 @@
               @error="(message: string) => appStore.showError(message)"
             />
           </template>
+          <template #header-load_factor="{ column }">
+            <div class="flex items-center gap-1">
+              <span>{{ column.label }}</span>
+              <HelpTooltip :content="t('admin.accounts.loadFactorQuick.hint')" width-class="w-80" />
+            </div>
+          </template>
+          <template #cell-load_factor="{ row }">
+            <AccountLoadFactorCell
+              :account="row"
+              :saving="savingLoadFactors.has(row.id)"
+              :persist="persistLoadFactor"
+              @error="(message: string) => appStore.showError(message)"
+            />
+          </template>
           <template #header-scheduler_score="{ column }">
             <div class="flex items-center">
               <span>{{ column.label }}</span>
@@ -552,6 +566,7 @@ import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
 import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
 import AccountPriorityCell from '@/components/account/AccountPriorityCell.vue'
+import AccountLoadFactorCell from '@/features/sources/accounts/AccountLoadFactorCell.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
@@ -1911,6 +1926,7 @@ const allColumns = computed(() => {
   c.push(
     { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },
     { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true },
+    { key: 'load_factor', label: t('admin.accounts.loadFactor'), sortable: false },
     { key: 'scheduler_score', label: t('admin.accounts.columns.schedulerScore'), sortable: false },
     { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true },
     { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true },
@@ -2365,6 +2381,30 @@ const handleProbeUpstreamBilling = async (account: Account) => {
 const handleAccountUpdated = (updatedAccount: Account) => {
   patchAccountInList(updatedAccount)
   enterAutoRefreshSilentWindow()
+}
+
+// Keep writes owned by the page when a virtual row or hidden column unmounts.
+const savingLoadFactors = reactive(new Set<number>())
+const loadFactorSaves = new Map<number, Promise<Account>>()
+const persistLoadFactor = (id: number, value: number | null): Promise<Account> => {
+  const pending = loadFactorSaves.get(id)
+  if (pending) return pending
+  savingLoadFactors.add(id)
+  const request = adminAPI.accounts.update(id, { load_factor: value ?? 0 })
+    .then(updated => {
+      handleAccountUpdated(updated)
+      return updated
+    })
+    .catch((error: unknown) => {
+      appStore.showError(extractApiErrorMessage(error, t('admin.accounts.loadFactorQuick.failed')))
+      throw error
+    })
+    .finally(() => {
+      loadFactorSaves.delete(id)
+      savingLoadFactors.delete(id)
+    })
+  loadFactorSaves.set(id, request)
+  return request
 }
 const syncUpstreamGroup = async (account: AccountListItem) => {
   if (syncingUpstreamGroup.has(account.id)) return
