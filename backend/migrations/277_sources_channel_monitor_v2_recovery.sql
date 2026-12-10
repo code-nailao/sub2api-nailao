@@ -10,4 +10,7 @@ ALTER TABLE channel_monitor_v2_watermarks
     ADD COLUMN IF NOT EXISTS recent_recompute_coarse BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS recent_recompute_covered_through TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS recent_recompute_succeeded_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS recent_recompute_retention_blocked BOOLEAN NOT NULL DEFAULT FALSE;
+    ADD COLUMN IF NOT EXISTS recent_recompute_retention_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS recent_unobserved_from TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS recent_unobserved_until TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS ops_error_source_expired_before TIMESTAMPTZ;

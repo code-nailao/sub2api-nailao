@@ -98,11 +98,11 @@ func (r *channelMonitorV2Repository) pruneChannelMonitorV2Retention(ctx context.
 	return nil
 }
 
-func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, end time.Time) error {
-	return r.recomputeRange(ctx, start, end, nil, time.Time{})
+func (r *channelMonitorV2Repository) RecomputeBackfillRange(ctx context.Context, start, end, nativeSourceSince time.Time) error {
+	return r.recomputeRange(ctx, start, end, nil, time.Time{}, &nativeSourceSince)
 }
 
-func (r *channelMonitorV2Repository) recomputeRange(ctx context.Context, start, end time.Time, recent *service.ChannelMonitorV2RecentWindow, repairUntil time.Time) (err error) {
+func (r *channelMonitorV2Repository) recomputeRange(ctx context.Context, start, end time.Time, recent *service.ChannelMonitorV2RecentWindow, repairUntil time.Time, nativeSourceSince *time.Time) (err error) {
 	start = start.UTC().Truncate(time.Minute)
 	end = end.UTC().Truncate(time.Minute)
 	now := time.Now().UTC().Truncate(time.Minute)
@@ -110,18 +110,22 @@ func (r *channelMonitorV2Repository) recomputeRange(ctx context.Context, start, 
 	// minute inputs. An older release may have pruned the neighboring minutes
 	// without knowing about the staged recovery. Do not touch any facts or
 	// rollups if even the shortest minute tier may have lost that day's prefix.
-	if recent != nil || !repairUntil.IsZero() {
+	if nativeSourceSince != nil {
 		if start.Truncate(24 * time.Hour).Before(channelMonitorV2RetentionCutoff(now, channelMonitorV2RetentionUser1m)) {
-			return service.ErrChannelMonitorV2RecoveryRetention
+			return fmt.Errorf("%w: requires the entire first UTC day's minute facts", service.ErrChannelMonitorV2RecoveryRetention)
 		}
 	} else if maxCutoff := channelMonitorV2RetentionCutoff(now, channelMonitorV2MaxRetention()); start.Before(maxCutoff) {
-		// Historical bootstrap retains its existing, separate backward walk.
+		// The independent backward walk also caps its requested history.
 		start = maxCutoff
 	}
 	if !start.Before(end) {
 		return nil
 	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	isolation := sql.LevelReadCommitted
+	if nativeSourceSince != nil {
+		isolation = sql.LevelRepeatableRead
+	}
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: isolation})
 	if err != nil {
 		return err
 	}
@@ -130,6 +134,21 @@ func (r *channelMonitorV2Repository) recomputeRange(ctx context.Context, start, 
 			_ = tx.Rollback()
 		}
 	}()
+
+	if nativeSourceSince != nil {
+		// TRUNCATE and partition removal are not MVCC-safe. Lock before the
+		// first snapshot read; ordinary inserts/deletes are still concurrent.
+		if _, err = tx.ExecContext(ctx, `LOCK TABLE usage_logs, ops_error_logs IN ACCESS SHARE MODE`); err != nil {
+			return fmt.Errorf("pin channel monitor source relations: %w", err)
+		}
+		floor, proofErr := readChannelMonitorV2SourceFloor(ctx, tx, *nativeSourceSince)
+		if proofErr != nil {
+			return proofErr
+		}
+		if start.Before(floor) {
+			return fmt.Errorf("%w: requested minute precedes the verified raw log boundary", service.ErrChannelMonitorV2RecoveryRetention)
+		}
+	}
 
 	// Rewrite minute facts in [start,end). Fixed tiers delete only the buckets
 	// they will actually rebuild, including buckets whose start is before

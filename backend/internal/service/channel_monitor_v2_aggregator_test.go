@@ -127,6 +127,10 @@ func (r *recentRecoveryRepoStub) GetAggregationWatermark(context.Context) (*Chan
 	return &wm, nil
 }
 
+func (r *recentRecoveryRepoStub) GetRecentSourceFloor(context.Context, time.Time) (time.Time, error) {
+	return time.Time{}, nil
+}
+
 func (r *recentRecoveryRepoStub) GetRecentWindow(context.Context) (ChannelMonitorV2RecentWindow, error) {
 	return r.window, nil
 }
@@ -162,7 +166,7 @@ func (r *recentRecoveryRepoStub) DeferRecentWindow(_ context.Context, _ ChannelM
 	return nil
 }
 
-func (r *recentRecoveryRepoStub) RecomputeRange(context.Context, time.Time, time.Time) error {
+func (r *recentRecoveryRepoStub) RecomputeBackfillRange(context.Context, time.Time, time.Time, time.Time) error {
 	r.historicalCalls++
 	return nil
 }

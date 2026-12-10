@@ -34,18 +34,25 @@ func (r *channelMonitorV2Repository) StageRecentWindow(ctx context.Context, wind
 	if !validChannelMonitorV2MinuteRange(window.From, window.Until) {
 		return errors.New("invalid channel monitor recent window")
 	}
-	// Adopt the legacy watermark once, while planning is serialized with both
-	// generations. No later legacy write may change our recovery position.
+	// Adopt legacy coverage once. If source observation started later, the
+	// unprovable interval is recorded separately before the new epoch starts.
+	// An existing recent checkpoint cannot move past a gap or adopt old writes.
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE channel_monitor_v2_watermarks
 		SET recent_recompute_from = $1, recent_recompute_until = $2,
 		    recent_recompute_attempts = 0, recent_recompute_retry_after = NULL,
 		    recent_recompute_coarse = $3, recent_recompute_retention_blocked = FALSE,
+		    recent_unobserved_from = CASE WHEN recent_recompute_covered_through IS NULL AND data_through < $1
+		        THEN data_through ELSE recent_unobserved_from END,
+		    recent_unobserved_until = CASE WHEN recent_recompute_covered_through IS NULL AND data_through < $1
+		        THEN $1 ELSE recent_unobserved_until END,
 		    recent_recompute_covered_through = COALESCE(recent_recompute_covered_through, data_through, $1),
 		    recent_recompute_succeeded_at = CASE WHEN recent_recompute_covered_through IS NULL
 		        THEN last_successful_at ELSE recent_recompute_succeeded_at END
 		WHERE id = 1 AND recent_recompute_from IS NULL
-		  AND $1 <= COALESCE(recent_recompute_covered_through, data_through, $1)`, window.From, window.Until, window.RebuildCoarse)
+		  AND ($1 <= COALESCE(recent_recompute_covered_through, data_through, $1)
+		       OR (recent_recompute_covered_through IS NULL AND $4::boolean))`,
+		window.From, window.Until, window.RebuildCoarse, window.InitialSourceGap)
 	return checkChannelMonitorV2CheckpointUpdate(result, err)
 }
 
@@ -53,7 +60,7 @@ func (r *channelMonitorV2Repository) RecomputeRecentSegment(ctx context.Context,
 	if window.RetentionBlocked || end.After(window.Until) || !validChannelMonitorV2MinuteRange(window.From, end) {
 		return errors.New("invalid channel monitor recent segment")
 	}
-	return r.recomputeRange(ctx, window.From, end, &window, time.Time{})
+	return r.recomputeRange(ctx, window.From, end, &window, time.Time{}, &window.NativeSourceSince)
 }
 
 func advanceChannelMonitorV2RecentWindow(ctx context.Context, tx *sql.Tx, window service.ChannelMonitorV2RecentWindow, end time.Time) error {
@@ -67,7 +74,9 @@ func advanceChannelMonitorV2RecentWindow(ctx context.Context, tx *sql.Tx, window
 		    recent_recompute_succeeded_at = NOW()
 		WHERE id = 1 AND recent_recompute_from = $1 AND recent_recompute_until = $2
 		  AND recent_recompute_attempts = $3 AND NOT recent_recompute_retention_blocked
-		  AND recent_recompute_covered_through >= $1`, window.From, window.Until, window.Attempts, end, window.RebuildCoarse)
+		  AND (recent_recompute_covered_through >= $1 OR
+		       (recent_unobserved_from = recent_recompute_covered_through AND recent_unobserved_until = $1))`,
+		window.From, window.Until, window.Attempts, end, window.RebuildCoarse)
 	return checkChannelMonitorV2CheckpointUpdate(result, err)
 }
 
@@ -130,5 +139,6 @@ func (r *channelMonitorV2Repository) RepairRecentRange(ctx context.Context, star
 	if !validChannelMonitorV2MinuteRange(start, end) || repairUntil.Before(end) || repairUntil.After(now) {
 		return errors.New("invalid channel monitor manual repair range")
 	}
-	return r.recomputeRange(ctx, start, end, nil, repairUntil)
+	unprovenProcess := time.Time{}
+	return r.recomputeRange(ctx, start, end, nil, repairUntil, &unprovenProcess)
 }

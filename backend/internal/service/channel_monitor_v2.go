@@ -211,6 +211,10 @@ type ChannelMonitorV2AggregationWatermark struct {
 	// UnresolvedRecentFrom is the beginning of a pending interval that cannot
 	// be safely rebuilt from data still within retention.
 	UnresolvedRecentFrom time.Time
+	RecentInitialized    bool
+	// The initial older-to-observed handoff may include a one-time gap. It
+	// remains explicitly incomplete independently of the ongoing recent cursor.
+	UnobservedGapStart, UnobservedGapEnd time.Time
 }
 
 type ChannelMonitorV2TrendPoint struct {
@@ -321,7 +325,7 @@ type ChannelMonitorV2Repository interface {
 	// GetAggregationWatermark loads durable backfill / coverage cursors for the
 	// passive aggregator (and bootstrap progress). Missing row → zero value, nil error.
 	GetAggregationWatermark(ctx context.Context) (*ChannelMonitorV2AggregationWatermark, error)
-	RecomputeRange(ctx context.Context, start, end time.Time) error
+	RecomputeBackfillRange(ctx context.Context, start, end, nativeSourceSince time.Time) error
 }
 
 // ChannelMonitorV2BootstrapProductWindow is the longest UI range that must be

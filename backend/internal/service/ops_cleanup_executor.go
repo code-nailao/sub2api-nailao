@@ -72,10 +72,83 @@ func opsCleanupRunOne(
 	castDate bool,
 	batchSize int,
 ) (int64, error) {
+	if table == "ops_error_logs" && db != nil {
+		return ApplyNativeOpsErrorRetention(ctx, db, truncate, cutoff, batchSize)
+	}
 	if truncate {
 		return truncateOpsTable(ctx, db, table)
 	}
 	return deleteOldRowsByID(ctx, db, table, timeCol, cutoff, batchSize, castDate)
+}
+
+// ApplyNativeOpsErrorRetention preserves the source horizon needed by the
+// channel monitor. The batch path records the cutoff before any deletion can
+// commit. A failed or interrupted run can only make the bound conservative.
+func ApplyNativeOpsErrorRetention(ctx context.Context, db *sql.DB, truncate bool, cutoff time.Time, batchSize int) (int64, error) {
+	if db == nil {
+		return 0, nil
+	}
+	advance := func(exec interface {
+		ExecContext(context.Context, string, ...any) (sql.Result, error)
+	}, before time.Time) error {
+		result, err := exec.ExecContext(ctx, `UPDATE channel_monitor_v2_watermarks
+			SET ops_error_source_expired_before = GREATEST(ops_error_source_expired_before, $1)
+			WHERE id = 1`, before)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err == nil && count != 1 {
+			return fmt.Errorf("channel monitor source watermark is missing")
+		}
+		return err
+	}
+	if !truncate {
+		if err := advance(db, cutoff.UTC()); err != nil {
+			return 0, fmt.Errorf("record ops error retention cutoff: %w", err)
+		}
+		return deleteOldRowsByID(ctx, db, "ops_error_logs", "created_at", cutoff, batchSize, false)
+	}
+
+	// Count before the exclusive lock, as in the original maintenance path.
+	var count int64
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ops_error_logs`).Scan(&count); err != nil {
+		if isMissingRelationError(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if count == 0 {
+		return 0, nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '2s'`); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE ops_error_logs IN ACCESS EXCLUSIVE MODE`); err != nil {
+		return 0, err
+	}
+	var latest sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(created_at) FROM ops_error_logs`).Scan(&latest); err != nil {
+		return 0, err
+	}
+	if latest.Valid {
+		// Anything in the latest removed minute makes that minute unprovable.
+		if err := advance(tx, latest.Time.UTC().Truncate(time.Minute).Add(time.Minute)); err != nil {
+			return 0, fmt.Errorf("record ops error truncate boundary: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `TRUNCATE TABLE ops_error_logs`); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 func deleteOldRowsByID(

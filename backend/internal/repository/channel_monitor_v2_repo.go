@@ -1063,12 +1063,15 @@ func (r *channelMonitorV2Repository) loadHistograms(ctx context.Context, filter 
 
 func (r *channelMonitorV2Repository) GetAggregationWatermark(ctx context.Context) (*service.ChannelMonitorV2AggregationWatermark, error) {
 	var usageStart, errorStart, legacyThrough, legacyComputed, backfill, recentThrough, recentComputed, unresolvedFrom sql.NullTime
+	var unobservedFrom, unobservedUntil sql.NullTime
 	err := r.db.QueryRowContext(ctx, `
 		SELECT usage_coverage_start, error_coverage_start, data_through, last_successful_at, backfill_cursor,
 		       recent_recompute_covered_through, recent_recompute_succeeded_at,
-		       CASE WHEN recent_recompute_retention_blocked THEN recent_recompute_from END
+		       CASE WHEN recent_recompute_retention_blocked THEN recent_recompute_from END,
+		       recent_unobserved_from, recent_unobserved_until
 		FROM channel_monitor_v2_watermarks WHERE id = 1`).Scan(
-		&usageStart, &errorStart, &legacyThrough, &legacyComputed, &backfill, &recentThrough, &recentComputed, &unresolvedFrom)
+		&usageStart, &errorStart, &legacyThrough, &legacyComputed, &backfill, &recentThrough, &recentComputed, &unresolvedFrom,
+		&unobservedFrom, &unobservedUntil)
 	if err == sql.ErrNoRows {
 		return &service.ChannelMonitorV2AggregationWatermark{}, nil
 	}
@@ -1084,6 +1087,9 @@ func (r *channelMonitorV2Repository) GetAggregationWatermark(ctx context.Context
 		HasData:              hasData,
 		LegacyAhead:          recentThrough.Valid && legacyThrough.Valid && legacyThrough.Time.After(recentThrough.Time),
 		UnresolvedRecentFrom: unresolvedFrom.Time.UTC(),
+		RecentInitialized:    recentThrough.Valid,
+		UnobservedGapStart:   unobservedFrom.Time.UTC(),
+		UnobservedGapEnd:     unobservedUntil.Time.UTC(),
 	}
 	if usageStart.Valid {
 		out.UsageCoverageStart = usageStart.Time.UTC()
@@ -1148,7 +1154,8 @@ func (r *channelMonitorV2Repository) loadCoverage(ctx context.Context, filter se
 	// filter.Start). Do not require data_through >= filter.End for normal
 	// minute-level lag; an identified unresolved gap, however, is incomplete.
 	hasUnresolvedGap := (wm.LegacyAhead && wm.DataThrough.Before(filter.End)) ||
-		(!wm.UnresolvedRecentFrom.IsZero() && wm.UnresolvedRecentFrom.Before(filter.End))
+		(!wm.UnresolvedRecentFrom.IsZero() && wm.UnresolvedRecentFrom.Before(filter.End)) ||
+		(!wm.UnobservedGapStart.IsZero() && wm.UnobservedGapStart.Before(filter.End) && wm.UnobservedGapEnd.After(filter.Start))
 	return &service.ChannelMonitorV2Coverage{
 		RequestedStart:        filter.Start,
 		RequestedEnd:          filter.End,

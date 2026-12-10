@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"sync"
 	"time"
 
@@ -59,6 +60,9 @@ type ChannelMonitorV2Aggregator struct {
 	unsub         func()
 	ctx           context.Context
 	cancel        context.CancelFunc
+	// Source protection is known for this process only. Older releases could
+	// have cleaned logs without updating the bound before it started.
+	nativeSourceSince time.Time
 }
 
 func NewChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.DB, settings channelMonitorRuntimeReader) *ChannelMonitorV2Aggregator {
@@ -78,6 +82,7 @@ func (s *ChannelMonitorV2Aggregator) Start() {
 		return
 	}
 	s.startOnce.Do(func() {
+		s.nativeSourceSince = time.Now().UTC().Truncate(time.Minute).Add(time.Minute)
 		s.mu.Lock()
 		s.ctx, s.cancel = context.WithCancel(context.Background())
 		s.mu.Unlock()
@@ -281,11 +286,23 @@ func (s *ChannelMonitorV2Aggregator) aggregate(ctx, parent context.Context, now 
 	if start.Before(retentionCutoff) {
 		start = retentionCutoff
 	}
+	floor, err := s.repo.GetRecentSourceFloor(ctx, s.nativeSourceSince)
+	if err != nil {
+		return
+	}
+	if start.Before(floor) {
+		start = floor
+	}
 	if !start.Before(end) {
 		return
 	}
 	started := time.Now()
-	if err := s.repo.RecomputeRange(ctx, start, end); err != nil {
+	if err := s.repo.RecomputeBackfillRange(ctx, start, end, s.nativeSourceSince); err != nil {
+		// No durable claim about unprovable history, and no slowdown of the
+		// now-healthy recent loop just because older sources no longer exist.
+		if errors.Is(err, ErrChannelMonitorV2RecoveryRetention) {
+			return
+		}
 		logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] backfill failed %s..%s: %v", start, end, err)
 		s.recordBackfillFailure(now, end)
 		return
