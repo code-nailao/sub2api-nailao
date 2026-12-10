@@ -1692,8 +1692,8 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "881a2eeda2379bf64d9010ef06a288d20cb72f6f53ea791ddbd819e6ba1e23bd",
-      "reason": "Commits each recent segment with its durable checkpoint. Recovery rebuilds all affected tiers, keeps minute inputs until they are safe to prune, and resolves final error identities through the planned window. Normal coarse-bucket skips preserve existing rows."
+      "sha256": "e2ae53f09cb8af8058ecdde0874ec4e9dda72b229254f90d8db190661e63171f",
+      "reason": "Commits each recent segment with its durable checkpoint. Recovery resolves final error identities through the planned window and rebuilds affected tiers only when the full first day may still retain minute inputs; expired inputs leave existing facts and rollups unchanged. Normal coarse-bucket skips preserve existing rows."
     },
     {
       "path": "backend/internal/repository/channel_monitor_v2_display_order.go",
@@ -1732,24 +1732,25 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "5978d99454f833350994b4d3e9c5c7e0cb3ab93b64425715e20477070bf3bb5f",
-      "reason": "Stages, advances, defers and resumes the pending recent interval with compare-and-update guards. Manual repairs require retained minute inputs and preserve both scheduled cursors."
+      "sha256": "0bed77bbf2ecfa897c40f4ffecf9a1ba3084486d53df6570c77f524e70f36e44",
+      "reason": "Stages, advances, defers and resumes the pending recent interval with compare-and-update guards. Keeps a rollback-resistant contiguous watermark and last successful time, and persists a retention block that manual retry cannot clear. Manual repairs preserve both scheduled cursors."
     },
     {
       "path": "backend/internal/repository/channel_monitor_v2_recovery_integration_test.go",
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "7f8c55811cc4a1d9b93171b8466b1068d9e246c599438c83cae193dc4f62a1b8",
-      "reason": "Uses isolated PostgreSQL to fail a transaction at checkpoint commit, resume with a fresh repository, verify fencing and all rollup tiers, and cover error identity across segment boundaries, repeat repair and explicit resume."
+      "sha256": "f9e26cb5691786081ea5a4d8f7dcaaf5b0a6380a97fc0c98711af7c606b2eed6",
+      "reason": "Exercises rollback at checkpoint commit, restart, fencing, cross-segment deduplication, and identical repeated repairs on isolated PostgreSQL. Also runs a legacy tail write before upgrading the worker and verifies that expired inputs leave daily rollups untouched and coverage incomplete."
     },
     {
       "path": "backend/internal/repository/channel_monitor_v2_repo.go",
       "features": [
-        "channel_monitor_v2_cards"
+        "channel_monitor_v2_cards",
+        "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "6408b7661e05096fabf93aa1ea94847dbd27fc7f987f17a4f55c935960d99aa0",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Hides deleted and inactive groups in V2 dimensions and matrix rows while preserving their history in platform and model statistics."
+      "sha256": "bf14a7f1ec8c938d9a260d4465583453e47a2426821bf4e0e6f0fc67d911a499",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Hides deleted and inactive groups in V2 dimensions and matrix rows while preserving their history in platform and model statistics. Reports continuous V2 coverage and freshness independently of a later legacy watermark, and marks blocked or unfilled gaps incomplete."
     },
     {
       "path": "backend/internal/repository/channel_repo.go",
@@ -2911,8 +2912,8 @@
         "channel_monitor_v2_cards",
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "d01f1ce0c14cc4f9b65abeb792436c82ad0bc21b5a923885fff5156c329e77cc",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Adds the durable recent recompute contract to the native V2 repository interface."
+      "sha256": "42eb47e80a1d90702e40472020076b40ae2c8da5a32fd92a9a109925c6074e67",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Adds the durable recent recompute contract and legacy drift/retention-block markers to the native V2 repository interface."
     },
     {
       "path": "backend/internal/service/channel_monitor_v2_aggregator.go",
@@ -2927,7 +2928,7 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "b916d7e7524f525cec221b9395dd474dddeec6dffb0d4736504468fedec30a0d",
+      "sha256": "151693a178f58f3cc47ac17fc8c8be0b668668d4d400016883432343b6476c1a",
       "reason": "Verifies retry backoff persists across a new aggregator, recovery progresses before later windows, and chunk sizing, catch-up horizon and retry counts are bounded."
     },
     {
@@ -2951,8 +2952,8 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "c87fa906490a5d25e63f5520051241d5cab3b3e70e7094f31f585bcc26559720",
-      "reason": "Orchestrates bounded recent refresh recovery and serializes explicit manual replay or resume with the periodic aggregation lock."
+      "sha256": "b6eb07d406d9369441cbd207234806e91277bb0bdddbde281ac6426475f58d50",
+      "reason": "Orchestrates bounded recent recovery from the last continuous watermark. Legacy rollback writes are not trusted to fill a gap, and a retention block stops further retries. Manual replay or retry resume uses the same advisory lock as periodic aggregation."
     },
     {
       "path": "backend/internal/service/channel_monitor_v2_test.go",
@@ -5006,8 +5007,8 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "393a2ba2230fd9a02f3d0c63a08fd3afc722660f0b8e404a2571a0929b76c546",
-      "reason": "Adds nullable or defaulted recent-recompute checkpoint fields to the existing V2 watermark; leaves released migrations and existing fields unchanged."
+      "sha256": "21d408e1606d590342a5b00e1896c835a49eb47783af096354d43cb5c86a934e",
+      "reason": "Adds nullable or defaulted recent recompute checkpoint, independent continuous coverage, successful timestamp and retention block fields to the existing V2 watermark. Leaves previously released migrations unchanged."
     },
     {
       "path": "frontend/src/api/__tests__/channelMonitorTiming.spec.ts",

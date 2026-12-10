@@ -18,14 +18,19 @@ const (
 	channelMonitorV2MaxManualRepairRange = 24 * time.Hour
 )
 
+// ErrChannelMonitorV2RecoveryRetention means a bucket cannot be safely
+// rewritten because the required full-resolution inputs may have expired.
+var ErrChannelMonitorV2RecoveryRetention = errors.New("channel monitor recent recovery needs the entire first UTC day's minute facts; coverage is not restored")
+
 // ChannelMonitorV2RecentWindow is the durable remainder of a scheduled recent
 // refresh. From is inclusive and Until exclusive; both are minute boundaries.
 // Attempts is reset after each successful segment, not by restarting the worker.
 type ChannelMonitorV2RecentWindow struct {
-	From, Until   time.Time
-	Attempts      int
-	RetryAfter    time.Time
-	RebuildCoarse bool
+	From, Until      time.Time
+	Attempts         int
+	RetryAfter       time.Time
+	RebuildCoarse    bool
+	RetentionBlocked bool
 }
 
 // ChannelMonitorV2RecoveryRepository keeps scheduling state separate from
@@ -34,7 +39,7 @@ type ChannelMonitorV2RecoveryRepository interface {
 	GetRecentWindow(ctx context.Context) (ChannelMonitorV2RecentWindow, error)
 	StageRecentWindow(ctx context.Context, window ChannelMonitorV2RecentWindow) error
 	RecomputeRecentSegment(ctx context.Context, window ChannelMonitorV2RecentWindow, end time.Time) error
-	DeferRecentWindow(ctx context.Context, window ChannelMonitorV2RecentWindow, nextAttempt time.Time) error
+	DeferRecentWindow(ctx context.Context, window ChannelMonitorV2RecentWindow, nextAttempt time.Time, retentionBlocked bool) error
 	ResumeRecentWindow(ctx context.Context) error
 	RepairRecentRange(ctx context.Context, start, end, repairUntil time.Time) error
 }
@@ -51,10 +56,8 @@ func planChannelMonitorV2RecentWindow(now, through time.Time) ChannelMonitorV2Re
 	if start.After(latestStart) {
 		start = latestStart
 	}
-	// Data outside the longest stored tier has no coverage to restore.
-	if floor := now.Add(-channelMonitorV2RetentionMax).Truncate(24 * time.Hour).Add(24 * time.Hour); start.Before(floor) {
-		start = floor
-	}
+	// Do not clamp an old gap forward: time elapsed or a newer legacy cursor
+	// cannot certify it. The repository will refuse an unsafe rewrite.
 	end := now
 	// Bound the error dedup lookahead as well as the write chunks when a long
 	// outage must be recovered over several ticks.
@@ -72,15 +75,19 @@ func (s *ChannelMonitorV2Aggregator) aggregateRecent(ctx, parent context.Context
 	}
 	if window.From.IsZero() {
 		window = planChannelMonitorV2RecentWindow(now, wm.DataThrough)
+		window.RebuildCoarse = window.RebuildCoarse || wm.LegacyAhead
 		if err := s.repo.StageRecentWindow(ctx, window); err != nil {
 			logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] stage recent checkpoint failed: %v", err)
 			return false
 		}
 	}
-	if window.Attempts >= channelMonitorV2RecoveryMaxAttempts || time.Now().Before(window.RetryAfter) {
+	if window.RetentionBlocked || window.Attempts >= channelMonitorV2RecoveryMaxAttempts || time.Now().Before(window.RetryAfter) {
 		return false
 	}
 
+	// An older staged interval can also survive a rollback. Rebuild all its
+	// affected tiers before the newer checkpoint can reach the legacy tail.
+	window.RebuildCoarse = window.RebuildCoarse || wm.LegacyAhead
 	for i := 0; i < channelMonitorV2RecentMaxChunks && ctx.Err() == nil; i++ {
 		if deadline, ok := ctx.Deadline(); i > 0 && ok && time.Until(deadline) < channelMonitorV2RecentChunkTimeout/2 {
 			return false // Do not spend an attempt on an almost-expired tick.
@@ -107,13 +114,14 @@ func (s *ChannelMonitorV2Aggregator) aggregateRecent(ctx, parent context.Context
 			// The failed transaction may have consumed the whole tick budget.
 			// Persist backoff independently without detaching from shutdown.
 			retryCtx, cancel := context.WithTimeout(parent, 3*time.Second)
+			blocked := errors.Is(err, ErrChannelMonitorV2RecoveryRetention)
 			backoff := min(channelMonitorV2MaxBackoff, time.Minute<<uint(window.Attempts))
-			deferErr := s.repo.DeferRecentWindow(retryCtx, window, time.Now().Add(backoff))
+			deferErr := s.repo.DeferRecentWindow(retryCtx, window, time.Now().Add(backoff), blocked)
 			cancel()
 			if deferErr != nil {
 				logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] save recent retry state failed: %v", deferErr)
 			}
-			logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] recent aggregation failed for %s..%s (paused=%t): %v", window.From, end, deferErr == nil && window.Attempts+1 >= channelMonitorV2RecoveryMaxAttempts, err)
+			logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] recent aggregation failed for %s..%s (paused=%t): %v", window.From, end, deferErr == nil && (blocked || window.Attempts+1 >= channelMonitorV2RecoveryMaxAttempts), err)
 			return false
 		}
 		if end.Equal(window.Until) {

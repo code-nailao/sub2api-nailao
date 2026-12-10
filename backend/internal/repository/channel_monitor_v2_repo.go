@@ -1062,17 +1062,29 @@ func (r *channelMonitorV2Repository) loadHistograms(ctx context.Context, filter 
 }
 
 func (r *channelMonitorV2Repository) GetAggregationWatermark(ctx context.Context) (*service.ChannelMonitorV2AggregationWatermark, error) {
-	var usageStart, errorStart, dataThrough, computed, backfill sql.NullTime
+	var usageStart, errorStart, legacyThrough, legacyComputed, backfill, recentThrough, recentComputed, unresolvedFrom sql.NullTime
 	err := r.db.QueryRowContext(ctx, `
-		SELECT usage_coverage_start, error_coverage_start, data_through, last_successful_at, backfill_cursor
-		FROM channel_monitor_v2_watermarks WHERE id = 1`).Scan(&usageStart, &errorStart, &dataThrough, &computed, &backfill)
+		SELECT usage_coverage_start, error_coverage_start, data_through, last_successful_at, backfill_cursor,
+		       recent_recompute_covered_through, recent_recompute_succeeded_at,
+		       CASE WHEN recent_recompute_retention_blocked THEN recent_recompute_from END
+		FROM channel_monitor_v2_watermarks WHERE id = 1`).Scan(
+		&usageStart, &errorStart, &legacyThrough, &legacyComputed, &backfill, &recentThrough, &recentComputed, &unresolvedFrom)
 	if err == sql.ErrNoRows {
 		return &service.ChannelMonitorV2AggregationWatermark{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	out := &service.ChannelMonitorV2AggregationWatermark{HasData: dataThrough.Valid}
+	dataThrough, computed := legacyThrough, legacyComputed
+	hasData := legacyThrough.Valid
+	if recentThrough.Valid {
+		dataThrough, computed, hasData = recentThrough, recentComputed, recentComputed.Valid
+	}
+	out := &service.ChannelMonitorV2AggregationWatermark{
+		HasData:              hasData,
+		LegacyAhead:          recentThrough.Valid && legacyThrough.Valid && legacyThrough.Time.After(recentThrough.Time),
+		UnresolvedRecentFrom: unresolvedFrom.Time.UTC(),
+	}
 	if usageStart.Valid {
 		out.UsageCoverageStart = usageStart.Time.UTC()
 	}
@@ -1133,9 +1145,10 @@ func (r *channelMonitorV2Repository) loadCoverage(ctx context.Context, filter se
 		}
 	}
 	// Complete = history depth for this range is filled (backfill reached
-	// filter.Start). Do not require data_through >= filter.End: ParseFilter
-	// aligns End to the next whole bucket (often in the future), so a healthy
-	// minute-level lag would otherwise always show "partial historical coverage".
+	// filter.Start). Do not require data_through >= filter.End for normal
+	// minute-level lag; an identified unresolved gap, however, is incomplete.
+	hasUnresolvedGap := (wm.LegacyAhead && wm.DataThrough.Before(filter.End)) ||
+		(!wm.UnresolvedRecentFrom.IsZero() && wm.UnresolvedRecentFrom.Before(filter.End))
 	return &service.ChannelMonitorV2Coverage{
 		RequestedStart:        filter.Start,
 		RequestedEnd:          filter.End,
@@ -1143,7 +1156,7 @@ func (r *channelMonitorV2Repository) loadCoverage(ctx context.Context, filter se
 		DataThrough:           through,
 		ComputedAt:            computedAt,
 		AggregationLagSeconds: lag,
-		CoverageComplete:      channelMonitorV2HistoryCoverageComplete(coverageStart, filter.Start),
+		CoverageComplete:      !hasUnresolvedGap && channelMonitorV2HistoryCoverageComplete(coverageStart, filter.Start),
 		BucketSeconds:         int(filter.Bucket.Seconds()),
 		Bootstrap:             bootstrap,
 	}, nil

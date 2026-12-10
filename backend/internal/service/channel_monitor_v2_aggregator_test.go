@@ -154,9 +154,10 @@ func (r *recentRecoveryRepoStub) RecomputeRecentSegment(_ context.Context, windo
 	return nil
 }
 
-func (r *recentRecoveryRepoStub) DeferRecentWindow(_ context.Context, _ ChannelMonitorV2RecentWindow, retryAfter time.Time) error {
+func (r *recentRecoveryRepoStub) DeferRecentWindow(_ context.Context, _ ChannelMonitorV2RecentWindow, retryAfter time.Time, retentionBlocked bool) error {
 	r.window.Attempts++
 	r.window.RebuildCoarse = true
+	r.window.RetentionBlocked = retentionBlocked
 	r.window.RetryAfter = retryAfter
 	return nil
 }

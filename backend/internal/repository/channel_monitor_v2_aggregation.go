@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -107,12 +106,16 @@ func (r *channelMonitorV2Repository) recomputeRange(ctx context.Context, start, 
 	start = start.UTC().Truncate(time.Minute)
 	end = end.UTC().Truncate(time.Minute)
 	now := time.Now().UTC().Truncate(time.Minute)
-	// Clamp to longest rollup TTL so backfill does not scan beyond product history.
-	maxCutoff := channelMonitorV2RetentionCutoff(now, channelMonitorV2MaxRetention())
-	if start.Before(maxCutoff) {
-		if recent != nil {
-			return errors.New("pending channel monitor window is older than retained rollups")
+	// A recent/manual repair rewrites whole affected buckets from retained
+	// minute inputs. An older release may have pruned the neighboring minutes
+	// without knowing about the staged recovery. Do not touch any facts or
+	// rollups if even the shortest minute tier may have lost that day's prefix.
+	if recent != nil || !repairUntil.IsZero() {
+		if start.Truncate(24 * time.Hour).Before(channelMonitorV2RetentionCutoff(now, channelMonitorV2RetentionUser1m)) {
+			return service.ErrChannelMonitorV2RecoveryRetention
 		}
+	} else if maxCutoff := channelMonitorV2RetentionCutoff(now, channelMonitorV2MaxRetention()); start.Before(maxCutoff) {
+		// Historical bootstrap retains its existing, separate backward walk.
 		start = maxCutoff
 	}
 	if !start.Before(end) {

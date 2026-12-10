@@ -72,7 +72,7 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 	assertChannelMonitorV2Tiers(t, db, 1, 1)
 	_, err = db.ExecContext(ctx, `DROP TRIGGER fail_recent_checkpoint ON channel_monitor_v2_watermarks`)
 	require.NoError(t, err)
-	require.NoError(t, repo.DeferRecentWindow(ctx, window, time.Now().UTC().Truncate(time.Second).Add(time.Minute)))
+	require.NoError(t, repo.DeferRecentWindow(ctx, window, time.Now().UTC().Truncate(time.Second).Add(time.Minute), false))
 
 	// Simulate a new worker: only PostgreSQL retains the failed range and backoff.
 	repo = NewChannelMonitorV2Repository(db)
@@ -83,7 +83,7 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 	require.Equal(t, 1, pending.Attempts)
 	require.True(t, pending.RebuildCoarse)
 	require.True(t, pending.RetryAfter.After(time.Now()))
-	require.ErrorIs(t, repo.DeferRecentWindow(ctx, window, time.Now()), errChannelMonitorV2CheckpointChanged)
+	require.ErrorIs(t, repo.DeferRecentWindow(ctx, window, time.Now(), false), errChannelMonitorV2CheckpointChanged)
 	require.NoError(t, repo.RecomputeRecentSegment(ctx, pending, middle))
 	assertChannelMonitorV2Tiers(t, db, 2, 2)
 	checkpoint, err := repo.GetRecentWindow(ctx)
@@ -121,7 +121,7 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 	// Resume only clears policy state; no claims of restored data are made.
 	window = service.ChannelMonitorV2RecentWindow{From: end, Until: end.Add(time.Minute)}
 	require.NoError(t, repo.StageRecentWindow(ctx, window))
-	require.NoError(t, repo.DeferRecentWindow(ctx, window, time.Now().Add(time.Hour)))
+	require.NoError(t, repo.DeferRecentWindow(ctx, window, time.Now().Add(time.Hour), false))
 	require.NoError(t, service.RepairChannelMonitorV2(ctx, db, repo, time.Time{}, time.Time{}, true))
 	resumed, err := repo.GetRecentWindow(ctx)
 	require.NoError(t, err)
@@ -186,4 +186,154 @@ func channelMonitorV2RecoveryDB(t *testing.T) *sql.DB {
 	_, err = db.ExecContext(t.Context(), "INSERT INTO channel_monitor_v2_watermarks (id) VALUES (1)")
 	require.NoError(t, err)
 	return db
+}
+
+func TestChannelMonitorV2RecentRecoveryAfterRollbackPostgres(t *testing.T) {
+	ctx := t.Context()
+	db := channelMonitorV2RecoveryDB(t)
+	repo := NewChannelMonitorV2Repository(db)
+	now := time.Now().UTC().Truncate(time.Minute)
+	continuous := now.Add(-100 * time.Minute)
+	failedEnd := continuous.Add(10 * time.Minute)
+	lostMinute := continuous.Add(35 * time.Minute)
+	legacyEnd := now.Add(-time.Minute)
+	legacyStart := legacyEnd.Add(-10 * time.Minute)
+	seed := continuous.Add(-10 * time.Minute)
+
+	seedRecoveryUsage(t, db, seed, lostMinute, legacyStart)
+	require.NoError(t, repo.RecomputeRange(ctx, seed, continuous))
+	before, err := repo.GetAggregationWatermark(ctx)
+	require.NoError(t, err)
+	require.Equal(t, continuous, before.DataThrough)
+	pending := service.ChannelMonitorV2RecentWindow{From: continuous.Add(-10 * time.Minute), Until: failedEnd}
+	require.NoError(t, repo.StageRecentWindow(ctx, pending))
+	require.NoError(t, repo.DeferRecentWindow(ctx, pending, time.Now().Add(-time.Minute), false))
+
+	// Execute the legacy trailing window against the actual database. It uses
+	// the same GREATEST watermark write and never reads the new checkpoint.
+	require.NoError(t, repo.RecomputeRange(ctx, legacyStart, legacyEnd))
+	var shared time.Time
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT data_through FROM channel_monitor_v2_watermarks WHERE id = 1`).Scan(&shared))
+	require.Equal(t, legacyEnd, shared.UTC())
+	wm, err := repo.GetAggregationWatermark(ctx)
+	require.NoError(t, err)
+	require.Equal(t, continuous, wm.DataThrough)
+	require.Equal(t, before.LastSuccessfulAt, wm.LastSuccessfulAt)
+	require.True(t, wm.LegacyAhead)
+	coverage, err := (&channelMonitorV2Repository{db: db}).loadCoverage(ctx, service.ChannelMonitorV2Filter{
+		Start: seed, End: legacyEnd, Bucket: 5 * time.Minute,
+	})
+	require.NoError(t, err)
+	require.False(t, coverage.CoverageComplete)
+	require.Equal(t, continuous, coverage.DataThrough)
+	var lostFacts int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_monitor_v2_metrics_1m WHERE bucket_start = $1`, lostMinute).Scan(&lostFacts))
+	require.Zero(t, lostFacts)
+
+	// Start an upgraded worker with no in-memory state; it must finish the
+	// staged remainder and then recover the gap before the old writer's tail.
+	startRecoveryTestWorker(t, db, repo)
+	require.Eventually(t, func() bool {
+		wm, err := repo.GetAggregationWatermark(ctx)
+		return err == nil && !wm.LegacyAhead && !wm.DataThrough.Before(legacyEnd)
+	}, 20*time.Second, 100*time.Millisecond)
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COALESCE(SUM(success_requests), 0) FROM channel_monitor_v2_metrics_1m WHERE bucket_start = $1`, lostMinute).Scan(&lostFacts))
+	require.Equal(t, int64(1), lostFacts, "the gap between the old pending window and the legacy tail is recovered")
+	assertChannelMonitorV2Tiers(t, db, 3, 0)
+}
+
+func TestChannelMonitorV2RollbackRetainedRollupsNotRewrittenPostgres(t *testing.T) {
+	ctx := t.Context()
+	db := channelMonitorV2RecoveryDB(t)
+	repo := NewChannelMonitorV2Repository(db)
+	now := time.Now().UTC().Truncate(time.Minute)
+	day := now.Truncate(24 * time.Hour).Add(-5 * 24 * time.Hour)
+	covered := day.Add(2 * time.Hour)
+	late := covered.Add(time.Minute)
+	seedRecoveryUsage(t, db, day.Add(time.Hour), late)
+
+	// The legacy rerun covers the old day boundary, materializes aggregates,
+	// and prunes expired short-lived minute data. The daily totals outlive it.
+	require.NoError(t, repo.RecomputeRange(ctx, day.Add(-time.Minute), covered))
+	pending := service.ChannelMonitorV2RecentWindow{From: covered, Until: covered.Add(10 * time.Minute), RebuildCoarse: true}
+	require.NoError(t, repo.StageRecentWindow(ctx, pending))
+	legacyEnd := now.Add(-time.Minute)
+	require.NoError(t, repo.RecomputeRange(ctx, legacyEnd.Add(-10*time.Minute), legacyEnd))
+	var oldDaily, oldMinute int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COALESCE(SUM(success_requests), 0) FROM channel_monitor_v2_user_metrics_rollup WHERE bucket_seconds = 86400 AND bucket_start = $1`, day).Scan(&oldDaily))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_monitor_v2_user_metrics_1m WHERE bucket_start >= $1 AND bucket_start < $2`, day, day.Add(24*time.Hour)).Scan(&oldMinute))
+	require.Equal(t, int64(1), oldDaily)
+	require.Zero(t, oldMinute, "the old writer pruned the daily rollup's inputs")
+	before, err := repo.GetAggregationWatermark(ctx)
+	require.NoError(t, err)
+	require.True(t, before.LegacyAhead)
+	require.Equal(t, covered, before.DataThrough)
+
+	startRecoveryTestWorker(t, db, repo)
+	require.Eventually(t, func() bool {
+		window, err := repo.GetRecentWindow(ctx)
+		return err == nil && window.RetentionBlocked
+	}, 10*time.Second, 100*time.Millisecond)
+	var dailyAfter, minutesAfter int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COALESCE(SUM(success_requests), 0) FROM channel_monitor_v2_user_metrics_rollup WHERE bucket_seconds = 86400 AND bucket_start = $1`, day).Scan(&dailyAfter))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_monitor_v2_user_metrics_1m WHERE bucket_start >= $1 AND bucket_start < $2`, day, day.Add(24*time.Hour)).Scan(&minutesAfter))
+	require.Equal(t, oldDaily, dailyAfter)
+	require.Equal(t, oldMinute, minutesAfter)
+	wm, err := repo.GetAggregationWatermark(ctx)
+	require.NoError(t, err)
+	require.Equal(t, covered, wm.UnresolvedRecentFrom)
+	require.Equal(t, covered, wm.DataThrough, "retention block cannot publish the legacy watermark")
+	require.Equal(t, before.LastSuccessfulAt, wm.LastSuccessfulAt)
+	coverage, err := (&channelMonitorV2Repository{db: db}).loadCoverage(ctx, service.ChannelMonitorV2Filter{
+		Start: day.Add(time.Minute), End: legacyEnd, Bucket: 24 * time.Hour,
+	})
+	require.NoError(t, err)
+	require.False(t, coverage.CoverageComplete)
+	require.Equal(t, covered, coverage.DataThrough)
+	window, err := repo.GetRecentWindow(ctx)
+	require.NoError(t, err)
+	require.Equal(t, pending.From, window.From)
+	require.Equal(t, pending.Until, window.Until)
+	require.Equal(t, 1, window.Attempts, "retention failure pauses immediately")
+	require.True(t, window.RetryAfter.IsZero())
+	// A manual retry cannot clear uncertainty while inputs are still unusable.
+	require.ErrorIs(t, repo.ResumeRecentWindow(ctx), service.ErrChannelMonitorV2RecoveryRetention)
+	still, err := repo.GetRecentWindow(ctx)
+	require.NoError(t, err)
+	require.Equal(t, window, still)
+}
+
+func seedRecoveryUsage(t *testing.T, db *sql.DB, at ...time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	_, err := db.ExecContext(ctx, `INSERT INTO groups (id, name, platform) VALUES (1, 'fixture-group', 'fixture-platform')`)
+	require.NoError(t, err)
+	for i, minute := range at {
+		_, err := db.ExecContext(ctx, `
+			INSERT INTO usage_logs (id, user_id, api_key_id, account_id, group_id, request_id, model, input_tokens,
+			                        output_tokens, first_token_ms, duration_ms, actual_cost, created_at)
+			VALUES ($1, 1, 1, 1, 1, $2, 'fixture-model', 10, 2, 100, 300, 1, $3)`, i+1, fmt.Sprintf("fixture-usage-%d", i), minute)
+		require.NoError(t, err)
+	}
+}
+
+func startRecoveryTestWorker(t *testing.T, db *sql.DB, repo service.ChannelMonitorV2Repository) {
+	t.Helper()
+	worker := service.NewChannelMonitorV2Aggregator(recoveryTestWorkerRepository{repo}, db, recoveryTestWorkerRuntime{})
+	t.Cleanup(worker.Stop)
+	worker.Start()
+}
+
+type recoveryTestWorkerRepository struct {
+	service.ChannelMonitorV2Repository
+}
+
+func (r recoveryTestWorkerRepository) GetConfig(context.Context) (*service.ChannelMonitorV2Config, error) {
+	return &service.ChannelMonitorV2Config{Enabled: true, RefreshIntervalSeconds: 1}, nil
+}
+
+type recoveryTestWorkerRuntime struct{}
+
+func (recoveryTestWorkerRuntime) GetChannelMonitorRuntime(context.Context) service.ChannelMonitorRuntime {
+	return service.ChannelMonitorRuntime{Enabled: true, Mode: service.ChannelMonitorModeV2}
 }

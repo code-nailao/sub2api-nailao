@@ -203,8 +203,14 @@ type ChannelMonitorV2AggregationWatermark struct {
 	LastSuccessfulAt   time.Time
 	// BackfillCursor is the earliest start already recomputed; zero when never set.
 	BackfillCursor time.Time
-	// HasData is true once any successful recompute wrote data_through.
+	// HasData is true once the effective coverage was written successfully.
 	HasData bool
+	// LegacyAhead indicates that a rollback wrote a newer shared watermark
+	// than the newer worker actually reached. It is not usable as coverage.
+	LegacyAhead bool
+	// UnresolvedRecentFrom is the beginning of a pending interval that cannot
+	// be safely rebuilt from data still within retention.
+	UnresolvedRecentFrom time.Time
 }
 
 type ChannelMonitorV2TrendPoint struct {
