@@ -6530,8 +6530,8 @@
         "account_upstream_balance",
         "account_wallet_overview"
       ],
-      "sha256": "80ed96167a01d37193a33def243c0f9898e6c46b80107259896e641499518384",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column beside priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules."
+      "sha256": "198784ad4a25e3df0f8dab129dd60cf5bf1bf026e18e0768d9394cbbdf644f53",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -6590,8 +6590,8 @@
       "features": [
         "account_load_factor_quick_edit"
       ],
-      "sha256": "6259115ec501ab72b7e9a9c494c6008b96eb5e064409190ff3a0b67611336ecd",
-      "reason": "Verifies load-factor placement and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount."
+      "sha256": "500a46819ed9e2e3abd4472d3aaa9856378c84803cd1f7aaf642f1f8d7737d8b",
+      "reason": "Verifies load-factor placement immediately before priority and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount."
     },
     {
       "path": "frontend/src/views/admin/__tests__/ChannelsView.groupOrder.spec.ts",

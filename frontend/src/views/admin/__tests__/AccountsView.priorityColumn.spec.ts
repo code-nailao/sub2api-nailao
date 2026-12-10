@@ -122,7 +122,7 @@ describe('admin AccountsView scheduling column preferences', () => {
     expect(wrapper.get('[data-column="priority"]').text()).toBe('sortable')
     expect(wrapper.get('[data-column="load_factor"]').text()).toBe('fixed')
     const keys = wrapper.findAll('[data-column]').map(column => column.attributes('data-column'))
-    expect(keys.indexOf('load_factor')).toBe(keys.indexOf('priority') + 1)
+    expect(keys.indexOf('load_factor')).toBe(keys.indexOf('priority') - 1)
 
     await wrapper.get('[data-test="sort-priority"]').trigger('click')
     await flushPromises()
