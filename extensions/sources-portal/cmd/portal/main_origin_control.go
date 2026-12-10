@@ -37,9 +37,9 @@ func mainOriginSocketPath(dir string) string {
 	return filepath.Join(dir, mainOriginControlDir, mainOriginSocket)
 }
 
-// Require the control parent and existing socket to be private and owned by
-// the process user. Do not follow symlinks or remove other types of files.
-func ownedControlPath(path string, mode os.FileMode) (bool, error) {
+// Require a path to be owned by the process user and to have the expected
+// type and permissions. Lstat rejects symlinks in the final component.
+func ownedControlPath(path string, mode, forbidden os.FileMode) (bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -48,30 +48,40 @@ func ownedControlPath(path string, mode os.FileMode) (bool, error) {
 		return false, err
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
-	if info.Mode().Type() != mode || info.Mode().Perm()&0077 != 0 || !ok || int(owner.Uid) != os.Geteuid() {
+	if info.Mode().Type() != mode || info.Mode().Perm()&forbidden != 0 || !ok || int(owner.Uid) != os.Geteuid() {
 		return false, errors.New(errMainOriginControl)
 	}
 	return true, nil
 }
 
 func checkMainOriginControl(dir string) error {
+	// Use the same ordinary, absolute path for Lstat and for the socket.
+	// A trailing slash or dot component could hide a final symlink.
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return errors.New(errMainOriginControl)
+	}
+	// Checking only the control subdirectory would allow a writer of the
+	// state directory to replace the whole subdirectory (or the selection).
+	// The operator must also control the ancestors of the state directory.
+	if exists, err := ownedControlPath(dir, os.ModeDir, 0022); err != nil || !exists {
+		return errors.New(errMainOriginControl)
+	}
 	path := mainOriginSocketPath(dir)
-	if _, err := ownedControlPath(filepath.Dir(path), os.ModeDir); err != nil {
+	if _, err := ownedControlPath(filepath.Dir(path), os.ModeDir, 0077); err != nil {
 		return err
 	}
-	_, err := ownedControlPath(path, os.ModeSocket)
+	_, err := ownedControlPath(path, os.ModeSocket, 0077)
 	return err
 }
 
 // The caller already owns Portal's state lock, so a private socket at this
 // path can only belong to the previous process and may be replaced.
 func listenMainOriginControl(dir string) (net.Listener, error) {
-	path := mainOriginSocketPath(dir)
-	parent := filepath.Dir(path)
-	if err := os.Mkdir(parent, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := checkMainOriginControl(dir); err != nil {
 		return nil, err
 	}
-	if err := checkMainOriginControl(dir); err != nil {
+	path := mainOriginSocketPath(dir)
+	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
+	"syscall"
 	"testing"
 
 	"sources.local/portal/internal/portal"
@@ -32,6 +33,73 @@ func TestMainOriginSwitchStartupCheckIsReadOnly(t *testing.T) {
 	f.env["SUB_INTERNAL_ORIGIN_CANDIDATES"] = "http://127.0.0.1:2"
 	if code, _, stderr := runCheck(f); code != 1 || stderr != portal.ErrMainOriginConfig.Error()+"\n" {
 		t.Fatalf("expected fail-closed saved origin check: code=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestMainOriginControlRejectsUnsafeStateBeforeStartup(t *testing.T) {
+	for _, name := range []string{"group-writable", "other-writable", "symlink", "symlink-with-trailing-slash", "dot-component", "missing"} {
+		t.Run(name, func(t *testing.T) {
+			f := newCheckFixture(t)
+			f.env["SUB_INTERNAL_ORIGIN_CANDIDATES"] = "http://127.0.0.1:1"
+			switch name {
+			case "group-writable", "other-writable":
+				mode := os.FileMode(0770)
+				if name == "other-writable" {
+					mode = 0702
+				}
+				if err := os.Chmod(f.dir, mode); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink", "symlink-with-trailing-slash":
+				link := filepath.Join(f.root, "linked-state")
+				if err := os.Symlink(f.dir, link); err != nil {
+					t.Fatal(err)
+				}
+				if name == "symlink-with-trailing-slash" {
+					link += string(os.PathSeparator)
+				}
+				f.env["PORTAL_DATA_DIR"] = link
+			case "dot-component":
+				f.env["PORTAL_DATA_DIR"] = f.dir + string(os.PathSeparator) + "."
+			case "missing":
+				f.env["PORTAL_DATA_DIR"] = filepath.Join(f.root, "not-provisioned")
+			}
+			before := treeSnapshot(t, f.root)
+			if code, _, stderr := runCheck(f); code != 1 || stderr != errMainOriginControl+"\n" {
+				t.Fatalf("startup check accepted unsafe state: code=%d stderr=%q", code, stderr)
+			}
+			if setup, err := prepare(f.getenv, startState); err == nil {
+				setup.close()
+				t.Fatal("normal startup accepted unsafe state")
+			} else if err.Error() != errMainOriginControl {
+				t.Fatal(err)
+			}
+			if after := treeSnapshot(t, f.root); !sameTree(before, after) {
+				t.Fatal("unsafe state path was changed despite startup rejection")
+			}
+		})
+	}
+}
+
+func TestMainOriginControlRejectsStateOwnedByAnotherUser(t *testing.T) {
+	// An unprivileged test cannot Chown a temp directory. The filesystem
+	// root normally already has a different owner and is only inspected.
+	dir := string(os.PathSeparator)
+	if os.Geteuid() == 0 {
+		dir = t.TempDir()
+		if err := os.Chown(dir, 1, -1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int(info.Sys().(*syscall.Stat_t).Uid) == os.Geteuid() {
+		t.Skip("no differently owned directory available to inspect")
+	}
+	if err := checkMainOriginControl(dir); err == nil {
+		t.Fatal("accepted a state directory owned by another user")
 	}
 }
 
@@ -115,6 +183,19 @@ func TestMainOriginLocalControlAndPersistedRestart(t *testing.T) {
 	}
 	if fi, err := os.Stat(mainOriginSocketPath(dir)); err != nil || fi.Mode().Perm() != 0600 {
 		t.Fatalf("control socket not private: %v", err)
+	}
+	// A well-permissioned listener is not sufficient when another user can
+	// replace its containing path. The CLI must decline even a live socket.
+	if err := os.Chmod(dir, 0770); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	code := run([]string{mainOriginStatusFlag}, f.getenv, &out, &errs)
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if code != 1 || out.Len() != 0 || errs.String() != errMainOriginControl+"\n" {
+		t.Fatalf("CLI accepted unsafe state: code=%d stdout=%q stderr=%q", code, out.String(), errs.String())
 	}
 	closePortal()
 	if _, err := os.Stat(mainOriginSocketPath(dir)); !os.IsNotExist(err) {

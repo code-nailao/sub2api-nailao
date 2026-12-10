@@ -300,11 +300,11 @@ func prepare(getenv func(string) string, open stateOpeners) (setup *portalSetup,
 		walletToken = svc.Bridge.Token
 	}
 	if candidates != "" {
-		if _, err := portal.OpenMainOrigins(dir, server.InternalSubOrigin, candidates, walletToken, caps != nil); err != nil {
-			return fail(portal.ErrMainOriginConfig.Error())
-		}
 		if checkMainOriginControl(dir) != nil {
 			return fail(errMainOriginControl)
+		}
+		if _, err := portal.OpenMainOrigins(dir, server.InternalSubOrigin, candidates, walletToken, caps != nil); err != nil {
+			return fail(portal.ErrMainOriginConfig.Error())
 		}
 	}
 	addr := getenv("PORTAL_LISTEN")
@@ -346,6 +346,9 @@ func prepare(getenv func(string) string, open stateOpeners) (setup *portalSetup,
 	}()
 	var control net.Listener
 	if candidates != "" && !open.check {
+		if checkMainOriginControl(dir) != nil {
+			return fail(errMainOriginControl)
+		}
 		// A previous process could switch while this one was preparing. Only
 		// consume the final committed selection after taking the shared lock.
 		server.MainOrigins, err = portal.OpenMainOrigins(dir, server.InternalSubOrigin, candidates, walletToken, caps != nil)
