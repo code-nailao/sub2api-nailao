@@ -127,6 +127,8 @@ func (r *recentRecoveryRepoStub) GetAggregationWatermark(context.Context) (*Chan
 	return &wm, nil
 }
 
+func (r *recentRecoveryRepoStub) RunManualSegment(context.Context, time.Time) error { return nil }
+
 func (r *recentRecoveryRepoStub) GetRecentSourceFloor(context.Context, time.Time) (time.Time, error) {
 	return time.Time{}, nil
 }

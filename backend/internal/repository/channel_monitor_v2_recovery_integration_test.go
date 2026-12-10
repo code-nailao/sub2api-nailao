@@ -45,7 +45,7 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 		       (11, 1, 1, 'fixture-across-segments', 'fixture-platform', 'fixture-model', 'upstream', 'internal', 500, $2)`, from.Add(2*time.Minute), middle.Add(2*time.Minute))
 	require.NoError(t, err)
 
-	seedWindow := service.ChannelMonitorV2RecentWindow{From: seed, Until: from, RebuildCoarse: true}
+	seedWindow := service.ChannelMonitorV2RecentWindow{From: seed, Until: from, RebuildCoarse: true, NativeSourceSince: seed}
 	require.NoError(t, repo.StageRecentWindow(ctx, seedWindow))
 	require.NoError(t, repo.RecomputeRecentSegment(ctx, seedWindow, from))
 	assertChannelMonitorV2Tiers(t, db, 1, 1)
@@ -53,7 +53,7 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, from, initial.DataThrough)
 
-	window := service.ChannelMonitorV2RecentWindow{From: from, Until: end}
+	window := service.ChannelMonitorV2RecentWindow{From: from, Until: end, NativeSourceSince: seed}
 	require.NoError(t, repo.StageRecentWindow(ctx, window))
 	_, err = db.ExecContext(ctx, `
 		CREATE FUNCTION fail_recent_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -84,6 +84,7 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 	require.True(t, pending.RebuildCoarse)
 	require.True(t, pending.RetryAfter.After(time.Now()))
 	require.ErrorIs(t, repo.DeferRecentWindow(ctx, window, time.Now(), false), errChannelMonitorV2CheckpointChanged)
+	pending.NativeSourceSince = seed
 	require.NoError(t, repo.RecomputeRecentSegment(ctx, pending, middle))
 	assertChannelMonitorV2Tiers(t, db, 2, 2)
 	checkpoint, err := repo.GetRecentWindow(ctx)
@@ -97,6 +98,7 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 	require.Equal(t, middle, wm.DataThrough, "completed segments may not mark the pending tail as covered")
 	require.Equal(t, initial.BackfillCursor, wm.BackfillCursor)
 	require.ErrorIs(t, repo.RecomputeRecentSegment(ctx, pending, middle), errChannelMonitorV2CheckpointChanged)
+	checkpoint.NativeSourceSince = seed
 	require.NoError(t, repo.RecomputeRecentSegment(ctx, checkpoint, end))
 	assertChannelMonitorV2Tiers(t, db, 3, 4)
 	checkpoint, err = repo.GetRecentWindow(ctx)
@@ -111,12 +113,14 @@ func TestChannelMonitorV2RecentRecoveryPostgres(t *testing.T) {
 	// before the window and the scheduled freshness/backfill cursors stay put.
 	for i := 0; i < 2; i++ {
 		require.NoError(t, service.RepairChannelMonitorV2(ctx, db, repo, from, end, false))
+		require.NoError(t, repo.RunManualSegment(ctx, seed))
 		assertChannelMonitorV2Tiers(t, db, 3, 4)
 		still, err := repo.GetAggregationWatermark(ctx)
 		require.NoError(t, err)
 		require.Equal(t, wm, still)
 	}
-	require.ErrorContains(t, repo.RepairRecentRange(ctx, day.Add(-7*24*time.Hour), day.Add(-7*24*time.Hour+time.Minute), day.Add(-7*24*time.Hour+time.Minute)), "entire first UTC day")
+	require.NoError(t, repo.QueueManualRange(ctx, day.Add(-7*24*time.Hour), day.Add(-7*24*time.Hour+time.Minute)))
+	require.ErrorContains(t, repo.RunManualSegment(ctx, day.Add(-8*24*time.Hour)), "entire first UTC day")
 
 	// Resume only clears policy state; no claims of restored data are made.
 	window = service.ChannelMonitorV2RecentWindow{From: end, Until: end.Add(time.Minute)}
@@ -187,18 +191,13 @@ func channelMonitorV2RecoveryDB(t *testing.T) *sql.DB {
 		INSERT INTO channel_monitor_v2_watermarks (id) VALUES (1);
 		INSERT INTO usage_group_rollup_state (id) VALUES (1);`)
 	require.NoError(t, err)
-	// Explicit positive retention and native ownership are stable over the
-	// synthetic intervals. This is also the proof available after a restart.
-	_, err = db.ExecContext(t.Context(), `
-		INSERT INTO settings (key, value, updated_at) VALUES
-		($1, 'false', NOW() - INTERVAL '10 days'),
-		($2, '{"data_retention":{"error_log_retention_days":7}}', NOW() - INTERVAL '10 days')`,
-		service.SettingKeyExternalLogCleanupEnabled, service.SettingKeyOpsAdvancedSettings)
+	_, err = db.ExecContext(t.Context(), `INSERT INTO settings (key, value, updated_at)
+		VALUES ($1, 'false', NOW() - INTERVAL '10 days')`, service.SettingKeyExternalLogCleanupEnabled)
 	require.NoError(t, err)
 	return db
 }
 
-func TestChannelMonitorV2RecentRecoveryAfterRollbackPostgres(t *testing.T) {
+func TestChannelMonitorV2UnprovenRecentRecoveryAfterRollbackPostgres(t *testing.T) {
 	ctx := t.Context()
 	db := channelMonitorV2RecoveryDB(t)
 	repo := NewChannelMonitorV2Repository(db)
@@ -240,16 +239,20 @@ func TestChannelMonitorV2RecentRecoveryAfterRollbackPostgres(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_monitor_v2_metrics_1m WHERE bucket_start = $1`, lostMinute).Scan(&lostFacts))
 	require.Zero(t, lostFacts)
 
-	// Start an upgraded worker with no in-memory state; it must finish the
-	// staged remainder and then recover the gap before the old writer's tail.
+	// A new worker knows the shared watermark is ahead, but cannot certify
+	// older raw logs. Keep the known position and do not manufacture coverage.
 	startRecoveryTestWorker(t, db, repo)
 	require.Eventually(t, func() bool {
-		wm, err := repo.GetAggregationWatermark(ctx)
-		return err == nil && !wm.LegacyAhead && !wm.DataThrough.Before(legacyEnd)
-	}, 20*time.Second, 100*time.Millisecond)
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT COALESCE(SUM(success_requests), 0) FROM channel_monitor_v2_metrics_1m WHERE bucket_start = $1`, lostMinute).Scan(&lostFacts))
-	require.Equal(t, int64(1), lostFacts, "the gap between the old pending window and the legacy tail is recovered")
-	assertChannelMonitorV2Tiers(t, db, 3, 0)
+		window, err := repo.GetRecentWindow(ctx)
+		return err == nil && window.RetentionBlocked
+	}, 10*time.Second, 100*time.Millisecond)
+	wm, err = repo.GetAggregationWatermark(ctx)
+	require.NoError(t, err)
+	require.Equal(t, continuous, wm.DataThrough)
+	require.Equal(t, pending.From, wm.UnresolvedRecentFrom)
+	require.True(t, wm.LegacyAhead)
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_monitor_v2_metrics_1m WHERE bucket_start = $1`, lostMinute).Scan(&lostFacts))
+	require.Zero(t, lostFacts)
 }
 
 func TestChannelMonitorV2RollbackRetainedRollupsNotRewrittenPostgres(t *testing.T) {
@@ -362,7 +365,7 @@ func TestChannelMonitorV2PreservesFactsAfterRawCleanupPostgres(t *testing.T) {
 				INSERT INTO ops_error_logs (id, user_id, group_id, request_id, platform, model, error_phase, error_type, status_code, created_at)
 				VALUES (1, 1, 1, 'fixture-expired-error', 'fixture-platform', 'fixture-model', 'upstream', 'rate_limit', 429, $1)`, minute)
 			require.NoError(t, err)
-			seed := service.ChannelMonitorV2RecentWindow{From: before, Until: covered, RebuildCoarse: true}
+			seed := service.ChannelMonitorV2RecentWindow{From: before, Until: covered, RebuildCoarse: true, NativeSourceSince: before}
 			require.NoError(t, repo.StageRecentWindow(ctx, seed))
 			require.NoError(t, repo.RecomputeRecentSegment(ctx, seed, covered))
 			assertChannelMonitorV2Tiers(t, db, 1, 1)
@@ -407,6 +410,7 @@ func TestChannelMonitorV2PreservesFactsAfterRawCleanupPostgres(t *testing.T) {
 				_, err = db.ExecContext(ctx, `UPDATE settings SET updated_at = $1 WHERE key IN ($2, $3)`,
 					now.Add(-time.Minute), service.SettingKeyExternalLogCleanupEnabled, service.SettingKeyOpsAdvancedSettings)
 				require.NoError(t, err)
+
 			}
 			var rawRows int64
 			rawCountSQL := `SELECT COUNT(*) FROM ops_error_logs`
@@ -421,8 +425,11 @@ func TestChannelMonitorV2PreservesFactsAfterRawCleanupPostgres(t *testing.T) {
 				require.Equal(t, cut, marker.UTC())
 			}
 
-			pending := service.ChannelMonitorV2RecentWindow{From: before, Until: covered.Add(2 * time.Minute), RebuildCoarse: true}
+			pending := service.ChannelMonitorV2RecentWindow{From: before, Until: covered.Add(2 * time.Minute), RebuildCoarse: true, NativeSourceSince: before}
 			require.NoError(t, repo.StageRecentWindow(ctx, pending))
+			// Check the bound even when current process observation itself would
+			// allow this range. A recorded source deletion still rules it out.
+			require.ErrorIs(t, repo.RecomputeRecentSegment(ctx, pending, pending.Until), service.ErrChannelMonitorV2RecoveryRetention)
 			startRecoveryTestWorker(t, db, repo)
 			require.Eventually(t, func() bool {
 				window, err := repo.GetRecentWindow(ctx)
@@ -434,8 +441,9 @@ func TestChannelMonitorV2PreservesFactsAfterRawCleanupPostgres(t *testing.T) {
 			require.Equal(t, wm.DataThrough, after.DataThrough)
 			require.Equal(t, wm.LastSuccessfulAt, after.LastSuccessfulAt)
 			require.Equal(t, pending.From, after.UnresolvedRecentFrom)
-			require.ErrorIs(t, repo.RepairRecentRange(ctx, before, covered, covered), service.ErrChannelMonitorV2RecoveryRetention)
-			require.ErrorIs(t, repo.RecomputeBackfillRange(ctx, before, covered, time.Time{}), service.ErrChannelMonitorV2RecoveryRetention)
+			require.NoError(t, repo.QueueManualRange(ctx, before, covered))
+			require.ErrorIs(t, repo.RunManualSegment(ctx, before), service.ErrChannelMonitorV2RecoveryRetention)
+			require.ErrorIs(t, repo.RecomputeBackfillRange(ctx, before, covered, before), service.ErrChannelMonitorV2RecoveryRetention)
 		})
 	}
 }
@@ -449,14 +457,9 @@ func TestChannelMonitorV2InitialSourceObservationDoesNotClaimOldGapPostgres(t *t
 	observed := now.Add(-15 * time.Minute)
 	seedRecoveryUsage(t, db, prior.Add(-time.Minute), observed.Add(time.Minute))
 	require.NoError(t, legacyChannelMonitorV2RecomputeRange(ctx, db, prior.Add(-time.Minute), prior))
-	_, err := db.ExecContext(ctx, `UPDATE settings SET updated_at = $1 WHERE key = $2`, observed, service.SettingKeyOpsAdvancedSettings)
-	require.NoError(t, err)
-
-	startRecoveryTestWorker(t, db, repo)
-	require.Eventually(t, func() bool {
-		wm, err := repo.GetAggregationWatermark(ctx)
-		return err == nil && !wm.DataThrough.Before(now)
-	}, 10*time.Second, 100*time.Millisecond)
+	first := service.ChannelMonitorV2RecentWindow{From: observed, Until: now, ObservationGap: true, NativeSourceSince: observed}
+	require.NoError(t, repo.StageRecentWindow(ctx, first))
+	require.NoError(t, repo.RecomputeRecentSegment(ctx, first, now))
 	wm, err := repo.GetAggregationWatermark(ctx)
 	require.NoError(t, err)
 	require.Equal(t, prior, wm.UnobservedGapStart)
@@ -482,13 +485,11 @@ func TestChannelMonitorV2InitialRecoveryWithMissingSourcesKeepsWatermarkPostgres
 	observed := now.Add(-15 * time.Minute)
 	seedRecoveryUsage(t, db, prior.Add(-time.Minute), observed.Add(time.Minute))
 	require.NoError(t, legacyChannelMonitorV2RecomputeRange(ctx, db, prior.Add(-time.Minute), prior))
-	_, err := db.ExecContext(ctx, `UPDATE settings SET updated_at = $1 WHERE key = $2`, observed, service.SettingKeyOpsAdvancedSettings)
-	require.NoError(t, err)
 	// Stage the first verified starting point, then lose source custody
 	// before that segment can commit. Staging is not successful coverage.
-	pending := service.ChannelMonitorV2RecentWindow{From: observed, Until: now, InitialSourceGap: true}
+	pending := service.ChannelMonitorV2RecentWindow{From: observed, Until: now, ObservationGap: true}
 	require.NoError(t, repo.StageRecentWindow(ctx, pending))
-	_, err = db.ExecContext(ctx, `UPDATE settings SET value = 'true', updated_at = $1 WHERE key = $2`, now, service.SettingKeyExternalLogCleanupEnabled)
+	_, err := db.ExecContext(ctx, `UPDATE settings SET value = 'true', updated_at = $1 WHERE key = $2`, now, service.SettingKeyExternalLogCleanupEnabled)
 	require.NoError(t, err)
 
 	startRecoveryTestWorker(t, db, repo)

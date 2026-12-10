@@ -13,4 +13,7 @@ ALTER TABLE channel_monitor_v2_watermarks
     ADD COLUMN IF NOT EXISTS recent_recompute_retention_blocked BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS recent_unobserved_from TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS recent_unobserved_until TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS ops_error_source_expired_before TIMESTAMPTZ;
+    ADD COLUMN IF NOT EXISTS ops_error_source_expired_before TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS manual_recompute_from TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS manual_recompute_until TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS manual_recompute_failed BOOLEAN NOT NULL DEFAULT FALSE;

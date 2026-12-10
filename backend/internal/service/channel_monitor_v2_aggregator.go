@@ -240,7 +240,13 @@ func (s *ChannelMonitorV2Aggregator) aggregate(ctx, parent context.Context, now 
 	if wm == nil {
 		wm = &ChannelMonitorV2AggregationWatermark{}
 	}
-	if !s.aggregateRecent(ctx, parent, now, wm) {
+	recentReady := s.aggregateRecent(ctx, parent, now, wm)
+	if ctx.Err() == nil {
+		if err := s.repo.RunManualSegment(ctx, s.nativeSourceSince); err != nil {
+			logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] manual repair failed: %v", err)
+		}
+	}
+	if !recentReady {
 		return
 	}
 

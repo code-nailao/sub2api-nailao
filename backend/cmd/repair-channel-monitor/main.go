@@ -59,5 +59,9 @@ func main() {
 	if err := service.RepairChannelMonitorV2(ctx, db, repository.NewChannelMonitorV2Repository(db), start, end, *resume); err != nil {
 		log.Fatalf("channel monitor repair failed: %v", err)
 	}
-	log.Println("channel monitor repair command completed")
+	if *resume {
+		log.Println("channel monitor recent recovery re-enabled")
+	} else {
+		log.Println("channel monitor manual repair queued for source verification by the native worker")
+	}
 }

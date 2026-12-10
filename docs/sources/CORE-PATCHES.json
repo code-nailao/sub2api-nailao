@@ -18,8 +18,8 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "953e590f8a1c2fba3723ddf9837c6823e700cf6691117032e7ca0290cc7aae46",
-      "reason": "Adds a one-shot, explicitly requested derived-monitor repair and retry-resume command. It uses existing database configuration and the same advisory lock without starting a worker or running migrations."
+      "sha256": "1a3d73c1c3d45b0bc7a9053df63c9d7787077053b39545c0e8973d7b36652614",
+      "reason": "Adds a one-shot worker repair request and retry-resume command under the existing DB advisory lock. It never applies migrations or certifies raw sources from a separate process."
     },
     {
       "path": "backend/cmd/server/VERSION",
@@ -1732,16 +1732,16 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "7faa6638252509aa748b8abf3a08d803249cda2fde08155703868d8bed409782",
-      "reason": "Stages, advances, defers and resumes the pending recent interval with compare-and-update guards. Keeps independent continuous coverage, records first-adoption gaps, and blocks unprovable repairs without clearing source fences."
+      "sha256": "bdfde46ea5a5edd6c54b3beb9140d8dc7d4b9f77ab784c97a1e7d608aa72126e",
+      "reason": "Stages, advances, defers and resumes the pending recent interval with compare-and-update guards. Keeps independent coverage, records unverified epoch gaps, and queues a bounded manual range for the live worker."
     },
     {
       "path": "backend/internal/repository/channel_monitor_v2_recovery_integration_test.go",
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "552ced1c1453ba1c43ad62283698cbfe8e84063aa860e7fb1f050fa436d8fe99",
-      "reason": "Uses isolated PostgreSQL to verify transactional recovery, rollback and repeat repair, preservation when native dated cleanup or truncate removes raw logs, use of the existing usage expiry waterline, and incomplete legacy or external coverage."
+      "sha256": "bea9887aff28d2ad658daa83beb9853f66d61e221ff9ac14ab6bb072b2da7790",
+      "reason": "Exercises same-epoch segmented recovery, queued manual repair, native raw cleanup and truncate rollback, usage expiry, and incomplete older or external epochs on isolated PostgreSQL."
     },
     {
       "path": "backend/internal/repository/channel_monitor_v2_repo.go",
@@ -1757,8 +1757,8 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "df821e2c0856acee30f0147c9827b72801290f0b2e9acb33ba311c8faf0e5018",
-      "reason": "Computes a conservative raw-recovery boundary from native cleanup watermarks, stable explicit error-log retention and the current worker observation interval. Does not certify prior or externally controlled source intervals without evidence."
+      "sha256": "b957b320eb9f51e797daaffe7532a8055c84c997a9a4aaa38f4d7e38ee3b978c",
+      "reason": "Derives a raw-recovery boundary from the current native worker observation period, native cleanup watermarks, and uninterrupted native ownership. Earlier periods are not certified from current settings or surviving samples."
     },
     {
       "path": "backend/internal/repository/channel_repo.go",
@@ -2931,15 +2931,15 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "74f16cf5c6fdcb5194f7b3335b2f934aca981cd8b6bc89f18ec8160d5ebf7d55",
-      "reason": "Prioritizes durable recent recompute before historical backfill, bounds both with raw coverage evidence and limits volatile native proof to the current worker lifetime."
+      "sha256": "6efc7c418d69a8e46f8bca95bfa6b83abb120a85a72ab911b176f5f776adad5f",
+      "reason": "Prioritizes durable recent recompute before historical backfill, bounds both with native raw-source evidence, and processes a bounded manual request in the current worker."
     },
     {
       "path": "backend/internal/service/channel_monitor_v2_aggregator_test.go",
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "e5a42abd5cb311ab4a6395e0fae9548b780d31b0b2567a8cdfe032bea3ebd04c",
+      "sha256": "8f647099d425dda3e52e51259d59df2b0f5302fb9abe79602424a9b77b9e1c73",
       "reason": "Verifies retry backoff persists across a new aggregator, recovery progresses before later windows, and chunk sizing, catch-up horizon and retry counts are bounded."
     },
     {
@@ -2963,8 +2963,8 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "ec3633b20af0d9c917ce089d9909cec8619cfef2248fa1eab2d6b3c67c8488f4",
-      "reason": "Orchestrates bounded recent recovery and records unverified first-adoption gaps. Uses durable coverage plus raw-source verification across rollback and keeps the original advisory lock for manual operations."
+      "sha256": "3ea24d2cdfc5a38e28e1fca2d106732f37062bdea9e38d5e063993d24f7e929f",
+      "reason": "Orchestrates bounded recent recovery and records unverified epoch gaps. Queues explicit manual ranges for source validation by the live native worker and preserves advisory-lock serialization."
     },
     {
       "path": "backend/internal/service/channel_monitor_v2_test.go",
@@ -5026,8 +5026,8 @@
       "features": [
         "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "368f8937af4b8d4232f4c030e1d6acae8ddd5ac5be8e2e15a4330dc768cd6e75",
-      "reason": "Adds nullable or defaulted recent checkpoint, gap, independent success and native raw error expiry fields to the existing watermark. Does not install database triggers or rewrite released migrations."
+      "sha256": "4fa7dcbb4b1d742fcb2df5abc275fdaf2c288ec62cd8efe5bb837da30cbd2a17",
+      "reason": "Adds nullable or defaulted recent checkpoint, unverified gap, independent coverage, native error expiry and manual request fields to the existing watermark. No database triggers or released-migration rewrites."
     },
     {
       "path": "frontend/src/api/__tests__/channelMonitorTiming.spec.ts",

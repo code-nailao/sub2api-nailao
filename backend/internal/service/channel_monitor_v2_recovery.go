@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -31,10 +30,10 @@ type ChannelMonitorV2RecentWindow struct {
 	RetryAfter       time.Time
 	RebuildCoarse    bool
 	RetentionBlocked bool
-	// NativeSourceSince and InitialSourceGap are ephemeral worker evidence,
+	// NativeSourceSince and ObservationGap are ephemeral worker evidence,
 	// not properties restored from a prior process's checkpoint.
 	NativeSourceSince time.Time
-	InitialSourceGap  bool
+	ObservationGap    bool
 }
 
 // ChannelMonitorV2RecoveryRepository keeps scheduling state separate from
@@ -46,7 +45,8 @@ type ChannelMonitorV2RecoveryRepository interface {
 	RecomputeRecentSegment(ctx context.Context, window ChannelMonitorV2RecentWindow, end time.Time) error
 	DeferRecentWindow(ctx context.Context, window ChannelMonitorV2RecentWindow, nextAttempt time.Time, retentionBlocked bool) error
 	ResumeRecentWindow(ctx context.Context) error
-	RepairRecentRange(ctx context.Context, start, end, repairUntil time.Time) error
+	QueueManualRange(ctx context.Context, start, end time.Time) error
+	RunManualSegment(ctx context.Context, nativeSourceSince time.Time) error
 }
 
 func planChannelMonitorV2RecentWindow(now, through time.Time) ChannelMonitorV2RecentWindow {
@@ -79,9 +79,6 @@ func (s *ChannelMonitorV2Aggregator) aggregateRecent(ctx, parent context.Context
 		return false
 	}
 	nativeSourceSince := s.nativeSourceSince
-	if wm.LegacyAhead {
-		nativeSourceSince = time.Time{} // Unknown legacy writes need independent policy evidence.
-	}
 	if window.From.IsZero() {
 		window = planChannelMonitorV2RecentWindow(now, wm.DataThrough)
 		floor, floorErr := s.repo.GetRecentSourceFloor(ctx, nativeSourceSince)
@@ -89,13 +86,15 @@ func (s *ChannelMonitorV2Aggregator) aggregateRecent(ctx, parent context.Context
 			logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] load source evidence failed: %v", floorErr)
 			return false
 		}
-		if floorErr == nil && window.From.Before(floor) && (!wm.RecentInitialized || !wm.DataThrough.Before(floor)) {
-			// First adoption preserves unproven history as a separate gap. For
-			// an existing cursor only shorten an already-covered overlap.
+		adoptSource := !wm.RecentInitialized || floor.Equal(nativeSourceSince)
+		if floorErr == nil && window.From.Before(floor) && (adoptSource || !wm.DataThrough.Before(floor)) {
+			// A fresh native epoch can continue from observed sources, with any
+			// unverified interval recorded separately. An existing pending
+			// window is never dropped. In the steady state, only shorten overlap.
 			if !now.After(floor) {
 				return false
 			}
-			window.InitialSourceGap = !wm.RecentInitialized && !wm.DataThrough.IsZero() && wm.DataThrough.Before(floor)
+			window.ObservationGap = adoptSource && !wm.DataThrough.IsZero() && wm.DataThrough.Before(floor)
 			window.From, window.Until = floor, now
 			if limit := floor.Add(channelMonitorV2BootstrapFirst); limit.Before(now) {
 				window.Until = limit
@@ -165,7 +164,7 @@ func (s *ChannelMonitorV2Aggregator) aggregateRecent(ctx, parent context.Context
 
 // RepairChannelMonitorV2 serializes an explicit range rewrite or retry resume
 // with the periodic worker. It never launches another worker or changes source
-// logs. Each segment commits independently and is safe to run again.
+// logs. The requested range is queued for the current native worker.
 func RepairChannelMonitorV2(ctx context.Context, db *sql.DB, repo ChannelMonitorV2RecoveryRepository, start, end time.Time, resume bool) error {
 	if !resume && (start.IsZero() || end.IsZero() || !start.Equal(start.Truncate(time.Minute)) || !end.Equal(end.Truncate(time.Minute)) || !end.After(start) || end.After(time.Now().Truncate(time.Minute)) || end.Sub(start) > channelMonitorV2MaxManualRepairRange) {
 		return errors.New("repair requires a past, minute-aligned start and end at most 24 hours apart")
@@ -181,18 +180,7 @@ func RepairChannelMonitorV2(ctx context.Context, db *sql.DB, repo ChannelMonitor
 	if resume {
 		return repo.ResumeRecentWindow(ctx)
 	}
-	for from := start; from.Before(end); {
-		to := from.Add(channelMonitorV2RecentChunk)
-		if to.After(end) {
-			to = end
-		}
-		chunkCtx, cancel := context.WithTimeout(ctx, channelMonitorV2RecentChunkTimeout)
-		err := repo.RepairRecentRange(chunkCtx, from, to, end)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("repair channel monitor range %s..%s: %w", from, to, err)
-		}
-		from = to
-	}
-	return nil
+	// The standalone command cannot attest the worker's current observation.
+	// The live worker verifies and executes the requested range instead.
+	return repo.QueueManualRange(ctx, start, end)
 }
