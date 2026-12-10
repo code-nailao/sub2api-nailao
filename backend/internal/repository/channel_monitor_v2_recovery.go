@@ -1,0 +1,119 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+)
+
+var errChannelMonitorV2CheckpointChanged = errors.New("channel monitor recent checkpoint changed")
+
+func (r *channelMonitorV2Repository) GetRecentWindow(ctx context.Context) (service.ChannelMonitorV2RecentWindow, error) {
+	var from, until, retryAfter sql.NullTime
+	var window service.ChannelMonitorV2RecentWindow
+	err := r.db.QueryRowContext(ctx, `
+		SELECT recent_recompute_from, recent_recompute_until,
+		       recent_recompute_attempts, recent_recompute_retry_after, recent_recompute_coarse
+		FROM channel_monitor_v2_watermarks WHERE id = 1`).
+		Scan(&from, &until, &window.Attempts, &retryAfter, &window.RebuildCoarse)
+	if err != nil {
+		return service.ChannelMonitorV2RecentWindow{}, err
+	}
+	if from.Valid != until.Valid || window.Attempts < 0 || (from.Valid && !validChannelMonitorV2MinuteRange(from.Time, until.Time)) {
+		return service.ChannelMonitorV2RecentWindow{}, errors.New("invalid channel monitor recent checkpoint")
+	}
+	window.From, window.Until, window.RetryAfter = from.Time.UTC(), until.Time.UTC(), retryAfter.Time.UTC()
+	return window, nil
+}
+
+func (r *channelMonitorV2Repository) StageRecentWindow(ctx context.Context, window service.ChannelMonitorV2RecentWindow) error {
+	if !validChannelMonitorV2MinuteRange(window.From, window.Until) {
+		return errors.New("invalid channel monitor recent window")
+	}
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE channel_monitor_v2_watermarks
+		SET recent_recompute_from = $1, recent_recompute_until = $2,
+		    recent_recompute_attempts = 0, recent_recompute_retry_after = NULL,
+		    recent_recompute_coarse = $3
+		WHERE id = 1 AND recent_recompute_from IS NULL`, window.From, window.Until, window.RebuildCoarse)
+	return checkChannelMonitorV2CheckpointUpdate(result, err)
+}
+
+func (r *channelMonitorV2Repository) RecomputeRecentSegment(ctx context.Context, window service.ChannelMonitorV2RecentWindow, end time.Time) error {
+	if end.After(window.Until) || !validChannelMonitorV2MinuteRange(window.From, end) {
+		return errors.New("invalid channel monitor recent segment")
+	}
+	return r.recomputeRange(ctx, window.From, end, &window, time.Time{})
+}
+
+func advanceChannelMonitorV2RecentWindow(ctx context.Context, tx *sql.Tx, window service.ChannelMonitorV2RecentWindow, end time.Time) error {
+	result, err := tx.ExecContext(ctx, `
+		UPDATE channel_monitor_v2_watermarks
+		SET recent_recompute_from = CASE WHEN $4::timestamptz = $2 THEN NULL ELSE $4 END,
+		    recent_recompute_until = CASE WHEN $4 = $2 THEN NULL ELSE $2 END,
+		    recent_recompute_attempts = 0, recent_recompute_retry_after = NULL,
+		    recent_recompute_coarse = CASE WHEN $4 = $2 THEN FALSE ELSE recent_recompute_coarse END
+		WHERE id = 1 AND recent_recompute_from = $1 AND recent_recompute_until = $2
+		  AND recent_recompute_attempts = $3`, window.From, window.Until, window.Attempts, end)
+	return checkChannelMonitorV2CheckpointUpdate(result, err)
+}
+
+func (r *channelMonitorV2Repository) DeferRecentWindow(ctx context.Context, window service.ChannelMonitorV2RecentWindow, nextAttempt time.Time) error {
+	// Compare the observed remainder in case a commit succeeded despite a
+	// lost response. An old error cannot overwrite an advanced checkpoint.
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE channel_monitor_v2_watermarks
+		SET recent_recompute_attempts = recent_recompute_attempts + 1,
+		    recent_recompute_retry_after = $4, recent_recompute_coarse = TRUE
+		WHERE id = 1 AND recent_recompute_from = $1 AND recent_recompute_until = $2
+		  AND recent_recompute_attempts = $3`, window.From, window.Until, window.Attempts, nextAttempt)
+	return checkChannelMonitorV2CheckpointUpdate(result, err)
+}
+
+func (r *channelMonitorV2Repository) ResumeRecentWindow(ctx context.Context) error {
+	result, err := r.db.ExecContext(ctx, `
+		UPDATE channel_monitor_v2_watermarks
+		SET recent_recompute_attempts = 0, recent_recompute_retry_after = NULL
+		WHERE id = 1 AND recent_recompute_from IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil {
+		return err
+	} else if count != 1 {
+		return errors.New("no channel monitor recent window is pending")
+	}
+	return nil
+}
+
+func checkChannelMonitorV2CheckpointUpdate(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return errChannelMonitorV2CheckpointChanged
+	}
+	return nil
+}
+
+func validChannelMonitorV2MinuteRange(start, end time.Time) bool {
+	return !start.IsZero() && start.Before(end) && start.Equal(start.Truncate(time.Minute)) && end.Equal(end.Truncate(time.Minute))
+}
+
+func (r *channelMonitorV2Repository) RepairRecentRange(ctx context.Context, start, end, repairUntil time.Time) error {
+	// The oldest whole day touched by a manual repair must still have user 1m
+	// facts (the shortest TTL). Otherwise rebuilding its coarse buckets from
+	// only a few reconstructed minutes would overwrite valid historical rows.
+	now := time.Now().UTC().Truncate(time.Minute)
+	if !validChannelMonitorV2MinuteRange(start, end) || repairUntil.Before(end) || repairUntil.After(now) || start.UTC().Truncate(24*time.Hour).Before(channelMonitorV2RetentionCutoff(now, channelMonitorV2RetentionUser1m)) {
+		return errors.New("repair window must be recent enough to retain the entire first UTC day's minute facts")
+	}
+	return r.recomputeRange(ctx, start, end, nil, repairUntil)
+}

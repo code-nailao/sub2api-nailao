@@ -301,6 +301,7 @@ type ChannelMonitorV2List[T any] struct {
 }
 
 type ChannelMonitorV2Repository interface {
+	ChannelMonitorV2RecoveryRepository
 	GetConfig(ctx context.Context) (*ChannelMonitorV2Config, error)
 	UpdateConfig(ctx context.Context, config ChannelMonitorV2Config, expectedVersion int) (*ChannelMonitorV2Config, error)
 	GetDimensions(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config) (*ChannelMonitorV2Dimensions, error)

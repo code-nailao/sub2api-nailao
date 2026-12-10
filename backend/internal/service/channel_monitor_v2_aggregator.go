@@ -48,21 +48,14 @@ type ChannelMonitorV2Aggregator struct {
 	instanceID string
 	stopCh     chan struct{}
 	// kickCh wakes the loop early after a settings change (buffered 1).
-	kickCh    chan struct{}
-	startOnce sync.Once
-	stopOnce  sync.Once
-	mu        sync.Mutex
-	// backfillAt is the earliest minute already recomputed (mirrors DB cursor).
-	// Zero means "not yet loaded from durable watermark this process".
-	backfillAt       time.Time
+	kickCh           chan struct{}
+	startOnce        sync.Once
+	stopOnce         sync.Once
+	mu               sync.Mutex
 	backfillChunk    time.Duration
 	backfillFailures int
 	// nextWaitFloor is applied after runOnce when failures require backoff.
 	nextWaitFloor time.Duration
-	// cursorLoaded is true after the first successful watermark read (or init).
-	cursorLoaded bool
-	// hasAggregated is true once any recompute in this process (or durable data) exists.
-	hasAggregated bool
 	unsub         func()
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -230,35 +223,31 @@ func (s *ChannelMonitorV2Aggregator) runOnce() {
 		defer release()
 	}
 
-	now := time.Now().UTC().Truncate(time.Minute)
-	if err := s.ensureCursor(ctx, now); err != nil {
+	s.aggregate(ctx, parent, time.Now().UTC().Truncate(time.Minute))
+}
+
+func (s *ChannelMonitorV2Aggregator) aggregate(ctx, parent context.Context, now time.Time) {
+	wm, err := s.repo.GetAggregationWatermark(ctx)
+	if err != nil {
 		logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] load watermark failed: %v", err)
 		return
 	}
-
-	s.mu.Lock()
-	cursor := s.backfillAt
-	hasData := s.hasAggregated
-	s.mu.Unlock()
-
-	// Phase 1 (first upgrade / empty): seed the default 90m UI window quickly.
-	if !hasData || cursor.IsZero() {
-		start := now.Add(-channelMonitorV2BootstrapFirst)
-		started := time.Now()
-		if err := s.repo.RecomputeRange(ctx, start, now); err != nil {
-			logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] bootstrap recent aggregation failed: %v", err)
-			s.recordBackfillFailure(now, cursor)
-			return
-		}
-		s.recordBackfillSuccess(start, time.Since(started), now)
+	if wm == nil {
+		wm = &ChannelMonitorV2AggregationWatermark{}
+	}
+	if !s.aggregateRecent(ctx, parent, now, wm) {
 		return
 	}
 
-	// Always refresh the trailing overlap so late usage/error writes land in 1m facts.
-	if err := s.repo.RecomputeRange(ctx, now.Add(-channelMonitorV2RecentOverlap), now); err != nil {
-		logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] overlap aggregation failed: %v", err)
+	cursor := wm.BackfillCursor
+	if !wm.HasData || wm.DataThrough.IsZero() {
 		return
 	}
+	if cursor.IsZero() {
+		// Legacy watermark rows can have no backward checkpoint yet.
+		cursor = wm.DataThrough.Add(-channelMonitorV2BootstrapFirst)
+	}
+	cursor = cursor.UTC().Truncate(time.Minute)
 
 	// Phase 2: walk history backward at most one chunk per tick until retention max (90d).
 	// Product UI (30d) fills first; remaining 30–90d continues silently.
@@ -321,8 +310,6 @@ func channelMonitorV2MaxChunkForDepth(now, end time.Time) time.Duration {
 func (s *ChannelMonitorV2Aggregator) recordBackfillSuccess(coveredFrom time.Time, elapsed time.Duration, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.backfillAt = coveredFrom
-	s.hasAggregated = true
 	s.backfillFailures = 0
 	s.nextWaitFloor = 0
 	maxChunk := channelMonitorV2MaxChunkForDepth(now, coveredFrom)
@@ -376,44 +363,4 @@ func (s *ChannelMonitorV2Aggregator) recordBackfillFailure(now, end time.Time) {
 		floor = time.Minute
 	}
 	s.nextWaitFloor = floor
-}
-
-// ensureCursor restores durable backfill_cursor after process restart so progress
-// and historical walk continue instead of re-seeding only the last 2h.
-func (s *ChannelMonitorV2Aggregator) ensureCursor(ctx context.Context, now time.Time) error {
-	s.mu.Lock()
-	loaded := s.cursorLoaded
-	s.mu.Unlock()
-	if loaded {
-		return nil
-	}
-	wm, err := s.repo.GetAggregationWatermark(ctx)
-	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cursorLoaded {
-		return nil
-	}
-	if wm != nil {
-		if !wm.BackfillCursor.IsZero() {
-			s.backfillAt = wm.BackfillCursor.UTC().Truncate(time.Minute)
-		}
-		if wm.HasData || !wm.DataThrough.IsZero() {
-			s.hasAggregated = true
-			// Legacy rows may have data_through but null backfill_cursor (older workers).
-			// Infer cursor from data_through − initial window so we do not re-bootstrap
-			// only 2h and claim zero progress forever.
-			if s.backfillAt.IsZero() && !wm.DataThrough.IsZero() {
-				inferred := wm.DataThrough.UTC().Truncate(time.Minute).Add(-channelMonitorV2BootstrapFirst)
-				if inferred.After(now) {
-					inferred = now.Add(-channelMonitorV2BootstrapFirst)
-				}
-				s.backfillAt = inferred
-			}
-		}
-	}
-	s.cursorLoaded = true
-	return nil
 }

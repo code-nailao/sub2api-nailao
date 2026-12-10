@@ -14,6 +14,14 @@
       "reason": "Builds the container image with the fork's branding, and its image labels name this fork as the source, LGPL-3.0 as the licence and upstream Sub2API as the origin. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Copies the dependency-free shared display layout helper into the frontend build context."
     },
     {
+      "path": "backend/cmd/repair-channel-monitor/main.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "953e590f8a1c2fba3723ddf9837c6823e700cf6691117032e7ca0290cc7aae46",
+      "reason": "Adds a one-shot, explicitly requested derived-monitor repair and retry-resume command. It uses existing database configuration and the same advisory lock without starting a worker or running migrations."
+    },
+    {
       "path": "backend/cmd/server/VERSION",
       "sha256": "2f62d73be8ad5c92bdb3d09de341ceffb730c3706271bec54f7519111b14969e",
       "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Marks the fork version that carried the embedded Studio changes. Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material. Marks the fork version that made the optional image ledger and pending-hold interfaces safe to construct at start-up and made start-up diagnostics visible regardless of log level. This file holds the fork's own version number, which does not follow upstream. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Sets the fork release version for the reviewed wallet overview update. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships.",
@@ -1680,6 +1688,14 @@
       "sha256": "b0cee484baa5d06bea0f8258a0dcee0fc53bd32f24d62ebf2753b31517315d08"
     },
     {
+      "path": "backend/internal/repository/channel_monitor_v2_aggregation.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "881a2eeda2379bf64d9010ef06a288d20cb72f6f53ea791ddbd819e6ba1e23bd",
+      "reason": "Commits each recent segment with its durable checkpoint. Recovery rebuilds all affected tiers, keeps minute inputs until they are safe to prune, and resolves final error identities through the planned window. Normal coarse-bucket skips preserve existing rows."
+    },
+    {
       "path": "backend/internal/repository/channel_monitor_v2_display_order.go",
       "features": [
         "channel_monitor_v2_cards"
@@ -1710,6 +1726,22 @@
       ],
       "sha256": "f53f1801c0af68f0b8891f01424577fc485cd46e4c2f62e3fd0203d8822e55ef",
       "reason": "Verifies group visibility and unchanged platform and model history for each V2 monitoring window on PostgreSQL, including soft deletion, disabling and same-name group recreation."
+    },
+    {
+      "path": "backend/internal/repository/channel_monitor_v2_recovery.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "5978d99454f833350994b4d3e9c5c7e0cb3ab93b64425715e20477070bf3bb5f",
+      "reason": "Stages, advances, defers and resumes the pending recent interval with compare-and-update guards. Manual repairs require retained minute inputs and preserve both scheduled cursors."
+    },
+    {
+      "path": "backend/internal/repository/channel_monitor_v2_recovery_integration_test.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "7f8c55811cc4a1d9b93171b8466b1068d9e246c599438c83cae193dc4f62a1b8",
+      "reason": "Uses isolated PostgreSQL to fail a transaction at checkpoint commit, resume with a fresh repository, verify fencing and all rollup tiers, and cover error identity across segment boundaries, repeat repair and explicit resume."
     },
     {
       "path": "backend/internal/repository/channel_monitor_v2_repo.go",
@@ -2876,10 +2908,27 @@
     {
       "path": "backend/internal/service/channel_monitor_v2.go",
       "features": [
-        "channel_monitor_v2_cards"
+        "channel_monitor_v2_cards",
+        "channel_monitor_v2_aggregation_recovery"
       ],
-      "sha256": "122b70e65a6cb8a8cc022fef065aacfa55aa231373f8d62129afe3dc82e3ffab",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags."
+      "sha256": "d01f1ce0c14cc4f9b65abeb792436c82ad0bc21b5a923885fff5156c329e77cc",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Adds the durable recent recompute contract to the native V2 repository interface."
+    },
+    {
+      "path": "backend/internal/service/channel_monitor_v2_aggregator.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "01f16833470196109377d123aad07c5cd55a7ab7d31cff6141f8aa093a1055de",
+      "reason": "Drains the persisted recent interval before the existing backward history walk, reading committed coverage each tick instead of trusting process-local progress."
+    },
+    {
+      "path": "backend/internal/service/channel_monitor_v2_aggregator_test.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "b916d7e7524f525cec221b9395dd474dddeec6dffb0d4736504468fedec30a0d",
+      "reason": "Verifies retry backoff persists across a new aggregator, recovery progresses before later windows, and chunk sizing, catch-up horizon and retry counts are bounded."
     },
     {
       "path": "backend/internal/service/channel_monitor_v2_display_order.go",
@@ -2896,6 +2945,22 @@
       ],
       "sha256": "15466c61226b556ec7e8526fcfebb49f408c7267bb3fbb30c662520f1ccd4e89",
       "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Tests for this behaviour."
+    },
+    {
+      "path": "backend/internal/service/channel_monitor_v2_recovery.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "c87fa906490a5d25e63f5520051241d5cab3b3e70e7094f31f585bcc26559720",
+      "reason": "Orchestrates bounded recent refresh recovery and serializes explicit manual replay or resume with the periodic aggregation lock."
+    },
+    {
+      "path": "backend/internal/service/channel_monitor_v2_test.go",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "eab9747bc176b2b5fd7bdeb0bbabf31b46b223d6605620f67da834d353efe700",
+      "reason": "Keeps the channel monitor read-service test substitute compatible with the recovery repository contract."
     },
     {
       "path": "backend/internal/service/channel_service.go",
@@ -4935,6 +5000,14 @@
       ],
       "reason": "Adds only the Key cache TTL mode column with inherit as the default so existing Keys retain their behavior.",
       "sha256": "4ad9e75c80fef0be6e986e86f27cffb6b3a4af0c0466850f7846c3544f3a9736"
+    },
+    {
+      "path": "backend/migrations/277_sources_channel_monitor_v2_recovery.sql",
+      "features": [
+        "channel_monitor_v2_aggregation_recovery"
+      ],
+      "sha256": "393a2ba2230fd9a02f3d0c63a08fd3afc722660f0b8e404a2571a0929b76c546",
+      "reason": "Adds nullable or defaulted recent-recompute checkpoint fields to the existing V2 watermark; leaves released migrations and existing fields unchanged."
     },
     {
       "path": "frontend/src/api/__tests__/channelMonitorTiming.spec.ts",

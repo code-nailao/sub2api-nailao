@@ -11,6 +11,7 @@
 ## 本目录
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)：扩展架构的决策顺序、能力归属和升级门禁。
+- [CHANNEL-MONITOR-RECOVERY.md](CHANNEL-MONITOR-RECOVERY.md)：V2 近期汇总失败补算、手动重算和恢复。
 - [CORE-PATCHES.md](CORE-PATCHES.md)：原版核心文件补丁的分组说明；机器清单为 [CORE-PATCHES.json](CORE-PATCHES.json)。
 - [DEEPSEEK-TOOLS.md](DEEPSEEK-TOOLS.md)：对话内联网、独立工具接口与下游接入。
 - [DEPLOY.md](DEPLOY.md)：固定 A/B 槽位发布、唯一后台交接、自动守护与回滚。

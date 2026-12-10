@@ -3,8 +3,11 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 // Platform is derived from group/account (usage_logs has no provider column on upstream schema).
@@ -96,13 +99,20 @@ func (r *channelMonitorV2Repository) pruneChannelMonitorV2Retention(ctx context.
 	return nil
 }
 
-func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, end time.Time) (err error) {
+func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, end time.Time) error {
+	return r.recomputeRange(ctx, start, end, nil, time.Time{})
+}
+
+func (r *channelMonitorV2Repository) recomputeRange(ctx context.Context, start, end time.Time, recent *service.ChannelMonitorV2RecentWindow, repairUntil time.Time) (err error) {
 	start = start.UTC().Truncate(time.Minute)
 	end = end.UTC().Truncate(time.Minute)
 	now := time.Now().UTC().Truncate(time.Minute)
 	// Clamp to longest rollup TTL so backfill does not scan beyond product history.
 	maxCutoff := channelMonitorV2RetentionCutoff(now, channelMonitorV2MaxRetention())
 	if start.Before(maxCutoff) {
+		if recent != nil {
+			return errors.New("pending channel monitor window is older than retained rollups")
+		}
 		start = maxCutoff
 	}
 	if !start.Before(end) {
@@ -118,12 +128,10 @@ func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, 
 		}
 	}()
 
-	// Idempotent window rewrite: drop existing facts/rollups in [start,end) then re-insert.
+	// Rewrite minute facts in [start,end). Fixed tiers delete only the buckets
+	// they will actually rebuild, including buckets whose start is before
+	// this segment. Skipped coarse buckets must keep their existing rows.
 	for _, table := range []string{
-		"channel_monitor_v2_latency_histograms_rollup",
-		"channel_monitor_v2_error_metrics_rollup",
-		"channel_monitor_v2_user_metrics_rollup",
-		"channel_monitor_v2_metrics_rollup",
 		"channel_monitor_v2_latency_histograms_1m",
 		"channel_monitor_v2_error_metrics_1m",
 		"channel_monitor_v2_user_metrics_1m",
@@ -143,19 +151,43 @@ func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, 
 	if _, err = tx.ExecContext(ctx, fmt.Sprintf(channelMonitorV2HistogramSQL, channelMonitorV2PlatformSQL, channelMonitorV2ModelSQL, channelMonitorV2HistogramBoundSQL("latency.value_ms")), start, end); err != nil {
 		return fmt.Errorf("aggregate channel monitor v2 histograms: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, channelMonitorV2ErrorAggregationSQL, start, end); err != nil {
+	// Error identity is unique across the full requested range, not merely this
+	// segment. Resolve later occurrences before writing any earlier segment.
+	errorThrough := end
+	if recent != nil {
+		errorThrough = recent.Until
+	} else if !repairUntil.IsZero() {
+		errorThrough = repairUntil
+	}
+	if _, err = tx.ExecContext(ctx, channelMonitorV2ErrorAggregationSQL, start, end, errorThrough); err != nil {
 		return fmt.Errorf("aggregate channel monitor v2 errors: %w", err)
 	}
-	if err = r.recomputeFixedRollups(ctx, tx, start, end); err != nil {
+	manual := !repairUntil.IsZero()
+	rebuildCoarse := manual || (recent != nil && recent.RebuildCoarse)
+	if err = r.recomputeFixedRollups(ctx, tx, start, end, rebuildCoarse); err != nil {
 		return err
 	}
-	// Drop rows past per-tier TTL (1m short, coarse rollups long). Safe after rollup
-	// so a backfill chunk can build 1d rollups from temporary 1m rows then discard 1m.
-	if err = r.pruneChannelMonitorV2Retention(ctx, tx, now); err != nil {
-		return err
+	if !manual {
+		// Keep minute facts while repairing adjacent segments. On completion,
+		// prune relative to the covered frontier, not the current wall clock:
+		// a newer pending window may yet need minutes in the same coarse day.
+		if recent == nil || end.Equal(recent.Until) {
+			pruneAt := now
+			if recent != nil && end.Before(now) {
+				pruneAt = end
+			}
+			if err = r.pruneChannelMonitorV2Retention(ctx, tx, pruneAt); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.ExecContext(ctx, channelMonitorV2WatermarkSQL, start, end); err != nil {
+			return err
+		}
 	}
-	if _, err = tx.ExecContext(ctx, channelMonitorV2WatermarkSQL, start, end); err != nil {
-		return err
+	if recent != nil {
+		if err = advanceChannelMonitorV2RecentWindow(ctx, tx, *recent, end); err != nil {
+			return err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return err
@@ -238,8 +270,9 @@ WHEN ` + column + ` <= 300000 THEN 300000 WHEN ` + column + ` <= 600000 THEN 600
 ELSE 2147483647 END`
 }
 
-// Error dedup lookback: request_id branch is bounded by chunk start minus 90
-// minutes so candidate_ids never forces a full-history scan of ops_error_logs.
+// Only IDs in this segment can contribute rows. For those IDs, bound dedup
+// lookback to 90 minutes before the segment and look ahead to the planned end
+// ($3) so splitting a recovery window does not count a later error twice.
 const channelMonitorV2ErrorAggregationSQL = `
 WITH dedup AS (
   WITH candidate_ids AS MATERIALIZED (
@@ -274,7 +307,7 @@ WITH dedup AS (
       OR (
         current_error.request_id IN (SELECT request_id FROM candidate_ids)
         AND current_error.created_at >= $1 - INTERVAL '90 minutes'
-        AND current_error.created_at < $2
+        AND current_error.created_at < $3
       )
     )
     AND NOT current_error.is_count_tokens
@@ -351,13 +384,13 @@ ON CONFLICT (id) DO UPDATE SET
 
 var channelMonitorV2FixedRollupSeconds = []int{300, 3600, 43200, 86400}
 
-func (r *channelMonitorV2Repository) recomputeFixedRollups(ctx context.Context, tx *sql.Tx, start, end time.Time) error {
+func (r *channelMonitorV2Repository) recomputeFixedRollups(ctx context.Context, tx *sql.Tx, start, end time.Time, rebuildCoarse bool) error {
 	for _, seconds := range channelMonitorV2FixedRollupSeconds {
 		// Coarse buckets are immutable between boundaries during the normal
 		// trailing refresh. Historical backfills and boundary-crossing windows
 		// still rebuild them; this avoids repeatedly regrouping the full current
 		// day/user table every few minutes.
-		if seconds >= 43200 && sameFixedRollupBucket(start, end, seconds) {
+		if !rebuildCoarse && seconds >= 43200 && sameFixedRollupBucket(start, end, seconds) {
 			continue
 		}
 		interval := fmt.Sprintf("%d seconds", seconds)

@@ -10,6 +10,7 @@ import (
 )
 
 type channelMonitorV2RepoStub struct {
+	ChannelMonitorV2RecoveryRepository
 	config serviceChannelMonitorV2ConfigAlias
 	users  *ChannelMonitorV2List[ChannelMonitorV2UserRow]
 	matrix *ChannelMonitorV2Matrix
