@@ -1,12 +1,14 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -17,6 +19,8 @@ var ingressRejectReasons = map[string]struct{}{
 	"api_key_auth_overloaded":   {},
 	"api_key_disabled":          {}, "ip_restricted": {}, "user_inactive": {}, "group_deleted": {},
 	"group_disabled": {}, "group_not_allowed": {}, "group_unassigned": {}, "other": {},
+	string(middleware.IngressRejectGatewayQueueFull):        {},
+	string(middleware.IngressRejectGatewayConcurrencyLimit): {},
 }
 
 var ingressRejectRouteFamilies = map[string]struct{}{
@@ -89,6 +93,25 @@ func (h *OpsHandler) ListIngressRejects(c *gin.Context) {
 		return
 	}
 	response.Success(c, result)
+}
+
+// GetCapacityRejectSummary is an independent, site-wide read of persisted local
+// capacity rejects. It is not part of the dashboard snapshot or SLA metrics.
+func (h *OpsHandler) GetCapacityRejectSummary(c *gin.Context) {
+	if h.opsService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Capacity rejection summary unavailable")
+		return
+	}
+	summary, err := h.opsService.GetCapacityRejectSummary(c.Request.Context())
+	if errors.Is(err, service.ErrCapacityRejectSummaryUnavailable) {
+		response.Error(c, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, summary)
 }
 
 func (h *OpsHandler) GetIngressRejectHealth(c *gin.Context) {

@@ -161,7 +161,7 @@ func (h *OpenAIGatewayHandler) acquireDeepSeekToolUserSlot(c *gin.Context, opera
 	}
 	release, err := h.concurrencyHelper.AcquireUserSlotWithWait(c, userID, concurrency, false, &streamStarted)
 	if err != nil {
-		reqLog.Warn("deepseek_tools.user_slot_acquire_failed", zap.Error(err))
+		reqLog.Warn("deepseek_tools.user_slot_acquire_failed", zap.Error(err), gatewayCapacitySystemLogField(err))
 		h.handleConcurrencyError(c, err, "user", streamStarted)
 		return nil, false
 	}

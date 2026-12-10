@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -37,16 +39,17 @@ func (r *opsRepository) BatchUpsertIngressRejects(ctx context.Context, items []*
 
 		var query strings.Builder
 		_, _ = query.WriteString(`INSERT INTO ops_ingress_reject_aggregates
-  (bucket_start, reject_reason, route_family, protocol, client_ip, user_id, api_key_id, request_count, first_seen, last_seen)
+  (bucket_start, reject_reason, route_family, protocol, client_ip, user_id, api_key_id, request_count, first_seen, last_seen,
+   first_sample, last_sample)
 VALUES `)
-		args := make([]any, 0, len(valid)*10)
+		args := make([]any, 0, len(valid)*12)
 		for i, item := range valid {
 			if i > 0 {
 				_ = query.WriteByte(',')
 			}
 			base := len(args)
-			fmt.Fprintf(&query, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
-				base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10)
+			fmt.Fprintf(&query, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d::jsonb,$%d::jsonb)",
+				base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10, base+11, base+12)
 			var userID, apiKeyID int64
 			if item.UserID != nil {
 				userID = *item.UserID
@@ -54,20 +57,66 @@ VALUES `)
 			if item.APIKeyID != nil {
 				apiKeyID = *item.APIKeyID
 			}
+			firstSample, err := encodeIngressRejectSample(item.FirstSample)
+			if err != nil {
+				return err
+			}
+			lastSample, err := encodeIngressRejectSample(item.LastSample)
+			if err != nil {
+				return err
+			}
 			args = append(args, item.BucketStart.UTC(), item.RejectReason, item.RouteFamily, item.Protocol,
-				item.ClientIP, userID, apiKeyID, item.RequestCount, item.FirstSeen.UTC(), item.LastSeen.UTC())
+				item.ClientIP, userID, apiKeyID, item.RequestCount, item.FirstSeen.UTC(), item.LastSeen.UTC(),
+				firstSample, lastSample)
 		}
 		_, _ = query.WriteString(`
 ON CONFLICT (bucket_start, reject_reason, route_family, protocol, client_ip, user_id, api_key_id)
 DO UPDATE SET request_count = ops_ingress_reject_aggregates.request_count + EXCLUDED.request_count,
               first_seen = LEAST(ops_ingress_reject_aggregates.first_seen, EXCLUDED.first_seen),
               last_seen = GREATEST(ops_ingress_reject_aggregates.last_seen, EXCLUDED.last_seen),
+              first_sample = CASE
+                WHEN EXCLUDED.first_seen < ops_ingress_reject_aggregates.first_seen THEN EXCLUDED.first_sample
+                WHEN EXCLUDED.first_seen = ops_ingress_reject_aggregates.first_seen
+                  THEN COALESCE(ops_ingress_reject_aggregates.first_sample, EXCLUDED.first_sample)
+                ELSE ops_ingress_reject_aggregates.first_sample END,
+              last_sample = CASE
+                WHEN EXCLUDED.last_seen > ops_ingress_reject_aggregates.last_seen THEN EXCLUDED.last_sample
+                WHEN EXCLUDED.last_seen = ops_ingress_reject_aggregates.last_seen
+                  THEN COALESCE(ops_ingress_reject_aggregates.last_sample, EXCLUDED.last_sample)
+                ELSE ops_ingress_reject_aggregates.last_sample END,
               updated_at = NOW()`)
 		if _, err := tx.ExecContext(ctx, query.String(), args...); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func encodeIngressRejectSample(sample *service.OpsIngressRejectSample) (any, error) {
+	if sample == nil {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(sample)
+	return string(encoded), err
+}
+
+func (r *opsRepository) SummarizeGatewayCapacityRejects(ctx context.Context, start, end time.Time) (*service.OpsCapacityRejectSummary, error) {
+	result := &service.OpsCapacityRejectSummary{StartTime: start.UTC(), EndTime: end.UTC()}
+	// Use only the existing (reject_reason, bucket_start) index and the short
+	// minute range selected by the service. Do not read or join detailed logs.
+	const query = `SELECT
+  COALESCE(SUM(request_count) FILTER (WHERE reject_reason = $1), 0),
+  COALESCE(SUM(request_count) FILTER (WHERE reject_reason = $2), 0),
+  COALESCE(SUM(request_count) FILTER (WHERE bucket_start = $5), 0)
+FROM ops_ingress_reject_aggregates
+WHERE reject_reason IN ($1, $2) AND bucket_start >= $3 AND bucket_start < $4`
+	err := r.db.QueryRowContext(ctx, query, service.IngressRejectGatewayQueueFull, service.IngressRejectGatewayConcurrencyLimit,
+		result.StartTime, result.EndTime, result.EndTime.Add(-time.Minute)).Scan(
+		&result.QueueFullCount, &result.ConcurrencyLimitCount, &result.LastMinuteCount)
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (r *opsRepository) ListIngressRejects(ctx context.Context, filter *service.OpsIngressRejectFilter) (*service.OpsIngressRejectList, error) {
@@ -125,7 +174,8 @@ func (r *opsRepository) ListIngressRejects(ctx context.Context, filter *service.
 		return nil, err
 	}
 	args = append(args, pageSize, (page-1)*pageSize)
-	query := fmt.Sprintf(`SELECT id,bucket_start,reject_reason,route_family,protocol,host(client_ip),user_id,api_key_id,request_count,first_seen,last_seen
+	query := fmt.Sprintf(`SELECT id,bucket_start,reject_reason,route_family,protocol,host(client_ip),user_id,api_key_id,request_count,first_seen,last_seen,
+       first_sample, last_sample
 FROM ops_ingress_reject_aggregates %s ORDER BY bucket_start DESC,id DESC LIMIT $%d OFFSET $%d`, where, len(args)-1, len(args))
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -139,9 +189,21 @@ FROM ops_ingress_reject_aggregates %s ORDER BY bucket_start DESC,id DESC LIMIT $
 	for rows.Next() {
 		item := &service.OpsIngressRejectAggregate{}
 		var userID, apiKeyID int64
+		var firstSample, lastSample []byte
 		if err := rows.Scan(&item.ID, &item.BucketStart, &item.RejectReason, &item.RouteFamily, &item.Protocol,
-			&item.ClientIP, &userID, &apiKeyID, &item.RequestCount, &item.FirstSeen, &item.LastSeen); err != nil {
+			&item.ClientIP, &userID, &apiKeyID, &item.RequestCount, &item.FirstSeen, &item.LastSeen,
+			&firstSample, &lastSample); err != nil {
 			return nil, err
+		}
+		if len(firstSample) > 0 {
+			if err := json.Unmarshal(firstSample, &item.FirstSample); err != nil {
+				return nil, err
+			}
+		}
+		if len(lastSample) > 0 {
+			if err := json.Unmarshal(lastSample, &item.LastSample); err != nil {
+				return nil, err
+			}
 		}
 		if userID > 0 {
 			item.UserID = &userID

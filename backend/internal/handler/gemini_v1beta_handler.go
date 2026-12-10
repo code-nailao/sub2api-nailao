@@ -433,7 +433,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	}
 	userReleaseFunc, err := geminiConcurrency.AcquireUserSlotWithWait(c, authSubject.UserID, authSubject.Concurrency, stream, &streamStarted)
 	if err != nil {
-		reqLog.Warn("gemini.user_slot_acquire_failed", zap.Error(err))
+		reqLog.Warn("gemini.user_slot_acquire_failed", zap.Error(err), gatewayCapacitySystemLogField(err))
 		googleConcurrencyError(c, err, "user")
 		return
 	}
@@ -690,7 +690,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 					zap.Int64("account_id", account.ID),
 					zap.Int("max_waiting", selection.WaitPlan.MaxWaiting),
 				)
-				googleError(c, http.StatusTooManyRequests, "Too many pending requests, please retry later")
+				googleQueueFullError(c)
 				return
 			}
 			if err == nil && canWait {
@@ -711,7 +711,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				&streamStarted,
 			)
 			if err != nil {
-				reqLog.Warn("gemini.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+				reqLog.Warn("gemini.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err), gatewayCapacitySystemLogField(err))
 				googleConcurrencyError(c, err, "account")
 				return
 			}
@@ -996,7 +996,13 @@ func googleClientErrorType(status int) string {
 // 沿用 concurrencyErrorResponse 的统一映射（客户端断开为 499）。
 func googleConcurrencyError(c *gin.Context, err error, slotType string) {
 	status, errType, code, message := concurrencyErrorResponse(err, slotType)
+	markOpsGatewayCapacityReject(c, status, code, capacityRejectScope(err, slotType))
 	googleErrorWithType(c, status, errType, code, message)
+}
+
+func googleQueueFullError(c *gin.Context) {
+	markOpsGatewayCapacityReject(c, http.StatusTooManyRequests, gatewayQueueFullCode, "account")
+	googleError(c, http.StatusTooManyRequests, "Too many pending requests, please retry later")
 }
 
 func writeUpstreamResponse(c *gin.Context, res *service.UpstreamHTTPResult) {

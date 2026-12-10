@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -16,20 +17,102 @@ const (
 	ingressRejectBucketSize        = time.Minute
 	ingressRejectFlushInterval     = 5 * time.Second
 	ingressRejectFlushTimeout      = 5 * time.Second
+	capacityRejectSummaryWindow    = 5 * time.Minute
+	capacityRejectSummaryTimeout   = 750 * time.Millisecond
+	// Give normal delayed flushes time to settle before reading full minutes.
+	capacityRejectSummaryDelay = 2 * ingressRejectFlushInterval
+
+	IngressRejectGatewayQueueFull        = "gateway_queue_full"
+	IngressRejectGatewayConcurrencyLimit = "gateway_concurrency_limit"
 )
 
+// OpsIngressRejectSample is a compact, structured capacity rejection sample.
+// Scope comes from local admission code, never response text or request input.
+type OpsIngressRejectSample struct {
+	RequestID  string `json:"request_id,omitempty"`
+	Scope      string `json:"scope"`
+	WireStatus int    `json:"wire_status"`
+}
+
+func IsGatewayCapacityRejectReason(reason string) bool {
+	return reason == IngressRejectGatewayQueueFull || reason == IngressRejectGatewayConcurrencyLimit
+}
+
+var ingressRejectOverflowReasons = [...]string{
+	"other", IngressRejectGatewayQueueFull, IngressRejectGatewayConcurrencyLimit,
+}
+
+func ingressRejectOverflowIndex(reason string) int {
+	switch reason {
+	case IngressRejectGatewayQueueFull:
+		return 1
+	case IngressRejectGatewayConcurrencyLimit:
+		return 2
+	default:
+		return 0
+	}
+}
+
+type OpsCapacityRejectSummary struct {
+	StartTime             time.Time `json:"start_time"`
+	EndTime               time.Time `json:"end_time"`
+	QueueFullCount        int64     `json:"queue_full_count"`
+	ConcurrencyLimitCount int64     `json:"concurrency_limit_count"`
+	LastMinuteCount       int64     `json:"last_minute_count"`
+}
+
+type opsCapacityRejectSummaryRepository interface {
+	SummarizeGatewayCapacityRejects(ctx context.Context, start, end time.Time) (*OpsCapacityRejectSummary, error)
+}
+
+// GetCapacityRejectSummary reads short, full minute windows from persisted
+// gateway rejection buckets. It has no platform/group scope or SLA attribution.
+func (s *OpsService) GetCapacityRejectSummary(ctx context.Context) (*OpsCapacityRejectSummary, error) {
+	if err := s.RequireMonitoringEnabled(ctx); err != nil {
+		return nil, err
+	}
+	repo, ok := s.opsRepo.(opsCapacityRejectSummaryRepository)
+	if !ok {
+		return nil, ErrCapacityRejectSummaryUnavailable
+	}
+	end := time.Now().UTC().Add(-capacityRejectSummaryDelay).Truncate(ingressRejectBucketSize)
+	ctx, cancel := context.WithTimeout(ctx, capacityRejectSummaryTimeout)
+	defer cancel()
+	summary, err := repo.SummarizeGatewayCapacityRejects(ctx, end.Add(-capacityRejectSummaryWindow), end)
+	if err != nil || summary == nil {
+		return nil, ErrCapacityRejectSummaryUnavailable
+	}
+	return summary, nil
+}
+
+var ErrCapacityRejectSummaryUnavailable = errors.New("capacity rejection summary unavailable")
+
 type OpsIngressRejectAggregate struct {
-	ID           int64     `json:"id"`
-	BucketStart  time.Time `json:"bucket_start"`
-	RejectReason string    `json:"reject_reason"`
-	RouteFamily  string    `json:"route_family"`
-	Protocol     string    `json:"protocol"`
-	ClientIP     string    `json:"client_ip"`
-	UserID       *int64    `json:"user_id,omitempty"`
-	APIKeyID     *int64    `json:"api_key_id,omitempty"`
-	RequestCount int64     `json:"request_count"`
-	FirstSeen    time.Time `json:"first_seen"`
-	LastSeen     time.Time `json:"last_seen"`
+	ID           int64                   `json:"id"`
+	BucketStart  time.Time               `json:"bucket_start"`
+	RejectReason string                  `json:"reject_reason"`
+	RouteFamily  string                  `json:"route_family"`
+	Protocol     string                  `json:"protocol"`
+	ClientIP     string                  `json:"client_ip"`
+	UserID       *int64                  `json:"user_id,omitempty"`
+	APIKeyID     *int64                  `json:"api_key_id,omitempty"`
+	RequestCount int64                   `json:"request_count"`
+	FirstSeen    time.Time               `json:"first_seen"`
+	LastSeen     time.Time               `json:"last_seen"`
+	FirstSample  *OpsIngressRejectSample `json:"first_sample,omitempty"`
+	LastSample   *OpsIngressRejectSample `json:"last_sample,omitempty"`
+}
+
+// Keep sample IDs paired with their timestamps even when goroutines reach the
+// shard lock out of order. They do not participate in aggregation dimensions.
+func (item *OpsIngressRejectAggregate) addSample(now time.Time, sample *OpsIngressRejectSample) {
+	item.RequestCount++
+	if now.Before(item.FirstSeen) || (now.Equal(item.FirstSeen) && item.FirstSample == nil) {
+		item.FirstSeen, item.FirstSample = now, sample
+	}
+	if now.After(item.LastSeen) || (now.Equal(item.LastSeen) && item.LastSample == nil) {
+		item.LastSeen, item.LastSample = now, sample
+	}
 }
 
 type OpsIngressRejectFilter struct {
@@ -53,16 +136,22 @@ type OpsIngressRejectList struct {
 }
 
 type OpsIngressRejectHealth struct {
-	Cardinality    int64  `json:"cardinality"`
-	Capacity       int    `json:"capacity"`
-	PendingBatches int    `json:"pending_batches"`
-	PendingRows    int    `json:"pending_rows"`
-	Overflowed     uint64 `json:"overflowed_count"`
-	Dropped        uint64 `json:"dropped_count"`
-	Flushed        uint64 `json:"flushed_request_count"`
-	FlushFailures  uint64 `json:"flush_failure_count"`
-	Accepting      bool   `json:"accepting"`
-	LastError      string `json:"last_error,omitempty"`
+	// Counters are process-local and are reset on restart; persisted counts are queried separately.
+	Scope                             string `json:"scope"`
+	GatewayQueueFullOverflowed        uint64 `json:"gateway_queue_full_overflowed_count"`
+	GatewayConcurrencyLimitOverflowed uint64 `json:"gateway_concurrency_limit_overflowed_count"`
+	GatewayQueueFullDropped           uint64 `json:"gateway_queue_full_dropped_count"`
+	GatewayConcurrencyLimitDropped    uint64 `json:"gateway_concurrency_limit_dropped_count"`
+	Cardinality                       int64  `json:"cardinality"`
+	Capacity                          int    `json:"capacity"`
+	PendingBatches                    int    `json:"pending_batches"`
+	PendingRows                       int    `json:"pending_rows"`
+	Overflowed                        uint64 `json:"overflowed_count"`
+	Dropped                           uint64 `json:"dropped_count"`
+	Flushed                           uint64 `json:"flushed_request_count"`
+	FlushFailures                     uint64 `json:"flush_failure_count"`
+	Accepting                         bool   `json:"accepting"`
+	LastError                         string `json:"last_error,omitempty"`
 }
 
 type OpsIngressRejectRepository interface {
@@ -93,7 +182,7 @@ type OpsIngressRejectAggregator struct {
 	bucket      atomic.Int64
 	cardinality atomic.Int64
 	overflowMu  sync.Mutex
-	overflow    *OpsIngressRejectAggregate
+	overflow    [len(ingressRejectOverflowReasons)]*OpsIngressRejectAggregate
 
 	pendingMu sync.Mutex
 	pending   [][]*OpsIngressRejectAggregate
@@ -106,11 +195,13 @@ type OpsIngressRejectAggregator struct {
 	accepting atomic.Bool
 	stopOnce  sync.Once
 
-	overflowed    atomic.Uint64
-	dropped       atomic.Uint64
-	flushed       atomic.Uint64
-	flushFailures atomic.Uint64
-	lastError     atomic.Value
+	overflowed         atomic.Uint64
+	dropped            atomic.Uint64
+	overflowedByReason [len(ingressRejectOverflowReasons)]atomic.Uint64
+	droppedByReason    [len(ingressRejectOverflowReasons)]atomic.Uint64
+	flushed            atomic.Uint64
+	flushFailures      atomic.Uint64
+	lastError          atomic.Value
 }
 
 func NewOpsIngressRejectAggregator(repo OpsIngressRejectRepository) *OpsIngressRejectAggregator {
@@ -164,7 +255,7 @@ func (a *OpsIngressRejectAggregator) Stop() {
 	})
 }
 
-func (a *OpsIngressRejectAggregator) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64) {
+func (a *OpsIngressRejectAggregator) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64, sample *OpsIngressRejectSample) {
 	if a == nil || a.repo == nil || !a.accepting.Load() {
 		return
 	}
@@ -190,20 +281,19 @@ func (a *OpsIngressRejectAggregator) RecordIngressReject(reason, routeFamily, pr
 		shard := &a.shards[ingressRejectHash(key)%ingressRejectShardCount]
 		shard.mu.Lock()
 		if item := shard.items[key]; item != nil {
-			item.RequestCount++
-			item.LastSeen = now
+			item.addSample(now, sample)
 			shard.mu.Unlock()
 			a.recordMu.RUnlock()
 			return
 		}
 		if a.reserveDimension() {
-			shard.items[key] = aggregateFromKey(key, bucket, now)
+			shard.items[key] = aggregateFromKey(key, bucket, now, sample)
 			shard.mu.Unlock()
 			a.recordMu.RUnlock()
 			return
 		}
 		shard.mu.Unlock()
-		a.recordOverflow(bucket, now)
+		a.recordOverflow(key.reason, bucket, now, sample)
 		a.recordMu.RUnlock()
 		return
 	}
@@ -233,7 +323,7 @@ func (a *OpsIngressRejectAggregator) ensureBucket(bucket time.Time) {
 func (a *OpsIngressRejectAggregator) reserveDimension() bool {
 	for {
 		current := a.cardinality.Load()
-		if current >= ingressRejectMaxEntries-1 {
+		if current >= ingressRejectMaxEntries-int64(len(ingressRejectOverflowReasons)) {
 			return false
 		}
 		if a.cardinality.CompareAndSwap(current, current+1) {
@@ -242,19 +332,19 @@ func (a *OpsIngressRejectAggregator) reserveDimension() bool {
 	}
 }
 
-func (a *OpsIngressRejectAggregator) recordOverflow(bucket, now time.Time) {
+func (a *OpsIngressRejectAggregator) recordOverflow(reason string, bucket, now time.Time, sample *OpsIngressRejectSample) {
 	a.overflowed.Add(1)
+	index := ingressRejectOverflowIndex(reason)
+	a.overflowedByReason[index].Add(1)
 	a.overflowMu.Lock()
 	defer a.overflowMu.Unlock()
-	if a.overflow == nil || !a.overflow.BucketStart.Equal(bucket) {
-		a.overflow = &OpsIngressRejectAggregate{
-			BucketStart: bucket, RejectReason: "other", RouteFamily: "other", Protocol: "other",
-			ClientIP: "0.0.0.0", RequestCount: 1, FirstSeen: now, LastSeen: now,
-		}
+	if item := a.overflow[index]; item != nil && item.BucketStart.Equal(bucket) {
+		item.addSample(now, sample)
 		return
 	}
-	a.overflow.RequestCount++
-	a.overflow.LastSeen = now
+	a.overflow[index] = aggregateFromKey(ingressRejectKey{
+		reason: ingressRejectOverflowReasons[index], routeFamily: "other", protocol: "other", clientIP: "0.0.0.0",
+	}, bucket, now, sample)
 }
 
 func (a *OpsIngressRejectAggregator) snapshotAndEnqueue(reset bool) {
@@ -287,13 +377,15 @@ func (a *OpsIngressRejectAggregator) snapshotLocked(reset bool) []*OpsIngressRej
 		shard.mu.Unlock()
 	}
 	a.overflowMu.Lock()
-	if a.overflow != nil && a.overflow.RequestCount > 0 {
-		copyItem := *a.overflow
-		items = append(items, &copyItem)
-		a.overflow.RequestCount = 0
-	}
-	if reset {
-		a.overflow = nil
+	for index, item := range a.overflow {
+		if item != nil && item.RequestCount > 0 {
+			copyItem := *item
+			items = append(items, &copyItem)
+			item.RequestCount = 0
+		}
+		if reset {
+			a.overflow[index] = nil
+		}
 	}
 	a.overflowMu.Unlock()
 	return items
@@ -307,6 +399,11 @@ func (a *OpsIngressRejectAggregator) enqueue(items []*OpsIngressRejectAggregate)
 	defer a.pendingMu.Unlock()
 	if len(a.pending) >= ingressRejectMaxPendingBatches {
 		a.dropped.Add(batchRequestCount(items))
+		for _, item := range items {
+			if item != nil && item.RequestCount > 0 {
+				a.droppedByReason[ingressRejectOverflowIndex(item.RejectReason)].Add(uint64(item.RequestCount))
+			}
+		}
 		return
 	}
 	a.pending = append(a.pending, items)
@@ -352,14 +449,16 @@ func batchRequestCount(items []*OpsIngressRejectAggregate) uint64 {
 }
 
 func (a *OpsIngressRejectAggregator) Health() OpsIngressRejectHealth {
-	h := OpsIngressRejectHealth{Capacity: ingressRejectMaxEntries}
+	h := OpsIngressRejectHealth{Scope: "process", Capacity: ingressRejectMaxEntries}
 	if a == nil {
 		return h
 	}
 	h.Cardinality = a.cardinality.Load()
 	a.overflowMu.Lock()
-	if a.overflow != nil {
-		h.Cardinality++
+	for _, item := range a.overflow {
+		if item != nil {
+			h.Cardinality++
+		}
 	}
 	a.overflowMu.Unlock()
 	a.pendingMu.Lock()
@@ -370,6 +469,10 @@ func (a *OpsIngressRejectAggregator) Health() OpsIngressRejectHealth {
 	a.pendingMu.Unlock()
 	h.Overflowed = a.overflowed.Load()
 	h.Dropped = a.dropped.Load()
+	h.GatewayQueueFullOverflowed = a.overflowedByReason[ingressRejectOverflowIndex(IngressRejectGatewayQueueFull)].Load()
+	h.GatewayConcurrencyLimitOverflowed = a.overflowedByReason[ingressRejectOverflowIndex(IngressRejectGatewayConcurrencyLimit)].Load()
+	h.GatewayQueueFullDropped = a.droppedByReason[ingressRejectOverflowIndex(IngressRejectGatewayQueueFull)].Load()
+	h.GatewayConcurrencyLimitDropped = a.droppedByReason[ingressRejectOverflowIndex(IngressRejectGatewayConcurrencyLimit)].Load()
 	h.Flushed = a.flushed.Load()
 	h.FlushFailures = a.flushFailures.Load()
 	h.Accepting = a.accepting.Load()
@@ -404,10 +507,11 @@ func ingressRejectHash(k ingressRejectKey) int {
 	return int(h & 0x7fffffff)
 }
 
-func aggregateFromKey(k ingressRejectKey, bucket, now time.Time) *OpsIngressRejectAggregate {
+func aggregateFromKey(k ingressRejectKey, bucket, now time.Time, sample *OpsIngressRejectSample) *OpsIngressRejectAggregate {
 	item := &OpsIngressRejectAggregate{
 		BucketStart: bucket, RejectReason: k.reason, RouteFamily: k.routeFamily, Protocol: k.protocol,
 		ClientIP: k.clientIP, RequestCount: 1, FirstSeen: now, LastSeen: now,
+		FirstSample: sample, LastSample: sample,
 	}
 	if k.userID > 0 {
 		value := k.userID
@@ -426,15 +530,21 @@ func (s *OpsService) SetIngressRejectAggregator(a *OpsIngressRejectAggregator) {
 	}
 }
 
-func (s *OpsService) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64) {
+// AcceptsIngressRejects is a lightweight check for error routing. When the
+// collector isn't active, gateway capacity errors retain their original log path.
+func (s *OpsService) AcceptsIngressRejects() bool {
+	return s != nil && s.ingressRejectAggregator != nil && s.ingressRejectAggregator.accepting.Load()
+}
+
+func (s *OpsService) RecordIngressReject(reason, routeFamily, protocol, clientIP string, userID, apiKeyID int64, sample *OpsIngressRejectSample) {
 	if s != nil && s.ingressRejectAggregator != nil {
-		s.ingressRejectAggregator.RecordIngressReject(reason, routeFamily, protocol, clientIP, userID, apiKeyID)
+		s.ingressRejectAggregator.RecordIngressReject(reason, routeFamily, protocol, clientIP, userID, apiKeyID, sample)
 	}
 }
 
 func (s *OpsService) GetIngressRejectHealth() OpsIngressRejectHealth {
 	if s == nil || s.ingressRejectAggregator == nil {
-		return OpsIngressRejectHealth{Capacity: ingressRejectMaxEntries}
+		return OpsIngressRejectHealth{Scope: "process", Capacity: ingressRejectMaxEntries}
 	}
 	return s.ingressRejectAggregator.Health()
 }
