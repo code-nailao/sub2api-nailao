@@ -1,12 +1,19 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
+      <div v-if="overviewLoading && !stats" class="flex items-center justify-center py-12">
         <LoadingSpinner />
       </div>
+      <div v-if="overviewError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-overview-error">
+        <p role="alert" class="text-sm text-red-600 dark:text-red-400">
+          {{ t(stats ? 'admin.dashboard.refreshFailed' : 'admin.dashboard.failedToLoad') }}
+        </p>
+        <button type="button" class="btn btn-secondary" @click="loadOverview">
+          {{ t('admin.dashboard.retry') }}
+        </button>
+      </div>
 
-      <template v-else-if="stats">
+      <template v-if="stats">
         <!-- Row 1: Core Stats -->
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <!-- Total API Keys -->
@@ -216,152 +223,181 @@
           </div>
         </div>
 
-        <!-- Quick Actions -->
-        <div class="card p-4">
-          <div class="mb-3 flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t('admin.dashboard.quickActions') }}
-            </h2>
-          </div>
-          <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <button
-              v-if="canUseBatchImage"
-              type="button"
-              class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-sky-50 dark:bg-dark-800/50 dark:hover:bg-sky-900/20"
-              @click="router.push('/batch-image')"
-            >
-              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-900/30 dark:text-sky-400">
-                <Icon name="sparkles" size="md" :stroke-width="2" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t('admin.dashboard.batchImage') }}
-                </span>
-                <span class="block text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.batchImageDesc') }}
-                </span>
-              </span>
-              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-sky-500" />
-            </button>
-            <button
-              type="button"
-              class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-emerald-50 dark:bg-dark-800/50 dark:hover:bg-emerald-900/20"
-              @click="router.push('/admin/groups')"
-            >
-              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
-                <Icon name="grid" size="md" :stroke-width="2" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t('admin.dashboard.groupPricing') }}
-                </span>
-                <span class="block text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.groupPricingDesc') }}
-                </span>
-              </span>
-              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-emerald-500" />
-            </button>
-          </div>
-        </div>
+      </template>
 
-        <!-- Charts Section -->
-        <div class="space-y-6">
-          <!-- Date Range Filter -->
-          <div class="card p-4">
-            <div class="flex flex-wrap items-center gap-4">
-              <div class="flex items-center gap-2">
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                  >{{ t('admin.dashboard.timeRange') }}:</span
-                >
-                <DateRangePicker
-                  v-model:start-date="startDate"
-                  v-model:end-date="endDate"
-                  @change="onDateRangeChange"
+      <!-- Quick Actions -->
+      <div class="card p-4">
+        <div class="mb-3 flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
+            {{ t('admin.dashboard.quickActions') }}
+          </h2>
+        </div>
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <button
+            v-if="canUseBatchImage"
+            type="button"
+            class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-sky-50 dark:bg-dark-800/50 dark:hover:bg-sky-900/20"
+            @click="router.push('/batch-image')"
+          >
+            <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-900/30 dark:text-sky-400">
+              <Icon name="sparkles" size="md" :stroke-width="2" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                {{ t('admin.dashboard.batchImage') }}
+              </span>
+              <span class="block text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.dashboard.batchImageDesc') }}
+              </span>
+            </span>
+            <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-sky-500" />
+          </button>
+          <button
+            type="button"
+            class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-emerald-50 dark:bg-dark-800/50 dark:hover:bg-emerald-900/20"
+            @click="router.push('/admin/groups')"
+          >
+            <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
+              <Icon name="grid" size="md" :stroke-width="2" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                {{ t('admin.dashboard.groupPricing') }}
+              </span>
+              <span class="block text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.dashboard.groupPricingDesc') }}
+              </span>
+            </span>
+            <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-emerald-500" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Charts Section -->
+      <div class="space-y-6">
+        <!-- Date Range Filter -->
+        <div class="card p-4">
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                >{{ t('admin.dashboard.timeRange') }}:</span
+              >
+              <DateRangePicker
+                v-model:start-date="startDate"
+                v-model:end-date="endDate"
+                @change="onDateRangeChange"
+              />
+            </div>
+            <button type="button" @click="refreshDashboard" :disabled="overviewLoading || chartsLoading" class="btn btn-secondary">
+              {{ t('common.refresh') }}
+            </button>
+            <div class="ml-auto flex items-center gap-2">
+              <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                >{{ t('admin.dashboard.granularity') }}:</span
+              >
+              <div class="w-28">
+                <Select
+                  v-model="granularity"
+                  :options="granularityOptions"
+                  @change="queueCharts(['trend', 'users'], true)"
                 />
-              </div>
-              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary">
-                {{ t('common.refresh') }}
-              </button>
-              <div class="ml-auto flex items-center gap-2">
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                  >{{ t('admin.dashboard.granularity') }}:</span
-                >
-                <div class="w-28">
-                  <Select
-                    v-model="granularity"
-                    :options="granularityOptions"
-                    @change="loadChartData"
-                  />
-                </div>
               </div>
             </div>
           </div>
+        </div>
 
-          <!-- Charts Grid -->
-          <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div class="space-y-3">
+            <div v-if="modelsError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-models-error">
+              <p role="alert" class="text-sm text-red-600 dark:text-red-400">
+                {{ t(modelStats ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.modelDistribution') }) }}
+              </p>
+              <button type="button" class="btn btn-secondary" @click="queueCharts(['models'])">
+                {{ t('admin.dashboard.retry') }}
+              </button>
+            </div>
+            <div v-if="rankingError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-ranking-error">
+              <p role="alert" class="text-sm text-red-600 dark:text-red-400">
+                {{ t(rankingData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.spendingRankingTitle') }) }}
+              </p>
+              <button type="button" class="btn btn-secondary" @click="queueCharts(['ranking'])">
+                {{ t('admin.dashboard.retry') }}
+              </button>
+            </div>
             <ModelDistributionChart
-              :model-stats="modelStats"
+              :model-stats="modelStats ?? []"
               :enable-ranking-view="true"
-              :ranking-items="rankingItems"
-              :ranking-total-actual-cost="rankingTotalActualCost"
-              :ranking-total-requests="rankingTotalRequests"
-              :ranking-total-tokens="rankingTotalTokens"
-              :loading="chartsLoading"
-              :ranking-loading="rankingLoading"
-              :ranking-error="rankingError"
+              :ranking-items="rankingData?.ranking ?? []"
+              :ranking-total-actual-cost="rankingData?.total_actual_cost"
+              :ranking-total-requests="rankingData?.total_requests"
+              :ranking-total-tokens="rankingData?.total_tokens"
+              :loading="modelsLoading && !modelStats"
+              :model-error="modelsError && !modelStats"
+              :ranking-loading="rankingLoading && !rankingData"
+              :ranking-error="rankingError && !rankingData"
               :start-date="startDate"
               :end-date="endDate"
               @ranking-click="goToUserUsage"
             />
-            <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
           </div>
-
-          <!-- User Usage Trend (Full Width) -->
-          <div class="card p-4">
-            <div class="mb-4 flex items-center justify-between gap-3">
-              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.dashboard.recentUsage') }} (Top 12)</h3>
-              <div class="flex gap-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
-                <button v-for="metric in (['tokens', 'actual_cost'] as const)" :key="metric" type="button"
-                  class="rounded px-2 py-1 text-xs" :class="userTrendMetric === metric ? 'bg-blue-600 text-white' : 'text-gray-600 dark:text-gray-300'"
-                  :aria-pressed="userTrendMetric === metric" @click="setUserTrendMetric(metric)">
-                  {{ t(metric === 'tokens' ? 'admin.dashboard.tokens' : 'admin.dashboard.actualSpending') }}
-                </button>
-              </div>
+          <div class="space-y-3">
+            <div v-if="trendError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-trend-error">
+              <p role="alert" class="text-sm text-red-600 dark:text-red-400">
+                {{ t(trendData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.tokenUsageTrend') }) }}
+              </p>
+              <button type="button" class="btn btn-secondary" @click="queueCharts(['trend'])">
+                {{ t('admin.dashboard.retry') }}
+              </button>
             </div>
-            <div class="h-64">
-              <div v-if="userTrendLoading" class="flex h-full items-center justify-center">
-                <LoadingSpinner size="md" />
-              </div>
-              <Line v-else-if="userTrendChartData" :data="userTrendChartData" :options="lineOptions" />
-              <div
-                v-else
-                class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-              >
-                {{ t('admin.dashboard.noDataAvailable') }}
-              </div>
+            <TokenUsageTrend v-if="!trendError || trendData" :trend-data="trendData ?? []" :loading="trendLoading && !trendData" />
+          </div>
+        </div>
+
+        <!-- User Usage Trend (Full Width) -->
+        <div class="card p-4">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.dashboard.recentUsage') }} (Top 12)</h3>
+            <div class="flex gap-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
+              <button v-for="metric in (['tokens', 'actual_cost'] as const)" :key="metric" type="button"
+                class="rounded px-2 py-1 text-xs" :class="userTrendMetric === metric ? 'bg-blue-600 text-white' : 'text-gray-600 dark:text-gray-300'"
+                :aria-pressed="userTrendMetric === metric" @click="setUserTrendMetric(metric)">
+                {{ t(metric === 'tokens' ? 'admin.dashboard.tokens' : 'admin.dashboard.actualSpending') }}
+              </button>
+            </div>
+          </div>
+          <div v-if="userTrendError" class="mb-4 flex flex-wrap items-center justify-between gap-3" data-testid="dashboard-users-error">
+            <p role="alert" class="text-sm text-red-600 dark:text-red-400">
+              {{ t(userTrend ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.userUsageTrend') }) }}
+            </p>
+            <button type="button" class="btn btn-secondary" @click="queueCharts(['users'])">
+              {{ t('admin.dashboard.retry') }}
+            </button>
+          </div>
+          <div v-if="!userTrendError || userTrend" class="h-64">
+            <div v-if="userTrendLoading && !userTrend" class="flex h-full items-center justify-center">
+              <LoadingSpinner size="md" />
+            </div>
+            <Line v-else-if="userTrendChartData" :data="userTrendChartData" :options="lineOptions" />
+            <div
+              v-else
+              class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+            >
+              {{ t('admin.dashboard.noDataAvailable') }}
             </div>
           </div>
         </div>
-      </template>
+      </div>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { useAppStore } from '@/stores/app'
-
-const { t } = useI18n()
 import { adminAPI } from '@/api/admin'
-import type {
-  DashboardStats,
-  TrendDataPoint,
-  ModelStat,
-  UserUsageTrendPoint,
-  UserSpendingRankingItem
-} from '@/types'
+import type { UserUsageTrendPoint, UserSpendingRankingItem } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -394,28 +430,10 @@ ChartJS.register(
   Filler
 )
 
-const appStore = useAppStore()
+const { t } = useI18n()
 const router = useRouter()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
-const stats = ref<DashboardStats | null>(null)
-const loading = ref(false)
-const chartsLoading = ref(false)
-const userTrendLoading = ref(false)
-const rankingLoading = ref(false)
-const rankingError = ref(false)
-
-// Chart data
-const trendData = ref<TrendDataPoint[]>([])
-const modelStats = ref<ModelStat[]>([])
-const userTrend = ref<UserUsageTrendPoint[]>([])
 const userTrendMetric = ref<'tokens' | 'actual_cost'>('tokens')
-const rankingItems = ref<UserSpendingRankingItem[]>([])
-const rankingTotalActualCost = ref(0)
-const rankingTotalRequests = ref(0)
-const rankingTotalTokens = ref(0)
-let chartLoadSeq = 0
-let usersTrendLoadSeq = 0
-let rankingLoadSeq = 0
 const rankingLimit = 12
 
 // Helper function to format date in local timezone
@@ -437,6 +455,97 @@ const granularity = ref<'day' | 'hour'>('hour')
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
+
+const overviewParams = {
+  // Keep the snapshot's full statistics, including account cost, without running charts.
+  include_stats: true,
+  include_trend: false,
+  include_model_stats: false,
+  include_group_stats: false,
+  include_users_trend: false
+}
+const dateParams = () => ({ start_date: startDate.value, end_date: endDate.value })
+const trendParams = () => ({ ...dateParams(), granularity: granularity.value })
+
+function createSection<T>(read: (signal: AbortSignal) => Promise<T>) {
+  const data = shallowRef<T | null>(null)
+  const loading = ref(false)
+  const error = ref(false)
+  let request: AbortController | undefined
+
+  const prepare = (reset: boolean) => {
+    request?.abort()
+    loading.value = true
+    error.value = false
+    if (reset) data.value = null
+  }
+
+  const run = async () => {
+    const current = new AbortController()
+    request = current
+    try {
+      const result = await read(current.signal)
+      if (!current.signal.aborted) data.value = result
+    } catch {
+      if (!current.signal.aborted) error.value = true
+    } finally {
+      if (request === current) {
+        request = undefined
+        if (!current.signal.aborted) loading.value = false
+      }
+    }
+  }
+
+  return { data, loading, error, prepare, run, abort: () => request?.abort() }
+}
+
+const overview = createSection(async signal => {
+  const response = await adminAPI.dashboard.getSnapshotV2(overviewParams, signal)
+  if (!response.stats) throw new Error('Dashboard statistics missing')
+  return response.stats
+})
+const charts = {
+  trend: createSection(async signal => (await adminAPI.dashboard.getUsageTrend(trendParams(), signal)).trend ?? []),
+  models: createSection(async signal => (await adminAPI.dashboard.getModelStats({ ...dateParams(), model_source: 'requested' }, signal)).models ?? []),
+  users: createSection(async signal => (await adminAPI.dashboard.getUserUsageTrend({ ...trendParams(), limit: rankingLimit, metric: userTrendMetric.value }, signal)).trend ?? []),
+  ranking: createSection(signal => adminAPI.dashboard.getUserSpendingRanking({ ...dateParams(), limit: rankingLimit }, signal))
+}
+const { data: stats, loading: overviewLoading, error: overviewError } = overview
+const { data: trendData, loading: trendLoading, error: trendError } = charts.trend
+const { data: modelStats, loading: modelsLoading, error: modelsError } = charts.models
+const { data: userTrend, loading: userTrendLoading, error: userTrendError } = charts.users
+const { data: rankingData, loading: rankingLoading, error: rankingError } = charts.ranking
+
+// The unfiltered plots can each scan usage logs. Keep them in one lane, with
+// the overview independent, so the initial page does not compete with every plot.
+type ChartSection = keyof typeof charts
+const allCharts: ChartSection[] = ['trend', 'models', 'users', 'ranking']
+const pendingCharts = new Set<ChartSection>()
+let activeChart: ChartSection | undefined
+let disposed = false
+const chartsLoading = computed(() => allCharts.some(chart => charts[chart].loading.value))
+
+const loadNextChart = async () => {
+  if (disposed || activeChart !== undefined) return
+  const next = pendingCharts.values().next().value
+  if (!next) return
+  pendingCharts.delete(next)
+  activeChart = next
+  await charts[next].run()
+  activeChart = undefined
+  void loadNextChart()
+}
+
+const queueCharts = (sections: ChartSection[], reset = false) => {
+  for (const section of sections) {
+    const chart = charts[section]
+    if (!reset && chart.loading.value) continue
+    chart.prepare(reset)
+    if (reset) pendingCharts.delete(section)
+    pendingCharts.add(section)
+  }
+  void loadNextChart()
+}
 
 // Granularity options for Select component
 const granularityOptions = computed(() => [
@@ -633,145 +742,41 @@ const goToUserUsage = (item: UserSpendingRankingItem) => {
   })
 }
 
-// Date range change handler
-const onDateRangeChange = (range: {
-  startDate: string
-  endDate: string
-  preset: string | null
-}) => {
-  // Auto-select granularity based on date range
+// Changing dates invalidates every chart. Granularity and metric only affect trend queries.
+const onDateRangeChange = (range: { startDate: string; endDate: string }) => {
   const start = new Date(range.startDate)
   const end = new Date(range.endDate)
   const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
-
-  // If range is 1 day, use hourly granularity
-  if (daysDiff <= 1) {
-    granularity.value = 'hour'
-  } else {
-    granularity.value = 'day'
-  }
-
-  loadChartData()
-}
-
-// Load data
-const loadDashboardSnapshot = async (includeStats: boolean) => {
-  const currentSeq = ++chartLoadSeq
-  if (includeStats && !stats.value) {
-    loading.value = true
-  }
-  chartsLoading.value = true
-  try {
-    const response = await adminAPI.dashboard.getSnapshotV2({
-      start_date: startDate.value,
-      end_date: endDate.value,
-      granularity: granularity.value,
-      include_stats: includeStats,
-      include_trend: true,
-      include_model_stats: true,
-      include_group_stats: false,
-      include_users_trend: false
-    })
-    if (currentSeq !== chartLoadSeq) return
-    if (includeStats && response.stats) {
-      stats.value = response.stats
-    }
-    trendData.value = response.trend || []
-    modelStats.value = response.models || []
-  } catch (error) {
-    if (currentSeq !== chartLoadSeq) return
-    appStore.showError(t('admin.dashboard.failedToLoad'))
-    console.error('Error loading dashboard snapshot:', error)
-  } finally {
-    if (currentSeq === chartLoadSeq) {
-      loading.value = false
-      chartsLoading.value = false
-    }
-  }
+  granularity.value = daysDiff <= 1 ? 'hour' : 'day'
+  queueCharts(allCharts, true)
 }
 
 const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
   if (userTrendMetric.value === metric) return
   userTrendMetric.value = metric
-  userTrend.value = []
-  loadUsersTrend()
+  queueCharts(['users'], true)
 }
 
-const loadUsersTrend = async () => {
-  const currentSeq = ++usersTrendLoadSeq
-  userTrendLoading.value = true
-  try {
-    const response = await adminAPI.dashboard.getUserUsageTrend({
-      start_date: startDate.value,
-      end_date: endDate.value,
-      granularity: granularity.value,
-      limit: 12,
-      metric: userTrendMetric.value
-    })
-    if (currentSeq !== usersTrendLoadSeq) return
-    userTrend.value = response.trend || []
-  } catch (error) {
-    if (currentSeq !== usersTrendLoadSeq) return
-    console.error('Error loading users trend:', error)
-    userTrend.value = []
-  } finally {
-    if (currentSeq === usersTrendLoadSeq) {
-      userTrendLoading.value = false
-    }
-  }
+const loadOverview = () => {
+  if (overviewLoading.value) return
+  overview.prepare(false)
+  void overview.run()
 }
 
-const loadUserSpendingRanking = async () => {
-  const currentSeq = ++rankingLoadSeq
-  rankingLoading.value = true
-  rankingError.value = false
-  try {
-    const response = await adminAPI.dashboard.getUserSpendingRanking({
-      start_date: startDate.value,
-      end_date: endDate.value,
-      limit: rankingLimit
-    })
-    if (currentSeq !== rankingLoadSeq) return
-    rankingItems.value = response.ranking || []
-    rankingTotalActualCost.value = response.total_actual_cost || 0
-    rankingTotalRequests.value = response.total_requests || 0
-    rankingTotalTokens.value = response.total_tokens || 0
-  } catch (error) {
-    if (currentSeq !== rankingLoadSeq) return
-    console.error('Error loading user spending ranking:', error)
-    rankingItems.value = []
-    rankingTotalActualCost.value = 0
-    rankingTotalRequests.value = 0
-    rankingTotalTokens.value = 0
-    rankingError.value = true
-  } finally {
-    if (currentSeq === rankingLoadSeq) {
-      rankingLoading.value = false
-    }
-  }
-}
-
-const loadDashboardStats = async () => {
-  await Promise.all([
-    loadDashboardSnapshot(true),
-    loadUsersTrend(),
-    loadUserSpendingRanking()
-  ])
-}
-
-const loadChartData = async () => {
-  await Promise.all([
-    loadDashboardSnapshot(false),
-    loadUsersTrend(),
-    loadUserSpendingRanking()
-  ])
+const refreshDashboard = () => {
+  loadOverview()
+  queueCharts(allCharts)
 }
 
 onMounted(() => {
   void refreshBatchImageAccess()
-  loadDashboardStats()
+  refreshDashboard()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  pendingCharts.clear()
+  overview.abort()
+  for (const chart of allCharts) charts[chart].abort()
 })
 </script>
-
-<style scoped>
-</style>

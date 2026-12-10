@@ -150,6 +150,26 @@ describe('ModelDistributionChart', () => {
     expect(wrapper.findAll('tbody tr')[0].findAll('td')).toHaveLength(5)
   })
 
+  it('suppresses the empty-model state after a failed load without hiding a successful ranking', async () => {
+    const wrapper = mount(ModelDistributionChart, {
+      props: {
+        modelStats: [],
+        modelError: true,
+        enableRankingView: true,
+        rankingItems: [{ user_id: 1, email: '', username: 'example', actual_cost: 1, requests: 2, tokens: 3 }],
+        rankingTotalActualCost: 1,
+        rankingTotalRequests: 2,
+        rankingTotalTokens: 3
+      }
+    })
+
+    expect(wrapper.text()).not.toContain('No data available')
+    expect(wrapper.find('.chart-data').exists()).toBe(false)
+    await wrapper.findAll('button').find(button => button.text() === 'User Spending Ranking')!.trigger('click')
+    expect(wrapper.get('tbody').text()).toContain('example')
+    wrapper.unmount()
+  })
+
   it('uses the dashboard user label policy and renders Others with a dedicated chart color', async () => {
     const wrapper = mount(ModelDistributionChart, {
       props: {

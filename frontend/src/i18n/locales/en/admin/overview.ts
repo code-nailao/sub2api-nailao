@@ -78,7 +78,11 @@ export default {
       groupPricingDesc: 'Configure batch discount and hold ratio',
       systemSettings: 'System Settings',
       configureSystem: 'Configure system settings',
-      failedToLoad: 'Failed to load dashboard statistics'
+      failedToLoad: 'Failed to load dashboard statistics',
+      refreshFailed: 'Could not refresh the dashboard overview. Showing the previous results.',
+      sectionLoadFailed: 'Could not load {section}.',
+      sectionRefreshFailed: 'Could not refresh {section}. Showing the previous results.',
+      retry: 'Retry'
     },
 
     backup: {

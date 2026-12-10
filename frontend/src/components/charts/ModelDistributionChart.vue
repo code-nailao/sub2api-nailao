@@ -166,12 +166,11 @@
         </table>
       </div>
     </div>
-    <div
-      v-else-if="activeView === 'model_distribution'"
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-    >
-      {{ t('admin.dashboard.noDataAvailable') }}
-    </div>
+    <template v-else-if="activeView === 'model_distribution'">
+      <div v-if="!modelError" class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+        {{ t('admin.dashboard.noDataAvailable') }}
+      </div>
+    </template>
 
     <div v-else-if="rankingLoading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
@@ -270,6 +269,7 @@ const props = withDefaults(defineProps<{
   rankingTotalRequests?: number
   rankingTotalTokens?: number
   loading?: boolean
+  modelError?: boolean
   metric?: DistributionMetric
   showSourceToggle?: boolean
   showMetricToggle?: boolean
@@ -290,6 +290,7 @@ const props = withDefaults(defineProps<{
   rankingTotalRequests: 0,
   rankingTotalTokens: 0,
   loading: false,
+  modelError: false,
   metric: 'tokens',
   showSourceToggle: false,
   showMetricToggle: false,
