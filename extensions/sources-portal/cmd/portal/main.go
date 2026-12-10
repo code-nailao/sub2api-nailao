@@ -24,7 +24,7 @@ import (
 const (
 	checkConfigFlag = "-check-config"
 	checkConfigOK   = "SOURCES_PORTAL_CONFIG_OK"
-	usageLine       = "usage: sources-portal [-check-config]"
+	usageLine       = "usage: sources-portal [-check-config|-main-origin-status|-switch-main-origin ORIGIN INSTANCE GENERATION]"
 )
 
 const workbenchURLRequirement = " requires a fixed HTTPS page without credentials or a nonempty query or fragment, with a canonical ASCII host and unpadded port (no trailing dot)"
@@ -89,9 +89,13 @@ type portalSetup struct {
 	store    *portal.Store
 	svc      *portal.Service
 	server   *portal.Server
+	control  net.Listener
 }
 
 func (s *portalSetup) close() {
+	if s.control != nil {
+		_ = s.control.Close()
+	}
 	if s.listener != nil {
 		_ = s.listener.Close()
 	}
@@ -113,6 +117,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		}
 		fmt.Fprintln(stdout, checkConfigOK)
 		return 0
+	case len(args) == 1 && args[0] == mainOriginStatusFlag, len(args) == 4 && args[0] == mainOriginSwitchFlag:
+		return mainOriginCLI(args, getenv("PORTAL_DATA_DIR"), stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, usageLine)
 		return 2
@@ -140,6 +146,18 @@ func serve(getenv func(string) string, logger *log.Logger) int {
 	httpServer := &http.Server{Handler: setup.server.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	if setup.control != nil {
+		controlCtx, stopControl := context.WithCancel(ctx)
+		controlDone := make(chan struct{})
+		go func() {
+			defer close(controlDone)
+			runMainOriginControl(controlCtx, setup.control, setup.server.MainOrigins, logger)
+		}()
+		defer func() {
+			stopControl()
+			<-controlDone
+		}()
+	}
 	logger.Print("Sources portal started; no main database connection")
 	if err := runPortal(ctx, httpServer, setup.listener, setup.svc.Run, logger, setup.svc.Intelligence.RoundActive); err != nil {
 		logger.Print(errServer)
@@ -276,6 +294,19 @@ func prepare(getenv func(string) string, open stateOpeners) (setup *portalSetup,
 			}
 		}
 	}
+	candidates := getenv("SUB_INTERNAL_ORIGIN_CANDIDATES")
+	var walletToken string
+	if svc.Bridge != nil {
+		walletToken = svc.Bridge.Token
+	}
+	if candidates != "" {
+		if checkMainOriginControl(dir) != nil {
+			return fail(errMainOriginControl)
+		}
+		if _, err := portal.OpenMainOrigins(dir, server.InternalSubOrigin, candidates, walletToken, caps != nil); err != nil {
+			return fail(portal.ErrMainOriginConfig.Error())
+		}
+	}
 	addr := getenv("PORTAL_LISTEN")
 	if addr == "" {
 		addr = "127.0.0.1:18090"
@@ -313,6 +344,30 @@ func prepare(getenv func(string) string, open stateOpeners) (setup *portalSetup,
 			store.Close()
 		}
 	}()
+	var control net.Listener
+	if candidates != "" && !open.check {
+		if checkMainOriginControl(dir) != nil {
+			return fail(errMainOriginControl)
+		}
+		// A previous process could switch while this one was preparing. Only
+		// consume the final committed selection after taking the shared lock.
+		server.MainOrigins, err = portal.OpenMainOrigins(dir, server.InternalSubOrigin, candidates, walletToken, caps != nil)
+		if err != nil {
+			return fail(portal.ErrMainOriginConfig.Error())
+		}
+		if svc.Bridge != nil {
+			svc.Bridge.MainOrigins = server.MainOrigins
+		}
+		control, err = listenMainOriginControl(dir)
+		if err != nil {
+			return fail(errMainOriginControl)
+		}
+		defer func() {
+			if failure != nil {
+				_ = control.Close()
+			}
+		}()
+	}
 	svc.Store = store
 	intelligenceStore, err := open.intelligenceStore(store)
 	if err != nil {
@@ -335,7 +390,7 @@ func prepare(getenv func(string) string, open stateOpeners) (setup *portalSetup,
 			return fail(errStudio)
 		}
 	}
-	return &portalSetup{listener: listener, store: store, svc: svc, server: server}, nil
+	return &portalSetup{listener: listener, store: store, svc: svc, server: server, control: control}, nil
 }
 
 // validDataDirectory checks the path without creating it. A normal start lets
