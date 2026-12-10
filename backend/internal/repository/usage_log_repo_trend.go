@@ -83,12 +83,25 @@ func (r *usageLogRepository) GetAPIKeyUsageTrend(ctx context.Context, startTime,
 
 // GetUserUsageTrend returns usage trend data grouped by user and date
 func (r *usageLogRepository) GetUserUsageTrend(ctx context.Context, startTime, endTime time.Time, granularity string, limit int, metric string) (results []UserUsageTrendPoint, err error) {
-	dateFormat := safeDateFormat(granularity)
+	if _, ok := dateFormatWhitelist[granularity]; !ok {
+		granularity = "day"
+	}
 	rankExpr := "SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens)"
 	if metric == "actual_cost" {
 		rankExpr = "SUM(actual_cost)"
 	}
 
+	// Use one bitmap lookup for a small set of users, rather than visiting the
+	// same heap pages for each user. Keep the semi-join for larger limits so the
+	// planner can choose a full parallel scan without estimating an array size.
+	userFilter := "IN (SELECT user_id FROM top_users)"
+	if limit > 0 && limit <= 50 {
+		userFilter = "= ANY (ARRAY(SELECT user_id FROM top_users))"
+	}
+
+	// Bucket in the database session's local time, just as TO_CHAR(timestamptz)
+	// did, including merging the two occurrences of an hour at a DST rollback.
+	// Format and resolve user labels only after grouping the selected usage.
 	query := fmt.Sprintf(`
 		WITH top_users AS (
 			SELECT user_id
@@ -97,25 +110,30 @@ func (r *usageLogRepository) GetUserUsageTrend(ctx context.Context, startTime, e
 			GROUP BY user_id
 			ORDER BY %s DESC, user_id ASC
 			LIMIT $3
+		), user_buckets AS (
+			SELECT
+				date_trunc($4::text, u.created_at AT TIME ZONE current_setting('TimeZone')) as bucket,
+				u.user_id,
+				SUM(u.requests) as requests,
+				COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens), 0) as tokens,
+				COALESCE(SUM(u.total_cost), 0) as cost,
+				COALESCE(SUM(u.actual_cost), 0) as actual_cost
+			FROM usage_cleanup_admin_source u
+			WHERE u.user_id %s AND u.created_at >= $1 AND u.created_at < $2
+			GROUP BY bucket, u.user_id
 		)
 		SELECT
-			TO_CHAR(u.created_at, '%s') as date,
-			u.user_id,
+			TO_CHAR(b.bucket, '%s') as date,
+			b.user_id,
 			COALESCE(us.email, '') as email,
 			COALESCE(us.username, '') as username,
-			SUM(u.requests) as requests,
-			COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens), 0) as tokens,
-			COALESCE(SUM(u.total_cost), 0) as cost,
-			COALESCE(SUM(u.actual_cost), 0) as actual_cost
-		FROM usage_cleanup_admin_source u
-		LEFT JOIN users us ON u.user_id = us.id
-		WHERE u.user_id IN (SELECT user_id FROM top_users)
-		  AND u.created_at >= $4 AND u.created_at < $5
-		GROUP BY date, u.user_id, us.email, us.username
-		ORDER BY date ASC, tokens DESC
-	`, rankExpr, dateFormat)
+			b.requests, b.tokens, b.cost, b.actual_cost
+		FROM user_buckets b
+		LEFT JOIN users us ON b.user_id = us.id
+		ORDER BY date ASC, b.tokens DESC
+	`, rankExpr, userFilter, safeDateFormat(granularity))
 
-	rows, err := r.sql.QueryContext(ctx, query, startTime, endTime, limit, startTime, endTime)
+	rows, err := r.sql.QueryContext(ctx, query, startTime, endTime, limit, granularity)
 	if err != nil {
 		return nil, err
 	}
@@ -149,25 +167,22 @@ func (r *usageLogRepository) GetUserSpendingRanking(ctx context.Context, startTi
 		limit = 12
 	}
 
+	// Rank and total usage before resolving user labels. Joining each usage row
+	// to users repeats the metadata lookup and expands the aggregate's input.
 	query := `
 		WITH user_spend AS (
 			SELECT
-				u.user_id,
-				COALESCE(us.email, '') as email,
-				COALESCE(us.username, '') as username,
-				COALESCE(SUM(u.actual_cost), 0) as actual_cost,
-				SUM(u.requests) as requests,
-				COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens), 0) as tokens
-			FROM usage_cleanup_admin_source u
-			LEFT JOIN users us ON u.user_id = us.id
-			WHERE u.created_at >= $1 AND u.created_at < $2
-			GROUP BY u.user_id, us.email, us.username
+				user_id,
+				COALESCE(SUM(actual_cost), 0) as actual_cost,
+				SUM(requests) as requests,
+				COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as tokens
+			FROM usage_cleanup_admin_source
+			WHERE created_at >= $1 AND created_at < $2
+			GROUP BY user_id
 		),
 		ranked AS (
 			SELECT
 				user_id,
-				email,
-				username,
 				actual_cost,
 				requests,
 				tokens,
@@ -179,17 +194,18 @@ func (r *usageLogRepository) GetUserSpendingRanking(ctx context.Context, startTi
 			LIMIT $3
 		)
 		SELECT
-			user_id,
-			email,
-			username,
-			actual_cost,
-			requests,
-			tokens,
-			total_actual_cost,
-			total_requests,
-			total_tokens
-		FROM ranked
-		ORDER BY actual_cost DESC, tokens DESC, user_id ASC
+			r.user_id,
+			COALESCE(us.email, '') as email,
+			COALESCE(us.username, '') as username,
+			r.actual_cost,
+			r.requests,
+			r.tokens,
+			r.total_actual_cost,
+			r.total_requests,
+			r.total_tokens
+		FROM ranked r
+		LEFT JOIN users us ON r.user_id = us.id
+		ORDER BY r.actual_cost DESC, r.tokens DESC, r.user_id ASC
 	`
 
 	rows, err := r.sql.QueryContext(ctx, query, startTime, endTime, limit)
