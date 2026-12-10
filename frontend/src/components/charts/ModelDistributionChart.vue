@@ -242,7 +242,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
@@ -303,16 +303,32 @@ const props = withDefaults(defineProps<{
 const expandedKey = ref<string | null>(null)
 const breakdownItems = ref<UserBreakdownItem[]>([])
 const breakdownLoading = ref(false)
+let breakdownRequest = 0
+
+const resetBreakdown = () => {
+  breakdownRequest++
+  expandedKey.value = null
+  breakdownItems.value = []
+  breakdownLoading.value = false
+}
+
+watch([
+  () => props.startDate,
+  () => props.endDate,
+  () => props.filters,
+  () => props.source
+], resetBreakdown, { deep: true, flush: 'sync' })
+onBeforeUnmount(resetBreakdown)
 
 const toggleBreakdown = async (type: string, id: string) => {
   const key = `${type}-${id}`
-  if (expandedKey.value === key) {
-    expandedKey.value = null
-    return
-  }
+  const wasExpanded = expandedKey.value === key
+  resetBreakdown()
+  if (wasExpanded) return
+
+  const request = breakdownRequest
   expandedKey.value = key
   breakdownLoading.value = true
-  breakdownItems.value = []
   try {
     const res = await getUserBreakdown({
       ...props.filters,
@@ -321,11 +337,11 @@ const toggleBreakdown = async (type: string, id: string) => {
       model: id,
       model_source: props.source,
     })
-    breakdownItems.value = res.users || []
+    if (request === breakdownRequest) breakdownItems.value = res.users || []
   } catch {
-    breakdownItems.value = []
+    // The row starts empty; a failed request leaves it empty.
   } finally {
-    breakdownLoading.value = false
+    if (request === breakdownRequest) breakdownLoading.value = false
   }
 }
 
