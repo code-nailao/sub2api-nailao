@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import { enqueueAccountUpdate } from '@/features/sources/accounts/accountUpdateQueue'
 import type { OpenAIReferralRefreshResult, OpenAIReferralSendResult } from '@/types/openaiReferrals'
 import type {
   Account,
@@ -240,8 +241,12 @@ export async function duplicate(id: number): Promise<Account> {
  * @returns Updated account
  */
 export async function update(id: number, updates: UpdateAccountRequest): Promise<Account> {
-  const { data } = await apiClient.put<Account>(`/admin/accounts/${id}`, updates)
-  return data
+  // Capture the JSON payload before queued callers can edit their form again.
+  const payload = JSON.parse(JSON.stringify(updates)) as UpdateAccountRequest
+  return enqueueAccountUpdate(id, async () => {
+    const { data } = await apiClient.put<Account>(`/admin/accounts/${id}`, payload)
+    return data
+  })
 }
 
 export async function getGrokMediaEligibility(id: number): Promise<GrokMediaEligibilityState> {

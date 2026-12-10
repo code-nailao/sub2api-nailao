@@ -5591,6 +5591,22 @@
       "features": []
     },
     {
+      "path": "frontend/src/features/sources/accounts/AccountLoadFactorCell.vue",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "32ec97420c2114775bd1a81740c45a4027fd5b3ef976484a6cefb73d17952684",
+      "reason": "Adds a compact load-factor cell with inherited-concurrency display, bounded integer editing, debounced nudges and the original load_factor update contract. Supports page-owned persistence and busy state so virtual row lifetimes do not duplicate writes or lose results. Preparing the full edit dialog flushes confirmed clicks, including clicks paused by inline text editing, without submitting unconfirmed text; edit locking prevents new changes while the dialog loads."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/__tests__/AccountLoadFactorCell.spec.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "48dcbb88683187b6914643cf6fe66de3ed8ea630f73c3ac2b374770d3014e725",
+      "reason": "Covers inherited values, strict input bounds, clear-to-default updates, debounced writes, cancellation, failures, account identity changes and optional page-owned persistence for the load-factor cell."
+    },
+    {
       "path": "frontend/src/features/sources/balances/AccountBalanceCell.vue",
       "features": [
         "account_upstream_balance",
@@ -6013,6 +6029,14 @@
       "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
     },
     {
+      "path": "frontend/src/i18n/locales/en/admin/accounts.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "a0efec7bf822a3f8339cd1a0ca56a46a5776c703e53829355c07666878e75b0a",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency."
+    },
+    {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
       "features": [
         "group_service_tier_pricing",
@@ -6153,6 +6177,14 @@
       ],
       "sha256": "6060f5dec8b760530cf74476f9fea7cb0f098abfc1d896fceef0935fd3fe0d32",
       "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Locale strings."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/accounts.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "571faa3b985f4ff4dcb45655adbc8a6513b053d8a9e79dd3ba5064c72d8508a8",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -6494,11 +6526,12 @@
     {
       "path": "frontend/src/views/admin/AccountsView.vue",
       "features": [
+        "account_load_factor_quick_edit",
         "account_upstream_balance",
         "account_wallet_overview"
       ],
-      "sha256": "fb357eb3f288f3342699275ef80bdd49a31cddb78d758dc1e603b7e03e63511f",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write."
+      "sha256": "23cd2ae283c76379f1bc8f93acebf6f85a6ec4709b622d8fead79ac3822ffa0e",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -6551,6 +6584,14 @@
       ],
       "sha256": "d76d9d63d4bbd5e1ce3e10fe967d01794d0512cb1c1e7b8eee281679b35b91c4",
       "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/AccountsView.priorityColumn.spec.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "c00231f9a398f30a0d8a4e70d926ba09f9c8ef2da3512e6627b6f21208691818",
+      "reason": "Verifies load-factor placement immediately before priority and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount. Also verifies fresh dialog reads after quick saves, preserved pre-input click intent, single failure feedback, hidden cells, blocked duplicate edits, page disposal and pending updates from a previous page."
     },
     {
       "path": "frontend/src/views/admin/__tests__/ChannelsView.groupOrder.spec.ts",
@@ -7827,6 +7868,38 @@
       ],
       "reason": "Reuses group management capacity and usage summaries in a read-only per-group channel view, without changing shared wallet identity or accounting.",
       "sha256": "0ba6199e80eda200b8368487cf9be5eb8844c13afc44debda1d5b692c66c4cc1"
+    },
+    {
+      "path": "frontend/src/api/admin/accounts.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "f93ebaac98cba098a322ffbf2860ee0268d8b219b0b606f7f56796920b4312c7",
+      "reason": "Serializes ordinary updates to the same account within this client and captures the JSON payload at submission, so adjacent quick edits do not overlap or change while queued. Keeps the native endpoint, response and per-field payload unchanged."
+    },
+    {
+      "path": "frontend/src/api/__tests__/admin.accounts.update.spec.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "fb786c109b4e5036c612a094108af2a7d604d28c32c67c54731e68f05a7fe04d",
+      "reason": "Exercises stale full-row response snapshots to verify sequential same-account writes, independent accounts, failure propagation without retry, queue draining and immutable submitted JSON payloads including reactive nested form data."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/accountUpdateQueue.ts",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "691bcf9ce81db3593cbc5ef7ef6e21165cd1386bfaf5c5b86164f1fb26d82f72",
+      "reason": "Provides a per-account client update queue and drain operation. Failed requests retain their original errors without blocking later work; different accounts remain concurrent and completed queue entries are released."
+    },
+    {
+      "path": "frontend/src/components/account/AccountPriorityCell.vue",
+      "features": [
+        "account_load_factor_quick_edit"
+      ],
+      "sha256": "b44f7e7ece36fe7d8fae274cade378f0b07248f2ac38959e15c373cb89848d6f",
+      "reason": "Supports page-owned priority persistence and edit locking alongside the load-factor quick editor. Exposes preparation for the full edit dialog, preserving confirmed click intent while discarding unconfirmed text without duplicate saves."
     }
   ],
   "scope": [
