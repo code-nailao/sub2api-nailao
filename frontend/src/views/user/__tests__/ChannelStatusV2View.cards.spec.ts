@@ -7,7 +7,7 @@ import { metric, health, row } from '@/features/sources/monitor-v2-cards/__tests
 import type { MonitorConfig, MonitorSnapshot } from '@/api/channelMonitorV2'
 
 const mocks = vi.hoisted(() => ({ snapshot: vi.fn(), matrix: vi.fn(), dimensions: vi.fn(), models: vi.fn(), errors: vi.fn(), users: vi.fn(), replace: vi.fn(), showError: vi.fn(), auth: { isAdmin: true }, query: {} as Record<string, string> }))
-vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, te: () => true, locale: ref('en') }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string, params?: { time?: string }) => params?.time ? `${key} ${params.time}` : key, te: () => true, locale: ref('en') }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: mocks.query }), useRouter: () => ({ replace: mocks.replace }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: mocks.showError }) }))
@@ -103,6 +103,8 @@ describe('V2 card view integration', () => {
     await wrapper.findAll('button').find(button => button.text() === 'channelMonitorV2.ranges.24h')!.trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('channelMonitorV2.cards.loadFailedRetained')
+    expect(wrapper.find('header .bg-gray-400').exists()).toBe(true)
+    expect(wrapper.find('header .bg-emerald-500').exists()).toBe(false)
     expect(wrapper.getComponent(ChannelCardBoard).props('coverage')).toEqual(previousCoverage)
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
@@ -176,14 +178,28 @@ describe('V2 refresh recovery and freshness', () => {
     expect(mocks.snapshot).toHaveBeenCalledTimes(2)
   })
 
-  it('marks delayed matrix data instead of letting a newer snapshot hide the delay', async () => {
+  it('keeps the displayed matrix coverage time and refreshes it without a delay warning', async () => {
     vi.useFakeTimers()
-    mocks.matrix.mockResolvedValue({ coverage: { ...coverage, aggregation_lag_seconds: 600 }, group_by: 'platform_group', items: [row(1)] })
+    const previous = { ...coverage, data_through: '2026-11-17T01:20:00Z', aggregation_lag_seconds: 600 }
+    mocks.matrix.mockResolvedValue({ coverage: previous, group_by: 'platform_group', items: [row(1)] })
     const wrapper = render()
     await vi.advanceTimersByTimeAsync(0)
-    expect(wrapper.get('[data-testid="monitor-statistics-delayed"]').text()).toContain('channelMonitorV2.statisticsDelayed')
+    expect(wrapper.getComponent(ChannelCardBoard).props('coverage')).toEqual(previous)
+    expect(wrapper.text()).toContain('channelMonitorV2.updatedTo')
+    expect(wrapper.text()).not.toContain('channelMonitorV2.statisticsDelayed')
+    expect(wrapper.find('header .bg-amber-500').exists()).toBe(false)
+    const previousLabel = wrapper.get('header .page-description').text()
     mocks.matrix.mockResolvedValue({ coverage, group_by: 'platform_group', items: [row(1)] })
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(wrapper.find('[data-testid="monitor-statistics-delayed"]').exists()).toBe(false)
+    expect(wrapper.getComponent(ChannelCardBoard).props('coverage')).toEqual(coverage)
+    expect(wrapper.get('header .page-description').text()).not.toBe(previousLabel)
+  })
+
+  it('retains the original partial-history warning independently of freshness', async () => {
+    mocks.snapshot.mockResolvedValue({ ...snapshot(), coverage: { ...coverage, coverage_complete: false } })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('channelMonitorV2.partialCoverage')
+    expect(wrapper.text()).not.toContain('channelMonitorV2.statisticsDelayed')
   })
 })

@@ -63,7 +63,6 @@ export default {
 },
     title: 'Channel status',
     updating: 'Updating data',
-    statisticsDelayed: 'Statistics delayed by about {minutes} min',
     updatedTo: 'Data through {time}',
     partialCoverage: 'Partial historical coverage',
     bootstrap: {
