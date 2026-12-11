@@ -21,7 +21,7 @@
     </button>
 
     <Transition name="date-picker-dropdown">
-      <div v-if="isOpen" class="date-picker-dropdown">
+      <div v-if="isOpen" class="date-picker-dropdown" :style="dropdownStyle">
         <!-- Quick presets -->
         <div class="date-picker-presets">
           <button
@@ -104,6 +104,7 @@ const { t, locale } = useI18n()
 
 const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
+const dropdownStyle = ref({ left: '0px', width: '320px' })
 const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
 const activePreset = ref<string | null>('last24Hours')
@@ -256,7 +257,27 @@ const onDateChange = () => {
   }
 }
 
+const updateDropdownPosition = () => {
+  const container = containerRef.value
+  const viewportWidth = document.documentElement.clientWidth
+  if (!container || !viewportWidth) return
+
+  const gutter = 8
+  const width = Math.min(320, Math.max(0, viewportWidth - gutter * 2))
+  const { left } = container.getBoundingClientRect()
+  const visibleLeft = Math.min(Math.max(left, gutter), viewportWidth - gutter - width)
+  dropdownStyle.value = { left: `${visibleLeft - left}px`, width: `${width}px` }
+}
+
+const handleAncestorTransitionEnd = (event: TransitionEvent) => {
+  // A responsive layout can move the trigger after the resize event.
+  if (event.target instanceof Element && event.target.contains(containerRef.value)) {
+    updateDropdownPosition()
+  }
+}
+
 const toggle = () => {
+  if (!isOpen.value) updateDropdownPosition()
   isOpen.value = !isOpen.value
 }
 
@@ -283,13 +304,26 @@ const handleEscape = (event: KeyboardEvent) => {
   }
 }
 
-// Restore the applied range after dismissal, including parent updates from Apply.
-watch(isOpen, (open) => {
-  if (open) return
-  localStartDate.value = props.startDate
-  localEndDate.value = props.endDate
-  onDateChange()
-}, { flush: 'post' })
+watch(
+  isOpen,
+  (open, _previous, onCleanup) => {
+    if (open) {
+      window.addEventListener('resize', updateDropdownPosition)
+      document.addEventListener('transitionend', handleAncestorTransitionEnd)
+      onCleanup(() => {
+        window.removeEventListener('resize', updateDropdownPosition)
+        document.removeEventListener('transitionend', handleAncestorTransitionEnd)
+      })
+      return
+    }
+
+    // Restore the applied range after dismissal, including parent updates from Apply.
+    localStartDate.value = props.startDate
+    localEndDate.value = props.endDate
+    onDateChange()
+  },
+  { flush: 'post' }
+)
 
 // Sync local state with props
 watch(
@@ -351,13 +385,12 @@ onUnmounted(() => {
 }
 
 .date-picker-dropdown {
-  @apply absolute left-0 z-[100] mt-2;
+  @apply absolute z-[100] mt-2;
   @apply bg-white dark:bg-dark-800;
   @apply rounded-xl;
   @apply border border-gray-200 dark:border-dark-700;
   @apply shadow-lg shadow-black/10 dark:shadow-black/30;
   @apply overflow-hidden;
-  @apply min-w-[320px];
 }
 
 .date-picker-presets {
@@ -385,7 +418,7 @@ onUnmounted(() => {
 }
 
 .date-picker-field {
-  @apply flex-1;
+  @apply min-w-0 flex-1;
 }
 
 .date-picker-label {
