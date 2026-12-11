@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -29,12 +28,11 @@ type intelligenceRemoteResult struct {
 	Phase     string    `json:"phase"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Candy     struct {
-		Status       string          `json:"status"`
-		Answer       string          `json:"answer"`
-		DurationMS   *int64          `json:"duration_ms"`
-		InputTokens  *int64          `json:"input_tokens"`
-		OutputTokens *int64          `json:"output_tokens"`
-		Error        json.RawMessage `json:"error"`
+		Status       string `json:"status"`
+		Answer       string `json:"answer"`
+		DurationMS   *int64 `json:"duration_ms"`
+		InputTokens  *int64 `json:"input_tokens"`
+		OutputTokens *int64 `json:"output_tokens"`
 	} `json:"candy"`
 	Result struct {
 		HTML         string `json:"html"`
@@ -45,7 +43,6 @@ type intelligenceRemoteResult struct {
 	Assessment struct {
 		Quality string `json:"quality"`
 	} `json:"assessment"`
-	Error json.RawMessage `json:"error"`
 }
 
 type intelligenceRemoteError struct {
@@ -81,21 +78,6 @@ func newIntelligenceProvider(rawOrigin string) (intelligenceProvider, error) {
 	client := PublicClient()
 	client.Timeout = 20 * time.Second
 	return &intelligenceHTTPProvider{client: client, origin: origin}, nil
-}
-
-func intelligenceFailure(raw []byte) string {
-	value := strings.ToLower(string(raw))
-	for _, fragment := range []string{"insufficient_quota", "insufficient_balance", "api_key_quota", "quota_limit", "daily limit", "限额", "quota_exceeded", "quota_exhausted", "quota limit", "insufficient balance", "余额不足", "额度不足", "额度已", "billing_hard_limit"} {
-		if strings.Contains(value, fragment) {
-			return "quota_exhausted"
-		}
-	}
-	for _, fragment := range []string{"invalid_api_key", "api_key_expired", "key_expired", "invalid api key", "api key has expired", "密钥已过期", "密钥无效"} {
-		if strings.Contains(value, fragment) {
-			return "key_unavailable"
-		}
-	}
-	return "test_failed"
 }
 
 func (p *intelligenceHTTPProvider) Submit(ctx context.Context, in intelligenceSubmission, operation string) (intelligenceRemoteResult, error) {
@@ -142,7 +124,7 @@ func (p *intelligenceHTTPProvider) do(req *http.Request, submitting bool) (intel
 		return out, &intelligenceRemoteError{Code: "response_uncertain"}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		code := intelligenceFailure(raw)
+		code := "test_failed"
 		if response.StatusCode == 404 && !submitting {
 			code = "task_unavailable"
 		} else if response.StatusCode == 429 || response.StatusCode == 503 {

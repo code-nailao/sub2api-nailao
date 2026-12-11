@@ -223,4 +223,6 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 `<PORTAL_DATA_DIR>/intelligence/state.json`保存计划、加密普通Key、远程任务ID和幂等记录，结果正文单独存放；原生余额/计费由Main完成。检测服务来源固定为 `INTELLIGENCE_PROVIDER_ORIGIN`、无HTTP重定向、提交意图先持久化。未知提交不重发，已知任务重启后只GET；最多两个并行远程任务，超时不冒称成功。停止时等已开始的有界调用保存结果，再释放Portal锁。
 
+检测失败时用同一检测 Key 读取 Main 的 `/v1/usage`。检测服务的限流、配额错误或含义不明的文本只影响本轮记录；确认 Key 过期、停用、失效或总额度用完才暂停计划。确认周期额度用完时，自动检测延至额度窗口重置；Main 仍执行所有计费和额度检查。历史已暂停的计划保留原状态，管理员应先核对主站 Key 再重新启用。
+
 新增 Portal 路由时，必须同时在反向代理配置中加入对应的精确路径；主站其余路由保持由原版 Sub 处理。检测计划会定期调用付费模型，本地夹具、真实模型和故障模拟的结果要分开记录。
