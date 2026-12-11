@@ -191,38 +191,17 @@ func TestIntelligenceRestartResumesOnlyKnownRemoteID(t *testing.T) {
 	}
 }
 
-func TestIntelligenceMissingTaskAndQuota(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		err  error
-		want string
-		stop bool
-	}{
-		{"expired remote task", &intelligenceRemoteError{Code: "task_unavailable", Definitive: true}, "unknown", false},
-		{"quota exhausted", nil, "failed", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			svc, provider, _, now := intelligenceFixture(t)
-			plan := seedIntelligencePlan(t, svc, false)
-			run := enqueueIntelligence(t, svc, plan, "candy")
-			svc.tick()
-			provider.pollErr = tc.err
-			provider.result.Status = "failed"
-			provider.result.Error = json.RawMessage(`"insufficient_quota private-api.example sk-never-display"`)
-			*now = now.Add(6 * time.Second)
-			svc.tick()
-			st := svc.Store.snapshot()
-			if st.Runs[run.ID].Run.Status != tc.want || provider.submits != 1 {
-				t.Fatal("failure outcome wrong")
-			}
-			if tc.stop && (st.Plans[plan.ID].Plan.Enabled || st.Plans[plan.ID].Plan.KeyStatus != "quota_exhausted") {
-				t.Fatal("quota failure did not pause plan")
-			}
-			raw, _ := json.Marshal(st.Runs[run.ID].Run)
-			if bytes.Contains(raw, []byte("private-api")) || bytes.Contains(raw, []byte("sk-never")) {
-				t.Fatal("raw provider details leaked")
-			}
-		})
+func TestIntelligenceMissingRemoteTaskIsUnknown(t *testing.T) {
+	svc, provider, _, now := intelligenceFixture(t)
+	plan := seedIntelligencePlan(t, svc, false)
+	run := enqueueIntelligence(t, svc, plan, "candy")
+	svc.tick()
+	provider.pollErr = &intelligenceRemoteError{Code: "task_unavailable", Definitive: true}
+	*now = now.Add(6 * time.Second)
+	svc.tick()
+	state := svc.Store.snapshot()
+	if row := state.Runs[run.ID].Run; row.Status != "unknown" || row.ErrorCode != "task_unavailable" || provider.submits != 1 || state.Plans[plan.ID].Plan.KeyStatus != "active" {
+		t.Fatal("missing remote task changed local Key state or was resubmitted")
 	}
 }
 
@@ -375,7 +354,7 @@ func TestIntelligenceProviderContractAndNeutralError(t *testing.T) {
 	}
 	_, err = provider.Poll(context.Background(), out.ID)
 	code, definitive, _ := intelligenceErrorCode(err)
-	if code != "quota_exhausted" || !definitive || strings.Contains(err.Error(), "private") {
-		t.Fatal("native budget failure was not classified safely")
+	if code != "test_failed" || !definitive || strings.Contains(err.Error(), "private") {
+		t.Fatal("remote body was used as a trusted budget error or leaked")
 	}
 }

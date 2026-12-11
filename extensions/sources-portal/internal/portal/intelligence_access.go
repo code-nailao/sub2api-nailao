@@ -81,7 +81,7 @@ func intelligenceDisplayName(value string, keys []string) string {
 }
 
 // Explicit projection: adding private fields to stored records never widens this API.
-func intelligenceRunView(r IntelligenceRun, keys []string) map[string]any {
+func intelligenceRunView(r IntelligenceRun, keys []string, admin bool) map[string]any {
 	view := map[string]any{"id": r.ID, "plan_id": r.PlanID, "name": intelligenceDisplayName(r.Name, keys), "benchmark": r.Benchmark, "model": r.Model, "reasoning_effort": r.Effort, "status": r.Status, "phase": r.Phase, "verdict": r.Verdict, "started_at": r.StartedAt, "has_result": r.HasResult, "has_html": r.HasHTML, "trigger": r.Trigger}
 	if r.FinishedAt != nil {
 		view["finished_at"] = r.FinishedAt
@@ -97,6 +97,12 @@ func intelligenceRunView(r IntelligenceRun, keys []string) map[string]any {
 	}
 	if r.ErrorCode != "" {
 		view["error_code"] = "test_failed"
+		if admin {
+			switch r.ErrorCode {
+			case "key_expired", "key_disabled", "key_unavailable", "key_total_limit", "key_period_limit", "key_unreadable", "test_service_busy":
+				view["error_code"] = r.ErrorCode
+			}
+		}
 	}
 	return view
 }
@@ -129,7 +135,7 @@ func (s *IntelligenceStore) viewerSnapshot(admin bool) (string, []map[string]any
 	})
 	runs := make([]map[string]any, 0, len(stored))
 	for _, r := range stored {
-		runs = append(runs, intelligenceRunView(r, keys))
+		runs = append(runs, intelligenceRunView(r, keys, admin))
 	}
 	return intelligenceViewerAccess(s.state), plans, runs, nil
 }
@@ -155,5 +161,5 @@ func (s *IntelligenceStore) resultView(id string, admin bool) (map[string]any, I
 	if err != nil {
 		return nil, IntelligenceResult{}, err
 	}
-	return intelligenceRunView(row.Run, keys), result, nil
+	return intelligenceRunView(row.Run, keys, admin), result, nil
 }

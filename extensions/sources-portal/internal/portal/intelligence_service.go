@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -13,14 +14,15 @@ import (
 )
 
 type IntelligenceService struct {
-	Store       *IntelligenceStore
-	provider    intelligenceProvider
-	baseURL     string
-	apiBaseURLs map[int64]string
-	now         func() time.Time
-	tickMu      sync.Mutex
-	tickActive  atomic.Bool
-	configMu    sync.Mutex
+	Store          *IntelligenceStore
+	provider       intelligenceProvider
+	keyUsageClient *http.Client
+	baseURL        string
+	apiBaseURLs    map[int64]string
+	now            func() time.Time
+	tickMu         sync.Mutex
+	tickActive     atomic.Bool
+	configMu       sync.Mutex
 }
 
 func NewIntelligenceService(store *IntelligenceStore, mainOrigin, providerOrigin string) (*IntelligenceService, error) {
@@ -76,7 +78,7 @@ func CheckIntelligenceService(store *IntelligenceStore, mainOrigin, providerOrig
 	if err != nil {
 		return nil, err
 	}
-	return &IntelligenceService{Store: store, provider: provider, baseURL: origin + "/v1", apiBaseURLs: origins, now: func() time.Time { return time.Now().UTC() }}, nil
+	return &IntelligenceService{Store: store, provider: provider, keyUsageClient: PublicClient(), baseURL: origin + "/v1", apiBaseURLs: origins, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 func intelligenceRequestHash(plan, benchmark, request string) string {
@@ -272,7 +274,7 @@ func (s *IntelligenceService) submit(ctx context.Context, id string) {
 	}
 	key, err := s.Store.decrypt(plan)
 	if err != nil {
-		s.fail(id, "failed", "key_unavailable")
+		s.fail(id, "failed", "key_unreadable")
 		return
 	}
 	out, err := s.provider.Submit(ctx, intelligenceSubmission{Benchmark: run.Run.Benchmark, BaseURL: s.apiBaseURL(plan.Plan.GroupID), APIKey: key, Model: run.Run.Model, Effort: run.Run.Effort}, "sources-"+id)
@@ -284,11 +286,11 @@ func (s *IntelligenceService) submit(ctx context.Context, id string) {
 				return nil
 			})
 		}
-		status := "unknown"
 		if definitive {
-			status = "failed"
+			s.failProvider(ctx, id, code)
+		} else {
+			s.fail(id, "unknown", code)
 		}
-		s.fail(id, status, code)
 		return
 	}
 	if !intelligenceRemoteID.MatchString(out.ID) || out.Benchmark != "" && out.Benchmark != run.Run.Benchmark {
@@ -308,7 +310,7 @@ func (s *IntelligenceService) submit(ctx context.Context, id string) {
 		return nil
 	})
 	if err == nil {
-		s.consume(id, out)
+		s.consume(ctx, id, out)
 	}
 }
 
@@ -339,7 +341,7 @@ func (s *IntelligenceService) poll(ctx context.Context, r intelligenceRunRecord)
 		s.fail(r.Run.ID, "unknown", "response_uncertain")
 		return
 	}
-	s.consume(r.Run.ID, out)
+	s.consume(ctx, r.Run.ID, out)
 }
 
 func nonnegativeMetric(v *int64) *int64 {
@@ -350,7 +352,7 @@ func nonnegativeMetric(v *int64) *int64 {
 	return &n
 }
 
-func (s *IntelligenceService) consume(id string, out intelligenceRemoteResult) {
+func (s *IntelligenceService) consume(ctx context.Context, id string, out intelligenceRemoteResult) {
 	if out.Status == "queued" || out.Status == "running" {
 		_ = s.Store.change(func(st *intelligenceState) error {
 			r := st.Runs[id]
@@ -364,9 +366,12 @@ func (s *IntelligenceService) consume(id string, out intelligenceRemoteResult) {
 		})
 		return
 	}
-	if out.Status == "failed" || out.Status == "cancelled" {
-		raw := append(append([]byte{}, out.Error...), out.Candy.Error...)
-		s.fail(id, "failed", intelligenceFailure(raw))
+	if out.Status == "failed" {
+		s.failProvider(ctx, id, "test_failed")
+		return
+	}
+	if out.Status == "cancelled" {
+		s.fail(id, "failed", "test_failed")
 		return
 	}
 	if out.Status != "succeeded" {
@@ -426,22 +431,54 @@ func (s *IntelligenceService) consume(id string, out intelligenceRemoteResult) {
 	}
 }
 
+func (s *IntelligenceService) failProvider(ctx context.Context, id, code string) {
+	st := s.Store.snapshot()
+	run, ok := st.Runs[id]
+	plan := st.Plans[run.Run.PlanID]
+	if ok && plan.Plan.KeyStatus == "active" && plan.Secret != "" {
+		if key, err := s.Store.decrypt(plan); err == nil {
+			s.finishFailure(id, "failed", code, plan, s.readKeyFailure(ctx, key))
+			return
+		}
+	}
+	s.fail(id, "failed", code)
+}
+
 func (s *IntelligenceService) fail(id, status, code string) {
+	s.finishFailure(id, status, code, intelligencePlanRecord{}, intelligenceKeyFailure{})
+}
+
+func (s *IntelligenceService) finishFailure(id, status, code string, checked intelligencePlanRecord, keyFailure intelligenceKeyFailure) {
 	err := s.Store.change(func(st *intelligenceState) error {
 		r, ok := st.Runs[id]
 		if !ok || !intelligenceActive(r.Run.Status) {
 			return ErrConflict
 		}
 		now := s.now()
+		if keyFailure.code != "" {
+			p, exists := st.Plans[r.Run.PlanID]
+			// A concurrent edit may have changed limits or recovered the Key
+			// while the read was in flight. Apply evidence only to that revision.
+			if exists && p.Plan.Revision == checked.Plan.Revision && p.Plan.KeyID == checked.Plan.KeyID && p.Secret == checked.Secret {
+				if keyFailure.status != "" {
+					code = keyFailure.code
+					p.Plan.Enabled, p.Plan.KeyStatus = false, keyFailure.status
+					p.Plan.Revision++
+				} else if keyFailure.resetAt.After(now) {
+					code = keyFailure.code
+					if p.Plan.CandySeconds > 0 && p.Plan.NextCandy.Before(keyFailure.resetAt) {
+						p.Plan.NextCandy = keyFailure.resetAt
+					}
+					if p.Plan.PelicanSeconds > 0 && p.Plan.NextPelican.Before(keyFailure.resetAt) {
+						p.Plan.NextPelican = keyFailure.resetAt
+					}
+				}
+				st.Plans[r.Run.PlanID] = p
+			}
+		}
 		r.Run.Status, r.Run.Phase, r.Run.Verdict = status, "complete", "unknown"
 		r.Run.ErrorCode, r.Run.FinishedAt = code, &now
 		st.Runs[id] = r
-		if code == "quota_exhausted" || code == "key_unavailable" {
-			p := st.Plans[r.Run.PlanID]
-			p.Plan.Enabled, p.Plan.KeyStatus = false, code
-			p.Plan.Revision++
-			st.Plans[r.Run.PlanID] = p
-		}
 		return nil
 	})
 	if err == nil || errors.Is(err, ErrConflict) {
