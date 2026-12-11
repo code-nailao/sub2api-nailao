@@ -5296,6 +5296,14 @@
       "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
+      "path": "frontend/src/components/common/DateRangePicker.vue",
+      "features": [
+        "date_range_picker_viewport_fit"
+      ],
+      "sha256": "e3ccd0cb6df2cf40540e8bc88d7dbe3f7a8bc1e35875e9871f45bade23e46971",
+      "reason": "Fits the shared date range dropdown to the viewport on open and resize while preserving trigger alignment when space allows and leaving date selection and submission unchanged."
+    },
+    {
       "path": "frontend/src/components/common/PendingChargesNotice.vue",
       "features": [
         "content_rejection_public_disclosure",
