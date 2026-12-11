@@ -9,11 +9,17 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
 
+const (
+	dashboardHeavyQueryTTL     = 5 * time.Minute
+	dashboardHeavyQueryTimeout = 2 * time.Minute // Match the dashboard statistics client budget.
+)
+
 var (
 	dashboardTrendCache        = newSnapshotCache(30 * time.Second)
-	dashboardModelStatsCache   = newSnapshotCache(30 * time.Second)
+	dashboardModelStatsCache   = newSnapshotCache(dashboardHeavyQueryTTL)
 	dashboardGroupStatsCache   = newSnapshotCache(30 * time.Second)
-	dashboardUsersTrendCache   = newSnapshotCache(30 * time.Second)
+	dashboardUsersTrendCache   = newSnapshotCache(dashboardHeavyQueryTTL)
+	dashboardUsersRankingCache = newSnapshotCache(dashboardHeavyQueryTTL)
 	dashboardAPIKeysTrendCache = newSnapshotCache(30 * time.Second)
 )
 
@@ -131,7 +137,7 @@ func (h *DashboardHandler) getModelStatsCached(
 	nativeCompactionV2 *bool,
 	billingType *int8,
 	upstreamModelMismatch *bool,
-) ([]usagestats.ModelStat, bool, error) {
+) ([]usagestats.ModelStat, time.Time, bool, error) {
 	key := mustMarshalDashboardCacheKey(dashboardModelGroupCacheKey{
 		StartTime:             startTime.UTC().Format(time.RFC3339),
 		EndTime:               endTime.UTC().Format(time.RFC3339),
@@ -146,7 +152,7 @@ func (h *DashboardHandler) getModelStatsCached(
 		BillingType:           billingType,
 		UpstreamModelMismatch: upstreamModelMismatch,
 	})
-	entry, hit, err := dashboardModelStatsCache.GetOrLoad(key, func() (any, error) {
+	entry, hit, err := dashboardModelStatsCache.GetOrLoadContext(ctx, key, dashboardHeavyQueryTimeout, func(ctx context.Context) (any, error) {
 		return h.dashboardService.GetModelStatsWithUsageFiltersBySource(ctx, startTime, endTime, usagestats.UsageLogFilters{
 			UserID: userID, APIKeyID: apiKeyID, AccountID: accountID, GroupID: groupID,
 			RequestType: requestType, Stream: stream, NativeCompactionV2: nativeCompactionV2, BillingType: billingType,
@@ -154,10 +160,10 @@ func (h *DashboardHandler) getModelStatsCached(
 		}, modelSource)
 	})
 	if err != nil {
-		return nil, hit, err
+		return nil, time.Time{}, hit, err
 	}
 	stats, err := snapshotPayloadAs[[]usagestats.ModelStat](entry.Payload)
-	return stats, hit, err
+	return stats, entry.GeneratedAt, hit, err
 }
 
 func (h *DashboardHandler) getGroupStatsCached(
@@ -214,7 +220,7 @@ func (h *DashboardHandler) getAPIKeyUsageTrendCached(ctx context.Context, startT
 	return trend, hit, err
 }
 
-func (h *DashboardHandler) getUserUsageTrendCached(ctx context.Context, startTime, endTime time.Time, granularity string, limit int, metric string) ([]usagestats.UserUsageTrendPoint, bool, error) {
+func (h *DashboardHandler) getUserUsageTrendCached(ctx context.Context, startTime, endTime time.Time, granularity string, limit int, metric string) ([]usagestats.UserUsageTrendPoint, time.Time, bool, error) {
 	key := mustMarshalDashboardCacheKey(dashboardEntityTrendCacheKey{
 		StartTime:   startTime.UTC().Format(time.RFC3339),
 		EndTime:     endTime.UTC().Format(time.RFC3339),
@@ -222,12 +228,12 @@ func (h *DashboardHandler) getUserUsageTrendCached(ctx context.Context, startTim
 		Limit:       limit,
 		Metric:      metric,
 	})
-	entry, hit, err := dashboardUsersTrendCache.GetOrLoad(key, func() (any, error) {
+	entry, hit, err := dashboardUsersTrendCache.GetOrLoadContext(ctx, key, dashboardHeavyQueryTimeout, func(ctx context.Context) (any, error) {
 		return h.dashboardService.GetUserUsageTrend(ctx, startTime, endTime, granularity, limit, metric)
 	})
 	if err != nil {
-		return nil, hit, err
+		return nil, time.Time{}, hit, err
 	}
 	trend, err := snapshotPayloadAs[[]usagestats.UserUsageTrendPoint](entry.Payload)
-	return trend, hit, err
+	return trend, entry.GeneratedAt, hit, err
 }

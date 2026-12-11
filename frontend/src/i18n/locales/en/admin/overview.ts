@@ -82,6 +82,7 @@ export default {
       refreshFailed: 'Could not refresh the dashboard overview. Showing the previous results.',
       sectionLoadFailed: 'Could not load {section}.',
       sectionRefreshFailed: 'Could not refresh {section}. Showing the previous results.',
+      statisticsCalculatedAt: 'Calculated at {time}',
       retry: 'Retry'
     },
 

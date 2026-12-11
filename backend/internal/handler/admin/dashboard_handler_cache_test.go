@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -61,11 +62,24 @@ func (r *dashboardUsageRepoCacheProbe) GetUserUsageTrend(
 
 func resetDashboardReadCachesForTest() {
 	dashboardTrendCache = newSnapshotCache(30 * time.Second)
-	dashboardUsersTrendCache = newSnapshotCache(30 * time.Second)
+	dashboardUsersTrendCache = newSnapshotCache(dashboardHeavyQueryTTL)
 	dashboardAPIKeysTrendCache = newSnapshotCache(30 * time.Second)
-	dashboardModelStatsCache = newSnapshotCache(30 * time.Second)
+	dashboardModelStatsCache = newSnapshotCache(dashboardHeavyQueryTTL)
+	dashboardUsersRankingCache = newSnapshotCache(dashboardHeavyQueryTTL)
 	dashboardGroupStatsCache = newSnapshotCache(30 * time.Second)
 	dashboardSnapshotV2Cache = newSnapshotCache(30 * time.Second)
+}
+
+func dashboardGeneratedAt(t *testing.T, rec *httptest.ResponseRecorder) time.Time {
+	t.Helper()
+	var body struct {
+		Data struct {
+			GeneratedAt time.Time `json:"generated_at"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.False(t, body.Data.GeneratedAt.IsZero())
+	return body.Data.GeneratedAt
 }
 
 func TestDashboardHandler_GetUsageTrend_UsesCache(t *testing.T) {
@@ -116,6 +130,7 @@ func TestDashboardHandler_GetUserUsageTrend_UsesCache(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec2.Code)
 	require.Equal(t, "hit", rec2.Header().Get("X-Snapshot-Cache"))
 	require.Equal(t, int32(1), repo.usersTrendCalls.Load())
+	require.Equal(t, dashboardGeneratedAt(t, rec1), dashboardGeneratedAt(t, rec2))
 
 	for _, tc := range []struct {
 		metric, cache string

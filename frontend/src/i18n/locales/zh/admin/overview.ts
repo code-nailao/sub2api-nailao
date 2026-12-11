@@ -82,6 +82,7 @@ export default {
       refreshFailed: '仪表盘概览刷新失败，当前显示上次加载的数据',
       sectionLoadFailed: '加载{section}失败',
       sectionRefreshFailed: '{section}刷新失败，当前显示上次加载的数据',
+      statisticsCalculatedAt: '统计完成于 {time}',
       retry: '重试'
     },
 

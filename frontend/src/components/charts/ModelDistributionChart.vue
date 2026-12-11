@@ -76,7 +76,8 @@
                 ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
                 : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
             "
-            @click="activeView = 'model_distribution'"
+            :aria-pressed="activeView === 'model_distribution'"
+            @click="selectView('model_distribution')"
           >
             {{ t('admin.dashboard.viewModelDistribution') }}
           </button>
@@ -88,13 +89,16 @@
                 ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
                 : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
             "
-            @click="activeView = 'spending_ranking'"
+            :aria-pressed="activeView === 'spending_ranking'"
+            @click="selectView('spending_ranking')"
           >
             {{ t('admin.dashboard.viewSpendingRanking') }}
           </button>
         </div>
       </div>
     </div>
+
+    <slot name="freshness" />
 
     <div v-if="activeView === 'model_distribution' && loading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
@@ -258,6 +262,7 @@ const { t } = useI18n()
 type DistributionMetric = 'tokens' | 'actual_cost'
 type ModelSource = 'requested' | 'upstream' | 'mapping'
 type RankingDisplayItem = UserSpendingRankingItem & { isOther?: boolean }
+type DistributionView = 'model_distribution' | 'spending_ranking'
 const props = withDefaults(defineProps<{
   modelStats: ModelStat[]
   upstreamModelStats?: ModelStat[]
@@ -356,13 +361,19 @@ const toggleBreakdown = async (type: string, id: string) => {
 const emit = defineEmits<{
   'update:metric': [value: DistributionMetric]
   'update:source': [value: ModelSource]
+  'view-change': [view: DistributionView]
   'ranking-click': [item: UserSpendingRankingItem]
 }>()
 
 const enableRankingView = computed(() => props.enableRankingView)
 const showAccountCost = computed(() => props.showAccountCost)
 const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
-const activeView = ref<'model_distribution' | 'spending_ranking'>('model_distribution')
+const activeView = ref<DistributionView>('model_distribution')
+const selectView = (view: DistributionView) => {
+  if (activeView.value === view) return
+  activeView.value = view
+  emit('view-change', view)
+}
 
 const chartColors = [
   '#3b82f6',

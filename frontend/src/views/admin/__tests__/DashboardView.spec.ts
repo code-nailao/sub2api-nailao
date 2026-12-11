@@ -86,12 +86,20 @@ function mountView() {
     Icon: true,
     DateRangePicker: true,
     Select: true,
-    ModelDistributionChart: true,
+    ModelDistributionChart: {
+      name: 'ModelDistributionChart',
+      props: ['rankingTotalTokens'],
+      emits: ['view-change'],
+      template: '<div><slot name="freshness" /></div>'
+    },
     TokenUsageTrend: true
   } } })
 }
 
 const errorSelector = (section: string) => `[data-testid="dashboard-${section}-error"]`
+const generatedAtSelector = (section: string) => `[data-testid="dashboard-${section}-generated-at"]`
+const selectDistributionView = (wrapper: ReturnType<typeof mountView>, view: 'model_distribution' | 'spending_ranking') =>
+  wrapper.getComponent({ name: 'ModelDistributionChart' }).vm.$emit('view-change', view)
 
 function selectDates(wrapper: ReturnType<typeof mountView>, startDate: string, endDate: string) {
   const picker = wrapper.getComponent({ name: 'DateRangePicker' })
@@ -170,7 +178,7 @@ describe('admin DashboardView', () => {
     expect(getUserSpendingRanking).not.toHaveBeenCalled()
     users.resolve({ trend: [] })
     await flushPromises()
-    expect(getUserSpendingRanking).toHaveBeenCalledTimes(1)
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
   })
 
   it('keeps the rest of the page accessible if the overview fails, and retries only the overview', async () => {
@@ -194,29 +202,39 @@ describe('admin DashboardView', () => {
 
   it('preserves the last successful values on same-filter refresh and retries just the failed charts', async () => {
     const point = { date: '2026-01-01 12:00', total_tokens: 58 }
+    const generatedAt = '2026-01-01T12:01:00Z'
     getUsageTrend.mockResolvedValueOnce({ trend: [point] }).mockRejectedValueOnce(new Error('Synthetic trend failure'))
     getUserSpendingRanking.mockRejectedValueOnce(new Error('Synthetic ranking failure'))
+      .mockResolvedValueOnce({ ...emptyRanking(), total_tokens: 58, generated_at: generatedAt })
+      .mockRejectedValueOnce(new Error('Synthetic ranking refresh failure'))
     wrapper = mountView()
     await flushPromises()
 
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
+    selectDistributionView(wrapper, 'spending_ranking')
+    await flushPromises()
     expect(wrapper.get(errorSelector('ranking')).text()).toContain('admin.dashboard.sectionLoadFailed')
     await wrapper.get(`${errorSelector('ranking')} button`).trigger('click')
     await flushPromises()
     expect(getUserSpendingRanking).toHaveBeenCalledTimes(2)
     expect(getUsageTrend).toHaveBeenCalledTimes(1)
+    expect(wrapper.get(generatedAtSelector('distribution')).attributes('datetime')).toBe(generatedAt)
 
     getSnapshotV2.mockRejectedValueOnce(new Error('Synthetic overview refresh failure'))
     await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
     await flushPromises()
     expect(wrapper.get(errorSelector('overview')).text()).toContain('admin.dashboard.refreshFailed')
     expect(wrapper.get(errorSelector('trend')).text()).toContain('admin.dashboard.sectionRefreshFailed')
+    expect(wrapper.get(errorSelector('ranking')).text()).toContain('admin.dashboard.sectionRefreshFailed')
+    expect(wrapper.get(generatedAtSelector('distribution')).attributes('datetime')).toBe(generatedAt)
+    expect(wrapper.getComponent({ name: 'ModelDistributionChart' }).props('rankingTotalTokens')).toBe(58)
     expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('trendData')).toEqual([point])
     expect(wrapper.text()).toContain('$0.679')
 
     await wrapper.get(`${errorSelector('trend')} button`).trigger('click')
     await flushPromises()
     expect(getUsageTrend).toHaveBeenCalledTimes(3)
-    expect(getModelStats).toHaveBeenCalledTimes(2)
+    expect(getModelStats).toHaveBeenCalledTimes(1)
     expect(getSnapshotV2).toHaveBeenCalledTimes(2)
     expect(wrapper.find(errorSelector('trend')).exists()).toBe(false)
   })
@@ -244,27 +262,67 @@ describe('admin DashboardView', () => {
     await flushPromises()
     expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('trendData')).toEqual([{ date: 'current-date' }])
     expect(getModelStats).toHaveBeenCalledWith({ start_date: '2026-02-01', end_date: '2026-02-04', model_source: 'requested' }, expect.any(AbortSignal))
-    expect(getUserSpendingRanking).toHaveBeenCalledWith({ start_date: '2026-02-01', end_date: '2026-02-04', limit: 12 }, expect.any(AbortSignal))
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
     expect(getSnapshotV2).toHaveBeenCalledTimes(1)
   })
 
+  it('discards queued and in-flight ranking requests when hidden and loads only the selected date range', async () => {
+    const trend = deferred<{ trend: [] }>()
+    const oldRanking = deferred<ReturnType<typeof emptyRanking> & { generated_at: string }>()
+    const modelTime = '2026-01-01T12:00:00Z'
+    const rankingTime = '2026-02-02T12:00:00Z'
+    getUsageTrend.mockReturnValueOnce(trend.promise)
+    getModelStats.mockResolvedValue({ models: [], generated_at: modelTime })
+    getUserSpendingRanking.mockReturnValueOnce(oldRanking.promise)
+      .mockResolvedValueOnce({ ...emptyRanking(), generated_at: rankingTime })
+    wrapper = mountView()
+    await flushPromises()
+
+    selectDistributionView(wrapper, 'spending_ranking')
+    selectDistributionView(wrapper, 'model_distribution')
+    trend.resolve({ trend: [] })
+    await flushPromises()
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
+    expect(wrapper.get(generatedAtSelector('distribution')).attributes('datetime')).toBe(modelTime)
+
+    selectDistributionView(wrapper, 'spending_ranking')
+    await flushPromises()
+    expect(getUserSpendingRanking).toHaveBeenCalledTimes(1)
+    expect(wrapper.find(generatedAtSelector('distribution')).exists()).toBe(false)
+    selectDistributionView(wrapper, 'model_distribution')
+    expect(getUserSpendingRanking.mock.calls[0][1].aborted).toBe(true)
+    selectDates(wrapper, '2026-02-01', '2026-02-04')
+    selectDistributionView(wrapper, 'spending_ranking')
+    await flushPromises()
+    expect(wrapper.find(generatedAtSelector('distribution')).exists()).toBe(false)
+
+    oldRanking.resolve({ ...emptyRanking(), generated_at: '2026-01-01T12:02:00Z' })
+    await flushPromises()
+    expect(getUserSpendingRanking).toHaveBeenCalledTimes(2)
+    expect(getUserSpendingRanking).toHaveBeenLastCalledWith({ start_date: '2026-02-01', end_date: '2026-02-04', limit: 12 }, expect.any(AbortSignal))
+    expect(wrapper.get(generatedAtSelector('distribution')).attributes('datetime')).toBe(rankingTime)
+    expect(getModelStats).toHaveBeenCalledTimes(1)
+  })
+
   it('switches user trend metrics without reloading unrelated sections or publishing an aborted response', async () => {
-    const old = deferred<{ trend: { date: string; user_id: number; tokens: number; actual_cost: number }[] }>()
+    const old = deferred<{ generated_at: string; trend: { date: string; user_id: number; tokens: number; actual_cost: number }[] }>()
+    const generatedAt = '2026-01-01T12:02:00Z'
     getUserUsageTrend.mockReturnValueOnce(old.promise)
-    getUserUsageTrend.mockResolvedValueOnce({ trend: [{ date: '2026-01-01', user_id: 2, username: 'member', email: '', requests: 1, tokens: 10, cost: 5, actual_cost: 5 }] })
+    getUserUsageTrend.mockResolvedValueOnce({ generated_at: generatedAt, trend: [{ date: '2026-01-01', user_id: 2, username: 'member', email: '', requests: 1, tokens: 10, cost: 5, actual_cost: 5 }] })
     wrapper = mountView()
     await flushPromises()
 
     expect(getUserUsageTrend).toHaveBeenCalledWith(expect.objectContaining({ metric: 'tokens', limit: 12 }), expect.any(AbortSignal))
     await wrapper.findAll('button').find(button => button.text() === 'admin.dashboard.actualSpending')!.trigger('click')
     expect(getUserUsageTrend.mock.calls[0][1].aborted).toBe(true)
-    old.resolve({ trend: [{ date: '2026-01-01', user_id: 1, tokens: 100, actual_cost: 1 }] })
+    old.resolve({ generated_at: '2026-01-01T12:01:00Z', trend: [{ date: '2026-01-01', user_id: 1, tokens: 100, actual_cost: 1 }] })
     await flushPromises()
 
     expect(getUserUsageTrend).toHaveBeenLastCalledWith(expect.objectContaining({ metric: 'actual_cost', limit: 12 }), expect.any(AbortSignal))
     expect(getUsageTrend).toHaveBeenCalledTimes(1)
     expect(getModelStats).toHaveBeenCalledTimes(1)
-    expect(getUserSpendingRanking).toHaveBeenCalledTimes(1)
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
+    expect(wrapper.get(generatedAtSelector('users')).attributes('datetime')).toBe(generatedAt)
     const chart = wrapper.getComponent({ name: 'Line' })
     expect(chart.props('data').datasets[0].data).toEqual([5])
     expect(chart.props('options').scales.y.ticks.callback(5)).toBe('$5.00')

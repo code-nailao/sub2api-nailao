@@ -309,7 +309,7 @@
         <!-- Charts Grid -->
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div class="space-y-3">
-            <div v-if="modelsError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-models-error">
+            <div v-if="distributionChart === 'models' && modelsError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-models-error">
               <p role="alert" class="text-sm text-red-600 dark:text-red-400">
                 {{ t(modelStats ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.modelDistribution') }) }}
               </p>
@@ -317,7 +317,7 @@
                 {{ t('admin.dashboard.retry') }}
               </button>
             </div>
-            <div v-if="rankingError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-ranking-error">
+            <div v-if="distributionChart === 'ranking' && rankingError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-ranking-error">
               <p role="alert" class="text-sm text-red-600 dark:text-red-400">
                 {{ t(rankingData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.spendingRankingTitle') }) }}
               </p>
@@ -338,8 +338,15 @@
               :ranking-error="rankingError && !rankingData"
               :start-date="startDate"
               :end-date="endDate"
+              @view-change="onDistributionViewChange"
               @ranking-click="goToUserUsage"
-            />
+            >
+              <template #freshness>
+                <time v-if="distributionGeneratedAt" :datetime="distributionGeneratedAt" class="mb-3 block text-xs text-gray-500 dark:text-gray-400" data-testid="dashboard-distribution-generated-at">
+                  {{ statisticsCalculatedAt(distributionGeneratedAt) }}
+                </time>
+              </template>
+            </ModelDistributionChart>
           </div>
           <div class="space-y-3">
             <div v-if="trendError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-trend-error">
@@ -366,6 +373,9 @@
               </button>
             </div>
           </div>
+          <time v-if="usersResponse?.generated_at" :datetime="usersResponse.generated_at" class="mb-3 block text-xs text-gray-500 dark:text-gray-400" data-testid="dashboard-users-generated-at">
+            {{ statisticsCalculatedAt(usersResponse.generated_at) }}
+          </time>
           <div v-if="userTrendError" class="mb-4 flex flex-wrap items-center justify-between gap-3" data-testid="dashboard-users-error">
             <p role="alert" class="text-sm text-red-600 dark:text-red-400">
               {{ t(userTrend ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.userUsageTrend') }) }}
@@ -406,6 +416,7 @@ import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
+import { formatDateTimeToMinute } from '@/utils/format'
 
 import {
   Chart as ChartJS,
@@ -435,6 +446,8 @@ const router = useRouter()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const userTrendMetric = ref<'tokens' | 'actual_cost'>('tokens')
 const rankingLimit = 12
+const distributionChart = ref<'models' | 'ranking'>('models')
+const statisticsCalculatedAt = (time: string) => t('admin.dashboard.statisticsCalculatedAt', { time: formatDateTimeToMinute(time) })
 
 // Helper function to format date in local timezone
 const formatLocalDate = (date: Date): string => {
@@ -480,6 +493,16 @@ function createSection<T>(read: (signal: AbortSignal) => Promise<T>) {
     if (reset) data.value = null
   }
 
+  const abort = (reset = false) => {
+    request?.abort()
+    request = undefined
+    loading.value = false
+    if (reset) {
+      error.value = false
+      data.value = null
+    }
+  }
+
   const run = async () => {
     const current = new AbortController()
     request = current
@@ -496,7 +519,7 @@ function createSection<T>(read: (signal: AbortSignal) => Promise<T>) {
     }
   }
 
-  return { data, loading, error, prepare, run, abort: () => request?.abort() }
+  return { data, loading, error, prepare, run, abort }
 }
 
 const overview = createSection(async signal => {
@@ -506,20 +529,24 @@ const overview = createSection(async signal => {
 })
 const charts = {
   trend: createSection(async signal => (await adminAPI.dashboard.getUsageTrend(trendParams(), signal)).trend ?? []),
-  models: createSection(async signal => (await adminAPI.dashboard.getModelStats({ ...dateParams(), model_source: 'requested' }, signal)).models ?? []),
-  users: createSection(async signal => (await adminAPI.dashboard.getUserUsageTrend({ ...trendParams(), limit: rankingLimit, metric: userTrendMetric.value }, signal)).trend ?? []),
+  models: createSection(signal => adminAPI.dashboard.getModelStats({ ...dateParams(), model_source: 'requested' }, signal)),
+  users: createSection(signal => adminAPI.dashboard.getUserUsageTrend({ ...trendParams(), limit: rankingLimit, metric: userTrendMetric.value }, signal)),
   ranking: createSection(signal => adminAPI.dashboard.getUserSpendingRanking({ ...dateParams(), limit: rankingLimit }, signal))
 }
 const { data: stats, loading: overviewLoading, error: overviewError } = overview
 const { data: trendData, loading: trendLoading, error: trendError } = charts.trend
-const { data: modelStats, loading: modelsLoading, error: modelsError } = charts.models
-const { data: userTrend, loading: userTrendLoading, error: userTrendError } = charts.users
+const { data: modelsResponse, loading: modelsLoading, error: modelsError } = charts.models
+const { data: usersResponse, loading: userTrendLoading, error: userTrendError } = charts.users
 const { data: rankingData, loading: rankingLoading, error: rankingError } = charts.ranking
+const modelStats = computed(() => modelsResponse.value ? modelsResponse.value.models ?? [] : null)
+const userTrend = computed(() => usersResponse.value ? usersResponse.value.trend ?? [] : null)
+const distributionGeneratedAt = computed(() => charts[distributionChart.value].data.value?.generated_at)
 
 // The unfiltered plots can each scan usage logs. Keep them in one lane, with
 // the overview independent, so the initial page does not compete with every plot.
 type ChartSection = keyof typeof charts
 const allCharts: ChartSection[] = ['trend', 'models', 'users', 'ranking']
+const visibleCharts = (): ChartSection[] => ['trend', distributionChart.value, 'users']
 const pendingCharts = new Set<ChartSection>()
 let activeChart: ChartSection | undefined
 let disposed = false
@@ -545,6 +572,19 @@ const queueCharts = (sections: ChartSection[], reset = false) => {
     pendingCharts.add(section)
   }
   void loadNextChart()
+}
+
+const cancelChart = (section: ChartSection, reset = false) => {
+  pendingCharts.delete(section)
+  charts[section].abort(reset)
+}
+
+const onDistributionViewChange = (view: 'model_distribution' | 'spending_ranking') => {
+  const next = view === 'spending_ranking' ? 'ranking' : 'models'
+  if (next === distributionChart.value) return
+  cancelChart(distributionChart.value)
+  distributionChart.value = next
+  if (!charts[next].data.value) queueCharts([next])
 }
 
 // Granularity options for Select component
@@ -748,7 +788,8 @@ const onDateRangeChange = (range: { startDate: string; endDate: string }) => {
   const end = new Date(range.endDate)
   const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
   granularity.value = daysDiff <= 1 ? 'hour' : 'day'
-  queueCharts(allCharts, true)
+  cancelChart(distributionChart.value === 'models' ? 'ranking' : 'models', true)
+  queueCharts(visibleCharts(), true)
 }
 
 const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
@@ -765,7 +806,7 @@ const loadOverview = () => {
 
 const refreshDashboard = () => {
   loadOverview()
-  queueCharts(allCharts)
+  queueCharts(visibleCharts())
 }
 
 onMounted(() => {
