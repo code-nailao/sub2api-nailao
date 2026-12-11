@@ -10,7 +10,7 @@
 
 | 项目 | 来源与约定 |
 | --- | --- |
-| Go、模块依赖 | [backend/go.mod](backend/go.mod)（当前 go 1.27.4），同时核对 CI 与构建镜像使用的版本 |
+| Go、模块依赖 | [backend/go.mod](backend/go.mod)（当前 Go 1.27.5）；Portal、媒体引擎和价格服务与 Main 使用同一工具链，升级时同步核对扩展的 `go.mod`、CI 与构建镜像 |
 | ORM / HTTP | Ent + Gin；改 schema 或 interface 时同步生成代码和测试替身 |
 | 前端 | Vue 3 + TypeScript + Vite；以 [package.json](frontend/package.json) 和 `pnpm-lock.yaml` 为准，固定 pnpm 9.15.9，不混用 npm/yarn 锁文件 |
 | PostgreSQL / Redis | 使用独立的本地或测试实例，不连接任何生产库、Redis 或凭据 |
