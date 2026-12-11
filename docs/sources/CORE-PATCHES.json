@@ -594,6 +594,14 @@
       "sha256": "736f2ae9ffc80fd373bbdd7709c7c3584a1b855d5357eb1776a9fbd24ed040c7"
     },
     {
+      "path": "backend/internal/handler/admin/grok_import_probe_test.go",
+      "features": [
+        "grok_import_probe_test_log_sync"
+      ],
+      "sha256": "560c519e0dbdae3ea19ae0144a82af6f4a76260f80b07b33497f2e878c50baa4",
+      "reason": "Synchronizes capture and snapshots of the asynchronous probe log in the test, preserving the assertions for the reason code and omission of raw error text."
+    },
+    {
       "path": "backend/internal/handler/admin/group_handler.go",
       "features": [
         "deepseek_builtin_tools",
