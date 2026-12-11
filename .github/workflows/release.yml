@@ -121,7 +121,7 @@ jobs:
             backend/go.sum
             extensions/sources-media-engine/go.sum
       - name: Verify fixed Go toolchain
-        run: go version | grep -q 'go1.27.4'
+        run: go version | grep -q 'go1.27.5'
       - name: Build Main and Portal, including nested module tests
         if: inputs.resume_run_id == ''
         run: scripts/sources_release/build.sh "$RUNNER_TEMP/sources-build"

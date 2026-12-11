@@ -59,7 +59,7 @@
 | 网关并发拒绝日志聚合 | 本地队列满和并发超限按分钟、来源、入口和原因批写，保留计数与首末脱敏样本；保留高基数溢出的拒绝原因。运维看板单列全站最近已落库的拒绝，明确不混入原有总请求、QPS、SLA 或上游错误；失败时可看到单进程的刷盘与丢弃计数。有上游失败上下文、鉴权失败及非并发超时沿用原规则，不改变客户端响应、限流、重试或计费 | [`CORE-PATCHES`](docs/sources/CORE-PATCHES.md#网关并发拒绝日志聚合)、`ops_ingress_reject*` |
 | 日志保留归属 | 外部日志保留归属开关（默认关闭）；开启后拒绝原生用量清理；管理员统计在明细删除后仍保留汇总 | `external_log_cleanup.go`、retention 统计；开关只表示归属，不会触发删除 |
 | 备份时限与磁盘 | 备份总时限两小时，租约与截止时间隔离；完整 gzip 只生成一次，各分片按偏移直接从该文件上传，不再另存分片临时文件，避免两倍磁盘占用。发版和手动回滚的预检默认避开正在创建的定时备份，交接定期查询状态，失败后在当前等待期限内退避重试。已开始的创建沿用原执行期限，成功完成后保存记录。S3 连通性测试在 Endpoint 和 Access Key ID 匹配时可复用密钥。显式配置 Endpoint 时可以改变签名 Region，省略 Endpoint 时要求 Region 匹配。保持路径式寻址时可以换桶，其他情况要求桶名一致。根地址或路径式 Endpoint 允许增减一个等价的尾斜杠 | 原备份服务、[发布与部署](docs/sources/DEPLOY.md) |
-| 依赖安全与协议兼容 | 已登记的安全依赖升级（含 DOMPurify 的直接和传递依赖）、图片解码修复和上游兼容修复 | 核心清单中的 `dependency_security`、`image_decoder_security`、`upstream_compatibility` 标签 |
+| 依赖安全与协议兼容 | 已登记的 Go 工具链与安全依赖升级（含 `golang.org/x/net`、DOMPurify 的直接和传递依赖）、图片解码修复和上游兼容修复 | 核心清单中的 `dependency_security`、`image_decoder_security`、`upstream_compatibility` 标签 |
 | 切流前暂停 | Main 发布可在新 serving 就绪后暂停，旧版本继续承接正式流量和后台任务。维护者可查看暂停时长、候选就绪状态和预览新实例，复检健康后继续发布，或放弃并移除候选实例。状态和监测可识别发布进程异常退出后遗留的步骤 | [部署工具](deploy/sources/README.md)、[暂停发布](docs/sources/DEPLOY.md#暂停发布) |
 
 ## 已撤销的能力
