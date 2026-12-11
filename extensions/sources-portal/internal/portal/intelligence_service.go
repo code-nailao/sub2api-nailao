@@ -472,6 +472,16 @@ func (s *IntelligenceService) finishFailure(id, status, code string, checked int
 					if p.Plan.PelicanSeconds > 0 && p.Plan.NextPelican.Before(keyFailure.resetAt) {
 						p.Plan.NextPelican = keyFailure.resetAt
 					}
+					// Close unsubmitted rounds in the same transaction so that
+					// workers holding an earlier snapshot cannot send them early.
+					for pendingID, pending := range st.Runs {
+						if pending.Run.PlanID != r.Run.PlanID || pending.Run.Status != "queued" || pending.Run.Trigger != "scheduled" {
+							continue
+						}
+						pending.Run.Status, pending.Run.Phase, pending.Run.Verdict = "failed", "complete", "unknown"
+						pending.Run.ErrorCode, pending.Run.FinishedAt = code, &now
+						st.Runs[pendingID] = pending
+					}
 				}
 				st.Plans[r.Run.PlanID] = p
 			}

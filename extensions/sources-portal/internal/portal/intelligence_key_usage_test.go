@@ -1,6 +1,7 @@
 package portal
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -178,5 +179,90 @@ func TestIntelligenceScheduleUsesOnlyMainKeyEvidence(t *testing.T) {
 				t.Fatal("the next scheduled round failed to start, or an old run was replayed")
 			}
 		})
+	}
+}
+
+func TestIntelligencePeriodLimitFencesUnsubmittedScheduledRuns(t *testing.T) {
+	svc, provider, _, now := intelligenceFixture(t)
+	limited := seedIntelligencePlan(t, svc, true)
+	other := seedIntelligencePlan(t, svc, true)
+	start := *now
+	reset := start.Add(time.Hour)
+	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"mode":"quota_limited","status":"active","rate_limits":[{"window":"1d","limit":20,"used":20,"reset_at":%q}]}`, reset.Format(time.RFC3339))
+	}))
+	defer main.Close()
+	svc.baseURL, svc.keyUsageClient = main.URL+"/v1", main.Client()
+	if err := svc.Store.change(func(st *intelligenceState) error {
+		p := st.Plans[other.ID]
+		p.Plan.CandySeconds, p.Plan.PelicanSeconds = 7200, 7200
+		st.Plans[other.ID] = p
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	enqueue := func(plan IntelligencePlan, kind, id string) IntelligenceRun {
+		t.Helper()
+		run, err := svc.Enqueue(plan.ID, kind, id, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	ctx := context.Background()
+	*now = start.Add(-20 * time.Minute)
+	oldUnknown := enqueue(limited, "pelican", "fixture-unknown")
+	provider.submitErr = &intelligenceRemoteError{Code: "request_uncertain"}
+	svc.submit(ctx, oldUnknown.ID)
+	provider.submitErr = nil
+	*now = start
+	failed := enqueue(limited, "candy", "fixture-limited-active")
+	svc.submit(ctx, failed.ID)
+	*now = start.Add(4 * time.Second)
+	otherAccepted := enqueue(other, "candy", "fixture-other-active")
+	svc.submit(ctx, otherAccepted.ID)
+	limitedQueued := enqueue(limited, "pelican", "fixture-limited-queued")
+	otherQueued := enqueue(other, "pelican", "fixture-other-queued")
+	// Both queued runs are waiting on a provider backoff that ends long before
+	// the Main Key's daily window resets.
+	backoffEnd := start.Add(45 * time.Second)
+	if err := svc.Store.change(func(st *intelligenceState) error {
+		st.SubmitAfter = backoffEnd
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	*now = start.Add(6 * time.Second)
+	provider.result.Status = "failed"
+	svc.tick()
+	state := svc.Store.snapshot()
+	if state.Runs[failed.ID].Run.ErrorCode != "key_period_limit" || state.Runs[limitedQueued.ID].Run.ErrorCode != "key_period_limit" || state.Runs[otherQueued.ID].Run.Status != "queued" {
+		t.Fatal("the period limit must finish only the limited plan's unsent run")
+	}
+	// A worker with an earlier dispatch snapshot must recheck the stored run.
+	svc.submit(ctx, limitedQueued.ID)
+	if provider.submits != 3 {
+		t.Fatal("obsolete queued run was submitted")
+	}
+	*now = backoffEnd
+	provider.result.Status = "succeeded"
+	provider.result.Candy.Status, provider.result.Candy.Answer = "passed", "21"
+	svc.tick()
+	state = svc.Store.snapshot()
+	if provider.submits != 4 || provider.polls != 2 || state.Runs[otherAccepted.ID].Run.Status != "succeeded" || state.Runs[otherQueued.ID].RemoteID == "" {
+		t.Fatal("period limit prevented polling or submission for another plan")
+	}
+	*now = backoffEnd.Add(6 * time.Second)
+	svc.tick()
+	*now = reset.Add(-time.Second)
+	svc.tick()
+	if provider.submits != 4 {
+		t.Fatal("limited plan submitted again before reset")
+	}
+	*now = reset
+	svc.tick()
+	state = svc.Store.snapshot()
+	if provider.submits != 6 || state.Runs[oldUnknown.ID].Run.Status != "unknown" || state.Runs[limitedQueued.ID].RemoteID != "" {
+		t.Fatal("expected two fresh runs at reset while preserving old unknown and unsent records")
 	}
 }
