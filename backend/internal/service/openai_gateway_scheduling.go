@@ -498,6 +498,9 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	if account == nil {
 		return "account_nil"
 	}
+	if !AccountSupportsTextGenerationStream(ctx, account) {
+		return "non_streaming_unsupported"
+	}
 	// This common gate covers priority/LRU, load-aware and sticky legacy paths.
 	// A nil explicit group uses the trusted request-speed group in the context.
 	if !AccountSupportsRequestSpeed(ctx, account, nil) {

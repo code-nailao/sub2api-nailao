@@ -98,6 +98,22 @@ describe('BulkEditAccountModal', () => {
     } as any)
   })
 
+  it('批量编辑非流式支持默认不修改，只提交显式选择', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['apikey'] })
+    const field = wrapper.get<HTMLSelectElement>('[data-testid="bulk-non-streaming-mode"]')
+    expect(field.element.value).toBe('unchanged')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    expect(adminAPI.accounts.bulkUpdate).not.toHaveBeenCalled()
+
+    await field.setValue('unsupported')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: { supports_non_streaming: false }
+    })
+    wrapper.unmount()
+  })
+
   it('批量修改倍率时提示自动同步账号需要先关闭同步', async () => {
     const wrapper = mountModal()
 

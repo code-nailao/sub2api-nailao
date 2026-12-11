@@ -24,6 +24,7 @@
 - [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：本地主题色与深浅色偏好。
 - [UPSTREAM-BALANCE.md](UPSTREAM-BALANCE.md)：用个人访问令牌查询上游账号余额。
 - [UPSTREAM-DIFF.md](UPSTREAM-DIFF.md)：全仓与原版的路径对照方法。
+- [NON-STREAMING-ROUTING.md](NON-STREAMING-ROUTING.md)：账号非流式文本生成能力、同组路由与错误语义。
 - [WORKSPACE.md](WORKSPACE.md)：分支、工作区与文档分工。
 
 ## 扩展模块

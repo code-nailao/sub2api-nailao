@@ -264,6 +264,27 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     wrapper.unmount()
   })
 
+  it('keeps non-streaming available by default and can opt out when creating an API key account', async () => {
+    const defaultAccount = await submitApiKeyAccount('openai')
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('supports_non_streaming')
+    defaultAccount.unmount()
+    createAccountMock.mockClear()
+
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Streaming-only account')
+    await wrapper.get('form input[type="password"]').setValue('synthetic-key')
+    const toggle = wrapper.get('[data-testid="account-non-streaming-toggle"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra).toMatchObject({ supports_non_streaming: false })
+    wrapper.unmount()
+  })
+
   it('can create a passthrough account with model filtering enabled', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

@@ -227,6 +227,7 @@ func (s *OpenAIGatewayService) reloadDeepSeekToolAccount(ctx context.Context, ke
 // in excluded. A pinned account_id overrides the choice. The returned release
 // frees the account slot.
 func (s *OpenAIGatewayService) selectDeepSeekToolAccount(ctx context.Context, key *APIKey, excluded map[int64]struct{}) (*Account, func(), error) {
+	ctx = withoutTextGenerationStream(ctx)
 	if pin := key.Group.DeepSeekTools.AccountID; pin != nil {
 		if _, skip := excluded[*pin]; skip {
 			return nil, nil, errDeepSeekToolAccountUnavailable

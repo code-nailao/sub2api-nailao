@@ -62,7 +62,11 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	if queryGroupID != nil {
 		key.groupID = *queryGroupID
 	}
-	return s.modelAvailabilityDiagCache.getOrLoad(key, func() (ModelAvailabilityDiagnosis, bool) {
+	cache := &s.modelAvailabilityDiagCache
+	if freshNonStreamingDiagnosis(ctx) {
+		cache = nil
+	}
+	return cache.getOrLoad(key, func() (ModelAvailabilityDiagnosis, bool) {
 		accounts, err := s.accountRepo.ListModelAvailabilityCandidates(
 			ctx,
 			queryGroupID,
@@ -78,6 +82,8 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		}
 
 		diag := ModelAvailabilityDiagnosis{}
+		hasTextGenerationSupport := false
+		hasNonStreamingSupport := false
 		var earliestRecovery time.Duration
 		// A supporting account with no persisted cooldown is waiting on a runtime
 		// filter (quota, RPM, window cost, ...) whose recovery time is unknown, so
@@ -96,6 +102,12 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 			}
 			if supported {
 				diag.HasModelSupport = true
+				if !accounts[i].IsOpenAICompatible() || accounts[i].SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions) {
+					hasTextGenerationSupport = true
+					if accounts[i].SupportsNonStreaming() {
+						hasNonStreamingSupport = true
+					}
+				}
 				if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
 					if earliestRecovery == 0 || remaining < earliestRecovery {
 						earliestRecovery = remaining
@@ -105,6 +117,7 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 				}
 			}
 		}
+		diag.NonStreamingUnsupported = hasTextGenerationSupport && !hasNonStreamingSupport
 		if hasUncooledCandidate {
 			earliestRecovery = 0
 		}

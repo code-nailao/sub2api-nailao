@@ -395,6 +395,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	setOpsRequestContext(c, modelName, stream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(stream, false)))
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
+	if action == "generateContent" || action == "streamGenerateContent" {
+		pricingCtx = service.WithTextGenerationStream(pricingCtx, stream)
+	}
 	c.Request = c.Request.WithContext(pricingCtx)
 
 	// 解析渠道级模型映射
@@ -581,15 +584,16 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		}
 	}
 	fs := NewFailoverState(maxAccountSwitches, hasBoundSession)
+	var streamVetoes genericStreamVetoes
 
 	// 单账号分组首次 503 就不设模型限流标记，避免设 29s 限流导致后续请求连续快速失败；
 	// 是否单账号分组在 antigravity 账号遇到 503 或模型限流预检查时才判定。
 	c.Request = c.Request.WithContext(h.gatewayService.WithSingleAntigravityAccountGroupProbe(c.Request.Context(), apiKey.GroupID))
 
 	for {
-		excludedAccountIDs := fs.FailedAccountIDs
+		excludedAccountIDs := streamVetoes.withExcluded(fs.FailedAccountIDs)
 		if cachedContentExclusions != nil {
-			excludedAccountIDs = mergeAccountIDSets(cachedContentExclusions, fs.FailedAccountIDs)
+			excludedAccountIDs = mergeAccountIDSets(cachedContentExclusions, excludedAccountIDs)
 		}
 		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, sessionKey, modelName, excludedAccountIDs, "", int64(0)) // Gemini 不使用会话限制
 		if err == nil && cachedContentBinding != nil && selection.Account.ID != cachedContentBinding.AccountID {
@@ -613,10 +617,13 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				googleError(c, http.StatusServiceUnavailable, geminiCachedContentUnavailableMessage)
 				return
 			}
+			diagPlatform := service.PlatformGemini
+			if p := effectiveAPIKeyPlatform(c, apiKey); p == service.PlatformAntigravity {
+				diagPlatform = service.PlatformAntigravity
+			}
 			if len(fs.FailedAccountIDs) == 0 {
-				diagPlatform := service.PlatformGemini
-				if p := effectiveAPIKeyPlatform(c, apiKey); p == service.PlatformAntigravity {
-					diagPlatform = service.PlatformAntigravity
+				if fs.LastFailoverErr == nil && respondGenericNonStreamingSelectionError(c, c.Request.Context(), h.gatewayService, apiKey, modelName, diagPlatform, err) {
+					return
 				}
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, modelName, modelName, diagPlatform)
 				if !cls.ModelNotFound {
@@ -742,7 +749,25 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			continue
 		}
 		account = latest
-		selection.Account = latest
+		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, sessionKey, accountReleaseFunc); checkErr != nil {
+			if failoverClientGone(c) {
+				return
+			}
+			if cachedContentBinding != nil {
+				if errors.Is(checkErr, service.ErrNonStreamingAccountUnsupported) {
+					writeNonStreamingUnsupported(c, "当前缓存绑定的账号不支持非流式请求")
+				} else {
+					googleError(c, http.StatusServiceUnavailable, geminiCachedContentUnavailableMessage)
+				}
+				return
+			}
+			if reselect {
+				continue
+			}
+			googleError(c, http.StatusServiceUnavailable, "Service temporarily unavailable")
+			return
+		}
+		selection.Account = account
 		// 等待路径保持既有 eager 绑定（无门时 helper 直接绑定）；调度器已抢槽
 		// 的直达路径无门时由选号内部绑定，这里只在门下补准入后绑定。
 		if selection.ProfitGateActive() || !selection.Acquired {

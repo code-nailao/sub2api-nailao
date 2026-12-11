@@ -104,7 +104,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 
 	setOpsRequestContext(c, reqModel, reqStream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
-	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
+	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(service.WithTextGenerationStream(c.Request.Context(), reqStream))
 	c.Request = c.Request.WithContext(pricingCtx)
 
 	// 解析渠道级模型映射
@@ -211,6 +211,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 	if groupPlatform == service.PlatformGemini {
 		fs = NewFailoverState(h.maxAccountSwitchesGemini, false)
 	}
+	var streamVetoes genericStreamVetoes
 	var lastPolicyFailure compositePoolAttemptPolicyFailure
 	schedAPIKey := apiKey
 	schedChannelMapping := channelMapping
@@ -229,13 +230,16 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				selectCtx = maskedCtx
 			}
 		}
-		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, selectionSessionHash, schedReqModel, fs.FailedAccountIDs, "", int64(0))
+		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, selectionSessionHash, schedReqModel, streamVetoes.withExcluded(fs.FailedAccountIDs), "", int64(0))
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("gateway.cc.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
 			if len(fs.FailedAccountIDs) == 0 {
+				if fs.LastFailoverErr == nil && respondGenericNonStreamingSelectionError(c, selectCtx, h.gatewayService, schedAPIKey, schedReqModel, effectiveAPIKeyPlatform(c, schedAPIKey), err) {
+					return
+				}
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, groupPlatform)
 				cls = classifySelectionFailureError(err, cls)
 				if !cls.ModelNotFound {
@@ -382,7 +386,17 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			continue
 		}
 		account = latest
-		selection.Account = latest
+		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, selectionSessionHash, accountReleaseFunc); checkErr != nil {
+			if failoverClientGone(c) {
+				return
+			}
+			if reselect {
+				continue
+			}
+			h.chatCompletionsErrorResponse(c, http.StatusServiceUnavailable, "api_error", "Service temporarily unavailable")
+			return
+		}
+		selection.Account = account
 		if selection.ProfitGateActive() {
 			if err := h.gatewayService.BindStickySessionAfterProfitAdmission(admissionCtx, apiKey.GroupID, selectionSessionHash, account.ID); err != nil {
 				reqLog.Warn("gateway.cc.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))

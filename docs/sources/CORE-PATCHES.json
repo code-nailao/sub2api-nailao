@@ -531,12 +531,13 @@
     },
     {
       "path": "backend/internal/handler/admin/account_handler.go",
-      "sha256": "f86c6715a4b40a3de260c8c3ae47f70c696202dda073d5eb7a4d1cdbd112cd94",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
+      "sha256": "821f204f6fbf3ba98208d40081d09ba51f35906d9fc08c6a70ca4086aa0629e2",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field.",
       "features": [
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_data",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "account_non_streaming_routing"
       ]
     },
     {
@@ -899,10 +900,11 @@
       "path": "backend/internal/handler/gateway_handler.go",
       "features": [
         "deepseek_tool_discovery",
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "account_non_streaming_routing"
       ],
-      "sha256": "c961be7d697268d176fafbd33d31c67c171abd575083f9259194535b7d0da13a",
-      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks local capacity failures from the native gateway writer and avoids indexing matching slot warnings one row per request. Marks local queue and slot decisions explicitly with their diagnostic scope."
+      "sha256": "430479a811d654d78bd7eb56f8191ef2a75b9108d627ff089a7f140205b59671",
+      "reason": "Uses the merged DeepSeek model catalog for standard listing and exact lookup in dedicated DeepSeek groups and removes the five reserved standalone tool labels from their Codex manifests. Other platforms and Composite groups retain their existing discovery paths. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks local capacity failures from the native gateway writer and avoids indexing matching slot warnings one row per request. Marks local queue and slot decisions explicitly with their diagnostic scope. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/handler/gateway_helper.go",
@@ -993,10 +995,11 @@
       "path": "backend/internal/handler/openai_chat_completions.go",
       "features": [
         "deepseek_builtin_tools",
-        "grok_content_rejection_billing"
+        "grok_content_rejection_billing",
+        "account_non_streaming_routing"
       ],
-      "sha256": "0f48de36335fc6828b2f36b82fba704a69b10b102663cbaa9ec6dfe47b9c53ed",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Excludes local DeepSeek Chat tool validation rejections from account failure samples. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "a1fb389cb6ee424ba49261531920e240287359e9b2889aa5d301a5a1324971d9",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Excludes local DeepSeek Chat tool validation rejections from account failure samples. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/handler/openai_deepseek_tools.go",
@@ -1032,10 +1035,11 @@
         "gateway_capacity_reject_aggregation",
         "grok_content_rejection_billing",
         "paid_submission_no_replay",
-        "upstream_022_request_speed_gateway"
+        "upstream_022_request_speed_gateway",
+        "account_non_streaming_routing"
       ],
-      "sha256": "d221d9e9303a607d68a03bc096303973ffa7c53c5dd20ba552a4bd81e836efe9",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries. Marks local slot and image limits at their decision points and records the diagnostic scope."
+      "sha256": "1709a3b16be481a705d76efbd01baccf7c262c075c216122622aec8066e1b4e2",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries. Marks local slot and image limits at their decision points and records the diagnostic scope. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go",
@@ -1986,10 +1990,11 @@
     {
       "path": "backend/internal/repository/scheduler_cache.go",
       "features": [
-        "upstream_022_request_speed_data"
+        "upstream_022_request_speed_data",
+        "account_non_streaming_routing"
       ],
-      "sha256": "ebb9ee76dbd6ab4504d14f46e6776ef2caf7608f69df6e246cc8cf0a0225c4b0",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "4cc840b84f95570f01159669ac2c2500d51a4a31cee4da841ca57cf45a756be7",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Keeps the non-streaming capability in scheduler projections so candidate filtering reads the configured account policy before acquiring a slot."
     },
     {
       "path": "backend/internal/repository/service_tier_persistence_integration_test.go",
@@ -2466,10 +2471,11 @@
     {
       "path": "backend/internal/service/account_service.go",
       "features": [
-        "upstream_022_request_speed_data"
+        "upstream_022_request_speed_data",
+        "account_non_streaming_routing"
       ],
-      "sha256": "ed9212699168c2780a9ddc5aa5d0a6d9dd1605fad2d9a375ef70b9223190715d",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "d976c81423bef45e69df33c224954e95261ee9d5a9c17ef1744c6a2092198236",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field."
     },
     {
       "path": "backend/internal/service/account_wallet.go",
@@ -2538,10 +2544,11 @@
       "path": "backend/internal/service/admin_account.go",
       "features": [
         "deepseek_builtin_tools",
-        "upstream_022_request_speed_data"
+        "upstream_022_request_speed_data",
+        "account_non_streaming_routing"
       ],
-      "sha256": "e65584caa7da45c3be89dbb18f968e59e6cd874be864328e5b63402973a927c5",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "3230021266602d9284de823a25242722c78c23d5c81983db3b263a411f9b32c4",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field."
     },
     {
       "path": "backend/internal/service/admin_group.go",
@@ -3087,10 +3094,11 @@
       "path": "backend/internal/service/deepseek_tools.go",
       "features": [
         "deepseek_builtin_tools",
-        "deepseek_tool_endpoints"
+        "deepseek_tool_endpoints",
+        "account_non_streaming_routing"
       ],
-      "sha256": "3f043fc422515a54ef3e44d146e7e04344bb4d1e67eef84dde1ae738dd0b855b",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Shares base search field validation with standalone search without allowing standalone-only options in hosted arguments."
+      "sha256": "cda28b37fe0885dbfea39a8cec443103c5ff0c9abd46f127964b08dd3ed72f31",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Shares base search field validation with standalone search without allowing standalone-only options in hosted arguments. Clears the parent text response-mode requirement for independent hosted tool supplier selection."
     },
     {
       "path": "backend/internal/service/deepseek_tools_billing.go",
@@ -3581,10 +3589,11 @@
     {
       "path": "backend/internal/service/openai_account_scheduler.go",
       "features": [
-        "upstream_022_request_speed_gateway"
+        "upstream_022_request_speed_gateway",
+        "account_non_streaming_routing"
       ],
-      "sha256": "ee1ab8a7c0508e1a74e99f1e89dcd9f7ecd73d039c05b66ac1ed2d600035abfa",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "87e8218712908dc6a5768cfa843c9739f0fccf19e0623db2dad3b530f93d776d",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/service/openai_alpha_search.go",
@@ -3788,10 +3797,11 @@
     {
       "path": "backend/internal/service/openai_gateway_scheduling.go",
       "features": [
-        "upstream_022_request_speed_gateway"
+        "upstream_022_request_speed_gateway",
+        "account_non_streaming_routing"
       ],
-      "sha256": "3cf1fecbdaae1c2003d090a10e2dc011bd1a7f9fc829906a4d300402e1aeb303",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "09bcdfef89618b766c3fe68d18c2946d3e5e78d1ac0e0ff437e8c1d9ec87f7a3",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/service/openai_gateway_service.go",
@@ -3978,10 +3988,11 @@
       "path": "backend/internal/service/openai_ws_forwarder_support.go",
       "features": [
         "group_force_standard",
-        "upstream_022_request_speed_gateway"
+        "upstream_022_request_speed_gateway",
+        "account_non_streaming_routing"
       ],
-      "sha256": "8913fe048bd5ff99cd06588424fa7800a39893916c3ea249688e00abda374d42",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
+      "sha256": "662772d2ae074c00a1d9ecaccf849863b25df0c0472bbbb71ac70897988120ef",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_v2.go",
@@ -5135,10 +5146,11 @@
       "path": "frontend/src/components/account/CreateAccountModal.vue",
       "features": [
         "deepseek_builtin_tools",
-        "upstream_022_request_speed_frontend"
+        "upstream_022_request_speed_frontend",
+        "account_non_streaming_routing"
       ],
-      "sha256": "d711c7992ee49ca2f293f36f8104f8b43bc24cd1f5a6ae35cd32a94c15e27c07",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "6b2bd404b0378490c020e876754745c3c85d8fc788ed3e775497f0e0a54cb110",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings."
     },
     {
       "path": "frontend/src/components/account/DeepSeekToolAccountFields.vue",
@@ -5157,10 +5169,11 @@
         "deepseek_builtin_tools",
         "grok_canonical_model_catalog",
         "grok_content_rejection_billing",
-        "upstream_022_request_speed_frontend"
+        "upstream_022_request_speed_frontend",
+        "account_non_streaming_routing"
       ],
-      "sha256": "c95cd9c72eb837f60f91430ec6f95a5336d6d20f5b71e0e159194a5ac2918244",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "be9c6bb39a5639b4952a3b083720ad727fbfacfc7f72edf42e1d7fdc62b1457d",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings."
     },
     {
       "path": "frontend/src/components/account/ModelWhitelistSelector.vue",
@@ -6121,10 +6134,11 @@
     {
       "path": "frontend/src/i18n/locales/en/admin/accounts.ts",
       "features": [
-        "account_load_factor_quick_edit"
+        "account_load_factor_quick_edit",
+        "account_non_streaming_routing"
       ],
-      "sha256": "a0efec7bf822a3f8339cd1a0ca56a46a5776c703e53829355c07666878e75b0a",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency."
+      "sha256": "29a732db82708169811c904d2b0851b401099f0c9796a16e75b605ff4e5537a8",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
@@ -6282,10 +6296,11 @@
     {
       "path": "frontend/src/i18n/locales/zh/admin/accounts.ts",
       "features": [
-        "account_load_factor_quick_edit"
+        "account_load_factor_quick_edit",
+        "account_non_streaming_routing"
       ],
-      "sha256": "571faa3b985f4ff4dcb45655adbc8a6513b053d8a9e79dd3ba5064c72d8508a8",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency."
+      "sha256": "a747cd62b6d70b6943a4cc398e0c29c5d51c8f5187785e2b72a34fc4e75985df",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -6478,10 +6493,11 @@
         "upstream_022_request_speed_frontend",
         "key_recommended_groups",
         "key_anthropic_cache_ttl",
-        "admin_dashboard_resilience"
+        "admin_dashboard_resilience",
+        "account_non_streaming_routing"
       ],
-      "sha256": "963078ff4fec330df39f7a124c8e3d8f23b46cc6db98b12bd01879ae74fce304",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Adds the recommended-group fields to the public settings type. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Accepts the optional server generation time for spending rankings."
+      "sha256": "e6a98243de90f191ba5160bbfe724220da9ae77a930d84d241e3b6fc7bcd498f",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Adds the recommended-group fields to the public settings type. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Accepts the optional server generation time for spending rankings. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings."
     },
     {
       "path": "frontend/src/types/payment.ts",
@@ -7008,26 +7024,29 @@
     {
       "path": "backend/internal/handler/gateway_handler_chat_completions.go",
       "features": [
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "account_non_streaming_routing"
       ],
-      "sha256": "728ae736cc37e0b45c8e0c8c5082c6c91cb2c6c9fcf320978f7f4caf18519eb2",
-      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing."
+      "sha256": "aa99af22e7e9fc6c66aec7493be5e33c6db796f2ffaca3b03c3736aafec95201",
+      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/handler/gateway_handler_responses.go",
       "features": [
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "account_non_streaming_routing"
       ],
-      "sha256": "2aafb8561c13b47fe8a8632262f5564f01079b4f9d794ecba55448f2cd6ea22c",
-      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing."
+      "sha256": "dcfefa491396388d20824b3efbfb608a3ad05913e39af215e4e39c2627063218",
+      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/handler/gateway_systemone.go",
       "features": [
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "account_non_streaming_routing"
       ],
-      "sha256": "fb587113ea6d9c50c3ba16fdee03fe7cc9f6bd5eb408cd8d9da62badbc1cff84",
-      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing."
+      "sha256": "6de999b9081fc3966459d85078c3b84dcec8b37482081089cff31a41aec0caee",
+      "reason": "Leaves the local capacity warnings in process logs while excluding only those typed warnings from per-request database indexing. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/handler/gemini_cached_contents_handler.go",
@@ -7040,10 +7059,11 @@
     {
       "path": "backend/internal/handler/gemini_v1beta_handler.go",
       "features": [
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "account_non_streaming_routing"
       ],
-      "sha256": "4ceea870d2a855c0b9fcefb6ec0d81fa63a7b3b5b80d84b284258880aabf72ce",
-      "reason": "Marks Google queue exhaustion and slot-limit responses for aggregation without changing Google error payloads. Avoids per-request persistence of typed slot warnings. Records scope for Google-format local capacity rejects without changing the wire response."
+      "sha256": "3f6250e8bf3d53c4975cf8c7090161f35c4e6d500dea5aabcc15c731fc217815",
+      "reason": "Marks Google queue exhaustion and slot-limit responses for aggregation without changing Google error payloads. Avoids per-request persistence of typed slot warnings. Records scope for Google-format local capacity rejects without changing the wire response. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
       "path": "backend/internal/handler/ops_error_logger.go",
@@ -7800,18 +7820,20 @@
     },
     {
       "path": "backend/internal/handler/admin/account_data.go",
-      "sha256": "e3a0cd6e26002341f0c3951f80c6cb2df305338c85843231fa33a2cdb9dbb76f",
-      "reason": "Preserves reviewed credential isolation, safe replay and unit-consistent wallet calculations during the upstream update. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
+      "sha256": "9c26fbbac2e5696af5a172b63081ee6550a7ecce45ef4ddff46363aae369c98e",
+      "reason": "Preserves reviewed credential isolation, safe replay and unit-consistent wallet calculations during the upstream update. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field.",
       "features": [
-        "upstream_028_compatibility"
+        "upstream_028_compatibility",
+        "account_non_streaming_routing"
       ]
     },
     {
       "path": "backend/internal/handler/admin/account_data_handler_test.go",
-      "sha256": "84086795d6ddd15545800c09cdd7da68bd9c28c6d775fd3cf93d83dfcca4da4f",
-      "reason": "Preserves reviewed credential isolation, safe replay and unit-consistent wallet calculations during the upstream update. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
+      "sha256": "d9f8fd2d9d8462996895e7a257f862b9cd5f451268f43b596c276155b4d9e2e4",
+      "reason": "Preserves reviewed credential isolation, safe replay and unit-consistent wallet calculations during the upstream update. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts.",
       "features": [
-        "upstream_028_compatibility"
+        "upstream_028_compatibility",
+        "account_non_streaming_routing"
       ]
     },
     {
@@ -8287,6 +8309,182 @@
       ],
       "sha256": "32c3283a4a0840af1e11bcad630568912381b89173f97a25043a3c721d1fedcb",
       "reason": "Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
+    },
+    {
+      "path": "backend/internal/handler/admin/account_codex_import.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "79d8d9e65f46295fdd1fcafa6dd52b05ec91597d1049e7872355c7603b5cc680",
+      "reason": "Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field."
+    },
+    {
+      "path": "backend/internal/repository/scheduler_cache_payload_unit_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "db0470097b25809f6ec36d12a5411f71fd1b3e472f3273d7b5788fdda1e76dcb",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/service/admin_service_duplicate_account_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "c4eb97bd719d9afb0eabe405e0291f1722c196718e5854ebf5247101f419bd2b",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/service/gateway_model_availability.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "64e0b64bd846ff5cb67fc1cf74bd65e497b36130a8e1e48b079b9d788b354cc0",
+      "reason": "Diagnoses absence of non-streaming-capable text accounts from persistent group/model configuration separately from temporary capacity, with a fresh check before returning a client error."
+    },
+    {
+      "path": "backend/internal/service/gateway_scheduling.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "b8afec31daba9d89840455855e49036788b571d6490faa21f95b45e7e6cca76a",
+      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
+    },
+    {
+      "path": "backend/internal/service/openai_gateway_model_availability.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "787e38ecfbd9f1192c4befd92ccb90d879cbdab79d57c775f2c8fdda3b3e5d22",
+      "reason": "Diagnoses absence of non-streaming-capable text accounts from persistent group/model configuration separately from temporary capacity, with a fresh check before returning a client error."
+    },
+    {
+      "path": "frontend/src/components/account/BulkEditAccountModal.vue",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "aa23250dc24726f8deb6e7be388ad97c8e0809773e057f7896d45a3de9687a90",
+      "reason": "Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings."
+    },
+    {
+      "path": "frontend/src/components/account/__tests__/BulkEditAccountModal.spec.ts",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "e285531c9b3ec7492f77be9db6cd71ce51189108ef5dd7351b31ab65e6868059",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "frontend/src/components/account/__tests__/CreateAccountModal.spec.ts",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "31e330a7325636ada2f5a73df4902d1fd2e95439f18f0e172754111b9cc1a8e5",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "frontend/src/components/account/__tests__/EditAccountModal.spec.ts",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "118775b16fe560a4c5c9abf8c41cb71e7f5e975065c5c8c976ba8a9ccda54e7f",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/handler/openai_non_streaming_routing_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "819779202fe1fc60002314c6e2f9fe126d2a5c568989997fdb58fb6492e82eda",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/handler/sources_generic_non_streaming.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "29f42aca44bb0089bceae4a62086b4823361b88f60a1e11c5c36e627b09de611",
+      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
+    },
+    {
+      "path": "backend/internal/handler/sources_generic_non_streaming_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "6bc29355117ae4e158278b25455f04bb233af48bd4c7a85ba796437855b6709d",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/handler/sources_non_streaming.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "0df2342dcf1b3e72b8ba907ac4848ca8f93e154c5011f7c8cb1c22ef8aa1ffd6",
+      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
+    },
+    {
+      "path": "backend/internal/handler/sources_non_streaming_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "bb0ac77a498d378afa7ba7cd86c54645ea123ab53c62b5fea604cd7353a1e420",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/service/openai_non_streaming_routing_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "43c92f704480be22e1d768f8b919683415c09fafa6661bfae8ca2f23f641afdd",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/service/sources_account_non_streaming_config.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "5770686832ede08302dad7ae2abe97f3a6a5c501f438636b81cb7d9667c0ad51",
+      "reason": "Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field."
+    },
+    {
+      "path": "backend/internal/service/sources_account_non_streaming_config_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "085905a8a983c31404cdf7ca17f38514fc1710a4349bdf5a58f087d3e6314f57",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/service/sources_generic_non_streaming_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "ecd80e1968f1e51d9280b8b2e2a32e02786f7f2a69283ecdbeb00fe58131b0d7",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "backend/internal/service/sources_non_streaming.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "3c5e567be54770c070bbf7cfe3af6ff3a853bade01d4148ab632155f1dd2ed9a",
+      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
+    },
+    {
+      "path": "backend/internal/service/sources_non_streaming_test.go",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "ea7d328ebae680668786c86afdf67b735238c70a0d7e18830d18042ffa6db9e1",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/AccountNonStreamingField.vue",
+      "features": [
+        "account_non_streaming_routing"
+      ],
+      "sha256": "cb07a68f350c02a9cfc705401fe9b531196540cd73864931d8c0f2de033879e1",
+      "reason": "Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings."
     }
   ],
   "scope": [

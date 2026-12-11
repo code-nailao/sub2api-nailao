@@ -444,8 +444,37 @@ func getOpenAIGroupIDFromContext(c *gin.Context) int64 {
 	return *apiKey.GroupID
 }
 
-// SelectAccountByPreviousResponseID 按 previous_response_id 命中账号粘连。
-// 未命中或账号不可用时返回 (nil, nil)，由调用方继续走常规调度。
+// validatePreviousResponseTextGenerationStream rejects a continuation whose
+// known owner cannot serve the requested mode; the binding remains usable for
+// streaming continuations.
+func (s *OpenAIGatewayService) validatePreviousResponseTextGenerationStream(ctx context.Context, groupID *int64, previousResponseID string) error {
+	previousResponseID = strings.TrimSpace(previousResponseID)
+	if s == nil || previousResponseID == "" || !IsNonStreamingTextGeneration(ctx) {
+		return nil
+	}
+	store := s.getOpenAIWSStateStore()
+	if store == nil {
+		return nil
+	}
+	accountID, err := store.GetResponseAccount(ctx, derefGroupID(groupID), previousResponseID)
+	if err != nil || accountID <= 0 {
+		return nil
+	}
+	var account *Account
+	if s.accountRepo != nil {
+		account, err = s.accountRepo.GetByID(ctx, accountID)
+	} else if s.schedulerSnapshot != nil {
+		account, err = s.schedulerSnapshot.GetAccount(ctx, accountID)
+	}
+	if err != nil || account == nil {
+		return nil // Keep the existing scheduler behavior when no capability was observed.
+	}
+	if !AccountSupportsTextGenerationStream(ctx, account) {
+		return ErrNonStreamingAccountUnsupported
+	}
+	return nil
+}
+
 // ValidatePreviousResponseRequestSpeed prevents a saved response chain from
 // continuing through a supplier credential incompatible with the current
 // tier policy. Keep the binding: the caller must start a new conversation.
@@ -534,6 +563,8 @@ func (s *OpenAIGatewayService) validateFixedRequestSpeedAccount(ctx context.Cont
 	return nil
 }
 
+// SelectAccountByPreviousResponseID 按 previous_response_id 命中账号粘连。
+// 未命中或账号暂不可用时，调用方可继续走常规调度。
 func (s *OpenAIGatewayService) SelectAccountByPreviousResponseID(
 	ctx context.Context,
 	groupID *int64,
@@ -563,7 +594,10 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	if err := s.ValidatePreviousResponseRequestSpeed(ctx, groupID, previousResponseID); err != nil {
 		return nil, err
 	}
-	accountID, account, responseID, store := s.resolveAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
+	accountID, account, responseID, store, err := s.resolveAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
+	if err != nil {
+		return nil, err
+	}
 	if accountID <= 0 || account == nil || store == nil {
 		return nil, nil
 	}
@@ -606,9 +640,9 @@ func (s *OpenAIGatewayService) ResolveAccountIDByPreviousResponseIDForScheduler(
 	excludedIDs map[int64]struct{},
 	requiredCapability OpenAIEndpointCapability,
 	requireCompact bool,
-) int64 {
-	accountID, _, _, _ := s.resolveAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
-	return accountID
+) (int64, error) {
+	accountID, _, _, _, err := s.resolveAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
+	return accountID, err
 }
 
 // openAICompositePoolHTTPResponsesOwner 报告账号是否可作为 composite account_pool
@@ -634,26 +668,26 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	excludedIDs map[int64]struct{},
 	requiredCapability OpenAIEndpointCapability,
 	requireCompact bool,
-) (int64, *Account, string, OpenAIWSStateStore) {
+) (int64, *Account, string, OpenAIWSStateStore, error) {
 	if s == nil {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	responseID := strings.TrimSpace(previousResponseID)
 	if responseID == "" {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	store := s.getOpenAIWSStateStore()
 	if store == nil {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 
 	accountID, err := store.GetResponseAccount(ctx, derefGroupID(groupID), responseID)
 	if err != nil || accountID <= 0 {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if excludedIDs != nil {
 		if _, excluded := excludedIDs[accountID]; excluded {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 	}
 
@@ -670,15 +704,20 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	account, err := s.getSchedulableAccount(ctx, accountID)
 	if errors.Is(err, ErrAccountNotFound) {
 		_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if err != nil || account == nil {
 		dropTransient()
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
+	}
+	// Snapshot policy may lag the account row. With a repository we check the
+	// authoritative value during the DB recheck below.
+	if s.accountRepo == nil && !AccountSupportsTextGenerationStream(ctx, account) {
+		return 0, nil, "", nil, ErrNonStreamingAccountUnsupported
 	}
 	if s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID) {
 		_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	// OAuth/SetupToken continuation state lives on the WSv2 session and cannot
 	// survive an HTTP fallback. Official API-key Responses HTTP requests are
@@ -688,101 +727,104 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	// bindHTTPResponseAccount 持有同 key 的真实 HTTP 归属，与 OpenAI APIKey 同权。
 	if !openAICompositePoolHTTPResponsesOwner(ctx, account) && !account.IsOpenAIApiKey() &&
 		s.getOpenAIWSProtocolResolver().Resolve(account).Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if previousResponseOwnerPermanentlyUnusable(ctx, account) {
 		_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if shouldClearStickySession(account, requestedModel) {
 		dropTransient()
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if !parentHealthyForShadow(account, s.parentAccountLookup(ctx)) {
 		_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if !AccountSupportsRequestSpeed(ctx, account, groupID) {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if requestedModel != "" && !openAISchedulingModelSupported(ctx, account, requestedModel, requireCompact) {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	if !account.SupportsOpenAIEndpointCapability(requiredCapability) {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	// Quota auto-pause must also gate the previous_response_id sticky path; otherwise an
 	// account over its 5h/7d threshold keeps serving the same response chain even though
 	// normal scheduling skips it. Pause is transient, so fall through to normal scheduling
 	// without deleting the binding (the window may reset before the next turn).
 	if paused, _ := shouldAutoPauseOpenAIAccountByQuota(ctx, account); paused {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
 	// 分组利润控制：与 quota auto-pause 同语义——利润不合格是暂时
 	// 状态（上游倍率/高峰随时间变化），只跳过本次复用、落回普通调度，不删除
 	// 绑定（倍率恢复后可继续按 previous_response_id 粘连）。
 	if vetoed, _ := openAIProfitControlVetoReason(ctx, account); vetoed {
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
-	if (s.schedulerSnapshot != nil || RequestSpeedFromContext(ctx) != "") && s.accountRepo != nil {
+	if (s.schedulerSnapshot != nil || RequestSpeedFromContext(ctx) != "" || IsNonStreamingTextGeneration(ctx)) && s.accountRepo != nil {
 		latest, latestErr := s.accountRepo.GetByID(ctx, account.ID)
 		if errors.Is(latestErr, ErrAccountNotFound) {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if latestErr != nil {
 			dropTransient()
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if latest == nil {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
+		}
+		if !AccountSupportsTextGenerationStream(ctx, latest) {
+			return 0, nil, "", nil, ErrNonStreamingAccountUnsupported
 		}
 		if previousResponseOwnerPermanentlyUnusable(ctx, latest) {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if shouldClearStickySession(latest, requestedModel) {
 			dropTransient()
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if !AccountSupportsRequestSpeed(ctx, latest, groupID) {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if !s.openAIAccountMatchesSchedulingGroup(latest, groupID) {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if s.openAIGroupRequiresPrivacySet(ctx, groupID) && !latest.IsPrivacySet() {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if !parentHealthyForShadow(latest, s.parentAccountLookup(ctx)) {
 			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if requestedModel != "" && !openAISchedulingModelSupported(ctx, latest, requestedModel, requireCompact) {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if !latest.SupportsOpenAIEndpointCapability(requiredCapability) {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if paused, _ := shouldAutoPauseOpenAIAccountByQuota(ctx, latest); paused {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		// 利润门对最新账号状态复检一次，语义同上：跳过复用、不删绑定。
 		if vetoed, _ := openAIProfitControlVetoReason(ctx, latest); vetoed {
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		if s.isOpenAIAccountRequestRuntimeBlocked(latest, requestedModel) {
 			dropTransient()
-			return 0, nil, "", nil
+			return 0, nil, "", nil, nil
 		}
 		account = latest
 	}
 	if requireCompact && openAICompactSupportTier(account) == 0 {
 		_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
-		return 0, nil, "", nil
+		return 0, nil, "", nil, nil
 	}
-	return accountID, account, responseID, store
+	return accountID, account, responseID, store, nil
 }
 
 // previousResponseOwnerPermanentlyUnusable 报告续链归属账号是否已永久不能继续该响应链

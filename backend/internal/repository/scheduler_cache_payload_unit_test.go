@@ -114,3 +114,41 @@ func TestSchedulerCacheReadsLegacyExpandedGroups(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &account, full, "rolling upgrades can still read records written by old instances")
 }
+
+func TestSchedulerCacheNonStreamingCapabilitySurvivesSnapshotAndAccountUpdates(t *testing.T) {
+	ctx := context.Background()
+	cache := newSchedulerCacheUnit(t)
+	account := service.Account{
+		ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+		Extra: map[string]any{service.SupportsNonStreamingExtraKey: false, "private_setting": "fixture"},
+	}
+	bucket := service.SchedulerBucket{GroupID: 1, Platform: account.Platform, Mode: service.SchedulerModeSingle}
+	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
+	require.NoError(t, err)
+	require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
+
+	assertCachedCapability := func(want bool) {
+		t.Helper()
+		snapshot, hit, err := cache.GetSnapshotValues(ctx, bucket)
+		require.NoError(t, err)
+		require.True(t, hit)
+		require.Len(t, snapshot, 1)
+		require.Equal(t, want, snapshot[0].SupportsNonStreaming())
+		require.Equal(t, want, snapshot[0].Extra[service.SupportsNonStreamingExtraKey])
+		require.NotContains(t, snapshot[0].Extra, "private_setting")
+
+		full, err := cache.GetAccount(ctx, account.ID)
+		require.NoError(t, err)
+		require.NotNil(t, full)
+		require.Equal(t, account.Extra, full.Extra)
+	}
+	assertCachedCapability(false)
+
+	// An account update must refresh an already-read candidate snapshot.
+	account.Extra[service.SupportsNonStreamingExtraKey] = true
+	require.NoError(t, cache.SetAccount(ctx, &account))
+	assertCachedCapability(true)
+	account.Extra[service.SupportsNonStreamingExtraKey] = false
+	require.NoError(t, cache.SetAccount(ctx, &account))
+	assertCachedCapability(false)
+}

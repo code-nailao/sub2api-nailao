@@ -1632,6 +1632,10 @@ func (h *AccountHandler) ApplyOAuthCredentials(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
+	if err := service.ValidateSupportsNonStreamingExtra(req.Extra); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 
 	ctx := c.Request.Context()
 
@@ -2103,6 +2107,10 @@ func (h *AccountHandler) BatchCreate(c *gin.Context) {
 		return
 	}
 	for _, item := range req.Accounts {
+		if err := service.ValidateSupportsNonStreamingExtra(item.Extra); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
 		if err := service.ValidateOpenAILongContextBillingExtra(item.Platform, item.Extra); err != nil {
 			response.ErrorFrom(c, err)
 			return

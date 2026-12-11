@@ -1,0 +1,149 @@
+//go:build unit
+
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestSourcesNonStreamingAdmissionDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		extra map[string]any
+		want  bool
+	}{
+		{"legacy", nil, true},
+		{"enabled", map[string]any{SupportsNonStreamingExtraKey: true}, true},
+		{"disabled", map[string]any{SupportsNonStreamingExtraKey: false}, false},
+		{"legacy_unknown", map[string]any{SupportsNonStreamingExtraKey: "false"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &Account{Extra: tc.extra}
+			require.Equal(t, tc.want, account.SupportsNonStreaming())
+			require.Equal(t, tc.want, AccountSupportsTextGenerationStream(WithTextGenerationStream(context.Background(), false), account))
+			require.True(t, AccountSupportsTextGenerationStream(WithTextGenerationStream(context.Background(), true), account))
+			require.True(t, AccountSupportsTextGenerationStream(context.Background(), account), "unmarked media and utility calls are unchanged")
+		})
+	}
+}
+
+type nonStreamingRecheckRepo struct {
+	AccountRepository
+	account *Account
+	err     error
+	calls   int
+}
+
+func (r *nonStreamingRecheckRepo) GetByID(context.Context, int64) (*Account, error) {
+	r.calls++
+	return r.account, r.err
+}
+
+func TestSourcesNonStreamingRecheckUsesAuthoritativeCapability(t *testing.T) {
+	selected := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	latest := *selected
+	latest.Extra = map[string]any{SupportsNonStreamingExtraKey: false}
+	repo := &nonStreamingRecheckRepo{account: &latest}
+	ctx := WithTextGenerationStream(context.Background(), false)
+	_, err := recheckTextGenerationStreamAccount(ctx, selected, repo)
+	require.ErrorIs(t, err, ErrNonStreamingAccountUnsupported)
+	require.Equal(t, 1, repo.calls)
+	_, err = recheckTextGenerationStreamAccount(WithTextGenerationStream(ctx, true), selected, repo)
+	require.NoError(t, err)
+	require.Equal(t, 1, repo.calls, "streaming must not add a database lookup")
+	repo.err = errors.New("database unavailable")
+	_, err = recheckTextGenerationStreamAccount(ctx, selected, repo)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrNonStreamingAccountUnsupported, "lookup failures are not evidence of missing support")
+}
+
+func TestSourcesNonStreamingDiagnosisSeparatesCapabilityAndCapacity(t *testing.T) {
+	groupID := int64(81)
+	until := time.Now().Add(time.Minute)
+	base := Account{
+		ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		Status: StatusActive, Schedulable: true,
+		AccountGroups: []AccountGroup{{GroupID: groupID}},
+		Credentials:   map[string]any{"model_mapping": map[string]any{"test-model": "test-model"}},
+		Extra:         map[string]any{SupportsNonStreamingExtraKey: false},
+	}
+	for _, tc := range []struct {
+		name  string
+		other *Account
+		want  bool
+	}{
+		{name: "all_disabled", want: true},
+		{name: "supported_but_rate_limited", other: &Account{
+			ID: 2, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			AccountGroups: []AccountGroup{{GroupID: groupID}}, RateLimitResetAt: &until,
+		}, want: false},
+		{name: "support_only_for_other_model", other: &Account{
+			ID: 2, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			AccountGroups: []AccountGroup{{GroupID: groupID}},
+			Credentials:   map[string]any{"model_mapping": map[string]any{"different-model": "different-model"}},
+		}, want: true},
+		{name: "embedding_only_does_not_support_text_generation", other: &Account{
+			ID: 2, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			AccountGroups: []AccountGroup{{GroupID: groupID}},
+			Credentials:   map[string]any{"openai_capabilities": []string{"embeddings"}},
+		}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts := []Account{base}
+			if tc.other != nil {
+				accounts = append(accounts, *tc.other)
+			}
+			repo := &mockAccountRepoForPlatform{accounts: accounts}
+			generic := &GatewayService{accountRepo: repo, cfg: testConfig()}
+			openai := &OpenAIGatewayService{accountRepo: repo, cfg: testConfig()}
+			for name, svc := range map[string]ModelAvailabilityDiagnoser{"generic": generic, "openai": openai} {
+				t.Run(name, func(t *testing.T) {
+					diag := svc.DiagnoseModelAvailabilityForPlatform(context.Background(), &groupID, "test-model", PlatformOpenAI)
+					require.True(t, diag.HasModelSupport)
+					require.Equal(t, tc.want, diag.NonStreamingUnsupported)
+				})
+			}
+		})
+	}
+}
+
+func TestSourcesNonStreamingDiagnosisRefreshAfterEnablingBusyAccount(t *testing.T) {
+	for _, kind := range []string{"generic", "openai"} {
+		t.Run(kind, func(t *testing.T) {
+			repo, groupID := newCountingModelAvailabilityRepo()
+			repo.accounts[0].Extra = map[string]any{SupportsNonStreamingExtraKey: false}
+			var svc ModelAvailabilityDiagnoser
+			if kind == "generic" {
+				svc = &GatewayService{accountRepo: repo, cfg: testConfig()}
+			} else {
+				svc = &OpenAIGatewayService{accountRepo: repo, cfg: testConfig()}
+			}
+			ctx := context.Background()
+			require.True(t, svc.DiagnoseModelAvailabilityForPlatform(ctx, &groupID, "gpt-5", PlatformOpenAI).NonStreamingUnsupported)
+			until := time.Now().Add(time.Minute)
+			repo.accounts[0].Extra[SupportsNonStreamingExtraKey] = true
+			repo.accounts[0].RateLimitResetAt = &until
+			fresh := svc.DiagnoseModelAvailabilityForPlatform(WithFreshNonStreamingDiagnosis(ctx), &groupID, "gpt-5", PlatformOpenAI)
+			require.False(t, fresh.NonStreamingUnsupported, "an enabled but busy account must retain a temporary availability error")
+			require.Equal(t, int64(2), repo.calls.Load())
+		})
+	}
+}
+
+func TestSourcesNonStreamingDoesNotRestrictIndependentToolSupplier(t *testing.T) {
+	account := deepSeekToolsTestAccount(12, true)
+	account.Extra[SupportsNonStreamingExtraKey] = false
+	h := newDeepSeekToolsHarness(t, []Account{account}, nil)
+	key := deepSeekToolsTestKey(deepSeekToolsAllPrices(), 10)
+	ctx := WithTextGenerationStream(context.Background(), false)
+	supplier, release, err := h.svc.selectDeepSeekToolAccount(ctx, key, nil)
+	require.NoError(t, err)
+	require.Equal(t, account.ID, supplier.ID)
+	release()
+	require.True(t, IsNonStreamingTextGeneration(ctx), "child tool selection must not alter parent admission")
+}
