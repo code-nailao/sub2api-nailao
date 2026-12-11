@@ -6,12 +6,21 @@
       "path": "Dockerfile",
       "features": [
         "brand_build",
+        "dependency_security",
         "media_engine_native_boundary",
-        "upstream_022_request_speed_root_upstream_integration",
-        "model_plaza_responsive_group_rows"
+        "model_plaza_responsive_group_rows",
+        "upstream_022_request_speed_root_upstream_integration"
       ],
-      "sha256": "31a8b3e00291c202d83b8085721b8b8c0e00f118c8745428057d516ed1c4524c",
-      "reason": "Builds the container image with the fork's branding, and its image labels name this fork as the source, LGPL-3.0 as the licence and upstream Sub2API as the origin. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Copies the dependency-free shared display layout helper into the frontend build context."
+      "sha256": "3c063b5a96a845f7e5c6ae58e50f6cd1f1b64660c1b718624dff1afe6417e2e1",
+      "reason": "Builds the container image with the fork's branding, and its image labels name this fork as the source, LGPL-3.0 as the licence and upstream Sub2API as the origin. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Copies the dependency-free shared display layout helper into the frontend build context. Builds with Go 1.27.5 to include published standard-library security fixes."
+    },
+    {
+      "path": "backend/Dockerfile",
+      "features": [
+        "dependency_security"
+      ],
+      "sha256": "8c14932f06c44e956e0f2bee6bed0ba0bbeb434523a7ba7b672638ab8df7a54a",
+      "reason": "Builds the backend development image with Go 1.27.5 to include published standard-library security fixes."
     },
     {
       "path": "backend/cmd/server/VERSION",
@@ -455,20 +464,21 @@
         "upstream_022_request_speed_root_upstream_integration",
         "websocket_prng_security_20261124"
       ],
-      "sha256": "fe0180dd737004d357c0d403c897f6f54d28343c047f76f3f80297baca9a49ed",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Upgrades golang.org/x/image to fix a WebP decoding vulnerability while keeping the existing decode and size checks. Raises the Go toolchain and module versions to patched versions for published security advisories, changing only versions and checksums. Upgrades golang.org/x/net and the x/* modules it requires to patched versions for published advisories, without adding audit exceptions. Upgrades brotli and klauspost/compress to patched versions for reachable published advisories, with verified checksums. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Go module dependency file. Pins gorilla/websocket to the revision that generates mask keys from a cryptographic source, fixing GO-2026-6278; only the version and checksums change."
+      "sha256": "bab00e6890b7e7e642d4c089d3a6936cd67da32f56a2ebc9d3e6167ba3ef5419",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Upgrades golang.org/x/image to fix a WebP decoding vulnerability while keeping the existing decode and size checks. Raises the Go toolchain and module versions to patched versions for published security advisories, changing only versions and checksums. Upgrades golang.org/x/net and the x/* modules it requires to patched versions for published advisories, without adding audit exceptions. Upgrades brotli and klauspost/compress to patched versions for reachable published advisories, with verified checksums. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Go module dependency file. Pins gorilla/websocket to the revision that generates mask keys from a cryptographic source, fixing GO-2026-6278; only the version and checksums change. Uses Go 1.27.5 and golang.org/x/net v0.64.0 with the minimum versions it requires for published security fixes."
     },
     {
       "path": "backend/go.sum",
       "features": [
+        "dependency_security",
         "dependency_security_20261102",
         "dependency_security_20261106",
         "group_service_tier_pricing",
         "image_decoder_security",
         "websocket_prng_security_20261124"
       ],
-      "sha256": "77521715999b32ee2bad687d9659d8edbd35f392ed46efe1c508949cbbbee00d",
-      "reason": "Upgrades golang.org/x/image to fix a WebP decoding vulnerability while keeping the existing decode and size checks. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Upgrades golang.org/x/net and the x/* modules it requires to patched versions for published advisories, without adding audit exceptions. Upgrades brotli and klauspost/compress to patched versions for reachable published advisories, with verified checksums. Go module dependency file. Pins gorilla/websocket to the revision that generates mask keys from a cryptographic source, fixing GO-2026-6278; only the version and checksums change."
+      "sha256": "d13edaca075b0719181c2b83bd94f57389af0ae8c86beded05dcebd18d1aa0c7",
+      "reason": "Upgrades golang.org/x/image to fix a WebP decoding vulnerability while keeping the existing decode and size checks. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Upgrades golang.org/x/net and the x/* modules it requires to patched versions for published advisories, without adding audit exceptions. Upgrades brotli and klauspost/compress to patched versions for reachable published advisories, with verified checksums. Go module dependency file. Pins gorilla/websocket to the revision that generates mask keys from a cryptographic source, fixing GO-2026-6278; only the version and checksums change. Records verified checksums for golang.org/x/net v0.64.0 and the x/* module updates it requires."
     },
     {
       "path": "backend/internal/config/config.go",
