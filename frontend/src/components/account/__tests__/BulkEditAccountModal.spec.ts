@@ -98,18 +98,21 @@ describe('BulkEditAccountModal', () => {
     } as any)
   })
 
-  it('批量编辑非流式支持默认不修改，只提交显式选择', async () => {
+  it.each([
+    ['restrict', false],
+    ['allow', true]
+  ] as const)('批量编辑非流式限制默认不修改，选择 %s 时才保存', async (mode, supportsNonStreaming) => {
     const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['apikey'] })
     const field = wrapper.get<HTMLSelectElement>('[data-testid="bulk-non-streaming-mode"]')
     expect(field.element.value).toBe('unchanged')
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     expect(adminAPI.accounts.bulkUpdate).not.toHaveBeenCalled()
 
-    await field.setValue('unsupported')
+    await field.setValue(mode)
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
-      extra: { supports_non_streaming: false }
+      extra: { supports_non_streaming: supportsNonStreaming }
     })
     wrapper.unmount()
   })

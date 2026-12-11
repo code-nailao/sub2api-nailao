@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -11,12 +12,38 @@ import (
 
 const nonStreamingUnsupportedCode = "non_streaming_not_supported"
 const nonStreamingUnsupportedMessage = "当前分组暂无支持非流式请求的账号"
+const nonStreamingGroupUnsupportedMessage = "当前分组不支持非流式请求"
 
-// respondNonStreamingSelectionError diagnoses the configured pool instead of
+// rejectGroupNonStreaming enforces the authenticated group before queueing or
+// choosing any upstream account. Service selectors enforce the effective group.
+func rejectGroupNonStreaming(c *gin.Context, apiKey *service.APIKey) bool {
+	if apiKey == nil {
+		return false
+	}
+	return respondGroupNonStreamingError(c, service.CheckTextGenerationStreamGroup(c.Request.Context(), apiKey.Group))
+}
+
+func respondGroupNonStreamingError(c *gin.Context, err error) bool {
+	if !errors.Is(err, service.ErrNonStreamingGroupUnsupported) {
+		return false
+	}
+	writeNonStreamingUnsupported(c, nonStreamingGroupUnsupportedMessage)
+	return true
+}
+
+func respondNonStreamingSelectionError(c *gin.Context, diag service.ModelAvailabilityDiagnoser, apiKey *service.APIKey, routingModel, platform string, err error) bool {
+	if c == nil || c.Request == nil || c.Writer.Written() || !nonStreamingSelectionUnsupported(c.Request.Context(), diag, apiKey, routingModel, platform, err) {
+		return false
+	}
+	writeNonStreamingUnsupported(c, nonStreamingUnsupportedMessage)
+	return true
+}
+
+// nonStreamingSelectionUnsupported diagnoses the configured pool instead of
 // inferring capability from exhausted/failed candidates or an upstream 400.
 // A busy compatible account must keep the existing retryable error.
-func respondNonStreamingSelectionError(c *gin.Context, diag service.ModelAvailabilityDiagnoser, apiKey *service.APIKey, routingModel, platform string, err error) bool {
-	if c == nil || c.Request == nil || c.Writer.Written() || !service.IsNonStreamingTextGeneration(c.Request.Context()) {
+func nonStreamingSelectionUnsupported(ctx context.Context, diag service.ModelAvailabilityDiagnoser, apiKey *service.APIKey, routingModel, platform string, err error) bool {
+	if !service.IsNonStreamingTextGeneration(ctx) {
 		return false
 	}
 	if !errors.Is(err, service.ErrNoAvailableAccounts) && !errors.Is(err, service.ErrNonStreamingAccountUnsupported) {
@@ -25,18 +52,27 @@ func respondNonStreamingSelectionError(c *gin.Context, diag service.ModelAvailab
 	if diag == nil || apiKey == nil || apiKey.GroupID == nil || strings.TrimSpace(routingModel) == "" {
 		return false
 	}
-	result := diag.DiagnoseModelAvailabilityForPlatform(c.Request.Context(), apiKey.GroupID, routingModel, platform)
+	result := diag.DiagnoseModelAvailabilityForPlatform(ctx, apiKey.GroupID, routingModel, platform)
 	if !result.NonStreamingUnsupported {
 		return false
 	}
 	// An administrator may have enabled a supporting account since the cached
 	// diagnosis. Never turn its current cooldown into a permanent client error.
-	result = diag.DiagnoseModelAvailabilityForPlatform(service.WithFreshNonStreamingDiagnosis(c.Request.Context()), apiKey.GroupID, routingModel, platform)
-	if !result.NonStreamingUnsupported {
+	result = diag.DiagnoseModelAvailabilityForPlatform(service.WithFreshNonStreamingDiagnosis(ctx), apiKey.GroupID, routingModel, platform)
+	return result.NonStreamingUnsupported
+}
+
+// respondGroupNonStreamingOrPriorFailure terminates selection for a blocked
+// group without replacing an upstream failure from an earlier attempt.
+func respondGroupNonStreamingOrPriorFailure(c *gin.Context, err error, prior *service.UpstreamFailoverError, writePrior func(*service.UpstreamFailoverError)) bool {
+	if !errors.Is(err, service.ErrNonStreamingGroupUnsupported) {
 		return false
 	}
-	writeNonStreamingUnsupported(c, nonStreamingUnsupportedMessage)
-	return true
+	if prior != nil {
+		writePrior(prior)
+		return true
+	}
+	return respondGroupNonStreamingError(c, err)
 }
 
 func writeNonStreamingUnsupported(c *gin.Context, message string) {

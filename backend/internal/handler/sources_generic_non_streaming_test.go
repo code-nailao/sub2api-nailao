@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,8 +34,18 @@ func (r *genericNonStreamingRepo) GetByID(_ context.Context, id int64) (*service
 	return nil, nil
 }
 
-func (r *genericNonStreamingRepo) ListModelAvailabilityCandidates(context.Context, *int64, []string, bool) ([]service.Account, error) {
-	return r.accounts, nil
+func (r *genericNonStreamingRepo) ListModelAvailabilityCandidates(_ context.Context, groupID *int64, platforms []string, includeGrouped bool) ([]service.Account, error) {
+	var accounts []service.Account
+	for _, account := range r.accounts {
+		if !slices.Contains(platforms, account.Platform) {
+			continue
+		}
+		if groupID != nil && !slices.Contains(account.GroupIDs, *groupID) || groupID == nil && !includeGrouped && len(account.GroupIDs) > 0 {
+			continue
+		}
+		accounts = append(accounts, account)
+	}
+	return accounts, nil
 }
 
 func TestGenericNonStreamingHandlersPreserveProtocol(t *testing.T) {
@@ -51,6 +62,23 @@ func TestGenericNonStreamingHandlersPreserveProtocol(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			group := &service.Group{ID: 1, Hydrated: true, Platform: tc.platform, Status: service.StatusActive}
+			makeContext := func(group *service.Group) (*gin.Context, *httptest.ResponseRecorder) {
+				c, rec := newGenericNonStreamingContext(group, tc.path, tc.body)
+				if tc.platform == service.PlatformGemini {
+					c.Params = gin.Params{{Key: "modelAction", Value: "/gemini-test:generateContent"}}
+				}
+				return c, rec
+			}
+			t.Run("group blocks before any slot", func(t *testing.T) {
+				blocked := *group
+				blocked.DisableNonStreaming = true
+				upstream := &compositePoolFakeUpstream{}
+				h := newGenericNonStreamingHandler(t, &blocked, &genericNonStreamingRepo{}, nil, upstream, noNonStreamingSlots(t))
+				c, rec := makeContext(&blocked)
+				tc.handle(h, c)
+				require.Empty(t, upstream.snapshot())
+				requireGroupNonStreamingResponse(t, rec, tc.platform == service.PlatformGemini)
+			})
 			unsupported := service.Account{ID: 2, Platform: tc.platform, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{group.ID}, Extra: map[string]any{service.SupportsNonStreamingExtraKey: false}}
 			for _, compatibleCooling := range []bool{false, true} {
 				name := "all explicitly unsupported"
@@ -71,10 +99,7 @@ func TestGenericNonStreamingHandlersPreserveProtocol(t *testing.T) {
 						snapshots = append(snapshots, &accounts[i])
 					}
 					h := newGenericNonStreamingHandler(t, group, &genericNonStreamingRepo{accounts: accounts}, snapshots, upstream, &fakeConcurrencyCache{})
-					c, rec := newGenericNonStreamingContext(group, tc.path, tc.body)
-					if tc.platform == service.PlatformGemini {
-						c.Params = gin.Params{{Key: "modelAction", Value: "/gemini-test:generateContent"}}
-					}
+					c, rec := makeContext(group)
 					tc.handle(h, c)
 					require.Empty(t, upstream.snapshot())
 					if compatibleCooling {
@@ -97,12 +122,13 @@ func TestGenericNonStreamingHandlersPreserveProtocol(t *testing.T) {
 }
 
 func TestGenericNonStreamingResponsesCompactionKeepsExistingRoute(t *testing.T) {
-	group := &service.Group{ID: 1, Hydrated: true, Platform: service.PlatformAnthropic, Status: service.StatusActive}
+	group := &service.Group{ID: 1, Hydrated: true, Platform: service.PlatformAnthropic, Status: service.StatusActive, DisableNonStreaming: true}
 	account := service.Account{ID: 2, Platform: group.Platform, Type: service.AccountTypeAPIKey,
 		Status: service.StatusActive, Schedulable: true, Priority: 1, Concurrency: 1, GroupIDs: []int64{group.ID},
 		Credentials: map[string]any{"api_key": "synthetic", "base_url": "https://example.invalid"},
 		Extra:       map[string]any{service.SupportsNonStreamingExtraKey: false}}
 	for _, tc := range []struct{ name, path, body string }{
+		{"streaming", "/v1/responses", `{"model":"claude-test","input":"test","stream":true}`},
 		{"legacy", "/v1/responses/compact", `{"model":"claude-test","input":"test"}`},
 		{"native v2", "/v1/responses", `{"model":"claude-test","stream":true,"input":[{"type":"message","role":"user","content":"test"},{"type":"compaction_trigger"}]}`},
 	} {
@@ -144,10 +170,12 @@ type genericNonStreamingWaitCache struct {
 	fakeConcurrencyCache
 	firstAttemptBlocked bool
 	onAcquire           func()
+	attempted           []int64
 	released            []int64
 }
 
 func (c *genericNonStreamingWaitCache) AcquireAccountSlot(_ context.Context, id int64, _ int, _ string) (bool, error) {
+	c.attempted = append(c.attempted, id)
 	if id == 2 {
 		if !c.firstAttemptBlocked {
 			c.firstAttemptBlocked = true
@@ -165,14 +193,19 @@ func (c *genericNonStreamingWaitCache) ReleaseAccountSlot(_ context.Context, id 
 
 func newGenericNonStreamingHandler(t *testing.T, group *service.Group, repo service.AccountRepository, accounts []*service.Account, upstream service.HTTPUpstream, cache service.ConcurrencyCache) *GatewayHandler {
 	t.Helper()
-	cfg := &config.Config{RunMode: config.RunModeSimple}
+	return newGenericNonStreamingHandlerWithGroupRepo(t, &fakeGroupRepo{group: group}, repo, accounts, upstream, cache)
+}
+
+func newGenericNonStreamingHandlerWithGroupRepo(t *testing.T, groups service.GroupRepository, repo service.AccountRepository, accounts []*service.Account, upstream service.HTTPUpstream, cache service.ConcurrencyCache) *GatewayHandler {
+	t.Helper()
+	cfg := &config.Config{RunMode: config.RunModeSimple, SimpleMode: config.SimpleModeConfig{GroupIsolation: true}}
 	cfg.Gateway.Scheduling.FallbackWaitTimeout = time.Second
 	cfg.Gateway.Scheduling.FallbackMaxWaiting = 2
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
 	slots := service.NewConcurrencyService(cache)
-	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: accounts}, nil, repo, nil, nil)
-	gw := service.NewGatewayService(repo, &fakeGroupRepo{group: group}, nil, nil, nil, nil, nil, nil, cfg,
+	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: accounts}, nil, repo, nil, cfg)
+	gw := service.NewGatewayService(repo, groups, nil, nil, nil, nil, nil, nil, cfg,
 		snapshot, slots, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	return &GatewayHandler{gatewayService: gw, billingCacheService: billing, cfg: cfg,
 		concurrencyHelper: NewConcurrencyHelper(slots, SSEPingFormatNone, 0)}

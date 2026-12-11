@@ -338,14 +338,14 @@ describe('EditAccountModal', () => {
 
   afterEach(() => vi.useRealTimers())
 
-  it('loads an account restriction and can explicitly restore non-streaming support', async () => {
+  it('shows the saved restriction as on and restores non-streaming support when turned off', async () => {
     const account = buildAccount()
     account.extra = { supports_non_streaming: false, upstream_request_id_header: 'X-Upstream-Request-ID' }
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
     const toggle = wrapper.get('[data-testid="account-non-streaming-toggle"]')
-    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(toggle.attributes('aria-checked')).toBe('true')
 
     await toggle.trigger('click')
     await wrapper.get('#edit-account-form').trigger('submit.prevent')

@@ -84,6 +84,9 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(service.WithTextGenerationStream(c.Request.Context(), false))
 	c.Request = c.Request.WithContext(pricingCtx)
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, model)
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 
@@ -134,6 +137,11 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("systemone.account_select_aborted_client_disconnected", zap.Error(err))
+				return
+			}
+			if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleFailoverExhausted(c, prior, service.PlatformTypeSafe, false)
+			}) {
 				return
 			}
 			if len(fs.FailedAccountIDs) == 0 {
@@ -199,8 +207,13 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 			continue
 		}
 		account = latest
-		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, "", accountRelease); checkErr != nil {
+		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, apiKey.GroupID, selectionGroupID(selection, apiKey.GroupID), "", accountRelease); checkErr != nil {
 			if failoverClientGone(c) {
+				return
+			}
+			if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleFailoverExhausted(c, prior, service.PlatformTypeSafe, false)
+			}) {
 				return
 			}
 			if reselect {

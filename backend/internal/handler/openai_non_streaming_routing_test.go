@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/testutil"
@@ -89,15 +90,21 @@ func TestOpenAIResponses_ImageToolDoesNotBypassNonStreamingPolicy(t *testing.T) 
 		ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
 		Status: service.StatusActive, Schedulable: true, Concurrency: 1,
 		GroupIDs: []int64{groupID},
-		Extra:    map[string]any{service.SupportsNonStreamingExtraKey: false},
+		Extra: map[string]any{
+			service.SupportsNonStreamingExtraKey:     false,
+			openai_compat.ExtraKeyResponsesSupported: true,
+		},
 	}
-	repo := &openAINonStreamingPoolRepo{openAIWSFailoverHandlerAccountRepoStub{accounts: []service.Account{streamOnly}}}
+	chatOnly := streamOnly
+	chatOnly.ID = 2
+	chatOnly.Extra = map[string]any{openai_compat.ExtraKeyResponsesSupported: false}
+	repo := &openAINonStreamingPoolRepo{openAIWSFailoverHandlerAccountRepoStub{accounts: []service.Account{streamOnly, chatOnly}}}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
 	cache := &concurrencyCacheMock{
 		acquireAccountSlotFn: func(context.Context, int64, int, string) (bool, error) {
-			t.Error("stream-only account was selected for a non-streaming Responses request")
+			t.Error("an incompatible account was selected for a non-streaming Responses request")
 			return true, nil
 		},
 	}

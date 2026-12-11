@@ -60,6 +60,10 @@ func TestSourcesNonStreamingRecheckUsesAuthoritativeCapability(t *testing.T) {
 	_, err = recheckTextGenerationStreamAccount(ctx, selected, repo)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrNonStreamingAccountUnsupported, "lookup failures are not evidence of missing support")
+	require.NotErrorIs(t, err, ErrNoAvailableAccounts, "lookup failures must not be mistaken for a missing row")
+	repo.account, repo.err = nil, ErrAccountNotFound
+	_, err = recheckTextGenerationStreamAccount(ctx, selected, repo)
+	require.ErrorIs(t, err, ErrNoAvailableAccounts, "a confirmed missing row allows pre-send reselection")
 }
 
 func TestSourcesNonStreamingDiagnosisSeparatesCapabilityAndCapacity(t *testing.T) {

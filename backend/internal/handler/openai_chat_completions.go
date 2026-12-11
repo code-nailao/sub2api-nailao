@@ -105,6 +105,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	setOpsRequestContext(c, reqModel, reqStream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIChat, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.openAISecurityAuditError(c, decision)
@@ -220,6 +223,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 				return
 			}
+			if respondGroupNonStreamingError(c, err) {
+				return
+			}
 			if len(failedAccountIDs) == nonStreamingVetoCount {
 				if respondNonStreamingSelectionError(c, h.gatewayService, apiKey, forwardModel, requestPlatform, err) {
 					return
@@ -327,7 +333,15 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 			continue
 		}
-		if slotResult == openAISlotAcquireNonStreamingVetoed {
+		if slotResult == openAISlotAcquireGroupNonStreamingVetoed {
+			if lastFailoverErr != nil {
+				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+			} else {
+				writeNonStreamingUnsupported(c, nonStreamingGroupUnsupportedMessage)
+			}
+			return
+		}
+		if slotResult == openAISlotAcquireNonStreamingVetoed || slotResult == openAISlotAcquireAccountUnavailable {
 			failedAccountIDs[account.ID] = struct{}{}
 			nonStreamingVetoCount++
 			continue

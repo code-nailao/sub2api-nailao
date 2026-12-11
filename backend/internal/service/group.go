@@ -18,6 +18,8 @@ type ReasoningEffortMapping = domain.ReasoningEffortMapping
 type DeepSeekToolsConfig = domain.DeepSeekToolsConfig
 
 type Group struct {
+	// DisableNonStreaming rejects non-streaming text generation for this group.
+	DisableNonStreaming          bool
 	RequestSpeedSelectionEnabled bool
 	DefaultRequestSpeedTier      string
 	AvailableRequestSpeedTiers   []string

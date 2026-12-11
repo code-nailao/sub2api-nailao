@@ -399,6 +399,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		pricingCtx = service.WithTextGenerationStream(pricingCtx, stream)
 	}
 	c.Request = c.Request.WithContext(pricingCtx)
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, modelName)
@@ -607,6 +610,15 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				reqLog.Info("gemini.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
+			if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				if cachedContentBinding != nil {
+					h.handleGeminiCachedContentFailoverExhausted(c, prior)
+				} else {
+					h.handleGeminiFailoverExhausted(c, prior)
+				}
+			}) {
+				return
+			}
 			if cachedContentBinding != nil {
 				if fs.LastFailoverErr != nil {
 					h.handleGeminiCachedContentFailoverExhausted(c, fs.LastFailoverErr)
@@ -749,8 +761,17 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			continue
 		}
 		account = latest
-		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, sessionKey, accountReleaseFunc); checkErr != nil {
+		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, apiKey.GroupID, selectionGroupID(selection, apiKey.GroupID), sessionKey, accountReleaseFunc); checkErr != nil {
 			if failoverClientGone(c) {
+				return
+			}
+			if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				if cachedContentBinding != nil {
+					h.handleGeminiCachedContentFailoverExhausted(c, prior)
+				} else {
+					h.handleGeminiFailoverExhausted(c, prior)
+				}
+			}) {
 				return
 			}
 			if cachedContentBinding != nil {

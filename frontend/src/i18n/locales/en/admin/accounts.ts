@@ -97,11 +97,11 @@ export default {
       schedulableDisabled: 'Scheduling disabled',
       failedToToggleSchedulable: 'Failed to toggle scheduling status',
       nonStreaming: {
-        label: 'Support non-streaming requests',
-        hint: 'When disabled, non-streaming text generation skips this account and uses another eligible account in the same group.',
+        label: 'Do not support non-streaming requests',
+        hint: 'Turn on to skip this account for non-streaming text generation and use another eligible account in the same group. Streaming requests are unaffected.',
         unchanged: 'Leave unchanged',
-        supported: 'Supported',
-        unsupported: 'Unsupported'
+        enableRestriction: 'Enable restriction',
+        disableRestriction: 'Disable restriction'
       },
       priorityQuick: {
         raise: 'Raise priority (value -1)',

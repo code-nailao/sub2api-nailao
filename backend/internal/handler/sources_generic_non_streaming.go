@@ -22,8 +22,8 @@ func (v genericStreamVetoes) withExcluded(excluded map[int64]struct{}) map[int64
 // recheck releases both resources reserved by selection if the account no
 // longer qualifies. A lookup failure is temporary and must never be treated as
 // positive evidence that the account lacks this capability.
-func (v *genericStreamVetoes) recheck(ctx context.Context, gw *service.GatewayService, account *service.Account, sessionKey string, release func()) (reselect bool, err error) {
-	_, err = gw.RecheckTextGenerationStreamAccount(ctx, account)
+func (v *genericStreamVetoes) recheck(ctx context.Context, gw *service.GatewayService, account *service.Account, authenticatedGroupID, effectiveGroupID *int64, sessionKey string, release func()) (reselect bool, err error) {
+	_, err = gw.RecheckTextGenerationStreamAccount(ctx, account, authenticatedGroupID, effectiveGroupID)
 	if err == nil {
 		return false, nil
 	}
@@ -44,7 +44,11 @@ func (v *genericStreamVetoes) recheck(ctx context.Context, gw *service.GatewaySe
 }
 
 func respondGenericNonStreamingSelectionError(c *gin.Context, ctx context.Context, gw *service.GatewayService, apiKey *service.APIKey, model, platform string, err error) bool {
-	if apiKey == nil || !service.IsNonStreamingTextGeneration(ctx) || !errors.Is(err, service.ErrNoAvailableAccounts) {
+	return respondGenericNonStreamingSelectionErrorOrPrior(c, ctx, gw, apiKey, model, platform, err, nil)
+}
+
+func respondGenericNonStreamingSelectionErrorOrPrior(c *gin.Context, ctx context.Context, gw *service.GatewayService, apiKey *service.APIKey, model, platform string, err error, writePrior func()) bool {
+	if c == nil || c.Request == nil || c.Writer.Written() || apiKey == nil || !service.IsNonStreamingTextGeneration(ctx) || !errors.Is(err, service.ErrNoAvailableAccounts) {
 		return false
 	}
 	ctx, group, model, platform := gw.ResolveNonStreamingDiagnosisScope(ctx, apiKey.GroupID, model, platform)
@@ -54,8 +58,20 @@ func respondGenericNonStreamingSelectionError(c *gin.Context, ctx context.Contex
 	if group != nil && group.ID != derefGroupID(apiKey.GroupID) {
 		apiKey = cloneAPIKeyWithGroup(apiKey, group)
 	}
-	request := c.Request
-	c.Request = request.WithContext(ctx)
-	defer func() { c.Request = request }()
-	return respondNonStreamingSelectionError(c, gw, apiKey, model, platform, err)
+	if !nonStreamingSelectionUnsupported(ctx, gw, apiKey, model, platform, err) {
+		return false
+	}
+	if writePrior != nil {
+		writePrior()
+	} else {
+		writeNonStreamingUnsupported(c, nonStreamingUnsupportedMessage)
+	}
+	return true
+}
+
+func selectionGroupID(selection *service.AccountSelectionResult, defaultID *int64) *int64 {
+	if selection != nil && selection.EffectiveGroup != nil {
+		return &selection.EffectiveGroup.ID
+	}
+	return defaultID
 }

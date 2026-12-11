@@ -3,7 +3,7 @@ import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Toggle from '@/components/common/Toggle.vue'
 
-const enabled = defineModel<boolean>({ required: true })
+const restricted = defineModel<boolean>({ required: true })
 const { t } = useI18n()
 const id = useId()
 </script>
@@ -15,7 +15,7 @@ const id = useId()
       <p :id="`${id}-hint`" class="input-hint">{{ t('admin.accounts.nonStreaming.hint') }}</p>
     </div>
     <Toggle
-      v-model="enabled"
+      v-model="restricted"
       :aria-labelledby="`${id}-label`"
       :aria-describedby="`${id}-hint`"
       data-testid="account-non-streaming-toggle"

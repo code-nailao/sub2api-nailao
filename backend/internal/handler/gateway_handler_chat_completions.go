@@ -106,6 +106,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(service.WithTextGenerationStream(c.Request.Context(), reqStream))
 	c.Request = c.Request.WithContext(pricingCtx)
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
@@ -234,6 +237,11 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("gateway.cc.account_select_aborted_client_disconnected", zap.Error(err))
+				return
+			}
+			if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleCCFailoverExhausted(c, prior, streamStarted)
+			}) {
 				return
 			}
 			if len(fs.FailedAccountIDs) == 0 {
@@ -386,8 +394,13 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			continue
 		}
 		account = latest
-		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, selectionSessionHash, accountReleaseFunc); checkErr != nil {
+		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, apiKey.GroupID, selectionGroupID(selection, schedAPIKey.GroupID), selectionSessionHash, accountReleaseFunc); checkErr != nil {
 			if failoverClientGone(c) {
+				return
+			}
+			if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleCCFailoverExhausted(c, prior, streamStarted)
+			}) {
 				return
 			}
 			if reselect {

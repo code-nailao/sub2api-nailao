@@ -229,6 +229,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required")
 		return
 	}
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 	if !compositeTargetPlatformResolved(c, apiKey, reqModel) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by composite groups")
 		return
@@ -363,6 +366,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					reqLog.Info("gateway.account_select_aborted_client_disconnected", zap.Error(err))
 					return
 				}
+				if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+					h.handleFailoverExhausted(c, prior, service.PlatformGemini, streamStarted)
+				}) {
+					return
+				}
 				if len(fs.FailedAccountIDs) == 0 {
 					if fs.LastFailoverErr == nil && respondGenericNonStreamingSelectionError(c, c.Request.Context(), h.gatewayService, apiKey, reqModel, service.PlatformGemini, err) {
 						return
@@ -495,8 +503,13 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				continue
 			}
 			account = latest
-			if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, sessionKey, accountReleaseFunc); checkErr != nil {
+			if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, apiKey.GroupID, selectionGroupID(selection, apiKey.GroupID), sessionKey, accountReleaseFunc); checkErr != nil {
 				if failoverClientGone(c) {
+					return
+				}
+				if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+					h.handleFailoverExhausted(c, prior, service.PlatformGemini, streamStarted)
+				}) {
 					return
 				}
 				if reselect {
@@ -666,6 +679,18 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		fallbackGroupID = apiKey.Group.FallbackGroupIDOnInvalidRequest
 	}
 	fallbackUsed := false
+	var writeFallbackCause func()
+	respondNonStreamingGroupVeto := func(err error, prior *service.UpstreamFailoverError) bool {
+		// The fallback starts with a fresh FailoverState. Until it reaches an
+		// upstream, a group veto must keep the error that triggered the fallback.
+		if prior == nil && writeFallbackCause != nil && errors.Is(err, service.ErrNonStreamingGroupUnsupported) {
+			writeFallbackCause()
+			return true
+		}
+		return respondGroupNonStreamingOrPriorFailure(c, err, prior, func(prior *service.UpstreamFailoverError) {
+			h.handleFailoverExhausted(c, prior, platform, streamStarted)
+		})
+	}
 
 	// composite 账号池请求状态（B1：generic Messages 循环池化）。池激活判定与
 	// generic 调度器共用同一谓词（ctx 携带候选池且无 resolved 平台）；非池请求
@@ -748,8 +773,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					reqLog.Info("gateway.account_select_aborted_client_disconnected", zap.Error(err))
 					return
 				}
+				if respondNonStreamingGroupVeto(err, fs.LastFailoverErr) {
+					return
+				}
 				if len(fs.FailedAccountIDs) == 0 {
-					if fs.LastFailoverErr == nil && respondGenericNonStreamingSelectionError(c, selectCtx, h.gatewayService, schedAPIKey, schedReqModel, platform, err) {
+					if fs.LastFailoverErr == nil && respondGenericNonStreamingSelectionErrorOrPrior(c, selectCtx, h.gatewayService, schedAPIKey, schedReqModel, platform, err, writeFallbackCause) {
 						return
 					}
 					cls := classifyNoAccountErrorFromGin(c, h.gatewayService, currentAPIKey, reqModel, reqModel, platform)
@@ -1052,12 +1080,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			attemptParsedReq.OnUpstreamAccepted = queueRelease
 			// ===== 用户消息串行队列 END =====
 
-			if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, sessionKey, accountReleaseFunc); checkErr != nil {
+			if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, apiKey.GroupID, selectionGroupID(selection, schedAPIKey.GroupID), sessionKey, accountReleaseFunc); checkErr != nil {
 				if queueRelease != nil {
 					queueRelease()
 				}
 				delete(sessionSlotAccounts, account.ID)
 				if failoverClientGone(c) {
+					return
+				}
+				if respondNonStreamingGroupVeto(checkErr, fs.LastFailoverErr) {
 					return
 				}
 				if reselect {
@@ -1255,6 +1286,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 
 				var promptTooLongErr *service.PromptTooLongError
 				if errors.As(err, &promptTooLongErr) {
+					writePromptTooLong := func() {
+						_ = h.antigravityGatewayService.WriteMappedClaudeError(c, account, promptTooLongErr.StatusCode, promptTooLongErr.RequestID, promptTooLongErr.Body)
+					}
 					reqLog.Warn("gateway.prompt_too_long_from_antigravity",
 						zap.Any("current_group_id", currentAPIKey.GroupID),
 						zap.Any("fallback_group_id", fallbackGroupID),
@@ -1264,7 +1298,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						fallbackGroup, err := h.gatewayService.ResolveGroupByID(c.Request.Context(), *fallbackGroupID)
 						if err != nil {
 							reqLog.Warn("gateway.resolve_fallback_group_failed", zap.Int64("fallback_group_id", *fallbackGroupID), zap.Error(err))
-							_ = h.antigravityGatewayService.WriteMappedClaudeError(c, account, promptTooLongErr.StatusCode, promptTooLongErr.RequestID, promptTooLongErr.Body)
+							writePromptTooLong()
 							return
 						}
 						if fallbackGroup.Platform != service.PlatformAnthropic ||
@@ -1275,7 +1309,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 								zap.String("fallback_platform", fallbackGroup.Platform),
 								zap.String("fallback_subscription_type", fallbackGroup.SubscriptionType),
 							)
-							_ = h.antigravityGatewayService.WriteMappedClaudeError(c, account, promptTooLongErr.StatusCode, promptTooLongErr.RequestID, promptTooLongErr.Body)
+							writePromptTooLong()
+							return
+						}
+						if service.CheckTextGenerationStreamGroup(c.Request.Context(), fallbackGroup) != nil {
+							writePromptTooLong()
 							return
 						}
 						fallbackAPIKey := cloneAPIKeyWithGroup(apiKey, fallbackGroup)
@@ -1296,6 +1334,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						poolDenials = newCompositePoolPlatformDenials()
 						channelMapping, _ = h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), currentAPIKey.GroupID, reqModel)
 						fallbackUsed = true
+						writeFallbackCause = writePromptTooLong
 						retryWithFallback = true
 						// 原分组账号已确定性失败（prompt too long），先释放其会话注册再走兜底分组
 						for _, acc := range sessionSlotAccounts {
@@ -1304,7 +1343,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						sessionSlotAccounts = make(map[int64]*service.Account)
 						break
 					}
-					_ = h.antigravityGatewayService.WriteMappedClaudeError(c, account, promptTooLongErr.StatusCode, promptTooLongErr.RequestID, promptTooLongErr.Body)
+					writePromptTooLong()
 					return
 				}
 				var failoverErr *service.UpstreamFailoverError

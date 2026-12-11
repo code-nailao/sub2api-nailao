@@ -6,6 +6,14 @@ import (
 	"time"
 )
 
+type openAINonStreamingDiagnosisEndpointKey struct{}
+
+// WithOpenAINonStreamingDiagnosisEndpoint keeps the capability check on the
+// error path scoped to the endpoint required by the scheduler.
+func WithOpenAINonStreamingDiagnosisEndpoint(ctx context.Context, capability OpenAIEndpointCapability) context.Context {
+	return context.WithValue(ctx, openAINonStreamingDiagnosisEndpointKey{}, capability)
+}
+
 // DiagnoseModelAvailabilityForPlatform reports whether the requested model
 // is configured to be served by any persistently eligible OpenAI-compatible
 // account in the group for the given platform (e.g. PlatformOpenAI,
@@ -52,12 +60,18 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		queryGroupID = nil
 		includeGrouped = true
 	}
+	nonStreamingEndpoint, _ := ctx.Value(openAINonStreamingDiagnosisEndpointKey{}).(OpenAIEndpointCapability)
+	requiredCapability := nonStreamingEndpoint
+	if requiredCapability == "" {
+		requiredCapability = OpenAIEndpointCapabilityChatCompletions
+	}
 	key := modelAvailabilityDiagnosisCacheKey{
-		platform:   cachePlatform,
-		model:      requestedModel,
-		noGroup:    queryGroupID == nil,
-		grouped:    includeGrouped,
-		contextKey: modelAvailabilityDiagnosisContextKey(ctx),
+		platform:             cachePlatform,
+		model:                requestedModel,
+		noGroup:              queryGroupID == nil,
+		grouped:              includeGrouped,
+		contextKey:           modelAvailabilityDiagnosisContextKey(ctx),
+		nonStreamingEndpoint: nonStreamingEndpoint,
 	}
 	if queryGroupID != nil {
 		key.groupID = *queryGroupID
@@ -102,7 +116,7 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 			}
 			if supported {
 				diag.HasModelSupport = true
-				if !accounts[i].IsOpenAICompatible() || accounts[i].SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions) {
+				if (nonStreamingEndpoint == "" && !accounts[i].IsOpenAICompatible()) || accounts[i].SupportsOpenAIEndpointCapability(requiredCapability) {
 					hasTextGenerationSupport = true
 					if accounts[i].SupportsNonStreaming() {
 						hasNonStreamingSupport = true

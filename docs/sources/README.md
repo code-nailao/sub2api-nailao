@@ -17,6 +17,7 @@
 - [EXTENSIONS.md](EXTENSIONS.md)：从旧私有分支迁移时的保留与退出范围。
 - [MODEL-PLAZA-PRICING.md](MODEL-PLAZA-PRICING.md)：独立币种参考价、管理员维护和完整价格下载。
 - [MEDIA-ENGINE.md](MEDIA-ENGINE.md)：媒体引擎持久图片任务的状态机、资金边界与运行配置。
+- [NON-STREAMING-ROUTING.md](NON-STREAMING-ROUTING.md)：分组与账号的非流式限制、默认兼容、组内调度和错误语义。
 - [PARITY.md](PARITY.md)：保留能力的逐项验收场景。
 - [PAYMENT-IMPLEMENTATION.md](PAYMENT-IMPLEMENTATION.md)：原生 BEpusdt 支付、唯一付款凭证与旧单恢复。
 - [PAYMENT-NETWORK-ICONS.md](PAYMENT-NETWORK-ICONS.md)：支付网络官方图标来源与使用边界。
@@ -24,7 +25,6 @@
 - [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：本地主题色与深浅色偏好。
 - [UPSTREAM-BALANCE.md](UPSTREAM-BALANCE.md)：用个人访问令牌查询上游账号余额。
 - [UPSTREAM-DIFF.md](UPSTREAM-DIFF.md)：全仓与原版的路径对照方法。
-- [NON-STREAMING-ROUTING.md](NON-STREAMING-ROUTING.md)：账号非流式文本生成能力、同组路由与错误语义。
 - [WORKSPACE.md](WORKSPACE.md)：分支、工作区与文档分工。
 
 ## 扩展模块

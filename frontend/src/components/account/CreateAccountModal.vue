@@ -3388,7 +3388,7 @@
         :platform="form.platform"
         :type="form.type"
       />
-      <AccountNonStreamingField v-model="supportsNonStreaming" />
+      <AccountNonStreamingField v-model="nonStreamingRestricted" />
 
       <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div>
@@ -4463,14 +4463,14 @@ const oauthStepTitle = computed(() => {
 // 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const deepSeekToolSettings = ref(deepSeekToolAccountForm())
 const upstreamRequestIdHeader = ref('')
-const supportsNonStreaming = ref(true)
+const nonStreamingRestricted = ref(false)
 const withAccountRoutingExtra = (extra?: Record<string, unknown>): Record<string, unknown> | undefined => {
   const name = upstreamRequestIdHeader.value.trim()
-  if (!name && supportsNonStreaming.value) return extra
+  if (!name && !nonStreamingRestricted.value) return extra
   return {
     ...extra,
     ...(name ? { upstream_request_id_header: name } : {}),
-    ...(!supportsNonStreaming.value ? { supports_non_streaming: false } : {})
+    ...(nonStreamingRestricted.value ? { supports_non_streaming: false } : {})
   }
 }
 
@@ -5972,7 +5972,7 @@ const resetForm = () => {
   apiKeyValue.value = ''
   deepSeekToolSettings.value = deepSeekToolAccountForm()
   upstreamRequestIdHeader.value = ''
-  supportsNonStreaming.value = true
+  nonStreamingRestricted.value = false
   upstreamBillingAutoProbeEnabled.value = true
   upstreamGroupSyncEnabled.value = false
   createSchedulingThresholdOverrideEnabled.value = false

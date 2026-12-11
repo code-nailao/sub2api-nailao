@@ -2233,6 +2233,11 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+	if !requireCompact && requiredImageCapability == "" {
+		if err := s.checkTextGenerationSelectionGroup(ctx, groupID); err != nil {
+			return nil, OpenAIAccountScheduleDecision{}, err
+		}
+	}
 	ctx = withRequestSpeedCompactRouting(ctx, requireCompact)
 	if err := s.validatePreviousResponseTextGenerationStream(ctx, groupID, previousResponseID); err != nil {
 		return nil, OpenAIAccountScheduleDecision{}, err

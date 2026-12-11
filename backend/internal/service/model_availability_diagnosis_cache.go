@@ -29,13 +29,16 @@ const (
 // context-independent diagnoses; it carries the request-scoped inputs that
 // the generic (Anthropic/Gemini) support check reads, so a cached result is
 // never reused under a different composite-route or thinking configuration.
+// nonStreamingEndpoint scopes the capability diagnosis when an OpenAI request
+// requires a specific upstream endpoint.
 type modelAvailabilityDiagnosisCacheKey struct {
-	platform   string
-	model      string
-	groupID    int64
-	noGroup    bool
-	grouped    bool
-	contextKey string
+	platform             string
+	model                string
+	groupID              int64
+	noGroup              bool
+	grouped              bool
+	contextKey           string
+	nonStreamingEndpoint OpenAIEndpointCapability
 }
 
 func (k modelAvailabilityDiagnosisCacheKey) singleflightKey() string {
@@ -43,6 +46,7 @@ func (k modelAvailabilityDiagnosisCacheKey) singleflightKey() string {
 		strconv.Quote(k.platform),
 		strconv.Quote(k.model),
 		strconv.Quote(k.contextKey),
+		strconv.Quote(string(k.nonStreamingEndpoint)),
 		strconv.FormatInt(k.groupID, 10),
 		strconv.FormatBool(k.noGroup),
 		strconv.FormatBool(k.grouped),

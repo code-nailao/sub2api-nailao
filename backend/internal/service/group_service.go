@@ -72,6 +72,7 @@ type CreateGroupRequest struct {
 	Description          string   `json:"description"`
 	RateMultiplier       float64  `json:"rate_multiplier"`
 	IsExclusive          bool     `json:"is_exclusive"`
+	DisableNonStreaming  bool     `json:"disable_non_streaming"`
 	AllowImageGeneration bool     `json:"allow_image_generation"`
 	ImageCountBilling    bool     `json:"image_count_billing"`
 	ImageRateIndependent bool     `json:"image_rate_independent"`
@@ -85,6 +86,7 @@ type UpdateGroupRequest struct {
 	RateMultiplier       *float64 `json:"rate_multiplier"`
 	IsExclusive          *bool    `json:"is_exclusive"`
 	Status               *string  `json:"status"`
+	DisableNonStreaming  *bool    `json:"disable_non_streaming"`
 	AllowImageGeneration *bool    `json:"allow_image_generation"`
 	ImageCountBilling    *bool    `json:"image_count_billing"`
 	ImageRateIndependent *bool    `json:"image_rate_independent"`
@@ -135,6 +137,7 @@ func (s *GroupService) Create(ctx context.Context, req CreateGroupRequest) (*Gro
 		Platform:               PlatformAnthropic,
 		RateMultiplier:         req.RateMultiplier,
 		IsExclusive:            req.IsExclusive,
+		DisableNonStreaming:    req.DisableNonStreaming,
 		Status:                 StatusActive,
 		SubscriptionType:       SubscriptionTypeStandard,
 		UpstreamRejectionPrice: DefaultUpstreamRejectionPrice,
@@ -210,6 +213,9 @@ func (s *GroupService) Update(ctx context.Context, id int64, req UpdateGroupRequ
 		group.IsExclusive = *req.IsExclusive
 	}
 
+	if req.DisableNonStreaming != nil {
+		group.DisableNonStreaming = *req.DisableNonStreaming
+	}
 	if req.Status != nil {
 		group.Status = *req.Status
 	}

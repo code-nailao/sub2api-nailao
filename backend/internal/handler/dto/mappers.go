@@ -151,6 +151,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 	}
 	out := &AdminGroup{
 		Group:                       groupFromServiceBase(g),
+		DisableNonStreaming:         g.DisableNonStreaming,
 		ForceOpenAIFast:             g.ForceOpenAIFast,
 		OpenAIServiceTierPolicy:     g.OpenAIServiceTierPolicy,
 		ForceOpenAIUltrafast:        g.ForceOpenAIUltrafast,

@@ -988,6 +988,10 @@ export default {
       optionalDescription: 'Optional description',
       platformHint: 'Select the platform this group is associated with',
       platformNotEditable: 'Platform cannot be changed after creation',
+      nonStreaming: {
+        label: 'Disable non-streaming requests',
+        hint: 'When enabled, this group rejects non-streaming generation requests. Otherwise, routing follows account capabilities.'
+      },
       saving: 'Saving...',
       noGroups: 'No groups yet',
       noGroupsDescription: 'Create a group to better manage API keys and rates.',

@@ -1802,11 +1802,11 @@ const priority = ref(1)
 const rateMultiplier = ref(1)
 const status = ref<'active' | 'inactive'>('active')
 const groupIds = ref<number[]>([])
-const nonStreamingMode = ref<'unchanged' | 'supported' | 'unsupported'>('unchanged')
+const nonStreamingMode = ref<'unchanged' | 'restrict' | 'allow'>('unchanged')
 const nonStreamingModeOptions = computed(() => [
   { value: 'unchanged', label: t('admin.accounts.nonStreaming.unchanged') },
-  { value: 'supported', label: t('admin.accounts.nonStreaming.supported') },
-  { value: 'unsupported', label: t('admin.accounts.nonStreaming.unsupported') }
+  { value: 'restrict', label: t('admin.accounts.nonStreaming.enableRestriction') },
+  { value: 'allow', label: t('admin.accounts.nonStreaming.disableRestriction') }
 ])
 const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
@@ -2089,7 +2089,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   }
 
   if (nonStreamingMode.value !== 'unchanged') {
-    ensureExtra().supports_non_streaming = nonStreamingMode.value === 'supported'
+    ensureExtra().supports_non_streaming = nonStreamingMode.value === 'allow'
   }
 
   if (enableBaseUrl.value) {

@@ -264,7 +264,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     wrapper.unmount()
   })
 
-  it('keeps non-streaming available by default and can opt out when creating an API key account', async () => {
+  it('leaves the non-streaming restriction off by default and saves it when enabled', async () => {
     const defaultAccount = await submitApiKeyAccount('openai')
     expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('supports_non_streaming')
     defaultAccount.unmount()
@@ -276,7 +276,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('[data-tour="account-form-name"]').setValue('Streaming-only account')
     await wrapper.get('form input[type="password"]').setValue('synthetic-key')
     const toggle = wrapper.get('[data-testid="account-non-streaming-toggle"]')
-    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(toggle.attributes('aria-checked')).toBe('false')
     await toggle.trigger('click')
     await wrapper.get('#create-account-form').trigger('submit.prevent')
     await flushPromises()
