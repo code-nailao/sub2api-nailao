@@ -17,7 +17,7 @@
               <span class="relative flex h-2 w-2 shrink-0">
                 <span
                   class="relative inline-flex h-2 w-2 rounded-full"
-                  :class="loadError ? 'bg-gray-400' : statisticsDelayed ? 'bg-amber-500' : displayedCoverage?.data_through ? 'bg-emerald-500' : 'bg-gray-400'"
+                  :class="loadError ? 'bg-gray-400' : displayedCoverage?.data_through ? 'bg-emerald-500' : 'bg-gray-400'"
                 ></span>
               </span>
               <span v-if="refreshing" class="inline-flex items-center gap-1 text-teal-600 dark:text-teal-300">
@@ -28,9 +28,6 @@
                 {{ t('channelMonitorV2.updatedTo', { time: formatTime(displayedCoverage.data_through) }) }}
               </span>
               <span v-else class="text-gray-400">{{ t('common.loading') }}</span>
-              <span v-if="statisticsDelayed && !loadError" class="badge badge-warning" role="status" data-testid="monitor-statistics-delayed">
-                {{ t('channelMonitorV2.statisticsDelayed', { minutes: Math.ceil(displayedLagSeconds / 60) }) }}
-              </span>
               <span
                 v-if="snapshot && !snapshot.coverage.coverage_complete && !bootstrapActive"
                 class="badge badge-warning"
@@ -517,7 +514,7 @@
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
+import { useDocumentVisibility } from '@vueuse/core'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
@@ -633,17 +630,8 @@ let sequence = 0
 let autoRefreshTimer: number | null = null
 let disposed = false
 const visibility = useDocumentVisibility()
-const readAt = ref(Date.now())
-const clock = ref(Date.now())
-useIntervalFn(() => { clock.value = Date.now() }, 15_000)
 const displayedCoverage = computed(() => trendView.value === 'line' && isAdmin.value
   ? snapshot.value?.coverage : matrix.value?.coverage ?? snapshot.value?.coverage)
-const displayedLagSeconds = computed(() => {
-  const lag = displayedCoverage.value?.aggregation_lag_seconds ?? 0
-  return Math.max(0, lag + (clock.value - readAt.value) / 1000)
-})
-const statisticsDelayed = computed(() => Boolean(displayedCoverage.value?.data_through) &&
-  displayedLagSeconds.value > (snapshot.value?.config.refresh_interval_seconds || 300) + 60)
 
 
 const hasDimensionFilter = computed(
@@ -807,7 +795,6 @@ async function loadMetrics(signal?: AbortSignal, id = sequence) {
   snapshot.value = nextSnapshot
   matrix.value = nextMatrix
   loadError.value = false
-  readAt.value = clock.value = Date.now()
   scheduleAutoRefresh()
   if (isAdmin.value && (trendView.value !== 'cards' || detailsExpanded.value)) await loadTab(signal, id)
 }
@@ -1047,7 +1034,6 @@ watch(showUserRanking, (allowed) => {
 })
 watch(visibility, visible => {
   if (visible === 'visible') {
-    clock.value = Date.now()
     scheduleAutoRefresh()
     void reload(true)
   } else {

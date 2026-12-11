@@ -63,7 +63,6 @@ export default {
 },
     title: '渠道状态',
     updating: '正在更新数据',
-    statisticsDelayed: '统计延迟约 {minutes} 分钟',
     updatedTo: '数据覆盖至 {time}',
     partialCoverage: '部分历史覆盖',
     bootstrap: {
