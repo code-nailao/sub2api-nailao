@@ -447,11 +447,21 @@ func getOpenAIGroupIDFromContext(c *gin.Context) int64 {
 // SelectAccountByPreviousResponseID 按 previous_response_id 命中账号粘连。
 // 未命中或账号不可用时返回 (nil, nil)，由调用方继续走常规调度。
 // ValidatePreviousResponseRequestSpeed prevents a saved response chain from
-// being silently moved to the other supplier credential after a Key changes
-// speed. Keep the binding: the caller must start a new conversation instead.
+// continuing through a supplier credential incompatible with the current
+// tier policy. Keep the binding: the caller must start a new conversation.
 func (s *OpenAIGatewayService) ValidatePreviousResponseRequestSpeed(ctx context.Context, groupID *int64, previousResponseID string) error {
-	if RequestSpeedFromContext(ctx) == "" || strings.TrimSpace(previousResponseID) == "" {
+	previousResponseID = strings.TrimSpace(previousResponseID)
+	fixedSpeed := RequestSpeedFromContext(ctx) != ""
+	standardGroup := openAIForcedStandardGroupFromContext(ctx)
+	if previousResponseID == "" || (!fixedSpeed && standardGroup == nil) {
 		return nil
+	}
+	trustedGroupID := RequestSpeedGroupIDFromContext(ctx)
+	if standardGroup != nil {
+		trustedGroupID = standardGroup.ID
+	}
+	if trustedGroupID <= 0 || (groupID != nil && *groupID != trustedGroupID) {
+		return ErrRequestSpeedContinuationMismatch
 	}
 	if s == nil {
 		return ErrRequestSpeedContinuationMismatch
@@ -460,18 +470,16 @@ func (s *OpenAIGatewayService) ValidatePreviousResponseRequestSpeed(ctx context.
 	if store == nil {
 		return ErrRequestSpeedContinuationMismatch
 	}
-	boundGroupID := derefGroupID(groupID)
-	if groupID == nil {
-		boundGroupID = RequestSpeedGroupIDFromContext(ctx)
-	}
-	if boundGroupID <= 0 || boundGroupID != RequestSpeedGroupIDFromContext(ctx) {
-		return ErrRequestSpeedContinuationMismatch
-	}
-	accountID, err := store.GetResponseAccount(ctx, boundGroupID, strings.TrimSpace(previousResponseID))
+	accountID, err := store.GetResponseAccount(ctx, trustedGroupID, previousResponseID)
 	if err != nil {
 		return ErrRequestSpeedContinuationMismatch
 	}
 	if accountID <= 0 {
+		if !fixedSpeed {
+			// Standard only rejects a known incompatible owner. Existing unbound
+			// continuations keep the ordinary Responses behavior.
+			return nil
+		}
 		// The supplier's continuation belongs to credentials, not merely a
 		// group. A missing/expired binding cannot authorize moving it to a
 		// different fixed-tier Key, even when no mismatch is observable.

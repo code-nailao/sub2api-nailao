@@ -204,6 +204,46 @@ func TestForceStandardRejectsFixedMappingsBeforeForward(t *testing.T) {
 	require.NotNil(t, blocked, "a stale fixed-tier context is rejected before resolution")
 }
 
+func TestForceStandardContinuationCannotLeaveFixedAccount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	group := forcedStandardTestGroup(PlatformOpenAI)
+	ctx := context.WithValue(context.Background(), ctxkey.Group, group)
+	oldFixed := fixedSpeedWSAccount(RequestSpeedFast)
+	oldFixed.GroupIDs = []int64{group.ID}
+	oldFixed.RequestSpeedTiersByGroup = map[string][]string{fmt.Sprint(group.ID): {RequestSpeedFast}}
+	standard := passthroughLifecycleAccount()
+	standard.GroupIDs = []int64{group.ID}
+	store := NewOpenAIWSStateStore(nil)
+	upstream := &httpUpstreamRecorder{}
+	svc := &OpenAIGatewayService{
+		accountRepo:  stubOpenAIAccountRepo{accounts: []Account{*oldFixed, *standard}},
+		httpUpstream: upstream, openaiWSStateStore: store,
+	}
+	require.NoError(t, store.BindResponseAccount(ctx, group.ID, "resp_old_fixed", oldFixed.ID, time.Hour))
+	require.NoError(t, store.BindResponseAccount(ctx, group.ID, "resp_current_standard", standard.ID, time.Hour))
+
+	selection, _, err := svc.SelectAccountWithScheduler(ctx, &group.ID, "resp_old_fixed", "", "gpt-6.1-sol",
+		map[int64]struct{}{oldFixed.ID: {}}, OpenAIUpstreamTransportAny, false)
+	require.ErrorIs(t, err, ErrRequestSpeedContinuationMismatch)
+	require.Nil(t, selection, "do not replace the previous owner with the otherwise eligible standard account")
+	require.ErrorIs(t, svc.ValidatePreviousResponseRequestSpeed(ctx, nil, "resp_old_fixed"), ErrRequestSpeedContinuationMismatch)
+	require.NoError(t, svc.ValidatePreviousResponseRequestSpeed(ctx, &group.ID, "resp_current_standard"))
+	require.NoError(t, svc.ValidatePreviousResponseRequestSpeed(ctx, &group.ID, "resp_externally_owned"))
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	body := []byte(`{"model":"gpt-6.1-sol","previous_response_id":"resp_old_fixed","input":"continue"}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)).WithContext(ctx)
+	result, err := svc.Forward(ctx, c, standard, body)
+	require.ErrorIs(t, err, ErrRequestSpeedContinuationMismatch)
+	require.Nil(t, result)
+	require.Equal(t, http.StatusConflict, recorder.Code)
+	require.Empty(t, upstream.bodies)
+	owner, err := store.GetResponseAccount(ctx, group.ID, "resp_old_fixed")
+	require.NoError(t, err)
+	require.Equal(t, oldFixed.ID, owner)
+}
+
 func TestForceStandardKeepsOutboundTierOnInterruptedStream(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := forcedStandardTestContext(PlatformOpenAI)
@@ -370,4 +410,54 @@ func TestForceStandardAdminMutualExclusionAndDuplicate(t *testing.T) {
 	tier, _, blocked := (&OpenAIGatewayService{}).resolveOpenAIRequestServiceTier(legacyCtx, &Account{Platform: PlatformOpenAI}, "gpt-4o", "default")
 	require.Nil(t, blocked)
 	require.Equal(t, "priority", tier)
+}
+
+func TestForceStandardRechecksCompactFallbackModel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name                      string
+		passthrough, streamingErr bool
+	}{
+		{"http rejection", false, false},
+		{"stream termination", false, true},
+		{"passthrough http rejection", true, false},
+		{"passthrough stream termination", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := forcedStandardTestContext(PlatformOpenAI)
+			body := []byte(`{"model":"gpt-5.5","stream":true,"service_tier":"priority","instructions":"compact-test","input":[{"type":"compaction_trigger"}]}`)
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body)).WithContext(ctx)
+			c.Request.Header.Set("Content-Type", "application/json")
+			MarkOpenAINativeCompactionV2(c)
+			failure, status, contentType := `{"error":{"code":"context_length_exceeded","message":"context window exceeded"}}`, http.StatusBadRequest, "application/json"
+			if tc.streamingErr {
+				failure = "event: response.failed\n" + `data: {"type":"response.failed","response":{"status":"failed","error":{"code":"context_length_exceeded","message":"context window exceeded"}}}` + "\n\n"
+				status, contentType = http.StatusOK, "text/event-stream"
+			}
+			upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: status,
+				Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(failure))}}
+			svc := newOpenAIGatewayServiceWithSettings(t, &OpenAIFastPolicySettings{Rules: []OpenAIFastPolicyRule{{
+				ServiceTier: OpenAIFastTierAny, Scope: BetaPolicyScopeAll,
+				Action: BetaPolicyActionPass, ModelWhitelist: []string{"gpt-5.5"},
+				FallbackAction: BetaPolicyActionBlock, FallbackErrorMessage: "compact fallback model blocked",
+			}}})
+			svc.cfg = &config.Config{Gateway: config.GatewayConfig{OpenAICompactModel: "gpt-5.4"}}
+			svc.httpUpstream = upstream
+			account, _ := compactFallbackManagedProxyAccount()
+			if tc.passthrough {
+				account.Extra = map[string]any{"openai_passthrough": true}
+			}
+			result, err := svc.Forward(ctx, c, account, body)
+			var blocked *OpenAIFastBlockedError
+			require.ErrorAs(t, err, &blocked)
+			require.Equal(t, "compact fallback model blocked", blocked.Message)
+			require.Nil(t, result)
+			require.Equal(t, http.StatusForbidden, recorder.Code)
+			require.Len(t, upstream.bodies, 1, "blocked fallback must never reach upstream")
+			require.Equal(t, "gpt-5.5", gjson.GetBytes(upstream.lastBody, "model").String())
+			require.Equal(t, "default", gjson.GetBytes(upstream.lastBody, "service_tier").String())
+		})
+	}
 }

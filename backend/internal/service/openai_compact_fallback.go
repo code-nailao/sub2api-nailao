@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -268,7 +269,22 @@ func (s *OpenAIGatewayService) prepareOpenAICompactFallbackRetry(
 	return retryBody, fallbackModel, true
 }
 
+// Only explicitly standard groups re-evaluate the global rule against the
+// fallback model. This runs after the existing definitive-rejection check.
+func (s *OpenAIGatewayService) applyOpenAICompactFallbackTierPolicy(ctx context.Context, c *gin.Context, account *Account, model string, body []byte) ([]byte, error) {
+	if openAIForcedStandardGroup(ctx, account) == nil {
+		return body, nil
+	}
+	checked, err := s.applyOpenAIFastPolicyToBody(ctx, account, model, body)
+	var blocked *OpenAIFastBlockedError
+	if errors.As(err, &blocked) {
+		writeOpenAIFastPolicyBlockedResponse(c, blocked)
+	}
+	return checked, err
+}
+
 func (s *OpenAIGatewayService) applyOpenAIPassthroughCompactFallbackFromSignal(
+	ctx context.Context,
 	c *gin.Context,
 	account *Account,
 	requestedModel string,
@@ -276,16 +292,23 @@ func (s *OpenAIGatewayService) applyOpenAIPassthroughCompactFallbackFromSignal(
 	err error,
 	alreadyRetried bool,
 	resp *http.Response,
-) ([]byte, string, bool) {
+) ([]byte, string, bool, error) {
 	signal, ok := asOpenAICompactFallbackSignal(err)
 	if !ok {
-		return body, "", false
+		return body, "", false, nil
 	}
 	retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 		c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, alreadyRetried,
 	)
 	if !retry {
-		return body, "", false
+		return body, "", false, nil
+	}
+	checked, policyErr := s.applyOpenAICompactFallbackTierPolicy(ctx, c, account, fallbackModel, retryBody)
+	if policyErr != nil {
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return body, "", false, policyErr
 	}
 	s.appendOpenAICompactFallbackRetryOps(c, account, resp, signal.payload, signal.message, true)
 	if resp != nil && resp.Body != nil {
@@ -302,5 +325,5 @@ func (s *OpenAIGatewayService) applyOpenAIPassthroughCompactFallbackFromSignal(
 		"[OpenAI passthrough] Retrying explicit compact request once with fallback model (account: %s, from: %s, to: %s, upstream_code: %s)",
 		accountName, fromModel, fallbackModel, extractUpstreamErrorCode(signal.payload),
 	)
-	return retryBody, fallbackModel, true
+	return checked, fallbackModel, true, nil
 }

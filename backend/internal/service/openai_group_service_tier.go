@@ -71,7 +71,14 @@ func RequestedOpenAIServiceTierFromContext(ctx context.Context) *string {
 }
 
 func openAIForcedStandardGroup(ctx context.Context, account *Account) *Group {
-	if ctx == nil || account == nil || account.Platform != PlatformOpenAI {
+	if account == nil || account.Platform != PlatformOpenAI {
+		return nil
+	}
+	return openAIForcedStandardGroupFromContext(ctx)
+}
+
+func openAIForcedStandardGroupFromContext(ctx context.Context) *Group {
+	if ctx == nil {
 		return nil
 	}
 	group, _ := ctx.Value(ctxkey.Group).(*Group)

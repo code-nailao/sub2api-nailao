@@ -429,6 +429,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, probeBody, compactModelFallbackRetried,
 			); retry && account.GetUpstreamRejectionProfile() == "" {
+				retryBody, policyErr := s.applyOpenAICompactFallbackTierPolicy(ctx, c, account, fallbackModel, retryBody)
+				if policyErr != nil {
+					return nil, policyErr
+				}
 				s.appendOpenAICompactFallbackRetryOps(c, account, resp, probeBody, upstreamMsg, true)
 				fromModel := strings.TrimSpace(gjson.GetBytes(body, "model").String())
 				body = retryBody
@@ -496,9 +500,11 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			}
 
 			if handleErr != nil {
-				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
-					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
-				); retry && account.GetUpstreamRejectionProfile() == "" {
+				if retryBody, fallbackModel, retry, policyErr := s.applyOpenAIPassthroughCompactFallbackFromSignal(
+					ctx, c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
+				); policyErr != nil {
+					return nil, policyErr
+				} else if retry && account.GetUpstreamRejectionProfile() == "" {
 					body = retryBody
 					upstreamPassthroughModel = fallbackModel
 					compactModelFallbackRetried = true
@@ -550,9 +556,11 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			}
 
 			if handleErr != nil {
-				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
-					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
-				); retry && account.GetUpstreamRejectionProfile() == "" {
+				if retryBody, fallbackModel, retry, policyErr := s.applyOpenAIPassthroughCompactFallbackFromSignal(
+					ctx, c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
+				); policyErr != nil {
+					return nil, policyErr
+				} else if retry && account.GetUpstreamRejectionProfile() == "" {
 					body = retryBody
 					upstreamPassthroughModel = fallbackModel
 					compactModelFallbackRetried = true
