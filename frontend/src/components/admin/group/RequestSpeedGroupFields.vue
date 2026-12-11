@@ -6,6 +6,7 @@ defineProps<{
   enabled: boolean
   defaultTier: 'fast' | 'ultrafast'
   prefix: string
+  disabledReason?: string
   error?: string
 }>()
 const emit = defineEmits<{
@@ -22,9 +23,19 @@ const { t } = useI18n()
         <label :id="`${prefix}-request-speed-label`" class="text-sm font-medium text-gray-700 dark:text-gray-200">
           {{ t('requestSpeed.selectionTitle') }}
         </label>
-        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('requestSpeed.selectionHint') }}</p>
+        <p :id="`${prefix}-request-speed-hint`" class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+          {{ disabledReason || t('requestSpeed.selectionHint') }}
+        </p>
       </div>
-      <Toggle :model-value="enabled" :aria-labelledby="`${prefix}-request-speed-label`" :data-testid="`${prefix}-request-speed-enabled`" @update:model-value="emit('update:enabled', $event)" />
+      <Toggle
+        :model-value="enabled"
+        :disabled="!!disabledReason"
+        :aria-labelledby="`${prefix}-request-speed-label`"
+        :aria-describedby="`${prefix}-request-speed-hint`"
+        :data-testid="`${prefix}-request-speed-enabled`"
+        class="disabled:cursor-not-allowed disabled:opacity-50"
+        @update:model-value="emit('update:enabled', $event)"
+      />
     </div>
     <div v-if="enabled" class="mt-4 border-t border-gray-200 pt-4 dark:border-dark-600">
       <p class="mb-3 text-sm font-medium text-gray-800 dark:text-gray-100">{{ t('requestSpeed.modeByKey') }}</p>

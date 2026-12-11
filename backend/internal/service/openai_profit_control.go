@@ -334,7 +334,7 @@ func (s *OpenAIGatewayService) ProfitControlVetoLatest(ctx context.Context, sele
 	if s == nil {
 		return selected, false, ""
 	}
-	if RequestSpeedFromContext(ctx) != "" {
+	if RequestSpeedFromContext(ctx) != "" || (openAIForcedStandardGroup(ctx, selected) != nil && selected.Type == AccountTypeAPIKey) {
 		if blocked := ValidateRequestSpeedConfiguration(ctx); blocked != nil {
 			return selected, true, "request_speed_configuration_changed"
 		}
@@ -346,7 +346,7 @@ func (s *OpenAIGatewayService) ProfitControlVetoLatest(ctx context.Context, sele
 		if s.accountRepo != nil {
 			var err error
 			latest, err = s.accountRepo.GetByID(ctx, selected.ID)
-			if err != nil || latest == nil || !latest.IsSchedulable() || !AccountSupportsRequestSpeed(ctx, latest, nil) {
+			if err != nil || latest == nil || latest.Platform != selected.Platform || latest.Type != selected.Type || !latest.IsSchedulable() || !AccountSupportsRequestSpeed(ctx, latest, nil) {
 				return selected, true, "request_speed_mismatch"
 			}
 		}

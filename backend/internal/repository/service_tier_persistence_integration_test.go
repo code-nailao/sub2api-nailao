@@ -10,6 +10,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,12 +30,42 @@ func TestServiceTierGroupPersistence(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, service.GroupTierForceUltrafast, got.OpenAIServiceTierPolicy)
 	require.Equal(t, 8.0, *got.ModelPricing[0].UltrafastMultiplier)
+	got.OpenAIServiceTierPolicy = service.GroupTierForceStandard
+	require.NoError(t, repo.Update(ctx, got))
+	standard, err := repo.GetByID(ctx, group.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.GroupTierForceStandard, standard.OpenAIServiceTierPolicy)
+	require.Equal(t, got.ModelPricing, standard.ModelPricing)
+	copy := *standard
+	copy.ID = 0
+	copy.Name += "-copy"
+	copy.DuplicateOperationID = uuid.NewString()
+	require.NoError(t, repo.CreateFromSource(ctx, &copy, standard.ID))
+	duplicated, err := repo.GetByID(ctx, copy.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.GroupTierForceStandard, duplicated.OpenAIServiceTierPolicy)
+	user := mustCreateUser(t, tx.Client(), &service.User{Email: "tier-auth-" + uuid.NewString() + "@example.com"})
+	key := mustCreateApiKey(t, tx.Client(), &service.APIKey{UserID: user.ID, GroupID: &copy.ID, Key: "test-tier-auth-" + uuid.NewString(), Name: "tier auth"})
+	projected, err := newAPIKeyRepositoryWithSQL(tx.Client(), tx).GetByKeyForAuth(ctx, key.Key)
+	require.NoError(t, err)
+	require.NotNil(t, projected.Group)
+	require.Equal(t, service.GroupTierForceStandard, projected.Group.OpenAIServiceTierPolicy)
+
 	got.OpenAIServiceTierPolicy = service.GroupTierPassthrough
 	require.NoError(t, repo.Update(ctx, got))
 	readBack, err := repo.GetByID(ctx, group.ID)
 	require.NoError(t, err)
 	require.Equal(t, service.GroupTierPassthrough, readBack.OpenAIServiceTierPolicy)
 	require.Equal(t, .12, readBack.RateMultiplier)
+	_, err = tx.ExecContext(ctx, "SAVEPOINT invalid_group_tier")
+	require.NoError(t, err)
+	_, invalidErr := tx.ExecContext(ctx, "UPDATE groups SET openai_service_tier_policy = $1 WHERE id = $2", "not_a_tier", group.ID)
+	_, err = tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT invalid_group_tier")
+	require.NoError(t, err)
+	var constraint *pq.Error
+	require.ErrorAs(t, invalidErr, &constraint)
+	require.Equal(t, pq.ErrorCode("23514"), constraint.Code)
+	require.Equal(t, "groups_openai_service_tier_policy_valid", constraint.Constraint)
 }
 
 func TestUsageBillingSnapshotPersistsAndDuplicateDoesNotRewrite(t *testing.T) {

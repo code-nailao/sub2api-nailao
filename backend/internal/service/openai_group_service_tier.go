@@ -7,12 +7,15 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+	"github.com/tidwall/gjson"
 )
 
 const (
 	GroupTierPassthrough    = "passthrough"
+	GroupTierForceStandard  = "force_standard"
 	GroupTierForceFast      = "force_fast"
 	GroupTierForceUltrafast = "force_ultrafast"
+	openAIStandardTier      = "default"
 )
 
 // Only the published tier-capable families participate in the new group policy.
@@ -43,7 +46,7 @@ func validateGroupModelServiceTier(model, tier string) *OpenAIFastBlockedError {
 
 func validateGroupServiceTierPolicy(policy string) error {
 	switch policy {
-	case "", GroupTierPassthrough, GroupTierForceFast, GroupTierForceUltrafast:
+	case "", GroupTierPassthrough, GroupTierForceStandard, GroupTierForceFast, GroupTierForceUltrafast:
 		return nil
 	default:
 		return fmt.Errorf("invalid openai_service_tier_policy %q", policy)
@@ -65,6 +68,66 @@ func RequestedOpenAIServiceTierFromContext(ctx context.Context) *string {
 		return nil
 	}
 	return &value
+}
+
+func openAIForcedStandardGroup(ctx context.Context, account *Account) *Group {
+	if account == nil || account.Platform != PlatformOpenAI {
+		return nil
+	}
+	return openAIForcedStandardGroupFromContext(ctx)
+}
+
+func openAIForcedStandardGroupFromContext(ctx context.Context) *Group {
+	if ctx == nil {
+		return nil
+	}
+	group, _ := ctx.Value(ctxkey.Group).(*Group)
+	if group != nil && groupSupportsOpenAIFast(group.Platform) && group.OpenAIServiceTierPolicy == GroupTierForceStandard {
+		return group
+	}
+	return nil
+}
+
+// Capture the original HTTP request independently of the converted or rewritten payload.
+// A Messages speed alias is used only when the client did not specify service_tier.
+func withOpenAIStandardRequestTier(ctx context.Context, account *Account, body []byte, messages, betaFast bool) context.Context {
+	if openAIForcedStandardGroup(ctx, account) == nil {
+		return ctx
+	}
+	raw := gjson.GetBytes(body, "service_tier").String()
+	if requested := RequestedOpenAIServiceTierFromContext(ctx); requested != nil && *requested != "" {
+		raw = *requested
+	}
+	if messages && raw == "" {
+		raw = gjson.GetBytes(body, "speed").String()
+		if raw == "" && betaFast {
+			raw = OpenAIFastTierPriority
+		}
+	}
+	return WithRequestedOpenAIServiceTier(ctx, raw)
+}
+
+func stampOpenAIStandardRequestedTier(ctx context.Context, account *Account, result *OpenAIForwardResult) {
+	if result != nil && openAIForcedStandardGroup(ctx, account) != nil && result.RequestedServiceTier == nil {
+		result.RequestedServiceTier = RequestedOpenAIServiceTierFromContext(ctx)
+	}
+}
+
+func (s *OpenAIGatewayService) resolveForcedOpenAIStandard(ctx context.Context, account *Account, model string) (string, bool, *OpenAIFastBlockedError) {
+	if !AccountSupportsRequestSpeed(ctx, account, nil) {
+		return "", false, &OpenAIFastBlockedError{Message: "this group requires a standard-tier upstream account"}
+	}
+	// Standard is a constraint on the outgoing request, even when the group
+	// tier feature is off or the global settings cannot be read. The global
+	// policy can block the actual tier but cannot remove or upgrade it.
+	action, message := s.evaluateOpenAIFastPolicy(ctx, account, model, openAIStandardTier)
+	if action == BetaPolicyActionBlock {
+		if message == "" {
+			message = fmt.Sprintf("openai service_tier=%s is not allowed for model %s", openAIStandardTier, model)
+		}
+		return "", false, &OpenAIFastBlockedError{Message: message}
+	}
+	return openAIStandardTier, false, nil
 }
 
 func (s *OpenAIGatewayService) groupForcedServiceTier(ctx context.Context, account *Account, model string) (string, *OpenAIFastBlockedError) {
@@ -112,6 +175,9 @@ func (s *OpenAIGatewayService) groupForcedServiceTier(ctx context.Context, accou
 // Selection only: no prices or group multipliers are changed here.
 // Used by HTTP, HTTP-to-WS forwarding, and native WS response.create frames.
 func (s *OpenAIGatewayService) resolveOpenAIRequestServiceTier(ctx context.Context, account *Account, model, rawTier string) (tier string, remove bool, blocked *OpenAIFastBlockedError) {
+	if openAIForcedStandardGroup(ctx, account) != nil {
+		return s.resolveForcedOpenAIStandard(ctx, account, model)
+	}
 	if RequestSpeedFromContext(ctx) != "" {
 		return s.resolveFixedRequestSpeed(ctx, account, model)
 	}

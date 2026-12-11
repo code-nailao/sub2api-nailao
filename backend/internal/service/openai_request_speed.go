@@ -61,6 +61,9 @@ func ResolveAPIKeyRequestSpeed(key *APIKey) (string, error) {
 	if key == nil || key.Group == nil || !key.Group.RequestSpeedSelectionEnabled {
 		return "", nil
 	}
+	if key.Group.OpenAIServiceTierPolicy == GroupTierForceStandard {
+		return "", ErrRequestSpeedStandardGroup
+	}
 	if key.Group.Platform != PlatformOpenAI || key.GroupID == nil || *key.GroupID != key.Group.ID || key.Group.ID <= 0 {
 		return "", ErrRequestSpeedInvalid
 	}
@@ -78,6 +81,9 @@ func ResolveAPIKeyRequestSpeed(key *APIKey) (string, error) {
 // fail closed; ordinary groups retain their existing eligibility semantics.
 func AccountSupportsRequestSpeed(ctx context.Context, account *Account, groupID *int64) bool {
 	tier := RequestSpeedFromContext(ctx)
+	if group := openAIForcedStandardGroup(ctx, account); group != nil {
+		return IsGroupContextValid(group) && !group.RequestSpeedSelectionEnabled && tier == "" && !accountHasFixedOpenAIRequestSpeed(account)
+	}
 	if tier == "" {
 		return true
 	}
@@ -119,6 +125,26 @@ func AccountSupportsRequestSpeed(ctx context.Context, account *Account, groupID 
 	// The supplier credential fixes one tier. Ambiguous old/corrupt projections
 	// must not make one upstream Key eligible for both prices.
 	return len(tiers) == 1 && tiers[0] == tier
+}
+
+// A mapping describes a fixed supplier credential. It is unsafe for a
+// Standard group even when the assignment is on another group. When the
+// scheduler projections disagree, any positive evidence wins.
+func accountHasFixedOpenAIRequestSpeed(account *Account) bool {
+	if account == nil || account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
+		return false
+	}
+	for _, tiers := range account.RequestSpeedTiersByGroup {
+		if len(tiers) != 0 {
+			return true
+		}
+	}
+	for _, association := range account.AccountGroups {
+		if len(association.RequestSpeedTiers) != 0 {
+			return true
+		}
+	}
+	return false
 }
 func ValidateRequestSpeedModel(ctx context.Context, model string) *OpenAIFastBlockedError {
 	if RequestSpeedFromContext(ctx) == "" {
@@ -164,6 +190,12 @@ func (s *OpenAIGatewayService) resolveFixedRequestSpeed(ctx context.Context, acc
 // prepareFixedRequestSpeedBody enforces the immutable supplier route before
 // protocol adapters can bypass the common Responses tier policy helper.
 func (s *OpenAIGatewayService) prepareFixedRequestSpeedBody(ctx context.Context, account *Account, body []byte, defaultMappedModel string, requireCompact bool) ([]byte, error) {
+	if openAIForcedStandardGroup(ctx, account) != nil {
+		if blocked := s.validateFixedRequestSpeedAccount(ctx, account, ""); blocked != nil {
+			return body, blocked
+		}
+		return body, nil // The protocol-specific path sets the outbound field after conversion.
+	}
 	if RequestSpeedFromContext(ctx) == "" {
 		return body, nil
 	}

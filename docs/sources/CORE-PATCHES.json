@@ -24,8 +24,8 @@
     },
     {
       "path": "backend/cmd/server/VERSION",
-      "sha256": "b7f9b76b7c5878855fa68be07875741ffeed19a85b965383f8b1ad741fbaaa5d",
-      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Marks the fork version that carried the embedded Studio changes. Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material. Marks the fork version that made the optional image ledger and pending-hold interfaces safe to construct at start-up and made start-up diagnostics visible regardless of log level. This file holds the fork's own version number, which does not follow upstream. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Sets the fork release version for the reviewed wallet overview update. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Sets the common version for this Main and Portal release.",
+      "sha256": "1c3892dce3af686d112932cb5d596cde2af4bd92c095f19fcd843032fe600b4c",
+      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Marks the fork version that carried the embedded Studio changes. Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material. Marks the fork version that made the optional image ledger and pending-hold interfaces safe to construct at start-up and made start-up diagnostics visible regardless of log level. This file holds the fork's own version number, which does not follow upstream. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Sets the fork release version for the reviewed wallet overview update. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Sets the common version for this Main and Portal release. Sets the Main-only release version for explicit Standard group policy.",
       "features": [
         "account_wallet_refresh",
         "admin_history_retention",
@@ -1994,10 +1994,11 @@
     {
       "path": "backend/internal/repository/service_tier_persistence_integration_test.go",
       "features": [
+        "group_force_standard",
         "group_service_tier_pricing"
       ],
-      "sha256": "f2e9599b962b38a8b1656d940b8d9dd531c09574b1436502a3b8e27ecea7fb7e",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Tests for this behaviour."
+      "sha256": "eb4fd00be289c73922bf6436537e125a655ec2a256087d2a07e79d89f362b1e0",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Tests for this behaviour. Tests explicit Standard group policy, its saved state, protocol enforcement or billing without changing existing tier behavior."
     },
     {
       "path": "backend/internal/repository/sources_deployment_migrations.go",
@@ -2637,10 +2638,11 @@
     {
       "path": "backend/internal/service/api_key_auth_cache_pricing_test.go",
       "features": [
+        "group_force_standard",
         "group_service_tier_pricing"
       ],
-      "sha256": "ad7aeb54651ebc4777c99aa7cadd9f027c99625f0d453f186dd70abb964a6bd6",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Tests for this behaviour."
+      "sha256": "bb43fe3ac6d37d71bae3b31d0a7572a0af4243283d07c79e12ba12bf2b5f6b90",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Tests for this behaviour. Tests explicit Standard group policy, its saved state, protocol enforcement or billing without changing existing tier behavior."
     },
     {
       "path": "backend/internal/service/api_key_name.go",
@@ -3616,11 +3618,12 @@
         "deepseek_builtin_tools",
         "deepseek_chat_tool_pairing",
         "deepseek_in_chat_tool_types",
+        "group_force_standard",
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "ac6a02a8c370aa3240fd14114f35c59f71156edaa4d00dfe795c0fed7c9ae6e2",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Passes the inbound protocol to raw Chat forwarding to scope tool history pairing to native Chat. Routes hosted Chat to the final send limit for native Chat and preserves the assembled body limit before converting to another protocol. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "cd671e6253cc03e5558c47b86aa6c6f7b77c390856c9f312461b77306d80b6ca",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Passes the inbound protocol to raw Chat forwarding to scope tool history pairing to native Chat. Routes hosted Chat to the final send limit for native Chat and preserves the assembled body limit before converting to another protocol. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/openai_gateway_chat_completions_anthropic_native.go",
@@ -3645,12 +3648,13 @@
       "features": [
         "deepseek_builtin_tools",
         "deepseek_in_chat_tool_types",
+        "group_force_standard",
         "group_service_tier_pricing",
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "d4b5932341e7f8f8d23dcb119b01e47e49d1008187871f2a2eff1a922ebfef92",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Returns a terminal non-retryable 408 when a Responses image submission may already have been accepted. Handles HTTP 408 from the hosted DeepSeek loop at the gateway boundary so the Chat filtering implementation can stay aligned with main. Stops Responses requests with hosted search tools after HTTP 408 and marks the outcome as unknown. Applies the hosted tool classifier to paid Responses timeouts. Uses the effective hosted-tool classifier for a Responses timeout. Emits a terminal Responses event on an already-open SSE stream when a hosted submission returns HTTP 408. On native HTTP Responses, disables automatic body replay and retries an upstream reset once only when the first attempt is known unsent. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "371603c000a36105e6b04b6ff18f4ea95f9e3949941100e74c4442b2c449e6fe",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Returns a terminal non-retryable 408 when a Responses image submission may already have been accepted. Handles HTTP 408 from the hosted DeepSeek loop at the gateway boundary so the Chat filtering implementation can stay aligned with main. Stops Responses requests with hosted search tools after HTTP 408 and marks the outcome as unknown. Applies the hosted tool classifier to paid Responses timeouts. Uses the effective hosted-tool classifier for a Responses timeout. Emits a terminal Responses event on an already-open SSE stream when a hosted submission returns HTTP 408. On native HTTP Responses, disables automatic body replay and retries an upstream reset once only when the first attempt is known unsent. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
     },
     {
       "path": "backend/internal/service/openai_gateway_grok.go",
@@ -3675,11 +3679,12 @@
         "deepseek_builtin_tools",
         "deepseek_in_chat_tool_types",
         "grok_content_rejection_billing",
+        "group_force_standard",
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "b88d3eb7a79e53f64dbc864a487e8c30e00c500ec21b04e16527c7ec40c1efd7",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Uses the shared hosted tool forwarder to stop on an unconfirmed first-turn timeout. Returns a terminal Anthropic-format timeout for Messages that have sent a hosted tool to Responses. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "35a4d72b917a8c239c8c9fea8d00f1fdd98a413580d7bfa727b105d0073d92f9",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Uses the shared hosted tool forwarder to stop on an unconfirmed first-turn timeout. Returns a terminal Anthropic-format timeout for Messages that have sent a hosted tool to Responses. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/openai_gateway_messages_anthropic_native.go",
@@ -3701,21 +3706,23 @@
       "path": "backend/internal/service/openai_gateway_messages_chat_fallback.go",
       "features": [
         "deepseek_chat_tool_pairing",
+        "group_force_standard",
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "632286f98eb4e7f769ce9d8348db0da948e2367fdd597f6cfad1bff3397bc01c",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Identifies the Messages bridge to the shared Chat sender so existing reasoning compatibility is retained. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "07fe6345cd62258114ea98dac16b4cb61be5034c72378f53ecc610cc95c15bc7",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Identifies the Messages bridge to the shared Chat sender so existing reasoning compatibility is retained. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/openai_gateway_passthrough.go",
       "features": [
         "grok_content_rejection_billing",
+        "group_force_standard",
         "paid_submission_no_replay",
         "upstream_022_request_speed_root_upstream_integration"
       ],
-      "sha256": "e4b706d71287f380bbf7d4c5e6266bd13d85b780fc170ac81e70157d8fde9247",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "d64df015fb76ebb417456af293d8934e0a6b6e47c78e4759eb90c244403c5018",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
     },
     {
       "path": "backend/internal/service/openai_gateway_record_usage_test.go",
@@ -3819,11 +3826,12 @@
     {
       "path": "backend/internal/service/openai_group_service_tier.go",
       "features": [
+        "group_force_standard",
         "group_service_tier_pricing",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "d6a3c751fe9077f9505d10823de8f4f1a39485ef5f08f3a3b48ca65c4241fc6e",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "ae2d3629303e6702d5d30ab896f2d0bfa71d67a11cc2c7d2fc7294e0fe62469f",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
     },
     {
       "path": "backend/internal/service/openai_images.go",
@@ -3893,18 +3901,20 @@
     {
       "path": "backend/internal/service/openai_profit_control.go",
       "features": [
+        "group_force_standard",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "c096203e07d9bbf1bebfe19ae4e516985e83b825b6148f69f4df87df0e2673d5",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "7c9776544ff827c1fa9988df8b437038c840bc37a5cd9626e22ddf8f00dc1dc3",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/openai_request_speed.go",
       "features": [
+        "group_force_standard",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "4182f9940bdcec13814960fc57e101839f49956309f35b7ff6943c18f9e07c04",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "021c4b6e02795fc417af1e85789fb9956a08f11aa20a1803fc3a40f58f55b7dc",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/openai_request_speed_scheduler_test.go",
@@ -3957,19 +3967,21 @@
     {
       "path": "backend/internal/service/openai_ws_forwarder_ingress.go",
       "features": [
+        "group_force_standard",
         "group_service_tier_pricing",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "3f2abeba81a5376a5a364a73e2b922a9117c9e4550b0b75375a4187c5a889459",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "9f923e86cc0956a0a9e67d7a80fb4885f6cf4f5375aa5d5d7b4a846a363bc4fe",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_support.go",
       "features": [
+        "group_force_standard",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "7484883116a8e11b93e96cfca085b2b935c92d6529e90e0c189fba450ff5a1b1",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "8913fe048bd5ff99cd06588424fa7800a39893916c3ea249688e00abda374d42",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_v2.go",
@@ -3983,12 +3995,13 @@
     {
       "path": "backend/internal/service/openai_ws_http_bridge.go",
       "features": [
+        "group_force_standard",
         "group_service_tier_pricing",
         "paid_submission_no_replay",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "eba1efdea71473ac0e0d548340734e2f0d0188d2d93a4671140f6c7941360056",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "b7d017e7e6a0b0f805c074e8f496b82f70cd2145d0ce35aa2e44d130cb957724",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/openai_ws_http_bridge_resume_test.go",
@@ -4009,11 +4022,12 @@
     {
       "path": "backend/internal/service/openai_ws_v2_passthrough_adapter.go",
       "features": [
+        "group_force_standard",
         "group_service_tier_pricing",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "e2c5ee8a6f896a000b766982db2572ce6050989df956fa7d76919347a31a2f81",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "772f5e93b97e5116244f76757b5a235b1e4611e5b7e40e399bdde5502e82df4e",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/opencode_go_usage.go",
@@ -4202,10 +4216,11 @@
     {
       "path": "backend/internal/service/request_speed_config.go",
       "features": [
+        "group_force_standard",
         "upstream_022_request_speed_data"
       ],
-      "sha256": "0aa59689654393c418bd8068a212e2819c880bbabbce62c5475c0f3c2c412330",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields."
+      "sha256": "24b213dfa4392ecf6f7c51a4b2f8ea1da82aa2ded42430791f5ef44d469010a0",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
     },
     {
       "path": "backend/internal/service/request_speed_config_test.go",
@@ -5225,10 +5240,11 @@
     {
       "path": "frontend/src/components/admin/group/RequestSpeedGroupFields.vue",
       "features": [
+        "group_force_standard",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "565a9db45488eee5c8540e754eae9630d9a78185501b64b81869289fceafb665",
-      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import."
+      "sha256": "d5a3e77f4c7039b7c2d62e6115fb6968d9a890ac2a58a0b7bbec8ea393366c3f",
+      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices."
     },
     {
       "path": "frontend/src/components/admin/group/UpstreamRejectionBillingFields.vue",
@@ -6131,12 +6147,13 @@
     {
       "path": "frontend/src/i18n/locales/en/admin/overview.ts",
       "features": [
+        "admin_dashboard_resilience",
+        "group_force_standard",
         "group_service_tier_pricing",
-        "upstream_022_request_speed_frontend",
-        "admin_dashboard_resilience"
+        "upstream_022_request_speed_frontend"
       ],
-      "sha256": "a92c1ae68cd8ef8e3beba0a703cae8b8e986561ac63a6adacdfc01b0235efa0d",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label."
+      "sha256": "d71ddf6a180b06739cdb14268fedbfca908cdbdc7413fc17739ad122b5069281",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/settings.ts",
@@ -6291,12 +6308,13 @@
     {
       "path": "frontend/src/i18n/locales/zh/admin/overview.ts",
       "features": [
+        "admin_dashboard_resilience",
+        "group_force_standard",
         "group_service_tier_pricing",
-        "upstream_022_request_speed_frontend",
-        "admin_dashboard_resilience"
+        "upstream_022_request_speed_frontend"
       ],
-      "sha256": "a632d5fc285610dcf32533f75b0fb7d7dcdc8a17903a1241492c0195534cedd6",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label."
+      "sha256": "08264d2d957303091fa66c848cd17ae3479d7b90e09bad2e224e303ebff667ac",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/settings.ts",
@@ -6650,11 +6668,12 @@
         "content_rejection_public_disclosure",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
+        "group_force_standard",
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "66b2b28e5c987c4ee6780cd097f6c25f49fd141fe191007e2866b58e5af1684c",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "f7f56e4894bfb0c2d87c0b9403636b7f595b8fd59272cd987a9ddd3d50e8ee27",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices."
     },
     {
       "path": "frontend/src/views/admin/SettingsView.vue",
@@ -6709,10 +6728,11 @@
     {
       "path": "frontend/src/views/admin/__tests__/GroupsView.requestSpeed.spec.ts",
       "features": [
+        "group_force_standard",
         "upstream_022_request_speed_frontend"
       ],
-      "sha256": "0f6c92153c7ae61c650526f2b83f314f234af66503e72cb00f29056f84abe742",
-      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour."
+      "sha256": "b6de88226c02b867b064310e7a091b6ef177360604d0c3efa8a8c7818aaa69ce",
+      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Tests explicit Standard group policy, its saved state, protocol enforcement or billing without changing existing tier behavior."
     },
     {
       "path": "frontend/src/views/admin/__tests__/SettingsView.spec.ts",
@@ -8243,6 +8263,30 @@
       ],
       "sha256": "2e7d0082eaf5823d3ba111e8b3b7e0571d38cb95423c1bc270180176c07094b2",
       "reason": "Exercises coalesced reads when callers cancel, cancellation of the last waiter, and error retries without creating parallel loads for the same key."
+    },
+    {
+      "path": "backend/internal/service/group_force_standard_test.go",
+      "features": [
+        "group_force_standard"
+      ],
+      "sha256": "44157d345554f99a1ab4d91edb7ed9be9867f4f060d0bac3c1b31c6483e1f410",
+      "reason": "Tests explicit Standard group policy, its saved state, protocol enforcement or billing without changing existing tier behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
+    },
+    {
+      "path": "backend/migrations/277_group_force_openai_standard.sql",
+      "features": [
+        "group_force_standard"
+      ],
+      "sha256": "c32929ec86606f60357ed5d4d7d1f3edc3b95a97482913cdc0acf4e2a535272e",
+      "reason": "Widens the existing group service-tier CHECK to accept force_standard in an atomic additive migration, retaining old values and rows."
+    },
+    {
+      "path": "backend/internal/service/openai_compact_fallback.go",
+      "features": [
+        "group_force_standard"
+      ],
+      "sha256": "32c3283a4a0840af1e11bcad630568912381b89173f97a25043a3c721d1fedcb",
+      "reason": "Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
     }
   ],
   "scope": [

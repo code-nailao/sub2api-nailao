@@ -1537,17 +1537,27 @@
             v-model:enabled="createForm.request_speed_selection_enabled"
             v-model:default-tier="createForm.default_request_speed_tier"
             prefix="create"
+            :disabled-reason="createForm.openai_service_tier_policy === 'force_standard' ? t('admin.groups.openaiFast.forceStandardKeyHint') : undefined"
             :error="createRequestSpeedError"
           />
           <template v-if="!(createForm.platform === 'openai' && createForm.request_speed_selection_enabled)">
             <label class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('admin.groups.openaiFast.policy') }}</label>
-            <select v-model="createForm.openai_service_tier_policy" class="input" data-testid="create-service-tier-policy" :aria-label="t('admin.groups.openaiFast.policy')">
+            <select
+              v-model="createForm.openai_service_tier_policy"
+              class="input"
+              data-testid="create-service-tier-policy"
+              :aria-label="t('admin.groups.openaiFast.policy')"
+              @change="onCreateServiceTierPolicyChange"
+            >
               <option value="">{{ t('admin.groups.openaiFast.legacy') }}</option>
               <option value="passthrough">{{ t('admin.groups.openaiFast.passthrough') }}</option>
+              <option value="force_standard">{{ t('admin.groups.openaiFast.forceStandard') }}</option>
               <option value="force_fast">{{ t('admin.groups.openaiFast.force') }}</option>
               <option value="force_ultrafast">{{ t('admin.groups.openaiFast.forceUltrafast') }}</option>
             </select>
-            <p class="text-xs text-gray-500 mt-1">{{ t('admin.groups.openaiFast.policyHint') }}</p>
+            <p class="text-xs text-gray-500 mt-1">
+              {{ t(createForm.openai_service_tier_policy === 'force_standard' ? 'admin.groups.openaiFast.forceStandardHint' : 'admin.groups.openaiFast.policyHint') }}
+            </p>
             <div v-if="!createForm.openai_service_tier_policy" class="flex items-center justify-between gap-4 mt-3">
               <label class="text-sm text-gray-600 dark:text-gray-400">
                 {{ t("admin.groups.openaiFast.force") }}
@@ -3170,6 +3180,7 @@
             v-model:enabled="editForm.request_speed_selection_enabled"
             v-model:default-tier="editForm.default_request_speed_tier"
             prefix="edit"
+            :disabled-reason="editForm.openai_service_tier_policy === 'force_standard' ? t('admin.groups.openaiFast.forceStandardKeyHint') : undefined"
             :error="editRequestSpeedError"
           />
           <template v-if="!(editForm.platform === 'openai' && editForm.request_speed_selection_enabled)">
@@ -3177,10 +3188,13 @@
             <select v-model="editForm.openai_service_tier_policy" class="input" data-testid="edit-service-tier-policy" :aria-label="t('admin.groups.openaiFast.policy')">
               <option value="">{{ t('admin.groups.openaiFast.legacy') }}</option>
               <option value="passthrough">{{ t('admin.groups.openaiFast.passthrough') }}</option>
+              <option value="force_standard">{{ t('admin.groups.openaiFast.forceStandard') }}</option>
               <option value="force_fast">{{ t('admin.groups.openaiFast.force') }}</option>
               <option value="force_ultrafast">{{ t('admin.groups.openaiFast.forceUltrafast') }}</option>
             </select>
-            <p class="text-xs text-gray-500 mt-1">{{ t('admin.groups.openaiFast.policyHint') }}</p>
+            <p class="text-xs text-gray-500 mt-1">
+              {{ t(editForm.openai_service_tier_policy === 'force_standard' ? 'admin.groups.openaiFast.forceStandardHint' : 'admin.groups.openaiFast.policyHint') }}
+            </p>
             <div v-if="!editForm.openai_service_tier_policy" class="flex items-center justify-between gap-4 mt-3">
               <label class="text-sm text-gray-600 dark:text-gray-400">
                 {{ t("admin.groups.openaiFast.force") }}
@@ -5929,6 +5943,13 @@ const validateGroupReasoningMultipliers = (pricing: PricingFormEntry[]): boolean
     }
   }
   return true;
+};
+
+const onCreateServiceTierPolicyChange = () => {
+  if (createForm.openai_service_tier_policy === "force_standard") {
+    // The draft may retain an invisible Key setting after switching to Composite.
+    createForm.request_speed_selection_enabled = false;
+  }
 };
 
 const handleCreateGroup = async () => {

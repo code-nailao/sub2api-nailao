@@ -1287,6 +1287,9 @@ export default {
       policyHint: 'Enable group tier policies in global OpenAI settings. Forced Ultrafast cannot silently become Fast; unsupported models are rejected.',
 
         title: 'OpenAI Fast mode',
+        forceStandard: 'Force Standard (no Fast or Ultrafast)',
+        forceStandardHint: 'OpenAI requests in this group use the Standard tier. Reconnect any existing WebSocket sessions.',
+        forceStandardKeyHint: 'Keys cannot select Fast or Ultrafast when Standard is enforced. Change the upstream tier policy to allow key selection.',
         force: 'Force Fast (priority)',
         hint: 'Forces service_tier=priority on OpenAI requests in this group. The global Fast/Flex policy can still filter or block it. New requests update immediately after saving; existing WebSocket sessions must reconnect.',
         forceUltrafast: 'Force Ultra Fast (ultrafast)',

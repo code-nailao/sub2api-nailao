@@ -52,24 +52,28 @@ func TestAPIKeyAuthSnapshotGroupPricingRoundtrip(t *testing.T) {
 func TestAPIKeyAuthSnapshotServiceTierRoundtrip(t *testing.T) {
 	groupID := int64(226)
 	fast, ultra := 2.5, 8.0
-	key := &APIKey{ID: 81, UserID: 40, GroupID: &groupID, Key: "test-tier-cache", Status: StatusActive,
-		User: &User{ID: 40, Status: StatusActive}, Group: &Group{ID: groupID, Platform: PlatformOpenAI, Status: StatusActive,
-			OpenAIServiceTierPolicy: GroupTierForceUltrafast, RateMultiplier: .12,
-			ModelPricing: []ChannelModelPricing{{Models: []string{"gpt-6.1-sol"}, FastMultiplier: &fast, UltrafastMultiplier: &ultra}},
-		},
+	for _, policy := range []string{GroupTierForceUltrafast, GroupTierForceStandard} {
+		t.Run(policy, func(t *testing.T) {
+			key := &APIKey{ID: 81, UserID: 40, GroupID: &groupID, Key: "test-tier-cache", Status: StatusActive,
+				User: &User{ID: 40, Status: StatusActive}, Group: &Group{ID: groupID, Platform: PlatformOpenAI, Status: StatusActive,
+					OpenAIServiceTierPolicy: policy, RateMultiplier: .12,
+					ModelPricing: []ChannelModelPricing{{Models: []string{"gpt-6.1-sol"}, FastMultiplier: &fast, UltrafastMultiplier: &ultra}},
+				},
+			}
+			svc := &APIKeyService{}
+			data, err := json.Marshal(&APIKeyAuthCacheEntry{Snapshot: svc.snapshotFromAPIKey(context.Background(), key)})
+			require.NoError(t, err)
+			var cached APIKeyAuthCacheEntry
+			require.NoError(t, json.Unmarshal(data, &cached))
+			materialized, used, err := svc.applyAuthCacheEntry(key.Key, &cached)
+			require.NoError(t, err)
+			require.True(t, used)
+			require.Equal(t, policy, materialized.Group.OpenAIServiceTierPolicy)
+			require.Equal(t, .12, materialized.Group.RateMultiplier)
+			require.Equal(t, 2.5, *materialized.Group.ModelPricing[0].FastMultiplier)
+			require.Equal(t, 8.0, *materialized.Group.ModelPricing[0].UltrafastMultiplier)
+		})
 	}
-	svc := &APIKeyService{}
-	data, err := json.Marshal(&APIKeyAuthCacheEntry{Snapshot: svc.snapshotFromAPIKey(context.Background(), key)})
-	require.NoError(t, err)
-	var cached APIKeyAuthCacheEntry
-	require.NoError(t, json.Unmarshal(data, &cached))
-	materialized, used, err := svc.applyAuthCacheEntry(key.Key, &cached)
-	require.NoError(t, err)
-	require.True(t, used)
-	require.Equal(t, GroupTierForceUltrafast, materialized.Group.OpenAIServiceTierPolicy)
-	require.Equal(t, .12, materialized.Group.RateMultiplier)
-	require.Equal(t, 2.5, *materialized.Group.ModelPricing[0].FastMultiplier)
-	require.Equal(t, 8.0, *materialized.Group.ModelPricing[0].UltrafastMultiplier)
 }
 
 // A stable pre-tier instance can repopulate shared Redis while the candidate is

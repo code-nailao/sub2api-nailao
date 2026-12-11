@@ -113,13 +113,14 @@ func (s *OpenAIGatewayService) forwardAnthropicViaRawChatCompletions(
 	// Use the final outbound value for usage logs and billing.
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(chatBody, upstreamModel, billingModel, originalModel)
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, chatBody, upstreamModel)
-	if RequestSpeedFromContext(ctx) != "" {
+	if RequestSpeedFromContext(ctx) != "" || openAIForcedStandardGroup(ctx, account) != nil {
 		var policyErr error
 		chatBody, policyErr = s.applyOpenAIFastPolicyToBody(ctx, account, upstreamModel, chatBody)
 		if policyErr != nil {
 			writeAnthropicError(c, http.StatusForbidden, "permission_error", policyErr.Error())
 			return nil, policyErr
 		}
+		serviceTier = extractOpenAIServiceTierFromBody(chatBody)
 	}
 
 	// Ollama Cloud → DeepSeek 出站（chatReq.Model 已是模型映射后的 upstreamModel）：
