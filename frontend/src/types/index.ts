@@ -592,6 +592,7 @@ export interface Group {
   request_speed_selection_enabled?: boolean
   default_request_speed_tier?: RequestSpeedTier
   available_request_speed_tiers?: RequestSpeedTier[]
+  disable_non_streaming?: boolean
   id: number
   name: string
   description: string | null
@@ -842,6 +843,7 @@ export interface UpdateApiKeyRequest {
 export interface CreateGroupRequest {
   request_speed_selection_enabled?: boolean
   default_request_speed_tier?: RequestSpeedTier
+  disable_non_streaming?: boolean
   name: string
   description?: string | null
   i18n?: GroupI18n
@@ -916,6 +918,7 @@ export interface CreateGroupRequest {
 export interface UpdateGroupRequest {
   request_speed_selection_enabled?: boolean
   default_request_speed_tier?: RequestSpeedTier
+  disable_non_streaming?: boolean
   name?: string
   description?: string | null
   i18n?: GroupI18n
@@ -1336,6 +1339,7 @@ export interface Account {
   opencode_go_usage?: OpenCodeGoUsageState
   // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
   extra?: (CodexUsageSnapshot & OpenAICompactState & {
+    supports_non_streaming?: boolean
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
     antigravity_credits_overages?: Record<string, { activated_at: string; active_until: string }>
     upstream_billing_probe_enabled?: boolean

@@ -101,6 +101,12 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	setOpsRequestContext(c, reqModel, reqStream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 	requestCtx := c.Request.Context()
+	// Match the OpenAI gateway: dedicated compaction is not text generation.
+	legacyCompact := service.IsOpenAIResponsesCompactPath(c)
+	nativeV2 := isBareOpenAIResponsesPath(c) && isOpenAIRemoteCompactionV2Request(body)
+	if !legacyCompact && !nativeV2 {
+		requestCtx = service.WithTextGenerationStream(requestCtx, reqStream)
+	}
 	// 定价上下文无条件装配：/v1/responses 是 token 计费端点，声明生图工具的
 	// 混合请求同样按 token 计费（外加图片部分），其 token 利润保护不因请求体
 	// 里的任何工具声明（含 Codex 被动 image_gen namespace）而关闭。生图意图
@@ -113,6 +119,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		requestCtx = service.WithOpenAIImageGenerationIntent(requestCtx)
 	}
 	c.Request = c.Request.WithContext(requestCtx)
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(requestCtx, apiKey.GroupID, reqModel)
@@ -232,6 +241,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	if groupPlatform == service.PlatformGemini {
 		fs = NewFailoverState(h.maxAccountSwitchesGemini, false)
 	}
+	var streamVetoes genericStreamVetoes
 	var lastPolicyFailure compositePoolAttemptPolicyFailure
 	schedAPIKey := apiKey
 	schedChannelMapping := channelMapping
@@ -250,13 +260,21 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				selectCtx = maskedCtx
 			}
 		}
-		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, selectionSessionHash, schedReqModel, fs.FailedAccountIDs, "", int64(0))
+		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, selectionSessionHash, schedReqModel, streamVetoes.withExcluded(fs.FailedAccountIDs), "", int64(0))
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("gateway.responses.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
+			if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleResponsesFailoverExhausted(c, prior, streamStarted)
+			}) {
+				return
+			}
 			if len(fs.FailedAccountIDs) == 0 {
+				if fs.LastFailoverErr == nil && respondGenericNonStreamingSelectionError(c, selectCtx, h.gatewayService, schedAPIKey, schedReqModel, effectiveAPIKeyPlatform(c, schedAPIKey), err) {
+					return
+				}
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, effectiveAPIKeyPlatform(c, apiKey))
 				cls = classifySelectionFailureError(err, cls)
 				if !cls.ModelNotFound {
@@ -440,7 +458,22 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			continue
 		}
 		account = latest
-		selection.Account = latest
+		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, apiKey.GroupID, selectionGroupID(selection, schedAPIKey.GroupID), selectionSessionHash, accountReleaseFunc); checkErr != nil {
+			if failoverClientGone(c) {
+				return
+			}
+			if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleResponsesFailoverExhausted(c, prior, streamStarted)
+			}) {
+				return
+			}
+			if reselect {
+				continue
+			}
+			h.responsesErrorResponse(c, http.StatusServiceUnavailable, "api_error", "Service temporarily unavailable")
+			return
+		}
+		selection.Account = account
 		if selection.ProfitGateActive() {
 			if err := h.gatewayService.BindStickySessionAfterProfitAdmission(admissionCtx, apiKey.GroupID, selectionSessionHash, account.ID); err != nil {
 				reqLog.Warn("gateway.responses.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))

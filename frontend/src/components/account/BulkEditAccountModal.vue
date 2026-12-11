@@ -31,6 +31,17 @@
         </p>
       </div>
 
+      <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <p class="input-label">{{ t('admin.accounts.nonStreaming.label') }}</p>
+        <Select
+          v-model="nonStreamingMode"
+          :options="nonStreamingModeOptions"
+          :aria-label="t('admin.accounts.nonStreaming.label')"
+          data-testid="bulk-non-streaming-mode"
+        />
+        <p class="input-hint">{{ t('admin.accounts.nonStreaming.hint') }}</p>
+      </div>
+
       <!-- OpenAI passthrough -->
       <div
         v-if="allOpenAIPassthroughCapable"
@@ -1791,6 +1802,12 @@ const priority = ref(1)
 const rateMultiplier = ref(1)
 const status = ref<'active' | 'inactive'>('active')
 const groupIds = ref<number[]>([])
+const nonStreamingMode = ref<'unchanged' | 'restrict' | 'allow'>('unchanged')
+const nonStreamingModeOptions = computed(() => [
+  { value: 'unchanged', label: t('admin.accounts.nonStreaming.unchanged') },
+  { value: 'restrict', label: t('admin.accounts.nonStreaming.enableRestriction') },
+  { value: 'allow', label: t('admin.accounts.nonStreaming.disableRestriction') }
+])
 const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
 // Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
@@ -2071,6 +2088,10 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     updates.group_ids = groupIds.value
   }
 
+  if (nonStreamingMode.value !== 'unchanged') {
+    ensureExtra().supports_non_streaming = nonStreamingMode.value === 'allow'
+  }
+
   if (enableBaseUrl.value) {
     const baseUrlValue = baseUrl.value.trim()
     if (baseUrlValue) {
@@ -2344,6 +2365,7 @@ const handleSubmit = async () => {
     enableRateMultiplier.value ||
     enableStatus.value ||
     enableGroups.value ||
+    nonStreamingMode.value !== 'unchanged' ||
     enableOpenAIWSMode.value ||
     enableOpenAIAPIKeyWSMode.value ||
     enableUpstreamBillingAutoProbe.value ||
@@ -2512,6 +2534,7 @@ watch(
 
       // Reset all values
       baseUrl.value = ''
+      nonStreamingMode.value = 'unchanged'
       openaiPassthroughEnabled.value = false
       openaiPassthroughModelFilterEnabled.value = false
       openaiFlattenNamespacesEnabled.value = false

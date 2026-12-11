@@ -94,6 +94,13 @@ export default {
       schedulableEnabled: '调度已开启',
       schedulableDisabled: '调度已关闭',
       failedToToggleSchedulable: '切换调度状态失败',
+      nonStreaming: {
+        label: '不支持非流式请求',
+        hint: '开启后，非流式文本生成请求会跳过此账号，改由同组其他支持非流式的账号处理。流式请求不受影响。',
+        unchanged: '不修改',
+        enableRestriction: '开启限制',
+        disableRestriction: '关闭限制'
+      },
       priorityQuick: {
         raise: '提高优先级（数值 -1）',
         lower: '降低优先级（数值 +1）',

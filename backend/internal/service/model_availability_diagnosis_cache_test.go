@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/stretchr/testify/require"
 )
 
@@ -107,6 +108,48 @@ func TestOpenAIDiagnoseModelAvailabilityCacheRefreshesAfterTTL(t *testing.T) {
 
 	svc.DiagnoseModelAvailabilityForPlatform(ctx, &groupID, "gpt-5.1-codex-mini", PlatformOpenAI)
 	require.Equal(t, int64(2), repo.calls.Load(), "an expired entry must be refreshed from the database")
+}
+
+func TestOpenAIDiagnoseModelAvailabilityCacheSeparatesNonStreamingEndpoint(t *testing.T) {
+	repo, groupID := newCountingModelAvailabilityRepo()
+	responsesOnlyWhenStreaming := repo.accounts[0]
+	responsesOnlyWhenStreaming.Type = AccountTypeAPIKey
+	responsesOnlyWhenStreaming.Extra = map[string]any{
+		SupportsNonStreamingExtraKey:             false,
+		openai_compat.ExtraKeyResponsesSupported: true,
+	}
+	chatOnly := responsesOnlyWhenStreaming
+	chatOnly.ID = 2
+	chatOnly.Extra = map[string]any{openai_compat.ExtraKeyResponsesSupported: false}
+	repo.accounts = []Account{responsesOnlyWhenStreaming, chatOnly}
+	svc := &OpenAIGatewayService{accountRepo: repo, cfg: testConfig()}
+	ctx := WithTextGenerationStream(context.Background(), false)
+	responsesCtx := WithOpenAINonStreamingDiagnosisEndpoint(ctx, OpenAIEndpointCapabilityResponses)
+	const model = "gpt-5"
+
+	chat := svc.DiagnoseModelAvailabilityForPlatform(ctx, &groupID, model, PlatformOpenAI)
+	require.True(t, chat.HasModelSupport)
+	require.False(t, chat.NonStreamingUnsupported)
+	responses := svc.DiagnoseModelAvailabilityForPlatform(responsesCtx, &groupID, model, PlatformOpenAI)
+	want := chat
+	want.NonStreamingUnsupported = true
+	require.Equal(t, want, responses, "endpoint capability affects only the non-streaming diagnosis")
+
+	require.Equal(t, chat, svc.DiagnoseModelAvailabilityForPlatform(ctx, &groupID, model, PlatformOpenAI))
+	require.Equal(t, responses, svc.DiagnoseModelAvailabilityForPlatform(responsesCtx, &groupID, model, PlatformOpenAI))
+	require.EqualValues(t, 2, repo.calls.Load(), "each endpoint has a reusable cache entry")
+
+	// A supporting Responses account on cooldown must retain the temporary
+	// availability error, even when a prior result said there was no support.
+	cooled := responsesOnlyWhenStreaming
+	cooled.ID = 3
+	cooled.RateLimitResetAt = ptr(time.Now().Add(time.Minute))
+	cooled.Extra = nil
+	repo.accounts = append(repo.accounts, cooled)
+	latest := svc.DiagnoseModelAvailabilityForPlatform(WithFreshNonStreamingDiagnosis(responsesCtx), &groupID, model, PlatformOpenAI)
+	require.True(t, latest.HasModelSupport)
+	require.False(t, latest.NonStreamingUnsupported)
+	require.EqualValues(t, 3, repo.calls.Load())
 }
 
 func TestOpenAIDiagnoseModelAvailabilityCacheSingleflight(t *testing.T) {

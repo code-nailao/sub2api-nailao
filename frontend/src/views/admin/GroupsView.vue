@@ -523,6 +523,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformHint") }}</p>
         </div>
+        <GroupNonStreamingField v-model="createForm.disable_non_streaming" />
         <!-- 从分组复制账号 -->
         <div v-if="!authStore.isSimpleMode && copyAccountsGroupOptions.length > 0">
           <div class="mb-1.5 flex items-center gap-1">
@@ -2153,6 +2154,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformNotEditable") }}</p>
         </div>
+        <GroupNonStreamingField v-model="editForm.disable_non_streaming" />
         <template v-if="!authStore.isSimpleMode">
         <!-- 从分组复制账号（编辑时） -->
         <div v-if="copyAccountsGroupOptionsForEdit.length > 0">
@@ -4297,6 +4299,7 @@ import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
+import GroupNonStreamingField from "@/features/sources/groups/GroupNonStreamingField.vue";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
@@ -4969,6 +4972,7 @@ const createForm = reactive({
   description: "",
   i18n: {} as GroupI18n,
   platform: "anthropic" as GroupPlatform,
+  disable_non_streaming: false,
   rate_multiplier: 1.0,
   is_exclusive: false,
   subscription_type: "standard" as SubscriptionType,
@@ -5342,6 +5346,7 @@ const editForm = reactive({
   description: "",
   i18n: {} as GroupI18n,
   platform: "anthropic" as GroupPlatform,
+  disable_non_streaming: false,
   rate_multiplier: 1.0,
   is_exclusive: false,
   status: "active" as "active" | "inactive",
@@ -5827,6 +5832,7 @@ const closeCreateModal = () => {
   createForm.description = "";
   createForm.i18n = {};
   createForm.platform = "anthropic";
+  createForm.disable_non_streaming = false;
   createForm.rate_multiplier = 1.0;
   createForm.is_exclusive = false;
   createForm.subscription_type = "standard";
@@ -6121,6 +6127,7 @@ const handleCreateGroup = async () => {
           description: createForm.description,
           i18n: createForm.i18n,
           platform: createForm.platform,
+          disable_non_streaming: createForm.disable_non_streaming,
         }
       : requestData;
     await adminAPI.groups.create(payload);
@@ -6158,6 +6165,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.upstream_rejection_billing_enabled = group.upstream_rejection_billing_enabled ?? false;
   editForm.upstream_rejection_price = group.upstream_rejection_price ?? 0.1;
   editForm.platform = group.platform;
+  editForm.disable_non_streaming = group.disable_non_streaming === true;
   editForm.rate_multiplier = group.rate_multiplier;
   editForm.is_exclusive = group.is_exclusive;
   editForm.status = group.status;
@@ -6521,6 +6529,7 @@ const handleUpdateGroup = async () => {
           name: editForm.name,
           description: editForm.description,
           i18n: editForm.i18n,
+          disable_non_streaming: editForm.disable_non_streaming,
         }
       : payload;
     await adminAPI.groups.update(editingGroup.value.id, requestData);

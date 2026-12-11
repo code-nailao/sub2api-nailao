@@ -108,6 +108,8 @@ const (
 	FieldLongContextPricingEnabled = "long_context_pricing_enabled"
 	// FieldModelPricing holds the string denoting the model_pricing field in the database.
 	FieldModelPricing = "model_pricing"
+	// FieldDisableNonStreaming holds the string denoting the disable_non_streaming field in the database.
+	FieldDisableNonStreaming = "disable_non_streaming"
 	// FieldClaudeCodeOnly holds the string denoting the claude_code_only field in the database.
 	FieldClaudeCodeOnly = "claude_code_only"
 	// FieldFallbackGroupID holds the string denoting the fallback_group_id field in the database.
@@ -287,6 +289,7 @@ var Columns = []string{
 	FieldAudioSttPricePerHour,
 	FieldLongContextPricingEnabled,
 	FieldModelPricing,
+	FieldDisableNonStreaming,
 	FieldClaudeCodeOnly,
 	FieldFallbackGroupID,
 	FieldFallbackGroupIDOnInvalidRequest,
@@ -421,6 +424,8 @@ var (
 	AudioSttPricePerHourValidator func(float64) error
 	// DefaultLongContextPricingEnabled holds the default value on creation for the "long_context_pricing_enabled" field.
 	DefaultLongContextPricingEnabled bool
+	// DefaultDisableNonStreaming holds the default value on creation for the "disable_non_streaming" field.
+	DefaultDisableNonStreaming bool
 	// DefaultClaudeCodeOnly holds the default value on creation for the "claude_code_only" field.
 	DefaultClaudeCodeOnly bool
 	// DefaultModelRoutingEnabled holds the default value on creation for the "model_routing_enabled" field.
@@ -697,6 +702,11 @@ func ByAudioSttPricePerHour(opts ...sql.OrderTermOption) OrderOption {
 // ByLongContextPricingEnabled orders the results by the long_context_pricing_enabled field.
 func ByLongContextPricingEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLongContextPricingEnabled, opts...).ToFunc()
+}
+
+// ByDisableNonStreaming orders the results by the disable_non_streaming field.
+func ByDisableNonStreaming(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDisableNonStreaming, opts...).ToFunc()
 }
 
 // ByClaudeCodeOnly orders the results by the claude_code_only field.

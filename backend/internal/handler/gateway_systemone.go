@@ -82,8 +82,11 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 	setOpsRequestContext(c, model, false)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeSync))
 	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
-	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
+	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(service.WithTextGenerationStream(c.Request.Context(), false))
 	c.Request = c.Request.WithContext(pricingCtx)
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, model)
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 
@@ -122,11 +125,12 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 	defer inflightRelease()
 
 	fs := NewFailoverState(h.maxAccountSwitches, false)
+	var streamVetoes genericStreamVetoes
 	for {
 		if failoverClientGone(c) {
 			return
 		}
-		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, "", model, fs.FailedAccountIDs, "", subject.UserID)
+		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, "", model, streamVetoes.withExcluded(fs.FailedAccountIDs), "", subject.UserID)
 		if err == nil && (selection == nil || selection.Account == nil) {
 			err = service.ErrNoAvailableAccounts
 		}
@@ -135,7 +139,15 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 				reqLog.Info("systemone.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
+			if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleFailoverExhausted(c, prior, service.PlatformTypeSafe, false)
+			}) {
+				return
+			}
 			if len(fs.FailedAccountIDs) == 0 {
+				if fs.LastFailoverErr == nil && respondGenericNonStreamingSelectionError(c, c.Request.Context(), h.gatewayService, apiKey, model, service.PlatformTypeSafe, err) {
+					return
+				}
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, model, model, service.PlatformTypeSafe)
 				cls = classifySelectionFailureError(err, cls)
 				if !cls.ModelNotFound {
@@ -195,6 +207,21 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 			continue
 		}
 		account = latest
+		if reselect, checkErr := streamVetoes.recheck(admissionCtx, h.gatewayService, account, apiKey.GroupID, selectionGroupID(selection, apiKey.GroupID), "", accountRelease); checkErr != nil {
+			if failoverClientGone(c) {
+				return
+			}
+			if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
+				h.handleFailoverExhausted(c, prior, service.PlatformTypeSafe, false)
+			}) {
+				return
+			}
+			if reselect {
+				continue
+			}
+			h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Service temporarily unavailable")
+			return
+		}
 		accountRelease = wrapReleaseOnDone(c.Request.Context(), accountRelease)
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 		service.SetOpsUpstreamModel(c, model)

@@ -15,6 +15,7 @@ const {
   getLiveCapability,
   createGroup,
   updateGroup,
+  authState,
 } = vi.hoisted(() => ({
   showError: vi.fn(),
   listGroups: vi.fn(),
@@ -24,6 +25,7 @@ const {
   getLiveCapability: vi.fn(),
   createGroup: vi.fn(),
   updateGroup: vi.fn(),
+  authState: { isSimpleMode: false },
 }));
 
 vi.mock("@/api/admin", () => ({
@@ -54,6 +56,8 @@ vi.mock("@/stores/app", () => ({
     showSuccess: vi.fn(),
   }),
 }));
+
+vi.mock("@/stores/auth", () => ({ useAuthStore: () => authState }));
 
 vi.mock("@/stores/onboarding", () => ({
   useOnboardingStore: () => ({
@@ -229,19 +233,20 @@ const openEditDialog = async (group: AdminGroup) => {
   return wrapper;
 };
 
-describe("GroupsView native request speed", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    vi.clearAllMocks();
-    getModelAllowlistCandidates.mockResolvedValue([]);
-    getUsageSummary.mockResolvedValue([]);
-    getCapacitySummary.mockResolvedValue([]);
-    getLiveCapability.mockResolvedValue({ supported: false });
-    listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 });
-    createGroup.mockResolvedValue({ id: 99 });
-    updateGroup.mockResolvedValue({});
-  });
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+  authState.isSimpleMode = false;
+  getModelAllowlistCandidates.mockResolvedValue([]);
+  getUsageSummary.mockResolvedValue([]);
+  getCapacitySummary.mockResolvedValue([]);
+  getLiveCapability.mockResolvedValue({ supported: false });
+  listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 });
+  createGroup.mockResolvedValue({ id: 99 });
+  updateGroup.mockResolvedValue({});
+});
 
+describe("GroupsView native request speed", () => {
   it("keeps fixed tier controls for disabled OpenAI groups", async () => {
     const wrapper = await openEditDialog(sourceGroup);
     expect(wrapper.get('[data-testid="edit-request-speed-enabled"]').attributes('aria-checked')).toBe('false');
@@ -439,6 +444,59 @@ describe("GroupsView native request speed", () => {
     expect(wrapper.get<HTMLSelectElement>('[data-testid="edit-service-tier-policy"]').element.value).toBe(policy);
     expect(wrapper.get('[data-testid="edit-request-speed-error"]').text()).toContain('仍有 Key 选择 Fast');
     expect(showError).toHaveBeenCalledWith('仍有 Key 选择 Fast，请先调整这些 Key 后再关闭');
+    wrapper.unmount();
+  });
+});
+
+describe.each([false, true])('GroupsView non-streaming guard (simple mode: %s)', (isSimpleMode) => {
+  beforeEach(() => {
+    authState.isSimpleMode = isSimpleMode;
+  });
+
+  const toggle = '[data-testid="group-non-streaming-toggle"]';
+
+  it('creates unrestricted groups by default and submits true only when toggled on', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const createButton = wrapper.get('[data-tour="groups-create-btn"]');
+    const form = () => wrapper.get('#create-group-form');
+
+    await createButton.trigger('click');
+    expect(form().get(toggle).attributes('aria-checked')).toBe('false');
+    await form().get('[data-tour="group-form-name"]').setValue('Default group');
+    await form().trigger('submit');
+    await flushPromises();
+    expect(createGroup).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      name: 'Default group', disable_non_streaming: false,
+    }));
+
+    await createButton.trigger('click');
+    await form().get('[data-tour="group-form-name"]').setValue('Restricted group');
+    await form().get(toggle).trigger('click');
+    expect(form().get(toggle).attributes('aria-checked')).toBe('true');
+    await form().trigger('submit');
+    await flushPromises();
+    expect(createGroup).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      name: 'Restricted group', disable_non_streaming: true,
+    }));
+
+    await createButton.trigger('click');
+    expect(form().get(toggle).attributes('aria-checked')).toBe('false');
+    wrapper.unmount();
+  });
+
+  it.each([[undefined, true], [true, false]])('loads %s and saves explicit %s', async (existing, next) => {
+    const wrapper = await openEditDialog({ ...sourceGroup, disable_non_streaming: existing });
+    const form = wrapper.get('#edit-group-form');
+    const field = form.get(toggle);
+    expect(field.attributes('aria-checked')).toBe(String(existing === true));
+    await field.trigger('click');
+    await form.trigger('submit');
+    await flushPromises();
+    expect(updateGroup).toHaveBeenCalledOnce();
+    expect(updateGroup).toHaveBeenCalledWith(sourceGroup.id, expect.objectContaining({
+      disable_non_streaming: next,
+    }));
     wrapper.unmount();
   });
 });

@@ -895,6 +895,20 @@ func (_u *GroupUpdate) ClearModelPricing() *GroupUpdate {
 	return _u
 }
 
+// SetDisableNonStreaming sets the "disable_non_streaming" field.
+func (_u *GroupUpdate) SetDisableNonStreaming(v bool) *GroupUpdate {
+	_u.mutation.SetDisableNonStreaming(v)
+	return _u
+}
+
+// SetNillableDisableNonStreaming sets the "disable_non_streaming" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableDisableNonStreaming(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetDisableNonStreaming(*v)
+	}
+	return _u
+}
+
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (_u *GroupUpdate) SetClaudeCodeOnly(v bool) *GroupUpdate {
 	_u.mutation.SetClaudeCodeOnly(v)
@@ -1972,6 +1986,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ModelPricingCleared() {
 		_spec.ClearField(group.FieldModelPricing, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.DisableNonStreaming(); ok {
+		_spec.SetField(group.FieldDisableNonStreaming, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ClaudeCodeOnly(); ok {
 		_spec.SetField(group.FieldClaudeCodeOnly, field.TypeBool, value)
@@ -3272,6 +3289,20 @@ func (_u *GroupUpdateOne) ClearModelPricing() *GroupUpdateOne {
 	return _u
 }
 
+// SetDisableNonStreaming sets the "disable_non_streaming" field.
+func (_u *GroupUpdateOne) SetDisableNonStreaming(v bool) *GroupUpdateOne {
+	_u.mutation.SetDisableNonStreaming(v)
+	return _u
+}
+
+// SetNillableDisableNonStreaming sets the "disable_non_streaming" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableDisableNonStreaming(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetDisableNonStreaming(*v)
+	}
+	return _u
+}
+
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (_u *GroupUpdateOne) SetClaudeCodeOnly(v bool) *GroupUpdateOne {
 	_u.mutation.SetClaudeCodeOnly(v)
@@ -4379,6 +4410,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if _u.mutation.ModelPricingCleared() {
 		_spec.ClearField(group.FieldModelPricing, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.DisableNonStreaming(); ok {
+		_spec.SetField(group.FieldDisableNonStreaming, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ClaudeCodeOnly(); ok {
 		_spec.SetField(group.FieldClaudeCodeOnly, field.TypeBool, value)

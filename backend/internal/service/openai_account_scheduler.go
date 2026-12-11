@@ -1817,6 +1817,9 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if account == nil {
 		return false, "account_nil"
 	}
+	if !AccountSupportsTextGenerationStream(ctx, account) {
+		return false, "non_streaming_unsupported"
+	}
 	if !AccountSupportsRequestSpeed(ctx, account, req.GroupID) {
 		return false, "request_speed_mismatch"
 	}
@@ -2230,7 +2233,15 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+	if !requireCompact && requiredImageCapability == "" {
+		if err := s.checkTextGenerationSelectionGroup(ctx, groupID); err != nil {
+			return nil, OpenAIAccountScheduleDecision{}, err
+		}
+	}
 	ctx = withRequestSpeedCompactRouting(ctx, requireCompact)
+	if err := s.validatePreviousResponseTextGenerationStream(ctx, groupID, previousResponseID); err != nil {
+		return nil, OpenAIAccountScheduleDecision{}, err
+	}
 	if err := s.ValidatePreviousResponseRequestSpeed(ctx, groupID, previousResponseID); err != nil {
 		return nil, OpenAIAccountScheduleDecision{}, err
 	}
@@ -2573,7 +2584,11 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	subscriptionPriority := s.isOpenAIAdvancedSchedulerSubscriptionPriorityEnabled(ctx)
 	stickyPreviousAccountID := int64(0)
 	if stickyWeighted && previousResponseCanMove && strings.TrimSpace(previousResponseID) != "" && platform == PlatformOpenAI {
-		stickyPreviousAccountID = s.ResolveAccountIDByPreviousResponseIDForScheduler(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
+		var err error
+		stickyPreviousAccountID, err = s.ResolveAccountIDByPreviousResponseIDForScheduler(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
+		if err != nil {
+			return nil, decision, err
+		}
 	}
 
 	return scheduler.Select(ctx, OpenAIAccountScheduleRequest{

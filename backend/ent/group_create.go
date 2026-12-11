@@ -642,6 +642,20 @@ func (_c *GroupCreate) SetModelPricing(v jsontext.Value) *GroupCreate {
 	return _c
 }
 
+// SetDisableNonStreaming sets the "disable_non_streaming" field.
+func (_c *GroupCreate) SetDisableNonStreaming(v bool) *GroupCreate {
+	_c.mutation.SetDisableNonStreaming(v)
+	return _c
+}
+
+// SetNillableDisableNonStreaming sets the "disable_non_streaming" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableDisableNonStreaming(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetDisableNonStreaming(*v)
+	}
+	return _c
+}
+
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (_c *GroupCreate) SetClaudeCodeOnly(v bool) *GroupCreate {
 	_c.mutation.SetClaudeCodeOnly(v)
@@ -1257,6 +1271,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultLongContextPricingEnabled
 		_c.mutation.SetLongContextPricingEnabled(v)
 	}
+	if _, ok := _c.mutation.DisableNonStreaming(); !ok {
+		v := group.DefaultDisableNonStreaming
+		_c.mutation.SetDisableNonStreaming(v)
+	}
 	if _, ok := _c.mutation.ClaudeCodeOnly(); !ok {
 		v := group.DefaultClaudeCodeOnly
 		_c.mutation.SetClaudeCodeOnly(v)
@@ -1499,6 +1517,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.LongContextPricingEnabled(); !ok {
 		return &ValidationError{Name: "long_context_pricing_enabled", err: errors.New(`ent: missing required field "Group.long_context_pricing_enabled"`)}
+	}
+	if _, ok := _c.mutation.DisableNonStreaming(); !ok {
+		return &ValidationError{Name: "disable_non_streaming", err: errors.New(`ent: missing required field "Group.disable_non_streaming"`)}
 	}
 	if _, ok := _c.mutation.ClaudeCodeOnly(); !ok {
 		return &ValidationError{Name: "claude_code_only", err: errors.New(`ent: missing required field "Group.claude_code_only"`)}
@@ -1805,6 +1826,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ModelPricing(); ok {
 		_spec.SetField(group.FieldModelPricing, field.TypeJSON, value)
 		_node.ModelPricing = value
+	}
+	if value, ok := _c.mutation.DisableNonStreaming(); ok {
+		_spec.SetField(group.FieldDisableNonStreaming, field.TypeBool, value)
+		_node.DisableNonStreaming = value
 	}
 	if value, ok := _c.mutation.ClaudeCodeOnly(); ok {
 		_spec.SetField(group.FieldClaudeCodeOnly, field.TypeBool, value)
@@ -2849,6 +2874,18 @@ func (u *GroupUpsert) UpdateModelPricing() *GroupUpsert {
 // ClearModelPricing clears the value of the "model_pricing" field.
 func (u *GroupUpsert) ClearModelPricing() *GroupUpsert {
 	u.SetNull(group.FieldModelPricing)
+	return u
+}
+
+// SetDisableNonStreaming sets the "disable_non_streaming" field.
+func (u *GroupUpsert) SetDisableNonStreaming(v bool) *GroupUpsert {
+	u.Set(group.FieldDisableNonStreaming, v)
+	return u
+}
+
+// UpdateDisableNonStreaming sets the "disable_non_streaming" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateDisableNonStreaming() *GroupUpsert {
+	u.SetExcluded(group.FieldDisableNonStreaming)
 	return u
 }
 
@@ -4208,6 +4245,20 @@ func (u *GroupUpsertOne) UpdateModelPricing() *GroupUpsertOne {
 func (u *GroupUpsertOne) ClearModelPricing() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearModelPricing()
+	})
+}
+
+// SetDisableNonStreaming sets the "disable_non_streaming" field.
+func (u *GroupUpsertOne) SetDisableNonStreaming(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetDisableNonStreaming(v)
+	})
+}
+
+// UpdateDisableNonStreaming sets the "disable_non_streaming" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateDisableNonStreaming() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateDisableNonStreaming()
 	})
 }
 
@@ -5801,6 +5852,20 @@ func (u *GroupUpsertBulk) UpdateModelPricing() *GroupUpsertBulk {
 func (u *GroupUpsertBulk) ClearModelPricing() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearModelPricing()
+	})
+}
+
+// SetDisableNonStreaming sets the "disable_non_streaming" field.
+func (u *GroupUpsertBulk) SetDisableNonStreaming(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetDisableNonStreaming(v)
+	})
+}
+
+// UpdateDisableNonStreaming sets the "disable_non_streaming" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateDisableNonStreaming() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateDisableNonStreaming()
 	})
 }
 

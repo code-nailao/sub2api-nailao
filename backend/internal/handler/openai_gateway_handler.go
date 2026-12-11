@@ -601,6 +601,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 
+	if !legacyCompact && !nativeV2 {
+		c.Request = c.Request.WithContext(service.WithTextGenerationStream(c.Request.Context(), reqStream))
+	}
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
+
 	// 使用 IsExplicitImageGenerationIntentValidated 排除被动 image_gen namespace 声明。
 	// Codex 在所有请求中被动声明 image_gen namespace，宽泛检测会导致禁了生图的
 	// 分组中所有 Codex 请求被 403（#4447），并误占生图并发槽位。
@@ -707,6 +714,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	switchCount := 0
 	firstOutputTimeoutSwitchCount := 0
 	profitVetoCount := 0
+	nonStreamingVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
@@ -720,6 +728,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// 该判断已排除 Codex 被动 image_gen namespace，避免 CC-only 账号被误过滤（#4476）。
 	needsResponses := nativeV2 || legacyCompact
 	requiredCapability := openAIResponsesRequiredCapabilityForRequest(imageIntent, needsResponses, requestPlatform)
+	if requiredCapability != service.OpenAIEndpointCapabilityChatCompletions && service.IsNonStreamingTextGeneration(c.Request.Context()) {
+		c.Request = c.Request.WithContext(service.WithOpenAINonStreamingDiagnosisEndpoint(c.Request.Context(), requiredCapability))
+	}
 	imageSizeRouted := imageIntent && requestPlatform == service.PlatformOpenAI
 	imageSize := ""
 	if imageSizeRouted {
@@ -784,7 +795,21 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
-			if len(failedAccountIDs) == 0 {
+			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
+				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+				return
+			}
+			if respondGroupNonStreamingError(c, err) {
+				return
+			}
+			if errors.Is(err, service.ErrNonStreamingAccountUnsupported) && previousResponseID != "" {
+				writeNonStreamingUnsupported(c, openAIResponsesContinuationNonStreamingMessage)
+				return
+			}
+			if len(failedAccountIDs) == nonStreamingVetoCount {
+				if respondNonStreamingSelectionError(c, h.gatewayService, apiKey, forwardModel, requestPlatform, err) {
+					return
+				}
 				if legacyCompact && errors.Is(err, service.ErrNoAvailableCompactAccounts) {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 					h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "compact_not_supported", "No available accounts support /responses/compact", streamStarted)
@@ -817,6 +842,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if selection == nil || selection.Account == nil {
+			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
+				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+				return
+			}
+			if len(failedAccountIDs) == nonStreamingVetoCount && respondNonStreamingSelectionError(c, h.gatewayService, apiKey, forwardModel, requestPlatform, service.ErrNoAvailableAccounts) {
+				return
+			}
 			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, requestPlatform)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimited(c)
@@ -960,9 +992,39 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			continue
 		}
+		if slotResult == openAISlotAcquireGroupNonStreamingVetoed {
+			if lastFailoverErr != nil {
+				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+			} else {
+				writeNonStreamingUnsupported(c, nonStreamingGroupUnsupportedMessage)
+			}
+			return
+		}
+		if slotResult == openAISlotAcquireNonStreamingVetoed || slotResult == openAISlotAcquireAccountUnavailable {
+			// This continuation cannot be sent to another account. In particular,
+			// re-enabling the owner must not make a second selection skip the
+			// now-excluded owner and forward the saved state to a backup.
+			if previousResponseID != "" {
+				if lastFailoverErr != nil {
+					h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+					return
+				}
+				if slotResult == openAISlotAcquireAccountUnavailable {
+					markOpsRoutingCapacityLimited(c)
+					h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "the account that owns previous_response_id is temporarily unavailable; retry later", streamStarted)
+					return
+				}
+				writeNonStreamingUnsupported(c, openAIResponsesContinuationNonStreamingMessage)
+				return
+			}
+			failedAccountIDs[account.ID] = struct{}{}
+			nonStreamingVetoCount++
+			continue
+		}
 		if slotResult != openAISlotAcquireOK {
 			return
 		}
+		account = selection.Account
 
 		// Forward request
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
@@ -1147,6 +1209,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					if failoverErr.RetryableOnSameAccount {
 						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
 						if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
+							if service.IsNonStreamingTextGeneration(c.Request.Context()) {
+								lastFailoverErr = failoverErr
+							}
 							sameAccountRetryCount[account.ID]++
 							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
 							retryFields := appendUpstreamRetryAfterField([]zap.Field{
@@ -1454,6 +1519,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	bindOpenAIReasoningEffortPolicyForMessagesRequest(c, apiKey, body)
 	preferredMappedModel := resolveOpenAIMessagesDispatchMappedModel(c, apiKey, reqModel)
 	reqStream := gjson.GetBytes(body, "stream").Bool()
+	c.Request = c.Request.WithContext(service.WithTextGenerationStream(c.Request.Context(), reqStream))
+	if rejectGroupNonStreaming(c, apiKey) {
+		return
+	}
 
 	reqLog = reqLog.With(zap.String("model", reqModel), zap.Bool("stream", reqStream))
 
@@ -1535,6 +1604,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
 	profitVetoCount := 0
+	nonStreamingVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
@@ -1584,7 +1654,17 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
-			if len(failedAccountIDs) == 0 {
+			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
+				h.handleAnthropicFailoverExhausted(c, lastFailoverErr, streamStarted)
+				return
+			}
+			if respondGroupNonStreamingError(c, err) {
+				return
+			}
+			if len(failedAccountIDs) == nonStreamingVetoCount {
+				if respondNonStreamingSelectionError(c, h.gatewayService, apiKey, currentRoutingModel, requestPlatform, err) {
+					return
+				}
 				if err != nil {
 					cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, currentRoutingModel, reqModel)
 					cls = classifySelectionFailureError(err, cls)
@@ -1608,6 +1688,13 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			}
 		}
 		if selection == nil || selection.Account == nil {
+			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
+				h.handleAnthropicFailoverExhausted(c, lastFailoverErr, streamStarted)
+				return
+			}
+			if len(failedAccountIDs) == nonStreamingVetoCount && respondNonStreamingSelectionError(c, h.gatewayService, apiKey, currentRoutingModel, requestPlatform, service.ErrNoAvailableAccounts) {
+				return
+			}
 			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, currentRoutingModel, reqModel)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimited(c)
@@ -1667,9 +1754,23 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			}
 			continue
 		}
+		if slotResult == openAISlotAcquireGroupNonStreamingVetoed {
+			if lastFailoverErr != nil {
+				h.handleAnthropicFailoverExhausted(c, lastFailoverErr, streamStarted)
+			} else {
+				writeNonStreamingUnsupported(c, nonStreamingGroupUnsupportedMessage)
+			}
+			return
+		}
+		if slotResult == openAISlotAcquireNonStreamingVetoed || slotResult == openAISlotAcquireAccountUnavailable {
+			failedAccountIDs[account.ID] = struct{}{}
+			nonStreamingVetoCount++
+			continue
+		}
 		if slotResult != openAISlotAcquireOK {
 			return
 		}
+		account = selection.Account
 
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
@@ -1825,6 +1926,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 					if failoverErr.RetryableOnSameAccount {
 						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
 						if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
+							if service.IsNonStreamingTextGeneration(c.Request.Context()) {
+								lastFailoverErr = failoverErr
+							}
 							sameAccountRetryCount[account.ID]++
 							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
 							retryFields := appendUpstreamRetryAfterField([]zap.Field{
@@ -2654,7 +2758,9 @@ func (h *OpenAIGatewayHandler) acquireResponsesUserSlot(
 	return wrapReleaseOnDone(ctx, userReleaseFunc), true
 }
 
-// openAISlotAcquireResult 是账号槽位获取的三态结果。
+const openAIResponsesContinuationNonStreamingMessage = "该响应所属账号不支持非流式请求"
+
+// openAISlotAcquireResult indicates whether the account slot can be used.
 type openAISlotAcquireResult int
 
 const (
@@ -2665,6 +2771,12 @@ const (
 	// 未写任何响应；调用方应经 recordOpenAIProfitVeto 把该账号加入本请求排除集
 	// 后重新选号，全池耗尽由下一轮选号返回标准 no available accounts。
 	openAISlotAcquireProfitVetoed
+	// The slot was released after a capability change, before any upstream attempt.
+	openAISlotAcquireNonStreamingVetoed
+	// The selected account disappeared or changed identity before any upstream attempt.
+	openAISlotAcquireAccountUnavailable
+	// A group setting changed while the request waited for a slot.
+	openAISlotAcquireGroupNonStreamingVetoed
 )
 
 // openAIWSTurnPricing 持有 WebSocket 连接内「当前 turn」的计费定价时刻。
@@ -2860,6 +2972,27 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	// 门只存在于调度栈的局部 ctx，必须经选号结果重放到本函数的 ctx 上。
 	ctx := service.ContextWithSelectionProfitGate(c.Request.Context(), selection)
 	account := selection.Account
+	recheckStream := func(selected *service.Account, release func()) (*service.Account, openAISlotAcquireResult) {
+		latest, err := h.gatewayService.RecheckTextGenerationStreamAccount(ctx, selected, groupID, groupID)
+		if err == nil {
+			return latest, openAISlotAcquireOK
+		}
+		if release != nil {
+			release()
+		}
+		if errors.Is(err, service.ErrNonStreamingGroupUnsupported) {
+			return nil, openAISlotAcquireGroupNonStreamingVetoed
+		}
+		if errors.Is(err, service.ErrNonStreamingAccountUnsupported) {
+			return nil, openAISlotAcquireNonStreamingVetoed
+		}
+		if errors.Is(err, service.ErrNoAvailableAccounts) {
+			return nil, openAISlotAcquireAccountUnavailable
+		}
+		reqLog.Warn("openai.account_non_streaming_recheck_failed", zap.Int64("account_id", selected.ID), zap.Error(err))
+		writeError(http.StatusServiceUnavailable, "api_error", "", "No available accounts")
+		return nil, openAISlotAcquireFailed
+	}
 	if selection.Acquired {
 		latest, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(ctx, account)
 		if vetoed {
@@ -2869,8 +3002,11 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 			reqLog.Debug("openai.account_slot_profit_vetoed", zap.Int64("account_id", account.ID), zap.String("reason", reason))
 			return nil, openAISlotAcquireProfitVetoed
 		}
-		account = latest
-		selection.Account = latest
+		account, slotResult := recheckStream(latest, selection.ReleaseFunc)
+		if slotResult != openAISlotAcquireOK {
+			return nil, slotResult
+		}
+		selection.Account = account
 		// 调度器已抢槽路径无门时由选号内部完成 eager 绑定；门下选号内部
 		// 推迟绑定，这里在终检通过后补准入后绑定。
 		if selection.ProfitGateActive() {
@@ -2909,8 +3045,11 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 			reqLog.Debug("openai.account_slot_profit_vetoed", zap.Int64("account_id", account.ID), zap.String("reason", reason))
 			return nil, openAISlotAcquireProfitVetoed
 		}
-		account = latest
-		selection.Account = latest
+		account, slotResult := recheckStream(latest, fastReleaseFunc)
+		if slotResult != openAISlotAcquireOK {
+			return nil, slotResult
+		}
+		selection.Account = account
 		if err := h.gatewayService.BindStickySessionAfterProfitAdmission(ctx, groupID, sessionHash, account.ID); err != nil {
 			reqLog.Warn("openai.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 		}
@@ -2967,8 +3106,11 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		reqLog.Debug("openai.account_slot_profit_vetoed", zap.Int64("account_id", account.ID), zap.String("reason", reason))
 		return nil, openAISlotAcquireProfitVetoed
 	}
-	account = latest
-	selection.Account = latest
+	account, slotResult := recheckStream(latest, accountReleaseFunc)
+	if slotResult != openAISlotAcquireOK {
+		return nil, slotResult
+	}
+	selection.Account = account
 	if err := h.gatewayService.BindStickySessionAfterProfitAdmission(ctx, groupID, sessionHash, account.ID); err != nil {
 		reqLog.Warn("openai.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 	}

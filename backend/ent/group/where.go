@@ -265,6 +265,11 @@ func LongContextPricingEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldLongContextPricingEnabled, v))
 }
 
+// DisableNonStreaming applies equality check predicate on the "disable_non_streaming" field. It's identical to DisableNonStreamingEQ.
+func DisableNonStreaming(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldDisableNonStreaming, v))
+}
+
 // ClaudeCodeOnly applies equality check predicate on the "claude_code_only" field. It's identical to ClaudeCodeOnlyEQ.
 func ClaudeCodeOnly(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldClaudeCodeOnly, v))
@@ -2188,6 +2193,16 @@ func ModelPricingIsNil() predicate.Group {
 // ModelPricingNotNil applies the NotNil predicate on the "model_pricing" field.
 func ModelPricingNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldModelPricing))
+}
+
+// DisableNonStreamingEQ applies the EQ predicate on the "disable_non_streaming" field.
+func DisableNonStreamingEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldDisableNonStreaming, v))
+}
+
+// DisableNonStreamingNEQ applies the NEQ predicate on the "disable_non_streaming" field.
+func DisableNonStreamingNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldDisableNonStreaming, v))
 }
 
 // ClaudeCodeOnlyEQ applies the EQ predicate on the "claude_code_only" field.

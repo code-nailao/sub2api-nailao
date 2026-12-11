@@ -339,3 +339,57 @@ func TestImportDataReusesProxyAndSkipsDefaultGroup(t *testing.T) {
 	require.Len(t, adminSvc.createdAccounts, 1)
 	require.True(t, adminSvc.createdAccounts[0].SkipDefaultGroupBind)
 }
+
+func TestDataRoundTripPreservesNonStreamingAccountConfig(t *testing.T) {
+	router, adminSvc := setupAccountDataRouter()
+	adminSvc.accounts = []service.Account{{
+		ID:          1,
+		Name:        "fixture",
+		Platform:    service.PlatformOpenAI,
+		Type:        service.AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "fixture"},
+		Extra:       map[string]any{service.SupportsNonStreamingExtraKey: false},
+	}}
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data?include_proxies=false", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	var exported dataResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &exported))
+	require.Len(t, exported.Data.Accounts, 1)
+	require.Equal(t, false, exported.Data.Accounts[0].Extra[service.SupportsNonStreamingExtraKey])
+
+	body, err := json.Marshal(map[string]any{"data": exported.Data})
+	require.NoError(t, err)
+	response = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/data", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(response, req)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Len(t, adminSvc.createdAccounts, 1)
+	require.Equal(t, false, adminSvc.createdAccounts[0].Extra[service.SupportsNonStreamingExtraKey])
+}
+
+func TestImportDataRejectsMalformedNonStreamingConfigBeforeAnyWrites(t *testing.T) {
+	router, adminSvc := setupAccountDataRouter()
+	valid := dataAccount{Name: "first", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fixture"}}
+	invalid := valid
+	invalid.Name = "second"
+	invalid.Extra = map[string]any{service.SupportsNonStreamingExtraKey: nil}
+	payload := dataPayload{
+		Type:     dataType,
+		Version:  dataVersion,
+		Proxies:  []dataProxy{{Name: "fixture", Protocol: "http", Host: "proxy.example.invalid", Port: 80}},
+		Accounts: []dataAccount{valid, invalid},
+	}
+	body, err := json.Marshal(map[string]any{"data": payload})
+	require.NoError(t, err)
+	response := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/data", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(response, req)
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Contains(t, response.Body.String(), "supports_non_streaming must be a boolean")
+	require.Empty(t, adminSvc.createdAccounts)
+	require.Empty(t, adminSvc.createdProxies)
+}
