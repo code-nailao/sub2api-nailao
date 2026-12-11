@@ -7062,7 +7062,7 @@
         "gateway_capacity_reject_aggregation",
         "account_non_streaming_routing"
       ],
-      "sha256": "3f6250e8bf3d53c4975cf8c7090161f35c4e6d500dea5aabcc15c731fc217815",
+      "sha256": "443c70b2833343a2b5a9bc399f49368146a0de5baf79dcdc2523c28a95b96a5b",
       "reason": "Marks Google queue exhaustion and slot-limit responses for aggregation without changing Google error payloads. Avoids per-request persistence of typed slot warnings. Records scope for Google-format local capacity rejects without changing the wire response. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
     },
     {
