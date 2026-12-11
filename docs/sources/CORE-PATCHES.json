@@ -8449,7 +8449,7 @@
         "account_non_streaming_routing",
         "group_non_streaming_restriction"
       ],
-      "sha256": "e48d2d3ff4b4dcc9d6c2b9e950d6e3e7a366258530a44567cb3e06ac62f12952",
+      "sha256": "b2e4603cebb5b1453459952c49d8e82c4c7cbd3d0f02921fef197e74045ac223",
       "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors."
     },
     {
@@ -8466,7 +8466,7 @@
         "account_non_streaming_routing",
         "group_non_streaming_restriction"
       ],
-      "sha256": "c88e39dd660d7fd514a5c50fcbea3626bce2b861f2cca0cfd1562625c3e29109",
+      "sha256": "4e6770e5e24e07e163d6d5f301fa82277d50df4469d29092bb731d768d0a3e94",
       "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors."
     },
     {
@@ -8613,7 +8613,7 @@
       "features": [
         "group_non_streaming_restriction"
       ],
-      "sha256": "65cdf6a8d803587a52171a6af792a5fc6a00cf2f159cb5ebb1dedc6156decd5b",
+      "sha256": "8208a788396c2234015049f55687a6f0fc0da1112dae7eec637c9e8e21ebf3d6",
       "reason": "Verifies group admission precedes slot acquisition, both authenticated and fallback groups are enforced, queue-time changes release slots without forwarding, and prior upstream errors survive subsequent group or account restrictions."
     }
   ],

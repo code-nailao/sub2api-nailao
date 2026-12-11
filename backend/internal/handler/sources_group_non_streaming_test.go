@@ -167,7 +167,7 @@ func TestGenericGroupNonStreamingFallbackWaitPreservesPromptTooLong(t *testing.T
 		blockGroup bool
 	}{
 		{name: "group disables non-streaming", blockGroup: true},
-		{name: "only eligible account disables non-streaming"},
+		{name: "only eligible account disables non-streaming with a stale diagnosis"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fallback := &service.Group{ID: 3, Hydrated: true, Platform: service.PlatformAnthropic, Status: service.StatusActive}
@@ -181,13 +181,7 @@ func TestGenericGroupNonStreamingFallbackWaitPreservesPromptTooLong(t *testing.T
 				Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{fallback.ID},
 				Credentials: map[string]any{"api_key": "synthetic", "base_url": "https://example.invalid"}}
 			repo := &genericNonStreamingRepo{accounts: []service.Account{original, backup}}
-			cache := &genericNonStreamingWaitCache{onAcquire: func() {
-				if tc.blockGroup {
-					fallback.DisableNonStreaming = true
-				} else {
-					repo.accounts[1].Extra = map[string]any{service.SupportsNonStreamingExtraKey: false}
-				}
-			}}
+			cache := &genericNonStreamingWaitCache{}
 			upstream := &compositePoolFakeUpstream{respond: func(_ compositePoolUpstreamCall, _ int) *http.Response {
 				return &http.Response{
 					StatusCode: http.StatusBadRequest,
@@ -198,6 +192,21 @@ func TestGenericGroupNonStreamingFallbackWaitPreservesPromptTooLong(t *testing.T
 			h := newGenericNonStreamingHandlerWithGroupRepo(t, groups, repo, []*service.Account{&original, &backup}, upstream, cache)
 			h.antigravityGatewayService = service.NewAntigravityGatewayService(repo, nil, nil, &service.AntigravityTokenProvider{}, nil, upstream, nil, nil)
 			c, rec := newGenericNonStreamingContext(group, "/v1/messages", `{"model":"claude-opus-4-6","max_tokens":16,"messages":[{"role":"user","content":"test"}]}`)
+			cache.onAcquire = func() {
+				if tc.blockGroup {
+					fallback.DisableNonStreaming = true
+					return
+				}
+				// Warm the diagnosis for the same scope the retry will use, then
+				// change the authoritative account without replacing that entry.
+				ctx, effectiveGroup, model, platform := h.gatewayService.ResolveNonStreamingDiagnosisScope(c.Request.Context(), &fallback.ID, "claude-opus-4-6", fallback.Platform)
+				require.NotNil(t, effectiveGroup)
+				require.Equal(t, fallback.ID, effectiveGroup.ID)
+				diagnosis := h.gatewayService.DiagnoseModelAvailabilityForPlatform(ctx, &fallback.ID, model, platform)
+				require.True(t, diagnosis.HasModelSupport)
+				require.False(t, diagnosis.NonStreamingUnsupported)
+				repo.accounts[1].Extra = map[string]any{service.SupportsNonStreamingExtraKey: false}
+			}
 
 			h.Messages(c)
 

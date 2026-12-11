@@ -58,7 +58,9 @@ func respondGenericNonStreamingSelectionErrorOrPrior(c *gin.Context, ctx context
 	if group != nil && group.ID != derefGroupID(apiKey.GroupID) {
 		apiKey = cloneAPIKeyWithGroup(apiKey, group)
 	}
-	if !nonStreamingSelectionUnsupported(ctx, gw, apiKey, model, platform, err) {
+	// A fallback already has an upstream error to preserve. A cached result
+	// saying the pool supports non-streaming can predate an account veto.
+	if !nonStreamingSelectionUnsupported(ctx, gw, apiKey, model, platform, err, writePrior != nil) {
 		return false
 	}
 	if writePrior != nil {

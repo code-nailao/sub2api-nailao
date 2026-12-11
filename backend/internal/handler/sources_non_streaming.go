@@ -32,7 +32,7 @@ func respondGroupNonStreamingError(c *gin.Context, err error) bool {
 }
 
 func respondNonStreamingSelectionError(c *gin.Context, diag service.ModelAvailabilityDiagnoser, apiKey *service.APIKey, routingModel, platform string, err error) bool {
-	if c == nil || c.Request == nil || c.Writer.Written() || !nonStreamingSelectionUnsupported(c.Request.Context(), diag, apiKey, routingModel, platform, err) {
+	if c == nil || c.Request == nil || c.Writer.Written() || !nonStreamingSelectionUnsupported(c.Request.Context(), diag, apiKey, routingModel, platform, err, false) {
 		return false
 	}
 	writeNonStreamingUnsupported(c, nonStreamingUnsupportedMessage)
@@ -42,7 +42,7 @@ func respondNonStreamingSelectionError(c *gin.Context, diag service.ModelAvailab
 // nonStreamingSelectionUnsupported diagnoses the configured pool instead of
 // inferring capability from exhausted/failed candidates or an upstream 400.
 // A busy compatible account must keep the existing retryable error.
-func nonStreamingSelectionUnsupported(ctx context.Context, diag service.ModelAvailabilityDiagnoser, apiKey *service.APIKey, routingModel, platform string, err error) bool {
+func nonStreamingSelectionUnsupported(ctx context.Context, diag service.ModelAvailabilityDiagnoser, apiKey *service.APIKey, routingModel, platform string, err error, forceFresh bool) bool {
 	if !service.IsNonStreamingTextGeneration(ctx) {
 		return false
 	}
@@ -52,13 +52,12 @@ func nonStreamingSelectionUnsupported(ctx context.Context, diag service.ModelAva
 	if diag == nil || apiKey == nil || apiKey.GroupID == nil || strings.TrimSpace(routingModel) == "" {
 		return false
 	}
-	result := diag.DiagnoseModelAvailabilityForPlatform(ctx, apiKey.GroupID, routingModel, platform)
-	if !result.NonStreamingUnsupported {
+	if !forceFresh && !diag.DiagnoseModelAvailabilityForPlatform(ctx, apiKey.GroupID, routingModel, platform).NonStreamingUnsupported {
 		return false
 	}
 	// An administrator may have enabled a supporting account since the cached
 	// diagnosis. Never turn its current cooldown into a permanent client error.
-	result = diag.DiagnoseModelAvailabilityForPlatform(service.WithFreshNonStreamingDiagnosis(ctx), apiKey.GroupID, routingModel, platform)
+	result := diag.DiagnoseModelAvailabilityForPlatform(service.WithFreshNonStreamingDiagnosis(ctx), apiKey.GroupID, routingModel, platform)
 	return result.NonStreamingUnsupported
 }
 
