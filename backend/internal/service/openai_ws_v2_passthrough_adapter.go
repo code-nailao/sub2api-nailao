@@ -1136,7 +1136,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
 				}
 			}
-			if RequestSpeedFromContext(ctx) != "" && eventType == "session.update" {
+			if eventType == "session.update" && (RequestSpeedFromContext(ctx) != "" || openAIForcedStandardGroup(ctx, account) != nil) {
 				var err error
 				payload, err = sjson.DeleteBytes(payload, "session.service_tier")
 				if err != nil {

@@ -14,6 +14,7 @@ var (
 	ErrRequestSpeedUnavailable     = infraerrors.BadRequest("REQUEST_SPEED_UNAVAILABLE", "所选档位暂无可用上游账号")
 	ErrRequestSpeedInvalid         = infraerrors.BadRequest("REQUEST_SPEED_INVALID", "请求档位必须为 Fast 或 Ultrafast")
 	ErrRequestSpeedFastKeysExist   = infraerrors.Conflict("REQUEST_SPEED_FAST_KEYS_EXIST", "仍有 Key 选择 Fast，请先调整这些 Key 后再关闭")
+	ErrRequestSpeedStandardGroup   = infraerrors.BadRequest("REQUEST_SPEED_STANDARD_CONFLICT", "强制使用标准档的分组不能开启按 Key 选择请求档位")
 )
 
 func ValidRequestSpeedTier(tier string) bool {
@@ -47,6 +48,9 @@ func ValidateGroupRequestSpeed(group *Group) error {
 	}
 	if !ValidRequestSpeedTier(group.DefaultRequestSpeedTier) {
 		return ErrRequestSpeedInvalid
+	}
+	if group.RequestSpeedSelectionEnabled && group.OpenAIServiceTierPolicy == GroupTierForceStandard {
+		return ErrRequestSpeedStandardGroup
 	}
 	if group.RequestSpeedSelectionEnabled && group.Platform != PlatformOpenAI {
 		return infraerrors.BadRequest("REQUEST_SPEED_PLATFORM", "仅 OpenAI 分组支持按 Key 选择请求档位")

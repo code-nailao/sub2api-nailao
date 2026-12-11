@@ -33,7 +33,11 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	promptCacheKey string,
 	defaultMappedModel string,
 ) (out *OpenAIForwardResult, forwardError error) {
-	defer func() { StampFixedUpstreamRequestTier(ctx, out) }()
+	ctx = withOpenAIStandardRequestTier(ctx, account, body, true, containsBetaToken(c.GetHeader("anthropic-beta"), claude.BetaFastMode))
+	defer func() {
+		StampFixedUpstreamRequestTier(ctx, out)
+		stampOpenAIStandardRequestedTier(ctx, account, out)
+	}()
 	fixedBody, fixedErr := s.prepareFixedRequestSpeedBody(ctx, account, body, defaultMappedModel, false)
 	if fixedErr != nil {
 		writeAnthropicError(c, http.StatusForbidden, "permission_error", fixedErr.Error())
@@ -610,17 +614,18 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	}
 
 	// Propagate ServiceTier and ReasoningEffort to result for billing
+	if result != nil && (handleErr == nil || openAIForcedStandardGroup(ctx, account) != nil) {
+		// Usage reconciles the observed response tier separately from the request.
+		if tier := resolvedOpenAIUpstreamServiceTier(c, extractOpenAIServiceTierFromBody(responsesBody)); tier != nil {
+			result.ServiceTier = tier
+		}
+	}
 	if handleErr == nil && result != nil {
 		if compatContinuationEnabled && promptCacheKey != "" && result.ResponseID != "" {
 			s.bindOpenAICompatSessionResponseID(ctx, c, account, promptCacheKey, result.ResponseID)
 		}
 		if promptCacheKey != "" && anthropicDigestChain != "" {
 			s.bindOpenAICompatAnthropicDigestPromptCacheKey(account, apiKeyID, anthropicDigestChain, promptCacheKey, anthropicMatchedDigestChain)
-		}
-		// 计费 tier 优先采用上游回显值；上游未回显时回退到最终出站 body（经过
-		// fast policy filter/force 之后）里的 tier。
-		if tier := resolvedOpenAIUpstreamServiceTier(c, extractOpenAIServiceTierFromBody(responsesBody)); tier != nil {
-			result.ServiceTier = tier
 		}
 		if responsesReq.Reasoning != nil && responsesReq.Reasoning.Effort != "" {
 			re := responsesReq.Reasoning.Effort

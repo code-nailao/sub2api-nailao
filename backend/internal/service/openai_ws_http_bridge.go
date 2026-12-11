@@ -485,7 +485,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	if err != nil {
 		return nil, fmt.Errorf("prepare http bridge body: %w", err)
 	}
-	if RequestSpeedFromContext(ctx) != "" {
+	if RequestSpeedFromContext(ctx) != "" || openAIForcedStandardGroup(ctx, account) != nil {
 		body, err = s.applyOpenAIFastPolicyToBody(ctx, account, firstNonEmptyString(gjson.GetBytes(body, "model").String(), originalModel), body)
 		if err != nil {
 			return nil, err

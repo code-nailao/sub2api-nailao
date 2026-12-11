@@ -47,7 +47,11 @@ func (s *OpenAIGatewayService) forwardWithDeepSeekTools(ctx context.Context, c *
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (out *OpenAIForwardResult, forwardErr error) {
-	defer func() { StampFixedUpstreamRequestTier(ctx, out) }()
+	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
+	defer func() {
+		StampFixedUpstreamRequestTier(ctx, out)
+		stampOpenAIStandardRequestedTier(ctx, account, out)
+	}()
 	fixedBody, fixedErr := s.prepareFixedRequestSpeedBody(ctx, account, body, "", isOpenAIResponsesCompactPath(c))
 	if fixedErr != nil {
 		writeOpenAIFastPolicyBlockedResponse(c, &OpenAIFastBlockedError{Message: fixedErr.Error()})

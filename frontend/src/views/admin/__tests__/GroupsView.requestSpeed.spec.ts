@@ -202,7 +202,7 @@ const mountView = () =>
     },
   });
 
-const openEditDialog = async (group: AdminGroup) => {
+const mockGroupList = (group: AdminGroup) => {
   listGroups.mockResolvedValue({
     items: [group],
     total: 1,
@@ -210,14 +210,22 @@ const openEditDialog = async (group: AdminGroup) => {
     page_size: 20,
     pages: 1,
   });
-  const wrapper = mountView();
-  await flushPromises();
+};
+
+const clickEditButton = async (wrapper: ReturnType<typeof mountView>) => {
   const editButton = wrapper
     .findAll("button")
     .find((button) => button.text().includes("common.edit"));
   expect(editButton).toBeTruthy();
   await editButton!.trigger("click");
   await flushPromises();
+};
+
+const openEditDialog = async (group: AdminGroup) => {
+  mockGroupList(group);
+  const wrapper = mountView();
+  await flushPromises();
+  await clickEditButton(wrapper);
   return wrapper;
 };
 
@@ -323,6 +331,87 @@ describe("GroupsView native request speed", () => {
     wrapper.unmount();
   });
 
+  it("creates a Standard group without enabling Key tier selection", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click');
+    await wrapper.get('[data-tour="group-form-name"]').setValue('Standard group');
+    const platform = wrapper.get('[data-tour="group-form-platform"]');
+    await platform.setValue('openai');
+    const policy = () => wrapper.get<HTMLSelectElement>('[data-testid="create-service-tier-policy"]');
+    const keySwitch = () => wrapper.get<HTMLButtonElement>('[data-testid="create-request-speed-enabled"]');
+    expect(policy().element.value).toBe('');
+    await keySwitch().trigger('click');
+    expect(wrapper.find('[data-testid="create-service-tier-policy"]').exists()).toBe(false);
+
+    // The create form may move between platforms before submission.
+    await platform.setValue('composite');
+    await policy().setValue('force_standard');
+    await platform.setValue('openai');
+    expect(keySwitch().element.disabled).toBe(true);
+    await keySwitch().trigger('click');
+    expect(keySwitch().attributes('aria-checked')).toBe('false');
+    expect(policy().element.value).toBe('force_standard');
+    expect(wrapper.text()).toContain('admin.groups.openaiFast.forceStandardKeyHint');
+    expect(wrapper.find('[data-testid="create-force-openai-fast"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="create-force-openai-ultrafast"]').exists()).toBe(false);
+
+    await wrapper.get('#create-group-form').trigger('submit');
+    await flushPromises();
+    expect(createGroup).toHaveBeenCalledOnce();
+    expect(createGroup).toHaveBeenCalledWith(expect.objectContaining({
+      platform: 'openai', openai_service_tier_policy: 'force_standard',
+      request_speed_selection_enabled: false, rate_multiplier: 1,
+    }));
+    wrapper.unmount();
+  });
+
+  it("saves and reopens a Standard group without changing its prices", async () => {
+    const group: AdminGroup = {
+      ...sourceGroup,
+      openai_service_tier_policy: 'force_fast',
+      force_openai_fast: true,
+      free_openai_fast: true,
+      rate_multiplier: 0.25,
+      model_pricing: [{
+        platform: 'openai', models: ['model-a'], billing_mode: 'token',
+        input_price: 0.000002, output_price: 0.000003,
+        cache_write_price: null, cache_read_price: null,
+        image_input_price: null, image_output_price: null, per_request_price: null,
+        fast_multiplier: 2, ultrafast_multiplier: 6, intervals: [], time_pricing: null,
+      }],
+    };
+    const wrapper = await openEditDialog(group);
+    const policy = () => wrapper.get<HTMLSelectElement>('[data-testid="edit-service-tier-policy"]');
+    const keySwitch = () => wrapper.get<HTMLButtonElement>('[data-testid="edit-request-speed-enabled"]');
+    expect(policy().element.value).toBe('force_fast');
+    expect(keySwitch().element.disabled).toBe(false);
+    await policy().setValue('force_standard');
+    expect(keySwitch().element.disabled).toBe(true);
+    updateGroup.mockImplementationOnce(async (_id, payload) => {
+      const saved = { ...group, ...payload };
+      mockGroupList(saved);
+      return saved;
+    });
+    await wrapper.get('#edit-group-form').trigger('submit');
+    await flushPromises();
+    expect(updateGroup).toHaveBeenCalledOnce();
+    expect(updateGroup).toHaveBeenCalledWith(group.id, expect.objectContaining({
+      openai_service_tier_policy: 'force_standard', request_speed_selection_enabled: false,
+      force_openai_fast: false, free_openai_fast: true, rate_multiplier: 0.25,
+      model_pricing: [expect.objectContaining(group.model_pricing![0])],
+    }));
+
+    expect(wrapper.find('#edit-group-form').exists()).toBe(false);
+    await clickEditButton(wrapper);
+    expect(policy().element.value).toBe('force_standard');
+    expect(keySwitch().element.disabled).toBe(true);
+    expect(wrapper.text()).toContain('admin.groups.openaiFast.forceStandardHint');
+    await policy().setValue('passthrough');
+    expect(keySwitch().element.disabled).toBe(false);
+    wrapper.unmount();
+  });
+
   it.each(['composite', 'anthropic'] as const)("does not add Key speed configuration to %s groups", async (platform) => {
     const wrapper = await openEditDialog({ ...sourceGroup, platform });
     expect(wrapper.find('[data-testid="edit-request-speed-enabled"]').exists()).toBe(false);
@@ -335,14 +424,19 @@ describe("GroupsView native request speed", () => {
     wrapper.unmount();
   });
 
-  it("preserves the form and explains why a group with Fast Keys cannot be disabled", async () => {
+  it.each(['', 'force_standard'])("keeps the Fast Key guard when disabling Key mode for policy %s", async (policy) => {
     updateGroup.mockRejectedValueOnce({ reason: 'REQUEST_SPEED_FAST_KEYS_EXIST', message: '仍有 Key 选择 Fast，请先调整这些 Key 后再关闭' });
     const wrapper = await openEditDialog({ ...sourceGroup, request_speed_selection_enabled: true });
+    expect(wrapper.find('[data-testid="edit-service-tier-policy"]').exists()).toBe(false);
     await wrapper.get('[data-testid="edit-request-speed-enabled"]').trigger('click');
+    await wrapper.get('[data-testid="edit-service-tier-policy"]').setValue(policy);
     await wrapper.get('#edit-group-form').trigger('submit');
     await flushPromises();
-    expect(updateGroup).toHaveBeenCalledTimes(1);
-    expect(wrapper.find('#edit-group-form').exists()).toBe(true);
+    expect(updateGroup).toHaveBeenCalledOnce();
+    expect(updateGroup).toHaveBeenCalledWith(sourceGroup.id, expect.objectContaining({
+      openai_service_tier_policy: policy, request_speed_selection_enabled: false,
+    }));
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="edit-service-tier-policy"]').element.value).toBe(policy);
     expect(wrapper.get('[data-testid="edit-request-speed-error"]').text()).toContain('仍有 Key 选择 Fast');
     expect(showError).toHaveBeenCalledWith('仍有 Key 选择 Fast，请先调整这些 Key 后再关闭');
     wrapper.unmount();

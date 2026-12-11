@@ -1285,6 +1285,9 @@ export default {
       policyHint: '新策略须在全局 OpenAI 设置中启用。强制 Ultrafast 不允许静默改成 Fast；不支持的模型将被拒绝。',
 
         title: 'OpenAI Fast 模式',
+        forceStandard: '强制使用标准（不使用 Fast / Ultrafast）',
+        forceStandardHint: '此分组的 OpenAI 请求使用标准档位。已建立的 WebSocket 会话需重连。',
+        forceStandardKeyHint: '强制使用标准时，Key 无法选择 Fast 或 Ultrafast。如需开放选档，请先更改上游服务档位策略。',
         force: '强制使用 Fast（priority）',
         hint: '开启后，此分组的 OpenAI 请求会强制写入 service_tier=priority；全局 Fast/Flex 策略仍可过滤或拦截。保存后新请求立即生效，已建立的 WebSocket 会话需重连。',
         forceUltrafast: '强制使用 Ultra Fast（ultrafast）',

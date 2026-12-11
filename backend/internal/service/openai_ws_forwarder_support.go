@@ -496,6 +496,18 @@ func (s *OpenAIGatewayService) validateFixedRequestSpeedAccount(ctx context.Cont
 	if blocked := ValidateRequestSpeedConfiguration(ctx); blocked != nil {
 		return blocked
 	}
+	if openAIForcedStandardGroup(ctx, account) != nil {
+		if AccountSupportsRequestSpeed(ctx, account, nil) {
+			if account.Type != AccountTypeAPIKey || s == nil || s.accountRepo == nil {
+				return nil
+			}
+			latest, err := s.accountRepo.GetByID(ctx, account.ID)
+			if err == nil && latest != nil && latest.Platform == account.Platform && latest.Type == account.Type && AccountSupportsRequestSpeed(ctx, latest, nil) {
+				return nil
+			}
+		}
+		return &OpenAIFastBlockedError{Message: "this group requires a standard-tier upstream account"}
+	}
 	if RequestSpeedFromContext(ctx) == "" {
 		return nil
 	}

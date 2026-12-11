@@ -108,7 +108,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	defaultMappedModel string,
 	compatPromptCacheTenantIsolated bool,
 ) (out *OpenAIForwardResult, forwardErr error) {
-	defer func() { StampFixedUpstreamRequestTier(ctx, out) }()
+	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
+	defer func() {
+		StampFixedUpstreamRequestTier(ctx, out)
+		stampOpenAIStandardRequestedTier(ctx, account, out)
+	}()
 	fixedBody, fixedErr := s.prepareFixedRequestSpeedBody(ctx, account, body, defaultMappedModel, false)
 	if fixedErr != nil {
 		writeChatCompletionsError(c, http.StatusForbidden, "permission_error", fixedErr.Error())
@@ -510,10 +514,12 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// 计费 tier 优先采用上游回显值；上游未回显时回退到最终出站 body（经过
 	// fast policy filter/force 之后）里的 tier，policy filter 删掉字段后不再
 	// 按原请求 Fast 计费。
-	if handleErr == nil && result != nil {
+	if result != nil && (handleErr == nil || openAIForcedStandardGroup(ctx, account) != nil) {
 		if tier := resolvedOpenAIUpstreamServiceTier(c, extractOpenAIServiceTierFromBody(responsesBody)); tier != nil {
 			result.ServiceTier = tier
 		}
+	}
+	if handleErr == nil && result != nil {
 		if responsesReq.Reasoning != nil && responsesReq.Reasoning.Effort != "" {
 			re := responsesReq.Reasoning.Effort
 			result.ReasoningEffort = &re
