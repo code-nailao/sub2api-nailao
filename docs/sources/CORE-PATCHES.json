@@ -6151,10 +6151,11 @@
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
       "features": [
         "channel_monitor_v2_cards",
-        "monitor_refresh_recovery"
+        "monitor_refresh_recovery",
+        "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "4cf047c8a04aec04186eefa9cc4f1790c5e2772424d18e8007cfb15a6f8e4ba7",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Locale strings. Recovers monitor polling after initial failures, refreshes on visibility return and preserves displayed coverage timestamps and explicit load failures. Omits the additional delay badge and stale-color indicator without changing aggregation or polling."
+      "sha256": "bbf9c512e17ebe8ba78dab7b038d57a93d0aadc62f3ed06cf4a09bbae61b0003",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Locale strings. Recovers monitor polling after initial failures, refreshes on visibility return and preserves displayed coverage timestamps and explicit load failures. Omits the additional delay badge and stale-color indicator without changing aggregation or polling. Explains separately aggregated local capacity rejects and the historical comparison boundary in the existing V2 metric help, with the site-wide Ops Monitoring location for administrators."
     },
     {
       "path": "frontend/src/i18n/locales/en/common.ts",
@@ -6310,10 +6311,11 @@
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
       "features": [
         "channel_monitor_v2_cards",
-        "monitor_refresh_recovery"
+        "monitor_refresh_recovery",
+        "gateway_capacity_reject_aggregation"
       ],
-      "sha256": "939c7cc3f697e4976e0104592e251a4c29f000c30e502a58ed94c55e0811e38d",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Locale strings. Recovers monitor polling after initial failures, refreshes on visibility return and preserves displayed coverage timestamps and explicit load failures. Omits the additional delay badge and stale-color indicator without changing aggregation or polling."
+      "sha256": "936de297c5aa521c5c178767f09adbe1eebc1c8e0f6eceaf7704d6582d3ab50f",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Locale strings. Recovers monitor polling after initial failures, refreshes on visibility return and preserves displayed coverage timestamps and explicit load failures. Omits the additional delay badge and stale-color indicator without changing aggregation or polling. Explains separately aggregated local capacity rejects and the historical comparison boundary in the existing V2 metric help, with the site-wide Ops Monitoring location for administrators."
     },
     {
       "path": "frontend/src/i18n/locales/zh/common.ts",

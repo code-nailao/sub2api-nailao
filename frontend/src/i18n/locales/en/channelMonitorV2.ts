@@ -13,7 +13,7 @@ export default {
 
       passiveDescription: 'V2 usage-based monitoring · Cache and availability',
       adminDiagnostics: 'Admin diagnostics / Advanced filters',
-      shortMetricHint: 'Gray means no traffic or insufficient samples. — means no statistic is available.',
+      shortMetricHint: 'Gray means no traffic or insufficient samples. — means no statistic is available. Separately aggregated local capacity rejects do not count toward availability. Periods before and after the switch to aggregation are not directly comparable.',
 
       "title": "Channel cards",
       "all": "All",
@@ -57,7 +57,7 @@ export default {
       "orderLoadFailed": "Unable to load the order. Close and reopen to retry.",
       "orderSaveFailed": "Unable to save. If another administrator changed the configuration, close and reopen to reload it.",
       "orderSaved": "Channel display order saved",
-      "metricHint": "Each bar represents one time period. Select it for details. Colors use the V2 health rules; gray means no traffic or insufficient samples. Missing cache and first-token metrics display —.",
+      "metricHint": "Each bar represents one time period. Select it for details. Colors use the V2 health rules; gray means no traffic or insufficient samples. Missing cache and first-token metrics display —. Separately aggregated local capacity rejects (full queues or concurrency limits) do not count toward request totals, RPM or availability. Historical error records keep the previous counting rules, so compare periods before and after the change separately. See Ops Monitoring → Site-wide capacity rejects.",
       "empty": "No matching channels",
       "advancedDetails": "Model, error and usage details"
 },
