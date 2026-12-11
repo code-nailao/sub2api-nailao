@@ -3,6 +3,8 @@
 package admin
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -150,6 +152,138 @@ func TestSnapshotCache_GetOrLoad_ConcurrentSingleflight(t *testing.T) {
 	}
 
 	require.Equal(t, int32(1), loads.Load())
+}
+
+func TestSnapshotCache_GetOrLoadContext_SharesWorkAcrossCancellation(t *testing.T) {
+	c := newSnapshotCache(5 * time.Minute)
+	const key = "shared"
+	owner, cancelOwner := context.WithCancel(context.Background())
+	defer cancelOwner()
+	waiter, cancelWaiter := context.WithCancel(context.Background())
+	defer cancelWaiter()
+	live, cancelLive := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancelLive()
+	started := make(chan struct{}, 3)
+	release := make(chan struct{}, 1)
+	defer close(release)
+	var calls atomic.Int32
+	load := func(ctx context.Context) (any, error) {
+		calls.Add(1)
+		started <- struct{}{}
+		select {
+		case <-release:
+			return "result", nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := func(ctx context.Context) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := c.GetOrLoadContext(ctx, key, 4*time.Second, load)
+			done <- err
+		}()
+		return done
+	}
+	ownerDone := call(owner)
+	select {
+	case <-started:
+	case <-live.Done():
+		t.Fatal("shared query did not start")
+	}
+	waiterDone := call(waiter)
+	liveDone := call(live)
+	require.Eventually(t, func() bool {
+		c.loadsMu.Lock()
+		defer c.loadsMu.Unlock()
+		return c.loads[key] != nil && c.loads[key].waiters == 3
+	}, time.Second, time.Millisecond)
+
+	cancelWaiter()
+	select {
+	case err := <-waiterDone:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-live.Done():
+		t.Fatal("canceled waiter was still blocked")
+	}
+	cancelOwner()
+	select {
+	case err := <-ownerDone:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-live.Done():
+		t.Fatal("canceled owner was still blocked")
+	}
+	release <- struct{}{}
+	require.NoError(t, <-liveDone)
+	require.Equal(t, int32(1), calls.Load())
+	entry, ok := c.Get(key)
+	require.True(t, ok)
+	require.Equal(t, "result", entry.Payload)
+	require.False(t, entry.GeneratedAt.IsZero())
+}
+
+func TestSnapshotCache_GetOrLoadContext_CancelsAbandonedWorkAndRetries(t *testing.T) {
+	c := newSnapshotCache(time.Minute)
+	owner, cancelOwner := context.WithCancel(context.Background())
+	defer cancelOwner()
+	live, cancelLive := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancelLive()
+	started, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
+	defer close(release)
+	ownerDone := make(chan error, 1)
+	go func() {
+		_, _, err := c.GetOrLoadContext(owner, "key", 4*time.Second, func(ctx context.Context) (any, error) {
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+			<-release
+			return "abandoned", nil
+		})
+		ownerDone <- err
+	}()
+	select {
+	case <-started:
+	case <-live.Done():
+		t.Fatal("query did not start")
+	}
+	cancelOwner()
+	select {
+	case <-canceled:
+	case <-live.Done():
+		t.Fatal("abandoned query was not canceled")
+	}
+	select {
+	case err := <-ownerDone:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-live.Done():
+		t.Fatal("owner cancellation waited for the query to stop")
+	}
+
+	failure := errors.New("synthetic repository failure")
+	second := make(chan struct{})
+	retryDone := make(chan error, 1)
+	go func() {
+		_, _, err := c.GetOrLoadContext(live, "key", time.Second, func(context.Context) (any, error) {
+			close(second)
+			return nil, failure
+		})
+		retryDone <- err
+	}()
+	require.Never(t, func() bool {
+		select {
+		case <-second:
+			return true
+		default:
+			return false
+		}
+	}, 20*time.Millisecond, time.Millisecond)
+	release <- struct{}{}
+	require.ErrorIs(t, <-retryDone, failure)
+	_, hit, err := c.GetOrLoadContext(live, "key", time.Second, func(context.Context) (any, error) {
+		return "new", nil
+	})
+	require.NoError(t, err)
+	require.False(t, hit, "canceled and failed loads must not enter the cache")
 }
 
 func TestParseBoolQueryWithDefault(t *testing.T) {

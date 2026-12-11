@@ -2234,6 +2234,7 @@ export interface UserSpendingRankingResponse {
   total_tokens: number
   start_date: string
   end_date: string
+  generated_at?: string
 }
 
 export interface ApiKeyUsageTrendPoint {

@@ -297,7 +297,8 @@ func TestDashboardModelAuditFilterRejectsInvalidBoolean(t *testing.T) {
 }
 
 func TestDashboardUsersRankingLimitAndCache(t *testing.T) {
-	dashboardUsersRankingCache = newSnapshotCache(5 * time.Minute)
+	t.Cleanup(resetDashboardReadCachesForTest)
+	resetDashboardReadCachesForTest()
 	repo := &dashboardUsageRepoCapture{
 		ranking: []usagestats.UserSpendingRankingItem{
 			{UserID: 7, Email: "rank@example.com", ActualCost: 10.5, Requests: 3, Tokens: 300},
@@ -306,7 +307,7 @@ func TestDashboardUsersRankingLimitAndCache(t *testing.T) {
 	}
 	router := newDashboardRequestTypeTestRouter(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/admin/dashboard/users-ranking?limit=100&start_date=2025-01-01&end_date=2025-01-02", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/dashboard/users-ranking?limit=100&start_date=2025-01-01&end_date=2025-01-02&timezone=UTC", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -317,10 +318,23 @@ func TestDashboardUsersRankingLimitAndCache(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "\"total_tokens\":1234")
 	require.Equal(t, "miss", rec.Header().Get("X-Snapshot-Cache"))
 
-	req2 := httptest.NewRequest(http.MethodGet, "/admin/dashboard/users-ranking?limit=100&start_date=2025-01-01&end_date=2025-01-02", nil)
+	req2 := httptest.NewRequest(http.MethodGet, "/admin/dashboard/users-ranking?limit=100&start_date=2025-01-01&end_date=2025-01-02&timezone=UTC", nil)
 	rec2 := httptest.NewRecorder()
 	router.ServeHTTP(rec2, req2)
 
 	require.Equal(t, http.StatusOK, rec2.Code)
 	require.Equal(t, "hit", rec2.Header().Get("X-Snapshot-Cache"))
+	require.Equal(t, dashboardGeneratedAt(t, rec), dashboardGeneratedAt(t, rec2))
+	require.JSONEq(t, rec.Body.String(), rec2.Body.String())
+
+	for _, path := range []string{
+		"/admin/dashboard/users-ranking?limit=1&start_date=2025-01-01&end_date=2025-01-02&timezone=UTC",
+		"/admin/dashboard/users-ranking?limit=100&start_date=2025-01-01&end_date=2025-01-03&timezone=UTC",
+		"/admin/dashboard/users-ranking?limit=100&start_date=2025-01-01&end_date=2025-01-02&timezone=America%2FNew_York",
+	} {
+		other := httptest.NewRecorder()
+		router.ServeHTTP(other, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, other.Code)
+		require.Equal(t, "miss", other.Header().Get("X-Snapshot-Cache"), path)
+	}
 }

@@ -104,6 +104,7 @@ export interface ModelStatsResponse {
   models: ModelStat[]
   start_date: string
   end_date: string
+  generated_at?: string
 }
 
 /**
@@ -263,6 +264,7 @@ export interface UserTrendResponse {
   start_date: string
   end_date: string
   granularity: string
+  generated_at?: string
 }
 
 export interface UserSpendingRankingParams
