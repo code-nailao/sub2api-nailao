@@ -5963,8 +5963,8 @@
       "features": [
         "channel_monitor_v2_cards"
       ],
-      "sha256": "fc17cff413aef15c193da2e680652ff344fdafb1f9c1b0cb2c9020b05c9cf981",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Tests for this behaviour."
+      "sha256": "3551b966a369dcfe446ba3690afdfaec2d07da01cad0cd6ccf609189ce0b1f24",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Tests for this behaviour. Verifies that displayed availability follows the scored error rate before and after gateway capacity aggregation, even when the API reports a different raw success ratio."
     },
     {
       "path": "frontend/src/features/sources/monitor-v2-cards/__tests__/ChannelCardBoard.spec.ts",
