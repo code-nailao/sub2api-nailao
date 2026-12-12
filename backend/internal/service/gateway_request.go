@@ -1303,54 +1303,47 @@ func stripAnthropicMessageOutputConfigUnlessBeta(body []byte, anthropicBetaHeade
 	if !bytes.Contains(body, []byte("output_config")) {
 		return body, false
 	}
-	msgsRes := gjson.GetBytes(body, "messages")
-	if !msgsRes.Exists() || !msgsRes.IsArray() {
+	// 该视图只在当前调用中使用。GetBytes 会为 messages 复制整个历史，
+	// 即使只有顶层 output_config、实际上不用改写任何消息。
+	msgsRes := gjson.Get(unsafe.String(unsafe.SliceData(body), len(body)), "messages")
+	if !msgsRes.IsArray() {
 		return body, false
 	}
 
-	hasMessageOutputConfig := false
-	for _, msg := range msgsRes.Array() {
+	// Keep the first matching offset so that requests requiring a rewrite do not
+	// scan message fields earlier in the history twice.
+	firstControl := 0
+	msgsRes.ForEach(func(_, msg gjson.Result) bool {
 		if msg.Get("output_config").Exists() {
-			hasMessageOutputConfig = true
-			break
+			firstControl = msg.Index
+			return false
 		}
-	}
-	if !hasMessageOutputConfig {
+		return true
+	})
+	if firstControl == 0 || !json.Valid(sliceRawFromBody(body, msgsRes)) {
+		// GJSON 的 IsArray 会容忍非法 JSON。与旧版一样原样返回。
 		return body, false
 	}
 
-	var messages []json.RawMessage
-	if err := json.Unmarshal([]byte(msgsRes.Raw), &messages); err != nil {
-		// gjson 的 IsArray 只做形态判断、不保证 JSON 完整合法；此分支保守返回原 body。
-		return body, false
-	}
-
-	changed := false
-	rebuilt := make([]json.RawMessage, 0, len(messages))
-	for _, msg := range messages {
-		if !gjson.GetBytes(msg, "output_config").Exists() {
-			rebuilt = append(rebuilt, msg)
-			continue
+	rebuilt := make([]json.RawMessage, 0)
+	msgsRes.ForEach(func(_, msg gjson.Result) bool {
+		raw := sliceRawFromBody(body, msg)
+		if msg.Index >= firstControl && msg.Get("output_config").Exists() {
+			// 空正文的 system 控制消息整条删除；其余消息只剥字段。
+			if msg.Get("role").String() == "system" &&
+				!anthropicMessageContentHasBody(msg.Get("content")) {
+				return true
+			}
+			if stripped, err := sjson.DeleteBytes(raw, "output_config"); err == nil {
+				raw = stripped
+			}
 		}
-		changed = true
+		rebuilt = append(rebuilt, raw)
+		return true
+	})
 
-		// 空正文的 system 控制消息整条删除；其余消息只剥字段。
-		if gjson.GetBytes(msg, "role").String() == "system" &&
-			!anthropicMessageContentHasBody(gjson.GetBytes(msg, "content")) {
-			continue
-		}
-		stripped, err := sjson.DeleteBytes(msg, "output_config")
-		if err != nil {
-			// 不应发生：字段存在且 msg 是合法 JSON。保守整条保留，不产出半成品。
-			rebuilt = append(rebuilt, msg)
-			continue
-		}
-		rebuilt = append(rebuilt, json.RawMessage(stripped))
-	}
-	if !changed {
-		return body, false
-	}
-
+	// 保留原先的 RawMessage 编码（包括紧凑格式与 HTML 字符转义），
+	// 使签名和重试看到的最终请求字节完全一致。
 	rebuiltBytes, err := json.Marshal(rebuilt)
 	if err != nil {
 		return body, false

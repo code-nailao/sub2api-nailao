@@ -112,7 +112,7 @@ func (r *usageLogRepository) GetUserUsageTrend(ctx context.Context, startTime, e
 			LIMIT $3
 		), user_buckets AS (
 			SELECT
-				date_trunc($4::text, u.created_at AT TIME ZONE current_setting('TimeZone')) as bucket,
+				date_trunc($4::text, u.created_at AT TIME ZONE (SELECT current_setting('TimeZone'))) as bucket,
 				u.user_id,
 				SUM(u.requests) as requests,
 				COALESCE(SUM(u.input_tokens + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens), 0) as tokens,
@@ -167,19 +167,52 @@ func (r *usageLogRepository) GetUserSpendingRanking(ctx context.Context, startTi
 		limit = 12
 	}
 
-	// Rank and total usage before resolving user labels. Joining each usage row
-	// to users repeats the metadata lookup and expands the aggregate's input.
-	query := `
-		WITH user_spend AS (
+	// For ranges of two days or more, reduce each branch to per-user totals
+	// before merging. Keep both reads in one snapshot because cleanup moves
+	// rows atomically between them. Short windows keep the single aggregate to
+	// avoid paying for an extra merge when few rows qualify.
+	userSpend := `
 			SELECT
 				user_id,
-				COALESCE(SUM(actual_cost), 0) as actual_cost,
-				SUM(requests) as requests,
-				COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as tokens
+				COALESCE(SUM(actual_cost), 0) AS actual_cost,
+				SUM(requests) AS requests,
+				COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS tokens
 			FROM usage_cleanup_admin_source
 			WHERE created_at >= $1 AND created_at < $2
 			GROUP BY user_id
-		),
+		`
+	if endTime.Sub(startTime) >= 48*time.Hour {
+		userSpend = `
+			SELECT
+				user_id,
+				COALESCE(SUM(actual_cost), 0) AS actual_cost,
+				SUM(requests) AS requests,
+				COALESCE(SUM(tokens), 0) AS tokens
+			FROM (
+				SELECT user_id,
+					SUM(actual_cost) AS actual_cost,
+					COUNT(*)::numeric AS requests,
+					SUM(input_tokens::bigint + output_tokens + cache_creation_tokens + cache_read_tokens) AS tokens
+				FROM usage_logs
+				WHERE created_at >= $1 AND created_at < $2
+				GROUP BY user_id
+				UNION ALL
+				SELECT user_id,
+					SUM(actual_cost) AS actual_cost,
+					SUM(requests) AS requests,
+					SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens) AS tokens
+				FROM usage_cleanup_user_hourly
+				WHERE sub_bucket_start >= $1 AND sub_bucket_start < $2
+				GROUP BY user_id
+			) AS totals
+			GROUP BY user_id
+		`
+	}
+
+	// Compute totals across the entire window before taking the top users,
+	// and look up labels only for the users returned.
+	query := `
+		WITH user_spend AS (` + userSpend + `),
 		ranked AS (
 			SELECT
 				user_id,

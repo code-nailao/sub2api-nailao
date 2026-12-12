@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -118,14 +119,12 @@ func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, 
 		}
 	}()
 
-	// Idempotent window rewrite: drop existing facts/rollups in [start,end) then re-insert.
+	// Metric rows carry a per-row refresh timestamp, so keep rewriting those
+	// rows. Histogram and categorized error counts reconcile against the same
+	// recomputed windows without rewriting an identical row.
 	for _, table := range []string{
-		"channel_monitor_v2_latency_histograms_rollup",
-		"channel_monitor_v2_error_metrics_rollup",
 		"channel_monitor_v2_user_metrics_rollup",
 		"channel_monitor_v2_metrics_rollup",
-		"channel_monitor_v2_latency_histograms_1m",
-		"channel_monitor_v2_error_metrics_1m",
 		"channel_monitor_v2_user_metrics_1m",
 		"channel_monitor_v2_metrics_1m",
 	} {
@@ -209,10 +208,9 @@ LEFT JOIN accounts a ON a.id = ul.account_id
 WHERE ul.created_at >= $1 AND ul.created_at < $2 AND ul.user_id IS NOT NULL
 GROUP BY 1, 2, 3, 4, 5`
 
-const channelMonitorV2HistogramSQL = `
-INSERT INTO channel_monitor_v2_latency_histograms_1m (
-  bucket_start, platform, group_id, model, user_id, metric, upper_bound_ms, sample_count
-)
+var channelMonitorV2HistogramSQL = `WITH ` + channelMonitorV2SyncCountsSQL(
+	"channel_monitor_v2_latency_histograms_1m", "bucket_start, platform, group_id, model, user_id, metric, upper_bound_ms",
+	"sample_count", channelMonitorV2MinuteCountScope, `
 SELECT date_trunc('minute', ul.created_at), %s, COALESCE(ul.group_id, 0), %s,
        audience.user_id, latency.metric, %s, COUNT(*)
 FROM usage_logs ul
@@ -222,8 +220,8 @@ CROSS JOIN LATERAL (VALUES (0::bigint), (ul.user_id)) audience(user_id)
 CROSS JOIN LATERAL (VALUES ('ttft'::text, ul.first_token_ms), ('duration'::text, ul.duration_ms)) latency(metric, value_ms)
 WHERE ul.created_at >= $1 AND ul.created_at < $2
   AND audience.user_id IS NOT NULL AND latency.value_ms IS NOT NULL AND latency.value_ms >= 0
-  AND ` + usageLogSuccessFilterUL + `
-GROUP BY 1, 2, 3, 4, 5, 6, 7`
+  AND `+usageLogSuccessFilterUL+`
+GROUP BY 1, 2, 3, 4, 5, 6, 7`)
 
 func channelMonitorV2HistogramBoundSQL(column string) string {
 	return `CASE
@@ -240,7 +238,7 @@ ELSE 2147483647 END`
 
 // Error dedup lookback: request_id branch is bounded by chunk start minus 90
 // minutes so candidate_ids never forces a full-history scan of ops_error_logs.
-const channelMonitorV2ErrorAggregationSQL = `
+var channelMonitorV2ErrorAggregationSQL = `
 WITH dedup AS (
   WITH candidate_ids AS MATERIALIZED (
     SELECT DISTINCT request_id
@@ -314,11 +312,11 @@ WITH dedup AS (
   SELECT bucket_start, platform, group_id, model, user_id, COUNT(*), NOW()
   FROM classified WHERE user_id IS NOT NULL GROUP BY 1,2,3,4,5
   ON CONFLICT (bucket_start, platform, group_id, model, user_id) DO UPDATE SET error_requests = EXCLUDED.error_requests, computed_at = NOW()
-)
-INSERT INTO channel_monitor_v2_error_metrics_1m (bucket_start, platform, group_id, model, error_category, taxonomy_version, error_requests)
-SELECT bucket_start, platform, group_id, model, category, 1, COUNT(*) FROM classified GROUP BY 1,2,3,4,5
-ON CONFLICT (bucket_start, platform, group_id, model, error_category, taxonomy_version)
-DO UPDATE SET error_requests = EXCLUDED.error_requests`
+),
+` + channelMonitorV2SyncCountsSQL(
+	"channel_monitor_v2_error_metrics_1m", "bucket_start, platform, group_id, model, error_category, taxonomy_version",
+	"error_requests", channelMonitorV2MinuteCountScope, `
+SELECT bucket_start, platform, group_id, model, category, 1, COUNT(*) FROM classified GROUP BY 1,2,3,4,5`)
 
 // Floor matches channelMonitorV2RetentionMax (90d). Keep the INTERVAL literal in
 // sync when changing channelMonitorV2RetentionRollup1d.
@@ -358,12 +356,17 @@ func (r *channelMonitorV2Repository) recomputeFixedRollups(ctx context.Context, 
 		// still rebuild them; this avoids repeatedly regrouping the full current
 		// day/user table every few minutes.
 		if seconds >= 43200 && sameFixedRollupBucket(start, end, seconds) {
+			// The original window clear also removed skipped rollup rows whose
+			// bucket start fell inside the recomputed minute range.
+			for _, table := range []string{"channel_monitor_v2_latency_histograms_rollup", "channel_monitor_v2_error_metrics_rollup"} {
+				if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE bucket_seconds = $3 AND bucket_start >= $1 AND bucket_start < $2", table), start, end, seconds); err != nil {
+					return fmt.Errorf("clear skipped channel monitor v2 rollup %s: %w", table, err)
+				}
+			}
 			continue
 		}
 		interval := fmt.Sprintf("%d seconds", seconds)
 		for _, table := range []string{
-			"channel_monitor_v2_latency_histograms_rollup",
-			"channel_monitor_v2_error_metrics_rollup",
 			"channel_monitor_v2_user_metrics_rollup",
 			"channel_monitor_v2_metrics_rollup",
 		} {
@@ -451,24 +454,53 @@ FROM channel_monitor_v2_user_metrics_1m m, bounds
 WHERE m.bucket_start >= bounds.start_at AND m.bucket_start < bounds.end_at
 GROUP BY 1, 2, 3, 4, 5, 6`
 
-const channelMonitorV2HistogramRollupSQL = `
-INSERT INTO channel_monitor_v2_latency_histograms_rollup (
-  bucket_start, bucket_seconds, platform, group_id, model, user_id, metric, upper_bound_ms, sample_count
-)
-` + channelMonitorV2FixedRollupBoundsSQL + `
-SELECT date_bin($1::interval, h.bucket_start, ` + channelMonitorV2DateBinOrigin + `), $2::integer,
+var channelMonitorV2HistogramRollupSQL = channelMonitorV2FixedRollupBoundsSQL + ", " + channelMonitorV2SyncCountsSQL(
+	"channel_monitor_v2_latency_histograms_rollup", "bucket_start, bucket_seconds, platform, group_id, model, user_id, metric, upper_bound_ms",
+	"sample_count", channelMonitorV2RollupCountScope, `
+SELECT date_bin($1::interval, h.bucket_start, `+channelMonitorV2DateBinOrigin+`), $2::integer,
        platform, group_id, model, user_id, metric, upper_bound_ms, SUM(sample_count)
 FROM channel_monitor_v2_latency_histograms_1m h, bounds
 WHERE h.bucket_start >= bounds.start_at AND h.bucket_start < bounds.end_at
-GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`)
 
-const channelMonitorV2ErrorRollupSQL = `
-INSERT INTO channel_monitor_v2_error_metrics_rollup (
-  bucket_start, bucket_seconds, platform, group_id, model, error_category, taxonomy_version, error_requests
-)
-` + channelMonitorV2FixedRollupBoundsSQL + `
-SELECT date_bin($1::interval, e.bucket_start, ` + channelMonitorV2DateBinOrigin + `), $2::integer,
+var channelMonitorV2ErrorRollupSQL = channelMonitorV2FixedRollupBoundsSQL + ", " + channelMonitorV2SyncCountsSQL(
+	"channel_monitor_v2_error_metrics_rollup", "bucket_start, bucket_seconds, platform, group_id, model, error_category, taxonomy_version",
+	"error_requests", channelMonitorV2RollupCountScope, `
+SELECT date_bin($1::interval, e.bucket_start, `+channelMonitorV2DateBinOrigin+`), $2::integer,
        platform, group_id, model, error_category, taxonomy_version, SUM(error_requests)
 FROM channel_monitor_v2_error_metrics_1m e, bounds
 WHERE e.bucket_start >= bounds.start_at AND e.bucket_start < bounds.end_at
-GROUP BY 1, 2, 3, 4, 5, 6, 7`
+GROUP BY 1, 2, 3, 4, 5, 6, 7`)
+
+const channelMonitorV2MinuteCountScope = `stored.bucket_start >= $1 AND stored.bucket_start < $2`
+const channelMonitorV2RollupCountScope = `stored.bucket_seconds = $2::integer
+  AND stored.bucket_start >= (SELECT start_at FROM bounds)
+  AND stored.bucket_start < (SELECT end_at FROM bounds)`
+
+// channelMonitorV2SyncCountsSQL reconciles one histogram or categorized error
+// table in the recompute transaction. All inputs are internal SQL fragments.
+// A full join compares stored and recomputed counters once. Both counters are
+// non-null for real rows, so a missing desired counter marks a key to remove.
+// The delete and upsert touch disjoint keys and leave identical rows unlocked.
+func channelMonitorV2SyncCountsSQL(table, keys, countColumn, scope, source string) string {
+	columns := strings.Split(keys, ", ")
+	matches := make([]string, 0, len(columns))
+	for _, key := range columns {
+		matches = append(matches, "stored."+key+" = changes."+key)
+	}
+	return fmt.Sprintf(`desired (%[2]s, %[3]s) AS (
+%[6]s
+), changes AS MATERIALIZED (
+  SELECT %[2]s, desired.%[3]s
+  FROM (SELECT %[2]s, %[3]s FROM %[1]s stored WHERE %[4]s) stored
+  FULL JOIN desired USING (%[2]s)
+  WHERE stored.%[3]s IS DISTINCT FROM desired.%[3]s
+), removed AS (
+  DELETE FROM %[1]s stored USING changes
+  WHERE changes.%[3]s IS NULL AND %[5]s
+)
+INSERT INTO %[1]s (%[2]s, %[3]s)
+SELECT %[2]s, %[3]s FROM changes WHERE %[3]s IS NOT NULL
+ON CONFLICT (%[2]s) DO UPDATE SET %[3]s = EXCLUDED.%[3]s`,
+		table, keys, countColumn, scope, strings.Join(matches, " AND "), source)
+}

@@ -1657,16 +1657,26 @@ func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, grou
 // excludedIDs 由调用方按账号 ID 传递，跨平台天然通用；所有候选健康但均不合格时
 // 由下游 filter 产出无容量错误（ErrNoAvailableAccounts），不升级为 UnsupportedModel。
 func (s *OpenAIGatewayService) listSchedulableAccountsForCompositePool(ctx context.Context, groupID *int64, platforms []string) ([]Account, error) {
-	merged := make([]Account, 0, len(platforms)*4)
-	seen := make(map[int64]struct{}, len(platforms)*4)
+	eligible := make([]string, 0, len(platforms))
 	for _, platform := range platforms {
-		// 本次请求被策略 deny 的平台：整平台跳过（候选池本身不变）。
-		if compositePoolPlatformDenied(ctx, platform) {
-			continue
+		resolved := NormalizeOpenAICompatiblePlatform(platform)
+		if !compositePoolPlatformDenied(ctx, platform) && !compositePoolPlatformDenied(ctx, resolved) {
+			eligible = append(eligible, resolved)
 		}
-		bucket, err := s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
-		if err != nil {
-			return nil, err
+	}
+	snapshots := s.schedulerSnapshot.readCompositePoolSnapshots(ctx, groupID, eligible, false)
+	merged := make([]Account, 0, len(eligible)*4)
+	seen := make(map[int64]struct{}, len(eligible)*4)
+	for index, platform := range eligible {
+		var bucket []Account
+		if snapshots == nil {
+			var err error
+			bucket, err = s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			bucket = s.filterOpenAISchedulablePlatformAccounts(ctx, snapshots[index], platform)
 		}
 		for i := range bucket {
 			if _, duplicate := seen[bucket[i].ID]; duplicate {
@@ -1690,11 +1700,7 @@ func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context
 		if err != nil {
 			return accounts, err
 		}
-		accounts = s.filterOpenAIAccountsBySchedulingThreshold(ctx, accounts)
-		if platform == PlatformGrok {
-			accounts = s.filterGrokFreeQuotaAccountsForOpenAI(ctx, accounts)
-		}
-		return accounts, nil
+		return s.filterOpenAISchedulablePlatformAccounts(ctx, accounts, platform), nil
 	}
 	var accounts []Account
 	var err error
@@ -1708,11 +1714,15 @@ func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context
 	if err != nil {
 		return nil, fmt.Errorf("query accounts failed: %w", err)
 	}
+	return s.filterOpenAISchedulablePlatformAccounts(ctx, accounts, platform), nil
+}
+
+func (s *OpenAIGatewayService) filterOpenAISchedulablePlatformAccounts(ctx context.Context, accounts []Account, platform string) []Account {
 	accounts = s.filterOpenAIAccountsBySchedulingThreshold(ctx, accounts)
 	if platform == PlatformGrok {
 		accounts = s.filterGrokFreeQuotaAccountsForOpenAI(ctx, accounts)
 	}
-	return accounts, nil
+	return accounts
 }
 
 func (s *OpenAIGatewayService) tryAcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {

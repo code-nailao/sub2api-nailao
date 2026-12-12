@@ -1226,18 +1226,27 @@ func (s *GatewayService) listSchedulableAccountsBeforeStreamFilter(ctx context.C
 // excludedIDs 由调用方按账号 ID 传递，跨平台天然通用；所有候选健康但均不合格时
 // 由下游 filter 产出无容量错误（ErrNoAvailableAccounts）。
 func (s *GatewayService) listSchedulableAccountsForCompositePool(ctx context.Context, groupID *int64, platforms []string) ([]Account, error) {
-	merged := make([]Account, 0, len(platforms)*4)
-	seen := make(map[int64]struct{}, len(platforms)*4)
+	eligible := make([]string, 0, len(platforms))
 	for _, platform := range platforms {
-		// 本次请求被策略 deny 的平台：整平台跳过（候选池本身不变）。
-		if compositePoolPlatformDenied(ctx, platform) {
-			continue
+		if !compositePoolPlatformDenied(ctx, platform) {
+			eligible = append(eligible, platform)
 		}
-		// 池桶强制单平台语义（hasForcePlatform=true）：避免 snapshot 把 anthropic
-		// 候选桶展开成 mixed 桶、混入非候选平台的 antigravity 账号。
-		bucket, err := s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform, true)
-		if err != nil {
-			return nil, err
+	}
+	// Use the forced buckets so Anthropic and Gemini do not expand to mixed
+	// Antigravity accounts outside the configured pool.
+	snapshots := s.schedulerSnapshot.readCompositePoolSnapshots(ctx, groupID, eligible, true)
+	merged := make([]Account, 0, len(eligible)*4)
+	seen := make(map[int64]struct{}, len(eligible)*4)
+	for index, platform := range eligible {
+		var bucket []Account
+		if snapshots == nil {
+			var err error
+			bucket, err = s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform, true)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			bucket = s.filterSchedulablePlatformAccounts(ctx, snapshots[index], platform)
 		}
 		for i := range bucket {
 			if _, duplicate := seen[bucket[i].ID]; duplicate {
@@ -1263,11 +1272,7 @@ func (s *GatewayService) listSchedulableAccountsSinglePlatform(ctx context.Conte
 		if err != nil {
 			return accounts, err
 		}
-		accounts = s.filterAccountsBySchedulingThreshold(ctx, accounts)
-		if platform == PlatformGrok || strings.EqualFold(platform, PlatformGrok) {
-			accounts = s.filterGrokFreeQuotaAccountsForGateway(ctx, accounts)
-		}
-		return accounts, nil
+		return s.filterSchedulablePlatformAccounts(ctx, accounts, platform), nil
 	}
 	var accounts []Account
 	var err error
@@ -1283,11 +1288,15 @@ func (s *GatewayService) listSchedulableAccountsSinglePlatform(ctx context.Conte
 		// 保持原样返回原始错误（调用方按 debug 日志记录），不额外包装。
 		return nil, err
 	}
+	return s.filterSchedulablePlatformAccounts(ctx, accounts, platform), nil
+}
+
+func (s *GatewayService) filterSchedulablePlatformAccounts(ctx context.Context, accounts []Account, platform string) []Account {
 	accounts = s.filterAccountsBySchedulingThreshold(ctx, accounts)
 	if platform == PlatformGrok || strings.EqualFold(platform, PlatformGrok) {
 		accounts = s.filterGrokFreeQuotaAccountsForGateway(ctx, accounts)
 	}
-	return accounts, nil
+	return accounts
 }
 
 // WithSingleAntigravityAccountGroupProbe 为请求挂载「分组是否只有一个 antigravity 可调度账号」的延迟判定。

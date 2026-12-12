@@ -173,16 +173,38 @@ func recheckTextGenerationStreamAccount(ctx context.Context, selected *Account, 
 	return selected, nil
 }
 
-func (s *GatewayService) RecheckTextGenerationStreamAccount(ctx context.Context, selected *Account, authenticatedGroupID, effectiveGroupID *int64) (*Account, error) {
-	if err := recheckTextGenerationGroups(ctx, authenticatedGroupID, effectiveGroupID, s.textGenerationGroupLookup()); err != nil {
+type currentNonStreamingAdmissionChecker interface {
+	CheckCurrentNonStreamingAdmission(context.Context, GroupRepository, *Account, int64, int64) (bool, error)
+}
+
+func recheckTextGenerationAdmission(ctx context.Context, selected *Account, authenticatedGroupID, effectiveGroupID *int64, groups GroupRepository, accounts AccountRepository) (*Account, error) {
+	if !IsNonStreamingTextGeneration(ctx) {
+		return selected, nil
+	}
+	if checker, ok := accounts.(currentNonStreamingAdmissionChecker); ok {
+		checked, err := checker.CheckCurrentNonStreamingAdmission(ctx, groups, selected, derefGroupID(authenticatedGroupID), derefGroupID(effectiveGroupID))
+		if checked {
+			return selected, err
+		}
+	}
+	var lookup textGenerationGroupLookup
+	if groups != nil {
+		lookup = groups.GetByIDLite
+	}
+	if err := recheckTextGenerationGroups(ctx, authenticatedGroupID, effectiveGroupID, lookup); err != nil {
 		return selected, err
 	}
-	return recheckTextGenerationStreamAccount(ctx, selected, s.accountRepo)
+	return recheckTextGenerationStreamAccount(ctx, selected, accounts)
+}
+
+func (s *GatewayService) RecheckTextGenerationStreamAccount(ctx context.Context, selected *Account, authenticatedGroupID, effectiveGroupID *int64) (*Account, error) {
+	return recheckTextGenerationAdmission(ctx, selected, authenticatedGroupID, effectiveGroupID, s.groupRepo, s.accountRepo)
 }
 
 func (s *OpenAIGatewayService) RecheckTextGenerationStreamAccount(ctx context.Context, selected *Account, authenticatedGroupID, effectiveGroupID *int64) (*Account, error) {
-	if err := recheckTextGenerationGroups(ctx, authenticatedGroupID, effectiveGroupID, s.textGenerationGroupLookup()); err != nil {
-		return selected, err
+	var groups GroupRepository
+	if s.schedulerSnapshot != nil {
+		groups = s.schedulerSnapshot.groupRepo
 	}
-	return recheckTextGenerationStreamAccount(ctx, selected, s.accountRepo)
+	return recheckTextGenerationAdmission(ctx, selected, authenticatedGroupID, effectiveGroupID, groups, s.accountRepo)
 }
