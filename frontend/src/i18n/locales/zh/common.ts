@@ -205,6 +205,7 @@ export default {
       adminResources: '资源与运维',
       adminBusiness: '运营与结算',
       adminSystem: '系统与安全',
+      adminMore: '更多管理',
       adminPersonal: '我的账户',
       workspace: '工作台',
       tools: 'AI 工具',

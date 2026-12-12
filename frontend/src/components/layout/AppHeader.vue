@@ -23,8 +23,6 @@
 
       <!-- Header actions and account menu -->
       <div class="flex min-w-0 items-center gap-1 sm:gap-3">
-        <AnnouncementBell v-if="user && !userConsole" />
-
         <!-- Docs Link -->
         <a
           v-if="docUrl"
@@ -39,10 +37,10 @@
 
         <!-- Model Plaza Entry (icon only below sm) -->
         <router-link
-          v-if="user && modelPlazaEnabled"
+          v-if="user && canAccessPersonal && modelPlazaEnabled"
           :class="{
-            'lg:hidden': sidebarShowsAccount && !authStore.isSimpleMode,
-            'max-[420px]:hidden': userConsole && !authStore.isSimpleMode && needsWalletSpace,
+            'lg:hidden': sidebarExpanded && !authStore.isSimpleMode,
+            'max-[420px]:hidden': !authStore.isSimpleMode && needsWalletSpace,
           }"
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
@@ -54,59 +52,14 @@
         </router-link>
 
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
-        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
+        <SubscriptionProgressMini v-if="user && canAccessPersonal && subscriptionFeatureEnabled" />
 
         <ConsoleHeaderActions
-          v-if="user && userConsole"
+          v-if="user"
           :balance="availableBalance"
           :frozen="frozenBalance"
           :recharge="canRecharge"
         />
-        <div
-          v-else-if="user"
-          class="group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
-        >
-          <svg
-            class="h-4 w-4 text-primary-600 dark:text-primary-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z"
-            />
-          </svg>
-          <span class="text-sm font-semibold text-primary-700 dark:text-primary-300">
-            {{ formatHeaderMoney(availableBalance) }}
-          </span>
-          <span
-            v-if="frozenBalance > 0"
-            class="rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/40 dark:text-amber-200"
-          >
-            {{ balanceFrozenLabel }}
-          </span>
-          <div
-            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-gray-200 bg-white p-3 text-xs shadow-lg group-hover:block dark:border-dark-700 dark:bg-dark-800"
-          >
-            <div class="flex items-center justify-between">
-              <span class="text-gray-500 dark:text-dark-400">{{ balanceAvailableText }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatHeaderMoney(availableBalance) }}</span>
-            </div>
-            <div class="mt-2 flex items-center justify-between">
-              <span class="text-gray-500 dark:text-dark-400">{{ balanceFrozenText }}</span>
-              <span class="font-medium text-amber-700 dark:text-amber-200">{{ formatHeaderMoney(frozenBalance) }}</span>
-            </div>
-            <div class="mt-2 border-t border-gray-100 pt-2 dark:border-dark-700">
-              <div class="flex items-center justify-between">
-                <span class="text-gray-500 dark:text-dark-400">{{ balanceTotalText }}</span>
-                <span class="font-semibold text-gray-900 dark:text-white">{{ formatHeaderMoney(totalBalance) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
 
         <!-- Both siblings mount in one render. Wait until the sidebar target is attached. -->
         <Teleport v-if="user" defer to="#console-account-slot" :disabled="!inSidebar">
@@ -129,7 +82,7 @@
                 >
                 <span v-else>{{ userInitials }}</span>
               </div>
-              <span v-if="inSidebar && !appStore.sidebarCollapsed" class="min-w-0 truncate text-sm font-medium">{{ displayName }}</span>
+              <span v-if="sidebarExpanded" class="min-w-0 truncate text-sm font-medium">{{ displayName }}</span>
               <div v-else-if="!inSidebar" class="hidden text-left md:block">
                 <div class="text-sm font-medium text-gray-900 dark:text-white">
                   {{ displayName }}
@@ -139,7 +92,7 @@
                 </div>
               </div>
               <Icon v-if="!inSidebar" name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
-              <Icon v-else-if="!appStore.sidebarCollapsed" :name="dropdownOpen ? 'chevronDown' : 'chevronUp'" size="xs" class="ml-auto shrink-0" />
+              <Icon v-else-if="sidebarExpanded" :name="dropdownOpen ? 'chevronDown' : 'chevronUp'" size="xs" class="ml-auto shrink-0" />
             </button>
 
             <!-- Dropdown Menu -->
@@ -154,8 +107,8 @@
                   <div class="text-xs text-gray-500 dark:text-dark-400">{{ user.email }}</div>
                 </div>
 
-                <!-- Balance (mobile only) -->
-                <div class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
+                <!-- Keep the balance breakdown available on touch devices without hover. -->
+                <div v-if="!inSidebar" class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
                   <div class="text-xs text-gray-500 dark:text-dark-400">
                     {{ t('common.balance') }}
                   </div>
@@ -163,11 +116,11 @@
                     {{ formatHeaderMoney(availableBalance) }}
                   </div>
                   <div v-if="frozenBalance > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-300">
-                    {{ balanceFrozenText }} {{ formatHeaderMoney(frozenBalance) }}
+                    {{ t('common.frozenBalance') }} {{ formatHeaderMoney(frozenBalance) }}
                   </div>
                 </div>
 
-                <div class="py-1">
+                <div v-if="canAccessPersonal" class="py-1">
                   <router-link to="/profile" @click="closeDropdown" class="dropdown-item">
                     <Icon name="user" size="sm" />
                     {{ t('nav.profile') }}
@@ -261,7 +214,6 @@ import SidebarThemePicker from '@/features/sources/SidebarThemePicker.vue'
 import ConsoleHeaderActions from '@/features/sources/console/ConsoleHeaderActions.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
-import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
@@ -280,11 +232,14 @@ const onboardingStore = useOnboardingStore()
 
 const user = computed(() => authStore.user)
 const desktop = useMediaQuery('(min-width: 1024px)')
-const userConsole = computed(() => !authStore.isAdmin && !appStore.backendModeEnabled)
-const inSidebar = computed(() => desktop.value && userConsole.value)
-const canRecharge = computed(() => !authStore.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.payment)
-  && !appStore.cachedPublicSettings?.payment_balance_disabled)
-const sidebarShowsAccount = computed(() => inSidebar.value && !appStore.sidebarCollapsed)
+const canAccessPersonal = computed(() => authStore.isAdmin || !appStore.backendModeEnabled)
+const inSidebar = computed(() => desktop.value && canAccessPersonal.value)
+const sidebarExpanded = computed(() => inSidebar.value && !appStore.sidebarCollapsed)
+// The admin header wallet is read-only, even when the personal payment page is enabled.
+const canRecharge = computed(() =>
+  user.value?.role === 'user' && canAccessPersonal.value && !authStore.isSimpleMode
+  && isFeatureFlagEnabled(FeatureFlags.payment) && !appStore.cachedPublicSettings?.payment_balance_disabled
+)
 const accountTrigger = ref<HTMLButtonElement | null>(null)
 const dropdownOpen = ref(false)
 watch([inSidebar, () => appStore.sidebarCollapsed, () => user.value?.id], closeDropdown)
@@ -297,11 +252,6 @@ const availableBalance = computed(() => Number(user.value?.balance || 0))
 const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))
 // On narrow phones the plaza is also in the sidebar. Leave space for the full wallet amount.
 const needsWalletSpace = computed(() => frozenBalance.value > 0 || formatHeaderMoney(availableBalance.value).length > 7)
-const totalBalance = computed(() => availableBalance.value + frozenBalance.value)
-const balanceAvailableText = computed(() => t('common.availableBalance') === 'common.availableBalance' ? '可用余额' : t('common.availableBalance'))
-const balanceFrozenText = computed(() => t('common.frozenBalance') === 'common.frozenBalance' ? '冻结金额' : t('common.frozenBalance'))
-const balanceTotalText = computed(() => t('common.totalBalance') === 'common.totalBalance' ? '总余额' : t('common.totalBalance'))
-const balanceFrozenLabel = computed(() => `${balanceFrozenText.value} ${formatHeaderMoney(frozenBalance.value)}`)
 
 // 只在标准模式的管理员下显示新手引导按钮
 const showOnboardingButton = computed(() => {
@@ -360,10 +310,12 @@ const pageDescription = computed(() => {
 })
 
 function toggleMobileSidebar() {
+  closeDropdown()
   appStore.toggleMobileSidebar()
 }
 
 function toggleDropdown() {
+  if (!desktop.value && appStore.mobileOpen) appStore.setMobileOpen(false)
   dropdownOpen.value = !dropdownOpen.value
 }
 

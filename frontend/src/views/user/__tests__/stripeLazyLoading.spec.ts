@@ -13,7 +13,7 @@ function readFrontendFile(path: string): string {
   return readFileSync(resolve(frontendRoot, path), 'utf8')
 }
 
-describe('Stripe lazy-loading contract', () => {
+describe('Checkout SDK lazy-loading contract', () => {
   it.each(stripeConsumers)('%s uses the side-effect-free Stripe loader', (path) => {
     const source = readFrontendFile(path)
 
@@ -21,13 +21,16 @@ describe('Stripe lazy-loading contract', () => {
     expect(source).not.toMatch(/await import\(['"]@stripe\/stripe-js['"]\)/)
   })
 
-  it('keeps Stripe out of the shared vendor chunk', () => {
+  it.each([
+    ['@stripe/stripe-js', 'vendor-stripe'],
+    ['@airwallex/components-sdk', 'vendor-checkout'],
+  ])('keeps %s out of the shared vendor chunk', (sdk, chunk) => {
     const viteConfig = readFrontendFile('vite.config.ts')
-    const stripeRule = viteConfig.indexOf("id.includes('/@stripe/stripe-js/')")
+    const rule = viteConfig.indexOf(`id.includes('/${sdk}/')`)
     const miscFallback = viteConfig.indexOf("return 'vendor-misc'")
 
-    expect(stripeRule).toBeGreaterThan(-1)
-    expect(viteConfig.slice(stripeRule, miscFallback)).toContain("return 'vendor-stripe'")
-    expect(stripeRule).toBeLessThan(miscFallback)
+    expect(rule).toBeGreaterThan(-1)
+    expect(viteConfig.slice(rule, miscFallback)).toContain(`return '${chunk}'`)
+    expect(rule).toBeLessThan(miscFallback)
   })
 })

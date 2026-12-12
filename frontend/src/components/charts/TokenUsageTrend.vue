@@ -1,13 +1,13 @@
 <template>
-  <div class="card p-4">
-    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
+  <div :class="embedded ? 'h-full min-w-0' : 'card p-4'">
+    <h3 v-if="!embedded" class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
       {{ t('admin.dashboard.tokenUsageTrend') }}
     </h3>
     <div v-if="loading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
     </div>
-    <div v-else-if="trendData.length > 0 && chartData" class="h-48">
-      <Line :data="chartData" :options="lineOptions" />
+    <div v-else-if="trendData.length > 0 && chartData" :class="embedded ? 'relative h-full' : 'h-48'">
+      <Line :data="chartData" :options="lineOptions" :aria-label="series?.label ?? t('admin.dashboard.tokenUsageTrend')" />
     </div>
     <div
       v-else
@@ -20,6 +20,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { formatDashboardSpend } from '@/features/sources/console/dashboard/spending'
+import { useAppearance } from '@/features/sources/useAppearance'
+import { cacheHitPercent } from '@/features/sources/usage/cacheHitRate'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -52,15 +56,16 @@ const { t } = useI18n()
 const props = defineProps<{
   trendData: TrendDataPoint[]
   loading?: boolean
+  embedded?: boolean
+  series?: { key: 'total_tokens' | 'requests' | 'actual_cost'; label: string; color: string }
 }>()
 
-const isDarkMode = computed(() => {
-  return document.documentElement.classList.contains('dark')
-})
+const { isDark: isDarkMode } = useAppearance()
+const reducedMotion = usePreferredReducedMotion()
 
 const chartColors = computed(() => ({
   text: isDarkMode.value ? '#e5e7eb' : '#374151',
-  grid: isDarkMode.value ? '#374151' : '#e5e7eb',
+  grid: isDarkMode.value ? '#2a2a2b' : '#e5e7eb',
   input: '#3b82f6',
   output: '#10b981',
   cacheCreation: '#f59e0b',
@@ -71,8 +76,23 @@ const chartColors = computed(() => ({
 const chartData = computed(() => {
   if (!props.trendData?.length) return null
 
+  const labels = props.trendData.map((d) => d.date)
+  const series = props.series
+  if (series) {
+    return {
+      labels,
+      datasets: [{
+        label: series.label,
+        data: props.trendData.map(d => d[series.key]),
+        borderColor: series.color,
+        backgroundColor: `${series.color}20`,
+        fill: true,
+        tension: 0.3
+      }]
+    }
+  }
   return {
-    labels: props.trendData.map((d) => d.date),
+    labels,
     datasets: [
       {
         label: 'Input',
@@ -108,10 +128,7 @@ const chartData = computed(() => {
       },
       {
         label: 'Cache Hit Rate',
-        data: props.trendData.map((d) => {
-          const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
-          return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
-        }),
+        data: props.trendData.map(d => cacheHitPercent(d) ?? (props.embedded ? null : 0)),
         borderColor: chartColors.value.cacheHitRate,
         backgroundColor: `${chartColors.value.cacheHitRate}20`,
         borderDash: [5, 5],
@@ -124,6 +141,7 @@ const chartData = computed(() => {
 })
 
 const lineOptions = computed(() => ({
+  ...(reducedMotion.value === 'reduce' ? { animation: false as const } : {}),
   responsive: true,
   maintainAspectRatio: false,
   interaction: {
@@ -132,6 +150,7 @@ const lineOptions = computed(() => ({
   },
   plugins: {
     legend: {
+      display: !props.series,
       position: 'top' as const,
       labels: {
         color: chartColors.value.text,
@@ -146,6 +165,9 @@ const lineOptions = computed(() => ({
     tooltip: {
       callbacks: {
         label: (context: any) => {
+          if (context.raw == null) return ''
+          if (props.series?.key === 'actual_cost') return `${context.dataset.label}: ${formatDashboardSpend(context.raw)}`
+          if (props.series?.key === 'requests') return `${context.dataset.label}: ${context.raw.toLocaleString()}`
           if (context.dataset.yAxisID === 'yPercent') {
             return `${context.dataset.label}: ${context.raw.toFixed(1)}%`
           }
@@ -155,6 +177,9 @@ const lineOptions = computed(() => ({
           const dataIndex = tooltipItems[0]?.dataIndex
           if (dataIndex !== undefined && props.trendData[dataIndex]) {
             const data = props.trendData[dataIndex]
+            if (props.series?.key === 'total_tokens') return `${t('dashboard.requests')}: ${data.requests.toLocaleString()}`
+            if (props.series?.key === 'requests') return `${t('usage.totalTokens')}: ${formatTokens(data.total_tokens)}`
+            if (props.series?.key === 'actual_cost') return `${t('dashboard.standard')}: ${formatDashboardSpend(data.cost)}`
             return `Actual: $${formatCost(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
           }
           return ''
@@ -179,14 +204,18 @@ const lineOptions = computed(() => ({
         color: chartColors.value.grid
       },
       ticks: {
+        precision: props.series?.key === 'requests' ? 0 : props.series?.key === 'actual_cost' ? 2 : undefined,
         color: chartColors.value.text,
         font: {
           size: 10
         },
-        callback: (value: string | number) => formatTokens(Number(value))
+        callback: (value: string | number) => props.series?.key === 'actual_cost'
+          ? formatDashboardSpend(Number(value))
+          : formatTokens(Number(value))
       }
     },
     yPercent: {
+      display: !props.series,
       position: 'right' as const,
       min: 0,
       max: 100,

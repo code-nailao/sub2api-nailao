@@ -1,35 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { reactive } from 'vue'
+import type { CustomMenuItem } from '@/types'
 import AppSidebar from '../AppSidebar.vue'
 
-const state = vi.hoisted(() => ({
+const customMenuItems: CustomMenuItem[] = [
+  { id: 'studio', label: 'Studio', url: window.location.origin + '/studio', visibility: 'user', icon_svg: '', sort_order: 0 },
+  { id: 'help', label: 'Help', url: 'https://example.org/help', visibility: 'admin', icon_svg: '', sort_order: 1 },
+]
+const state = reactive({
   route: { path: '/admin/dashboard' },
-  tour: false,
+  tour: { isCurrentStep: vi.fn(() => true), nextStep: vi.fn() },
   app: {
     sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0,
     siteName: 'Sources', siteLogo: '', siteVersion: '1.2.3', publicSettingsLoaded: true,
-    backendModeEnabled: false, cachedPublicSettings: { custom_menu_items: [] },
-    toggleSidebar: vi.fn(), setMobileOpen: vi.fn(),
+    backendModeEnabled: false,
+    cachedPublicSettings: {
+      custom_menu_items: customMenuItems, billing_menu_order: ['orders', 'redeem', 'purchase'],
+      risk_control_enabled: false, mcp_enabled: true, affiliate_enabled: true,
+    },
+    toggleSidebar() { this.sidebarCollapsed = !this.sidebarCollapsed }, setMobileOpen: vi.fn(),
   },
   auth: { isAdmin: true, isSimpleMode: true },
-  admin: { opsMonitoringEnabled: true, paymentEnabled: false, customMenuItems: [], fetch: vi.fn() },
-}))
+  admin: { opsMonitoringEnabled: true, paymentEnabled: false, customMenuItems, fetch: vi.fn() },
+})
 
 vi.mock('@/stores', () => ({
   useAppStore: () => state.app,
   useAuthStore: () => state.auth,
   useAdminSettingsStore: () => state.admin,
-  useOnboardingStore: () => ({ isCurrentStep: () => false, nextStep: vi.fn(), getDriverInstance: () => state.tour ? {} : null }),
+  useOnboardingStore: () => state.tour,
 }))
 vi.mock('vue-router', () => ({ useRoute: () => state.route, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key }),
 }))
-vi.mock('@/utils/featureFlags', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/utils/featureFlags')>(),
-  makeSidebarFlag: () => () => false,
-}))
+vi.mock('@/stores/app', () => ({ useAppStore: () => state.app }))
 
 let wrapper: ReturnType<typeof mount>
 function render() {
@@ -40,16 +47,19 @@ function render() {
   })
   return wrapper
 }
-function operationButton() {
-  return wrapper.findAll('button').find((button) => button.text() === 'nav.operations')
+function paths(section?: string) {
+  return wrapper.get(section ? `[data-section=${section}]` : '.sidebar-nav')
+    .findAllComponents(RouterLinkStub).map(link => String(link.props('to')))
 }
-function imageLinks() {
-  return wrapper.findAllComponents(RouterLinkStub).filter((link) => link.props('to') === '/admin/image-tasks')
+async function openSearch() {
+  const dialog = wrapper.get('dialog').element as HTMLDialogElement
+  dialog.showModal = () => { dialog.open = true }
+  await wrapper.get('.console-search').trigger('click')
 }
 
 beforeEach(() => {
   state.app.sidebarScrollTop = 0
-  state.tour = false
+  state.app.cachedPublicSettings.risk_control_enabled = false
   state.app.sidebarCollapsed = false
   state.admin.paymentEnabled = false
   state.route.path = '/admin/dashboard'
@@ -70,83 +80,110 @@ describe('sidebar brand', () => {
   })
 })
 
-describe('image exceptions in operations navigation', () => {
-  it('keeps image handling inside the operations group rather than a separate top-level link', async () => {
-    render()
-    expect(imageLinks()).toHaveLength(0)
-    await operationButton()!.trigger('click')
-    expect(imageLinks()).toHaveLength(1)
-    expect(imageLinks()[0].text()).toBe('nav.imageTaskReview')
-    expect(wrapper.findAllComponents(RouterLinkStub).some((link) => link.props('to') === '/admin/ops')).toBe(true)
-    await operationButton()!.trigger('click')
-    expect(imageLinks()).toHaveLength(0)
-  })
-
-  it('retains access to image exceptions when ops monitoring is disabled', async () => {
-    state.admin.opsMonitoringEnabled = false
-    render()
-    await operationButton()!.trigger('click')
-    expect(imageLinks()).toHaveLength(1)
-    expect(wrapper.findAllComponents(RouterLinkStub).some((link) => link.props('to') === '/admin/ops')).toBe(false)
-  })
-
-  it('opens the group for an existing image-task deep link', () => {
+describe('administrator navigation', () => {
+  it('links directly to ops after the dashboard and highlights image review under resources', () => {
     state.route.path = '/admin/image-tasks'
     render()
-    expect(imageLinks()).toHaveLength(1)
-    expect(imageLinks()[0].classes()).toContain('sidebar-link-active')
+    expect(paths('adminCore').slice(0, 2)).toEqual(['/admin/dashboard', '/admin/ops'])
+    expect(wrapper.get('[data-section=adminCore] > a[aria-label="nav.ops"]').text()).toBe('nav.ops')
+    expect(paths('adminResources')).toContain('/admin/image-tasks')
+    expect(wrapper.get('[data-section=adminResources] > .sidebar-link-active').text()).toBe('nav.imageTaskReview')
   })
 
-  it('does not expose the operations group or image handling to a regular user', () => {
-    state.auth.isAdmin = false
+  it('keeps image review and keys in simple mode when ops monitoring is off', async () => {
+    state.admin.opsMonitoringEnabled = false
     render()
-    expect(operationButton()).toBeUndefined()
-    expect(imageLinks()).toHaveLength(0)
+    expect(paths()).not.toContain('/admin/ops')
+    expect(paths('adminResources')).toContain('/admin/image-tasks')
+    expect(paths('adminCore')).toContain('/keys')
+    expect(wrapper.find('[data-section=adminPersonal]').exists()).toBe(false)
+    expect(wrapper.find('.console-balance').exists()).toBe(false)
+    await openSearch()
+    const list = wrapper.get('[role=listbox]').text()
+    expect(list).toContain('nav.imageTaskReview')
+    expect(list).not.toMatch(/nav\.(ops|paymentDashboard|users|myAccount)/)
+  })
+
+  it('keeps admin links out of regular user navigation and search even with risk control enabled', async () => {
+    state.auth.isAdmin = false
+    state.auth.isSimpleMode = false
+    state.app.cachedPublicSettings.risk_control_enabled = true
+    render()
+    expect(paths().some(path => path.startsWith('/admin/'))).toBe(false)
+    expect(paths()).not.toContain('/custom/help')
+    await openSearch()
+    expect(wrapper.get('[role=listbox]').text()).not.toMatch(/nav\.(ops|imageTaskReview|contentModeration|promptAudit)/)
   })
 })
 
+describe('security audit', () => {
+  const audit = 'button[aria-label="nav.securityAudit"]'
 
-describe('administrator workspace', () => {
-  it('indexes only accessible leaf destinations, including children of closed groups', async () => {
-    state.admin.opsMonitoringEnabled = false
+  it('hides the group and its search results with risk control disabled', async () => {
+    state.auth.isSimpleMode = false
     render()
-    const dialog = wrapper.get('dialog').element as HTMLDialogElement
-    dialog.showModal = () => { dialog.open = true }
-    await wrapper.get('.console-search').trigger('click')
-    const list = wrapper.get('[role=listbox]').text()
-    expect(list).toContain('nav.imageTaskReview')
-    expect(list).not.toContain('nav.ops')
-    expect(list).not.toContain('nav.paymentDashboard')
-    expect(list).not.toContain('nav.users')
-    expect(list).not.toContain('nav.myAccount')
-    expect(wrapper.find('.console-balance').exists()).toBe(false)
+    expect(wrapper.find(audit).exists()).toBe(false)
+    await openSearch()
+    expect(wrapper.get('[role=listbox]').text()).not.toMatch(/nav\.(securityAudit|contentModeration|promptAudit)/)
   })
 
-  it('keeps personal links folded until needed and expands the matching parent on deep links', () => {
+  it('matches the closed group title to just its two destinations', async () => {
+    state.auth.isSimpleMode = false
+    state.app.cachedPublicSettings.risk_control_enabled = true
+    render()
+    expect(wrapper.get(audit).attributes('aria-expanded')).toBe('false')
+    await openSearch()
+    await wrapper.get('[role=combobox]').setValue('nav.securityAudit')
+    expect(wrapper.findAll('[role=option] .truncate').map(el => el.text())).toEqual(['nav.contentModeration', 'nav.promptAudit'])
+  })
+
+  it.each(['/admin/dashboard', '/admin/prompt-audit'])('expands audit from the collapsed rail on %s', async path => {
+    state.app.cachedPublicSettings.risk_control_enabled = true
+    state.app.sidebarCollapsed = true
+    state.route.path = path
+    render()
+    const group = wrapper.get(audit)
+    const active = path === '/admin/prompt-audit'
+    expect(group.classes('sidebar-link-active')).toBe(active)
+    expect(group.attributes('aria-expanded')).toBe('false')
+    await group.trigger('click')
+    expect(group.attributes('aria-expanded')).toBe('true')
+    expect(paths('adminSystem')).toEqual(['/admin/risk-control', '/admin/prompt-audit'])
+    if (active) expect(wrapper.get('.admin-children .sidebar-link-active').text()).toBe('nav.promptAudit')
+  })
+})
+
+describe('personal navigation', () => {
+  it.each([true, false])('keeps user section and billing order under flat headings (admin=%s)', admin => {
+    state.auth.isAdmin = admin
+    state.auth.isSimpleMode = false
+    render()
+    const workspace = admin ? 'adminPersonal' : 'workspace'
+    expect(wrapper.findAll('.console-section-title').slice(-4).map(el => el.text())).toEqual([
+      `nav.sections.${workspace}`, 'nav.sections.tools', 'nav.sections.billing', 'nav.sections.personal',
+    ])
+    expect(wrapper.find(`[data-section=${workspace}] button`).exists()).toBe(false)
+    expect(paths(workspace)).toEqual([...(admin ? [] : ['/dashboard']), '/keys', '/usage', '/settings/mcp', '/monitor'])
+    expect(paths('tools')).toEqual(['/custom/studio'])
+    expect(paths('billing')).toEqual(['/orders', '/redeem', '/purchase', '/subscriptions'])
+    expect(paths('personal')).toEqual(['/affiliate', '/profile'])
+    if (admin) {
+      expect(wrapper.get('[data-section=adminMore] h2').text()).toBe('nav.sections.adminMore')
+      expect(paths('adminMore')).toEqual(['/custom/help'])
+    }
+  })
+
+  it('keeps admin tour targets visible and advances from the active keys link', async () => {
     state.auth.isSimpleMode = false
     state.route.path = '/keys'
     render()
-    expect(wrapper.get('[data-section=adminPersonal] button').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('[data-tour=sidebar-my-keys]').classes()).toContain('sidebar-link-active')
     expect(wrapper.find('#sidebar-channel-manage').exists()).toBe(true)
     expect(wrapper.find('#sidebar-group-manage').exists()).toBe(true)
-  })
-
-  it('makes the key-management tour target visible on an admin page', () => {
-    state.auth.isSimpleMode = false
-    state.tour = true
-    render()
-    expect(wrapper.find('[data-tour=sidebar-my-keys]').exists()).toBe(true)
-  })
-
-  it('lets a collapsed parent open the rail and marks its active child route', async () => {
-    state.app.sidebarCollapsed = true
-    state.route.path = '/admin/image-tasks'
-    render()
-    const group = operationButton()!
-    expect(group.classes()).toContain('sidebar-link-active')
-    await group.trigger('click')
-    expect(state.app.toggleSidebar).toHaveBeenCalledOnce()
+    const keys = wrapper.get('[data-tour="sidebar-my-keys"]')
+    expect(keys.classes()).toContain('sidebar-link-active')
+    await keys.trigger('click')
+    expect(state.tour.isCurrentStep).toHaveBeenCalledWith('[data-tour="sidebar-my-keys"]')
+    expect(state.tour.nextStep).toHaveBeenCalledOnce()
   })
 })
 
@@ -169,12 +206,9 @@ describe('user navigation destinations', () => {
     state.auth.isSimpleMode = false
     render()
     expect(wrapper.findAll('.console-section-title').map(el => el.text())).toContain('nav.sections.workspace')
-    expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/usage')
-    expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/keys')
+    expect(paths()).toEqual(expect.arrayContaining(['/usage', '/keys']))
     expect(wrapper.text()).not.toContain('nav.batchImage')
-    const dialog = wrapper.get('dialog').element as HTMLDialogElement
-    dialog.showModal = () => { dialog.open = true }
-    await wrapper.get('.console-search').trigger('click')
+    await openSearch()
     await wrapper.get('[role=combobox]').setValue('batchImage')
     expect(wrapper.get('[role=status]').text()).toBe('nav.noMatches')
     expect(wrapper.get('.sidebar-nav').text()).toContain('nav.apiKeys')

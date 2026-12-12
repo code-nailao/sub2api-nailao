@@ -49,12 +49,17 @@ describe('customer billing order', () => {
 })
 
 describe('administrator sections', () => {
-  it('retains new and custom entries without inventing unavailable routes', () => {
-    const items = ['/custom/help', '/admin/ops', '/admin/accounts', '/admin/usage', '/admin/new'].map(path => ({ path }))
-    expect(adminSections(items)).toEqual([
-      { name: 'adminCore', items: [items[2], items[3]] },
-      { name: 'adminResources', items: [items[1]] },
-      { name: 'more', items: [items[0], items[4]] },
+  it('places ops after the dashboard and keeps unmatched routes in adminMore', () => {
+    const paths = [
+      '/custom/help', '/admin/image-tasks', '/admin/accounts', '/admin/security-audit',
+      '/admin/ops', '/admin/new', '/admin/dashboard', '/admin/usage',
+    ]
+    const sections = adminSections(paths.map(path => ({ path })))
+    expect(sections.map(({ name, items }) => [name, items.map(item => item.path)])).toEqual([
+      ['adminCore', ['/admin/dashboard', '/admin/ops', '/admin/accounts', '/admin/usage']],
+      ['adminResources', ['/admin/image-tasks']],
+      ['adminSystem', ['/admin/security-audit']],
+      ['adminMore', ['/custom/help', '/admin/new']],
     ])
     expect(adminSections([])).toEqual([])
   })

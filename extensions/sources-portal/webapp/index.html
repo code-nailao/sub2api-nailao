@@ -1,1 +1,152 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sources Code</title></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Sources Code</title>
+    <!-- 首屏不依赖 Vue 和 Tailwind。外观控制器就绪前先跟随系统。 -->
+    <style>
+      body { margin: 0; }
+      #app:empty, .home-surface {
+        --accent: var(--color-primary-500, #f2c14e);
+        --paper: #fff;
+        --card: #fff;
+        --ink: #020617;
+        --logo: url('/logo-light.png');
+        --line: color-mix(in srgb, var(--ink) 8%, var(--card));
+        --tint: color-mix(in srgb, var(--accent) 22%, var(--card));
+        box-sizing: border-box;
+        min-height: 100vh;
+        min-height: 100svh;
+        color: var(--ink);
+        background-color: var(--paper);
+        background-image:
+          radial-gradient(circle at 80% 20%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 40%),
+          radial-gradient(circle at 20% 80%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 40%);
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      .dark #app:empty, .dark .home-surface {
+        --paper: #020617;
+        --card: #0f172a;
+        --ink: #fff;
+        --logo: url('/logo-dark.png');
+      }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme-color]) #app:empty, html:not([data-theme-color]) .home-surface {
+          --paper: #020617;
+          --card: #0f172a;
+          --ink: #fff;
+          --logo: url('/logo-dark.png');
+        }
+      }
+      /* 入口未到达前，编辑器与公开页只共用主题底色。 */
+      #app:empty { position: fixed; inset: 0; z-index: -1; }
+      #app:empty::before { content: ''; display: block; height: 64px; background: var(--paper); border-bottom: 1px solid var(--line); }
+      .home-skeleton { --gutter: 20px; }
+      .home-skeleton * { box-sizing: border-box; }
+      .home-skeleton i { display: block; background: var(--line); border-radius: 8px; }
+      .sk-header { position: fixed; inset: 0 0 auto; z-index: 1; background: var(--paper); border-bottom: 1px solid var(--line); }
+      .sk-nav, .sk-brand, .sk-tools, .sk-links { display: flex; align-items: center; gap: 10px; }
+      .sk-nav { max-width: 1280px; margin: auto; justify-content: space-between; padding: 0 var(--gutter); height: 64px; }
+      .sk-brand { font-size: 18px; font-weight: 700; letter-spacing: -.025em; white-space: nowrap; }
+      .sk-brand::before { content: ''; width: 32px; height: 32px; border-radius: 8px; background: var(--line) var(--logo) center/cover; }
+      .sk-links { display: none; gap: 32px; }
+      .sk-links i { width: 28px; height: 12px; }
+      .sk-links i:nth-child(3) { width: 56px; }
+      .sk-tools i { width: 84px; height: 38px; border-radius: 24px; }
+      .sk-tools::before { content: ''; width: 18px; height: 18px; margin: 0 8px; background: var(--line); border-radius: 50%; }
+      .sk-hero { display: grid; align-items: center; min-height: inherit; padding: 128px var(--gutter) 80px; }
+      .sk-grid { display: grid; align-items: center; gap: 56px; width: 100%; max-width: 1280px; margin: auto; }
+      .sk-copy { padding-top: 32px; }
+      .sk-copy .sk-badge { width: min(75%, 260px); height: 32px; border-radius: 16px; background: var(--tint); }
+      .sk-title { display: flex; gap: 12px; margin: 32px 0 30px; width: min(100%, 530px); }
+      .sk-title i { width: 54%; height: 48px; }
+      .sk-title i + i { width: 46%; background: var(--tint); }
+      .sk-description { width: min(86%, 400px); height: 18px; }
+      .sk-points { display: flex; gap: 22px; margin: 38px 0; max-width: 422px; }
+      .sk-points i { width: 30%; height: 13px; }
+      .sk-actions, .sk-contacts { display: flex; gap: 12px; max-width: 318px; }
+      .sk-actions i, .sk-contacts i { flex: 1; height: 54px; border-radius: 12px; }
+      .sk-actions i:first-child, .sk-card .sk-button { background: var(--tint); }
+      .sk-contacts { margin-top: 34px; max-width: 484px; }
+      .sk-contacts i { height: 70px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+      .sk-card {
+        justify-self: center; display: grid; justify-items: center;
+        width: min(100%, 408px); padding: 40px; border-radius: 34px;
+        background: var(--card); border: 1px solid var(--line);
+        box-shadow: 0 24px 70px -24px rgb(0 0 0 / 12%), -35px 0 110px color-mix(in srgb, var(--accent) 10%, transparent);
+      }
+      .sk-card .sk-calendar { width: min(100%, 220px); height: 220px; margin-bottom: 40px; border-radius: 26px; border-top: 66px solid var(--tint); }
+      .sk-card i { width: 44%; height: 22px; }
+      .sk-card .sk-caption { margin: 18px 0 36px; width: 60%; height: 14px; }
+      .sk-card .sk-button { width: 100%; height: 54px; border-radius: 12px; }
+      .sk-card .sk-note { height: 12px; margin: 20px 0 4px; }
+      @media (max-width: 639px) {
+        .sk-title, .sk-actions, .sk-contacts { flex-direction: column; max-width: none; }
+        .sk-title i { height: 34px; }
+        .sk-actions i, .sk-contacts i { flex: none; }
+        .sk-actions i:first-child { height: 52px; }
+        .sk-points { flex-wrap: wrap; gap: 15px 22px; margin: 37px 0; }
+        .sk-points i { width: 117px; }
+        .sk-points i:nth-child(2) { width: 144px; }
+        .sk-card { padding: 32px; }
+      }
+      @media (max-width: 403px) {
+        .sk-description { margin-bottom: 67px; }
+        .sk-description::after { content: ''; display: block; width: 32%; height: 100%; border-radius: inherit; background: inherit; transform: translateY(28px); }
+      }
+      @media (min-width: 640px) { .home-skeleton { --gutter: 24px; } }
+      @media (min-width: 768px) { .sk-links { display: flex; } }
+      @media (min-width: 1024px) {
+        .home-skeleton { --gutter: 32px; }
+        .sk-grid { grid-template-columns: minmax(0, 1.05fr) minmax(360px, .95fr); gap: 64px; }
+        .sk-copy { padding-top: 0; }
+        .sk-card { justify-self: end; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .sk-copy, .sk-card i { animation: home-breathe 1.8s ease-in-out infinite alternate; }
+      }
+      @keyframes home-breathe { to { opacity: .7; } }
+      .home-failure { display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+      .home-retry { background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: inherit; font: inherit; padding: 10px 24px; text-decoration: none; cursor: pointer; }
+      .home-retry:hover { background: var(--tint); }
+      /* 入口脚本本身不可用时，纯 HTML 仍能提供重试。 */
+      #home-boot-error { position: fixed; inset: 0; z-index: 2; visibility: hidden; animation: home-recovery 0s 15s forwards; }
+      #home-boot-error.failed { animation: none; visibility: visible; }
+      @keyframes home-recovery { to { visibility: visible; } }
+    </style>
+    <noscript><style>#home-boot-error { animation: none; visibility: visible; }</style></noscript>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="home-skeleton" hidden data-testid="home-skeleton" class="home-surface home-skeleton" role="status" aria-label="首页加载中" aria-busy="true">
+      <div class="sk-header" aria-hidden="true">
+        <div class="sk-nav">
+          <span class="sk-brand">Sources Code</span>
+          <div class="sk-links"><i></i><i></i><i></i><i></i></div>
+          <div class="sk-tools"><i></i></div>
+        </div>
+      </div>
+      <div class="sk-hero" aria-hidden="true">
+        <div class="sk-grid">
+          <div class="sk-copy">
+            <i class="sk-badge"></i>
+            <div class="sk-title"><i></i><i></i></div>
+            <i class="sk-description"></i>
+            <div class="sk-points"><i></i><i></i><i></i></div>
+            <div class="sk-actions"><i></i><i></i></div>
+            <div class="sk-contacts"><i></i><i></i></div>
+          </div>
+          <div class="sk-card">
+            <i class="sk-calendar"></i><i></i><i class="sk-caption"></i><i class="sk-button"></i><i class="sk-note"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="home-boot-error" class="home-surface home-failure" role="alert">
+      页面资源加载失败，请检查网络后重试。
+      <a class="home-retry" href="">重新加载</a>
+    </div>
+    <script type="module" src="/src/home-entry.ts"></script>
+  </body>
+</html>

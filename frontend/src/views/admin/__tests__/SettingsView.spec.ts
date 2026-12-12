@@ -554,8 +554,9 @@ const baseSettingsResponse = {
   },
 };
 
-function mountView() {
+function mountView(attachTo?: HTMLElement) {
   return mount(SettingsView, {
+    attachTo,
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
@@ -729,6 +730,48 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     fetchPublicSettings.mockResolvedValue(undefined);
     adminSettingsFetch.mockResolvedValue(undefined);
+  });
+
+  it("scrolls the tab strip without changing settings and keeps keyboard selection in view", async () => {
+    const wrapper = mountView(document.body);
+    await flushPromises();
+    const nav = wrapper.get<HTMLElement>('[role="tablist"]');
+    const first = nav.get<HTMLButtonElement>("#settings-tab-general");
+    const last = nav.get<HTMLButtonElement>("#settings-tab-backup");
+    const left = wrapper.get(".scroll-left");
+    const right = wrapper.get(".scroll-right");
+    Object.defineProperties(nav.element, {
+      clientWidth: { value: 320 },
+      scrollWidth: { value: 900 },
+    });
+    Object.defineProperties(last.element, {
+      offsetLeft: { value: 800 },
+      offsetWidth: { value: 100 },
+    });
+
+    await nav.trigger("scroll");
+    expect(left.isVisible()).toBe(false);
+    expect(right.isVisible()).toBe(true);
+    expect(right.attributes("type")).toBe("button");
+    await right.trigger("click");
+    expect(nav.element.scrollLeft).toBeGreaterThan(0);
+    expect(first.attributes("aria-selected")).toBe("true");
+
+    await first.trigger("keydown", { key: "End" });
+    expect(document.activeElement).toBe(last.element);
+    expect(last.attributes("tabindex")).toBe("0");
+    expect(nav.element.scrollLeft).toBe(580);
+    expect(left.isVisible()).toBe(true);
+    expect(right.isVisible()).toBe(false);
+    expect(wrapper.get(".settings-save-dock").isVisible()).toBe(false);
+
+    await last.trigger("keydown", { key: "ArrowRight" });
+    expect(document.activeElement).toBe(first.element);
+    expect(nav.element.scrollLeft).toBe(0);
+    expect(first.attributes("aria-selected")).toBe("true");
+    expect(wrapper.get(".settings-save-dock").isVisible()).toBe(true);
+    expect(updateSettings).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
   it("loads and saves the recommended groups of the create-key dialog", async () => {

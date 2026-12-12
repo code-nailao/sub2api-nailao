@@ -42,8 +42,8 @@
 }
 
 .dark .driver-popover.theme-tour-popover {
-  background-color: #1e293b !important;
-  border-color: #334155 !important;
+  background-color: rgb(var(--console-neutral-800, 30 41 59)) !important;
+  border-color: rgb(var(--console-neutral-700, 51 65 85)) !important;
   color: #f3f4f6 !important;
 }
 
@@ -84,7 +84,7 @@
   justify-content: center !important;
 }
 .theme-tour-popover .driver-popover-close-btn:hover { background-color: #f3f4f6 !important; color: #4b5563 !important; }
-.dark .theme-tour-popover .driver-popover-close-btn:hover { background-color: #334155 !important; }
+.dark .theme-tour-popover .driver-popover-close-btn:hover { background-color: rgb(var(--console-neutral-700, 51 65 85)) !important; }
 
 /* 4. Body Content */
 .theme-tour-popover .driver-popover-description {
@@ -97,7 +97,16 @@
   line-height: 1.6 !important;
   background-color: transparent !important;
 }
-.dark .theme-tour-popover .driver-popover-description { color: #cbd5e1 !important; }
+.dark .theme-tour-popover .driver-popover-description { color: rgb(var(--console-neutral-300, 203 213 225)) !important; }
+
+/* Localized callouts use inline light backgrounds. Keep their colored left borders. */
+.dark .admin-tour-popover .driver-popover-description [style*="border-left"] {
+  background-color: rgb(var(--console-neutral-900, 15 23 42)) !important;
+  color: rgb(var(--console-neutral-100, 241 245 249));
+}
+.dark .admin-tour-popover .driver-popover-description-hint {
+  color: rgb(var(--console-neutral-400, 148 163 184));
+}
 
 /* 5. Footer Area - Flex Row with Left/Right Containers */
 .theme-tour-popover .driver-popover-footer {
@@ -110,8 +119,8 @@
   margin: 0 !important;
 }
 .dark .theme-tour-popover .driver-popover-footer {
-  background-color: #0f172a !important;
-  border-top-color: #1e293b !important;
+  background-color: rgb(var(--console-neutral-900, 15 23 42)) !important;
+  border-top-color: rgb(var(--console-neutral-800, 30 41 59)) !important;
 }
 
 /* Left Container: Progress + Shortcuts */
@@ -147,7 +156,7 @@
   border-left: 1px solid #e5e7eb !important;
   height: 20px !important;
 }
-.dark .footer-shortcuts { border-left-color: #334155 !important; }
+.dark .footer-shortcuts { border-left-color: rgb(var(--console-neutral-700, 51 65 85)) !important; }
 
 .shortcut-item {
   display: flex !important;
@@ -157,7 +166,7 @@
   color: #6b7280 !important;
   white-space: nowrap !important;
 }
-.dark .shortcut-item { color: #94a3b8 !important; }
+.dark .shortcut-item { color: rgb(var(--console-neutral-400, 148 163 184)) !important; }
 
 .shortcut-item kbd {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace !important;
@@ -174,9 +183,9 @@
   display: inline-block !important;
 }
 .dark .shortcut-item kbd {
-  background-color: #1e293b !important;
-  border-color: #475569 !important;
-  color: #cbd5e1 !important;
+  background-color: rgb(var(--console-neutral-800, 30 41 59)) !important;
+  border-color: rgb(var(--console-neutral-600, 71 85 105)) !important;
+  color: rgb(var(--console-neutral-300, 203 213 225)) !important;
 }
 
 /* Nav Buttons */
@@ -211,8 +220,8 @@
 }
 .theme-tour-popover .driver-popover-prev-btn:hover { background-color: #f9fafb !important; color: #374151 !important; }
 .dark .theme-tour-popover .driver-popover-prev-btn { 
-  background-color: #1e293b !important; 
-  border-color: #475569 !important; 
+  background-color: rgb(var(--console-neutral-800, 30 41 59)) !important;
+  border-color: rgb(var(--console-neutral-600, 71 85 105)) !important;
   color: #9ca3af !important; 
 }
 
@@ -223,10 +232,10 @@
 .driver-popover-arrow-side-top.driver-popover-arrow { border-top-color: #ffffff !important; }
 .driver-popover-arrow-side-bottom.driver-popover-arrow { border-bottom-color: #ffffff !important; }
 
-.dark .driver-popover-arrow-side-left.driver-popover-arrow { border-left-color: #1e293b !important; }
-.dark .driver-popover-arrow-side-right.driver-popover-arrow { border-right-color: #1e293b !important; }
-.dark .driver-popover-arrow-side-top.driver-popover-arrow { border-top-color: #1e293b !important; }
-.dark .driver-popover-arrow-side-bottom.driver-popover-arrow { border-bottom-color: #1e293b !important; }
+.dark .driver-popover-arrow-side-left.driver-popover-arrow { border-left-color: rgb(var(--console-neutral-800, 30 41 59)) !important; }
+.dark .driver-popover-arrow-side-right.driver-popover-arrow { border-right-color: rgb(var(--console-neutral-800, 30 41 59)) !important; }
+.dark .driver-popover-arrow-side-top.driver-popover-arrow { border-top-color: rgb(var(--console-neutral-800, 30 41 59)) !important; }
+.dark .driver-popover-arrow-side-bottom.driver-popover-arrow { border-bottom-color: rgb(var(--console-neutral-800, 30 41 59)) !important; }
 
 @media (max-width: 767px) {
   .admin-tour-popover .footer-shortcuts { display: none !important; }

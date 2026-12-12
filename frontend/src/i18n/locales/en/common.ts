@@ -205,6 +205,7 @@ export default {
       adminResources: 'Resources & operations',
       adminBusiness: 'Business & billing',
       adminSystem: 'System & security',
+      adminMore: 'More admin tools',
       adminPersonal: 'My account',
       workspace: 'Workspace',
       tools: 'AI tools',

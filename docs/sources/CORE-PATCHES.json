@@ -5509,20 +5509,22 @@
       "features": [
         "studio_compact_host_shell",
         "user_console_navigation_and_keys",
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "admin_console_navigation"
       ],
-      "sha256": "bfdbb12a78bc37979d28deb6ebe64a8bef7d039197caa6e87e96d797ba8514a3",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Shares a single account menu between the desktop sidebar and the compact or administrative header. It groups the palette, appearance modes and language with account actions, handles keyboard dismissal and omits the upstream repository link. Shows user notifications, a mode toggle and the available-balance wallet at both sidebar widths. Uses the native payment and simple-mode gates and keeps the existing administrative controls."
+      "sha256": "226c2da69582e0f4928cfd2ddd1901777ecb69508e59477402f71c4d211ec675",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Shares one desktop sidebar account menu and mobile header menu across roles. Keeps appearance, language, notifications and the wallet together. Restricts recharge to eligible users and leaves administrator balances read-only."
     },
     {
       "path": "frontend/src/components/layout/AppLayout.vue",
       "features": [
         "studio_compact_host_shell",
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "local_theme_preferences"
       ],
-      "sha256": "75cb230bb9024ce68365f4e57586b4b1c74d90c62ee58a31578d9218e8505bea",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Marks customer and administrator shells separately so navigation shares its appearance while customer form styles stay scoped. Leaves standalone workspaces unchanged."
+      "sha256": "9567f59f56954605913be6bb64d3aa338d9ffe682211df42eda26d72c24268b0",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Marks user and administrator layouts for the same console surfaces, including dialogs. Retains the admin marker and excludes standalone workspaces."
     },
     {
       "path": "frontend/src/components/layout/AppSidebar.vue",
@@ -5535,8 +5537,8 @@
         "admin_console_navigation",
         "user_console_order_history"
       ],
-      "sha256": "444767d831cb0ae6faa5186578743e440d529f1daa0101e7570cec7ea1df7369",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the desktop account menu target, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Groups the existing administrator menu and personal submenu, searches permitted leaf pages, opens compact parent links and keeps active destinations and guide targets visible in the rail."
+      "sha256": "d35fcf4dc880fbf40e1158d1c644b1c6179aac8f6c5dc8d052beed3a0044f732",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the desktop account menu target, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -5545,8 +5547,8 @@
         "user_console_navigation_and_keys",
         "admin_console_navigation"
       ],
-      "sha256": "b9cf3000f59986f9d0513bdaba42939f79e894b79f7e307588f58ac7f87e0120",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Checks permitted administrator search results, hidden parent routes, personal deep links, tour targets and compact group expansion."
+      "sha256": "3b32f164335b7f7782498734624a0e0a130cbfea376306c56b3a6542a9c63de0",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -6263,8 +6265,8 @@
         "user_console_navigation_and_keys",
         "admin_console_navigation"
       ],
-      "sha256": "a654654a1ca63b8f70c94b7f33dd5facb436f5e367aeed4e2353defd8c8eabbe",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names."
+      "sha256": "606263999a81172184e69ba20c0250aa3c4877e896964a52a13d49ea9dc64647",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -6282,8 +6284,8 @@
         "user_console_navigation_and_keys",
         "user_dashboard_overview"
       ],
-      "sha256": "c758e9e0216ffa9abf73806244e9df6cca93f328a97f1ddfad26495612a6331a",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Localizes copy and client setup actions after key creation. Adds English dashboard labels for total usage, selectable token details, spending, ranking, quota disclosure, range validation and retries."
+      "sha256": "32aedd14921d5bad115d02d7b7545a4ea99c3324d1ec7ee621b8f4722d3d76dd",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Localizes copy and client setup actions after key creation. Adds English labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries."
     },
     {
       "path": "frontend/src/i18n/locales/en/deepseekTools.ts",
@@ -6433,8 +6435,8 @@
         "user_console_navigation_and_keys",
         "admin_console_navigation"
       ],
-      "sha256": "1a397e82c9118bcd412c162cfeff28c1c57d2db7aa541274c0ee8f8ee2323d5d",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names."
+      "sha256": "30e5e2c14e34c14931c9594f3e7f0556648f86b58144654e5ac0c51d4a281577",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -6452,8 +6454,8 @@
         "user_console_navigation_and_keys",
         "user_dashboard_overview"
       ],
-      "sha256": "9296b74386c4515ab125b1993d258a86ba1d35c449d013d0a1a8ceb288a11ed6",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Localizes copy and client setup actions after key creation. Adds Chinese dashboard labels for total usage, selectable token details, spending, ranking, quota disclosure, range validation and retries."
+      "sha256": "9e781dba453d1fcc2f60d8eb6232a7731399f2e275784dbcfa45f2c1a6c03ffb",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Localizes copy and client setup actions after key creation. Adds Chinese labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries."
     },
     {
       "path": "frontend/src/i18n/locales/zh/deepseekTools.ts",
@@ -6777,10 +6779,12 @@
         "payment_method_recharge_policy",
         "payment_usdt_network_checkout_pause",
         "user_console_navigation_and_keys",
-        "verified_native_payment"
+        "verified_native_payment",
+        "admin_console_navigation",
+        "local_theme_preferences"
       ],
-      "sha256": "5546e3ed48cac313689af2b2098207fc1749bb7cd79ee4b7e9260870884297a9",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action."
+      "sha256": "c28dafca6062b7a16c90fb2fa4ee06ebd1f668782e675ea87bceb8d6647daec5",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -6833,18 +6837,21 @@
         "monitor_timing",
         "payment_method_recharge_policy",
         "payment_usdt_network_checkout_pause",
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "admin_console_navigation"
       ],
-      "sha256": "bc024336242cc20611a92bbaa091ea87296ba8417a0889a5818624dca51edf81",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration."
+      "sha256": "ca3a39c6e5391a4fe23dafacd8d14b876944cd1993d50f4248152ee112d78d07",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings."
     },
     {
       "path": "frontend/src/views/admin/ops/OpsDashboard.vue",
       "features": [
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "admin_console_navigation",
+        "local_theme_preferences"
       ],
-      "sha256": "1bbbfd5ab789eb0eb6cf4211f1b115bc752520190053f95aaf9e85300b9fc48a",
-      "reason": "Mounts the independent capacity tile without waiting for dashboard detail or merging the tile into time/platform/group filters."
+      "sha256": "560b1133cd5b7fb9f8768d61d587c5b38066eaf4dc67de1e7a09816fbe8619f0",
+      "reason": "Mounts the independent capacity tile without waiting for dashboard detail or merging the tile into time/platform/group filters. Retains the console palette when entering full-screen monitoring outside the usual layout."
     },
     {
       "path": "frontend/src/views/admin/orders/AdminOrdersView.vue",
@@ -6977,10 +6984,11 @@
     {
       "path": "frontend/vite.config.ts",
       "features": [
-        "shared_recommendation_scope"
+        "shared_recommendation_scope",
+        "checkout_sdk_lazy_loading"
       ],
-      "sha256": "5761c34b9ba345a735fc9b4606bd8000a5ecb0a92bb8efd2955ef5e94fc9bc02",
-      "reason": "Deduplicates Vue to the owning frontend runtime when compiling shared components."
+      "sha256": "86dd10ad81cdee3ae318f68858060484f7107d6900242c03bd3fc67f3bec5782",
+      "reason": "Deduplicates Vue to the owning frontend runtime when compiling shared components. Splits the additional checkout SDK into its own deferred chunk to avoid initialization and script requests on unrelated pages."
     },
     {
       "path": "frontend/vitest.config.ts",
@@ -8894,10 +8902,11 @@
       "features": [
         "user_console_navigation_and_keys",
         "user_console_order_history",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "local_theme_preferences"
       ],
-      "sha256": "998ee0c261cacc6952afddbcf1efdc1f9201faec59e20f2c3b9c58d484a3ae05",
-      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes. Shares the active theme accent with currentColor SVG wrappers without overwriting user-provided fills or strokes. Shares navigation styling with the administrator shell, including compact submenus and focus indicators. Applies a small, motion-aware press to the whole balance link without separately scaling figures."
+      "sha256": "06c592de4fb75d93c96d8d0affd5259887feca6cbde2287147aacc1bc3eba187",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes. Shares the active theme accent with currentColor SVG wrappers without overwriting user-provided fills or strokes. Shares navigation styling with the administrator shell, including compact submenus and focus indicators. Applies a small, motion-aware press to the whole balance link without separately scaling figures. Uses the same near-black canvas, rail and header across roles, with distinct neutral surfaces for cards, controls, menus and tables. Keeps admin drawer controls reachable on short screens."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
@@ -8906,8 +8915,8 @@
         "user_console_order_history",
         "admin_console_navigation"
       ],
-      "sha256": "b6f480b6d26c7dea9e6a56bf30644a85f827d8e5fc7bd3bcf9e33b5ddb1c1753",
-      "reason": "Combines workspace destinations, orders authorized billing links and matches user-visible voucher stores for the sidebar and orders summary. Shares the balance formatter. Orders only existing administrator links by task, placing unrecognized entries under more services."
+      "sha256": "49b18449ab9fd420979b9c77314d679f10c32b0675bf47b4851b7726b5fb7422",
+      "reason": "Combines workspace destinations, orders authorized billing links and matches user-visible voucher stores for the sidebar and orders summary. Shares the balance formatter. Places operations after the admin dashboard, keeps audit under system and security, and separates unmatched admin destinations from personal tools."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.spec.ts",
@@ -8915,8 +8924,8 @@
         "user_console_navigation_and_keys",
         "admin_console_navigation"
       ],
-      "sha256": "748e73c4329e83c908c880e801db92679d2f4f58d696f5a11ab7d68a96e14e1e",
-      "reason": "Tests merged workspace ordering, tool and billing destinations, retained custom links, feature filtering and empty sections. Verifies that grouped administrator links retain new and custom pages without exposing missing destinations."
+      "sha256": "8305e2288833c9b815e98027f68487483b7efc419157bd072450889bd47455b2",
+      "reason": "Tests merged workspace ordering, tool and billing destinations, retained custom links, feature filtering and empty sections. Verifies that grouped administrator links retain new and custom pages without exposing missing destinations. Checks admin dashboard and operations ordering, image review, audit sections and separate unclassified admin destinations."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.vue",
@@ -8997,10 +9006,11 @@
       "path": "frontend/src/features/sources/console/AccountMenu.spec.ts",
       "features": [
         "user_console_navigation_and_keys",
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "admin_console_navigation"
       ],
-      "sha256": "8408a9102cdf60bf95d0a8c44c92386d0c2e1fa46167fa4002f0262fa9d90bf4",
-      "reason": "Tests one accessible account menu in both sidebar widths and the admin header, with inline preferences, account links and keyboard focus restoration. Verifies one bell and wallet with the sidebar expanded or collapsed, mode persistence, held versus available balance, disabled recharge and the unchanged admin header."
+      "sha256": "e836837204af3b974949a58fbde3183fa8678cff974f58e6ebbcac8ae5d92fd3",
+      "reason": "Tests shared account placement and keyboard access across roles and viewport changes, mobile drawer dismissal, original banknote artwork, appearance persistence and read-only versus eligible wallets."
     },
     {
       "path": "frontend/src/features/sources/console/OrdersSummary.vue",
@@ -9065,8 +9075,8 @@
         "local_theme_preferences",
         "admin_console_navigation"
       ],
-      "sha256": "e3094b916af5291908fc4b5dbcedd076e44079dd979aa755ad60ddf41d7a74f5",
-      "reason": "Opens a keyboard-accessible picker for customer and administrator pages. Reserves the current scrollbar width during modal display, restores background scroll, scrolls only results and ignores delayed close events after reopening. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance. Uses the same theme accent as the sidebar for the selected native or custom search result."
+      "sha256": "19ce418fef1bce40c9c32427e1fcd49d0003fcacceafe149b84ae05c66212e8d",
+      "reason": "Opens a keyboard-accessible picker for customer and administrator pages. Reserves the current scrollbar width during modal display, restores background scroll, scrolls only results and ignores delayed close events after reopening. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance. Uses the same theme accent as the sidebar for the selected native or custom search result. Matches parent titles for authorized child destinations without exposing the non-navigable group."
     },
     {
       "path": "frontend/src/features/sources/console/ConsoleSearch.spec.ts",
@@ -9082,10 +9092,11 @@
       "path": "frontend/src/features/sources/console/ConsoleHeaderActions.vue",
       "features": [
         "local_theme_preferences",
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "admin_console_navigation"
       ],
-      "sha256": "a768ec53c832b2e98300c3f00b1ed9ea4ce71617029abe550ac344691394f678",
-      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes."
+      "sha256": "962faadf05926059dea7d81a155492856e8a9b91386633e567db61702b77cd03",
+      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes. Uses the original banknote artwork for both roles."
     },
     {
       "path": "frontend/src/features/sources/console/activeIcon.spec.ts",
@@ -9108,8 +9119,8 @@
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "1f61309bc03dadffb8f1719cd3a6d10097f1989422cc0385c44fda3cb1ed00f4",
-      "reason": "Uses one snapshot for the theme-aware trend and model ranking. Defaults to total tokens, keeps spending last and retains range validation, interval controls and section retries. Shows four filled token series with a top legend and an independent dashed cache hit percentage on the right axis. Selecting a token category updates the model ranking."
+      "sha256": "5b0cc5546ba5d7ff1da36b516384c0d46758daa708b54105e7ce6719d58e7101",
+      "reason": "Shares the token total, token detail, request and spending selector with the ranking and calendar. Embeds the original trend component, preserves chart and ranking height and keeps period controls and retries independent."
     },
     {
       "path": "frontend/src/components/user/dashboard/UserDashboardQuickActions.vue",
@@ -9186,34 +9197,35 @@
     {
       "path": "frontend/src/styles/onboarding.css",
       "features": [
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "local_theme_preferences"
       ],
-      "sha256": "21a61e971c51ddfc28134d9d51e72bbc4e21eb4a058136b64a897c8eb4dedfbe",
-      "reason": "Fits administrator guide actions and scrollable explanations on narrow screens while leaving the active drawer target accessible."
+      "sha256": "d38558f1d495afa3da223556e1d49cc31b4a9fec1c719697bacfa9e06bbf8990",
+      "reason": "Fits administrator guide actions and scrollable explanations on narrow screens while leaving the active drawer target accessible. Aligns tour panels, pointers, callouts and hints with the shared dark console palette while retaining default fallbacks."
     },
     {
       "path": "frontend/src/views/user/DashboardView.vue",
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "74c82224c469853029e9e880e7ffc305b1d4489077e30b783c58c4a1a4fde223",
-      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions."
+      "sha256": "4586a4b9e985ff6e9aba7f4956d0f047eb9a0974c8512bc4a3c4916c27881c42",
+      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions. Mounts the activity section per user with the active metric, manual refresh and stable chart and summary space."
     },
     {
       "path": "frontend/src/views/user/__tests__/DashboardView.spec.ts",
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "c039f53a3178e3f202f76061a4789fc7f9f9a8251e29aab5795c6240cfad0c5e",
-      "reason": "Covers overview placeholders, retries, metric order, filled token series, model shares, theme changes, selection and independent percentage-axis visibility. Checks cache hit precision and missing data, recent calls, actual costs, date changes, stale responses, lazy quotas and simple mode."
+      "sha256": "8c7591c499d54edf8a7c9a407816920158222feab5c6eda1d81a56ae2bbc5569",
+      "reason": "Tests the shared metric selector, native chart options and tooltip callbacks, spending tick precision, ranking shares, theme changes, gaps and independent retries. Covers date changes, stale responses, lazy quotas and simple mode."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/tokens.ts",
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "63b066d0e207d1129f8321f8500f96704524b0545c7e3f68a07eab835bfc0735",
-      "reason": "Shares the four disjoint token categories, detailed counts and series colors across trends, rankings and recent calls. Uses cyan for cache reads to distinguish them from the cache hit rate. Excludes cache duration subtotals from the sum."
+      "sha256": "fd0955f67b8e7a73d001983e103ce33dca2d34dc719a51238df2f5ad8636bc02",
+      "reason": "Reuses the original trend colors in token rankings. Aggregates the four disjoint token categories without counting cache duration subtotals twice."
     },
     {
       "path": "frontend/src/features/sources/usage/cacheHitRate.ts",
@@ -9223,6 +9235,79 @@
       ],
       "sha256": "2f0b63166b578f31b323cb38b0471d24616da9f180744ef4257c9929e060797d",
       "reason": "Computes the percentage of prompt tokens served by cache for the dashboard and usage table. Excludes output and returns null for missing or invalid counts and empty prompts."
+    },
+    {
+      "path": "frontend/src/components/charts/TokenUsageTrend.vue",
+      "features": [
+        "user_dashboard_overview",
+        "local_theme_preferences"
+      ],
+      "sha256": "18e62e5c8555c408dd0c9dc881b9f547c112c76f73251bc35861bd958fc5c832",
+      "reason": "Reuses the original chart and native legend in the user dashboard. Adds embedded and single-series modes, a theme-aware grid, reduced motion, gap-aware cache hit rates and bounded spending tick labels."
+    },
+    {
+      "path": "frontend/src/features/sources/console/dashboard/activity.ts",
+      "features": [
+        "user_dashboard_overview"
+      ],
+      "sha256": "15842aee1066fd1e8166f0f895c0e54b70767ba5687194f168008e835278a4bb",
+      "reason": "Builds a Monday-first rolling calendar from daily usage snapshots and derives per-metric intensity, averages and request-based activity streaks."
+    },
+    {
+      "path": "frontend/src/features/sources/console/dashboard/activity.spec.ts",
+      "features": [
+        "user_dashboard_overview"
+      ],
+      "sha256": "78df12e62cdf01c8ca5d8f479da0d08636b9f8c542fc96d39f7fe74742da0de5",
+      "reason": "Checks the local calendar window, leap days, partial weeks, missing dates, duplicates, streaks, rates and tied intensity levels."
+    },
+    {
+      "path": "frontend/src/features/sources/console/dashboard/ActivityCalendar.vue",
+      "features": [
+        "user_dashboard_overview"
+      ],
+      "sha256": "cb845a1d17fd073e99e70f1f0c39d76b5a931b008777bcd24eb91a8fb943985d",
+      "reason": "Draws daily activity with localized months, dates and weekday labels, one keyboard tab stop, touch selection and viewport-bounded floating details."
+    },
+    {
+      "path": "frontend/src/features/sources/console/dashboard/ActivityCalendar.spec.ts",
+      "features": [
+        "user_dashboard_overview"
+      ],
+      "sha256": "70573685581cbfae7b03914f2d2c60b8d1c331dcd8bd963edb7a4cf6eabbba6d",
+      "reason": "Tests calendar alignment, localized labels, partial months, keyboard navigation, pointer and touch selection and metric-specific tooltips."
+    },
+    {
+      "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.vue",
+      "features": [
+        "user_dashboard_overview"
+      ],
+      "sha256": "dac889db9a6aed6a8c20b52093b2c5845b0c573ba45ca8746575a413cf6fcd98",
+      "reason": "Loads one independent daily series near the viewport and shares it across metrics. Reserves calendar geometry, retains results on refresh, and provides a section retry."
+    },
+    {
+      "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.spec.ts",
+      "features": [
+        "user_dashboard_overview"
+      ],
+      "sha256": "804c6840b032ca51efbf84e8ed18693f2fbb595810522a4ff13658d6ef7f7d95",
+      "reason": "Exercises deferred loading, metric reuse, sub-cent displays, error recovery and retained daily data during refresh."
+    },
+    {
+      "path": "frontend/src/features/sources/console/dashboard/spending.ts",
+      "features": [
+        "user_dashboard_overview"
+      ],
+      "sha256": "706e71061fe46c3dfe926bbde08c1f2512d57f771b1b74cbb643197fbfc6a134",
+      "reason": "Formats dashboard spending at display time with a distinct indication for nonzero sub-cent values."
+    },
+    {
+      "path": "frontend/src/views/user/__tests__/stripeLazyLoading.spec.ts",
+      "features": [
+        "checkout_sdk_lazy_loading"
+      ],
+      "sha256": "c75dd152140eb5046848ccec166e371cd420ff46bcd5868b6d49db68de8787c3",
+      "reason": "Verifies both checkout loaders stay in separate chunks rather than the shared dependency bundle."
     }
   ],
   "scope": [

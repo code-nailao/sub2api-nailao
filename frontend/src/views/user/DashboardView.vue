@@ -4,7 +4,8 @@
       <div class="relative grid gap-6" :aria-busy="summary.loading">
         <DashboardLoadError
           v-if="summary.failed"
-          :class="{ 'absolute inset-0 justify-center': !summary.data }"
+          class="absolute inset-x-0 top-0 z-10"
+          :class="{ 'bottom-0 justify-center': !summary.data }"
           :message="t('dashboard.summaryFailed')"
           :retained="!!summary.data"
           @retry="summary.load"
@@ -27,7 +28,11 @@
         :refreshing="summary.loading || charts.loading || recent.loading || quotas.loading"
         @refresh="refreshAll"
         @retry="charts.load"
-      />
+      >
+        <template #activity="{ metric }">
+          <DashboardActivity v-if="authStore.user?.id" :key="authStore.user.id" :metric="metric" :refresh="refreshVersion" />
+        </template>
+      </UserDashboardCharts>
       <div class="grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(17rem,1fr)]">
         <UserDashboardRecentUsage
           :data="recent.data"
@@ -64,6 +69,7 @@ import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts
 import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
+import DashboardActivity from '@/features/sources/console/dashboard/DashboardActivity.vue'
 import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
 import PlatformBreakdown from '@/features/sources/console/dashboard/PlatformBreakdown.vue'
 import { useDashboardSection } from '@/features/sources/console/dashboard/useDashboardSection'
@@ -77,6 +83,7 @@ const endDate = ref(formatDateLocalInput(today))
 const startDate = ref(formatDateLocalInput(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)))
 const granularity = ref<'day' | 'hour'>('day')
 const platformsOpen = ref(false)
+const refreshVersion = ref(0)
 const range = () => ({ start_date: startDate.value, end_date: endDate.value })
 
 const summary = useDashboardSection(async signal => {
@@ -110,6 +117,7 @@ watch(() => authStore.isSimpleMode, simple => {
 })
 
 function refreshAll() {
+  refreshVersion.value++
   void summary.load()
   void charts.load()
   void recent.load()

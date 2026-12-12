@@ -7,7 +7,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
 import { appearanceModes, useAppearance } from '../useAppearance'
 
-type Page = { path: string; label: string; icon: unknown; iconSvg?: string }
+type Page = { path: string; label: string; parentLabel?: string; icon: unknown; iconSvg?: string }
 type Result = { label: string; page: Page } | { label: string; appearance: typeof appearanceModes[number] }
 const props = defineProps<{ sections: { name: string; items: Page[] }[]; collapsed: boolean }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
@@ -41,7 +41,7 @@ const groups = computed(() => {
     label: t(`nav.sections.${section.name}`),
     items: section.items.filter(item => {
       const path = item.path.split('?')[0]
-      return matches(item.label, path, aliases[path] ?? '')
+      return matches(item.label, item.parentLabel ?? '', path, aliases[path] ?? '')
     }).map(page => ({ page, label: page.label })),
   }))
   const appearance = {
