@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CustomMenuItem } from '@/types'
-import { userSections } from './navigation'
+import { adminSections, userSections } from './navigation'
 
 const origin = 'https://main.example'
 function custom(id: string, url: string, label = id): CustomMenuItem {
@@ -45,5 +45,17 @@ describe('customer billing order', () => {
     const visible = userSections([{ path: '/redeem' }], [], origin, ['purchase', 'hidden', 'redeem', 'redeem'])
     expect(visible).toEqual([{ name: 'billing', items: [{ path: '/redeem' }] }])
     expect(billing(['orders', 'unknown', 'orders'])).toEqual(['/orders', '/purchase', '/custom/vouchers', '/redeem'])
+  })
+})
+
+describe('administrator sections', () => {
+  it('retains new and custom entries without inventing unavailable routes', () => {
+    const items = ['/custom/help', '/admin/ops', '/admin/accounts', '/admin/usage', '/admin/new'].map(path => ({ path }))
+    expect(adminSections(items)).toEqual([
+      { name: 'adminCore', items: [items[2], items[3]] },
+      { name: 'adminResources', items: [items[1]] },
+      { name: 'more', items: [items[0], items[4]] },
+    ])
+    expect(adminSections([])).toEqual([])
   })
 })

@@ -134,6 +134,28 @@ afterEach(() => {
 })
 
 describe('admin DashboardView', () => {
+  it('reserves the eight overview slots on first load and keeps their values while refreshing', async () => {
+    const initial = deferred<{ stats: DashboardStats }>()
+    const refresh = deferred<{ stats: DashboardStats }>()
+    getSnapshotV2.mockReturnValueOnce(initial.promise).mockReturnValueOnce(refresh.promise)
+    wrapper = mountView()
+    const rows = () => wrapper!.findAll('.overview-row').map(row => row.findAll('.card').length)
+    expect(rows()).toEqual([4, 4])
+    expect(wrapper.get('.overview-placeholder').attributes('aria-busy')).toBe('true')
+    const actions = wrapper.get('[data-testid=dashboard-quick-actions]').element
+    initial.resolve({ stats: createDashboardStats() })
+    await flushPromises()
+    expect(rows()).toEqual([4, 4])
+    expect(wrapper.find('.overview-placeholder').exists()).toBe(false)
+    expect(wrapper.get('[data-testid=dashboard-quick-actions]').element).toBe(actions)
+    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    expect(wrapper.find('.overview-placeholder').exists()).toBe(false)
+    expect(wrapper.text()).toContain('$0.679')
+    refresh.resolve({ stats: createDashboardStats() })
+    await flushPromises()
+    expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+  })
+
   it('renders the real overview while processing the default chart requests one at a time', async () => {
     const trend = deferred<{ trend: [] }>()
     const models = deferred<{ models: [] }>()

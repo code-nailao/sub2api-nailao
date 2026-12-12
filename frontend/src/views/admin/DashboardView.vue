@@ -1,21 +1,29 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div v-if="overviewLoading && !stats" class="flex items-center justify-center py-12">
-        <LoadingSpinner />
+      <!-- The first read and the populated view share the same responsive tracks. -->
+      <div v-if="!stats" class="overview-placeholder relative grid gap-6" :aria-busy="!overviewError">
+        <span v-if="!overviewError" class="sr-only" role="status">{{ t('common.loading') }}</span>
+        <div v-for="row in 2" :key="row" class="overview-row" :class="{ 'overview-tokens': row === 2, invisible: overviewError }" aria-hidden="true">
+          <div v-for="slot in 4" :key="slot" class="card p-4">
+            <div class="flex items-center gap-3 motion-safe:animate-pulse">
+              <div class="h-9 w-9 shrink-0 rounded-lg bg-gray-100 dark:bg-dark-700"></div>
+              <div class="flex-1 space-y-2">
+                <div class="h-3 w-1/2 rounded bg-gray-100 dark:bg-dark-700"></div>
+                <div class="h-5 w-2/3 rounded bg-gray-200 dark:bg-dark-600"></div>
+                <div class="h-3 w-3/4 rounded bg-gray-100 dark:bg-dark-700"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-if="overviewError" class="card absolute inset-0 flex flex-col items-center justify-center gap-3 p-4" data-testid="dashboard-overview-error">
+          <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t('admin.dashboard.failedToLoad') }}</p>
+          <button type="button" class="btn btn-secondary" @click="loadOverview">{{ t('admin.dashboard.retry') }}</button>
+        </div>
       </div>
-      <div v-if="overviewError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-overview-error">
-        <p role="alert" class="text-sm text-red-600 dark:text-red-400">
-          {{ t(stats ? 'admin.dashboard.refreshFailed' : 'admin.dashboard.failedToLoad') }}
-        </p>
-        <button type="button" class="btn btn-secondary" @click="loadOverview">
-          {{ t('admin.dashboard.retry') }}
-        </button>
-      </div>
-
-      <template v-if="stats">
+      <template v-else>
         <!-- Row 1: Core Stats -->
-        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div class="overview-row">
           <!-- Total API Keys -->
           <div class="card p-4">
             <div class="flex items-center gap-3">
@@ -103,7 +111,7 @@
         </div>
 
         <!-- Row 2: Token Stats -->
-        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div class="overview-row overview-tokens">
           <!-- Today Tokens -->
           <div class="card p-4">
             <div class="flex items-center gap-3">
@@ -226,13 +234,35 @@
       </template>
 
       <!-- Quick Actions -->
-      <div class="card p-4">
-        <div class="mb-3 flex items-center justify-between">
+      <div class="card p-4" data-testid="dashboard-quick-actions">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
             {{ t('admin.dashboard.quickActions') }}
           </h2>
+          <div v-if="overviewError && stats" class="flex items-center gap-2 text-sm" data-testid="dashboard-overview-error">
+            <p role="alert" class="text-red-600 dark:text-red-400">{{ t('admin.dashboard.refreshFailed') }}</p>
+            <button type="button" class="underline" @click="loadOverview">{{ t('admin.dashboard.retry') }}</button>
+          </div>
         </div>
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div class="overview-actions grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-emerald-50 dark:bg-dark-800/50 dark:hover:bg-emerald-900/20"
+            @click="router.push('/admin/groups')"
+          >
+            <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
+              <Icon name="grid" size="md" :stroke-width="2" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                {{ t('admin.dashboard.groupPricing') }}
+              </span>
+              <span class="block text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.dashboard.groupPricingDesc') }}
+              </span>
+            </span>
+            <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-emerald-500" />
+          </button>
           <button
             v-if="canUseBatchImage"
             type="button"
@@ -251,24 +281,6 @@
               </span>
             </span>
             <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-sky-500" />
-          </button>
-          <button
-            type="button"
-            class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-emerald-50 dark:bg-dark-800/50 dark:hover:bg-emerald-900/20"
-            @click="router.push('/admin/groups')"
-          >
-            <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
-              <Icon name="grid" size="md" :stroke-width="2" />
-            </span>
-            <span class="min-w-0 flex-1">
-              <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                {{ t('admin.dashboard.groupPricing') }}
-              </span>
-              <span class="block text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.dashboard.groupPricingDesc') }}
-              </span>
-            </span>
-            <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-emerald-500" />
           </button>
         </div>
       </div>
@@ -821,3 +833,33 @@ onBeforeUnmount(() => {
   for (const chart of allCharts) charts[chart].abort()
 })
 </script>
+
+<style scoped>
+.overview-row {
+  @apply grid grid-cols-2 gap-4 lg:grid-cols-4;
+}
+.overview-row > .card {
+  container-type: inline-size;
+  min-width: 0;
+}
+/* Leave room for the three costs when they wrap. Use minima so large text can still grow. */
+.overview-row > .card > div { min-height: 3.75rem; }
+.overview-tokens > .card > div { min-height: 4rem; }
+.overview-row > .card > div > :last-child { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 14rem) {
+  .overview-tokens > .card > div { min-height: 4.75rem; }
+}
+@container (max-width: 12rem) {
+  .overview-row > .card > div { min-height: 4.75rem; gap: .5rem; }
+  .overview-tokens > .card > div { min-height: 5.75rem; }
+}
+@container (max-width: 9rem) {
+  .overview-row > .card > div > :first-child { display: none; }
+  .overview-tokens > .card > div { min-height: 6rem; }
+}
+@media (max-width: 47.99rem) {
+  .overview-actions > button { min-height: 4rem; gap: .5rem; }
+  .overview-actions > button > svg, .overview-actions > button > span:nth-child(2) > :last-child { display: none; }
+  .overview-actions > button > span:first-child { width: 1.75rem; height: 1.75rem; }
+}
+</style>

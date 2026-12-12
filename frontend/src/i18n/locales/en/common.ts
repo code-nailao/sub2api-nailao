@@ -201,6 +201,11 @@ export default {
     currentMode: 'Current setting',
     noMatches: 'No matching items',
     sections: {
+      adminCore: 'Management',
+      adminResources: 'Resources & operations',
+      adminBusiness: 'Business & billing',
+      adminSystem: 'System & security',
+      adminPersonal: 'My account',
       workspace: 'Workspace',
       tools: 'AI tools',
       billing: 'Billing',

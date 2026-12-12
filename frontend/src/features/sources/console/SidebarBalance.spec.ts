@@ -34,7 +34,7 @@ describe('console account summary', () => {
     wrapper.unmount()
   })
 
-  it('carries only a brief press animation across a layout remount', async () => {
+  it('carries the whole-card press across navigation, without animating individual figures', async () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(10000)
     try {
       const from = render(7, false)
@@ -42,14 +42,18 @@ describe('console account summary', () => {
       from.unmount()
       clock.mockReturnValue(10100)
       const to = render(7, false)
-      expect(to.get('dl').classes()).toContain('balance-feedback')
-      expect(to.get('dl').attributes('style')).toContain('-100ms')
+      const card = to.get('.console-balance')
+      expect(card.classes()).toContain('balance-feedback')
+      expect(card.attributes('style')).toContain('-100ms')
+      expect(to.find('dl.balance-feedback, dd.balance-feedback').exists()).toBe(false)
       await to.get('dd').trigger('animationend')
-      expect(to.get('dl').classes()).not.toContain('balance-feedback')
+      expect(card.classes()).toContain('balance-feedback')
+      await card.trigger('animationend')
+      expect(card.classes()).not.toContain('balance-feedback')
       to.unmount()
       clock.mockReturnValue(11000)
       const later = render(7, false)
-      expect(later.get('dl').classes()).not.toContain('balance-feedback')
+      expect(later.get('.console-balance').classes()).not.toContain('balance-feedback')
       later.unmount()
     } finally {
       clock.mockRestore()

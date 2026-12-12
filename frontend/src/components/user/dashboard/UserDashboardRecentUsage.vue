@@ -1,57 +1,60 @@
 <template>
-  <div class="card">
-    <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.recentUsage') }}</h2>
-      <span class="badge badge-gray">{{ t('dashboard.last7Days') }}</span>
+  <section class="card min-w-0 p-4 sm:p-5" :aria-busy="loading">
+    <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.recentCalls') }}</h2>
+      <span class="text-xs tabular-nums text-gray-500 dark:text-dark-400">
+        {{ startDate === endDate ? startDate : `${startDate} – ${endDate}` }}
+      </span>
+      <router-link v-if="!isSimple" to="/usage" class="ml-auto inline-flex items-center gap-1 text-xs font-medium text-primary-700 hover:underline dark:text-primary-400">
+        {{ t('dashboard.viewAllUsage') }} <Icon name="arrowRight" size="sm" aria-hidden="true" />
+      </router-link>
     </div>
-    <div class="p-6">
-      <div v-if="loading" class="flex items-center justify-center py-12">
-        <LoadingSpinner size="lg" />
-      </div>
-      <div v-else-if="data.length === 0" class="py-8">
-        <EmptyState :title="t('dashboard.noUsageRecords')" :description="t('dashboard.startUsingApi')" />
-      </div>
-      <div v-else class="space-y-3">
-        <div v-for="log in data" :key="log.id" class="flex items-center justify-between rounded-xl bg-gray-50 p-4 transition-colors hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-          <div class="flex items-center gap-4">
-            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-100 dark:bg-primary-900/30">
-              <Icon name="beaker" size="md" class="text-primary-600 dark:text-primary-400" />
-            </div>
-            <div>
-              <p class="text-sm font-medium text-gray-900 dark:text-white">{{ log.model }}</p>
-              <p class="text-xs text-gray-500 dark:text-dark-400">{{ formatDateTime(log.created_at) }}</p>
-            </div>
-          </div>
-          <div class="text-right">
-            <p class="text-sm font-semibold">
-              <span class="text-green-600 dark:text-green-400" :title="t('dashboard.actual')">${{ formatCost(log.actual_cost) }}</span>
-              <span class="font-normal text-gray-400 dark:text-gray-500" :title="t('dashboard.standard')"> / ${{ formatCost(log.total_cost) }}</span>
-            </p>
-            <p class="text-xs text-gray-500 dark:text-dark-400">{{ (log.input_tokens + log.output_tokens).toLocaleString() }} tokens</p>
-          </div>
+    <DashboardLoadError
+      v-if="failed"
+      :message="t('dashboard.recentFailed')"
+      :retained="!!data"
+      @retry="$emit('retry')"
+    />
+    <ul v-if="data?.length" class="divide-y divide-gray-100 dark:divide-dark-700">
+      <li v-for="log in data" :key="log.id" class="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 tabular-nums">
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-medium text-gray-900 dark:text-white" :title="log.model">{{ log.model }}</p>
+          <time class="block text-xs text-gray-500 dark:text-dark-400" :datetime="log.created_at">{{ formatDateTime(log.created_at) }}</time>
         </div>
-
-        <router-link to="/usage" class="flex items-center justify-center gap-2 py-3 text-sm font-medium text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300">
-          {{ t('dashboard.viewAllUsage') }}
-          <Icon name="arrowRight" size="sm" />
-        </router-link>
-      </div>
+        <div class="text-right">
+          <p class="text-sm">
+            <span class="font-semibold text-gray-900 dark:text-white" :title="t('dashboard.actualCharge')">${{ formatCostFixed(log.actual_cost) }}</span>
+            <span class="text-xs text-gray-500 dark:text-dark-400" :title="t('dashboard.standard')"> / ${{ formatCostFixed(log.total_cost) }}</span>
+          </p>
+          <p class="text-xs text-gray-500 dark:text-dark-400" :title="`${t('dashboard.input')} + ${t('dashboard.output')}`">
+            {{ formatNumberLocaleString(log.input_tokens + log.output_tokens) }} {{ t('dashboard.tokens') }}
+          </p>
+        </div>
+      </li>
+    </ul>
+    <div v-else-if="!failed" class="flex min-h-[17.5rem] items-center justify-center text-sm text-gray-500 dark:text-dark-400">
+      <LoadingSpinner v-if="loading && !data" />
+      <span v-else>{{ t('dashboard.noUsageRecords') }}</span>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { formatDateTime } from '@/utils/format'
+import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
 import type { UsageLog } from '@/types'
+import { formatCostFixed, formatDateTime, formatNumberLocaleString } from '@/utils/format'
 
 defineProps<{
-  data: UsageLog[]
+  data?: UsageLog[]
   loading: boolean
+  failed: boolean
+  startDate: string
+  endDate: string
+  isSimple: boolean
 }>()
+defineEmits<{ retry: [] }>()
 const { t } = useI18n()
-const formatCost = (c: number) => c.toFixed(4)
 </script>

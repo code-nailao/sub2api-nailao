@@ -3,7 +3,10 @@
     class="bg-gray-50 dark:bg-dark-950"
     :class="[
       mode === 'default' ? 'min-h-screen' : 'h-dvh overflow-hidden',
-      { 'sources-console': !isAdmin && !appStore.backendModeEnabled && mode !== 'studio-standalone' }
+      {
+        'sources-console': !isAdmin && !appStore.backendModeEnabled && mode !== 'studio-standalone',
+        'admin-shell': isAdmin && mode !== 'studio-standalone'
+      }
     ]"
   >
     <!-- Background Decoration -->

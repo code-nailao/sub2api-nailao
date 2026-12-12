@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, nextTick } from 'vue'
 import { driver, type Driver, type DriveStep } from 'driver.js'
 import 'driver.js/dist/driver.css'
+import { useAppStore } from '@/stores/app'
 import { useAuthStore as useUserStore } from '@/stores/auth'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useI18n } from 'vue-i18n'
@@ -13,6 +14,7 @@ export interface OnboardingOptions {
 
 export function useOnboardingTour(options: OnboardingOptions) {
   const { t } = useI18n()
+  const appStore = useAppStore()
   const userStore = useUserStore()
   const onboardingStore = useOnboardingStore()
   const storageVersion = 'v4_interactive' // Bump version for new tour type
@@ -97,17 +99,31 @@ export function useOnboardingTour(options: OnboardingOptions) {
     const isSimpleMode = userStore.isSimpleMode
     const steps = isAdmin ? getAdminSteps(t, isSimpleMode) : getUserSteps(t)
 
-    // 确保 DOM 就绪
-    await nextTick()
+    driverInstance?.destroy()
+    // Keep this snapshot with the driver across layout remounts.
+    const sidebar = isAdmin && !isSimpleMode
+      ? { collapsed: appStore.sidebarCollapsed, mobileOpen: appStore.mobileOpen }
+      : null
+    if (sidebar) appStore.setSidebarCollapsed(false)
 
-    // 如果指定了起始步骤，确保元素可见
-    const currentStep = steps[startIndex]
-    if (currentStep?.element && typeof currentStep.element === 'string') {
-      await ensureElement(currentStep.element, TIMING.ELEMENT_TIMEOUT_MS)
+    const cleanupTour = () => {
+      cleanupClickListener()
+      if (globalKeyboardHandler) {
+        document.removeEventListener('keydown', globalKeyboardHandler, { capture: true })
+        globalKeyboardHandler = null
+      }
+      if (sidebar) {
+        appStore.setSidebarCollapsed(sidebar.collapsed)
+        appStore.setMobileOpen(sidebar.mobileOpen)
+      }
+      onboardingStore.setDriverInstance(null)
     }
 
-    if (driverInstance) {
-      driverInstance.destroy()
+    const finishTour = () => {
+      markAsSeen()
+      driverInstance?.destroy()
+      // Early Skip can precede the first highlight, when driver.js omits onDestroyed.
+      if (onboardingStore.getDriverInstance() === driverInstance) cleanupTour()
     }
 
     // 创建新的 driver 实例并存储到 store
@@ -117,7 +133,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
       animate: true,
       allowClose: false, // 禁止点击遮罩关闭
       stagePadding: 4,
-      popoverClass: 'theme-tour-popover',
+      popoverClass: isAdmin ? 'theme-tour-popover admin-tour-popover' : 'theme-tour-popover',
       nextBtnText: t('common.next'),
       prevBtnText: t('common.back'),
       doneBtnText: t('common.confirm'),
@@ -126,9 +142,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
       onNextClick: async (_el, _step, { config, state }) => {
         // 如果是最后一步，点击则是"完成"
         if (state.activeIndex === (config.steps?.length ?? 0) - 1) {
-          markAsSeen()
-          driverInstance?.destroy()
-          onboardingStore.setDriverInstance(null)
+          finishTour()
         } else {
           // 注意：交互式步骤通常隐藏 Next 按钮，此处逻辑为防御性编程
           const currentIndex = state.activeIndex ?? 0
@@ -153,11 +167,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
       onPrevClick: () => {
         driverInstance?.movePrevious()
       },
-      onCloseClick: () => {
-        markAsSeen()
-        driverInstance?.destroy()
-        onboardingStore.setDriverInstance(null)
-      },
+      onCloseClick: finishTour,
 
       // 渲染时重组 Footer 布局
       onPopoverRender: (popover, { config, state }) => {
@@ -273,6 +283,11 @@ export function useOnboardingTour(options: OnboardingOptions) {
       onHighlightStarted: async (element, step) => {
         // 清理之前的监听器
         cleanupClickListener()
+
+        if (sidebar) {
+          // The drawer closes after navigation. Reopen only for the next sidebar target.
+          appStore.setMobileOpen(window.innerWidth < 1024 && !!element?.closest('.sidebar'))
+        }
 
         // 尝试等待元素
         if (!element && step.element && typeof step.element === 'string') {
@@ -397,18 +412,23 @@ export function useOnboardingTour(options: OnboardingOptions) {
         }
       },
 
-      onDestroyed: () => {
-        cleanupClickListener()
-        // 清理全局监听器 (由此处唯一管理)
-        if (globalKeyboardHandler) {
-          document.removeEventListener('keydown', globalKeyboardHandler, { capture: true })
-          globalKeyboardHandler = null
+      onHighlighted: (element, _step, { driver }) => {
+        if (sidebar && element?.closest('.sidebar')) {
+          // Measure again after the drawer transition and the navigation's own scroll.
+          element.scrollIntoView({ block: 'nearest' })
+          driver.refresh()
         }
-        onboardingStore.setDriverInstance(null)
-      }
+      },
+      onDestroyed: cleanupTour
     })
 
     onboardingStore.setDriverInstance(driverInstance)
+    // The personal key link mounts only once the admin tour is in the store.
+    await nextTick()
+    const currentStep = steps[startIndex]
+    if (typeof currentStep?.element === 'string') {
+      await ensureElement(currentStep.element, TIMING.ELEMENT_TIMEOUT_MS)
+    }
 
     // 添加全局键盘监听器
     globalKeyboardHandler = (e: KeyboardEvent) => {
@@ -417,9 +437,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        markAsSeen()
-        driverInstance.destroy()
-        onboardingStore.setDriverInstance(null)
+        finishTour()
         return
       }
 
@@ -457,6 +475,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
       }
       else if (e.key === 'Enter') {
         const target = e.target as HTMLElement
+        if (isAdmin && driverInstance.isFirstStep() && target?.classList?.contains('driver-popover-prev-btn')) return
         // 允许在输入框中使用回车
         if (['INPUT', 'TEXTAREA'].includes(target?.tagName)) {
            return
@@ -516,6 +535,8 @@ export function useOnboardingTour(options: OnboardingOptions) {
   }
 
   const replayTour = () => {
+    // A pending first-visit timer would reopen a manually skipped welcome screen.
+    if (autoStartTimer) clearTimeout(autoStartTimer)
     clearSeen()
     void startTour()
   }

@@ -201,6 +201,11 @@ export default {
     currentMode: '当前设置',
     noMatches: '没有匹配的功能',
     sections: {
+      adminCore: '常用管理',
+      adminResources: '资源与运维',
+      adminBusiness: '运营与结算',
+      adminSystem: '系统与安全',
+      adminPersonal: '我的账户',
       workspace: '工作台',
       tools: 'AI 工具',
       billing: '账户与费用',

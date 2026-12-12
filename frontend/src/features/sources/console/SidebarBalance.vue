@@ -15,7 +15,7 @@ const emit = defineEmits<{ navigate: [path: string] }>()
 const { t } = useI18n()
 const today = useTodayCost(() => props.userId, () => props.balance, () => props.usage)
 const start = performance.now()
-const feedbackDuration = 420
+const feedbackDuration = 220
 const elapsed = ref(start - lastActivation)
 
 function activate() {
@@ -31,15 +31,14 @@ function activate() {
     :is="recharge ? 'router-link' : 'div'"
     v-bind="recharge ? { to: '/purchase', title: t('nav.recharge') } : {}"
     class="console-balance"
+    :class="{ 'balance-feedback': recharge && elapsed < feedbackDuration }"
+    :style="elapsed < feedbackDuration ? { '--pulse-duration': `${feedbackDuration}ms`, '--pulse-delay': `${-elapsed}ms` } : undefined"
+    @animationend.self="elapsed = feedbackDuration"
     @click="activate"
   >
     <span v-if="recharge" class="sr-only">{{ t('nav.recharge') }}</span>
     <span v-if="recharge" class="balance-trail" aria-hidden="true" :style="{ '--orbit-delay': `${-start}ms` }" />
-    <dl
-      :class="{ 'balance-feedback': recharge && elapsed < feedbackDuration }"
-      :style="elapsed < feedbackDuration ? { '--pulse-duration': `${feedbackDuration}ms`, '--pulse-delay': `${-elapsed}ms` } : undefined"
-      @animationend="elapsed = feedbackDuration"
-    >
+    <dl>
       <dt>{{ t(frozen > 0 ? 'common.availableBalance' : 'common.balance') }}</dt><dd>{{ formatHeaderMoney(balance) }}</dd>
       <template v-if="usage">
         <dt>{{ t('nav.todayUsed') }}</dt><dd>{{ today === undefined ? '—' : formatHeaderMoney(today) }}</dd>

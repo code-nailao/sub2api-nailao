@@ -30,7 +30,12 @@ function render() {
 }
 let wrapper: ReturnType<typeof render>
 beforeEach(() => { wrapper = render() })
-afterEach(() => { wrapper.unmount(); vi.clearAllMocks() })
+afterEach(() => {
+  wrapper.unmount()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  setMode.mockClear()
+})
 
 function shortcut() {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }))
@@ -38,6 +43,74 @@ function shortcut() {
 }
 
 describe('console navigation search', () => {
+  it('compensates only the scrollbar present before opening and releases the lock on close or unmount', async () => {
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockImplementation(() => window.innerWidth - (dialog.open ? 0 : 13))
+    const padding = () => document.body.style.getPropertyValue('--console-search-padding')
+    await shortcut()
+    expect(padding()).toBe('13px')
+    await wrapper.get('dialog').trigger('click')
+    expect(dialog.open).toBe(false)
+    expect(padding()).toBe('')
+
+    width.mockReturnValue(window.innerWidth)
+    await shortcut()
+    expect(padding()).toBe('0px')
+    wrapper.unmount()
+    expect(padding()).toBe('')
+  })
+
+  it('reopens before a queued native close event and ignores that stale event', async () => {
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    await shortcut()
+    await wrapper.get('input').setValue('usage')
+    dialog.open = false
+    await shortcut()
+    dialog.dispatchEvent(new Event('close'))
+    await nextTick()
+    expect(dialog.open).toBe(true)
+    expect(wrapper.get('.console-search').attributes('aria-expanded')).toBe('true')
+    expect((wrapper.get('input').element as HTMLInputElement).value).toBe('')
+    await shortcut()
+    expect(dialog.open).toBe(false)
+  })
+
+  it('keeps the original page position through native dialog focus and dismissal', async () => {
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    const input = wrapper.get('input').element
+    const focus = vi.spyOn(input, 'focus')
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    vi.stubGlobal('scrollY', 640)
+    dialog.showModal = () => {
+      dialog.open = true
+      dialog.querySelector<HTMLElement>('[autofocus]')?.focus()
+      vi.stubGlobal('scrollY', 0)
+    }
+    await shortcut()
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(document.activeElement).toBe(input)
+    expect(scroll).toHaveBeenCalledWith({ left: 0, top: 640, behavior: 'instant' })
+    vi.stubGlobal('scrollY', 560)
+    dialog.close()
+    expect(scroll).toHaveBeenCalledTimes(2)
+    expect(scroll).toHaveBeenLastCalledWith({ left: 0, top: 640, behavior: 'instant' })
+  })
+
+  it('does not scroll a new route back when the native close event arrives after navigation', async () => {
+    vi.stubGlobal('scrollY', 640)
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    dialog.close = () => { dialog.open = false }
+    await shortcut()
+    await wrapper.get('input').trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('navigate')).toEqual([['/keys']])
+    vi.stubGlobal('scrollY', 0)
+    dialog.dispatchEvent(new Event('close'))
+    expect(scroll).not.toHaveBeenCalled()
+  })
+
   it('opens on click, matches aliases and paths, and preserves the original query string on selection', async () => {
     await wrapper.get('.console-search').trigger('click')
     const input = wrapper.get('[role=combobox]')
@@ -60,11 +133,17 @@ describe('console navigation search', () => {
     await wrapper.setProps({ collapsed: true })
     await shortcut()
     const input = wrapper.get('[role=combobox]')
-    for (const el of wrapper.findAll('[role=option]')) el.element.scrollIntoView = vi.fn()
+    const list = wrapper.get('[role=listbox]').element
+    const options = wrapper.findAll('[role=option]')
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 160))
+    vi.spyOn(options[options.length - 1].element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 320, 300, 40))
+    vi.spyOn(options[0].element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 40))
     await input.trigger('keydown', { key: 'ArrowUp' })
     expect(wrapper.get('[aria-selected=true]').text()).toContain('nav.appearanceSystem')
+    expect(list.scrollTop).toBe(100)
     await input.trigger('keydown', { key: 'ArrowDown' })
     expect(wrapper.get('[aria-selected=true]').text()).toContain('API Keys')
+    expect(list.scrollTop).toBe(0)
     await input.setValue('store')
     await wrapper.setProps({ sections: sections.slice(0, 1) })
     expect(wrapper.find('[role=option]').exists()).toBe(false)

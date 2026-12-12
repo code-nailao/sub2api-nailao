@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -61,19 +61,63 @@ watch(results, () => {
   if (list.value) list.value.scrollTop = 0
 })
 
+let position: { left: number; top: number } | undefined
+
+function restorePosition() {
+  if (position && (window.scrollX !== position.left || window.scrollY !== position.top)) {
+    window.scrollTo({ ...position, behavior: 'instant' })
+  }
+}
+
+function clearPosition() {
+  if (!position) return
+  position = undefined
+  document.body.style.removeProperty('--console-search-padding')
+}
+onBeforeUnmount(clearPosition)
+
 function show() {
   if (!dialog.value || dialog.value.open) return
+  // Measure before [open] hides the scrollbar. Custom scrollbars don't always
+  // retain their gutter with overflow: hidden, even with scrollbar-gutter: stable.
+  const { clientWidth } = document.documentElement
+  const gutter = clientWidth ? Math.max(0, window.innerWidth - clientWidth) : 0
+  const padding = parseFloat(getComputedStyle(document.body).paddingInlineEnd) || 0
+  document.body.style.setProperty('--console-search-padding', `${padding + gutter}px`)
+  position = { left: window.scrollX, top: window.scrollY }
   query.value = ''
   selected.value = 0
   open.value = true
   dialog.value.showModal()
-  input.value?.focus()
+  input.value?.focus({ preventScroll: true })
+  restorePosition()
+}
+
+function onClose() {
+  // A native close event can arrive after a quick reopen.
+  if (dialog.value?.open) return
+  open.value = false
+  restorePosition()
+  clearPosition()
 }
 
 function choose(result: Result) {
   dialog.value?.close()
+  // Finish restoring the old page before the router takes over scrolling.
+  onClose()
   if ('page' in result) emit('navigate', result.page.path)
   else setMode(result.appearance.key)
+}
+
+function revealSelection() {
+  const container = list.value
+  const option = container?.querySelector('[aria-selected="true"]')
+  if (!container || !option) return
+  // scrollIntoView can also scroll the sidebar or the document.
+  const bounds = container.getBoundingClientRect()
+  const item = option.getBoundingClientRect()
+  if (item.top < bounds.top) container.scrollTop += item.top - bounds.top
+  else if (item.bottom > bounds.bottom) container.scrollTop += item.bottom - bounds.bottom
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -85,17 +129,19 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     const count = results.value.length
     selected.value = (selected.value + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
-    void nextTick(() => list.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }))
+    void nextTick(revealSelection)
   }
 }
 
 useEventListener(window, 'keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
       !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
-  if (!open.value && document.querySelector('[aria-modal="true"], dialog[open]')) return
+  // Escape removes the native open flag before the queued close event fires.
+  const visible = dialog.value?.open
+  if (!visible && document.querySelector('[aria-modal="true"], dialog[open]')) return
   event.preventDefault()
   if (event.repeat) return
-  if (open.value) dialog.value?.close()
+  if (visible) dialog.value?.close()
   else show()
 })
 </script>
@@ -111,11 +157,12 @@ useEventListener(window, 'keydown', event => {
     </template>
   </button>
 
-  <dialog ref="dialog" class="nav-search" :aria-label="t('nav.searchMenu')" @close="open = false" @click.self="dialog?.close()">
-    <div class="search-panel">
+  <dialog ref="dialog" class="nav-search" :aria-label="t('nav.searchMenu')" @close="onClose" @click.self="dialog?.close()">
+    <!-- Let showModal focus the panel first so only our preventScroll call focuses the input. -->
+    <div class="search-panel" tabindex="-1" autofocus>
       <div class="search-field">
         <Icon name="search" class="shrink-0" />
-        <input ref="input" v-model="query" type="text" autofocus autocomplete="off" spellcheck="false"
+        <input ref="input" v-model="query" type="text" autocomplete="off" spellcheck="false"
           role="combobox" aria-autocomplete="list" :aria-expanded="open" :aria-label="t('nav.searchMenu')"
           :aria-controls="listId" :aria-activedescendant="results.length ? `${listId}-${selected}` : undefined"
           :placeholder="t('nav.searchHint')" @keydown="onKeydown" />
@@ -162,7 +209,11 @@ kbd {
   min-width: 20px; padding: 0 4px; line-height: 18px; font-family: inherit; font-size: 11px; text-align: center;
   color: var(--console-muted); border: 1px solid color-mix(in srgb, var(--console-line) 90%, currentColor); border-radius: 5px;
 }
-:global(body:has(.nav-search[open])) { overflow: hidden; }
+:global(html:has(.nav-search[open])) { scroll-behavior: auto; }
+:global(body:has(.nav-search[open])) {
+  overflow: hidden;
+  padding-inline-end: var(--console-search-padding);
+}
 .nav-search {
   width: min(560px, calc(100vw - 28px)); margin: min(15dvh, 144px) auto auto; padding: 0;
   color: var(--console-muted); background: var(--console-surface); border: 1px solid var(--console-line);

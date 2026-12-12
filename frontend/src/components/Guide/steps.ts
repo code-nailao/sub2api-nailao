@@ -15,7 +15,10 @@ export const getAdminSteps = (t: (key: string) => string, isSimpleMode = false):
       description: t('onboarding.admin.welcome.description'),
       align: 'center',
       nextBtnText: t('onboarding.admin.welcome.nextBtn'),
-      prevBtnText: t('onboarding.admin.welcome.prevBtn')
+      prevBtnText: t('onboarding.admin.welcome.prevBtn'),
+      // The welcome screen uses the normally disabled first Back button for Skip.
+      disableButtons: [],
+      onPrevClick: (element, step, options) => options.config.onCloseClick?.(element, step, options)
     }
   },
 

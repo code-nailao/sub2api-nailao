@@ -4,6 +4,7 @@ import AppSidebar from '../AppSidebar.vue'
 
 const state = vi.hoisted(() => ({
   route: { path: '/admin/dashboard' },
+  tour: false,
   app: {
     sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0,
     siteName: 'Sources', siteLogo: '', siteVersion: '1.2.3', publicSettingsLoaded: true,
@@ -18,7 +19,7 @@ vi.mock('@/stores', () => ({
   useAppStore: () => state.app,
   useAuthStore: () => state.auth,
   useAdminSettingsStore: () => state.admin,
-  useOnboardingStore: () => ({ isCurrentStep: () => false, nextStep: vi.fn() }),
+  useOnboardingStore: () => ({ isCurrentStep: () => false, nextStep: vi.fn(), getDriverInstance: () => state.tour ? {} : null }),
 }))
 vi.mock('vue-router', () => ({ useRoute: () => state.route, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -48,6 +49,9 @@ function imageLinks() {
 
 beforeEach(() => {
   state.app.sidebarScrollTop = 0
+  state.tour = false
+  state.app.sidebarCollapsed = false
+  state.admin.paymentEnabled = false
   state.route.path = '/admin/dashboard'
   state.auth.isAdmin = true
   state.auth.isSimpleMode = true
@@ -101,6 +105,50 @@ describe('image exceptions in operations navigation', () => {
   })
 })
 
+
+describe('administrator workspace', () => {
+  it('indexes only accessible leaf destinations, including children of closed groups', async () => {
+    state.admin.opsMonitoringEnabled = false
+    render()
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    dialog.showModal = () => { dialog.open = true }
+    await wrapper.get('.console-search').trigger('click')
+    const list = wrapper.get('[role=listbox]').text()
+    expect(list).toContain('nav.imageTaskReview')
+    expect(list).not.toContain('nav.ops')
+    expect(list).not.toContain('nav.paymentDashboard')
+    expect(list).not.toContain('nav.users')
+    expect(list).not.toContain('nav.myAccount')
+    expect(wrapper.find('.console-balance').exists()).toBe(false)
+  })
+
+  it('keeps personal links folded until needed and expands the matching parent on deep links', () => {
+    state.auth.isSimpleMode = false
+    state.route.path = '/keys'
+    render()
+    expect(wrapper.get('[data-section=adminPersonal] button').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-tour=sidebar-my-keys]').classes()).toContain('sidebar-link-active')
+    expect(wrapper.find('#sidebar-channel-manage').exists()).toBe(true)
+    expect(wrapper.find('#sidebar-group-manage').exists()).toBe(true)
+  })
+
+  it('makes the key-management tour target visible on an admin page', () => {
+    state.auth.isSimpleMode = false
+    state.tour = true
+    render()
+    expect(wrapper.find('[data-tour=sidebar-my-keys]').exists()).toBe(true)
+  })
+
+  it('lets a collapsed parent open the rail and marks its active child route', async () => {
+    state.app.sidebarCollapsed = true
+    state.route.path = '/admin/image-tasks'
+    render()
+    const group = operationButton()!
+    expect(group.classes()).toContain('sidebar-link-active')
+    await group.trigger('click')
+    expect(state.app.toggleSidebar).toHaveBeenCalledOnce()
+  })
+})
 
 describe('user navigation destinations', () => {
   it('keeps a deep-linked item clear of the account footer without scrolling the document', async () => {

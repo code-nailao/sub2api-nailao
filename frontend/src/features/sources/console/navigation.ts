@@ -54,3 +54,20 @@ export function userSections<T extends { path: string }>(items: T[], custom: Cus
 export function formatHeaderMoney(value: number) {
   return Number.isFinite(value) ? `$${value.toFixed(2)}` : '$0.00'
 }
+
+// Only order entries supplied by the role and feature filters. New routes stay discoverable.
+const adminOrder = {
+  adminCore: ['/admin/dashboard', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/keys', '/settings/mcp', '/admin/settings'],
+  adminResources: ['/admin/channels', '/admin/upstream-balances', '/admin/ops', '/admin/proxies'],
+  adminBusiness: ['/admin/orders', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates', '/admin/announcements'],
+  adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/plugins'],
+}
+
+export function adminSections<T extends { path: string }>(visible: T[]) {
+  const known = new Set(Object.values(adminOrder).flat())
+  const sections = Object.entries(adminOrder).map(([name, paths]) => ({
+    name, items: paths.flatMap(path => visible.filter(item => item.path === path)),
+  }))
+  sections.push({ name: 'more', items: visible.filter(item => !known.has(item.path)) })
+  return sections.filter(section => section.items.length > 0)
+}
