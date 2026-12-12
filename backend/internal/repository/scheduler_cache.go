@@ -363,6 +363,73 @@ func (c *schedulerCache) GetSnapshotValues(ctx context.Context, bucket service.S
 	return accounts, true, nil
 }
 
+// GetSnapshotValuesBatch groups the ready, active version and revision reads
+// for a composite pool. Cold, stale or incomplete buckets use the ordinary
+// per-bucket path, where freshness checks and singleflight loads already live.
+func (c *schedulerCache) GetSnapshotValuesBatch(ctx context.Context, buckets []service.SchedulerBucket) ([][]service.Account, bool, error) {
+	if len(buckets) < 2 {
+		return nil, false, nil
+	}
+	var smallEntries [8]*schedulerSnapshotEntry
+	entries := smallEntries[:0]
+	now := c.now()
+	generation := c.lastUsedGeneration.Load()
+	for _, bucket := range buckets {
+		entry := c.lookupSnapshotEntry(bucket.String())
+		if entry == nil || !entry.freshAt(now) || !entry.lastUsed.Load().freshAt(now, generation) {
+			return nil, false, nil
+		}
+		entries = append(entries, entry)
+	}
+	keys := make([]string, 0, len(buckets)*5)
+	for _, bucket := range buckets {
+		keys = appendSchedulerSnapshotTagKeys(keys, bucket)
+	}
+	tags, err := c.mgetChunked(ctx, keys)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(tags) != len(keys) {
+		return nil, false, fmt.Errorf("unexpected scheduler snapshot tag count: got %d, want %d", len(tags), len(keys))
+	}
+	now = c.now()
+	values := make([][]service.Account, len(buckets))
+	for i, entry := range entries {
+		count := 2 + len(entry.revisions)
+		if len(tags) < count || !entry.matchesTags(tags[:count]) || !entry.freshAt(now) {
+			return nil, false, nil
+		}
+		tags = tags[count:]
+		lastUsed := entry.lastUsed.Load()
+		if !lastUsed.freshAt(now, generation) {
+			return nil, false, nil
+		}
+		values[i] = entry.copyAccountsWithLastUsed(lastUsed.values)
+	}
+	if len(tags) != 0 || c.lastUsedGeneration.Load() != generation {
+		return nil, false, nil
+	}
+	return values, true, nil
+}
+
+func (entry *schedulerSnapshotEntry) matchesTags(tags []any) bool {
+	ready, err := schedulerCacheOptionalString(tags[0])
+	if err != nil || ready != "1" {
+		return false
+	}
+	active, err := schedulerCacheOptionalString(tags[1])
+	if err != nil || active != entry.active || len(tags)-2 != len(entry.revisions) {
+		return false
+	}
+	for i, raw := range tags[2:] {
+		revision, err := schedulerCacheOptionalString(raw)
+		if err != nil || revision != entry.revisions[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // snapshotEntry 返回 bucket 当前可用的条目；nil 表示快照未命中。
 func (c *schedulerCache) snapshotEntry(ctx context.Context, bucket service.SchedulerBucket) (*schedulerSnapshotEntry, error) {
 	bucketKey := bucket.String()
@@ -524,9 +591,10 @@ func (e *schedulerSnapshotEntry) sameVersion(active string, revisions []string) 
 }
 
 func (e *schedulerSnapshotEntry) matches(active string, revisions []string, now time.Time) bool {
-	if !e.sameVersion(active, revisions) {
-		return false
-	}
+	return e.sameVersion(active, revisions) && e.freshAt(now)
+}
+
+func (e *schedulerSnapshotEntry) freshAt(now time.Time) bool {
 	age := now.Sub(e.loadedAt)
 	return age >= 0 && age < schedulerSnapshotCacheMaxAge
 }
@@ -549,6 +617,10 @@ func (c *schedulerCache) snapshotAccountsFromEntry(ctx context.Context, entry *s
 	if err != nil {
 		return nil, err
 	}
+	return entry.copyAccountsWithLastUsed(lastUsed), nil
+}
+
+func (entry *schedulerSnapshotEntry) copyAccountsWithLastUsed(lastUsed []*time.Time) []service.Account {
 	accounts := make([]service.Account, len(entry.accounts))
 	for i, master := range entry.accounts {
 		accounts[i] = *master
@@ -556,7 +628,7 @@ func (c *schedulerCache) snapshotAccountsFromEntry(ctx context.Context, entry *s
 			accounts[i].LastUsedAt = lastUsed[i]
 		}
 	}
-	return accounts, nil
+	return accounts
 }
 
 // entryLastUsed 返回条目的 last_used 读取结果：结果未超过 schedulerLastUsedCacheMaxAge 且本进程此后未写入 last_used 时直接复用，
@@ -660,7 +732,10 @@ func (c *schedulerCache) dropSnapshotEntry(bucketKey string) {
 // mixed 模式再加 antigravity 平台的修订号。按平台判定失效依赖 bucket 成员只取自 bucket 平台
 // （mixed 模式另含开启混合调度的 antigravity 账号）；账号平台发生变化时，写入方另行写入全局修订号。
 func schedulerSnapshotTagKeys(bucket service.SchedulerBucket) []string {
-	keys := make([]string, 0, 5)
+	return appendSchedulerSnapshotTagKeys(make([]string, 0, 5), bucket)
+}
+
+func appendSchedulerSnapshotTagKeys(keys []string, bucket service.SchedulerBucket) []string {
 	keys = append(keys,
 		schedulerBucketKey(schedulerReadyPrefix, bucket),
 		schedulerBucketKey(schedulerActivePrefix, bucket),

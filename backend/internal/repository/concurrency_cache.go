@@ -55,6 +55,10 @@ const (
 	activeIndexCleanupBatchSize  = 1000
 	activeIndexPipelineChunkSize = 500
 
+	// Bound the script's uninterrupted Redis work. Larger batches keep the
+	// pipeline path, which can interleave commands with other clients.
+	concurrencyLoadScriptMaxEntries = 64
+
 	// Kept for upstream declaration continuity. The startup path no longer calls
 	// the legacy sweep because multiple live processes share Redis in production.
 	//nolint:unused // Preserved for upstream declaration continuity.
@@ -309,6 +313,75 @@ var (
 			end
 			return 1
 		`)
+
+	// KEYS holds the ordinary slot set, wait counter and active index. Only
+	// failure to remove the slot is returned as a Redis error. Failures after
+	// removal are reported as a string so the caller can log them without
+	// treating a successful release as a failure.
+	releaseSlotAndRefreshIndexScript = redis.NewScript(`
+		redis.replicate_commands()
+		local removed = redis.pcall('ZREM', KEYS[1], ARGV[1])
+		if type(removed) == 'table' then
+			return removed
+		end
+
+		local function refreshIndex()
+			local now = tonumber(redis.call('TIME')[1])
+			local slotTTL = tonumber(ARGV[2])
+			local waitTTL = tonumber(ARGV[3])
+			local member = ARGV[4]
+			redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - slotTTL)
+			local remaining = redis.call('ZCARD', KEYS[1])
+			local wait = redis.call('GET', KEYS[2])
+			local hasWait = false
+			if wait and string.match(wait, '^%+?%d+$') then
+				-- Match Go's positive signed 64-bit integer check without Lua's
+				-- double rounding when the value is close to the limit.
+				local digits = string.gsub(wait, '^%+?0*', '')
+				hasWait = #digits > 0 and (#digits < 19 or (#digits == 19 and digits <= '9223372036854775807'))
+			end
+			if remaining == 0 and not hasWait then
+				redis.call('ZREM', KEYS[3], member)
+				return
+			end
+
+			local ttl = 0
+			if remaining > 0 then
+				ttl = slotTTL
+			end
+			if hasWait and waitTTL > ttl then
+				ttl = waitTTL
+			end
+			if ttl > 0 then
+				redis.call('ZADD', KEYS[3], now + ttl, member)
+			end
+		end
+
+		local ok, err = pcall(refreshIndex)
+		if not ok then
+			return err
+		end
+		return ''
+	`)
+
+	// KEYS holds a triple (ordinary slots, live leases, wait counter) per
+	// entry. Keep wait values as strings for the same parsing as the pipeline.
+	concurrencyLoadBatchScript = redis.NewScript(`
+		redis.replicate_commands()
+		local now = tonumber(redis.call('TIME')[1])
+		local cutoff = now - tonumber(ARGV[1])
+		local liveCutoff = now - tonumber(ARGV[2])
+		local result = {}
+		for i = 1, #KEYS, 3 do
+			local slots = KEYS[i]
+			local live = KEYS[i + 1]
+			redis.call('ZREMRANGEBYSCORE', slots, '-inf', cutoff)
+			redis.call('ZREMRANGEBYSCORE', live, '-inf', liveCutoff)
+			result[#result + 1] = redis.call('ZCARD', slots) + redis.call('ZCARD', live)
+			result[#result + 1] = redis.call('GET', KEYS[i + 2]) or ''
+		end
+		return result
+	`)
 
 	// cleanupExpiredSlotsScript 清理单个账号/用户有序集合中过期槽位
 	// KEYS[1] = 有序集合键
@@ -644,12 +717,34 @@ func (c *concurrencyCache) AcquireAccountSlot(ctx context.Context, accountID int
 }
 
 func (c *concurrencyCache) ReleaseAccountSlot(ctx context.Context, accountID int64, requestID string) error {
-	key := accountSlotKey(accountID)
-	if err := c.rdb.ZRem(ctx, key, requestID).Err(); err != nil {
+	return c.releaseSlotAndRefreshIndex(ctx, accountSlotIndex, accountID, requestID)
+}
+
+func (c *concurrencyCache) releaseSlotAndRefreshIndex(ctx context.Context, spec slotIndexSpec, id int64, requestID string) error {
+	slotKey := spec.slotKey(id)
+	waitKey := spec.waitKey(id)
+	if id > 0 {
+		indexFailure, err := releaseSlotAndRefreshIndexScript.Run(ctx, c.rdb,
+			[]string{slotKey, waitKey, spec.indexKey}, requestID, c.slotTTLSeconds, c.waitQueueTTLSeconds, strconv.FormatInt(id, 10)).Text()
+		if err == nil {
+			if indexFailure != "" {
+				logger.LegacyPrintf("repository.concurrency", "Warning: refresh active index %s for %d failed: %s", spec.indexKey, id, indexFailure)
+			}
+			return nil
+		}
+		switch {
+		case redis.HasErrorPrefix(err, "CROSSSLOT"), redis.HasErrorPrefix(err, "NOPERM"),
+			redis.HasErrorPrefix(err, "unknown command"), redis.HasErrorPrefix(err, "OOM"):
+		default:
+			return err
+		}
+	}
+	// Some Redis deployments reject a script while still allowing ZREM.
+	// Fall back without changing the key layout or slot-release behavior.
+	if err := c.rdb.ZRem(ctx, slotKey, requestID).Err(); err != nil {
 		return err
 	}
-	// 释放后用真实负载刷新索引；若没有槽位和等待计数，会移除索引 member。
-	c.refreshAccountActiveIndex(ctx, accountID)
+	c.refreshActiveIndex(ctx, spec.indexKey, id, slotKey, waitKey)
 	return nil
 }
 
@@ -721,13 +816,7 @@ func (c *concurrencyCache) AcquireUserSlot(ctx context.Context, userID int64, ma
 }
 
 func (c *concurrencyCache) ReleaseUserSlot(ctx context.Context, userID int64, requestID string) error {
-	key := userSlotKey(userID)
-	if err := c.rdb.ZRem(ctx, key, requestID).Err(); err != nil {
-		return err
-	}
-	// 释放后按 Redis 中剩余负载修正索引状态。
-	c.refreshUserActiveIndex(ctx, userID)
-	return nil
+	return c.releaseSlotAndRefreshIndex(ctx, userSlotIndex, userID, requestID)
 }
 
 func (c *concurrencyCache) GetUserConcurrency(ctx context.Context, userID int64) (int, error) {
@@ -947,13 +1036,70 @@ func (c *concurrencyCache) GetAccountWaitingCount(ctx context.Context, accountID
 	return val, nil
 }
 
+type concurrencyLoad struct {
+	current int
+	waiting int
+}
+
+func concurrencyLoadRate(current, waiting, maxConcurrency int) int {
+	if maxConcurrency <= 0 {
+		return 0
+	}
+	return (current + waiting) * 100 / maxConcurrency
+}
+
+// readConcurrencyLoadScript returns false on failure so the caller can run the
+// existing pipeline. Its only write removes expired members, which is safe
+// to repeat if a script already ran part of the batch.
+func (c *concurrencyCache) readConcurrencyLoadScript(ctx context.Context, keys []string) ([]concurrencyLoad, bool) {
+	count := len(keys) / 3
+	result, err := concurrencyLoadBatchScript.Run(ctx, c.rdb, keys, c.slotTTLSeconds, liveLeaseTTLSeconds).Slice()
+	if err != nil || len(result) != count*2 {
+		return nil, false
+	}
+	loads := make([]concurrencyLoad, count)
+	for i := range loads {
+		current, currentOK := result[i*2].(int64)
+		wait, waitOK := result[i*2+1].(string)
+		if !currentOK || !waitOK {
+			return nil, false
+		}
+		loads[i].current = int(current)
+		if waiting, err := strconv.Atoi(wait); err == nil {
+			loads[i].waiting = waiting
+		}
+	}
+	return loads, true
+}
+
 func (c *concurrencyCache) GetAccountsLoadBatch(ctx context.Context, accounts []service.AccountWithConcurrency) (map[int64]*service.AccountLoadInfo, error) {
 	if len(accounts) == 0 {
 		return map[int64]*service.AccountLoadInfo{}, nil
 	}
 
-	// 使用 Pipeline 替代 Lua 脚本，兼容 Redis Cluster（Lua 内动态拼 key 会 CROSSSLOT）。
-	// 每个账号执行 3 个命令：ZREMRANGEBYSCORE（清理过期）、ZCARD（并发数）、GET（等待数）。
+	if len(accounts) <= concurrencyLoadScriptMaxEntries {
+		keys := make([]string, 0, len(accounts)*3)
+		for _, acc := range accounts {
+			id := strconv.FormatInt(acc.ID, 10)
+			keys = append(keys, accountSlotKeyPrefix+id, liveAccountSlotKeyPrefix+id, accountWaitKeyPrefix+id)
+		}
+		if loads, ok := c.readConcurrencyLoadScript(ctx, keys); ok {
+			loadMap := make(map[int64]*service.AccountLoadInfo, len(accounts))
+			for i, acc := range accounts {
+				load := loads[i]
+				loadMap[acc.ID] = &service.AccountLoadInfo{
+					AccountID:          acc.ID,
+					CurrentConcurrency: load.current,
+					WaitingCount:       load.waiting,
+					LoadRate:           concurrencyLoadRate(load.current, load.waiting, acc.MaxConcurrency),
+				}
+			}
+			return loadMap, nil
+		}
+	}
+
+	// Preserve the per-key pipeline for larger batches and Redis endpoints
+	// that cannot run the multi-key script.
 	now, err := c.rdb.Time(ctx).Result()
 	if err != nil {
 		return nil, fmt.Errorf("redis TIME: %w", err)
@@ -997,15 +1143,11 @@ func (c *concurrencyCache) GetAccountsLoadBatch(ctx context.Context, accounts []
 		if v, err := ac.getCmd.Int(); err == nil {
 			waitingCount = v
 		}
-		loadRate := 0
-		if ac.maxConcurrency > 0 {
-			loadRate = (currentConcurrency + waitingCount) * 100 / ac.maxConcurrency
-		}
 		loadMap[ac.id] = &service.AccountLoadInfo{
 			AccountID:          ac.id,
 			CurrentConcurrency: currentConcurrency,
 			WaitingCount:       waitingCount,
-			LoadRate:           loadRate,
+			LoadRate:           concurrencyLoadRate(currentConcurrency, waitingCount, ac.maxConcurrency),
 		}
 	}
 
@@ -1017,7 +1159,28 @@ func (c *concurrencyCache) GetUsersLoadBatch(ctx context.Context, users []servic
 		return map[int64]*service.UserLoadInfo{}, nil
 	}
 
-	// 使用 Pipeline 替代 Lua 脚本，兼容 Redis Cluster。
+	if len(users) <= concurrencyLoadScriptMaxEntries {
+		keys := make([]string, 0, len(users)*3)
+		for _, user := range users {
+			id := strconv.FormatInt(user.ID, 10)
+			keys = append(keys, userSlotKeyPrefix+id, liveUserSlotKeyPrefix+id, waitQueueKeyPrefix+id)
+		}
+		if loads, ok := c.readConcurrencyLoadScript(ctx, keys); ok {
+			loadMap := make(map[int64]*service.UserLoadInfo, len(users))
+			for i, user := range users {
+				load := loads[i]
+				loadMap[user.ID] = &service.UserLoadInfo{
+					UserID:             user.ID,
+					CurrentConcurrency: load.current,
+					WaitingCount:       load.waiting,
+					LoadRate:           concurrencyLoadRate(load.current, load.waiting, user.MaxConcurrency),
+				}
+			}
+			return loadMap, nil
+		}
+	}
+
+	// The same per-key pipeline is used for large batches and script fallback.
 	now, err := c.rdb.Time(ctx).Result()
 	if err != nil {
 		return nil, fmt.Errorf("redis TIME: %w", err)
@@ -1061,15 +1224,11 @@ func (c *concurrencyCache) GetUsersLoadBatch(ctx context.Context, users []servic
 		if v, err := uc.getCmd.Int(); err == nil {
 			waitingCount = v
 		}
-		loadRate := 0
-		if uc.maxConcurrency > 0 {
-			loadRate = (currentConcurrency + waitingCount) * 100 / uc.maxConcurrency
-		}
 		loadMap[uc.id] = &service.UserLoadInfo{
 			UserID:             uc.id,
 			CurrentConcurrency: currentConcurrency,
 			WaitingCount:       waitingCount,
-			LoadRate:           loadRate,
+			LoadRate:           concurrencyLoadRate(currentConcurrency, waitingCount, uc.maxConcurrency),
 		}
 	}
 

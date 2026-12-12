@@ -151,3 +151,53 @@ func TestSourcesNonStreamingDoesNotRestrictIndependentToolSupplier(t *testing.T)
 	release()
 	require.True(t, IsNonStreamingTextGeneration(ctx), "child tool selection must not alter parent admission")
 }
+
+type nonStreamingCombinedRecheckRepo struct {
+	*nonStreamingRecheckRepo
+	calls     int
+	groups    GroupRepository
+	groupIDs  [2]int64
+	selection *Account
+}
+
+func (r *nonStreamingCombinedRecheckRepo) CheckCurrentNonStreamingAdmission(_ context.Context, groups GroupRepository, account *Account, authenticatedID, effectiveID int64) (bool, error) {
+	r.calls++
+	r.groups = groups
+	r.groupIDs = [2]int64{authenticatedID, effectiveID}
+	r.selection = account
+	return true, ErrNonStreamingGroupUnsupported
+}
+
+func TestSourcesNonStreamingRecheckDispatchesCombinedLookupOnlyForNonStreaming(t *testing.T) {
+	selected := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	authenticatedID, effectiveID := int64(2), int64(3)
+	groups := &struct{ GroupRepository }{}
+	for _, kind := range []string{"generic", "openai"} {
+		t.Run(kind, func(t *testing.T) {
+			accounts := &nonStreamingCombinedRecheckRepo{nonStreamingRecheckRepo: &nonStreamingRecheckRepo{account: selected}}
+			var recheck func(context.Context, *Account, *int64, *int64) (*Account, error)
+			if kind == "generic" {
+				svc := &GatewayService{accountRepo: accounts, groupRepo: groups}
+				recheck = svc.RecheckTextGenerationStreamAccount
+			} else {
+				svc := &OpenAIGatewayService{accountRepo: accounts, schedulerSnapshot: &SchedulerSnapshotService{groupRepo: groups}}
+				recheck = svc.RecheckTextGenerationStreamAccount
+			}
+			ctx := context.Background()
+			for _, mode := range []context.Context{ctx, WithTextGenerationStream(ctx, true)} {
+				got, err := recheck(mode, selected, &authenticatedID, &effectiveID)
+				require.NoError(t, err)
+				require.Same(t, selected, got)
+			}
+			require.Zero(t, accounts.calls)
+			got, err := recheck(WithTextGenerationStream(ctx, false), selected, &authenticatedID, &effectiveID)
+			require.ErrorIs(t, err, ErrNonStreamingGroupUnsupported)
+			require.Same(t, selected, got)
+			require.Same(t, selected, accounts.selection)
+			require.Same(t, groups, accounts.groups)
+			require.Equal(t, [2]int64{authenticatedID, effectiveID}, accounts.groupIDs)
+			require.Equal(t, 1, accounts.calls)
+			require.Zero(t, accounts.nonStreamingRecheckRepo.calls)
+		})
+	}
+}

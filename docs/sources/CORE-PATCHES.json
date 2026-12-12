@@ -1803,11 +1803,12 @@
     },
     {
       "path": "backend/internal/repository/concurrency_cache.go",
-      "sha256": "d584561570214609af8736435d4b697b46682aef30aed164edbeec6d36f4bba4",
+      "sha256": "781f9af023adbf61cfbac196a88fe80b9d10a7cbe9e516d7eae4f77841dca243",
       "features": [
-        "live_instance_concurrency_preservation"
+        "live_instance_concurrency_preservation",
+        "concurrency_redis_round_trips"
       ],
-      "reason": "Keeps the concurrency slots and waiters of requests still running in another instance when a new process starts, reaping only TTL-expired orphans, so starting a new instance does not reset live limits."
+      "reason": "Keeps the concurrency slots and waiters of requests still running in another instance when a new process starts, reaping only TTL-expired orphans, so starting a new instance does not reset live limits. Combines synchronous ordinary slot release with best-effort index maintenance and reads small batches of ordinary, live and queued load in one script. Retains the existing large-batch and fallback paths."
     },
     {
       "path": "backend/internal/repository/concurrency_cache_integration_test.go",
@@ -1950,10 +1951,11 @@
       "features": [
         "account_wallet_refresh",
         "deepseek_chat_transport_safety",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "upstream_client_pool_reuse"
       ],
-      "sha256": "5926e3c1b9aa538a37425e428f5c2e7f75fc42e2fd754c376634f97558defbb3",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Starts delivery observation before host validation and client acquisition so an observed request that never obtains a connection or attempts a write is eligible for failover. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "dd2b2d464f82e3241d69f0fca4d302b42366e5c0e9c003e426f26f0542d833d4",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Starts delivery observation before host validation and client acquisition so an observed request that never obtains a connection or attempts a write is eligible for failover. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Compares effective client settings directly and closes retired idle connections outside the cache lock while preserving isolation, capacity, expiry and in-flight protection."
     },
     {
       "path": "backend/internal/repository/http_upstream_wallet_test.go",
@@ -2008,10 +2010,11 @@
       "path": "backend/internal/repository/scheduler_cache.go",
       "features": [
         "upstream_022_request_speed_data",
-        "account_non_streaming_routing"
+        "account_non_streaming_routing",
+        "composite_snapshot_read"
       ],
-      "sha256": "4cc840b84f95570f01159669ac2c2500d51a4a31cee4da841ca57cf45a756be7",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Keeps the non-streaming capability in scheduler projections so candidate filtering reads the configured account policy before acquiring a slot."
+      "sha256": "c928169403a48e520887ce3dfcbab39cae87cb7dac4ac9abf18416fa0d6a547e",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Keeps the non-streaming capability in scheduler projections so candidate filtering reads the configured account policy before acquiring a slot. Batches version checks for fresh composite pool snapshots and rejects stale or invalidated account metadata before reusing it."
     },
     {
       "path": "backend/internal/repository/service_tier_persistence_integration_test.go",
@@ -2237,10 +2240,11 @@
       "features": [
         "admin_history_retention",
         "upstream_022_request_speed_rollup",
-        "admin_dashboard_resilience"
+        "admin_dashboard_resilience",
+        "admin_dashboard_query_cost"
       ],
-      "sha256": "167b5937631718a384df1ba0a04b09ab55900be483368991edd541f8326bc228",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Keeps per-group usage rollups and trends consistent with request-speed tiers and with retained admin history. Aggregates and ranks before joining user labels; groups selected users in local-time buckets before formatting and supports a shared bitmap lookup for small top-user limits, preserving live plus retained usage totals."
+      "sha256": "0a7183b52f98fa0af80264c4dc79d5befe2da5dede54fa255aff0cea95b3d68d",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Keeps per-group usage rollups and trends consistent with request-speed tiers and with retained admin history. Aggregates and ranks before joining user labels; groups selected users in local-time buckets before formatting and supports a shared bitmap lookup for small top-user limits, preserving live plus retained usage totals. Resolves the session time zone once per trend query and merges per-user live and retained totals for spending windows of at least 48 hours before ranking."
     },
     {
       "path": "backend/internal/repository/usage_log_session_id_unit_test.go",
@@ -3305,10 +3309,11 @@
     {
       "path": "backend/internal/service/gateway_anthropic_passthrough.go",
       "features": [
-        "key_anthropic_cache_ttl"
+        "key_anthropic_cache_ttl",
+        "anthropic_stream_allocations"
       ],
-      "reason": "Applies Key cache TTL to existing cache controls and passes the accepted wire-body target to streamed responses and asynchronous billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
-      "sha256": "999ccd5e25fff0f10935a7b5638e0480e1863109fab6e4135029a643931a7741"
+      "reason": "Applies Key cache TTL to existing cache controls and passes the accepted wire-body target to streamed responses and asynchronous billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Passes a read-only view of each trimmed SSE data line to the existing observer without changing framing or flush timing.",
+      "sha256": "78a5b0c2ae779d8937ff3016aa00dc3d1c4620e19e7b8ffd5b437ac6128ebec1"
     },
     {
       "path": "backend/internal/service/gateway_bedrock.go",
@@ -3825,10 +3830,11 @@
       "features": [
         "upstream_022_request_speed_gateway",
         "account_non_streaming_routing",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "composite_snapshot_read"
       ],
-      "sha256": "ddda9bb672ac4f6c2717b94696f5a6cd85c3e0da2f713c101f248cc4a8751fb6",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors."
+      "sha256": "39160e8d7b9bf08161f09ec127b93c07d2f65b1f392cbcd1ef9c75483b475158",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Batches composite platform lookups on hot snapshots and applies the same platform thresholds and quota filters as individual reads."
     },
     {
       "path": "backend/internal/service/openai_gateway_service.go",
@@ -8219,10 +8225,11 @@
     {
       "path": "backend/internal/repository/usage_cleanup_admin_history_integration_test.go",
       "features": [
-        "admin_dashboard_resilience"
+        "admin_dashboard_resilience",
+        "admin_dashboard_query_cost"
       ],
-      "sha256": "f849075f3ed0588266b68108729ef83466d7483aa4837208e22523788f65c5f7",
-      "reason": "Validates dashboard query equivalence for live and retained history, all model dimensions and fallbacks, integer token precision, account cost, missing user metadata, ranking totals and timezone bucket boundaries."
+      "sha256": "bb1ce59e6411d630ae2a85ac85dbf5582c906c55a68ad9133e97b326898229db",
+      "reason": "Validates dashboard query equivalence for live and retained history, all model dimensions and fallbacks, integer token precision, account cost, missing user metadata, ranking totals and timezone bucket boundaries. Exercises both spending query paths against the same live and retained history, including users outside the top results."
     },
     {
       "path": "frontend/src/api/admin/dashboard.ts",
@@ -8388,10 +8395,11 @@
       "path": "backend/internal/service/gateway_scheduling.go",
       "features": [
         "account_non_streaming_routing",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "composite_snapshot_read"
       ],
-      "sha256": "1619efb16a054d78e2813ec60df2e5da7bb671c79a8448b62a5df71e880b5a40",
-      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors."
+      "sha256": "fda4a04b38b5add88a1222c0217cd5dcff9cbdbcd02f30b27cc10dc4d8bdfe6d",
+      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Shares fresh snapshot reads across allowed composite platforms while retaining forced buckets, platform filters and candidate order."
     },
     {
       "path": "backend/internal/service/openai_gateway_model_availability.go",
@@ -8515,19 +8523,21 @@
       "path": "backend/internal/service/sources_non_streaming.go",
       "features": [
         "account_non_streaming_routing",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "non_streaming_admission_read"
       ],
-      "sha256": "0462d1b06dcc58da1f436195388dfd878286a3153cc65a0fae68f0f52c47cb5c",
-      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors."
+      "sha256": "ea9374e657773a80505e7ab297315945949cbfc92ae3b3a359628c3f538d85a9",
+      "reason": "Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Uses the combined admission lookup after queueing when available and retains the ordered repository checks for custom or scoped reads."
     },
     {
       "path": "backend/internal/service/sources_non_streaming_test.go",
       "features": [
         "account_non_streaming_routing",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "non_streaming_admission_read"
       ],
-      "sha256": "e631679936182ad594aa543cecde4b596ab6bc166369ceda20372de23cda1f49",
-      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors."
+      "sha256": "930310cff02102dfe3683cd1592723a3e03f68db133680d2fec1e112933f1a88",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Verifies both gateways dispatch only marked non-streaming requests to the combined lookup and keep the selected account and both group IDs."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountNonStreamingField.vue",
@@ -8729,6 +8739,118 @@
       ],
       "sha256": "f5e2e8b13f575a8316c09e05df0ae5cfb76fd1c56907237d2cba7e747084529a",
       "reason": "Check welfare entry validation and appearance-only frame messages."
+    },
+    {
+      "path": "backend/internal/repository/channel_monitor_v2_aggregation.go",
+      "features": [
+        "channel_monitor_delta_counts"
+      ],
+      "sha256": "b68ffb6c7c120c26281e7132a7c58c86e981f06c5f4b4f31f5d17d6b8e29a139",
+      "reason": "Reconciles changed histogram and categorized error counts in the existing minute and rollup transaction. Metric refresh timestamps and successful coverage still advance on schedule."
+    },
+    {
+      "path": "backend/internal/repository/channel_monitor_v2_delta_integration_test.go",
+      "features": [
+        "channel_monitor_delta_counts"
+      ],
+      "sha256": "8d5264034d621a4468e9c6af95d4bbc00b42a72aa4fea5be292f434c221b8ef3",
+      "reason": "Verifies PostgreSQL row reuse, changed and missing counters, skipped coarse buckets, refresh timestamps and coverage after an empty recompute."
+    },
+    {
+      "path": "backend/internal/repository/concurrency_cache_load_script_test.go",
+      "features": [
+        "concurrency_redis_round_trips"
+      ],
+      "sha256": "82957d427da72f7f62d34fb6584cdcf979cf4215d5bc7e9cbbe1ecac38cf1b64",
+      "reason": "Checks slot and wait expiry, live leases, index failures, duplicate limits, invalid counters and compatibility with the pipeline fallback."
+    },
+    {
+      "path": "backend/internal/repository/http_upstream_pool_test.go",
+      "features": [
+        "upstream_client_pool_reuse"
+      ],
+      "sha256": "c5f63a66c707cef455075f0188640a1f215b28a181351978f3f03c9039349066",
+      "reason": "Checks idle cleanup outside the lock and eviction order for ordinary and TLS clients. Benchmarks cache hits and capacity misses."
+    },
+    {
+      "path": "backend/internal/repository/scheduler_cache_batch_unit_test.go",
+      "features": [
+        "composite_snapshot_read"
+      ],
+      "sha256": "8f61dd5bf3be5884a0e67adf3100fff77e418c6068b6ef790dee13304c718d5c",
+      "reason": "Checks batch ordering, independent account slices, mixed-platform revisions, last-use invalidation, retirement and expiry during a slow read."
+    },
+    {
+      "path": "backend/internal/repository/sources_non_streaming_admission.go",
+      "features": [
+        "non_streaming_admission_read"
+      ],
+      "sha256": "92f9d10f907840b44e20a232e999c9ea92623efbadb1a938a9362f8ec4e38162",
+      "reason": "Reads both group restrictions and the selected account capability in a single authoritative snapshot, preserving soft deletion, group precedence and scoped reads. Validates account and linked group JSON using the original field types and defers malformed records to the ordered lookup."
+    },
+    {
+      "path": "backend/internal/repository/sources_non_streaming_admission_integration_test.go",
+      "features": [
+        "non_streaming_admission_read"
+      ],
+      "sha256": "7dc6f53acb1c4a0d9bd1cc8897dcdd23daa6b6f6cc16bd79a94935e5412d69aa",
+      "reason": "Checks current group and account policies, deletion, replacement, malformed records, fallback and SQL round trips with a linked account and proxy."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_rpm_test.go",
+      "features": [
+        "user_rpm_round_trips"
+      ],
+      "sha256": "4144b801a14dc229eadd18f1236e817d0922012954827ff8555ad8c32986cd68",
+      "reason": "Checks server clock drift, minute boundaries, legacy keys, expiration, corrupt and large counters and ambiguous replies. Includes a paired counter benchmark."
+    },
+    {
+      "path": "backend/internal/repository/user_rpm_cache.go",
+      "features": [
+        "user_rpm_round_trips"
+      ],
+      "sha256": "d383e33e852576d7c7e71bc8e2f7968059ef1bb9dcbd5b7fb252d091e8ecca0a",
+      "reason": "Validates the proposed minute against Redis time before incrementing a single existing key. Uses the server-time transaction for large counters or incompatible script access without replaying an ambiguous increment."
+    },
+    {
+      "path": "backend/internal/service/gateway_anthropic_passthrough_stream_test.go",
+      "features": [
+        "anthropic_stream_allocations"
+      ],
+      "sha256": "a2637ce786baccb7dc8700ad46d2a591f0232faefc62bc69167fea6077086fb9",
+      "reason": "Verifies exact streamed output, usage, model and tier metadata and measures allocations at different frame sizes."
+    },
+    {
+      "path": "backend/internal/service/gateway_request.go",
+      "features": [
+        "anthropic_message_allocations"
+      ],
+      "sha256": "f11cd60611f36183128def6a92a8d8ba5120daa12fc5c1a08b68f5d0ba31f1e3",
+      "reason": "Scans the original message array through a read-only view and reuses raw slices when removing unsupported per-turn controls, preserving outbound encoding and the original retry body."
+    },
+    {
+      "path": "backend/internal/service/gateway_request_beta_body_test.go",
+      "features": [
+        "anthropic_message_allocations"
+      ],
+      "sha256": "6dee6a1576f4300f007793812e44ddcaffc3d5dff3d73cfde77a2389eddd6845",
+      "reason": "Checks byte-level message rewriting, malformed and unchanged arrays, empty history and input ownership. Benchmarks large message histories."
+    },
+    {
+      "path": "backend/internal/service/scheduler_snapshot_composite_batch_test.go",
+      "features": [
+        "composite_snapshot_read"
+      ],
+      "sha256": "502ee209bcf4855068aec518774245775312e5168b2d01788bac1bf94a4646c1",
+      "reason": "Compares batched and fallback selection inputs in both gateways, including denied platforms, cooldowns and group isolation."
+    },
+    {
+      "path": "backend/internal/service/scheduler_snapshot_service.go",
+      "features": [
+        "composite_snapshot_read"
+      ],
+      "sha256": "361384ea94e6cd18583994bba98cbcba968df3f65f927087bcbf6b5faa64a0a6",
+      "reason": "Offers a batch path for fresh composite snapshots with the same group isolation and schedulability checks, falling back to ordered single-bucket reads on misses."
     }
   ],
   "scope": [

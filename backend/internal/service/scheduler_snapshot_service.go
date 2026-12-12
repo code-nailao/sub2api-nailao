@@ -235,12 +235,7 @@ func (s *SchedulerSnapshotService) ListSchedulableAccounts(ctx context.Context, 
 		if err != nil {
 			logger.LegacyPrintf("service.scheduler_snapshot", "[Scheduler] cache read failed: bucket=%s err=%v", bucket.String(), err)
 		} else if hit {
-			// A shared-mode instance may have populated this bucket before the
-			// operator enabled isolation. Snapshot rows retain group membership.
-			if s.cfg.SimpleModeGroupIsolationEnabled() {
-				cached = slices.DeleteFunc(cached, func(a Account) bool { return !a.matchesSchedulingGroup(groupID) })
-			}
-			return cached, useMixed, nil
+			return s.filterSnapshotGroup(cached, groupID), useMixed, nil
 		}
 	}
 
@@ -249,6 +244,45 @@ func (s *SchedulerSnapshotService) ListSchedulableAccounts(ctx context.Context, 
 		return nil, useMixed, err
 	}
 	return accounts, useMixed, nil
+}
+
+// schedulerSnapshotBatchReader is optional so alternate caches retain their
+// normal single-bucket path. Results follow the input order.
+type schedulerSnapshotBatchReader interface {
+	GetSnapshotValuesBatch(context.Context, []SchedulerBucket) ([][]Account, bool, error)
+}
+
+// readCompositePoolSnapshots batches cache reads for the candidate platforms.
+// On a miss the caller uses its normal ordered lookup and database fallback.
+func (s *SchedulerSnapshotService) readCompositePoolSnapshots(ctx context.Context, groupID *int64, platforms []string, forced bool) [][]Account {
+	if s == nil || len(platforms) < 2 || ctx.Err() != nil {
+		return nil
+	}
+	reader, ok := s.cache.(schedulerSnapshotBatchReader)
+	if !ok {
+		return nil
+	}
+	buckets := make([]SchedulerBucket, len(platforms))
+	for i, platform := range platforms {
+		buckets[i] = s.bucketFor(groupID, platform, s.resolveMode(platform, forced))
+	}
+	snapshots, hit, err := reader.GetSnapshotValuesBatch(ctx, buckets)
+	if err != nil || !hit || len(snapshots) != len(buckets) || ctx.Err() != nil {
+		return nil
+	}
+	for i, accounts := range snapshots {
+		snapshots[i] = s.filterSnapshotGroup(compactSchedulableAccounts(accounts), groupID)
+	}
+	return snapshots
+}
+
+func (s *SchedulerSnapshotService) filterSnapshotGroup(accounts []Account, groupID *int64) []Account {
+	// A shared-mode instance may have populated this bucket before the
+	// operator enabled isolation. Snapshot rows retain group membership.
+	if s.cfg.SimpleModeGroupIsolationEnabled() {
+		return slices.DeleteFunc(accounts, func(a Account) bool { return !a.matchesSchedulingGroup(groupID) })
+	}
+	return accounts
 }
 
 // readSnapshotAccounts 读取 bucket 快照，只返回当前可调度的账号；缓存实现能直接返回值切片时直接使用该切片。

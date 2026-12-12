@@ -101,12 +101,17 @@ func TestAdminDashboardUsageIncludesLiveAndDeletedHistory(t *testing.T) {
 	})
 
 	t.Run("ranking totals include users outside limit", func(t *testing.T) {
-		got, err := repo.GetUserSpendingRanking(ctx, start, end, 2)
-		require.NoError(t, err)
-		require.Equal(t, &UserSpendingRankingResponse{Ranking: []UserSpendingRankingItem{
+		want := &UserSpendingRankingResponse{Ranking: []UserSpendingRankingItem{
 			{UserID: removedUserID, ActualCost: 9, Requests: 3, Tokens: 30},
 			{UserID: top.ID, Email: top.Email, Username: top.Username, ActualCost: 4, Requests: 3, Tokens: topTokens},
-		}, TotalActualCost: 13.5, TotalRequests: 7, TotalTokens: topTokens + 70}, got)
+		}, TotalActualCost: 13.5, TotalRequests: 7, TotalTokens: topTokens + 70}
+		// Cover both the short-window view and the longer query that merges
+		// live and retained per-user totals. Both exclude rows at end.
+		for _, from := range []time.Time{start, end.Add(-48 * time.Hour)} {
+			got, err := repo.GetUserSpendingRanking(ctx, from, end, 2)
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		}
 	})
 
 	t.Run("trend uses merged local hour and keeps both ranking modes", func(t *testing.T) {
