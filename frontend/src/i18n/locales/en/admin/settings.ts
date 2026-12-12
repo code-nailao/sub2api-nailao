@@ -758,6 +758,9 @@ export default {
         integrationDocHint: 'Covers endpoint specs, idempotency semantics, and code samples'
       },
       customMenu: {
+        billingOrder: 'Billing menu order',
+        billingHint: 'Reorder customer billing links and save settings to apply. Disabled links stay hidden. Voucher purchases use the existing custom menu entry.',
+        vouchers: 'Buy redemption codes',
         title: 'Custom Menu Pages',
         description: 'Add custom iframe pages to the sidebar navigation. Each page can be visible to regular users or administrators.',
         itemLabel: 'Menu Item #{n}',

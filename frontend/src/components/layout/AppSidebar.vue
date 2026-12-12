@@ -29,6 +29,24 @@
       </div>
     </div>
 
+    <div v-if="!isAdmin && !appStore.backendModeEnabled && !sidebarCollapsed" class="console-top">
+      <label class="console-search">
+        <Icon name="search" size="sm" />
+        <input ref="searchInput" v-model="search" :placeholder="t('nav.searchMenu')" :aria-label="t('nav.searchMenu')"
+          type="search" @keydown.esc="search = ''" @keydown.enter.prevent="openFirstMatch" />
+        <kbd v-if="!search" class="hidden lg:inline">{{ searchShortcut }}</kbd>
+      </label>
+      <SidebarBalance
+        v-if="authStore.user"
+        :user-id="authStore.user.id"
+        :balance="Number(authStore.user.balance || 0)"
+        :frozen="Number(authStore.user.frozen_balance || 0)"
+        :recharge="userNavItems.some(item => item.path === '/purchase') && resolveSiteBillingMode(appStore.cachedPublicSettings) !== 'subscription_only'"
+        :usage="userNavItems.some(item => item.path === '/usage')"
+        @navigate="handleMenuItemClick"
+      />
+    </div>
+
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
       <!-- Admin View: Admin menu first, then personal menu -->
@@ -128,9 +146,12 @@
 
       <!-- Regular User View -->
       <template v-else-if="!appStore.backendModeEnabled">
-        <div class="sidebar-section">
+        <p v-if="search && !sections.length" class="px-3 py-2 text-sm text-gray-500 dark:text-dark-400">{{ t('nav.noMatches') }}</p>
+        <div v-for="section in sections" :key="section.name" class="console-section">
+          <h2 v-if="!sidebarCollapsed" class="console-section-title">{{ t(`nav.sections.${section.name}`) }}</h2>
           <router-link
-            v-for="item in userNavItems"
+            v-for="item in section.items"
+            :aria-label="item.label"
             :key="item.path"
             :to="item.path"
             class="sidebar-link mb-1"
@@ -140,7 +161,8 @@
             @click="handleMenuItemClick(item.path)"
           >
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
+            <component v-else-if="item.icon" :is="item.icon" class="h-5 w-5 flex-shrink-0" />
+            <Icon v-else name="link" size="md" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
           </router-link>
         </div>
@@ -180,9 +202,12 @@
 <script setup lang="ts">
 import ModeMenu from '../../../../extensions/sources-brand/ModeMenu.vue'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
+import SidebarBalance from '@/features/sources/console/SidebarBalance.vue'
+import { userSections } from '@/features/sources/console/navigation'
 import SidebarThemePicker from '@/features/sources/SidebarThemePicker.vue'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -741,6 +766,32 @@ function finalizeNav(items: NavItem[]): NavItem[] {
 // User navigation items (for regular users)
 const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(true)))
 
+const search = ref('')
+const searchInput = ref<HTMLInputElement>()
+const searchShortcut = /Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
+const sections = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  const items = userNavItems.value.filter(item => item.label.toLowerCase().includes(query))
+  return userSections(items, customMenuItemsForUser.value, window.location.origin, appStore.cachedPublicSettings?.billing_menu_order)
+})
+watch(sidebarCollapsed, () => { search.value = '' })
+watch(search, () => { if (sidebarNavRef.value) sidebarNavRef.value.scrollTop = 0 })
+
+function openFirstMatch(event: KeyboardEvent) {
+  if (event.isComposing || !search.value.trim()) return
+  const match = sections.value[0]?.items[0]
+  if (!match) return
+  handleMenuItemClick(match.path)
+  void router.push(match.path)
+}
+useEventListener(window, 'keydown', (event) => {
+  if (!searchInput.value || event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+  if (!searchInput.value.getClientRects().length || (!mobileOpen.value && window.innerWidth < 1024) || document.querySelector('[aria-modal="true"]')) return
+  event.preventDefault()
+  searchInput.value.focus()
+  searchInput.value.select()
+})
+
 // Personal navigation items (for admin's "My Account" section, without Dashboard).
 // Admins access 可用渠道 from this section just like regular users — there is no
 // separate admin entry, since the page is purely a user-facing view.
@@ -868,6 +919,7 @@ function closeMobile() {
 }
 
 function handleMenuItemClick(itemPath: string) {
+  search.value = ''
   if (mobileOpen.value) {
     setTimeout(() => {
       appStore.setMobileOpen(false)
@@ -888,7 +940,8 @@ function handleMenuItemClick(itemPath: string) {
 }
 
 function isActive(path: string): boolean {
-  return route.path === path || route.path.startsWith(path + '/')
+  const target = path.split('?')[0]
+  return route.path === target || route.path.startsWith(target + '/')
 }
 
 function isGroupActive(item: NavItem): boolean {

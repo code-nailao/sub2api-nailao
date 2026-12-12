@@ -686,6 +686,28 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
+    it('configures the returned key without relying on the visible page or creating a second key', async () => {
+      const wrapper = await openCreate()
+      const created = { ...createApiKey(), id: 99, key: 'example-created-for-test', group_id: 1, group: undefined }
+      vi.mocked(keysAPI.create).mockResolvedValueOnce(created)
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Example')
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.get('[data-test="created-key"]').text()).not.toContain(created.key)
+      await getButtonByText(wrapper, 'keys.copyKey').trigger('click')
+      expect(copyToClipboard).toHaveBeenCalledWith(created.key, 'keys.copied')
+      await wrapper.get('[data-test="connect-created-key"]').trigger('click')
+      const setup = wrapper.findComponent({ name: 'UseKeyModal' })
+      expect(setup.props()).toMatchObject({ show: true, apiKey: created.key, platform: 'anthropic' })
+      expect(wrapper.find('[data-test="created-key"]').exists()).toBe(false)
+      expect(keysAPI.create).toHaveBeenCalledOnce()
+      setup.vm.$emit('close')
+      await nextTick()
+      expect(setup.props('apiKey')).toBe('')
+      wrapper.unmount()
+    })
+
     it('classifies all configured platforms and retains the complete table filter', async () => {
       const wrapper = await openCreate()
       expect(wrapper.findAll('input[name="key-provider"]')).toHaveLength(4)

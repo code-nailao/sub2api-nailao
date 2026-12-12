@@ -364,8 +364,9 @@ type SystemSettings struct {
 	AllowUserViewErrorRequests bool `json:"allow_user_view_error_requests"`
 
 	// Create-key dialog: groups the admin recommends to individual users
-	KeyRecommendedGroupIDs []int64 `json:"key_recommended_group_ids"`
-	KeyRecommendedLabel    string  `json:"key_recommended_label"`
+	KeyRecommendedGroupIDs []int64  `json:"key_recommended_group_ids"`
+	KeyRecommendedLabel    string   `json:"key_recommended_label"`
+	BillingMenuOrder       []string `json:"billing_menu_order"`
 }
 
 type DefaultSubscriptionSetting struct {
@@ -462,8 +463,9 @@ type PublicSettings struct {
 	AllowUserViewErrorRequests bool `json:"allow_user_view_error_requests"`
 
 	// Create-key dialog: groups the admin recommends to individual users
-	KeyRecommendedGroupIDs []int64 `json:"key_recommended_group_ids"`
-	KeyRecommendedLabel    string  `json:"key_recommended_label"`
+	KeyRecommendedGroupIDs []int64  `json:"key_recommended_group_ids"`
+	KeyRecommendedLabel    string   `json:"key_recommended_label"`
+	BillingMenuOrder       []string `json:"billing_menu_order"`
 }
 
 type LoginAgreementDocument struct {

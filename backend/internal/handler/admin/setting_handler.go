@@ -403,6 +403,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		ModelPlazaCNPrefixes:    settings.ModelPlazaCNPrefixes,
 		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:     settings.KeyRecommendedLabel,
+		BillingMenuOrder:        settings.BillingMenuOrder,
 
 		AffiliateEnabled: settings.AffiliateEnabled,
 

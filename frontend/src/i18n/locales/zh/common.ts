@@ -192,6 +192,17 @@ export default {
 
   // Navigation
   nav: {
+    todayUsed: '今日已用',
+    searchMenu: '搜索功能',
+    noMatches: '没有匹配的功能',
+    sections: {
+      console: '控制台',
+      models: '模型服务',
+      tools: 'AI 工具',
+      billing: '账户与费用',
+      personal: '个人中心',
+      more: '更多服务',
+    },
     dashboard: '仪表盘',
     announcements: '公告',
     apiKeys: 'API 密钥',

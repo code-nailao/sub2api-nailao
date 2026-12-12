@@ -160,6 +160,10 @@ export default {
     lastUsedAt: '上次使用时间',
     lastUsedIP: '最近使用 IP',
     useKey: '使用密钥',
+    copyKey: '复制密钥',
+    backToList: '返回列表',
+    createdHint: '请妥善保管密钥。选择客户端后，即可查看对应的配置步骤。',
+    configureClient: '配置客户端',
     useKeyModal: {
       title: '使用 API 密钥',
       description: '将以下环境变量添加到您的终端配置文件或直接在终端中运行。',

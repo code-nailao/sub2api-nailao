@@ -6721,6 +6721,8 @@
             </div>
           </div>
 
+          <BillingMenuOrder v-model="form.billing_menu_order" />
+
           <!-- Custom Menu Items -->
           <div class="card">
             <div
@@ -9125,6 +9127,7 @@ import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
+import BillingMenuOrder from "@/features/sources/console/BillingMenuOrder.vue";
 import RechargeMethodPolicySettings from "@/features/sources/payment-policy/RechargeMethodPolicySettings.vue";
 import {
   normalizeRechargeBonusMode,
@@ -9954,6 +9957,7 @@ const form = reactive<SettingsForm>({
   payment_alipay_mobile_precreate_deep_link: false,
   table_default_page_size: tablePageSizeDefault,
   table_page_size_options: [10, 20, 50, 100],
+  billing_menu_order: [],
   custom_menu_items: [] as Array<{
     id: string;
     label: string;
@@ -11650,6 +11654,7 @@ async function saveSettings() {
       hide_ccs_import_button: form.hide_ccs_import_button,
       table_default_page_size: form.table_default_page_size,
       table_page_size_options: form.table_page_size_options,
+      billing_menu_order: form.billing_menu_order,
       custom_menu_items: form.custom_menu_items,
       custom_endpoints: form.custom_endpoints,
       frontend_url: form.frontend_url,

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"log/slog"
+	"slices"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -611,6 +612,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if service.FormatKeyRecommendedGroupIDs(before.KeyRecommendedGroupIDs) != service.FormatKeyRecommendedGroupIDs(after.KeyRecommendedGroupIDs) {
 		changed = append(changed, "key_recommended_group_ids")
+	}
+	if !slices.Equal(before.BillingMenuOrder, after.BillingMenuOrder) {
+		changed = append(changed, "billing_menu_order")
 	}
 	if before.KeyRecommendedLabel != after.KeyRecommendedLabel {
 		changed = append(changed, "key_recommended_label")

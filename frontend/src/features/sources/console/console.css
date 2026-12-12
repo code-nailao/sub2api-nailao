@@ -1,0 +1,153 @@
+/* A page marker on the signed-in layout also covers its dialogs teleported to body.
+   Outside this layout the original Tailwind colour fallbacks stay in effect. */
+.dark body:has(.sources-console) {
+  --console-neutral-950: 23 23 23;
+  --console-neutral-900: 31 31 32;
+  --console-neutral-800: 38 38 39;
+  --console-neutral-700: 53 53 55;
+  --console-neutral-600: 66 66 69;
+  --console-neutral-500: 97 97 102;
+  --console-neutral-400: 172 172 175;
+  --console-neutral-300: 199 199 201;
+  --console-neutral-200: 218 218 217;
+  --console-neutral-100: 230 230 227;
+  --console-neutral-50: 243 243 240;
+}
+
+.sources-console {
+  --console-line: #e3e5e9;
+  --console-surface: white;
+  --console-soft: #f7f8fa;
+  --console-hover: #f2f3f5;
+  --console-selected: rgb(var(--color-primary-100-rgb) / .66);
+  --console-muted: #626875;
+  --console-strong: #18191c;
+}
+.dark .sources-console {
+  --console-line: #343436;
+  --console-surface: #1f1f20;
+  --console-soft: #262627;
+  --console-hover: #2c2c2e;
+  --console-selected: #313133;
+  --console-muted: #acacaf;
+  --console-strong: #ecece8;
+  color: #dfdfdb;
+}
+.sources-console > .bg-mesh-gradient { display: none; }
+.sources-console header.glass {
+  background: var(--console-surface);
+  border-color: var(--console-line);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.dark .sources-console header.glass { background: #171717; }
+.sources-console header h1 { font-size: 21px; color: var(--console-strong); }
+.sources-console header h1 + p { font-size: 13px; }
+.sources-console .sidebar { background: var(--console-surface); border-color: var(--console-line); }
+.sources-console .sidebar-header, .sources-console .sidebar-tools { flex-shrink: 0; border-color: var(--console-line); }
+.sources-console .sidebar-logo { box-shadow: none; border-radius: 10px; }
+.sources-console .sidebar-nav { padding: 12px 16px; }
+.sources-console .sidebar-nav .sidebar-link {
+  height: 36px;
+  padding: 0 13px;
+  margin-bottom: 1px;
+  border-radius: 9px;
+  font-size: 15px;
+  gap: 11px;
+}
+.sources-console .sidebar-link:hover { background: var(--console-hover); }
+.sources-console .sidebar .sidebar-link-active {
+  background: var(--console-selected);
+  color: var(--console-strong);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .03);
+}
+.sources-console .sidebar-link-active > svg { color: var(--color-primary-700); }
+.dark .sources-console .sidebar .sidebar-link-active { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .045); }
+.dark .sources-console .sidebar-link-active > svg { color: var(--color-primary-400); }
+.sources-console .console-section + .console-section { margin-top: 12px; }
+.console-section-title { margin: 0 13px 3px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--console-muted); }
+.console-top { margin: 8px 16px 0; padding-bottom: 10px; border-bottom: 1px solid var(--console-line); }
+.console-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 14px;
+  border: 1px solid var(--console-line);
+  border-radius: 9px;
+  color: var(--console-muted);
+}
+.console-search input { min-width: 0; flex: 1; background: transparent; }
+.console-search:focus-within { border-color: var(--color-primary-500); }
+.sources-console .console-search input:focus-visible { outline: none; }
+.console-search kbd { font-size: 12px; padding: 0 4px; border: 1px solid var(--console-line); border-radius: 4px; }
+.console-balance {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--console-muted);
+  background: var(--console-soft);
+  border-radius: 10px;
+  border: 1px solid var(--console-line);
+}
+.console-balance dd { @apply text-right font-mono font-semibold tabular-nums; color: var(--console-strong); overflow-wrap: anywhere; }
+.console-shortcuts { margin-top: 6px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.sources-console .console-shortcuts .btn {
+  height: 36px;
+  padding: 0 6px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid var(--console-line);
+}
+.shortcut-recharge { color: #353535; background: var(--color-primary-100); }
+.shortcut-usage { color: #585860; background: var(--console-surface); }
+.dark .shortcut-recharge { color: #28282b; background: #e6e6e9; }
+.dark .shortcut-usage { color: #b5b5bb; background: #242426; }
+.console-shortcuts .btn:hover { filter: brightness(.95); }
+.dark .shortcut-usage:hover { background: #303033; color: #e6e6e9; }
+.console-shortcuts .router-link-active { outline: 2px solid var(--console-line); outline-offset: 1px; }
+@media (max-height: 540px) {
+  .sources-console .sidebar { overflow-y: auto; }
+  .sources-console .sidebar-nav { flex: none; overflow-y: visible; }
+}
+.sources-console :is(.btn, .input, .select-trigger) { border-radius: 9px; box-shadow: none; }
+@media (max-width: 767px) {
+  .sources-console .sidebar-nav .sidebar-link { height: 42px; }
+}
+.sources-console .btn-secondary { border-color: var(--console-line); }
+.sources-console :is(a, button, input, [tabindex]):focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
+
+/* The shared popovers and pinned table cells also have explicit upstream backgrounds. */
+.dark .sources-console .sidebar-tools :is(.mode-picker .mode-list, .theme-menu) {
+  color: var(--console-strong);
+  background-color: var(--console-soft);
+  border-color: var(--console-line);
+}
+.dark .sources-console .sidebar-tools :is(.mode-list, .theme-menu) button:hover,
+.dark .sources-console .sidebar-tools :is(.mode-list, .theme-menu) [aria-checked="true"] {
+  background-color: var(--console-selected);
+}
+.dark .sources-console .tab { color: var(--console-muted); }
+.dark .sources-console .tab-active { background-color: var(--console-selected); color: var(--console-strong); }
+.dark .sources-console .table-wrapper table :is(thead.table-header, th.sticky-header-cell) {
+  background-color: var(--console-soft);
+  color: var(--console-strong);
+  border-color: var(--console-line);
+}
+.dark .sources-console .table-wrapper table tbody td.sticky-col { background-color: var(--console-surface); }
+.dark .sources-console .table-wrapper table tbody tr:hover td.sticky-col { background-color: var(--console-soft); }
+.dark .sources-console .table-wrapper tbody tr:has(input[type="checkbox"]:checked) .sticky-col { background-color: var(--console-selected); }
+.dark .sources-console .table-wrapper .sticky-col-right button.text-gray-500 { color: var(--console-muted); }
+.sources-console .sidebar-nav .sidebar-link-collapsed { justify-content: center; padding: 0; gap: 0; }
+.sources-console .sidebar-nav:has(.sidebar-link-collapsed) .console-section + .console-section {
+  border-top: 1px solid var(--console-line);
+  padding-top: 8px;
+  margin-top: 8px;
+}

@@ -800,6 +800,26 @@ describe("admin SettingsView payment visible method controls", () => {
     },
   );
 
+  it("loads the saved billing order, submits the new order and shows it on the next settings load", async () => {
+    const initial = ["orders", "purchase", "redeem", "vouchers"];
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: initial });
+    const wrapper = mountView();
+    await flushPromises();
+    const selector = '[data-test="billing-menu-order"] li';
+    expect(wrapper.findAll(selector)[0].text()).toContain("nav.myOrders");
+    await wrapper.findAll(selector)[0].findAll("button")[1].trigger("click");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    const saved = updateSettings.mock.calls[0][0];
+    expect(saved.billing_menu_order).toEqual(["purchase", "orders", "redeem", "vouchers"]);
+    wrapper.unmount();
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: saved.billing_menu_order });
+    const reopened = mountView();
+    await flushPromises();
+    expect(reopened.findAll(selector)[1].text()).toContain("nav.myOrders");
+    reopened.unmount();
+  });
+
   it("loads and saves the open button visibility for each custom menu", async () => {
     const menuItems = [
       { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0 },

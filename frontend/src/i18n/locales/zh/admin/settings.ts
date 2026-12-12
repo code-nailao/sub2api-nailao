@@ -753,6 +753,9 @@ export default {
         integrationDocHint: '包含接口说明、幂等语义及示例代码'
       },
       customMenu: {
+        billingOrder: '账户与费用排序',
+        billingHint: '调整用户侧栏的排列顺序，保存设置后生效。未启用的入口会自动隐藏，兑换码购买沿用已有的自定义菜单。',
+        vouchers: '兑换码购买',
         title: '自定义菜单页面',
         description: '添加自定义 iframe 页面到侧边栏导航。每个页面可以设置为普通用户或管理员可见。',
         itemLabel: '菜单项 #{n}',

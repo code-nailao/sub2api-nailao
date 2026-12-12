@@ -192,6 +192,17 @@ export default {
 
   // Navigation
   nav: {
+    todayUsed: 'Used today',
+    searchMenu: 'Search menu',
+    noMatches: 'No matching items',
+    sections: {
+      console: 'Console',
+      models: 'Model services',
+      tools: 'AI tools',
+      billing: 'Billing',
+      personal: 'Account',
+      more: 'More services',
+    },
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
