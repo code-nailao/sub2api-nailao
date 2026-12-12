@@ -3,13 +3,12 @@
     <button ref="trigger" type="button" :class="sidebar ? 'sidebar-link mode-trigger' : 'mode-trigger mode-button'"
       :aria-label="`${label}: ${labels[mode]}`" :title="labels[mode]" aria-haspopup="menu" :aria-expanded="open"
       @click="toggle" @keydown.up.prevent="show" @keydown.down.prevent="show">
-      <component :is="icon" :name="icons[mode]" :class="mode" aria-hidden="true" />
-      <template v-if="sidebar && !collapsed"><span>{{labels[mode]}}</span><component :is="icon" name="chevronUp" class="chevron" aria-hidden="true" /></template>
+      <component :is="icon" :name="icons[mode]" :data-color-mode="mode" aria-hidden="true" />
     </button>
     <div v-if="open" ref="menu" role="menu" :aria-label="label" class="mode-list" @keydown="move">
       <button v-for="(key,idx) in modes" :key="key" type="button" role="menuitemradio" :aria-checked="key===mode" :tabindex="idx===active?0:-1"
         @click="choose(key)" @focus="active=idx">
-        <component :is="icon" :name="icons[key]" :class="key" aria-hidden="true" />{{labels[key]}}
+        <component :is="icon" :name="icons[key]" :data-color-mode="key" aria-hidden="true" />{{labels[key]}}
         <component v-if="key===mode" :is="icon" name="check" class="selected" aria-hidden="true" />
       </button>
     </div>
@@ -59,21 +58,20 @@ onBeforeUnmount(()=>{off(); document.removeEventListener('pointerdown',outside)}
 </script>
 <style scoped>
 .mode-picker{position:relative;flex:none;color:#64748b}
-.sidebarMode{margin-bottom:.5rem}
 .mode-trigger,.mode-list button{display:flex;align-items:center;gap:10px;width:100%;cursor:pointer}
-.mode-button,.compactMode .mode-trigger{justify-content:center;padding:0}
+.mode-trigger{justify-content:center;padding:0}
 .mode-button{height:40px;width:40px;border-radius:8px}
-.mode-trigger svg,.mode-list svg{width:19px;height:19px;flex:none}
-.mode-trigger .chevron,.mode-list .selected{width:15px;height:15px;margin-left:auto}
-.mode-trigger .light{color:#d48b06}
+.mode-trigger svg,.mode-list svg{width:19px;height:19px;flex:none;background:transparent}
+.mode-list .selected{width:15px;height:15px;margin-left:auto}
+.mode-trigger [data-color-mode="light"]{color:#d48b06}
 .mode-list{position:absolute;top:calc(100% + 7px);right:0;min-width:164px;padding:5px;z-index:80;max-height:calc(100dvh - 84px);overflow:auto;background:white;color:#334155;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 28px #1018281c;transform-origin:top right}
-.sidebarMode .mode-list{top:auto;left:0;bottom:calc(100% + 7px);transform-origin:bottom left;max-height:calc(100dvh - 112px)}
+.sidebarMode .mode-list{top:auto;left:0;right:auto;bottom:calc(100% + 7px);transform-origin:bottom left;max-height:calc(100dvh - 80px)}
 .compactMode .mode-list{left:calc(100% + 14px);right:auto;bottom:0;width:178px}
 .mode-list button{min-height:42px;border-radius:6px;padding:6px 10px;font-size:14px;white-space:nowrap}
 .mode-button:hover,.mode-list button:hover,.mode-list button:focus-visible{background:#94a3b825}
 .mode-list [aria-checked=true]{background:rgb(var(--color-primary-500-rgb) / .17);font-weight:600}
 :global(.dark .mode-picker){color:#cbd5e1}
 :global(.dark .mode-picker .mode-list){color:#e2e8f0;background:#111827;border-color:#334155}
-@media(prefers-reduced-motion:no-preference){.mode-list{animation:mode-in .14s ease-out}.mode-trigger svg{transition:transform .18s ease-out}.mode-trigger[aria-expanded=true] .chevron{transform:rotate(180deg)}}
+@media(prefers-reduced-motion:no-preference){.mode-list{animation:mode-in .14s ease-out}}
 @keyframes mode-in{from{opacity:.4;transform:scale(.97)}to{opacity:1;transform:none}}
 </style>

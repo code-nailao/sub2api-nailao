@@ -20,6 +20,10 @@ afterEach(() => { wrapper?.unmount(); disposeAppearance(); vi.restoreAllMocks();
 describe('sidebar palette picker', () => {
   it('exposes the original eight options and marks the current selection', async () => {
     const w = render()
+    const trigger = w.get('[aria-haspopup="menu"]')
+    expect(trigger.text()).toBe('')
+    expect(trigger.attributes('aria-label')).toBe('主题色')
+    expect(trigger.attributes('title')).toBe('主题色')
     await w.get('[aria-haspopup="menu"]').trigger('click'); await flushPromises()
     expect(w.findAll('[role="menuitemradio"]')).toHaveLength(8)
     expect(w.get('[aria-label="Yellow"]').attributes('aria-checked')).toBe('true')
@@ -58,5 +62,6 @@ describe('sidebar palette picker', () => {
     await w.get('[aria-label="Red"]').trigger('click')
     expect(document.documentElement.dataset.themeColor).toBe('red')
     expect(w.get('[role="status"]').text()).toBe('当前配色仅本次有效')
+    expect(w.get('[aria-haspopup="menu"]').attributes('title')).toBe('当前配色仅本次有效')
   })
 })

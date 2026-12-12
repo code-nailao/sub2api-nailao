@@ -17,7 +17,7 @@
 
 | 能力 | 相对原版的改动 | 入口 / 说明 |
 | --- | --- | --- |
-| 品牌、主题、首页 | Sources 品牌；8 套本地色板及浅色、深色、跟随系统，首页与控制台同源同步；独立首页与内容编辑器，顶部服务状态与文档链接可在后台配置并发布；价格区同源读取公开模型广场，直接复用主站的共享广场组件，首页默认推荐范围；广场未开启或请求失败时回退静态价格表；福利按钮只导航，嵌入页切换外观时不重载 | `extensions/sources-brand`、`extensions/sources-portal`、`extensions/sources-ui`、`frontend/src/features/sources/`；[主题偏好](docs/sources/THEME-PREFERENCES.md) |
+| 品牌、主题、首页 | Sources 品牌；8 套本地色板及浅色、深色、跟随系统，首页与控制台同源同步，侧栏底部以并排图标提供配色和外观菜单，收起后纵向排列；独立首页与内容编辑器，顶部服务状态与文档链接可在后台配置并发布；价格区同源读取公开模型广场，直接复用主站的共享广场组件，首页默认推荐范围；广场未开启或请求失败时回退静态价格表；福利按钮只导航，嵌入页切换外观时不重载 | `extensions/sources-brand`、`extensions/sources-portal`、`extensions/sources-ui`、`frontend/src/features/sources/`；[主题偏好](docs/sources/THEME-PREFERENCES.md) |
 | 兑换码批量生成 | 管理员可一次生成最多 1,000 个兑换码，生成前显示余额码总面值；整批写入，保留脱敏的幂等回执，成功后恢复默认数量。不变更用户兑换规则。 | `RedeemView.vue`、`redeem_handler.go`、`admin_user.go`、`redeem_code_repo.go` |
 | API 域名的主站提示 | 直接用浏览器打开 API 域名时，404 JSON 的错误信息里附带主站地址；状态码、类型和模型接口不变 | `deploy/nginx/sub2api-api-only-locations.conf` |
 | 公开价格适配器 | 独立服务读取已有模型广场，只发布显式选择的模型与分组；支持多模型族文本报价，将价格转换为人民币并输出标准价格 JSON；可为同组已选择模型显式增加外部报价别名，保留原名且复用同一金额、缓存字段与分时规则，不改请求或主站模型目录；显式分时规则在本地按当前时段计算，报价版本在调价边界推进，源快照限时有效；不持有登录凭据、不参与主站计费 | [独立价格服务](extensions/sources-pricing-feed/README.md) |

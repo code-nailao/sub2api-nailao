@@ -147,23 +147,22 @@
       </template>
     </nav>
 
-    <!-- Bottom Section -->
-    <div class="mt-auto border-t border-gray-100 p-3 dark:border-dark-800">
+    <div
+      class="sidebar-tools mt-auto flex items-center gap-2 border-t border-gray-100 p-3 dark:border-dark-800"
+      :class="{ 'flex-col': sidebarCollapsed }"
+    >
       <SidebarThemePicker :collapsed="sidebarCollapsed" />
-
-      <!-- Theme Toggle -->
       <ModeMenu :icon="Icon" :locale="locale" sidebar :collapsed="sidebarCollapsed" />
-
-      <!-- Collapse Button -->
       <button
-        @click="toggleSidebar"
-        class="sidebar-link w-full"
-        :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
+        type="button"
+        class="sidebar-link"
+        :class="{ 'ml-auto': !sidebarCollapsed }"
+        :aria-label="sidebarCollapsed ? t('nav.expand') : t('nav.collapse')"
         :title="sidebarCollapsed ? t('nav.expand') : t('nav.collapse')"
+        @click="toggleSidebar"
       >
-        <ChevronDoubleLeftIcon v-if="!sidebarCollapsed" class="h-5 w-5 flex-shrink-0" />
-        <ChevronDoubleRightIcon v-else class="h-5 w-5 flex-shrink-0" />
-        <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ t('nav.collapse') }}</span>
+        <ChevronDoubleRightIcon v-if="sidebarCollapsed" class="h-5 w-5" aria-hidden="true" />
+        <ChevronDoubleLeftIcon v-else class="h-5 w-5" aria-hidden="true" />
       </button>
     </div>
   </aside>
@@ -996,6 +995,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar-tools :deep(.sidebar-link) {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
 }
 
 .sidebar-link-collapsed {
