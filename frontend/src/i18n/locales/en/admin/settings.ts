@@ -758,7 +758,7 @@ export default {
         integrationDocHint: 'Covers endpoint specs, idempotency semantics, and code samples'
       },
       customMenu: {
-        billingOrder: 'Billing menu order',
+        billingOrder: 'Recharge & billing menu order',
         billingHint: 'Drag items or use the up and down arrow keys to reorder. Apply, then save system settings. Disabled entries stay hidden.',
         vouchers: 'Buy redemption codes',
         title: 'Custom Menu Pages',

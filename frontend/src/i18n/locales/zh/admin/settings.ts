@@ -753,7 +753,7 @@ export default {
         integrationDocHint: '包含接口说明、幂等语义及示例代码'
       },
       customMenu: {
-        billingOrder: '账户与费用排序',
+        billingOrder: '充值与账单排序',
         billingHint: '拖动菜单项或用上下方向键调整顺序。应用后请保存系统设置，未启用的入口仍会隐藏。',
         vouchers: '兑换码购买',
         title: '自定义菜单页面',

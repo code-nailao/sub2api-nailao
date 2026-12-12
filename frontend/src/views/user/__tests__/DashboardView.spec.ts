@@ -28,11 +28,11 @@ enableAutoUnmount(afterEach)
 
 const summary = { total_api_keys: 12, by_platform: [] }
 const snapshot = {
-  trend: [{ date: '2025-02-02', actual_cost: 0.4, cost: 3, requests: 11, total_tokens: 600 }],
+  trend: [{ date: '2025-02-02', actual_cost: 0.4, cost: 3, requests: 11, total_tokens: 600, input_tokens: 300, output_tokens: 115, cache_creation_tokens: 35, cache_read_tokens: 150 }],
   models: [
-    { model: 'alpha', actual_cost: 0, cost: 2, requests: 3, total_tokens: 400 },
-    { model: 'beta', actual_cost: 0.1, cost: 0.5, requests: 7, total_tokens: 150 },
-    { model: 'gamma', actual_cost: 0.3, cost: 0.5, requests: 1, total_tokens: 50 },
+    { model: 'alpha', actual_cost: 0, cost: 2, requests: 3, total_tokens: 400, input_tokens: 250, output_tokens: 30, cache_creation_tokens: 20, cache_read_tokens: 100 },
+    { model: 'beta', actual_cost: 0.1, cost: 0.5, requests: 7, total_tokens: 150, input_tokens: 25, output_tokens: 80, cache_creation_tokens: 5, cache_read_tokens: 40 },
+    { model: 'gamma', actual_cost: 0.3, cost: 0.5, requests: 1, total_tokens: 50, input_tokens: 25, output_tokens: 5, cache_creation_tokens: 10, cache_read_tokens: 10 },
   ],
 }
 const call = { id: 1, model: 'recent', created_at: '2025-02-02T12:00:00Z', actual_cost: 0.1, total_cost: 0.5, input_tokens: 5, output_tokens: 2 }
@@ -90,26 +90,83 @@ describe('用户仪表盘', () => {
     expect(quotas).not.toHaveBeenCalled()
   })
 
-  it('消费始终使用实际扣费，切换指标同步更新折线和排行，不重发请求或重排原数据', async () => {
+  it('总用量默认取总 Token，明细联动排行，最后一项消费按实际扣费排列', async () => {
     const view = render()
     await flushPromises()
-    const metricButtons = view.findAll('[aria-label="dashboard.metric"] button')
-    const values = () => view.getComponent(Line).props('data').datasets[0].data
+    const buttons = view.findAll('[aria-label="dashboard.metric"] button')
+    const chart = view.getComponent(Line)
+    const series = () => chart.props('data').datasets
     const top = () => view.get('ol li').text()
-    expect(values()).toEqual([0.4])
+    const total = () => view.get('section strong').text()
+    expect(buttons.map(button => button.text())).toEqual(['dashboard.totalUsage', 'dashboard.tokenDetails', 'dashboard.spending'])
+    expect(buttons.map(button => button.attributes('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    expect(series()).toMatchObject([{ label: 'usage.totalTokens', data: [600] }])
+    expect(total()).toBe('600')
+    expect(chart.props('options').plugins.tooltip.callbacks.afterBody([{ dataIndex: 0 }])).toContain('11')
+    expect(top()).toContain('alpha')
+    expect(top()).toContain('66.7%')
+    expect(top()).not.toContain('$')
+
+    await buttons[1].trigger('click')
+    expect(series()).toMatchObject([
+      { label: 'dashboard.input', data: [300] }, { label: 'dashboard.output', data: [115] },
+      { label: 'dashboard.cacheWrite', data: [35] }, { label: 'usage.cacheReadTokensLabel', data: [150] },
+    ])
+    expect(total()).toBe('600')
+    expect(view.get('ol li').get('[title*="dashboard.cacheWrite"]').attributes('title')).toContain('dashboard.cacheWrite: 20')
+    const output = view.findAll('[aria-label="dashboard.tokenDetails"] button')[1]
+    await output.trigger('click')
+    expect(output.attributes('aria-pressed')).toBe('true')
+    expect(series()).toMatchObject([{ label: 'dashboard.output', data: [115] }])
+    expect(total()).toBe('115')
+    expect(top()).toContain('beta')
+    expect(top()).toContain('69.6%')
+    await output.trigger('click')
+    expect(series()).toHaveLength(4)
+    expect(top()).toContain('alpha')
+    await output.trigger('click')
+    await buttons[2].trigger('click')
+    expect(series()).toMatchObject([{ label: 'dashboard.actualCharge', data: [0.4] }])
+    expect(total()).toBe('$0.4000')
     expect(top()).toContain('gamma')
     expect(top()).toContain('$0.3000')
     expect(top()).toContain('75.0%')
     expect(view.findAll('ol li')[2].text()).toContain('$0.0000')
-    await metricButtons[1].trigger('click')
-    expect(values()).toEqual([11])
-    expect(top()).toContain('beta')
-    await metricButtons[2].trigger('click')
-    expect(values()).toEqual([600])
-    expect(top()).toContain('alpha')
+    await buttons[1].trigger('click')
+    expect(series()).toHaveLength(4)
     expect(snapshot.models.map(model => model.model)).toEqual(['alpha', 'beta', 'gamma'])
     expect(api.getDashboardSnapshotV2).toHaveBeenCalledOnce()
     expect(api.query).toHaveBeenCalledOnce()
+  })
+
+  it('明细切换到无用量的缓存项，排行和曲线显示零值', async () => {
+    api.getDashboardSnapshotV2.mockResolvedValueOnce({
+      trend: [{ ...snapshot.trend[0], cache_read_tokens: 0 }],
+      models: snapshot.models.map(model => ({ ...model, cache_read_tokens: 0 })),
+    })
+    const view = render()
+    await flushPromises()
+    await view.findAll('[aria-label="dashboard.metric"] button')[1].trigger('click')
+    await view.findAll('[aria-label="dashboard.tokenDetails"] button')[3].trigger('click')
+    expect(view.getComponent(Line).props('data').datasets[0].data).toEqual([0])
+    expect(view.get('section strong').text()).toBe('0')
+    expect(view.findAll('ol li').every(item => item.text().includes('0.0%'))).toBe(true)
+    expect(view.text()).not.toContain('NaN')
+  })
+
+  it('最近调用先显示含缓存的总 Token，再显示原费用，缓存子项不重复累计', async () => {
+    api.query.mockResolvedValueOnce({ items: [
+      { ...call, cache_creation_tokens: 7, cache_read_tokens: 11, cache_creation_5m_tokens: 7 },
+      { ...call, id: 2 },
+    ] })
+    const view = render()
+    await flushPromises()
+    const rows = view.findAll('ul li .text-right')
+    const lines = rows[0].findAll('p')
+    expect(lines[0].text()).toBe('25 dashboard.tokens')
+    expect(lines[0].attributes('title')).toContain('usage.cacheReadTokensLabel: 11')
+    expect(lines[1].text()).toBe('$0.1000 / $0.5000')
+    expect(rows[1].get('p').text()).toBe('7 dashboard.tokens')
   })
 
   it('使用现有主题订阅更新曲线、填充和坐标文字', async () => {
@@ -212,7 +269,7 @@ describe('用户仪表盘', () => {
     expect(view.get(refresh).attributes('disabled')).toBeDefined()
     expect(view.findAll('[role="status"]')).toHaveLength(0)
     expect(view.getComponent(UserDashboardStats).text()).toContain('12')
-    expect(view.get('ol li').text()).toContain('gamma')
+    expect(view.get('ol li').text()).toContain('alpha')
     expect(view.get('ul li').text()).toContain(call.model)
     expect(view.text()).toContain('dashboard.platformQuota.disabled')
     nodes.forEach((selector, index) => expect(view.get(selector).element).toBe(original[index]))

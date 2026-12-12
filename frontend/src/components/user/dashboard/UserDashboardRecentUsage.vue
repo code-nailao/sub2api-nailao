@@ -22,12 +22,12 @@
           <time class="block text-xs text-gray-500 dark:text-dark-400" :datetime="log.created_at">{{ formatDateTime(log.created_at) }}</time>
         </div>
         <div class="text-right">
-          <p class="text-sm">
-            <span class="font-semibold text-gray-900 dark:text-white" :title="t('dashboard.actualCharge')">${{ formatCostFixed(log.actual_cost) }}</span>
-            <span class="text-xs text-gray-500 dark:text-dark-400" :title="t('dashboard.standard')"> / ${{ formatCostFixed(log.total_cost) }}</span>
+          <p class="cursor-help text-sm font-semibold text-gray-900 dark:text-white" :title="tokenBreakdown(log, t)">
+            {{ formatNumberLocaleString(totalTokens(log)) }} {{ t('dashboard.tokens') }}
           </p>
-          <p class="text-xs text-gray-500 dark:text-dark-400" :title="`${t('dashboard.input')} + ${t('dashboard.output')}`">
-            {{ formatNumberLocaleString(log.input_tokens + log.output_tokens) }} {{ t('dashboard.tokens') }}
+          <p class="text-xs text-gray-500 dark:text-dark-400">
+            <span class="font-medium text-gray-600 dark:text-dark-300" :title="t('dashboard.actualCharge')">${{ formatCostFixed(log.actual_cost) }}</span>
+            <span :title="t('dashboard.standard')"> / ${{ formatCostFixed(log.total_cost) }}</span>
           </p>
         </div>
       </li>
@@ -44,6 +44,7 @@ import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
+import { tokenBreakdown, totalTokens } from '@/features/sources/console/dashboard/tokens'
 import type { UsageLog } from '@/types'
 import { formatCostFixed, formatDateTime, formatNumberLocaleString } from '@/utils/format'
 
