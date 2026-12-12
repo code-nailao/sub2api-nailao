@@ -36,6 +36,7 @@
         :user-id="authStore.user.id"
         :balance="Number(authStore.user.balance || 0)"
         :frozen="Number(authStore.user.frozen_balance || 0)"
+        :orders="userNavItems.some(item => item.path === '/orders')"
         :usage="userNavItems.some(item => item.path === '/usage')"
         :recharge="userNavItems.some(item => item.path === '/purchase') && !appStore.cachedPublicSettings?.payment_balance_disabled"
         @navigate="handleMenuItemClick"

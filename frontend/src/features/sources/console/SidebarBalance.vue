@@ -10,7 +10,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { formatHeaderMoney } from './navigation'
 import { useTodayCost } from './todayCost'
 
-const props = defineProps<{ userId: number; balance: number; frozen: number; usage: boolean; recharge: boolean }>()
+const props = defineProps<{ userId: number; balance: number; frozen: number; orders: boolean; usage: boolean; recharge: boolean }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t } = useI18n()
 const today = useTodayCost(() => props.userId, () => props.balance, () => props.usage)
@@ -19,25 +19,25 @@ const feedbackDuration = 220
 const elapsed = ref(start - lastActivation)
 
 function activate() {
-  if (!props.recharge) return
+  if (!props.orders) return
   lastActivation = performance.now()
   elapsed.value = 0
-  emit('navigate', '/purchase')
+  emit('navigate', '/orders')
 }
 </script>
 
 <template>
   <component
-    :is="recharge ? 'router-link' : 'div'"
-    v-bind="recharge ? { to: '/purchase', title: t('nav.recharge') } : {}"
+    :is="orders ? 'router-link' : 'div'"
+    v-bind="orders ? { to: '/orders', title: t('nav.myOrders') } : {}"
     class="console-balance"
-    :class="{ 'balance-feedback': recharge && elapsed < feedbackDuration }"
+    :class="{ 'balance-feedback': orders && elapsed < feedbackDuration }"
     :style="elapsed < feedbackDuration ? { '--pulse-duration': `${feedbackDuration}ms`, '--pulse-delay': `${-elapsed}ms` } : undefined"
     @animationend.self="elapsed = feedbackDuration"
     @click="activate"
   >
-    <span v-if="recharge" class="sr-only">{{ t('nav.recharge') }}</span>
-    <span v-if="recharge" class="balance-trail" aria-hidden="true" :style="{ '--orbit-delay': `${-start}ms` }" />
+    <span v-if="orders" class="sr-only">{{ t('nav.myOrders') }}</span>
+    <span v-if="orders" class="balance-trail" aria-hidden="true" :style="{ '--orbit-delay': `${-start}ms` }" />
     <dl>
       <dt>{{ t(frozen > 0 ? 'common.availableBalance' : 'common.balance') }}</dt><dd>{{ formatHeaderMoney(balance) }}</dd>
       <template v-if="usage">

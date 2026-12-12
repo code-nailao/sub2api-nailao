@@ -7,28 +7,31 @@ const { getStats } = vi.hoisted(() => ({ getStats: vi.fn() }))
 vi.mock('@/api/usage', () => ({ usageAPI: { getStats } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
-const render = (userId: number, usage = true, recharge = true) => mount(SidebarBalance, {
-  props: { userId, usage, recharge, balance: 0, frozen: 0 },
+const render = (userId: number, usage = true, recharge = true, orders = true) => mount(SidebarBalance, {
+  props: { userId, usage, recharge, orders, balance: 0, frozen: 0 },
   global: { stubs: { RouterLink: RouterLinkStub } },
 })
 
 afterEach(() => { vi.useRealTimers(); getStats.mockReset() })
 
 describe('console account summary', () => {
-  it('links the complete summary to recharge and displays actual daily and frozen amounts', async () => {
+  it('links the complete summary to orders and keeps recharge and usage shortcuts separate', async () => {
     getStats.mockResolvedValue({ total_cost: 3, total_actual_cost: 1 })
     const wrapper = render(1)
     await flushPromises()
     expect(getStats).toHaveBeenCalledWith('today')
     expect(wrapper.findAll('dd').map(item => item.text())).toEqual(['$0.00', '$1.00'])
     const link = wrapper.findAllComponents(RouterLinkStub)[0]
-    expect(link.props('to')).toBe('/purchase')
+    expect(link.props('to')).toBe('/orders')
+    expect(link.attributes('title')).toBe('nav.myOrders')
+    expect(link.get('.sr-only').text()).toBe('nav.myOrders')
     expect(link.findAll('dt')).toHaveLength(2)
     await link.findAll('dt')[0].trigger('click')
     await link.findAll('dt')[1].trigger('click')
-    expect(wrapper.emitted('navigate')).toHaveLength(2)
-    expect(wrapper.findAllComponents(RouterLinkStub).map(item => item.props('to'))).toEqual(['/purchase', '/purchase', '/usage'])
-    expect(wrapper.emitted('navigate')).toEqual([['/purchase'], ['/purchase']])
+    await wrapper.get('.shortcut-recharge').trigger('click')
+    await wrapper.get('.shortcut-usage').trigger('click')
+    expect(wrapper.findAllComponents(RouterLinkStub).map(item => item.props('to'))).toEqual(['/orders', '/purchase', '/usage'])
+    expect(wrapper.emitted('navigate')).toEqual([['/orders'], ['/orders'], ['/purchase'], ['/usage']])
     await wrapper.setProps({ frozen: 2 })
     expect(wrapper.findAll('dd').length).toBe(4)
     wrapper.unmount()
@@ -61,15 +64,27 @@ describe('console account summary', () => {
   })
 
   it('skips hidden actions and does not query usage when disabled', async () => {
-    const wrapper = render(2, false, false)
+    const wrapper = render(2, false, false, false)
     expect(wrapper.findComponent(RouterLinkStub).exists()).toBe(false)
     expect(wrapper.find('.balance-trail').exists()).toBe(false)
     await wrapper.get('dl').trigger('click')
     expect(wrapper.emitted('navigate')).toBeUndefined()
     expect(getStats).not.toHaveBeenCalled()
     await wrapper.setProps({ recharge: true })
-    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(2)
+    expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(['/purchase'])
+    await wrapper.get('dd').trigger('click')
+    expect(wrapper.emitted('navigate')).toBeUndefined()
     expect(getStats).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('opens order history from the balance amount even when balance recharge is disabled', async () => {
+    const wrapper = render(8, false, false)
+    expect(wrapper.find('.console-shortcuts').exists()).toBe(false)
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/orders')
+    await wrapper.get('dd').trigger('click')
+    expect(wrapper.emitted('navigate')).toEqual([['/orders']])
+    expect(wrapper.get('.console-balance').classes()).toContain('balance-feedback')
     wrapper.unmount()
   })
 

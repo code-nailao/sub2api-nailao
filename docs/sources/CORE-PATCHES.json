@@ -5532,10 +5532,11 @@
         "media_engine_native_boundary",
         "model_plaza_model_first",
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "user_console_order_history"
       ],
-      "sha256": "1e4da40171009da5999aafaa2017ba28e368e0b12e38aafe454f0ce89149bc39",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the desktop account menu target, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance link respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Groups the existing administrator menu and personal submenu, searches permitted leaf pages, opens compact parent links and keeps active destinations and guide targets visible in the rail."
+      "sha256": "444767d831cb0ae6faa5186578743e440d529f1daa0101e7570cec7ea1df7369",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the desktop account menu target, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Groups the existing administrator menu and personal submenu, searches permitted leaf pages, opens compact parent links and keeps active destinations and guide targets visible in the rail."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -8920,18 +8921,20 @@
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.vue",
       "features": [
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "user_console_order_history"
       ],
-      "sha256": "d59c71a66c9bf60bf9121334e4b298098a2223cbfbcbe11fb3dd625c9b86a20c",
-      "reason": "Shows available and frozen balances and daily actual spend with permission-aware shortcuts. Makes the summary a recharge link when available and preserves the press animation timing across navigation. Applies brief press feedback to the whole link and keeps amounts at their normal text size."
+      "sha256": "1e11a5ae659277457961ff5c8b720e7af5d582cac09b6643e6b0a170bb9ced4f",
+      "reason": "Shows available and frozen balances and daily actual spend with permission-aware shortcuts. Links the entire summary to My Orders when available, independently of the recharge and usage shortcuts, and preserves press timing across navigation. Applies brief press feedback to the whole link and keeps amounts at their normal text size."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.spec.ts",
       "features": [
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "user_console_order_history"
       ],
-      "sha256": "060c0f5e0b1e1abca02840668686beb899d657405fbf6d138e15cec8d7dca8ca",
-      "reason": "Exercises balance and usage navigation, gesture feedback across remounts, hidden actions, frozen balances, failure handling and cache boundaries. Verifies that the press belongs to the entire card across navigation and ignores nested animation events."
+      "sha256": "ac921a910f220c218604fd4499ef4767a1d016738aac654c04c08bc875afa463",
+      "reason": "Checks the order destination and accessible label, independent recharge and usage links, disabled actions, frozen balances, failure handling and cache boundaries. Verifies that the press belongs to the entire card across navigation and ignores nested animation events."
     },
     {
       "path": "frontend/src/features/sources/console/todayCost.ts",
