@@ -48,16 +48,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 </script>
 
 <template>
-  <div ref="container" class="relative mb-2" @keydown.esc.prevent="close(true)">
+  <div ref="container" class="relative" @keydown.esc.prevent="close(true)">
     <button
-      ref="trigger" type="button" class="sidebar-link w-full"
-      :class="{ 'justify-center px-0': collapsed }"
-      :aria-label="t('nav.themeColor')" :title="collapsed ? t('nav.themeColor') : undefined"
-      aria-haspopup="menu" :aria-expanded="open" @click="toggle" @keydown.down.prevent="toggle"
+      ref="trigger" type="button" class="sidebar-link"
+      :aria-label="t('nav.themeColor')" :title="storageAvailable ? t('nav.themeColor') : t('nav.themeColorTemporary')"
+      aria-haspopup="menu" :aria-expanded="open" @click="toggle" @keydown.down.prevent="toggle" @keydown.up.prevent="toggle"
     >
       <span class="theme-swatch shrink-0" :style="{ backgroundColor: selected.colors[500] }" aria-hidden="true"></span>
-      <span v-if="!collapsed">{{ t('nav.themeColor') }}</span>
-      <span v-if="!collapsed" class="ml-auto text-xs" aria-hidden="true">{{ open ? '▴' : '▾' }}</span>
     </button>
     <div
       v-if="open" ref="menu" role="menu" :aria-label="t('nav.themeColor')"
@@ -74,20 +71,20 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
         <span v-if="color === palette.key" class="ml-auto" aria-hidden="true">✓</span>
       </button>
     </div>
-    <span v-if="!storageAvailable" :class="collapsed ? 'sr-only' : 'mt-1 block px-2 text-xs text-amber-700 dark:text-amber-300'" role="status">{{ t('nav.themeColorTemporary') }}</span>
+    <span v-if="!storageAvailable" class="sr-only" role="status">{{ t('nav.themeColorTemporary') }}</span>
   </div>
 </template>
 
 <style scoped>
 .theme-swatch { width: 1.125rem; height: 1.125rem; border-radius: 9999px; border: 2px solid white; box-shadow: 0 0 0 1px #94a3b8; }
 .theme-menu {
-  @apply absolute bottom-full left-0 right-0 z-50 mb-2 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl dark:border-dark-600 dark:bg-dark-900;
+  @apply absolute bottom-full left-0 z-50 w-56 mb-2 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl dark:border-dark-600 dark:bg-dark-900;
   /* Leave room for the fixed sidebar footer even on a landscape phone. */
-  max-height: min(24rem, calc(100dvh - 13rem));
+  max-height: min(24rem, calc(100dvh - 5rem));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.theme-menu-collapsed { left: calc(100% + 1rem); right: auto; bottom: 0; width: 12rem; }
+.theme-menu-collapsed { left: calc(100% + 1rem); bottom: 0; width: 12rem; margin-bottom: 0; max-height: calc(100dvh - 8rem); }
 .theme-option { @apply flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200; }
 .theme-option:hover, .theme-option:focus-visible { @apply bg-primary-50 text-primary-900 outline-none ring-2 ring-inset ring-primary-400 dark:bg-primary-900/40 dark:text-primary-100; }
 .theme-option[aria-checked="true"] { @apply bg-primary-100 text-primary-900 dark:bg-primary-900/50 dark:text-primary-100; }
