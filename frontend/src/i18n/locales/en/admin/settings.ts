@@ -759,7 +759,7 @@ export default {
       },
       customMenu: {
         billingOrder: 'Billing menu order',
-        billingHint: 'Reorder customer billing links and save settings to apply. Disabled links stay hidden. Voucher purchases use the existing custom menu entry.',
+        billingHint: 'Drag items or use the up and down arrow keys to reorder. Apply, then save system settings. Disabled entries stay hidden.',
         vouchers: 'Buy redemption codes',
         title: 'Custom Menu Pages',
         description: 'Add custom iframe pages to the sidebar navigation. Each page can be visible to regular users or administrators.',

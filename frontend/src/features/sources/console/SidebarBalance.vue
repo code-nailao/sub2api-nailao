@@ -33,7 +33,7 @@ watch(() => [props.userId, props.balance, props.usage, visible.value, day.value]
 <template>
   <div class="console-account">
     <dl class="console-balance">
-      <dt>{{ t('common.availableBalance') }}</dt><dd>{{ formatHeaderMoney(balance) }}</dd>
+      <dt>{{ t(frozen > 0 ? 'common.availableBalance' : 'common.balance') }}</dt><dd>{{ formatHeaderMoney(balance) }}</dd>
       <template v-if="usage">
         <dt>{{ t('nav.todayUsed') }}</dt><dd>{{ today === undefined ? '—' : formatHeaderMoney(today) }}</dd>
       </template>
@@ -44,10 +44,12 @@ watch(() => [props.userId, props.balance, props.usage, visible.value, day.value]
     </dl>
     <div v-if="recharge || usage" class="console-shortcuts">
       <router-link v-if="recharge" to="/purchase" class="btn shortcut-recharge" @click="emit('navigate', '/purchase')">
-        <Icon name="dollar" size="sm" />{{ t('nav.recharge') }}
+        <Icon name="dollar" size="sm" :stroke-width="2" />{{ t('nav.recharge') }}
       </router-link>
       <router-link v-if="usage" to="/usage" class="btn shortcut-usage" @click="emit('navigate', '/usage')">
-        <Icon name="chartBar" size="sm" />{{ t('keys.usage') }}
+        <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v16a2 2 0 0 0 2 2h16M7 13l4-5 4 4 6-7" />
+        </svg>{{ t('keys.usage') }}
       </router-link>
     </div>
   </div>

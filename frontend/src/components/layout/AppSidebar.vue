@@ -31,10 +31,12 @@
 
     <div v-if="!isAdmin && !appStore.backendModeEnabled && !sidebarCollapsed" class="console-top">
       <label class="console-search">
-        <Icon name="search" size="sm" />
-        <input ref="searchInput" v-model="search" :placeholder="t('nav.searchMenu')" :aria-label="t('nav.searchMenu')"
+        <Icon name="search" size="md" :stroke-width="1.8" />
+        <input ref="searchInput" v-model="search" :placeholder="`${t('common.search')}…`" :aria-label="t('nav.searchMenu')"
           type="search" @keydown.esc="search = ''" @keydown.enter.prevent="openFirstMatch" />
-        <kbd v-if="!search" class="hidden lg:inline">{{ searchShortcut }}</kbd>
+        <span v-if="!search" class="hidden gap-0.5 lg:flex" aria-hidden="true">
+          <kbd>{{ searchModifier }}</kbd><kbd>K</kbd>
+        </span>
       </label>
       <SidebarBalance
         v-if="authStore.user"
@@ -768,7 +770,7 @@ const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(tru
 
 const search = ref('')
 const searchInput = ref<HTMLInputElement>()
-const searchShortcut = /Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
+const searchModifier = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 const sections = computed(() => {
   const query = search.value.trim().toLowerCase()
   const items = userNavItems.value.filter(item => item.label.toLowerCase().includes(query))

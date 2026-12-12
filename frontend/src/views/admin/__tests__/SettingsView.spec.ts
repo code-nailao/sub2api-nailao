@@ -805,9 +805,14 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: initial });
     const wrapper = mountView();
     await flushPromises();
-    const selector = '[data-test="billing-menu-order"] li';
-    expect(wrapper.findAll(selector)[0].text()).toContain("nav.myOrders");
-    await wrapper.findAll(selector)[0].findAll("button")[1].trigger("click");
+    const selector = '[data-test="billing-menu-order"]';
+    expect(wrapper.get(`${selector} p`).text()).toMatch(/^nav.myOrders/);
+    await wrapper.get(`${selector} button`).trigger("click");
+    const row = document.querySelector<HTMLElement>('[data-test="billing-sort-list"] li')!;
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-test="billing-sort-apply"]')!.click();
+    await flushPromises();
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
     const saved = updateSettings.mock.calls[0][0];
@@ -816,7 +821,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: saved.billing_menu_order });
     const reopened = mountView();
     await flushPromises();
-    expect(reopened.findAll(selector)[1].text()).toContain("nav.myOrders");
+    expect(reopened.get(`${selector} p`).text()).toMatch(/^nav.recharge → nav.myOrders/);
     reopened.unmount();
   });
 
