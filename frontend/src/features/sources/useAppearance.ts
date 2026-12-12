@@ -4,6 +4,12 @@ import { appearance, type ColorMode } from '../../../../extensions/sources-brand
 export { appearance } from '../../../../extensions/sources-brand/appearance'
 export { palettes, resolvePalette } from '../../../../extensions/sources-brand/tokens.mjs'
 
+export const appearanceModes = [
+  { key: 'light', icon: 'sun', label: 'nav.appearanceLight' },
+  { key: 'dark', icon: 'moon', label: 'nav.appearanceDark' },
+  { key: 'system', icon: 'monitor', label: 'nav.appearanceSystem' },
+] as const
+
 export function useAppearance() {
   const controller = appearance()
   const state = shallowRef(controller.state)

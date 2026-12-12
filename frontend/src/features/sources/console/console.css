@@ -80,34 +80,7 @@
 .sources-console .console-section + .console-section { margin-top: 20px; }
 .console-section-title { margin: 0 12px 8px; font-size: 12px; line-height: 20px; font-weight: 500; color: var(--console-muted); }
 .console-top { margin: 8px 16px 0; padding-bottom: 10px; border-bottom: 1px solid var(--console-line); }
-.console-search {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 36px;
-  padding: 0 10px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  border: 1px solid var(--console-line);
-  border-radius: 8px;
-  color: var(--console-text);
-}
-.console-search input { min-width: 0; flex: 1; background: transparent; }
-.console-search input::placeholder { color: var(--console-text); opacity: 1; }
-.console-search:focus-within { border-color: var(--color-primary-500); }
-.sources-console .console-search input:focus-visible { outline: none; }
-.console-search kbd {
-  min-width: 20px;
-  padding: 0 4px;
-  line-height: 18px;
-  font-family: inherit;
-  font-size: 11px;
-  text-align: center;
-  color: var(--console-muted);
-  border: 1px solid color-mix(in srgb, var(--console-line) 90%, currentColor);
-  border-radius: 5px;
-}
+.console-top-compact { margin-inline: 12px; }
 .console-balance {
   display: block;
   margin-top: 18px;

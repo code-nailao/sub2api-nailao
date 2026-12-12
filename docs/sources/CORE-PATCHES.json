@@ -5532,8 +5532,8 @@
         "model_plaza_model_first",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "5a89edeb64feef2abfcaae2e27503d635b96e6dea0b29ce071d37dd6695eea2c",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the desktop account menu target, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance link respects the balance payment switch."
+      "sha256": "c42ec953d5104822c79cffbe1be99eeb855d06e63762a3f2d7f1e4df048d5135",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the desktop account menu target, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance link respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -5541,8 +5541,8 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "0d4e90f7651157cbb711ec61a059c9f8d259edc26805e04c49bc285a54014c97",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer."
+      "sha256": "f7e1951244453a0ad6236d8e4bfaafa8deb283395289afa3afb2c1045a3d4e73",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -5695,8 +5695,8 @@
       "features": [
         "local_theme_preferences"
       ],
-      "sha256": "0b79add31b0a5bd1393354f9a09fc1c5caac8616410484b9331aaa9939b6f008",
-      "reason": "Presents keyboard-accessible palette and appearance radio groups inside the account menu and reports temporary storage."
+      "sha256": "67e0c95363819d9d428b07d8a2593bec9497d38e626832e8253d74f96319cb60",
+      "reason": "Presents keyboard-accessible palette and appearance radio groups inside the account menu and reports temporary storage. Uses the same appearance choices as the navigation search dialog."
     },
     {
       "path": "frontend/src/features/sources/__tests__/ImageTaskReview.spec.ts",
@@ -6179,8 +6179,8 @@
       "features": [
         "local_theme_preferences"
       ],
-      "sha256": "5cef08cceadcf4fe5ceccbd28cae8c227e4cc800b9d151e81042cae99728a220",
-      "reason": "Exposes the shared appearance controller to Vue, including its current mode, explicit mode selection and subscription cleanup."
+      "sha256": "4bae9a8c47b031b5d0da4410eaff064c3968e1ba942dd48401e97a224501301c",
+      "reason": "Exposes the shared appearance controller to Vue, including its current mode, explicit mode selection and subscription cleanup. Shares mode icons and labels across the account menu and navigation search."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/accounts.ts",
@@ -6258,8 +6258,8 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "fc92ea2e4c9961e69db2cb2d1c313a85af8de7dc8c80454eaceb398da98b3376",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label. Adds English labels for the combined workspace, appearance modes and language switch."
+      "sha256": "ad603689939d309f8fd1d4fccd8a3936a29fe326128b45d34de71e3c86ce4938",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -6426,8 +6426,8 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "102082d60080327c6fbbdd85b94d8d2bf686dd11ef2436af4fa7cf772338cc65",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label. Adds Chinese labels for the combined workspace, appearance modes and language switch."
+      "sha256": "3aa49751bce259a75bf8b82ef993ede66df14fff26b35a89cf14bf7a955a57a6",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -8887,8 +8887,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "d4e00a21ce24a3aa3f022cda1b47d84c4b3ea92be5222ce760c9d5a9cab52e80",
-      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback."
+      "sha256": "308aad32ad177e44fe0a01e47565dd2d48c3f916a9ac783cc5162023af30d6fb",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
@@ -9044,6 +9044,24 @@
       ],
       "sha256": "2f28262758f232ecda8c1739aa5d2175f4d285349812126e8d86dfbb78ba93d8",
       "reason": "Checks funding link visibility, currencies, pending and completed orders, cancellation and refund gates, lazy history loading, paging, retries and stale list results."
+    },
+    {
+      "path": "frontend/src/features/sources/console/ConsoleSearch.vue",
+      "features": [
+        "user_console_navigation_and_keys",
+        "local_theme_preferences"
+      ],
+      "sha256": "7a74326bc3ae90de1ecfe4e29947900dec705ad11b257edcb0e5da3157a3f50e",
+      "reason": "Opens a keyboard-accessible page picker from the user sidebar or a shortcut. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance."
+    },
+    {
+      "path": "frontend/src/features/sources/console/ConsoleSearch.spec.ts",
+      "features": [
+        "user_console_navigation_and_keys",
+        "local_theme_preferences"
+      ],
+      "sha256": "ebab36e0524dfb14c556c353f2c8a2219073f7ec689d20beb3fa3083952c48b3",
+      "reason": "Covers filtering, keyboard selection and composition, preserving route queries, permission changes, modal isolation and appearance commands."
     }
   ],
   "scope": [

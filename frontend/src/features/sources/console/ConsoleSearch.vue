@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import Icon from '@/components/icons/Icon.vue'
+import { sanitizeSvg } from '@/utils/sanitize'
+import { appearanceModes, useAppearance } from '../useAppearance'
+
+type Page = { path: string; label: string; icon: unknown; iconSvg?: string }
+type Result = { label: string; page: Page } | { label: string; appearance: typeof appearanceModes[number] }
+const props = defineProps<{ sections: { name: string; items: Page[] }[]; collapsed: boolean }>()
+const emit = defineEmits<{ navigate: [path: string] }>()
+const { t } = useI18n()
+const route = useRoute()
+const { mode, setMode } = useAppearance()
+const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+const dialog = ref<HTMLDialogElement>()
+const input = ref<HTMLInputElement>()
+const listId = useId()
+const list = ref<HTMLElement>()
+const open = ref(false)
+const query = ref('')
+const selected = ref(0)
+
+// Extra search terms never introduce destinations or inspect page contents.
+const aliases: Record<string, string> = {
+  '/dashboard': '首页 概览 overview',
+  '/usage': '用量 消费 日志 logs cost',
+  '/keys': '密钥 api key apikey',
+  '/orders': '账单 订单 支付记录 billing history',
+  '/purchase': '充值 余额 topup recharge',
+  '/model-plaza': '模型 价格 models pricing',
+  '/profile': '设置 个人资料 settings account',
+}
+const modeAliases = { light: '浅色 亮色', dark: '深色 暗色 夜间', system: '系统 自动' }
+const groups = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  const matches = (...fields: string[]) => fields.some(field => field.toLowerCase().includes(term))
+  const pages = props.sections.map(section => ({
+    label: t(`nav.sections.${section.name}`),
+    items: section.items.filter(item => {
+      const path = item.path.split('?')[0]
+      return matches(item.label, path, aliases[path] ?? '')
+    }).map(page => ({ page, label: page.label })),
+  }))
+  const appearance = {
+    label: t('nav.appearance'),
+    items: appearanceModes.filter(option => matches(t(option.label), option.key, modeAliases[option.key], t('nav.appearance'), '主题 theme'))
+      .map(option => ({ appearance: option, label: t(option.label) })),
+  }
+  let index = 0
+  return [...pages, appearance].filter(group => group.items.length).map(group => ({
+    label: group.label,
+    items: group.items.map((result: Result) => ({ result, index: index++ })),
+  }))
+})
+const results = computed(() => groups.value.flatMap(group => group.items))
+watch(results, () => {
+  selected.value = 0
+  if (list.value) list.value.scrollTop = 0
+})
+
+function show() {
+  if (!dialog.value || dialog.value.open) return
+  query.value = ''
+  selected.value = 0
+  open.value = true
+  dialog.value.showModal()
+  input.value?.focus()
+}
+
+function choose(result: Result) {
+  dialog.value?.close()
+  if ('page' in result) emit('navigate', result.page.path)
+  else setMode(result.appearance.key)
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing || !results.value.length) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    choose(results.value[selected.value].result)
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const count = results.value.length
+    selected.value = (selected.value + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
+    void nextTick(() => list.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }))
+  }
+}
+
+useEventListener(window, 'keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+      !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+  if (!open.value && document.querySelector('[aria-modal="true"], dialog[open]')) return
+  event.preventDefault()
+  if (event.repeat) return
+  if (open.value) dialog.value?.close()
+  else show()
+})
+</script>
+
+<template>
+  <button type="button" class="console-search" :class="{ compact: collapsed }" :aria-label="t('nav.searchMenu')"
+    :title="collapsed ? t('nav.searchMenu') : undefined" aria-haspopup="dialog" :aria-expanded="open"
+    aria-keyshortcuts="Meta+k Control+k" @click="show">
+    <Icon name="search" size="md" :stroke-width="1.8" />
+    <template v-if="!collapsed">
+      {{ t('common.search') }}…
+      <span class="ml-auto hidden gap-0.5 lg:flex" aria-hidden="true"><kbd>{{ modifier }}</kbd><kbd>K</kbd></span>
+    </template>
+  </button>
+
+  <dialog ref="dialog" class="nav-search" :aria-label="t('nav.searchMenu')" @close="open = false" @click.self="dialog?.close()">
+    <div class="search-panel">
+      <div class="search-field">
+        <Icon name="search" class="shrink-0" />
+        <input ref="input" v-model="query" type="text" autofocus autocomplete="off" spellcheck="false"
+          role="combobox" aria-autocomplete="list" :aria-expanded="open" :aria-label="t('nav.searchMenu')"
+          :aria-controls="listId" :aria-activedescendant="results.length ? `${listId}-${selected}` : undefined"
+          :placeholder="t('nav.searchHint')" @keydown="onKeydown" />
+        <button type="button" class="search-close" :aria-label="t('common.close')" @click="dialog?.close()">
+          <kbd class="hidden sm:block">Esc</kbd><Icon name="x" class="sm:hidden" />
+        </button>
+      </div>
+      <div v-if="open" ref="list" :id="listId" role="listbox" :aria-label="t('nav.searchMenu')" class="search-results">
+        <div v-for="group in groups" :key="group.label" role="group" :aria-label="group.label">
+          <div class="group-title" aria-hidden="true">{{ group.label }}</div>
+          <button v-for="{ result, index } in group.items" :key="'page' in result ? result.page.path : result.appearance.key"
+            :id="`${listId}-${index}`" type="button" tabindex="-1" role="option" :aria-selected="index === selected"
+            @pointermove="selected = index" @mousedown.prevent @click="choose(result)">
+            <template v-if="'page' in result">
+              <span v-if="result.page.iconSvg" class="custom-icon" v-html="sanitizeSvg(result.page.iconSvg)"></span>
+              <component v-else-if="result.page.icon" :is="result.page.icon" class="h-5 w-5" />
+              <Icon v-else name="link" />
+            </template>
+            <Icon v-else :name="result.appearance.icon" />
+            <span class="truncate">{{ result.label }}</span>
+            <span v-if="'page' in result && result.page.path.split('?')[0] === route.path" class="current">{{ t('nav.currentPage') }}</span>
+            <span v-else-if="'appearance' in result && result.appearance.key === mode" class="current">{{ t('nav.currentMode') }}</span>
+            <span v-if="selected === index" class="ml-auto" aria-hidden="true">↵</span>
+          </button>
+        </div>
+        <p v-if="!groups.length" role="status" class="py-10 text-center text-sm">{{ t('nav.noMatches') }}</p>
+      </div>
+      <div class="search-keys" aria-hidden="true">
+        <kbd>↑</kbd><kbd>↓</kbd>{{ t('nav.searchSelect') }}<kbd class="ml-3">↵</kbd>{{ t('nav.searchOpen') }}
+      </div>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+.console-search, .search-field, .search-results button, .search-keys { display: flex; align-items: center; gap: 12px; }
+.console-search {
+  width: 100%; height: 36px; padding: 0 10px; font-size: 14px; font-weight: 500; line-height: 20px;
+  border: 1px solid var(--console-line); border-radius: 8px; color: var(--console-text);
+}
+.console-search:hover, .search-close:hover { background: var(--console-hover); }
+.console-search.compact { height: 40px; justify-content: center; border-color: transparent; }
+kbd {
+  min-width: 20px; padding: 0 4px; line-height: 18px; font-family: inherit; font-size: 11px; text-align: center;
+  color: var(--console-muted); border: 1px solid color-mix(in srgb, var(--console-line) 90%, currentColor); border-radius: 5px;
+}
+:global(body:has(.nav-search[open])) { overflow: hidden; }
+.nav-search {
+  width: min(560px, calc(100vw - 28px)); margin: min(15dvh, 144px) auto auto; padding: 0;
+  color: var(--console-muted); background: var(--console-surface); border: 1px solid var(--console-line);
+  border-radius: 16px; box-shadow: 0 18px 64px rgb(0 0 0 / .18); overflow: hidden;
+}
+.nav-search::backdrop { background: rgb(16 16 20 / .32); backdrop-filter: blur(3px); }
+.search-panel { display: flex; flex-direction: column; max-height: min(584px, 76dvh); }
+.search-field { padding: 14px 18px; border-bottom: 1px solid var(--console-line); }
+.nav-search .search-field input { flex: 1; min-width: 0; color: var(--console-strong); background: transparent; font-size: 16px; outline: none; }
+.search-field input::placeholder { color: var(--console-muted); }
+.search-close { padding: 4px; border-radius: 6px; }
+.search-results { overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px 8px; }
+.search-results > div + div { border-top: 1px solid var(--console-line); margin-top: 6px; }
+.group-title { padding: 10px 12px 5px; font-size: 12px; font-weight: 500; }
+.search-results button { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 9px; text-align: left; font-size: 14px; color: var(--console-text); }
+.search-results button[aria-selected="true"] { background: var(--console-selected); color: var(--console-strong); }
+.search-results button[aria-selected="true"] > :first-child { color: var(--color-primary-700); }
+.dark .search-results button[aria-selected="true"] > :first-child { color: var(--color-primary-400); }
+.custom-icon :deep(svg) { width: 20px; height: 20px; }
+.search-results button > :not(.truncate) { flex-shrink: 0; }
+.current { font-size: 12px; color: var(--console-muted); }
+.search-keys { padding: 10px 20px; gap: 5px; font-size: 12px; border-top: 1px solid var(--console-line); }
+@media (max-width: 639px) {
+  .nav-search { margin-top: 12px; }
+  .search-panel { max-height: calc(100dvh - 26px); }
+  .search-results button { min-height: 44px; }
+  .search-keys { display: none; }
+}
+</style>

@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { palettes, useAppearance } from './useAppearance'
+import { appearanceModes, palettes, useAppearance } from './useAppearance'
 
 const { t } = useI18n()
 const { color, mode, setMode, setColor, storageAvailable } = useAppearance()
-const modes = [
-  { key: 'light', icon: 'sun', label: 'nav.appearanceLight' },
-  { key: 'dark', icon: 'moon', label: 'nav.appearanceDark' },
-  { key: 'system', icon: 'monitor', label: 'nav.appearanceSystem' },
-] as const
 </script>
 
 <template>
@@ -30,7 +25,7 @@ const modes = [
     <fieldset class="mt-2.5">
       <legend class="sr-only">{{ t('nav.appearance') }}</legend>
       <div class="grid grid-cols-[1fr_1fr_1.38fr] gap-0.5 rounded-lg bg-gray-100 p-1 dark:bg-dark-950">
-        <label v-for="option in modes" :key="option.key" class="cursor-pointer">
+        <label v-for="option in appearanceModes" :key="option.key" class="cursor-pointer">
           <input type="radio" class="peer sr-only" name="account-mode" :value="option.key" :checked="mode === option.key" @change="setMode(option.key)" />
           <span class="flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded-md text-[13px] text-gray-600 peer-checked:bg-white peer-checked:font-medium peer-checked:text-gray-900 peer-checked:shadow-sm peer-focus-visible:outline peer-focus-visible:outline-2 dark:text-dark-300 dark:peer-checked:bg-dark-700 dark:peer-checked:text-dark-50">
             <Icon :name="option.icon" size="sm" aria-hidden="true" />{{ t(option.label) }}

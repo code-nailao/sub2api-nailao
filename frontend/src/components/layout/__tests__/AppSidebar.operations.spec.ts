@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   route: { path: '/admin/dashboard' },
   app: {
     sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0,
-    siteName: 'Sources', siteLogo: '', siteVersion: '', publicSettingsLoaded: true,
+    siteName: 'Sources', siteLogo: '', siteVersion: '1.2.3', publicSettingsLoaded: true,
     backendModeEnabled: false, cachedPublicSettings: { custom_menu_items: [] },
     toggleSidebar: vi.fn(), setMobileOpen: vi.fn(),
   },
@@ -25,7 +25,6 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key }),
 }))
-vi.mock('@/features/sources/useAppearance', () => ({ useAppearance: () => ({ isDark: false, toggleTheme: vi.fn() }) }))
 vi.mock('@/utils/featureFlags', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/utils/featureFlags')>(),
   makeSidebarFlag: () => () => false,
@@ -55,6 +54,17 @@ beforeEach(() => {
   state.admin.opsMonitoringEnabled = true
 })
 afterEach(() => { wrapper?.unmount(); vi.clearAllMocks() })
+
+describe('sidebar brand', () => {
+  it.each([true, false])('renders the version badge only for administrators (admin=%s)', admin => {
+    state.auth.isAdmin = admin
+    render()
+    const brand = wrapper.get('.sidebar-brand')
+    expect(brand.get('.sidebar-brand-title').text()).toBe(state.app.siteName)
+    expect(brand.find('version-badge-stub').exists()).toBe(admin)
+    if (admin) expect(brand.get('version-badge-stub').attributes('version')).toBe(state.app.siteVersion)
+  })
+})
 
 describe('image exceptions in operations navigation', () => {
   it('keeps image handling inside the operations group rather than a separate top-level link', async () => {
@@ -114,7 +124,11 @@ describe('user navigation destinations', () => {
     expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/usage')
     expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/keys')
     expect(wrapper.text()).not.toContain('nav.batchImage')
-    await wrapper.get('input[type="search"]').setValue('batchImage')
-    expect(wrapper.get('.sidebar-nav').text()).toBe('nav.noMatches')
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    dialog.showModal = () => { dialog.open = true }
+    await wrapper.get('.console-search').trigger('click')
+    await wrapper.get('[role=combobox]').setValue('batchImage')
+    expect(wrapper.get('[role=status]').text()).toBe('nav.noMatches')
+    expect(wrapper.get('.sidebar-nav').text()).toContain('nav.apiKeys')
   })
 })

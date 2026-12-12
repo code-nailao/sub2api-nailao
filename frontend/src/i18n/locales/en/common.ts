@@ -194,6 +194,11 @@ export default {
   nav: {
     todayUsed: 'Used today',
     searchMenu: 'Search menu',
+    searchHint: 'Search pages or switch appearance…',
+    searchSelect: 'Select',
+    searchOpen: 'Open',
+    currentPage: 'Current page',
+    currentMode: 'Current setting',
     noMatches: 'No matching items',
     sections: {
       workspace: 'Workspace',

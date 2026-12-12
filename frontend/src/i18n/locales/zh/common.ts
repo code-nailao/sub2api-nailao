@@ -194,6 +194,11 @@ export default {
   nav: {
     todayUsed: '今日已用',
     searchMenu: '搜索功能',
+    searchHint: '搜索页面或切换外观…',
+    searchSelect: '选择',
+    searchOpen: '打开',
+    currentPage: '当前页面',
+    currentMode: '当前设置',
     noMatches: '没有匹配的功能',
     sections: {
       workspace: '工作台',

@@ -1,0 +1,90 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import ConsoleSearch from './ConsoleSearch.vue'
+
+const setMode = vi.hoisted(() => vi.fn())
+vi.mock('@/features/sources/useAppearance', async importOriginal => ({
+  ...await importOriginal<typeof import('../useAppearance')>(),
+  useAppearance: () => ({ mode: 'light', setMode }),
+}))
+vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/keys' }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+
+const sections = [
+  { name: 'workspace', items: [
+    { label: 'API Keys', path: '/keys', icon: null },
+    { label: 'Usage', path: '/usage', icon: null },
+    { label: 'Models', path: '/model-plaza?embedded=1', icon: null },
+  ] },
+  { name: 'billing', items: [{ label: 'Store', path: '/custom/shop', icon: null }] },
+]
+
+function render() {
+  const wrapper = mount(ConsoleSearch, { props: { sections, collapsed: false }, attachTo: document.body })
+  // jsdom does not implement the browser dialog or its focus and scroll behavior.
+  const dialog = wrapper.get('dialog').element as HTMLDialogElement
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event('close')) }
+  return wrapper
+}
+let wrapper: ReturnType<typeof render>
+beforeEach(() => { wrapper = render() })
+afterEach(() => { wrapper.unmount(); vi.clearAllMocks() })
+
+function shortcut() {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }))
+  return nextTick()
+}
+
+describe('console navigation search', () => {
+  it('opens on click, matches aliases and paths, and preserves the original query string on selection', async () => {
+    await wrapper.get('.console-search').trigger('click')
+    const input = wrapper.get('[role=combobox]')
+    expect(document.activeElement).toBe(input.element)
+    await input.setValue('  用量 ')
+    expect(wrapper.get('[role=option]').text()).toContain('Usage')
+    await input.setValue('账单')
+    expect(wrapper.findAll('[role=option]')).toHaveLength(0)
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+    await input.setValue('/MODEL-PLAZA')
+    await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('navigate')).toEqual([['/model-plaza?embedded=1']])
+    expect(wrapper.get('.console-search').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('wraps keyboard selection, resets on reopen, and uses the current visible destinations', async () => {
+    await wrapper.setProps({ collapsed: true })
+    await shortcut()
+    const input = wrapper.get('[role=combobox]')
+    for (const el of wrapper.findAll('[role=option]')) el.element.scrollIntoView = vi.fn()
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    expect(wrapper.get('[aria-selected=true]').text()).toContain('nav.appearanceSystem')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.get('[aria-selected=true]').text()).toContain('API Keys')
+    await input.setValue('store')
+    await wrapper.setProps({ sections: sections.slice(0, 1) })
+    expect(wrapper.find('[role=option]').exists()).toBe(false)
+    await shortcut()
+    await shortcut()
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(wrapper.get('[aria-selected=true]').text()).toContain('API Keys')
+  })
+
+  it('leaves existing dialogs alone and applies an appearance command without navigating', async () => {
+    const modal = document.createElement('div')
+    modal.setAttribute('aria-modal', 'true')
+    document.body.append(modal)
+    await shortcut()
+    modal.remove()
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    await shortcut()
+    await wrapper.get('[role=combobox]').setValue('dark')
+    await wrapper.get('[role=option]').trigger('click')
+    expect(setMode).toHaveBeenCalledWith('dark')
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+  })
+})
