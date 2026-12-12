@@ -29,10 +29,11 @@ func (t *idleCloseTransport) CloseIdleConnections() {
 func TestHTTPUpstreamClientCacheClosesIdleConnectionsOutsideLock(t *testing.T) {
 	for _, fingerprint := range []bool{false, true} {
 		t.Run(fmt.Sprintf("fingerprint=%t", fingerprint), func(t *testing.T) {
-			svc := NewHTTPUpstream(&config.Config{Gateway: config.GatewayConfig{
+			svc, ok := NewHTTPUpstream(&config.Config{Gateway: config.GatewayConfig{
 				ConnectionPoolIsolation: config.ConnectionPoolIsolationAccount,
 				MaxUpstreamClients:      3,
 			}}).(*httpUpstreamService)
+			require.True(t, ok)
 			acquire := func(id int64) (*upstreamClientEntry, error) {
 				if fingerprint {
 					return svc.acquireClientWithTLS("", id, 1, &tlsfingerprint.Profile{Name: "test"}, service.HTTPUpstreamProfileDefault)
@@ -76,7 +77,8 @@ func TestHTTPUpstreamClientCacheClosesIdleConnectionsOutsideLock(t *testing.T) {
 }
 
 func BenchmarkHTTPUpstreamClientCacheHit(b *testing.B) {
-	svc := NewHTTPUpstream(nil).(*httpUpstreamService)
+	svc, ok := NewHTTPUpstream(nil).(*httpUpstreamService)
+	require.True(b, ok)
 	entry, err := svc.acquireClient("", 1, 3)
 	if err != nil {
 		b.Fatal(err)
@@ -96,10 +98,11 @@ func BenchmarkHTTPUpstreamClientCacheMiss(b *testing.B) {
 	for _, size := range []int{32, 5000} {
 		for _, load := range []string{"idle", "half-busy", "busy"} {
 			b.Run(fmt.Sprintf("%d/%s", size, load), func(b *testing.B) {
-				svc := NewHTTPUpstream(&config.Config{Gateway: config.GatewayConfig{
+				svc, ok := NewHTTPUpstream(&config.Config{Gateway: config.GatewayConfig{
 					ConnectionPoolIsolation: config.ConnectionPoolIsolationAccount,
 					MaxUpstreamClients:      size,
 				}}).(*httpUpstreamService)
+				require.True(b, ok)
 				lastUsed := time.Now().Add(-time.Minute).UnixNano()
 				for i := 0; i < size; i++ {
 					entry := &upstreamClientEntry{lastUsed: lastUsed + int64(i)}

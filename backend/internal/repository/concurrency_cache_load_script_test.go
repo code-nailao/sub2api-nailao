@@ -19,7 +19,9 @@ func newConcurrencyScriptTestCache(t *testing.T) (*concurrencyCache, int64) {
 	server.SetTime(time.Unix(now, 0))
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	return NewConcurrencyCache(client, 3, 360).(*concurrencyCache), now
+	cache, ok := NewConcurrencyCache(client, 3, 360).(*concurrencyCache)
+	require.True(t, ok)
+	return cache, now
 }
 
 func TestConcurrencyReleaseKeepsOrdinaryAndWaitingTTL(t *testing.T) {

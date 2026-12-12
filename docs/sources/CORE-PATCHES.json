@@ -8761,7 +8761,7 @@
       "features": [
         "concurrency_redis_round_trips"
       ],
-      "sha256": "82957d427da72f7f62d34fb6584cdcf979cf4215d5bc7e9cbbe1ecac38cf1b64",
+      "sha256": "00c7706b9e2dbcd856220f326bbec5afefc45ba0fb631a95a1c6ecba7850f86c",
       "reason": "Checks slot and wait expiry, live leases, index failures, duplicate limits, invalid counters and compatibility with the pipeline fallback."
     },
     {
@@ -8769,7 +8769,7 @@
       "features": [
         "upstream_client_pool_reuse"
       ],
-      "sha256": "c5f63a66c707cef455075f0188640a1f215b28a181351978f3f03c9039349066",
+      "sha256": "617a78e00d307416c80e69e32dea8fa9b6ab62f7dcd4cfa0dc87b95a0c901796",
       "reason": "Checks idle cleanup outside the lock and eviction order for ordinary and TLS clients. Benchmarks cache hits and capacity misses."
     },
     {
