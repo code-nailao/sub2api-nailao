@@ -739,8 +739,9 @@ func (c *concurrencyCache) acquireSlotAndTouchIndex(ctx context.Context, spec sl
 		// Keep go-redis' existing retries of the same request ID. An unknown
 		// result must not trigger another attempt through the old script.
 		// Redis errors raised during a script include a script location.
-		if strings.Contains(err.Error(), "script:") || !(redis.HasErrorPrefix(err, "CROSSSLOT ") ||
-			redis.HasErrorPrefix(err, "NOPERM ") || redis.HasErrorPrefix(err, "unknown command 'eval")) {
+		rejected := redis.HasErrorPrefix(err, "CROSSSLOT ") || redis.HasErrorPrefix(err, "NOPERM ") ||
+			redis.HasErrorPrefix(err, "unknown command 'eval")
+		if !rejected || strings.Contains(err.Error(), "script:") {
 			return false, err
 		}
 	}
