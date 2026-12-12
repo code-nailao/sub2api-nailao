@@ -179,8 +179,7 @@ kbd {
 .group-title { padding: 10px 12px 5px; font-size: 12px; font-weight: 500; }
 .search-results button { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 9px; text-align: left; font-size: 14px; color: var(--console-text); }
 .search-results button[aria-selected="true"] { background: var(--console-selected); color: var(--console-strong); }
-.search-results button[aria-selected="true"] > :first-child { color: var(--color-primary-700); }
-.dark .search-results button[aria-selected="true"] > :first-child { color: var(--color-primary-400); }
+.search-results button[aria-selected="true"] > :first-child { color: var(--console-active-icon); }
 .custom-icon :deep(svg) { width: 20px; height: 20px; }
 .search-results button > :not(.truncate) { flex-shrink: 0; }
 .current { font-size: 12px; color: var(--console-muted); }

@@ -8887,8 +8887,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "aca49542435049e5e987e58c2c0c3e911899c35c87b540fe2195dc1af0d92926",
-      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes."
+      "sha256": "bc10a0aaa3825e43f3c8820892d8b9723e8c46a83bb9b3112fc5ecd8c86e3475",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes. Shares the active theme accent with currentColor SVG wrappers without overwriting user-provided fills or strokes."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
@@ -9051,8 +9051,8 @@
         "user_console_navigation_and_keys",
         "local_theme_preferences"
       ],
-      "sha256": "7a74326bc3ae90de1ecfe4e29947900dec705ad11b257edcb0e5da3157a3f50e",
-      "reason": "Opens a keyboard-accessible page picker from the user sidebar or a shortcut. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance."
+      "sha256": "ad0e7488a9482b71dbb412601b96b3c1ed8d36bddd67ae866b1face952f1da0a",
+      "reason": "Opens a keyboard-accessible page picker from the user sidebar or a shortcut. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance. Uses the same theme accent as the sidebar for the selected native or custom search result."
     },
     {
       "path": "frontend/src/features/sources/console/ConsoleSearch.spec.ts",
@@ -9071,6 +9071,14 @@
       ],
       "sha256": "a768ec53c832b2e98300c3f00b1ed9ea4ce71617029abe550ac344691394f678",
       "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes."
+    },
+    {
+      "path": "frontend/src/features/sources/console/activeIcon.spec.ts",
+      "features": [
+        "user_console_navigation_and_keys"
+      ],
+      "sha256": "03948dd4a847c35c05f41284634050c61a22a727aa9bf9a34946b9f29c1867c9",
+      "reason": "Checks that the active icon rule targets both wrappers and native icons while leaving labels and inactive links unchanged."
     }
   ],
   "scope": [
