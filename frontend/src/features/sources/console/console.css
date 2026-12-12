@@ -201,15 +201,17 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
 .sidebar-tools.flex-col .account-popover { left: calc(100% + 1rem); bottom: 0; margin: 0; max-height: calc(100dvh - 80px); }
 
 /* Two soft highlights follow the actual rounded edge at constant speed. */
-a.console-balance {
+a.console-balance, a.console-wallet {
   --shine: var(--color-primary-500);
   --ink: color-mix(in srgb, var(--color-primary-700) 64%, var(--console-strong));
+}
+.dark :is(a.console-balance, a.console-wallet) { --ink: var(--color-primary-300); }
+a.console-balance {
   position: relative;
   border-color: color-mix(in srgb, var(--shine) 24%, var(--console-line));
   box-shadow: 0 1px 6px color-mix(in srgb, var(--shine) 9%, transparent);
   transition: background-color .2s ease, box-shadow .2s ease, color .2s ease, transform .15s ease;
 }
-.dark a.console-balance { --ink: var(--color-primary-300); }
 a.console-balance:is(:hover, :focus-visible) {
   background-color: color-mix(in srgb, var(--shine) 9%, var(--console-summary));
   box-shadow: 0 1px 9px color-mix(in srgb, var(--shine) 17%, transparent);

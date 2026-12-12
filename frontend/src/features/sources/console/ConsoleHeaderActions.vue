@@ -26,7 +26,7 @@ const orbitDelay = `${-performance.now() - 1500}ms`
     <AnnouncementBell class="console-bell" />
     <button type="button" class="console-mode flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
       :aria-label="switchLabel" :title="switchLabel" @click="toggleTheme">
-      <Icon :name="isDark ? 'moon' : 'sun'" size="lg" :stroke-width="1.8" aria-hidden="true" />
+      <Icon :name="isDark ? 'moon' : 'sun'" size="md" aria-hidden="true" />
     </button>
     <component
       :is="recharge ? 'router-link' : 'span'"
@@ -37,7 +37,7 @@ const orbitDelay = `${-performance.now() - 1500}ms`
     >
       <span v-if="recharge" class="balance-trail" aria-hidden="true" :style="{ '--orbit-delay': orbitDelay }" />
       <svg aria-hidden="true" class="wallet-icon h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
         <path d="M19 7V4.5A1.5 1.5 0 0 0 17.5 3H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v2.5m0 5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5" />
         <path d="M17.5 11.5H22v5h-4.5a2.5 2.5 0 0 1 0-5Z" />
       </svg>
@@ -55,11 +55,9 @@ const orbitDelay = `${-performance.now() - 1500}ms`
 </template>
 
 <style scoped>
-.console-mode, .console-bell :deep(button:not(.text-blue-600)) { color: var(--console-text); }
+.console-mode, .console-bell :deep(button:not(.text-blue-600)) { color: var(--console-muted); }
 .console-mode:hover, .console-bell :deep(button:hover) { background: var(--console-hover); }
-.console-bell :deep(button > svg) { width: 22px; height: 22px; stroke-width: 1.8; }
 .console-wallet {
-  --shine: #45c77c;
   --trail-radius: 8px;
   --trail-width: 72px;
   --trail-height: 30px;
@@ -80,15 +78,14 @@ const orbitDelay = `${-performance.now() - 1500}ms`
   font-variant-numeric: tabular-nums;
 }
 .wallet-icon { color: var(--console-muted); }
-.dark .console-wallet { --shine: #42c994; }
 a.console-wallet {
-  border-color: color-mix(in srgb, var(--shine) 44%, var(--console-line));
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--shine) 12%, transparent);
+  border-color: color-mix(in srgb, var(--shine) 32%, var(--console-line));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--shine) 9%, transparent);
 }
 a.console-wallet:is(:hover, :focus-visible) {
-  background-color: color-mix(in srgb, var(--shine) 9%, var(--console-page));
+  background-color: color-mix(in srgb, var(--shine) 9%, var(--console-summary));
   border-color: color-mix(in srgb, var(--shine) 68%, var(--console-line));
-  color: color-mix(in srgb, var(--shine) 30%, var(--console-strong));
+  color: var(--ink);
 }
 a.console-wallet:is(:hover, :focus-visible) .wallet-icon { color: inherit; }
 .wallet-breakdown {

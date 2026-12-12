@@ -8887,8 +8887,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "ba16b9be5808588654dca20b57133efe0fa054e16e90eba4666cc4a2706acdc3",
-      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages."
+      "sha256": "aca49542435049e5e987e58c2c0c3e911899c35c87b540fe2195dc1af0d92926",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
@@ -9069,8 +9069,8 @@
         "local_theme_preferences",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "afdff4680623676fad661f1ee02981a1ac95dda572ac2aaf89eb8ce1be966c8a",
-      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available."
+      "sha256": "a768ec53c832b2e98300c3f00b1ed9ea4ce71617029abe550ac344691394f678",
+      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes."
     }
   ],
   "scope": [
