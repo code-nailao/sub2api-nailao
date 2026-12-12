@@ -5,7 +5,7 @@ export const tokenParts = [
   { key: 'input_tokens', label: 'dashboard.input', light: '#2563eb', dark: '#60a5fa' },
   { key: 'output_tokens', label: 'dashboard.output', light: '#059669', dark: '#34d399' },
   { key: 'cache_creation_tokens', label: 'dashboard.cacheWrite', light: '#b45309', dark: '#fbbf24' },
-  { key: 'cache_read_tokens', label: 'usage.cacheReadTokensLabel', light: '#7c3aed', dark: '#a78bfa' },
+  { key: 'cache_read_tokens', label: 'usage.cacheReadTokensLabel', light: '#0891b2', dark: '#22d3ee' },
 ] as const
 
 export type TokenPart = typeof tokenParts[number]['key']

@@ -7,7 +7,7 @@
           :key="key"
           type="button"
           :aria-pressed="metric === key"
-          @click="metric = key; focusPart = null"
+          @click="metric = key; selectPart(null)"
         >{{ t(label) }}</button>
       </div>
       <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('dashboard.timeRange')">
@@ -50,21 +50,24 @@
           </div>
         </div>
         <div v-if="trend.length" class="flex h-56 flex-col">
-          <div class="relative min-h-0 flex-1">
-            <Line :data="chartData" :options="options" :aria-label="`${t(metrics[metric])} · ${metricLabel}`" />
-          </div>
           <div v-if="metric === 'details'" class="token-legend" role="group" :aria-label="t('dashboard.tokenDetails')">
             <button
               v-for="part in parts" :key="part.key" type="button"
-              class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-700"
+              :class="{ 'is-muted': focused && focusPart !== part.key }"
               :aria-pressed="focusPart === part.key"
               :title="`${formatNumberLocaleString(part.total)} · ${focusPart === part.key ? t('dashboard.showAllTokens') : t('dashboard.showOnly', { label: part.name })}`"
-              @click="focusPart = focusPart === part.key ? null : part.key"
+              @click="selectPart(focusPart === part.key ? null : part.key)"
             >
-              <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: part.color }" aria-hidden="true" />
+              <span class="legend-dot" :style="{ color: part.color }" aria-hidden="true" />
               {{ part.name }}
-              <span class="font-medium tabular-nums text-gray-900 dark:text-dark-100">{{ formatCompactNumber(part.total) }}</span>
             </button>
+            <button type="button" :aria-pressed="showHitRate" :class="{ 'is-muted': !showHitRate }" @click="showHitRate = !showHitRate">
+              <span class="legend-dash" :style="{ color: rateColor }" aria-hidden="true" />
+              {{ t('usage.cacheHitRate') }}
+            </button>
+          </div>
+          <div class="relative min-h-0 flex-1">
+            <Line :data="chartData" :options="options" :aria-label="`${t(metrics[metric])} · ${metricLabel}`" />
           </div>
         </div>
         <div v-else class="placeholder">
@@ -109,10 +112,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CategoryScale, Chart, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartOptions } from 'chart.js'
+import { CategoryScale, Chart, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartData, type ChartOptions } from 'chart.js'
 import { Line } from 'vue-chartjs'
 import type { UsageDashboardSnapshotV2Response } from '@/api/usage'
 import type { ModelStat } from '@/types'
+import { cacheHitPercent } from '@/features/sources/usage/cacheHitRate'
 import { tokenBreakdown, tokenParts, type TokenPart } from '@/features/sources/console/dashboard/tokens'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
@@ -148,6 +152,15 @@ function applyRange(range: { startDate: string; endDate: string }) {
 const metrics = { total_tokens: 'dashboard.totalUsage', details: 'dashboard.tokenDetails', actual_cost: 'dashboard.spending' }
 const metric = ref<keyof typeof metrics>('total_tokens')
 const focusPart = ref<TokenPart | null>(null)
+const showHitRate = ref(true)
+const rateVisible = computed(() => metric.value === 'details' && showHitRate.value)
+const rateColor = computed(() => isDark.value ? '#b49bff' : '#7352c6')
+
+function selectPart(key: TokenPart | null) {
+  focusPart.value = key
+  showHitRate.value = key === null
+}
+
 const trend = computed(() => props.snapshot?.trend ?? [])
 const parts = computed(() => tokenParts.map(part => ({
   key: part.key,
@@ -182,31 +195,52 @@ function formatValue(value: number, exact = false) {
   return exact ? formatNumberLocaleString(value) : formatCompactNumber(value)
 }
 
-const chartData = computed(() => {
+const chartData = computed<ChartData<'line'>>(() => {
   const accent = resolvePalette(color.value).colors[isDark.value ? 400 : 600]
+  const details = metric.value === 'details'
+  const showPoints = trend.value.length <= (details ? 28 : 14)
   const series = showBreakdown.value ? parts.value : [
     { key: valueKey.value, name: metricLabel.value, color: focused.value?.color ?? accent },
   ]
-  return {
-    labels: trend.value.map(point => point.date),
-    datasets: series.map(item => ({
-      label: item.name,
-      data: trend.value.map(point => point[item.key] ?? 0),
-      borderColor: item.color,
-      backgroundColor: `${item.color}1a`,
-      pointBackgroundColor: item.color,
-      borderWidth: 2,
-      pointRadius: trend.value.length <= 14 ? 3 : 0,
-      pointHoverRadius: 4,
-      fill: !showBreakdown.value,
-      cubicInterpolationMode: 'monotone' as const,
-    })),
+  const points = {
+    borderWidth: 2,
+    pointRadius: showPoints ? (details ? 2.5 : 3) : 0,
+    pointHoverRadius: 4,
+    cubicInterpolationMode: 'monotone' as const,
   }
+  const surface = isDark.value ? '#1f1f20' : '#fcfcfd'
+  const datasets: ChartData<'line'>['datasets'] = series.map(item => ({
+    ...points,
+    label: item.name,
+    yAxisID: 'y',
+    data: trend.value.map(point => point[item.key] ?? 0),
+    borderColor: item.color,
+    backgroundColor: `${item.color}${details ? '24' : '1a'}`,
+    pointBorderColor: item.color,
+    pointBackgroundColor: details ? surface : item.color,
+    fill: true,
+  }))
+  if (rateVisible.value) {
+    datasets.push({
+      ...points,
+      label: t('usage.cacheHitRate'),
+      data: trend.value.map(cacheHitPercent),
+      yAxisID: 'yPercent',
+      borderDash: [5, 4],
+      borderColor: rateColor.value,
+      backgroundColor: rateColor.value,
+      pointBackgroundColor: surface,
+      pointBorderColor: rateColor.value,
+      fill: false,
+    })
+  }
+  return { labels: trend.value.map(point => point.date), datasets }
 })
 
 const options = computed<ChartOptions<'line'>>(() => {
   const text = isDark.value ? '#acacaf' : '#68686b'
   const currency = metric.value === 'actual_cost'
+  const grid = isDark.value ? '#ffffff18' : '#0000000f'
   return {
     responsive: true,
     maintainAspectRatio: false,
@@ -214,10 +248,16 @@ const options = computed<ChartOptions<'line'>>(() => {
     interaction: { mode: 'index', intersect: false },
     plugins: {
       legend: { display: false },
+      filler: { drawTime: 'beforeDatasetsDraw' },
       tooltip: {
-        displayColors: showBreakdown.value,
+        displayColors: showBreakdown.value || rateVisible.value,
         callbacks: {
-          label: context => context.parsed.y == null ? '' : `${context.dataset.label}  ${formatValue(context.parsed.y, true)}`,
+          label: context => {
+            const value = context.parsed.y
+            if (value == null) return ''
+            const formatted = context.dataset.yAxisID === 'yPercent' ? `${value.toFixed(1)}%` : formatValue(value, true)
+            return `${context.dataset.label}  ${formatted}`
+          },
           afterBody: items => {
             if (metric.value !== 'total_tokens' || !items.length) return ''
             const point = trend.value[items[0].dataIndex]
@@ -229,7 +269,7 @@ const options = computed<ChartOptions<'line'>>(() => {
     scales: {
       x: {
         border: { display: false },
-        grid: { display: false },
+        grid: { display: metric.value === 'details', color: grid },
         ticks: {
           color: text, maxTicksLimit: 7, maxRotation: 0, autoSkipPadding: 12,
           callback(value) {
@@ -241,11 +281,20 @@ const options = computed<ChartOptions<'line'>>(() => {
       y: {
         beginAtZero: true,
         border: { display: false },
-        grid: { color: isDark.value ? '#ffffff18' : '#0000000f' },
+        grid: { color: grid },
         ticks: {
           color: text, maxTicksLimit: 6, precision: currency ? undefined : 0,
           callback: value => currency ? `$${value}` : formatCompactNumber(Number(value)),
         },
+      },
+      yPercent: {
+        display: rateVisible.value,
+        position: 'right',
+        min: 0,
+        max: 100,
+        grid: { drawOnChartArea: false },
+        border: { display: false },
+        ticks: { color: rateColor.value, stepSize: 20, callback: value => `${value}%` },
       },
     },
   }
@@ -256,17 +305,25 @@ const options = computed<ChartOptions<'line'>>(() => {
 .dashboard-segments { @apply inline-flex shrink-0 rounded-lg bg-gray-100 p-1 dark:bg-dark-700/60; }
 .dashboard-segments button { @apply min-h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[13px] sm:px-3 font-medium text-gray-500 hover:text-gray-900 dark:text-dark-400 dark:hover:text-white; }
 .dashboard-segments button[aria-pressed="true"] { @apply bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-400; }
-.token-legend { @apply mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1; }
-.token-legend button[aria-pressed="true"] { @apply bg-gray-100 text-gray-900 dark:bg-dark-700 dark:text-white; }
-/* Keep the chart height stable when labels and amounts change on narrow screens. */
+.token-legend { @apply mb-2 flex flex-wrap items-center justify-center gap-x-2; }
+.token-legend button {
+  @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1 text-xs text-gray-600 hover:bg-gray-100 dark:text-dark-300 dark:hover:bg-dark-700;
+}
+.token-legend .is-muted { @apply opacity-60; }
+.legend-dot {
+  width: .6875rem;
+  height: .6875rem;
+  border: 1.5px solid;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.legend-dash { width: 1rem; border-top: 2px dashed; }
 .trend-panel { container-type: inline-size; }
-@container (max-width: 32rem) {
-  .token-legend { display: grid; grid-template-columns: repeat(2, auto); column-gap: 1rem; }
-  .token-legend button > :last-child { margin-left: auto; }
+@container (max-width: 30rem) {
+  .token-legend { column-gap: .25rem; }
+  .token-legend button { padding-inline: .25rem; }
 }
 @container (max-width: 19rem) {
-  .token-legend { column-gap: .5rem; }
-  .token-legend button { gap: .25rem; padding-inline: .125rem; }
   .trend-heading { column-gap: .25rem; }
   .trend-heading strong { font-size: 1rem; }
 }

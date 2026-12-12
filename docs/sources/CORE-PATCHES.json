@@ -6167,8 +6167,8 @@
       "features": [
         "admin_cache_display"
       ],
-      "sha256": "ef74fc6596bb3ee5950d0ccce534df6a1034b745c26659d31713b14cb201f97a",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings."
+      "sha256": "1da0bc5c664f793bc2b4b34b6335caa55bfbc8a7b8a86b1e482380cce2dc8ed8",
+      "reason": "Shows cache hits as a percentage of prompt tokens using the same calculation as the dashboard. Keeps one decimal place and a dash for unavailable values in the usage table."
     },
     {
       "path": "frontend/src/features/sources/usage/__tests__/CacheHitRateCell.spec.ts",
@@ -9108,8 +9108,8 @@
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "d8018da89a7c9f1a14b44a7dca9698fadf514e20b9ecc6bea5da90321bec4c79",
-      "reason": "Uses one dashboard snapshot for a theme-aware usage trend and ranked model shares. Defaults to total tokens with request counts in tooltips. Links a selectable four-part token breakdown to the trend and model ranking, keeps actual charges last and retains range validation, interval controls and retries."
+      "sha256": "1f61309bc03dadffb8f1719cd3a6d10097f1989422cc0385c44fda3cb1ed00f4",
+      "reason": "Uses one snapshot for the theme-aware trend and model ranking. Defaults to total tokens, keeps spending last and retains range validation, interval controls and section retries. Shows four filled token series with a top legend and an independent dashed cache hit percentage on the right axis. Selecting a token category updates the model ranking."
     },
     {
       "path": "frontend/src/components/user/dashboard/UserDashboardQuickActions.vue",
@@ -9204,16 +9204,25 @@
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "d95721bde7b42a6a9f211760d5465084b9b8a01757ebe2e7f79f11aebe9d68f6",
-      "reason": "Covers overview placeholders, section retries, token-first ordering, linked token series and model shares, zero usage, cache-inclusive recent calls, actual costs and theme changes, date synchronization, stale responses, lazy quotas and simple-mode actions."
+      "sha256": "c039f53a3178e3f202f76061a4789fc7f9f9a8251e29aab5795c6240cfad0c5e",
+      "reason": "Covers overview placeholders, retries, metric order, filled token series, model shares, theme changes, selection and independent percentage-axis visibility. Checks cache hit precision and missing data, recent calls, actual costs, date changes, stale responses, lazy quotas and simple mode."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/tokens.ts",
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "ada2d9f29714bac2dd9906763e21ca3479781c53b017b70a2f6d31769bb10aad",
-      "reason": "Shares input, output, cache write and cache read fields, series colors and detailed counts between the dashboard trend, model ranking and recent calls. Excludes cache duration subtotals from the sum."
+      "sha256": "63b066d0e207d1129f8321f8500f96704524b0545c7e3f68a07eab835bfc0735",
+      "reason": "Shares the four disjoint token categories, detailed counts and series colors across trends, rankings and recent calls. Uses cyan for cache reads to distinguish them from the cache hit rate. Excludes cache duration subtotals from the sum."
+    },
+    {
+      "path": "frontend/src/features/sources/usage/cacheHitRate.ts",
+      "features": [
+        "admin_cache_display",
+        "user_dashboard_overview"
+      ],
+      "sha256": "2f0b63166b578f31b323cb38b0471d24616da9f180744ef4257c9929e060797d",
+      "reason": "Computes the percentage of prompt tokens served by cache for the dashboard and usage table. Excludes output and returns null for missing or invalid counts and empty prompts."
     }
   ],
   "scope": [

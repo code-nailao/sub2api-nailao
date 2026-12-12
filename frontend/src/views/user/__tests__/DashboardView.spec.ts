@@ -40,6 +40,8 @@ const fresh = { items: [call] }
 const quotaResult = { platform_quotas: [{ platform: 'sample', weekly_limit_usd: 0 }] }
 const refresh = '[aria-label="common.refresh"]'
 const disclosure = '[aria-controls="dashboard-platforms"]'
+const metricButtons = '[aria-label="dashboard.metric"] button'
+const tokenLegend = '[aria-label="dashboard.tokenDetails"] button'
 
 function deferred() {
   let resolve!: (value: unknown) => void
@@ -93,14 +95,16 @@ describe('用户仪表盘', () => {
   it('总用量默认取总 Token，明细联动排行，最后一项消费按实际扣费排列', async () => {
     const view = render()
     await flushPromises()
-    const buttons = view.findAll('[aria-label="dashboard.metric"] button')
+    const buttons = view.findAll(metricButtons)
     const chart = view.getComponent(Line)
     const series = () => chart.props('data').datasets
+    const percentAxis = () => chart.props('options').scales.yPercent
     const top = () => view.get('ol li').text()
     const total = () => view.get('section strong').text()
     expect(buttons.map(button => button.text())).toEqual(['dashboard.totalUsage', 'dashboard.tokenDetails', 'dashboard.spending'])
     expect(buttons.map(button => button.attributes('aria-pressed'))).toEqual(['true', 'false', 'false'])
     expect(series()).toMatchObject([{ label: 'usage.totalTokens', data: [600] }])
+    expect(percentAxis().display).toBe(false)
     expect(total()).toBe('600')
     expect(chart.props('options').plugins.tooltip.callbacks.afterBody([{ dataIndex: 0 }])).toContain('11')
     expect(top()).toContain('alpha')
@@ -108,13 +112,22 @@ describe('用户仪表盘', () => {
     expect(top()).not.toContain('$')
 
     await buttons[1].trigger('click')
-    expect(series()).toMatchObject([
-      { label: 'dashboard.input', data: [300] }, { label: 'dashboard.output', data: [115] },
-      { label: 'dashboard.cacheWrite', data: [35] }, { label: 'usage.cacheReadTokensLabel', data: [150] },
-    ])
+    const details = [
+      { label: 'dashboard.input', data: [300], fill: true },
+      { label: 'dashboard.output', data: [115], fill: true },
+      { label: 'dashboard.cacheWrite', data: [35], fill: true },
+      { label: 'usage.cacheReadTokensLabel', data: [150], fill: true },
+      {
+        label: 'usage.cacheHitRate', yAxisID: 'yPercent', fill: false,
+        borderDash: expect.arrayContaining([expect.any(Number)]),
+        data: [expect.closeTo(150 / (300 + 35 + 150) * 100, 10)],
+      },
+    ]
+    expect(series()).toHaveLength(5)
+    expect(series()).toMatchObject(details)
     expect(total()).toBe('600')
     expect(view.get('ol li').get('[title*="dashboard.cacheWrite"]').attributes('title')).toContain('dashboard.cacheWrite: 20')
-    const output = view.findAll('[aria-label="dashboard.tokenDetails"] button')[1]
+    const output = view.findAll(tokenLegend)[1]
     await output.trigger('click')
     expect(output.attributes('aria-pressed')).toBe('true')
     expect(series()).toMatchObject([{ label: 'dashboard.output', data: [115] }])
@@ -122,21 +135,89 @@ describe('用户仪表盘', () => {
     expect(top()).toContain('beta')
     expect(top()).toContain('69.6%')
     await output.trigger('click')
-    expect(series()).toHaveLength(4)
+    expect(series()).toMatchObject(details)
     expect(top()).toContain('alpha')
     await output.trigger('click')
     await buttons[2].trigger('click')
     expect(series()).toMatchObject([{ label: 'dashboard.actualCharge', data: [0.4] }])
+    expect(percentAxis().display).toBe(false)
     expect(total()).toBe('$0.4000')
     expect(top()).toContain('gamma')
     expect(top()).toContain('$0.3000')
     expect(top()).toContain('75.0%')
     expect(view.findAll('ol li')[2].text()).toContain('$0.0000')
     await buttons[1].trigger('click')
-    expect(series()).toHaveLength(4)
+    expect(series()).toMatchObject(details)
+    expect(percentAxis().display).toBe(true)
     expect(snapshot.models.map(model => model.model)).toEqual(['alpha', 'beta', 'gamma'])
     expect(api.getDashboardSnapshotV2).toHaveBeenCalledOnce()
     expect(api.query).toHaveBeenCalledOnce()
+  })
+
+  it('命中率按各时段的输入和缓存计算，区分零命中和数据缺失，仅在提示中舍入', async () => {
+    api.getDashboardSnapshotV2.mockResolvedValueOnce({
+      ...snapshot,
+      trend: [
+        { date: '2025-02-02', input_tokens: 1, cache_creation_tokens: 1, cache_read_tokens: 4, output_tokens: 6, total_tokens: 12 },
+        { date: '2025-02-03', input_tokens: 0, cache_creation_tokens: 1, cache_read_tokens: 0 },
+        { date: '2025-02-04', input_tokens: 0, cache_creation_tokens: 0, cache_read_tokens: 0, output_tokens: 6 },
+        { date: '2025-02-05', cache_creation_tokens: 1, cache_read_tokens: 4 },
+        { date: '2025-02-06', input_tokens: 1, cache_read_tokens: 4 },
+        { date: '2025-02-07', input_tokens: 1, cache_creation_tokens: 1 },
+      ],
+    })
+    const view = render()
+    await flushPromises()
+    await view.findAll(metricButtons)[1].trigger('click')
+    const chart = view.getComponent(Line)
+    const rate = chart.props('data').datasets[4]
+    const { scales, plugins } = chart.props('options')
+    expect(rate.data).toEqual([expect.closeTo(4 / 6 * 100, 10), 0, null, null, null, null])
+    expect(scales.yPercent).toMatchObject({ display: true, position: 'right', min: 0, max: 100 })
+    expect(scales.yPercent.ticks.callback(100)).toBe('100%')
+    const tooltip = (dataIndex: number) => plugins.tooltip.callbacks.label({
+      dataset: rate, dataIndex, parsed: { y: rate.data[dataIndex] }, raw: rate.data[dataIndex],
+    })
+    expect(tooltip(0)).toContain('66.7%')
+    expect(tooltip(1)).toContain('0.0%')
+    expect(tooltip(2)).toBe('')
+  })
+
+  it('命中率图例独立切换，不影响总量和排行，单选任一分类时隐藏，恢复全部时重现', async () => {
+    const view = render()
+    await flushPromises()
+    await view.findAll(metricButtons)[1].trigger('click')
+    const chart = view.getComponent(Line)
+    const series = () => chart.props('data').datasets
+    const all = series()
+    const ranking = view.get('ol').text()
+    const legend = view.findAll<HTMLButtonElement>(tokenLegend)
+    expect(legend).toHaveLength(5)
+    for (const button of legend) expect(button.element).toMatchObject({ tabIndex: 0, disabled: false })
+    const rate = legend[4]
+    expect(rate.text()).toContain('usage.cacheHitRate')
+    const expectRateVisible = (visible: boolean) => {
+      expect(rate.attributes('aria-pressed')).toBe(String(visible))
+      expect(chart.props('options').scales.yPercent.display).toBe(visible)
+    }
+    expectRateVisible(true)
+    await rate.trigger('click')
+    expectRateVisible(false)
+    expect(series()).toEqual(all.slice(0, 4))
+    expect(view.get('section strong').text()).toBe('600')
+    expect(view.get('ol').text()).toBe(ranking)
+    await rate.trigger('click')
+    expectRateVisible(true)
+    expect(series()).toEqual(all)
+
+    for (const [index, part] of legend.slice(0, 4).entries()) {
+      await part.trigger('click')
+      expectRateVisible(false)
+      expect(series()).toMatchObject([{ label: all[index].label, data: all[index].data }])
+      await part.trigger('click')
+      expectRateVisible(true)
+      expect(series()).toEqual(all)
+    }
   })
 
   it('明细切换到无用量的缓存项，排行和曲线显示零值', async () => {
@@ -146,8 +227,8 @@ describe('用户仪表盘', () => {
     })
     const view = render()
     await flushPromises()
-    await view.findAll('[aria-label="dashboard.metric"] button')[1].trigger('click')
-    await view.findAll('[aria-label="dashboard.tokenDetails"] button')[3].trigger('click')
+    await view.findAll(metricButtons)[1].trigger('click')
+    await view.findAll(tokenLegend)[3].trigger('click')
     expect(view.getComponent(Line).props('data').datasets[0].data).toEqual([0])
     expect(view.get('section strong').text()).toBe('0')
     expect(view.findAll('ol li').every(item => item.text().includes('0.0%'))).toBe(true)
@@ -190,6 +271,15 @@ describe('用户仪表盘', () => {
       expect(series().borderColor).toBe(resolvePalette('orange').colors[400])
       expect(series().backgroundColor).toContain(series().borderColor)
       expect(ticks()).not.toBe(lightText)
+
+      await view.findAll(metricButtons)[1].trigger('click')
+      const rateColor = () => line.props('data').datasets[4].borderColor
+      const darkFill = series().backgroundColor
+      const darkRate = rateColor()
+      theme.setMode('light')
+      await nextTick()
+      expect(series().backgroundColor).not.toBe(darkFill)
+      expect(rateColor()).not.toBe(darkRate)
       expect(api.getDashboardSnapshotV2).toHaveBeenCalledOnce()
     } finally {
       theme.setMode(initial.mode)
