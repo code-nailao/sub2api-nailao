@@ -5,10 +5,12 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/ent/redeemcode"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/suite"
@@ -88,6 +90,49 @@ func (s *RedeemCodeRepoSuite) TestCreateBatch() {
 	got2, err := s.repo.GetByCode(s.ctx, "BATCH-2")
 	s.Require().NoError(err)
 	s.Require().Equal(float64(20), got2.Value)
+}
+
+func (s *RedeemCodeRepoSuite) TestCreateBatchThousand() {
+	codes := make([]service.RedeemCode, 1000)
+	expires := time.Now().UTC().Add(24 * time.Hour)
+	for i := range codes {
+		codes[i] = service.RedeemCode{
+			Code: fmt.Sprintf("TEST-BATCH-%04d", i), Type: service.RedeemTypeBalance,
+			Value: 5, Status: service.StatusUnused, ExpiresAt: &expires,
+		}
+	}
+	s.Require().NoError(s.repo.CreateBatch(s.ctx, codes))
+	rows, err := s.client.RedeemCode.Query().Where(redeemcode.CodeHasPrefix("TEST-BATCH-")).All(s.ctx)
+	s.Require().NoError(err)
+	s.Require().Len(rows, len(codes))
+	byID := make(map[int64]*dbent.RedeemCode, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	for _, code := range codes {
+		row := byID[code.ID]
+		s.Require().NotNil(row)
+		s.Require().Equal(code.Code, row.Code)
+		s.Require().WithinDuration(row.CreatedAt, code.CreatedAt, time.Microsecond)
+		s.Require().NotNil(row.ExpiresAt)
+		s.Require().WithinDuration(expires, *row.ExpiresAt, time.Microsecond)
+	}
+}
+
+func (s *RedeemCodeRepoSuite) TestCreateBatchDuplicateIsAtomic() {
+	// Use the standalone client: a wrapping test transaction would mask partial writes.
+	ctx := context.Background()
+	client := testEntClient(s.T())
+	repo := NewRedeemCodeRepository(client)
+	code := service.RedeemCode{Code: "TEST-BATCH-DUP", Type: service.RedeemTypeBalance, Value: 5, Status: service.StatusUnused}
+	codes := []service.RedeemCode{code, code}
+	s.T().Cleanup(func() {
+		_, _ = client.RedeemCode.Delete().Where(redeemcode.CodeEQ(code.Code)).Exec(ctx)
+	})
+	s.Require().Error(repo.CreateBatch(ctx, codes))
+	s.Require().Zero(codes[0].ID)
+	_, err := repo.GetByCode(ctx, code.Code)
+	s.Require().ErrorIs(err, service.ErrRedeemCodeNotFound)
 }
 
 func (s *RedeemCodeRepoSuite) TestGetByID_NotFound() {

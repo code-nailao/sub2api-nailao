@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ func NewRedeemHandler(adminService service.AdminService, redeemService *service.
 
 // GenerateRedeemCodesRequest represents generate redeem codes request
 type GenerateRedeemCodesRequest struct {
-	Count         int        `json:"count" binding:"required,min=1,max=100"`
+	Count         int        `json:"count" binding:"required,min=1,max=1000"`
 	Type          string     `json:"type" binding:"required,oneof=balance concurrency subscription invitation"`
 	Value         float64    `json:"value"`
 	GroupID       *int64     `json:"group_id"`      // 订阅类型必填
@@ -142,7 +143,8 @@ func (h *RedeemHandler) Generate(c *gin.Context) {
 		return
 	}
 
-	executeAdminIdempotentJSON(c, "admin.redeem_codes.generate", req, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
+	var generated []dto.AdminRedeemCode
+	executeAdminIdempotentJSONWithResponse(c, "admin.redeem_codes.generate", req, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
 		codes, execErr := h.adminService.GenerateRedeemCodes(ctx, &service.GenerateRedeemCodesInput{
 			Count:        req.Count,
 			Type:         req.Type,
@@ -155,11 +157,43 @@ func (h *RedeemHandler) Generate(c *gin.Context) {
 			return nil, execErr
 		}
 
-		out := make([]dto.AdminRedeemCode, 0, len(codes))
+		generated = make([]dto.AdminRedeemCode, len(codes))
 		for i := range codes {
-			out = append(out, *dto.RedeemCodeFromServiceAdmin(&codes[i]))
+			generated[i] = *dto.RedeemCodeFromServiceAdmin(&codes[i])
 		}
-		return out, nil
+		if len(generated) == 0 || c.GetHeader("Idempotency-Key") == "" {
+			return generated, nil
+		}
+		// 1,000 full DTOs exceed the 64 KiB replay limit. Store shared fields once,
+		// keeping the existing masked-code semantics for idempotent replays.
+		common := generated[0]
+		common.Code = "***"
+		ids := make([]int64, len(codes))
+		created := make([]time.Time, len(codes))
+		for i := range codes {
+			ids[i], created[i] = codes[i].ID, codes[i].CreatedAt
+		}
+		return gin.H{"common": common, "ids": ids, "created": created}, nil
+	}, func(data any) any {
+		if generated != nil {
+			return generated
+		}
+		receipt, ok := data.(map[string]any)
+		if !ok {
+			return data // Existing receipts contain the full redacted array.
+		}
+		common, _ := receipt["common"].(map[string]any)
+		ids, _ := receipt["ids"].([]any)
+		created, _ := receipt["created"].([]any)
+		if common == nil || len(ids) != len(created) {
+			return data
+		}
+		out := make([]map[string]any, len(ids))
+		for i := range ids {
+			out[i] = maps.Clone(common)
+			out[i]["id"], out[i]["created_at"] = ids[i], created[i]
+		}
+		return out
 	})
 }
 

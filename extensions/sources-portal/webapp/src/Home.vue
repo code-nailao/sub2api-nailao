@@ -60,15 +60,7 @@
         </div>
 
         <div class="flex items-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            class="rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-white"
-            :title="isDark ? t('home.switchToLight') : t('home.switchToDark')"
-            @click="toggleTheme"
-          >
-            <Icon v-if="isDark" name="sun" size="sm" />
-            <Icon v-else name="moon" size="sm" />
-          </button>
+          <ModeMenu :icon="Icon" />
           <a
             :href="dashboardTarget"
             target="_top"
@@ -605,6 +597,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
+import ModeMenu from "../../../sources-brand/ModeMenu.vue";
 import PricingPlaza from "./PricingPlaza.vue";
 import { appearance } from "../../../sources-brand/appearance";
 import { useScrollReveal } from "./useScrollReveal";
@@ -719,7 +712,6 @@ const statusLinkBinding = computed(() =>
 function openWelfare() {
   window.open(mainURL(props.config.welfare_path), "_top");
 }
-function toggleTheme() { theme.toggleDark(); }
 const sectionRevealClass = (visible: boolean) =>
   visible ? "home-reveal-visible" : "home-reveal-hidden";
 const itemRevealClass = (visible: boolean, index: number) => [
