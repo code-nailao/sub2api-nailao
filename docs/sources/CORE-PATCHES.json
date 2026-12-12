@@ -5508,10 +5508,11 @@
       "path": "frontend/src/components/layout/AppHeader.vue",
       "features": [
         "studio_compact_host_shell",
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "local_theme_preferences"
       ],
-      "sha256": "996239f367526554ebcd0f29111c475d05ed56a80a17b902413e77ed1bbb812c",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Shows the balance and model shortcut in the header when the corresponding sidebar controls are unavailable."
+      "sha256": "43ad090854c31a3edfd6e6cb8b45c96f5aa93c5faf0c46c91c1b788b92f9630b",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Shows the balance and model shortcut in the header when the corresponding sidebar controls are unavailable. Shares a single account menu between the desktop sidebar and the compact or administrative header. It groups the palette, appearance modes and language with account actions, handles keyboard dismissal and omits the upstream repository link."
     },
     {
       "path": "frontend/src/components/layout/AppLayout.vue",
@@ -5531,16 +5532,17 @@
         "model_plaza_model_first",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "25fc3ddfff379d1b3ada56ee6bfe5462d95a697e5aa56e3dfe8c76f7973934bd",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Place the accessible palette and appearance controls together in a compact icon row, stacking them in the narrow rail. Groups and searches the filtered customer menu, inserts the balance and shortcut area outside the scrollable menu, and handles query-bearing active links. Presents the menu search keyboard shortcut as separate modifier and key hints."
+      "sha256": "5a89edeb64feef2abfcaae2e27503d635b96e6dea0b29ce071d37dd6695eea2c",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the desktop account menu target, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance link respects the balance payment switch."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
       "features": [
-        "media_engine_native_boundary"
+        "media_engine_native_boundary",
+        "user_console_navigation_and_keys"
       ],
-      "sha256": "21adbb0c9bd9be669fea4752dd350802c0e0656652212a623baacdc1290031fd",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour."
+      "sha256": "0d4e90f7651157cbb711ec61a059c9f8d259edc26805e04c49bc285a54014c97",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -5693,8 +5695,8 @@
       "features": [
         "local_theme_preferences"
       ],
-      "sha256": "c7871cc521122a9ecf62cb7b5df609d6001448ff4ede0813d43a2fd607f3680f",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Provide an icon-only palette trigger with a labelled keyboard-accessible popover in both sidebar widths."
+      "sha256": "0b79add31b0a5bd1393354f9a09fc1c5caac8616410484b9331aaa9939b6f008",
+      "reason": "Presents keyboard-accessible palette and appearance radio groups inside the account menu and reports temporary storage."
     },
     {
       "path": "frontend/src/features/sources/__tests__/ImageTaskReview.spec.ts",
@@ -5709,8 +5711,8 @@
       "features": [
         "local_theme_preferences"
       ],
-      "sha256": "eacea7b1ce03a9991a6481f41eb0c8c582edcdcc2222c88aa7c7c880388ab3a4",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Tests for this behaviour. Check that the icon-only trigger retains its accessible name and storage feedback."
+      "sha256": "67a1ecdbfda74f65ce28dd61ba870d6342a426c4f364a72a0903d360e52fbf7c",
+      "reason": "Exercises palette and mode selection in the account menu, persistence, following the system and unavailable storage."
     },
     {
       "path": "frontend/src/features/sources/__tests__/appearance.spec.ts",
@@ -6177,8 +6179,8 @@
       "features": [
         "local_theme_preferences"
       ],
-      "sha256": "035f339eae014de977fd46784006722171fcdd4b8d7dd05195cfd8ad71565e84",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
+      "sha256": "5cef08cceadcf4fe5ceccbd28cae8c227e4cc800b9d151e81042cae99728a220",
+      "reason": "Exposes the shared appearance controller to Vue, including its current mode, explicit mode selection and subscription cleanup."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/accounts.ts",
@@ -6256,8 +6258,8 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "217fc884b492f42200722103113a9441d3214dceb463b8b03f166ad8e6680648",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label."
+      "sha256": "fc92ea2e4c9961e69db2cb2d1c313a85af8de7dc8c80454eaceb398da98b3376",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label. Adds English labels for the combined workspace, appearance modes and language switch."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -6307,10 +6309,11 @@
         "verified_native_payment",
         "payment_method_display_names",
         "payment_method_recharge_policy",
-        "usdt_order_filter"
+        "usdt_order_filter",
+        "user_console_order_history"
       ],
-      "sha256": "5527fe991e458bc9aa012ec0eae252235fa108d73823ecda520adb1f790f5eb4",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement."
+      "sha256": "7e210e6aad0b800690a74d92f1d7d081f1b363c6a4c578b0faaa7996b26a3f0d",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Adds English labels for the spending summary, funding links, transaction history, errors and credited amounts."
     },
     {
       "path": "frontend/src/i18n/locales/en/pendingCharges.ts",
@@ -6423,8 +6426,8 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "0f9d0e386ac8f622ccfb70469f5a7c5181b068ec3d25b9182d29310c2985f421",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label."
+      "sha256": "102082d60080327c6fbbdd85b94d8d2bf686dd11ef2436af4fa7cf772338cc65",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer console sections, menu search and the daily usage label. Adds Chinese labels for the combined workspace, appearance modes and language switch."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -6474,10 +6477,11 @@
         "verified_native_payment",
         "payment_method_display_names",
         "payment_method_recharge_policy",
-        "usdt_order_filter"
+        "usdt_order_filter",
+        "user_console_order_history"
       ],
-      "sha256": "1b4234dba8c8b4563474081ea9cbbd972123e9983ee9c5aba89b112b1388b5c9",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement."
+      "sha256": "0783fcbdec96bdaaf28fa635611a5cb07e1341298c2b7856801d77c4f8ed33c6",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Adds Chinese labels for the spending summary, funding links, transaction history, errors and credited amounts."
     },
     {
       "path": "frontend/src/i18n/locales/zh/pendingCharges.ts",
@@ -8880,50 +8884,53 @@
     {
       "path": "frontend/src/features/sources/console/console.css",
       "features": [
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "user_console_order_history"
       ],
-      "sha256": "3ada6fb01cff7956dca31f6ac3d3f2d1ff0cdb3d23dae542e78a8165014a5c3e",
-      "reason": "Separates the light customer canvas, navigation rail and cards, aligns sidebar spacing, type and neutral account controls, and styles dark menus, tabs and sticky cells."
+      "sha256": "d4e00a21ce24a3aa3f022cda1b47d84c4b3ea92be5222ce760c9d5a9cab52e80",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
       "features": [
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "user_console_order_history"
       ],
-      "sha256": "04cce47439c8173946e93e4349eaa36a8784492067f4bb035caeee196efd8ce4",
-      "reason": "Orders existing authorized destinations and groups recognized custom entries using the existing page classifiers. Shares the header amount formatter."
+      "sha256": "1a2e4975409c78fc9cb2350b6c5c074726fd221f2ba7194fce375f64ef3366ff",
+      "reason": "Combines workspace destinations, orders authorized billing links and matches user-visible voucher stores for the sidebar and orders summary. Shares the balance formatter."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.spec.ts",
       "features": [
         "user_console_navigation_and_keys"
       ],
-      "sha256": "45648211fcc48281cdb0f0dcdae8334587a2ef742b70f0d60f41ad2c3c29090c",
-      "reason": "Tests section ordering, retained custom links, feature filtering and empty sections."
+      "sha256": "6e0db6da1377931603fb1fdf3f892696dc3156744071ef7907b5c034764ae57e",
+      "reason": "Tests merged workspace ordering, tool and billing destinations, retained custom links, feature filtering and empty sections."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.vue",
       "features": [
         "user_console_navigation_and_keys"
       ],
-      "sha256": "7388d4e13b17bc054878b38dce3ee25cd1623e7ece9632138ea56bfbaadb6240",
-      "reason": "Displays available and frozen balance information and a daily actual usage subtotal. Renders independent recharge and usage shortcuts according to access. Uses a compact balance label when there is no hold and distinguishes the usage shortcut from the navigation icon."
+      "sha256": "71266e5839d07a5d74c29be53450ab4088855d70238c325329b8202cff32a928",
+      "reason": "Shows available and frozen balances and daily actual spend with permission-aware shortcuts. Makes the summary a recharge link when available and preserves the press animation timing across navigation."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.spec.ts",
       "features": [
         "user_console_navigation_and_keys"
       ],
-      "sha256": "481bcb4ec81f60ff4e435ab605302cca8c6a1bb2ee0b8b1af846116d45540ec1",
-      "reason": "Covers permission-sensitive shortcuts, unknown or delayed usage and per-user, day and balance cache boundaries."
+      "sha256": "f9b40e4e8ebe2500f05de73c5dbeb397857f0035b3ad379a304a6ec62a778f71",
+      "reason": "Exercises balance and usage navigation, gesture feedback across remounts, hidden actions, frozen balances, failure handling and cache boundaries."
     },
     {
       "path": "frontend/src/features/sources/console/todayCost.ts",
       "features": [
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "user_console_order_history"
       ],
-      "sha256": "34dbf09b5bb39db6904d97cb788ca4b088141bda94cdb570e99c73afe12bc04b",
-      "reason": "Shares a short-lived in-memory daily actual cost read across customer route remounts using the existing user statistics API."
+      "sha256": "921457df819547621bc2456054b2e557fdff2ee45602dcd44c294ea1fc5e3183",
+      "reason": "Shares daily actual spend from the user statistics API across the sidebar and orders summary. Coalesces short-lived reads by identity, day and balance, and ignores late results after state changes."
     },
     {
       "path": "frontend/src/features/sources/console/BillingMenuOrder.vue",
@@ -8964,6 +8971,79 @@
       ],
       "sha256": "8bc7c633b65b5f87fcbfc09c01002cc102fc693c36a6aebd1f4ef7ba5f585b51",
       "reason": "Checks public settings and initial page configuration for default and custom billing menu orders."
+    },
+    {
+      "path": "frontend/src/components/common/LocaleSwitcher.vue",
+      "features": [
+        "user_console_navigation_and_keys"
+      ],
+      "sha256": "a9fb7933f1d9fe217fae40cfe8ef7f5fecfa58eb64d7acd50427be3682680f56",
+      "reason": "Offers an inline language selector inside the account menu using the original locale persistence and reload behavior. Other consumers retain the dropdown."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AccountMenu.spec.ts",
+      "features": [
+        "user_console_navigation_and_keys",
+        "local_theme_preferences"
+      ],
+      "sha256": "0eb1db435954ce9a430e1b785fc37a3a2261668cf438cb79c5f0ff1848d092fb",
+      "reason": "Tests one accessible account menu in both sidebar widths and the admin header, with inline preferences, account links and keyboard focus restoration."
+    },
+    {
+      "path": "frontend/src/features/sources/console/OrdersSummary.vue",
+      "features": [
+        "user_console_order_history"
+      ],
+      "sha256": "4f911e2c5759334813c8f98b41b89a306e6f0496b4ef2c33211c6d938be01e4d",
+      "reason": "Displays available funds and actual daily spending with links to permitted usage, recharge, configured voucher stores and redemption pages."
+    },
+    {
+      "path": "frontend/src/features/sources/console/PaymentRecords.vue",
+      "features": [
+        "user_console_order_history"
+      ],
+      "sha256": "74ed1697bec536c65aa8b08779e572a82dcf5d4c58fb2a47d4e7e7729d6cee1b",
+      "reason": "Shows existing payment history with original currency, completion-aware credited amounts, legacy subscription labels, timestamps and action slots."
+    },
+    {
+      "path": "frontend/src/features/sources/console/RedemptionRecords.vue",
+      "features": [
+        "user_console_order_history"
+      ],
+      "sha256": "3d92e3b7eb93294ee6fcaf9c20b74b83aae6b0d489b87214c1865d4a3ea61f25",
+      "reason": "Reads paginated redemption history on demand, masks voucher previews and protects the current page against stale results."
+    },
+    {
+      "path": "frontend/src/features/sources/console/useRedeemHistoryDisplay.ts",
+      "features": [
+        "user_console_order_history"
+      ],
+      "sha256": "908325542a3f2c1d01d4d070201a84a1e6cd12566bc06b0688263d0f148db7a3",
+      "reason": "Reuses existing redemption and administrative adjustment labels and value formatting on the redemption and order pages."
+    },
+    {
+      "path": "frontend/src/views/user/RedeemView.vue",
+      "features": [
+        "user_console_order_history"
+      ],
+      "sha256": "247b779e1613d05916dd12722a69d4a3c55b7f0d02cf4ddbab25c5718fc69d84",
+      "reason": "Delegates redemption history labels and values to the shared formatter without changing redemption behavior."
+    },
+    {
+      "path": "frontend/src/views/user/UserOrdersView.vue",
+      "features": [
+        "user_console_order_history"
+      ],
+      "sha256": "940e7b42999ee2339b8fddf3661025febb77fa8917f645ca7cc23be5b561cee9",
+      "reason": "Presents account funding shortcuts and separate payment and redemption histories. Retains status filters, paging, cancellation confirmation and provider-gated refund requests while discarding stale list results."
+    },
+    {
+      "path": "frontend/src/views/user/__tests__/UserOrdersView.filters.spec.ts",
+      "features": [
+        "user_console_order_history"
+      ],
+      "sha256": "2f28262758f232ecda8c1739aa5d2175f4d285349812126e8d86dfbb78ba93d8",
+      "reason": "Checks funding link visibility, currencies, pending and completed orders, cancellation and refund gates, lazy history loading, paging, retries and stale list results."
     }
   ],
   "scope": [

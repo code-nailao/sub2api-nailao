@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import AppSidebar from '../AppSidebar.vue'
 
 const state = vi.hoisted(() => ({
@@ -26,7 +26,6 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
 vi.mock('@/features/sources/useAppearance', () => ({ useAppearance: () => ({ isDark: false, toggleTheme: vi.fn() }) }))
-vi.mock('@/composables/useBatchImageAccess', () => ({ useBatchImageAccess: () => ({ canUseBatchImage: { value: false }, refreshBatchImageAccess: vi.fn() }) }))
 vi.mock('@/utils/featureFlags', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/utils/featureFlags')>(),
   makeSidebarFlag: () => () => false,
@@ -36,7 +35,7 @@ let wrapper: ReturnType<typeof mount>
 function render() {
   wrapper = mount(AppSidebar, {
     global: {
-      stubs: { RouterLink: RouterLinkStub, SidebarThemePicker: true, VersionBadge: true, Icon: true },
+      stubs: { RouterLink: RouterLinkStub, VersionBadge: true, Icon: true },
     },
   })
   return wrapper
@@ -49,8 +48,10 @@ function imageLinks() {
 }
 
 beforeEach(() => {
+  state.app.sidebarScrollTop = 0
   state.route.path = '/admin/dashboard'
   state.auth.isAdmin = true
+  state.auth.isSimpleMode = true
   state.admin.opsMonitoringEnabled = true
 })
 afterEach(() => { wrapper?.unmount(); vi.clearAllMocks() })
@@ -87,5 +88,33 @@ describe('image exceptions in operations navigation', () => {
     render()
     expect(operationButton()).toBeUndefined()
     expect(imageLinks()).toHaveLength(0)
+  })
+})
+
+
+describe('user navigation destinations', () => {
+  it('keeps a deep-linked item clear of the account footer without scrolling the document', async () => {
+    state.auth.isAdmin = false
+    state.route.path = '/profile'
+    render()
+    const nav = wrapper.get('.sidebar-nav').element
+    const active = wrapper.get('.sidebar-link-active').element
+    Object.defineProperties(nav, { scrollHeight: { value: 600 }, clientHeight: { value: 400 } })
+    nav.getBoundingClientRect = () => new DOMRect(0, 100, 200, 400)
+    active.getBoundingClientRect = () => new DOMRect(0, 480, 200, 40)
+    await flushPromises()
+    expect(nav.scrollTop).toBe(40)
+  })
+
+  it('keeps batch image jobs out of the sidebar and search without hiding the two main destinations', async () => {
+    state.auth.isAdmin = false
+    state.auth.isSimpleMode = false
+    render()
+    expect(wrapper.findAll('.console-section-title').map(el => el.text())).toContain('nav.sections.workspace')
+    expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/usage')
+    expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/keys')
+    expect(wrapper.text()).not.toContain('nav.batchImage')
+    await wrapper.get('input[type="search"]').setValue('batchImage')
+    expect(wrapper.get('.sidebar-nav').text()).toBe('nav.noMatches')
   })
 })

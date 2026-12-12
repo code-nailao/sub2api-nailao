@@ -19,18 +19,17 @@ function sectionsFor(paths: string[]) {
 
 describe('user console navigation', () => {
   it('only groups available entries and keeps unknown custom links in their original order', () => {
-    const items = ['/dashboard', '/keys', '/batch-image', '/usage', '/model-plaza?embedded=1', '/monitor', '/orders', '/profile', '/settings/mcp']
+    const items = ['/dashboard', '/keys', '/usage', '/model-plaza?embedded=1', '/monitor', '/orders', '/profile', '/settings/mcp']
     expect(sectionsFor([...items, ...examples.map(item => '/custom/' + item.id)])).toEqual({
-      console: ['/dashboard', '/keys', '/usage', '/settings/mcp'],
-      models: ['/model-plaza?embedded=1', '/monitor', '/custom/test'],
-      tools: ['/custom/tools', '/custom/art', '/batch-image'],
+      workspace: ['/dashboard', '/keys', '/usage', '/settings/mcp', '/model-plaza?embedded=1', '/monitor', '/custom/test'],
+      tools: ['/custom/tools', '/custom/art'],
       billing: ['/custom/vouchers', '/orders'], personal: ['/custom/gifts', '/profile'],
       more: ['/custom/external', '/custom/new'],
     })
   })
 
   it('does not restore hidden routes, widgets or empty headings', () => {
-    expect(sectionsFor(['/keys', '/profile'])).toEqual({ console: ['/keys'], personal: ['/profile'] })
+    expect(sectionsFor(['/keys', '/profile'])).toEqual({ workspace: ['/keys'], personal: ['/profile'] })
     expect(sectionsFor([])).toEqual({})
   })
 })

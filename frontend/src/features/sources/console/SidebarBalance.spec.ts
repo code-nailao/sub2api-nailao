@@ -14,26 +14,57 @@ const render = (userId: number, usage = true, recharge = true) => mount(SidebarB
 
 afterEach(() => { vi.useRealTimers(); getStats.mockReset() })
 
-describe('console account shortcuts', () => {
-  it('uses the daily actual charge, keeps the two links outside the summary and handles frozen amounts', async () => {
+describe('console account summary', () => {
+  it('links the complete summary to recharge and displays actual daily and frozen amounts', async () => {
     getStats.mockResolvedValue({ total_cost: 3, total_actual_cost: 1 })
     const wrapper = render(1)
     await flushPromises()
     expect(getStats).toHaveBeenCalledWith('today')
     expect(wrapper.findAll('dd').map(item => item.text())).toEqual(['$0.00', '$1.00'])
-    expect(wrapper.find('dl a').exists()).toBe(false)
-    expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(['/purchase', '/usage'])
+    const link = wrapper.findAllComponents(RouterLinkStub)[0]
+    expect(link.props('to')).toBe('/purchase')
+    expect(link.findAll('dt')).toHaveLength(2)
+    await link.findAll('dt')[0].trigger('click')
+    await link.findAll('dt')[1].trigger('click')
+    expect(wrapper.emitted('navigate')).toHaveLength(2)
+    expect(wrapper.findAllComponents(RouterLinkStub).map(item => item.props('to'))).toEqual(['/purchase', '/purchase', '/usage'])
+    expect(wrapper.emitted('navigate')).toEqual([['/purchase'], ['/purchase']])
     await wrapper.setProps({ frozen: 2 })
     expect(wrapper.findAll('dd').length).toBe(4)
     wrapper.unmount()
   })
 
+  it('carries only a brief press animation across a layout remount', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10000)
+    try {
+      const from = render(7, false)
+      await from.get('dd').trigger('click')
+      from.unmount()
+      clock.mockReturnValue(10100)
+      const to = render(7, false)
+      expect(to.get('dl').classes()).toContain('balance-feedback')
+      expect(to.get('dl').attributes('style')).toContain('-100ms')
+      await to.get('dd').trigger('animationend')
+      expect(to.get('dl').classes()).not.toContain('balance-feedback')
+      to.unmount()
+      clock.mockReturnValue(11000)
+      const later = render(7, false)
+      expect(later.get('dl').classes()).not.toContain('balance-feedback')
+      later.unmount()
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('skips hidden actions and does not query usage when disabled', async () => {
     const wrapper = render(2, false, false)
-    expect(wrapper.find('.console-shortcuts').exists()).toBe(false)
+    expect(wrapper.findComponent(RouterLinkStub).exists()).toBe(false)
+    expect(wrapper.find('.balance-trail').exists()).toBe(false)
+    await wrapper.get('dl').trigger('click')
+    expect(wrapper.emitted('navigate')).toBeUndefined()
     expect(getStats).not.toHaveBeenCalled()
     await wrapper.setProps({ recharge: true })
-    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(1)
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(2)
     expect(getStats).not.toHaveBeenCalled()
     wrapper.unmount()
   })

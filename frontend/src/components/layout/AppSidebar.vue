@@ -43,8 +43,8 @@
         :user-id="authStore.user.id"
         :balance="Number(authStore.user.balance || 0)"
         :frozen="Number(authStore.user.frozen_balance || 0)"
-        :recharge="userNavItems.some(item => item.path === '/purchase') && resolveSiteBillingMode(appStore.cachedPublicSettings) !== 'subscription_only'"
         :usage="userNavItems.some(item => item.path === '/usage')"
+        :recharge="userNavItems.some(item => item.path === '/purchase') && !appStore.cachedPublicSettings?.payment_balance_disabled"
         @navigate="handleMenuItemClick"
       />
     </div>
@@ -175,8 +175,8 @@
       class="sidebar-tools mt-auto flex items-center gap-2 border-t border-gray-100 p-3 dark:border-dark-800"
       :class="{ 'flex-col': sidebarCollapsed }"
     >
-      <SidebarThemePicker :collapsed="sidebarCollapsed" />
-      <ModeMenu :icon="Icon" :locale="locale" sidebar :collapsed="sidebarCollapsed" />
+      <!-- The same account menu stays in the header on small screens and in admin mode. -->
+      <div id="console-account-slot" class="min-w-0 empty:hidden"></div>
       <button
         type="button"
         class="sidebar-link"
@@ -202,7 +202,6 @@
 </template>
 
 <script setup lang="ts">
-import ModeMenu from '../../../../extensions/sources-brand/ModeMenu.vue'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
@@ -210,14 +209,12 @@ import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import SidebarBalance from '@/features/sources/console/SidebarBalance.vue'
 import { userSections } from '@/features/sources/console/navigation'
-import SidebarThemePicker from '@/features/sources/SidebarThemePicker.vue'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
-import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 
 interface NavItem {
   path: string
@@ -255,7 +252,7 @@ function applyFeatureFlags(items: NavItem[]): NavItem[] {
   return out
 }
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 const route = useRoute()
 const router = useRouter()
@@ -263,7 +260,6 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
-const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
@@ -724,7 +720,6 @@ const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
-const flagBatchImageAccess = () => canUseBatchImage.value
 
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
@@ -738,7 +733,6 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   }
   items.push(
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
-    { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
     { path: '/model-plaza?embedded=1', label: t('nav.modelPlaza'), icon: PlazaTagIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
@@ -993,18 +987,25 @@ watch(
 )
 
 onMounted(() => {
-  void refreshBatchImageAccess()
   if (isAdmin.value) {
     adminSettingsStore.fetch()
   }
-  // Restore sidebar scroll position after route change re-mounts the component
-  if (appStore.sidebarScrollTop > 0 && sidebarNavRef.value) {
-    void nextTick(() => {
-      if (sidebarNavRef.value) {
-        sidebarNavRef.value.scrollTop = appStore.sidebarScrollTop
-      }
-    })
-  }
+  // Restore the scroll position, keeping deep links above the fixed account footer.
+  void nextTick(() => {
+    const nav = sidebarNavRef.value
+    if (!nav) return
+    if (appStore.sidebarScrollTop > 0) nav.scrollTop = appStore.sidebarScrollTop
+    if (isAdmin.value || nav.scrollHeight <= nav.clientHeight) return
+    const item = nav.querySelector('.sidebar-link-active')?.getBoundingClientRect()
+    if (!item) return
+    const bounds = nav.getBoundingClientRect()
+    if (item.bottom > bounds.bottom) {
+      // Reveal a complete link even if the footer clips only the last few pixels.
+      nav.scrollTop += Math.max(item.height, item.bottom - bounds.bottom + 12)
+    } else if (item.top < bounds.top) {
+      nav.scrollTop -= bounds.top - item.top + 12
+    }
+  })
 })
 
 onBeforeUnmount(() => {

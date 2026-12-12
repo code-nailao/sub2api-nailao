@@ -1,38 +1,45 @@
+<script lang="ts">
+// A route change remounts AppLayout. Keep the timing, never the amounts.
+let lastActivation = -Infinity
+</script>
+
 <script setup lang="ts">
-import { watch, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEventListener } from '@vueuse/core'
 import Icon from '@/components/icons/Icon.vue'
 import { formatHeaderMoney } from './navigation'
-import { readTodayCost } from './todayCost'
+import { useTodayCost } from './todayCost'
 
-const props = defineProps<{ userId: number; balance: number; frozen: number; recharge: boolean; usage: boolean }>()
+const props = defineProps<{ userId: number; balance: number; frozen: number; usage: boolean; recharge: boolean }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t } = useI18n()
-const today = ref<number>()
-const visible = ref(!document.hidden)
-const day = ref(new Date().toDateString())
-useEventListener(document, 'visibilitychange', () => { visible.value = !document.hidden })
-watch(() => [props.userId, props.balance, props.usage, visible.value, day.value], (_, __, onCleanup) => {
-  today.value = undefined
-  if (!props.usage || !props.userId || !visible.value) return
-  let current = true
-  const midnight = new Date()
-  midnight.setHours(24, 0, 0, 0)
-  const timer = window.setTimeout(() => { day.value = new Date().toDateString() }, midnight.getTime() - Date.now() + 100)
-  onCleanup(() => {
-    current = false
-    window.clearTimeout(timer)
-  })
-  void readTodayCost(props.userId, props.balance).then(value => {
-    if (current) today.value = value
-  })
-}, { immediate: true })
+const today = useTodayCost(() => props.userId, () => props.balance, () => props.usage)
+const start = performance.now()
+const feedbackDuration = 420
+const elapsed = ref(start - lastActivation)
+
+function activate() {
+  if (!props.recharge) return
+  lastActivation = performance.now()
+  elapsed.value = 0
+  emit('navigate', '/purchase')
+}
 </script>
 
 <template>
-  <div class="console-account">
-    <dl class="console-balance">
+  <component
+    :is="recharge ? 'router-link' : 'div'"
+    v-bind="recharge ? { to: '/purchase', title: t('nav.recharge') } : {}"
+    class="console-balance"
+    @click="activate"
+  >
+    <span v-if="recharge" class="sr-only">{{ t('nav.recharge') }}</span>
+    <span v-if="recharge" class="balance-trail" aria-hidden="true" :style="{ '--orbit-delay': `${-start}ms` }" />
+    <dl
+      :class="{ 'balance-feedback': recharge && elapsed < feedbackDuration }"
+      :style="elapsed < feedbackDuration ? { '--pulse-duration': `${feedbackDuration}ms`, '--pulse-delay': `${-elapsed}ms` } : undefined"
+      @animationend="elapsed = feedbackDuration"
+    >
       <dt>{{ t(frozen > 0 ? 'common.availableBalance' : 'common.balance') }}</dt><dd>{{ formatHeaderMoney(balance) }}</dd>
       <template v-if="usage">
         <dt>{{ t('nav.todayUsed') }}</dt><dd>{{ today === undefined ? '—' : formatHeaderMoney(today) }}</dd>
@@ -42,15 +49,15 @@ watch(() => [props.userId, props.balance, props.usage, visible.value, day.value]
         <dt>{{ t('common.totalBalance') }}</dt><dd>{{ formatHeaderMoney(balance + frozen) }}</dd>
       </template>
     </dl>
-    <div v-if="recharge || usage" class="console-shortcuts">
-      <router-link v-if="recharge" to="/purchase" class="btn shortcut-recharge" @click="emit('navigate', '/purchase')">
-        <Icon name="dollar" size="sm" :stroke-width="2" />{{ t('nav.recharge') }}
-      </router-link>
-      <router-link v-if="usage" to="/usage" class="btn shortcut-usage" @click="emit('navigate', '/usage')">
-        <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 3v16a2 2 0 0 0 2 2h16M7 13l4-5 4 4 6-7" />
-        </svg>{{ t('keys.usage') }}
-      </router-link>
-    </div>
+  </component>
+  <div v-if="recharge || usage" class="console-shortcuts">
+    <router-link v-if="recharge" to="/purchase" class="btn shortcut-recharge" @click="emit('navigate', '/purchase')">
+      <Icon name="dollar" size="sm" :stroke-width="2" />{{ t('nav.recharge') }}
+    </router-link>
+    <router-link v-if="usage" to="/usage" class="btn shortcut-usage" @click="emit('navigate', '/usage')">
+      <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 3v16a2 2 0 0 0 2 2h16M7 13l4-5 4 4 6-7" />
+      </svg>{{ t('keys.usage') }}
+    </router-link>
   </div>
 </template>

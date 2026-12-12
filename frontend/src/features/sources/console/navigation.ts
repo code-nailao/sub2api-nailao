@@ -12,12 +12,15 @@ export function billingOrder(saved?: string[]): BillingSlot[] {
 }
 
 const sections = {
-  console: ['/dashboard', '/keys', '/usage', '/settings/mcp'],
-  models: ['/model-plaza', '/monitor', 'intelligence'],
-  tools: ['studio', 'canvas', '/batch-image'],
+  workspace: ['/dashboard', '/keys', '/usage', '/settings/mcp', '/model-plaza', '/monitor', 'intelligence'],
+  tools: ['studio', 'canvas'],
   billing: [] as string[],
   personal: ['welfare', '/affiliate', '/profile'],
   more: [],
+}
+
+export function isVoucherShop(item: CustomMenuItem) {
+  return item.visibility === 'user' && /^(兑换码购买|购买兑换码|buy redemption codes?)/i.test(item.label.trim())
 }
 
 function destination(item: CustomMenuItem, origin: string) {
@@ -28,7 +31,7 @@ function destination(item: CustomMenuItem, origin: string) {
     if (isWelfareEntry(item.url)) return 'welfare'
   }
   // External shops have no fixed route. Only group an explicitly labelled purchase link.
-  if (/^(兑换码购买|购买兑换码|buy redemption codes?)/i.test(item.label.trim())) return 'vouchers'
+  if (isVoucherShop(item)) return 'vouchers'
   return 'other'
 }
 

@@ -109,9 +109,7 @@
   border-radius: 5px;
 }
 .console-balance {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 8px;
+  display: block;
   margin-top: 18px;
   padding: 10px 12px;
   font-size: 12.5px;
@@ -121,6 +119,7 @@
   border-radius: 13px;
   border: 1px solid var(--console-line);
 }
+.console-balance dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
 .console-balance dd { @apply text-right font-mono font-semibold tabular-nums; color: var(--console-strong); overflow-wrap: anywhere; }
 .console-shortcuts { margin-top: 6px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .sources-console .console-shortcuts .btn {
@@ -138,11 +137,10 @@
 .dark .shortcut-usage { color: #b5b5bb; background: #242426; }
 .console-shortcuts .btn:hover { filter: brightness(.95); }
 .dark .shortcut-usage:hover { background: #303033; color: #e6e6e9; }
-.console-shortcuts .router-link-active { outline: 2px solid color-mix(in srgb, currentColor 22%, var(--console-line)); outline-offset: 1px; }
-html:not(.dark) .console-shortcuts .shortcut-recharge.router-link-active { outline-color: #acacaf; }
+.sources-console .console-shortcuts .shortcut-usage.router-link-active { background: var(--console-selected); color: var(--console-strong); }
 @media (max-height: 540px) {
-  .sources-console .sidebar { overflow-y: auto; }
-  .sources-console .sidebar-nav { flex: none; overflow-y: visible; }
+  .sources-console .sidebar:not(:has(.sidebar-tools.flex-col)) { overflow-y: auto; }
+  .sources-console .sidebar:not(:has(.sidebar-tools.flex-col)) .sidebar-nav { flex: none; overflow-y: visible; }
 }
 .sources-console :is(.btn, .input, .select-trigger) { border-radius: 9px; box-shadow: none; }
 @media (max-width: 767px) {
@@ -184,16 +182,10 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
   box-shadow: none;
 }
 
-/* The shared popovers and pinned table cells also have explicit upstream backgrounds. */
-.dark .sources-console .sidebar-tools :is(.mode-picker .mode-list, .theme-menu) {
-  color: var(--console-strong);
-  background-color: var(--console-soft);
-  border-color: var(--console-line);
-}
-.dark .sources-console .sidebar-tools :is(.mode-list, .theme-menu) button:hover,
-.dark .sources-console .sidebar-tools :is(.mode-list, .theme-menu) [aria-checked="true"] {
-  background-color: var(--console-selected);
-}
+/* Keep the account menu inside the viewport even on landscape phones. */
+.account-popover { max-height: calc(100dvh - 84px); overscroll-behavior: contain; }
+.sources-console .account-popover { background: var(--console-surface); border-color: var(--console-line); }
+
 .dark .sources-console .tab { color: var(--console-muted); }
 .dark .sources-console .tab-active { background-color: var(--console-selected); color: var(--console-strong); }
 .dark .sources-console .table-wrapper table :is(thead.table-header, th.sticky-header-cell) {
@@ -211,3 +203,89 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
   padding-top: 8px;
   margin-top: 8px;
 }
+
+/* One account entry, shown in the desktop footer or the compact header. */
+.sources-console .sidebar-tools:not(.flex-col) #console-account-slot { flex: 1; }
+#console-account-slot .account-trigger {
+  width: 100%;
+  height: 44px;
+  padding: 4px 6px;
+  gap: 10px;
+  color: var(--console-strong);
+  border-radius: 10px;
+}
+#console-account-slot .account-trigger:is(:hover, [aria-expanded="true"]) { background-color: var(--console-hover); }
+#console-account-slot .account-avatar {
+  border-radius: 50%;
+  color: var(--console-strong);
+  background: var(--console-selected);
+  box-shadow: none;
+  font-size: 12px;
+}
+#console-account-slot .account-popover { transform-origin: bottom left; }
+.sidebar-tools.flex-col .account-popover { left: calc(100% + 1rem); bottom: 0; margin: 0; max-height: calc(100dvh - 80px); }
+
+/* Two soft highlights follow the actual rounded edge at constant speed. */
+a.console-balance {
+  --shine: var(--color-primary-500);
+  --ink: color-mix(in srgb, var(--color-primary-700) 64%, var(--console-strong));
+  position: relative;
+  border-color: color-mix(in srgb, var(--shine) 24%, var(--console-line));
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--shine) 9%, transparent);
+  transition: background-color .2s ease, box-shadow .2s ease, color .2s ease, transform .15s ease;
+}
+.dark a.console-balance { --ink: var(--color-primary-300); }
+a.console-balance:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--shine) 9%, var(--console-summary));
+  box-shadow: 0 1px 9px color-mix(in srgb, var(--shine) 17%, transparent);
+  color: color-mix(in srgb, var(--ink) 45%, var(--console-strong));
+}
+a.console-balance dd { transition: transform .18s ease, color .18s ease; transform-origin: right; }
+a.console-balance:is(:hover, :focus-visible) dd { transform: scale(1.05); color: var(--ink); }
+a.console-balance:active { transform: scale(.985); }
+a.console-balance:active dd { transform: scale(.96); color: var(--console-strong); transition: none; }
+.balance-trail { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  @supports (offset-path: inset(0 round 13px)) and (mask-composite: exclude) {
+    .balance-trail {
+      display: block;
+      pointer-events: none;
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      padding: 1.5px;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    }
+    .balance-trail::before, .balance-trail::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 154px;
+      height: 60px;
+      background: radial-gradient(ellipse 50% 50%, var(--shine) 4%, transparent 100%);
+      offset-path: inset(0 round 13px);
+      animation: balance-orbit 6s linear var(--orbit-delay) infinite;
+    }
+    .balance-trail::after { opacity: .5; animation-delay: calc(var(--orbit-delay) - 3s); }
+  }
+  a.console-balance .balance-feedback dd {
+    animation: balance-pulse var(--pulse-duration) ease-out var(--pulse-delay);
+  }
+}
+@keyframes balance-orbit { to { offset-distance: 100%; } }
+@keyframes balance-pulse {
+  0% { transform: scale(.96); color: var(--console-strong); }
+  40% { transform: translateY(-1px) scale(1.12); color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  a.console-balance, a.console-balance dd { transition: none; transform: none !important; }
+}
+
+.orders-workspace .record-message { padding: 3rem 0; text-align: center; color: var(--console-muted); font-size: 14px; }
+.orders-workspace .record-row { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--console-line, #dededf); padding: 16px 0; }
+.orders-workspace .record-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; color: var(--console-muted); font-size: 13px; }
+.orders-workspace .orders-panel .order-pagination { border: 0; background: transparent; padding-inline: 0; }
+.dark .sources-console main .card .dark\:text-gray-500 { color: var(--console-muted); }
+.sources-console main .card .max-h-48 table td.truncate[title] { padding-right: 10px; }
+.sources-console main .card .max-h-48 table td.truncate[title] > span { display: block; overflow: hidden; text-overflow: ellipsis; }

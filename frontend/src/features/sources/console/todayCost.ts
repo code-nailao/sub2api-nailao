@@ -1,3 +1,5 @@
+import { ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { usageAPI } from '@/api/usage'
 
 // AppLayout remounts on navigation. Share only the current user's daily subtotal,
@@ -15,4 +17,27 @@ export function readTodayCost(userId: number, balance: number) {
     .catch(() => undefined)
   last = { userId, balance, date, until: now.getTime() + 60_000, result }
   return result
+}
+
+export function useTodayCost(userId: () => number, balance: () => number, enabled: () => boolean) {
+  const today = ref<number>()
+  const visible = ref(!document.hidden)
+  const day = ref(new Date().toDateString())
+  useEventListener(document, 'visibilitychange', () => { visible.value = !document.hidden })
+  watch(() => [userId(), balance(), enabled(), visible.value, day.value], (_, __, onCleanup) => {
+    today.value = undefined
+    if (!enabled() || !userId() || !visible.value) return
+    let current = true
+    const midnight = new Date()
+    midnight.setHours(24, 0, 0, 0)
+    const timer = window.setTimeout(() => { day.value = new Date().toDateString() }, midnight.getTime() - Date.now() + 100)
+    onCleanup(() => {
+      current = false
+      window.clearTimeout(timer)
+    })
+    void readTodayCost(userId(), balance()).then(value => {
+      if (current) today.value = value
+    })
+  }, { immediate: true })
+  return today
 }
