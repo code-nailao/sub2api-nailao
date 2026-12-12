@@ -139,21 +139,58 @@ describe('admin DashboardView', () => {
     const refresh = deferred<{ stats: DashboardStats }>()
     getSnapshotV2.mockReturnValueOnce(initial.promise).mockReturnValueOnce(refresh.promise)
     wrapper = mountView()
-    const rows = () => wrapper!.findAll('.overview-row').map(row => row.findAll('.card').length)
-    expect(rows()).toEqual([4, 4])
-    expect(wrapper.get('.overview-placeholder').attributes('aria-busy')).toBe('true')
+    const grid = wrapper.get('.metric-grid')
+    expect(grid.findAll('.metric-cell')).toHaveLength(8)
+    expect(grid.attributes('aria-busy')).toBe('true')
+    expect(wrapper.get('[role="status"]').text()).toBe('common.loading')
     const actions = wrapper.get('[data-testid=dashboard-quick-actions]').element
     initial.resolve({ stats: createDashboardStats() })
     await flushPromises()
-    expect(rows()).toEqual([4, 4])
-    expect(wrapper.find('.overview-placeholder').exists()).toBe(false)
+    expect(wrapper.get('.metric-grid').element).toBe(grid.element)
+    expect(grid.findAll('.metric-cell')).toHaveLength(8)
+    expect(grid.attributes('aria-busy')).toBe('false')
+    const firstCell = grid.get('.metric-cell').element
     expect(wrapper.get('[data-testid=dashboard-quick-actions]').element).toBe(actions)
     await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
-    expect(wrapper.find('.overview-placeholder').exists()).toBe(false)
-    expect(wrapper.text()).toContain('$0.679')
-    refresh.resolve({ stats: createDashboardStats() })
+    expect(wrapper.get('.metric-grid .metric-cell').element).toBe(firstCell)
+    expect(grid.text()).toContain('$0.679')
+    refresh.resolve({ stats: { ...createDashboardStats(), error_accounts: 0, today_account_cost: 0.0012 } })
     await flushPromises()
     expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+    expect(grid.text()).toContain('$0.0012')
+    expect(grid.text()).not.toContain('common.error')
+    expect(grid.text()).not.toContain('admin.accounts.status.rateLimited')
+    expect(grid.text()).not.toContain('admin.accounts.status.overloaded')
+  })
+
+  it('keeps the overview order, account states, cost hints and performance units', async () => {
+    getSnapshotV2.mockResolvedValueOnce({ stats: {
+      ...createDashboardStats(), total_accounts: 10, normal_accounts: 4, ratelimit_accounts: 2,
+      overload_accounts: 3, total_tokens: 1234567, rpm: 1234, tpm: 5678, average_duration_ms: 1234
+    } })
+    wrapper = mountView()
+    await flushPromises()
+
+    const cells = wrapper.get('.metric-grid').findAll('.metric-cell')
+    expect(cells.map(cell => cell.get('.metric-label').text())).toEqual([
+      'apiKeys', 'accounts', 'todayRequests', 'users', 'todayTokens', 'totalTokens', 'performance', 'avgResponse'
+    ].map(key => `admin.dashboard.${key}`))
+    expect(cells.map(cell => cell.get('.metric-value').text())).toEqual([
+      '76', '10', '7', '+2', '100', '1.23M', '1.23K RPM', '1.23s'
+    ])
+    expect(cells[0].text()).toContain('10 common.active')
+    expect(cells[1].text()).toContain('4 common.active')
+    expect(cells[1].text()).toContain('1 common.error')
+    expect(cells[1].text()).toContain('2 admin.accounts.status.rateLimited')
+    expect(cells[1].text()).toContain('3 admin.accounts.status.overloaded')
+    expect(cells[2].text()).toContain('common.total: 12')
+    expect(cells[3].text()).toContain('common.total: 13')
+    expect(cells.slice(4, 6).map(cell => cell.findAll('[title]').map(cost => [cost.attributes('title'), cost.text()]))).toEqual([
+      [['admin.dashboard.actual', '$1.16'], ['admin.dashboard.accountCost', '$0.679'], ['admin.dashboard.standard', '$1.35']],
+      [['admin.dashboard.actual', '$3.00'], ['admin.dashboard.accountCost', '$2.35'], ['admin.dashboard.standard', '$4.00']]
+    ])
+    expect(cells[6].text()).toContain('5.68K TPM')
+    expect(cells[7].text()).toContain('3 admin.dashboard.activeUsers')
   })
 
   it('renders the real overview while processing the default chart requests one at a time', async () => {
@@ -178,7 +215,7 @@ describe('admin DashboardView', () => {
     expect(wrapper.text()).toContain('76')
     expect(wrapper.text()).toContain('$0.679')
     expect(wrapper.text()).toContain('admin.dashboard.quickActions')
-    expect(wrapper.getComponent({ name: 'DateRangePicker' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'DateRangePicker' }).exists()).toBe(true)
     const now = new Date()
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
     expect(getUsageTrend).toHaveBeenCalledWith({
@@ -208,8 +245,13 @@ describe('admin DashboardView', () => {
     wrapper = mountView()
     await flushPromises()
 
+    const grid = wrapper.get('.metric-grid')
+    expect(grid.findAll('.metric-cell')).toHaveLength(8)
+    expect(grid.attributes('aria-hidden')).toBe('true')
+    expect(grid.attributes('aria-busy')).toBe('false')
+    expect(grid.find(errorSelector('overview')).exists()).toBe(false)
     expect(wrapper.get(errorSelector('overview')).text()).toContain('admin.dashboard.failedToLoad')
-    expect(wrapper.getComponent({ name: 'DateRangePicker' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'DateRangePicker' }).exists()).toBe(true)
     expect(wrapper.text()).not.toContain('admin.dashboard.apiKeys')
     expect(wrapper.text()).toContain('admin.dashboard.quickActions')
     expect(getUsageTrend).toHaveBeenCalledTimes(1)
@@ -219,7 +261,8 @@ describe('admin DashboardView', () => {
     expect(getSnapshotV2).toHaveBeenCalledTimes(2)
     expect(getUsageTrend).toHaveBeenCalledTimes(1)
     expect(wrapper.find(errorSelector('overview')).exists()).toBe(false)
-    expect(wrapper.text()).toContain('admin.dashboard.apiKeys')
+    expect(grid.attributes('aria-hidden')).toBeUndefined()
+    expect(grid.text()).toContain('admin.dashboard.apiKeys')
   })
 
   it('preserves the last successful values on same-filter refresh and retries just the failed charts', async () => {
@@ -246,6 +289,7 @@ describe('admin DashboardView', () => {
     await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
     await flushPromises()
     expect(wrapper.get(errorSelector('overview')).text()).toContain('admin.dashboard.refreshFailed')
+    expect(wrapper.get('.metric-grid').attributes('aria-hidden')).toBeUndefined()
     expect(wrapper.get(errorSelector('trend')).text()).toContain('admin.dashboard.sectionRefreshFailed')
     expect(wrapper.get(errorSelector('ranking')).text()).toContain('admin.dashboard.sectionRefreshFailed')
     expect(wrapper.get(generatedAtSelector('distribution')).attributes('datetime')).toBe(generatedAt)

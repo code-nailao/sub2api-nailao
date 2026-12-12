@@ -101,6 +101,12 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 `extensions/sources-brand/tokens.mjs` 提供 8 套色板和 CSS 变量，`appearance.ts` 管理本地偏好与同源同步；Vue 订阅层和侧栏选择器在 `features/sources/`，原组件只保留小挂接。无新增 API 或数据库设置。详见 [THEME-PREFERENCES](THEME-PREFERENCES.md)。
 
+### 控制台布局与统计区
+
+标签：`user_console_navigation_and_keys`、`admin_console_navigation`、`console_metric_layout`、`user_dashboard_overview`。
+
+`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`features/sources/console/metrics/` 提供统计网格和占位，分布图按容器宽度排列图表与明细。仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
+
 ### 管理员用量缓存列
 
 标签：`admin_cache_display`。

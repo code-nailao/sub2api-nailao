@@ -91,6 +91,17 @@ describe('API Client', () => {
       expect(config.params).toHaveProperty('timezone')
     })
 
+    it('保留日统计指定的分组时区，未指定时仍使用浏览器时区', async () => {
+      const adapter = vi.fn().mockResolvedValue({ status: 200, data: {}, headers: {}, config: {} })
+      apiClient.defaults.adapter = adapter
+      const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      const timezone = browserZone === 'UTC' ? 'Asia/Tokyo' : 'UTC'
+      await apiClient.get('/usage/dashboard/trend', { params: { timezone } })
+      await apiClient.get('/usage/stats', { params: { timezone: undefined } })
+      expect(adapter.mock.calls[0][0].params.timezone).toBe(timezone)
+      expect(adapter.mock.calls[1][0].params.timezone).toBe(browserZone)
+    })
+
     it('POST 请求不附加 timezone 参数', async () => {
       const adapter = vi.fn().mockResolvedValue({
         status: 200,

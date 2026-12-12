@@ -1,6 +1,10 @@
 <template>
   <aside
-    class="sidebar"
+    id="console-sidebar"
+    class="sidebar focus:!outline-none"
+    tabindex="-1"
+    :inert="(!desktop && !mobileOpen) || undefined"
+    @keydown.esc="onSidebarEscape"
     :class="[
       sidebarCollapsed ? 'w-[72px]' : 'w-64',
       { '-translate-x-full lg:translate-x-0': !mobileOpen }
@@ -123,14 +127,14 @@
       class="sidebar-tools mt-auto flex items-center gap-2 border-t border-gray-100 p-3 dark:border-dark-800"
       :class="{ 'flex-col': sidebarCollapsed }"
     >
-      <!-- The desktop account menu moves back to the header on small screens. -->
+      <!-- The same account menu is mounted in both the desktop rail and the mobile drawer. -->
       <div id="console-account-slot" class="min-w-0 empty:hidden"></div>
       <button
         type="button"
         class="sidebar-link"
         :class="{ 'ml-auto': !sidebarCollapsed }"
-        :aria-label="sidebarCollapsed ? t('nav.expand') : t('nav.collapse')"
-        :title="sidebarCollapsed ? t('nav.expand') : t('nav.collapse')"
+        :aria-label="sidebarActionLabel"
+        :title="sidebarActionLabel"
         @click="toggleSidebar"
       >
         <ChevronDoubleRightIcon v-if="sidebarCollapsed" class="h-5 w-5" aria-hidden="true" />
@@ -143,7 +147,7 @@
   <transition name="fade">
     <div
       v-if="mobileOpen"
-      class="fixed inset-0 z-30 bg-black/50 lg:hidden"
+      class="fixed inset-0 z-[39] bg-black/50 lg:hidden"
       @click="closeMobile"
     ></div>
   </transition>
@@ -151,6 +155,7 @@
 
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
@@ -209,8 +214,14 @@ const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 
-const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
+const desktop = useMediaQuery('(min-width: 1024px)')
+// A collapsed desktop rail must never turn the mobile drawer into an icon strip.
+const sidebarCollapsed = computed(() => desktop.value && appStore.sidebarCollapsed)
+const sidebarActionLabel = computed(() => desktop.value ? t(sidebarCollapsed.value ? 'nav.expand' : 'nav.collapse') : t('common.close'))
 const mobileOpen = computed(() => appStore.mobileOpen)
+watch(desktop, isDesktop => {
+  if (isDesktop && mobileOpen.value) closeMobile()
+})
 const isAdmin = computed(() => authStore.isAdmin)
 const sidebarNavRef = ref<HTMLElement | null>(null)
 
@@ -836,7 +847,14 @@ const searchSections = computed(() => sections.value.map(section => ({
 })))
 
 function toggleSidebar() {
-  appStore.toggleSidebar()
+  if (desktop.value) appStore.toggleSidebar()
+  else closeMobile()
+}
+
+function onSidebarEscape(event: KeyboardEvent) {
+  // Let the native search dialog handle its own Escape first.
+  if (!mobileOpen.value || event.defaultPrevented || (event.target as Element).closest('dialog[open]')) return
+  closeMobile()
 }
 
 function closeMobile() {

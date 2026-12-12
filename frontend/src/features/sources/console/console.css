@@ -120,6 +120,11 @@
 @media (max-height: 540px) {
   .sources-console:not(.admin-shell) .sidebar:not(:has(.sidebar-tools.flex-col)) { overflow-y: auto; }
   .sources-console:not(.admin-shell) .sidebar:not(:has(.sidebar-tools.flex-col)) .sidebar-nav { flex: none; overflow-y: visible; }
+  .sources-console:not(.admin-shell) .sidebar-tools:not(.flex-col) {
+    position: sticky;
+    bottom: 0;
+    background: var(--console-rail);
+  }
 }
 .sources-console :is(.btn, .input, .select-trigger) { border-radius: 9px; box-shadow: none; }
 @media (max-width: 767px) {
@@ -190,7 +195,7 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
   margin-top: 8px;
 }
 
-/* One account entry, shown in the desktop footer or the compact header. */
+/* The account stays in the footer of the wide rail, icon rail and mobile drawer. */
 .sources-console .sidebar-tools:not(.flex-col) #console-account-slot { flex: 1; }
 #console-account-slot .account-trigger {
   width: 100%;
@@ -209,6 +214,10 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
   font-size: 12px;
 }
 #console-account-slot .account-popover { transform-origin: bottom left; }
+@media (max-width: 1023px), (max-height: 540px) {
+  /* Match the footer insets, including the rail's right border. */
+  .sidebar-tools:not(.flex-col) .account-popover { width: calc(16rem - 1.5rem - 1px); }
+}
 .sidebar-tools.flex-col .account-popover { left: calc(100% + 1rem); bottom: 0; margin: 0; max-height: calc(100dvh - 80px); }
 
 /* Two soft highlights follow the actual rounded edge at constant speed. */
@@ -275,6 +284,16 @@ a.console-balance:active {
 }
 @media (prefers-reduced-motion: reduce) {
   a.console-balance, a.console-balance dd { transition: none; transform: none !important; }
+}
+
+/* Account for the actual workspace width, including a collapsed or open sidebar. */
+.sources-console .usage-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  gap: 1rem;
+}
+@media (min-width: 1536px) {
+  .sources-console .usage-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .orders-workspace .record-message { padding: 3rem 0; text-align: center; color: var(--console-muted); font-size: 14px; }

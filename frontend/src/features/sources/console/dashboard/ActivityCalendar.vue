@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, watchPostEffect } from 'vue'
-import { useEventListener } from '@vueuse/core'
+import { clamp, useEventListener, useIntersectionObserver, useResizeObserver, useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
 import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatNumberLocaleString } from '@/utils/format'
 import { formatDashboardSpend } from './spending'
@@ -18,6 +19,36 @@ const scroller = ref<HTMLElement>()
 const tooltip = ref<HTMLElement>()
 const cursor = ref<number>()
 const shown = ref<number>()
+const canGoBack = ref(false)
+const canGoForward = ref(false)
+const gap = (el: HTMLElement) => parseFloat(getComputedStyle(el).getPropertyValue('--gap')) || 0
+const tabSync = useTimeoutFn(syncTabStop, 120, { immediate: false })
+
+// RTL keeps the right edge anchored to this week as the available width changes.
+function updateEdges() {
+  const el = scroller.value
+  if (!el) return
+  canGoForward.value = el.scrollLeft < -1
+  canGoBack.value = el.scrollWidth - el.clientWidth + el.scrollLeft > 1
+  tabSync.start() // Also covers resizing and browsers without scrollend.
+}
+useResizeObserver(scroller, updateEdges)
+
+// A partially visible month at either edge is harder to read than the next full label.
+const labels = ref<HTMLElement[]>([])
+useIntersectionObserver(labels, entries => {
+  for (const entry of entries) {
+    entry.target.classList.toggle('invisible', entry.intersectionRatio < 0.99)
+  }
+}, { root: scroller, threshold: 0.99 })
+
+function pageWeeks(direction: -1 | 1) {
+  const el = scroller.value
+  if (!el) return
+  shown.value = undefined
+  el.scrollBy({ left: direction * (el.clientWidth + gap(el)) })
+  tabSync.start()
+}
 
 // Calendar keys are dates, not instants in the viewer's time zone.
 function formatter(options: Intl.DateTimeFormatOptions) {
@@ -42,7 +73,7 @@ const months = computed(() => {
     const end = starts[index + 1]?.column ?? props.weeks.length
     if (end - column < 2 && index < starts.length - 1) return []
     const format = newYear && end - column >= 4 ? january : month
-    return [{ column: column + 1, alignRight, label: format.format(Date.parse(date)) }]
+    return [{ date, column: column + 1, alignRight, label: format.format(Date.parse(date)) }]
   })
 })
 
@@ -61,7 +92,24 @@ const cells = computed(() => {
 const active = computed(() => shown.value === undefined ? undefined : cells.value[shown.value])
 watch(() => cells.value[cells.value.length - 1]?.date, () => {
   cursor.value = shown.value = undefined
+  tabSync.start()
 })
+
+// Only replace an offscreen tab stop. Shift by whole weeks to preserve the weekday.
+function syncTabStop() {
+  tabSync.stop()
+  const el = scroller.value
+  if (!el?.clientWidth || el.scrollWidth <= el.clientWidth || !cells.value.length) return
+  const step = (el.scrollWidth + gap(el)) / props.weeks.length
+  const overflow = el.scrollWidth - el.clientWidth
+  const offset = clamp(Math.round(-el.scrollLeft), 0, overflow)
+  const first = 1 + Math.ceil((overflow - offset) / step)
+  const last = props.weeks.length - Math.ceil(offset / step)
+  const index = cursor.value ?? cells.value.length - 1
+  const column = cells.value[index].style.gridColumn
+  if (first > last || (column >= first && column <= last)) return
+  cursor.value = clamp(index + (last - column) * 7, 0, cells.value.length - 1)
+}
 
 // Touch generates a synthetic mouse leave after tap on some hybrid devices.
 function hover(event: PointerEvent, index?: number) {
@@ -77,7 +125,12 @@ function navigate(event: KeyboardEvent, index: number) {
   if (!target) return
   const button = scroller.value?.querySelector<HTMLElement>(`[data-date="${target.date}"]`)
   button?.focus({ preventScroll: true })
-  button?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  const port = scroller.value
+  if (!button || !port) return
+  const bounds = port.getBoundingClientRect()
+  const cell = button.getBoundingClientRect()
+  if (cell.left < bounds.left) port.scrollLeft += cell.left - bounds.left
+  if (cell.right > bounds.right) port.scrollLeft += cell.right - bounds.right
 }
 
 function positionTooltip() {
@@ -101,7 +154,10 @@ useEventListener(window, 'scroll', positionTooltip, true)
 useEventListener(document, 'pointerdown', event => {
   if (!scroller.value?.contains(event.target as Node)) shown.value = undefined
 })
-useEventListener(document, 'keydown', event => { if (event.key === 'Escape') shown.value = undefined })
+useEventListener(document, 'keydown', event => {
+  if (event.key === 'Escape') shown.value = undefined
+  if (event.key === 'Tab' && tabSync.isPending.value) syncTabStop()
+})
 </script>
 
 <template>
@@ -110,10 +166,10 @@ useEventListener(document, 'keydown', event => { if (event.key === 'Escape') sho
       <span v-for="(day, i) in weekdays" :key="day" :style="{ gridRow: i * 2 + 2 }">{{ day }}</span>
     </div>
     <!-- Anchor the scroll origin at the latest week without reversing day order. -->
-    <div ref="scroller" class="calendar-scroll" dir="rtl">
+    <div ref="scroller" class="calendar-scroll" dir="rtl" @scroll.passive="updateEdges" @scrollend="syncTabStop">
       <div v-memo="[cells, cursor]" class="calendar-days" dir="ltr">
         <span
-          v-for="month in months" :key="month.column" class="month" aria-hidden="true"
+          v-for="month in months" :key="month.date" ref="labels" class="month" aria-hidden="true"
           :class="{ 'month-end': month.alignRight }" :style="{ gridColumnStart: month.column }"
         >{{ month.label }}</span>
         <button
@@ -125,6 +181,21 @@ useEventListener(document, 'keydown', event => { if (event.key === 'Escape') sho
           @focus="cursor = shown = index" @blur="shown = undefined" @click="cursor = shown = index"
           @keydown="navigate($event, index)"
         />
+      </div>
+    </div>
+    <div class="activity-footer">
+      <span class="inline-flex items-center gap-1" aria-hidden="true">
+        {{ t('dashboard.activityLess') }}
+        <i v-for="level in [0, 1, 2, 3, 4]" :key="level" class="h-2.5 w-2.5 rounded-[3px]" :style="{ background: `var(--activity-${level})` }" />
+        {{ t('dashboard.activityMore') }}
+      </span>
+      <div v-if="canGoBack || canGoForward" class="flex gap-1">
+        <button v-for="direction in ([-1, 1] as const)" :key="direction" type="button" class="calendar-page"
+          :disabled="direction === -1 ? !canGoBack : !canGoForward"
+          :aria-label="t(direction === -1 ? 'dashboard.earlierWeeks' : 'dashboard.laterWeeks')"
+          @click="pageWeeks(direction)">
+          <Icon :name="direction === -1 ? 'chevronLeft' : 'chevronRight'" size="sm" aria-hidden="true" />
+        </button>
       </div>
     </div>
     <Teleport to="body">
@@ -141,8 +212,9 @@ useEventListener(document, 'keydown', event => { if (event.key === 'Escape') sho
 .activity-calendar {
   --axis: 2.125rem;
   --gap: 3px;
-  --min-cell: 0.75rem;
-  container-type: inline-size;
+  --cell: 13px;
+  --step: calc(var(--cell) + var(--gap));
+  max-width: calc(var(--axis) + var(--weeks) * var(--step) - var(--gap));
   display: grid;
   grid-template-columns: var(--axis) minmax(0, 1fr);
   min-width: 0;
@@ -151,25 +223,48 @@ useEventListener(document, 'keydown', event => { if (event.key === 'Escape') sho
   line-height: 1;
 }
 .weekdays, .calendar-days {
-  --cell: max(var(--min-cell), calc((100cqw - var(--axis) + var(--gap)) / var(--weeks) - var(--gap)));
   display: grid;
   grid-template-rows: 1.125rem repeat(7, var(--cell));
   gap: var(--gap);
 }
 .weekdays { align-items: center; }
-.calendar-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.calendar-scroll {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  /* Leave less than a single week unused, never a fragment of a column. */
+  width: 100%;
+  width: calc(round(down, 100% + var(--gap), var(--step)) - var(--gap));
+  scroll-snap-type: x proximity;
+  justify-self: end;
+  max-width: 100%;
+}
+.calendar-scroll::-webkit-scrollbar { display: none; }
+.activity-footer {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  min-height: 24px;
+}
+.calendar-page { display: grid; place-items: center; width: 28px; height: 24px; border-radius: 6px; }
+.calendar-page:hover:not(:disabled) { background: var(--console-hover); color: var(--console-strong); }
+.calendar-page:disabled { opacity: .35; }
 .calendar-days {
   width: max-content;
   grid-template-columns: repeat(var(--weeks), var(--cell));
   overflow: clip;
 }
-.month { grid-row: 1; white-space: nowrap; padding-top: 1px; }
+.month { grid-row: 1; width: max-content; white-space: nowrap; padding-top: 1px; }
 .month-end { grid-column-end: -1; justify-self: end; }
-.day { position: relative; border-radius: 3px; }
+.day { position: relative; border-radius: 3px; scroll-snap-align: start; }
 .day::after { content: ''; position: absolute; inset: calc(var(--gap) / -2); }
 .calendar-days .day:is(:hover, :focus-visible) { outline: 2px solid var(--console-strong); outline-offset: -2px; }
 @media (pointer: coarse) {
-  .activity-calendar { --min-cell: 1.25rem; --gap: 4px; }
+  .activity-calendar { --cell: 16px; --gap: 4px; }
+  .activity-footer { min-height: 32px; }
+  .calendar-page { width: 36px; height: 32px; }
   .day { border-radius: 4px; }
 }
 </style>

@@ -92,10 +92,9 @@ describe('UserDashboardStats', () => {
       by_platform: [usage('test', 0.01)],
     })
     const w = mount(UserDashboardStats, { props: { stats, balance: 1.2, isSimple: false } })
-    const rows = w.findAll('.grid')
-    expect(rows.map(row => row.findAll('.card').length)).toEqual([4, 4])
-    const cards = w.findAll('.card')
-    expect(cards.map(card => card.get('p').text())).toEqual([
+    expect(w.findAll('.metric-grid')).toHaveLength(1)
+    const cards = w.findAll('.metric-cell')
+    expect(cards.map(card => card.get('.metric-label').text())).toEqual([
       'dashboard.balance', 'dashboard.apiKeys', 'dashboard.todayRequests', 'dashboard.todayCost',
       'dashboard.todayTokens', 'dashboard.totalTokens', 'dashboard.performance', 'dashboard.avgResponse',
     ])

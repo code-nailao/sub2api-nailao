@@ -9,28 +9,34 @@
               v-for="d in DAYS_OPTIONS"
               :key="d"
               type="button"
+              :aria-pressed="days === d"
+              :aria-busy="pendingDays === d"
               class="px-3 py-1.5 text-xs font-medium transition-colors first:rounded-l-lg last:rounded-r-lg"
               :class="days === d
                 ? 'bg-primary-600 text-white'
-                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700'"
-              @click="days = d"
+                : 'text-gray-600 hover:bg-gray-100 aria-busy:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700 dark:aria-busy:bg-dark-700'"
+              @click="selectDays(d)"
             >
               {{ d }}{{ t('payment.admin.daySuffix') }}
             </button>
           </div>
-          <button @click="loadDashboard" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
+          <button type="button" @click="pendingDays = days" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
           </button>
         </div>
       </div>
 
       <!-- Dashboard Content -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
-        <LoadingSpinner />
+      <div class="relative" :aria-busy="loading">
+        <span v-if="loading" class="sr-only" role="status">{{ t('common.loading') }}</span>
+        <OrderStatsCards :stats="stats" :failed="failed" />
+        <div v-if="failed" class="card absolute inset-0 flex flex-col items-center justify-center gap-3 p-4">
+          <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t('admin.dashboard.failedToLoad') }}</p>
+          <button type="button" class="btn btn-secondary" @click="pendingDays = days">{{ t('payment.admin.retry') }}</button>
+        </div>
       </div>
-      <template v-else-if="stats">
-        <OrderStatsCards :stats="stats" />
-        <DailyRevenueChart :data="stats.daily_series || []" :loading="loading" />
+      <template v-if="stats">
+        <DailyRevenueChart :data="stats.daily_series || []" />
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div class="card p-4">
             <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">{{ t('payment.admin.paymentDistribution') }}</h3>
@@ -71,14 +77,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { CurrencyAmounts, DashboardStats, TopUserPaymentStats } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderStatsCards from '@/components/admin/payment/OrderStatsCards.vue'
 import DailyRevenueChart from '@/components/admin/payment/DailyRevenueChart.vue'
@@ -88,8 +93,10 @@ const appStore = useAppStore()
 
 const DAYS_OPTIONS = [7, 30, 90] as const
 const days = ref<number>(30)
-const loading = ref(false)
+const pendingDays = ref<number | null>(days.value)
+const loading = computed(() => pendingDays.value !== null)
 const stats = ref<DashboardStats | null>(null)
+const failed = computed(() => !stats.value && !loading.value)
 
 function methodColor(type: string): string {
   const c: Record<string, string> = {
@@ -123,18 +130,26 @@ function formatMoney(currency: string, amount: number): string {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount)
 }
 
-async function loadDashboard() {
-  loading.value = true
-  try {
-    const res = await adminPaymentAPI.getDashboard(days.value)
-    stats.value = res.data
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally {
-    loading.value = false
-  }
+function selectDays(range: number) {
+  if (range !== (pendingDays.value ?? days.value)) pendingDays.value = range
 }
 
-watch(days, () => loadDashboard())
-onMounted(() => loadDashboard())
+// Keep the selected period paired with the visible figures until the next read succeeds.
+watch(pendingDays, async (range, _, onCleanup) => {
+  if (range === null) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  if (!stats.value) days.value = range
+  try {
+    const res = await adminPaymentAPI.getDashboard(range)
+    if (stale) return
+    stats.value = res.data
+    days.value = range
+  } catch (err: unknown) {
+    if (stale) return
+    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  } finally {
+    if (!stale) pendingDays.value = null
+  }
+}, { immediate: true })
 </script>

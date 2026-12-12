@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div class="relative grid gap-6" :aria-busy="summary.loading">
+      <div class="relative">
         <DashboardLoadError
           v-if="summary.failed"
           class="absolute inset-x-0 top-0 z-10"

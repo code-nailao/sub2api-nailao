@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
 import type { CustomMenuItem } from '@/types'
 import AppSidebar from '../AppSidebar.vue'
 
@@ -61,13 +61,45 @@ beforeEach(() => {
   state.app.sidebarScrollTop = 0
   state.app.cachedPublicSettings.risk_control_enabled = false
   state.app.sidebarCollapsed = false
+  state.app.mobileOpen = false
   state.admin.paymentEnabled = false
   state.route.path = '/admin/dashboard'
   state.auth.isAdmin = true
   state.auth.isSimpleMode = true
   state.admin.opsMonitoringEnabled = true
 })
-afterEach(() => { wrapper?.unmount(); vi.clearAllMocks() })
+afterEach(() => { wrapper?.unmount(); vi.clearAllMocks(); vi.restoreAllMocks() })
+
+describe('mobile drawer', () => {
+  it('keeps the hidden drawer inert and the open drawer full width without changing the desktop preference', async () => {
+    const viewport = Object.assign(new EventTarget(), { media: '(min-width: 1024px)', matches: false })
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation(query =>
+      query === viewport.media ? viewport as MediaQueryList : matchMedia(query))
+    state.app.sidebarCollapsed = true
+    render()
+    const sidebar = wrapper.get('aside')
+    expect(sidebar.attributes('inert')).toBeDefined()
+    state.app.mobileOpen = true
+    await nextTick()
+    expect(sidebar.attributes('inert')).toBeUndefined()
+    expect(sidebar.classes()).toContain('w-64')
+    expect(sidebar.get('.sidebar-tools #console-account-slot').exists()).toBe(true)
+    await openSearch()
+    await wrapper.get('[role=combobox]').trigger('keydown', { key: 'Escape' })
+    expect(state.app.setMobileOpen).not.toHaveBeenCalled()
+    await sidebar.trigger('keydown', { key: 'Escape' })
+    expect(state.app.setMobileOpen).toHaveBeenCalledWith(false)
+    await sidebar.get('.sidebar-tools button[aria-label="common.close"]').trigger('click')
+    expect(state.app.setMobileOpen).toHaveBeenCalledTimes(2)
+    expect(state.app.sidebarCollapsed).toBe(true)
+    viewport.matches = true
+    viewport.dispatchEvent(Object.assign(new Event('change'), { matches: true }))
+    await nextTick()
+    expect(sidebar.classes()).toContain('w-[72px]')
+    expect(state.app.setMobileOpen).toHaveBeenCalledTimes(3)
+  })
+})
 
 describe('sidebar brand', () => {
   it.each([true, false])('renders the version badge only for administrators (admin=%s)', admin => {

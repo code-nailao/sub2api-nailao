@@ -1,17 +1,17 @@
 <template>
-  <div :class="embedded ? 'h-full min-w-0' : 'card p-4'">
-    <h3 v-if="!embedded" class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
+  <div :class="embedded ? 'h-full min-w-0' : 'card flex min-w-0 flex-col p-4'">
+    <h3 v-if="!embedded" class="mb-4 flex min-h-[43px] items-center border-b border-gray-100 pb-3 text-sm font-semibold text-gray-900 dark:border-dark-700 dark:text-white">
       {{ t('admin.dashboard.tokenUsageTrend') }}
     </h3>
-    <div v-if="loading" class="flex h-48 items-center justify-center">
+    <div v-if="loading" class="flex min-h-[12.5rem] flex-1 items-center justify-center">
       <LoadingSpinner />
     </div>
-    <div v-else-if="trendData.length > 0 && chartData" :class="embedded ? 'relative h-full' : 'h-48'">
+    <div v-else-if="trendData.length > 0 && chartData" :class="embedded ? 'relative h-full' : 'relative min-h-[12.5rem] flex-1'">
       <Line :data="chartData" :options="lineOptions" :aria-label="series?.label ?? t('admin.dashboard.tokenUsageTrend')" />
     </div>
     <div
       v-else
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+      class="flex min-h-[12.5rem] flex-1 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
     >
       {{ t('admin.dashboard.noDataAvailable') }}
     </div>
@@ -196,7 +196,8 @@ const lineOptions = computed(() => ({
         color: chartColors.value.text,
         font: {
           size: 10
-        }
+        },
+        ...(props.embedded ? {} : { maxTicksLimit: 7, maxRotation: 25 })
       }
     },
     y: {

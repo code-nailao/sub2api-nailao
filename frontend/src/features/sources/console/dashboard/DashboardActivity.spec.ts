@@ -9,9 +9,11 @@ import type { TrendDataPoint } from '@/types'
 import type { ActivityMetric } from './activity'
 import DashboardActivity from './DashboardActivity.vue'
 
+const settings = vi.hoisted(() => ({ server_timezone: '' }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: settings }) }))
 vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardTrend: vi.fn() } }))
 const getTrend = vi.mocked(usageAPI.getDashboardTrend)
-const range = { start_date: '2024-01-03', end_date: '2025-01-01', granularity: 'day' } as const
+const range = { start_date: '2023-01-03', end_date: '2025-01-01', granularity: 'day' } as const
 const today = `[data-date="${range.end_date}"]`
 const labels = en.dashboard
 
@@ -56,10 +58,10 @@ function stat(view: VueWrapper, label: string) {
 }
 
 function expectPlaceholders(view: VueWrapper) {
-  expect(view.findAll('[data-date]')).toHaveLength(365)
+  expect(view.findAll('[data-date]')).toHaveLength(730)
   expect(view.get(today).element.closest('[aria-hidden="true"]')).not.toBeNull()
   expect(view.findAll('dd[aria-hidden="true"]').map(value => value.text())).toEqual(['', '', '', ''])
-  expect(view.text()).toContain(enCommon.common.loading)
+  expect(view.text()).not.toContain(enCommon.common.loading)
 }
 
 function expectTokens(view: VueWrapper, daily: number, total: number) {
@@ -73,6 +75,7 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2025, 0, 1, 0, 15))
+  settings.server_timezone = ''
   getTrend.mockReset()
 })
 afterEach(() => {
@@ -81,7 +84,7 @@ afterEach(() => {
 })
 
 describe('DashboardActivity', () => {
-  it('进入可见区前和首请求期间保留点阵与摘要占位，重复可见只查一次含当天的 365 天日数据', async () => {
+  it('进入可见区前和首请求期间保留点阵与摘要占位，重复可见只查一次含当天的 730 天日数据', async () => {
     const finishLoad = deferTrend()
     const { view, setVisible } = render()
     await setVisible(false)
@@ -105,6 +108,37 @@ describe('DashboardActivity', () => {
     expect(getTrend).toHaveBeenCalledOnce()
   })
 
+  it('aligns the query, annual summary and latest cell with the site day across time zones', async () => {
+    settings.server_timezone = 'America/Los_Angeles'
+    vi.setSystemTime(new Date('2025-01-01T05:00:00Z'))
+    getTrend.mockResolvedValueOnce({ ...range, trend: [
+      point('2024-01-01', 80, 1, 0), point('2024-01-02', 1, 1, 0),
+      point('2024-12-31', 10, 1, 0), point('2025-01-01', 90, 1, 0),
+    ] })
+    const { view, setVisible } = render()
+    await setVisible(true)
+    expect(getTrend).toHaveBeenCalledWith({
+      start_date: '2023-01-02', end_date: '2024-12-31', timezone: settings.server_timezone, granularity: 'day',
+    })
+    expect(view.findAll('[data-date]').at(-1)?.attributes('data-date')).toBe('2024-12-31')
+    expect(stat(view, labels.activityTotal).text()).toBe('11')
+    expect(getTrend).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the two date windows in the information popover only', async () => {
+    getTrend.mockResolvedValueOnce(initial)
+    const { view, setVisible } = render()
+    await setVisible(true)
+    expect(view.text()).not.toContain('365 days')
+    expect(view.text()).not.toContain('active days')
+    const toggle = view.get(`[aria-label="${labels.activityInfo}"]`)
+    await toggle.trigger('click')
+    expect(view.text()).toContain('365 days')
+    expect(view.text()).toContain('730 days')
+    await toggle.trigger('keydown', { key: 'Escape' })
+    expect(view.text()).not.toContain('365 days')
+  })
+
   it('在 Token、请求和实际消费之间切换时，点阵和摘要复用同一份日数据', async () => {
     getTrend.mockResolvedValueOnce(initial)
     const { view, setVisible } = render()
@@ -123,7 +157,7 @@ describe('DashboardActivity', () => {
     expect(view.get(today).attributes('aria-label')).toMatch(/Actual charge \$0\.13$/)
     expect(stat(view, labels.activityTotal).text()).toBe('$0.14')
     expect(stat(view, labels.longestStreak).text()).toBe('2 days')
-    expect(view.text()).toContain('2 active days')
+    expect(view.text()).not.toContain('active days')
     await view.setProps({ metric: 'total_tokens' })
     expectTokens(view, 480, 730)
     expect(getTrend).toHaveBeenCalledOnce()
@@ -177,14 +211,14 @@ describe('DashboardActivity', () => {
     await view.setProps({ refresh: 1 })
     expect(view.attributes('aria-busy')).toBe('true')
     await view.setProps({ refresh: 2 })
-    expect(view.findAll('[data-date]')).toHaveLength(365)
+    expect(view.findAll('[data-date]')).toHaveLength(730)
     expectTokens(view, 480, 730)
     expect(getTrend).toHaveBeenCalledTimes(2)
     expect(getTrend).toHaveBeenLastCalledWith(range)
     finishLoad(updated)
     await flushPromises()
     expectTokens(view, 90, 90)
-    expect(view.text()).toContain('1 active day')
+    expect(stat(view, labels.longestStreak).text()).toBe('1 day')
     expect(view.get('[data-date="2024-12-31"]').attributes('aria-label')).toMatch(/Tokens 0$/)
   })
 

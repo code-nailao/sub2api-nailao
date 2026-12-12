@@ -4,6 +4,9 @@
       <!-- Left: Mobile Menu Toggle + Page Title -->
       <div class="flex shrink-0 items-center gap-2 sm:gap-4">
         <button
+          ref="menuTrigger"
+          aria-controls="console-sidebar"
+          :aria-expanded="appStore.mobileOpen"
           @click="toggleMobileSidebar"
           class="btn-ghost btn-icon lg:hidden"
           :aria-label="t('common.toggleMenu')"
@@ -61,15 +64,15 @@
           :recharge="canRecharge"
         />
 
-        <!-- Both siblings mount in one render. Wait until the sidebar target is attached. -->
-        <Teleport v-if="user" defer to="#console-account-slot" :disabled="!inSidebar">
-          <div ref="dropdownRef" class="relative" @keydown.esc.stop="dismissDropdown" @focusout="onFocusOut">
+        <!-- The account stays in the footer at every width. Keep logout accessible without personal navigation. -->
+        <Teleport v-if="user" defer to="#console-account-slot" :disabled="!canAccessPersonal">
+          <div ref="dropdownRef" class="relative" @keydown.esc="dismissDropdown" @focusout="onFocusOut">
             <button
               ref="accountTrigger"
               type="button"
               class="account-trigger flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
               :aria-expanded="dropdownOpen"
-              :title="inSidebar ? displayName : undefined"
+              :title="canAccessPersonal ? displayName : undefined"
               @click="toggleDropdown"
               :aria-label="t('common.userMenu')"
             >
@@ -83,7 +86,7 @@
                 <span v-else>{{ userInitials }}</span>
               </div>
               <span v-if="sidebarExpanded" class="min-w-0 truncate text-sm font-medium">{{ displayName }}</span>
-              <div v-else-if="!inSidebar" class="hidden text-left md:block">
+              <div v-else-if="!canAccessPersonal" class="hidden text-left md:block">
                 <div class="text-sm font-medium text-gray-900 dark:text-white">
                   {{ displayName }}
                 </div>
@@ -91,14 +94,14 @@
                   {{ t('admin.users.roles.' + user.role) }}
                 </div>
               </div>
-              <Icon v-if="!inSidebar" name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
+              <Icon v-if="!canAccessPersonal" name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
               <Icon v-else-if="sidebarExpanded" :name="dropdownOpen ? 'chevronDown' : 'chevronUp'" size="xs" class="ml-auto shrink-0" />
             </button>
 
             <!-- Dropdown Menu -->
             <transition name="dropdown">
               <div v-if="dropdownOpen" class="account-popover dropdown w-64 max-w-[calc(100vw-1rem)] overflow-y-auto break-words"
-                :class="inSidebar ? 'bottom-full left-0 mb-2' : 'right-0 mt-2'">
+                :class="canAccessPersonal ? 'bottom-full left-0 mb-2' : 'right-0 mt-2'">
                 <!-- User Info -->
                 <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
                   <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -108,7 +111,7 @@
                 </div>
 
                 <!-- Keep the balance breakdown available on touch devices without hover. -->
-                <div v-if="!inSidebar" class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
+                <div v-if="!desktop" class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
                   <div class="text-xs text-gray-500 dark:text-dark-400">
                     {{ t('common.balance') }}
                   </div>
@@ -121,12 +124,12 @@
                 </div>
 
                 <div v-if="canAccessPersonal" class="py-1">
-                  <router-link to="/profile" @click="closeDropdown" class="dropdown-item">
+                  <router-link to="/profile" @click="closeAccountMenu" class="dropdown-item">
                     <Icon name="user" size="sm" />
                     {{ t('nav.profile') }}
                   </router-link>
 
-                  <router-link to="/keys" @click="closeDropdown" class="dropdown-item">
+                  <router-link to="/keys" @click="closeAccountMenu" class="dropdown-item">
                     <Icon name="key" size="sm" />
                     {{ t('nav.apiKeys') }}
                   </router-link>
@@ -203,7 +206,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -233,16 +236,20 @@ const onboardingStore = useOnboardingStore()
 const user = computed(() => authStore.user)
 const desktop = useMediaQuery('(min-width: 1024px)')
 const canAccessPersonal = computed(() => authStore.isAdmin || !appStore.backendModeEnabled)
-const inSidebar = computed(() => desktop.value && canAccessPersonal.value)
-const sidebarExpanded = computed(() => inSidebar.value && !appStore.sidebarCollapsed)
+const sidebarExpanded = computed(() => canAccessPersonal.value && (!desktop.value || !appStore.sidebarCollapsed))
 // The admin header wallet is read-only, even when the personal payment page is enabled.
 const canRecharge = computed(() =>
   user.value?.role === 'user' && canAccessPersonal.value && !authStore.isSimpleMode
   && isFeatureFlagEnabled(FeatureFlags.payment) && !appStore.cachedPublicSettings?.payment_balance_disabled
 )
+const menuTrigger = ref<HTMLButtonElement | null>(null)
 const accountTrigger = ref<HTMLButtonElement | null>(null)
 const dropdownOpen = ref(false)
-watch([inSidebar, () => appStore.sidebarCollapsed, () => user.value?.id], closeDropdown)
+watch([desktop, canAccessPersonal, sidebarExpanded, () => user.value?.id], closeDropdown)
+watch(() => appStore.mobileOpen, open => {
+  closeDropdown()
+  if (!open && !desktop.value) menuTrigger.value?.focus({ preventScroll: true })
+})
 const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
@@ -309,13 +316,13 @@ const pageDescription = computed(() => {
   return (route.meta.description as string) || ''
 })
 
-function toggleMobileSidebar() {
-  closeDropdown()
+async function toggleMobileSidebar() {
   appStore.toggleMobileSidebar()
+  await nextTick()
+  if (appStore.mobileOpen) document.getElementById('console-sidebar')?.focus({ preventScroll: true })
 }
 
 function toggleDropdown() {
-  if (!desktop.value && appStore.mobileOpen) appStore.setMobileOpen(false)
   dropdownOpen.value = !dropdownOpen.value
 }
 
@@ -323,7 +330,14 @@ function closeDropdown() {
   dropdownOpen.value = false
 }
 
-function dismissDropdown() {
+function closeAccountMenu() {
+  closeDropdown()
+  if (appStore.mobileOpen) appStore.setMobileOpen(false)
+}
+
+function dismissDropdown(event: KeyboardEvent) {
+  if (!dropdownOpen.value) return
+  event.stopPropagation()
   closeDropdown()
   accountTrigger.value?.focus({ preventScroll: true })
 }
@@ -333,7 +347,7 @@ function onFocusOut(event: FocusEvent) {
 }
 
 async function handleLogout() {
-  closeDropdown()
+  closeAccountMenu()
   try {
     await authStore.logout()
   } catch (error) {
@@ -344,7 +358,7 @@ async function handleLogout() {
 }
 
 function handleReplayGuide() {
-  closeDropdown()
+  closeAccountMenu()
   onboardingStore.replay()
 }
 

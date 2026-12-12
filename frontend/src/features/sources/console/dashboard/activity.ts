@@ -11,7 +11,8 @@ export interface ActivityDay {
   actual_cost: number
 }
 
-const DAY_COUNT = 365
+const HISTORY_DAYS = 730
+const SUMMARY_DAYS = 365
 const WEEK_SIZE = 7
 
 function dateKey(day: Date) {
@@ -20,14 +21,24 @@ function dateKey(day: Date) {
 
 function firstDay(end: Date) {
   const start = new Date(end)
-  start.setUTCDate(start.getUTCDate() - (DAY_COUNT - 1))
+  start.setUTCDate(start.getUTCDate() - (HISTORY_DAYS - 1))
   return start
 }
 
-export function activityRange(today: Date) {
-  // Preserve the local calendar date, then use UTC fields to step through DST changes.
-  const end = new Date(0)
-  end.setUTCFullYear(today.getFullYear(), today.getMonth(), today.getDate())
+export function activityRange(today: Date, timezone?: string) {
+  // The trend endpoint groups dates in the site zone. Match its day boundaries,
+  // then step in UTC so DST changes never add or drop a calendar day.
+  if (timezone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone }).formatToParts(today)
+      const { year, month, day } = Object.fromEntries(parts.map(p => [p.type, Number(p.value)]))
+      const end = new Date(Date.UTC(year, month - 1, day))
+      return { start_date: dateKey(firstDay(end)), end_date: dateKey(end), timezone }
+    } catch {
+      // An older client may not recognize the site's zone name.
+    }
+  }
+  const end = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()))
   return { start_date: dateKey(firstDay(end)), end_date: dateKey(end) }
 }
 
@@ -39,10 +50,10 @@ function calendar(endDate: string) {
 
   const cursor = firstDay(end)
   const offset = (cursor.getUTCDay() + 6) % WEEK_SIZE
-  const weeks = Array.from({ length: Math.ceil((offset + DAY_COUNT) / WEEK_SIZE) },
+  const weeks = Array.from({ length: Math.ceil((offset + HISTORY_DAYS) / WEEK_SIZE) },
     () => Array<ActivityDay | null>(WEEK_SIZE).fill(null))
   const days = new Map<string, ActivityDay>()
-  for (let i = 0; i < DAY_COUNT; i++) {
+  for (let i = 0; i < HISTORY_DAYS; i++) {
     const date = dateKey(cursor)
     const day: ActivityDay = { date, value: 0, level: 0, requests: 0, total_tokens: 0, actual_cost: 0 }
     days.set(date, day)
@@ -77,14 +88,15 @@ export function buildActivity(points: TrendDataPoint[], endDate: string, metric:
 
   const levels = intensityScale(days.values())
   let total = 0
-  let activeDays = 0
+  let index = 0
   let streak = 0
   let longestStreak = 0
   for (const day of days.values()) {
     day.level = levels.get(day.value) ?? 0
+    // Extra weeks are for browsing only. The summary always uses the past year.
+    if (index++ < HISTORY_DAYS - SUMMARY_DAYS) continue
     total += day.value
     if (day.requests > 0) {
-      activeDays++
       streak++
       longestStreak = Math.max(longestStreak, streak)
     } else {
@@ -92,6 +104,6 @@ export function buildActivity(points: TrendDataPoint[], endDate: string, metric:
     }
   }
 
-  const dailyAverage = total / DAY_COUNT
-  return { weeks, total, dailyAverage, weeklyAverage: dailyAverage * WEEK_SIZE, longestStreak, activeDays }
+  const dailyAverage = total / SUMMARY_DAYS
+  return { weeks, total, dailyAverage, weeklyAverage: dailyAverage * WEEK_SIZE, longestStreak }
 }

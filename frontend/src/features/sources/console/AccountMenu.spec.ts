@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, nextTick } from 'vue'
+import { defineComponent, nextTick, reactive } from 'vue'
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import { disposeAppearance } from '../../../../../extensions/sources-brand/appearance'
@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
 }))
 vi.mock('@/stores', () => ({
-  useAppStore: () => state.app,
+  useAppStore: () => reactive(state.app),
   useAuthStore: () => state.auth,
   useOnboardingStore: () => ({ replay: state.replay }),
 }))
@@ -42,7 +42,7 @@ function render(role: 'user' | 'admin' = 'user', collapsed = false) {
   state.app.sidebarCollapsed = collapsed
   wrapper = mount(defineComponent({
     components: { AppHeader },
-    template: '<div><aside><div id="console-account-slot" /></aside><AppHeader /></div>',
+    template: '<div><aside id="console-sidebar" tabindex="-1"><div id="console-account-slot" /></aside><AppHeader /></div>',
   }), {
     attachTo: document.body,
     global: {
@@ -117,38 +117,54 @@ describe.each(['user', 'admin'] as const)('%s account menu', (role) => {
     expect(document.activeElement).toBe(trigger.element)
   })
 
-  it('keeps the menu in the mobile header and closes it when moving to the sidebar', async () => {
+  it('keeps one account in the drawer, even after collapsing the desktop rail', async () => {
     const viewport = Object.assign(new EventTarget(), { media: '(min-width: 1024px)', matches: false })
     const matchMedia = window.matchMedia
     vi.spyOn(window, 'matchMedia').mockImplementation(query =>
       query === viewport.media ? viewport as MediaQueryList : matchMedia(query))
-    const w = render(role)
+    state.auth.user.frozen_balance = 2
+    const w = render(role, true)
     await nextTick()
-    const trigger = w.get('header .account-trigger')
+    const trigger = w.get('#console-account-slot .account-trigger')
     const drawer = w.get('header [aria-label="common.toggleMenu"]')
-    await drawer.trigger('click')
-    expect(state.app.mobileOpen).toBe(true)
+    expect(w.find('header .account-trigger').exists()).toBe(false)
     expect(w.findAll('.account-trigger')).toHaveLength(1)
     expect(w.findAll('header .console-mode')).toHaveLength(1)
     expect(w.findAll('header .console-wallet')).toHaveLength(1)
     expect(w.findAll('announcement-bell-stub')).toHaveLength(1)
-    await trigger.trigger('click')
-    expect(w.get('header .account-popover').text()).toContain('nav.logout')
-    expect(state.app.mobileOpen).toBe(false)
-    expect(trigger.attributes('aria-expanded')).toBe('true')
     await drawer.trigger('click')
-    expect(state.app.mobileOpen).toBe(true)
-    expect(w.find('.account-popover').exists()).toBe(false)
+    expect(drawer.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(w.get('aside').element)
+    expect(trigger.text()).toContain('Example')
     await trigger.trigger('click')
-    expect(w.get('header .account-popover').text()).toContain('nav.profile')
-    document.body.click()
-    await nextTick()
+    expect(state.app.mobileOpen).toBe(true)
+    const menu = w.get('#console-account-slot .account-popover')
+    expect(menu.text()).toContain('nav.logout')
+    expect(menu.text()).toContain('common.frozenBalance $2.00')
+    expect(menu.find('sidebar-theme-picker-stub').exists()).toBe(true)
+    expect(menu.find('locale-switcher-stub').exists()).toBe(true)
+    await menu.trigger('keydown', { key: 'Escape' })
     expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(state.app.mobileOpen).toBe(true)
+    expect(document.activeElement).toBe(trigger.element)
+    await trigger.trigger('click')
+    await w.get('.account-popover .dropdown-item').trigger('click')
+    expect(state.app.mobileOpen).toBe(false)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(drawer.element)
+
+    await drawer.trigger('click')
+    await trigger.trigger('click')
+    reactive(state.app).setMobileOpen(false)
+    await nextTick()
+    expect(w.find('.account-popover').exists()).toBe(false)
+    await drawer.trigger('click')
     await trigger.trigger('click')
     viewport.matches = true
     viewport.dispatchEvent(Object.assign(new Event('change'), { matches: true }))
     await nextTick()
     expect(w.get('#console-account-slot .account-trigger').element).toBe(trigger.element)
+    expect(trigger.text()).not.toContain('Example')
     expect(trigger.attributes('aria-expanded')).toBe('false')
     expect(w.find('.account-popover').exists()).toBe(false)
   })

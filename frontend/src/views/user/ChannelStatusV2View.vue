@@ -226,59 +226,49 @@
         <button type="button" class="btn btn-secondary btn-sm" :disabled="loading || refreshing" @click="reload(false)">{{ t('common.refresh') }}</button>
       </div>
 
-      <!-- Overview KPI: success · TTFT · tokens/s(optional) · cache · (+ RPM when throughput visible) -->
-      <section
-        v-if="isAdmin && snapshot && trendView !== 'cards'"
-        class="grid grid-cols-2 gap-3 sm:grid-cols-3"
-        :class="showThroughput ? 'xl:grid-cols-5' : 'xl:grid-cols-4'"
+      <MetricGrid
+        v-if="isAdmin && (snapshot || loading) && trendView !== 'cards'"
+        :columns="showThroughput ? 5 : 3"
+        :loading="!snapshot"
+        role="region"
         :aria-label="t('channelMonitorV2.summaryAria')"
       >
-        <MetricCell
-          :label="t('channelMonitorV2.metrics.successRate')"
-          :value="formatPercent(1 - snapshot.metrics.error_rate)"
-          :detail="t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(snapshot.metrics.error_rate) })"
-          :state="snapshot.health.error_rate"
-        />
-        <MetricCell
-          :label="t('channelMonitorV2.metrics.ttftP50')"
-          :value="formatMs(snapshot.metrics.ttft.p50_ms)"
-          :detail="latencyKpiSecondary(snapshot.metrics.ttft)"
-          :title="latencyDetail(snapshot.metrics.ttft)"
-          :state="ttftCellState(snapshot.health.ttft, snapshot.metrics.ttft)"
-        />
-        <MetricCell
-          v-if="showThroughput"
-          :label="t('channelMonitorV2.metrics.tps')"
-          :value="formatTps(snapshot.metrics.tpm)"
-          :detail="t('channelMonitorV2.metrics.tpsDetail')"
-          :title="exactTps(snapshot.metrics.tpm)"
-        />
-        <MetricCell
-          :label="t('channelMonitorV2.metrics.cacheRate')"
-          :value="formatPercent(snapshot.metrics.cache_rate)"
-          :detail="t('channelMonitorV2.metrics.cacheDetail')"
-          :state="snapshot.health.cache || snapshot.health.overall"
-        />
-        <MetricCell
-          v-if="showThroughput"
-          :label="t('channelMonitorV2.metrics.rpm')"
-          :value="formatRate(snapshot.metrics.rpm)"
-          :detail="t('channelMonitorV2.metrics.rpmDetail')"
-          :title="exactRate(snapshot.metrics.rpm)"
-        />
-      </section>
-      <section
-        v-else-if="isAdmin && loading && trendView !== 'cards'"
-        class="grid grid-cols-2 gap-3 sm:grid-cols-3"
-        :class="showThroughput ? 'xl:grid-cols-5' : 'xl:grid-cols-4'"
-        aria-hidden="true"
-      >
-        <div
-          v-for="i in (showThroughput ? 5 : 4)"
-          :key="i"
-          class="h-24 animate-pulse rounded-2xl bg-gray-50 dark:bg-dark-900/30"
-        />
-      </section>
+        <template v-if="snapshot">
+          <MetricCell
+            :label="t('channelMonitorV2.metrics.successRate')"
+            :value="formatPercent(1 - snapshot.metrics.error_rate)"
+            :detail="t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(snapshot.metrics.error_rate) })"
+            :state="snapshot.health.error_rate"
+          />
+          <MetricCell
+            :label="t('channelMonitorV2.metrics.ttftP50')"
+            :value="formatMs(snapshot.metrics.ttft.p50_ms)"
+            :detail="latencyKpiSecondary(snapshot.metrics.ttft)"
+            :title="latencyDetail(snapshot.metrics.ttft)"
+            :state="ttftCellState(snapshot.health.ttft, snapshot.metrics.ttft)"
+          />
+          <MetricCell
+            v-if="showThroughput"
+            :label="t('channelMonitorV2.metrics.tps')"
+            :value="formatTps(snapshot.metrics.tpm)"
+            :detail="t('channelMonitorV2.metrics.tpsDetail')"
+            :title="exactTps(snapshot.metrics.tpm)"
+          />
+          <MetricCell
+            :label="t('channelMonitorV2.metrics.cacheRate')"
+            :value="formatPercent(snapshot.metrics.cache_rate)"
+            :detail="t('channelMonitorV2.metrics.cacheDetail')"
+            :state="snapshot.health.cache || snapshot.health.overall"
+          />
+          <MetricCell
+            v-if="showThroughput"
+            :label="t('channelMonitorV2.metrics.rpm')"
+            :value="formatRate(snapshot.metrics.rpm)"
+            :detail="t('channelMonitorV2.metrics.rpmDetail')"
+            :title="exactRate(snapshot.metrics.rpm)"
+          />
+        </template>
+      </MetricGrid>
 
       <div v-if="!loadError || matrix" class="relative min-h-[320px]">
         <ChannelCardBoard
@@ -521,6 +511,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Select from '@/components/common/Select.vue'
 import FilterMultiSelect from '@/features/channel-monitor-v2/FilterMultiSelect.vue'
 import MetricCell from '@/features/channel-monitor-v2/MetricCell.vue'
+import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MonitorRankBadge from '@/features/channel-monitor-v2/MonitorRankBadge.vue'
 import MonitorTrendChart from '@/features/channel-monitor-v2/MonitorTrendChart.vue'
 import RelayPulseMatrix from '@/features/channel-monitor-v2/RelayPulseMatrix.vue'

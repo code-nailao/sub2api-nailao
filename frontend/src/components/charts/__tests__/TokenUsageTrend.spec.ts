@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
+import { Line } from 'vue-chartjs'
 import TokenUsageTrend from '../TokenUsageTrend.vue'
 
 const messages: Record<string, string> = {
@@ -26,6 +27,18 @@ vi.mock('vue-chartjs', () => ({
 }))
 
 describe('TokenUsageTrend', () => {
+  it('limits standalone axis labels without changing the embedded chart defaults', async () => {
+    const wrapper = mount(TokenUsageTrend, {
+      props: { trendData: [{ date: '2026-05-08', requests: 1, total_tokens: 0, input_tokens: 0,
+        output_tokens: 0, cache_creation_tokens: 0, cache_read_tokens: 0, cost: 0, actual_cost: 0 }] },
+    })
+    const ticks = () => wrapper.getComponent(Line).props('options').scales.x.ticks
+    expect(ticks().maxTicksLimit).toBe(7)
+    await wrapper.setProps({ embedded: true })
+    expect(ticks().maxTicksLimit).toBeUndefined()
+    expect(wrapper.find('h3').exists()).toBe(false)
+  })
+
   it('calculates cache hit rate against all prompt tokens', () => {
     const wrapper = mount(TokenUsageTrend, {
       props: {

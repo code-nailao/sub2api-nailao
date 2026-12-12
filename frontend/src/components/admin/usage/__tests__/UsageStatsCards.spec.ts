@@ -44,6 +44,20 @@ const stats = {
 }
 
 describe('UsageStatsCards', () => {
+  it('reserves four cells and distinguishes a failed read from zero usage', async () => {
+    const wrapper = mount(UsageStatsCards, { props: { stats: null, loading: true } })
+    expect(wrapper.findAll('.metric-loading')).toHaveLength(4)
+    expect(wrapper.get('[role="status"]').text()).toBe('common.loading')
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.get('[role="status"]').text()).toBe('usage.statsUnavailable')
+    expect(wrapper.text()).not.toContain('$0')
+    await wrapper.setProps({ stats, showAccountCost: false, strikeStandardCost: true })
+    expect(wrapper.findAll('.metric-cell')).toHaveLength(4)
+    expect(wrapper.get('.line-through').text()).toBe('$0.0010')
+    expect(wrapper.text()).not.toContain('Cost $')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+
   it('shows cache token breakdown values', () => {
     const wrapper = mount(UsageStatsCards, {
       props: {

@@ -160,7 +160,7 @@ function mountUsageView() {
         Select: true,
         DateRangePicker: true,
         Icon: true,
-        UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
+        UsageStatsCards: { name: 'UsageStatsCards', props: ['stats', 'loading'], template: '<div />' },
         UsageTable: { ...chartStub, props: ['columns', 'showAccountBilling', 'showUpstreamEndpoint'] },
         UserErrorRequestsTable: { name: 'UserErrorRequestsTable', props: ['rows', 'total', 'loading'], template: '<div />' },
         ModelDistributionChart: chartStub,
@@ -232,11 +232,11 @@ describe('user UsageView', () => {
     select.vm.$emit('update:modelValue', 1)
     select.vm.$emit('change', 1)
     await flushPromises()
-    expect(cards().exists()).toBe(false)
+    expect(cards().props()).toMatchObject({ stats: null, loading: true })
 
     rejectStats(new Error('timeout'))
     await flushPromises()
-    expect(wrapper.text()).toContain('usage.statsUnavailable')
+    expect(cards().props()).toMatchObject({ stats: null, loading: false })
     getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
     await wrapper.findAll('button').find((button) => button.text() === 'Refresh')!.trigger('click')
     await flushPromises()

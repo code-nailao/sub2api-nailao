@@ -13,7 +13,7 @@ vi.mock('@/i18n', () => ({
   ]
 }))
 
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'zh' } }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh' } }) }))
 
 const reload = vi.fn()
 
@@ -47,6 +47,18 @@ describe('LocaleSwitcher', () => {
     expect(setLocale).toHaveBeenCalledWith('en')
     expect(reload).toHaveBeenCalledTimes(1)
     expect(setLocale.mock.invocationCallOrder[0]).toBeLessThan(reload.mock.invocationCallOrder[0])
+  })
+
+  it('keeps both languages together and switches directly in the sidebar footer menu', async () => {
+    const wrapper = mount(LocaleSwitcher, { props: { inline: true }, global: { stubs: { Icon: true } } })
+    const languages = wrapper.get('[role=group][aria-label="nav.language"]')
+    const options = languages.findAll('button')
+    expect(options.map(option => option.text())).toEqual(['English', '中文'])
+    expect(options.map(option => option.attributes('aria-pressed'))).toEqual(['false', 'true'])
+    await options[0].trigger('click')
+    await flushPromises()
+    expect(setLocale).toHaveBeenCalledWith('en')
+    expect(reload).toHaveBeenCalledOnce()
   })
 
   it('does nothing when the current language is chosen again', async () => {

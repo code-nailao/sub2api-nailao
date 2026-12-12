@@ -1,49 +1,38 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div v-if="loading" class="flex justify-center py-12">
-        <div
-          class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
-        ></div>
-      </div>
+      <MetricGrid :columns="4" :loading="loading">
+        <MetricCell
+          icon="gift"
+          :label="t('affiliate.stats.rebateRate')"
+          :value="formattedRebateRate"
+          tone="accent"
+        >
+          <template #detail>{{ t('affiliate.stats.rebateRateHint') }}</template>
+        </MetricCell>
+        <MetricCell
+          icon="users"
+          :label="t('affiliate.stats.invitedUsers')"
+          :value="detail?.aff_count?.toLocaleString() ?? '—'"
+        />
+        <MetricCell
+          icon="dollar"
+          :label="t('affiliate.stats.availableQuota')"
+          :value="detail?.aff_quota == null ? '—' : formatCurrency(detail.aff_quota)"
+          tone="success"
+        />
+        <MetricCell
+          icon="trendingUp"
+          :label="t('affiliate.stats.totalQuota')"
+          :value="detail?.aff_history_quota == null ? '—' : formatCurrency(detail.aff_history_quota)"
+        >
+          <template v-if="detail && detail.aff_frozen_quota > 0" #detail>
+            {{ t('affiliate.stats.frozenQuota') }}: {{ formatCurrency(detail.aff_frozen_quota) }}
+          </template>
+        </MetricCell>
+      </MetricGrid>
 
-      <template v-else-if="detail">
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div class="card p-5">
-            <p class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-dark-400">
-              <Icon name="dollar" size="sm" class="text-primary-500" />
-              {{ t('affiliate.stats.rebateRate') }}
-            </p>
-            <p class="mt-2 text-2xl font-semibold text-primary-600 dark:text-primary-400">
-              {{ formattedRebateRate }}<span class="ml-0.5 text-base font-medium">%</span>
-            </p>
-            <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
-              {{ t('affiliate.stats.rebateRateHint') }}
-            </p>
-          </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.invitedUsers') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
-              {{ formatCount(detail.aff_count) }}
-            </p>
-          </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.availableQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
-              {{ formatCurrency(detail.aff_quota) }}
-            </p>
-          </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.totalQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
-              {{ formatCurrency(detail.aff_history_quota) }}
-            </p>
-            <p v-if="detail.aff_frozen_quota > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-              {{ t('affiliate.stats.frozenQuota') }}: {{ formatCurrency(detail.aff_frozen_quota) }}
-            </p>
-          </div>
-        </div>
-
+      <template v-if="detail">
         <div class="card p-6">
           <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.title') }}</h3>
           <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.description') }}</p>
@@ -76,7 +65,7 @@
             <p class="text-sm font-medium text-primary-800 dark:text-primary-200">{{ t('affiliate.tips.title') }}</p>
             <ul class="mt-2 space-y-1 text-sm text-primary-700 dark:text-primary-300">
               <li>1. {{ t('affiliate.tips.line1') }}</li>
-              <li>2. {{ t('affiliate.tips.line2', { rate: `${formattedRebateRate}%` }) }}</li>
+              <li>2. {{ t('affiliate.tips.line2', { rate: formattedRebateRate }) }}</li>
               <li>3. {{ t('affiliate.tips.line3') }}</li>
               <li v-if="detail.aff_frozen_quota > 0">4. {{ t('affiliate.tips.line4') }}</li>
             </ul>
@@ -135,6 +124,12 @@
           </div>
         </div>
       </template>
+      <div v-else-if="!loading" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-6 text-sm">
+        {{ t('affiliate.loadFailed') }}
+        <button type="button" class="btn btn-secondary btn-sm" @click="loadAffiliateDetail()">
+          {{ t('common.refresh') }}
+        </button>
+      </div>
     </div>
   </AppLayout>
 </template>
@@ -144,6 +139,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
+import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
 import userAPI from '@/api/user'
 import type { UserAffiliateDetail } from '@/types'
 import { useAppStore } from '@/stores/app'
@@ -170,14 +167,9 @@ const inviteLink = computed(() => {
 // Rebate rate is a percentage in the range [0, 100]; backend already clamps it.
 // We trim trailing zeros (e.g. 20.00 → "20", 12.50 → "12.5") for a cleaner UI.
 const formattedRebateRate = computed(() => {
-  const v = detail.value?.effective_rebate_rate_percent ?? 0
-  const rounded = Math.round(v * 100) / 100
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toString()
+  const rate = detail.value?.effective_rebate_rate_percent
+  return rate == null ? '—' : `${Math.round(rate * 100) / 100}%`
 })
-
-function formatCount(value: number): string {
-  return value.toLocaleString()
-}
 
 async function loadAffiliateDetail(silent = false): Promise<void> {
   if (!silent) {

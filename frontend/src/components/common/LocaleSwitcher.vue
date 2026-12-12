@@ -1,10 +1,10 @@
 <template>
-  <div v-if="inline" class="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 dark:border-dark-700">
+  <div v-if="inline" class="flex flex-wrap items-center justify-between gap-1.5 border-t border-gray-100 px-3 py-2.5 dark:border-dark-700">
     <span class="flex items-center gap-2 text-sm"><Icon name="globe" size="sm" />{{ t('nav.language') }}</span>
-    <div role="group" :aria-label="t('nav.language')" class="flex rounded-lg bg-gray-100 p-0.5 dark:bg-dark-950">
+    <div role="group" :aria-label="t('nav.language')" class="flex shrink-0 whitespace-nowrap rounded-lg bg-gray-100 p-0.5 dark:bg-dark-950">
       <button v-for="item in availableLocales" :key="item.code" type="button" :disabled="switching"
         :aria-pressed="currentLocaleCode === item.code" @click="selectLocale(item.code)"
-        class="rounded-md px-2 py-1.5 text-[13px] font-medium text-gray-600 dark:text-dark-300"
+        class="rounded-md px-1.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-dark-300"
         :class="currentLocaleCode === item.code && 'bg-white shadow-sm dark:bg-dark-700 dark:text-dark-50'">
         {{ item.name }}
       </button>
