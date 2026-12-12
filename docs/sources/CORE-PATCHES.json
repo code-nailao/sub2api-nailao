@@ -5473,11 +5473,12 @@
     },
     {
       "path": "frontend/src/components/icons/Icon.vue",
-      "sha256": "9d656308c9822541a1d62f53bb47c7526e3972f6f60ac650981ee265768e60e5",
+      "sha256": "666e04d61c4a3083ab3b1a75c18c5e693744c6d5bbe99b644504ae69ed5363f4",
       "features": [
-        "channel_monitor_v2_cards"
+        "channel_monitor_v2_cards",
+        "local_theme_preferences"
       ],
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags."
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Add a monitor icon for system mode."
     },
     {
       "path": "frontend/src/components/keys/RequestSpeedSelector.vue",
@@ -5511,8 +5512,8 @@
         "model_plaza_model_first",
         "account_wallet_overview"
       ],
-      "sha256": "5219ea665e125d98a84fc0061d3bb337b963814ea29e531dd8e3fbad835bf39d",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page."
+      "sha256": "d721ea9aaf1e75598f5dfcb1ebfef23912266985ea4dc5dfdab03971a7c46ddc",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Use the shared three-mode menu in the sidebar and its compact layout."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -6675,16 +6676,16 @@
       "features": [
         "local_theme_preferences"
       ],
-      "sha256": "8e953b827ff94e258ed0fd113cc43648aab44ee9b91443eac8dc7614e25c1450",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
+      "sha256": "f45f86eac6961d48936f85443f56cc0e3de0a8e529dd4e247965a2e182ad4b78",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Use the shared appearance menu across native homepage layouts."
     },
     {
       "path": "frontend/src/views/KeyUsageView.vue",
       "features": [
         "local_theme_preferences"
       ],
-      "sha256": "ec3cafc882265c9fccf5b9e6eec3cd71475cf2da20a07224e798678b8e2f7a57",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
+      "sha256": "3f56a3e017b466b60319ea09467c4ea8c22b480f95201904e4487ea010b22e06",
+      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Add system mode to the key usage view while preserving chart theming."
     },
     {
       "path": "frontend/src/views/admin/AccountsView.vue",
@@ -6833,12 +6834,13 @@
     },
     {
       "path": "frontend/src/views/user/CustomPageView.vue",
-      "sha256": "743237d2eac137fbd163b425983870c6d69b10a1d3da5aba54efb3794fee5b2b",
+      "sha256": "0710829b27f590265f9588790569823b9523af3ea7d98feef504ab1db29ecfab",
       "features": [
         "embedded_session_recovery",
-        "studio_compact_host_shell"
+        "studio_compact_host_shell",
+        "local_theme_preferences"
       ],
-      "reason": "Lets a fixed list of same-origin extension pages embedded in the main site ask the parent page to renew the native login session, so embedded pages recover after the session token expires. Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL."
+      "reason": "Lets a fixed list of same-origin extension pages embedded in the main site ask the parent page to renew the native login session, so embedded pages recover after the session token expires. Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Send visual changes without navigating the embedded welfare page again."
     },
     {
       "path": "frontend/src/views/user/KeysView.vue",
@@ -8615,6 +8617,118 @@
       ],
       "sha256": "8208a788396c2234015049f55687a6f0fc0da1112dae7eec637c9e8e21ebf3d6",
       "reason": "Verifies group admission precedes slot acquisition, both authenticated and fallback groups are enforced, queue-time changes release slots without forwarding, and prior upstream errors survive subsequent group or account restrictions."
+    },
+    {
+      "path": "backend/internal/handler/admin/redeem_handler.go",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "32fcaf16c66af639d41afc1d70e0c98f64f621fb40314857be0b37f3f99000aa",
+      "reason": "Validate 1-1000 codes and store compact masked receipts for keyed retries without increasing the global replay storage limit."
+    },
+    {
+      "path": "backend/internal/handler/admin/redeem_handler_test.go",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "90f9c0ec02a2ba9677330cd9efd452f81863cca7344caf740224ddd1957c0bd4",
+      "reason": "Exercise request boundaries, complete first responses and masked idempotent replay without a second generation."
+    },
+    {
+      "path": "backend/internal/repository/redeem_code_repo.go",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "e55e4fc71b5443d715b0a555aeb4f0857aadcaa46eb1204bc952960d25e5795c",
+      "reason": "Populate each returned ID and creation timestamp after the successful Ent bulk insert."
+    },
+    {
+      "path": "backend/internal/repository/redeem_code_repo_integration_test.go",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "b9da7ac31a1f5ff300dd61bc80b28950cee197e1ead5197ffd207488da992d7d",
+      "reason": "Verify 1000 PostgreSQL rows, matching IDs and dates, and no partial writes on duplicate codes."
+    },
+    {
+      "path": "backend/internal/service/admin_redeem_codes_test.go",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "a228ff913df221b10f64ead43c6601d12e41c1323bf75062b4f1de393a31be8d",
+      "reason": "Test count guards, unique codes, preserved attributes, single batch write and failure propagation."
+    },
+    {
+      "path": "backend/internal/service/admin_user.go",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "d9f64a191238e0dd6a94632a3da6eb68378928f49b6bcb946814db258d04d588",
+      "reason": "Bound admin code generation before allocation and use the existing bulk repository instead of individual inserts."
+    },
+    {
+      "path": "backend/internal/service/redeem_service.go",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "2d19b060edccc6b11813cdb3166673803b162d2ec287b178cab7bddb14b8cfa2",
+      "reason": "Share the existing 1000-code batch limit between the two generation paths; redemption policy unchanged."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/resources.ts",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "a629c687ad0bb1992819d6f0e804ae1a2a678585a234ba72d71013d226cab04b",
+      "reason": "English quantity limit and total face value labels."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/resources.ts",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "8384bbd67e8740eff0b715f982ae0de810d92e4156cef6df7735028258e0762a",
+      "reason": "Chinese quantity limit and total face value labels."
+    },
+    {
+      "path": "frontend/src/views/admin/RedeemView.vue",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "e188d1437a898cd1aff335f86699afa9f3cd073dce645bbb679dc5e42995407e",
+      "reason": "Accept 1-1000 whole codes, show balance batch total, prevent duplicate submits and reset quantity on success in the existing admin dialog."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/RedeemView.batchUpdate.spec.ts",
+      "features": [
+        "admin_redeem_batch_generation"
+      ],
+      "sha256": "6b865228818c9a52b50e6d3dc64bd47e6541babbef51bd66309b8a408eabec13",
+      "reason": "Cover validation, maximum batch submission, full result copy and safe quantity reset using the existing admin fixture."
+    },
+    {
+      "path": "frontend/src/features/sources/__tests__/ModeMenu.spec.ts",
+      "features": [
+        "local_theme_preferences"
+      ],
+      "sha256": "f34a39eba7a13b4156416054bcd3d3ca02c8bafb0e7f514a702c0f2289012f3c",
+      "reason": "Check mode selection, persistence, keyboard navigation and focus restoration."
+    },
+    {
+      "path": "frontend/src/utils/welfare-embed.ts",
+      "features": [
+        "local_theme_preferences"
+      ],
+      "sha256": "32554578f76c5b334bf87f956474056a32401efc4604bf0ef0c37f0f30a0718f",
+      "reason": "Send only named appearance fields to the exact HTTPS origin of the configured welfare entry."
+    },
+    {
+      "path": "frontend/src/utils/__tests__/welfare-embed.spec.ts",
+      "features": [
+        "local_theme_preferences"
+      ],
+      "sha256": "f5e2e8b13f575a8316c09e05df0ae5cfb76fd1c56907237d2cba7e747084529a",
+      "reason": "Check welfare entry validation and appearance-only frame messages."
     }
   ],
   "scope": [

@@ -151,6 +151,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { apiClient, buildApiUrl } from '@/api/client'
 import { buildEmbeddedUrl, detectTheme } from '@/utils/embedded-url'
+import { isWelfareEntry, sendWelfareAppearance } from '@/utils/welfare-embed'
 import { createEmbeddedSessionCheckHandler, isEmbeddedSessionPage } from '@/utils/embedded-session'
 import { appearance } from '@/features/sources/useAppearance'
 import { buildIntelligenceEmbedURL, createIntelligenceAppearanceBridge, isIntelligencePage } from '@/utils/intelligence-embed'
@@ -281,6 +282,14 @@ const embeddedUrl = computed(() => {
   if (isIntelligencePage(menuItem.value.url, window.location.origin)) {
     return buildIntelligenceEmbedURL(menuItem.value.url, locale.value)
   }
+  // Snapshot the initial palette without making the SSO URL reactive to appearance.
+  if (isWelfareEntry(menuItem.value.url)) {
+    const { color, mode, isDark } = appearance().state
+    const url = new URL(buildEmbeddedUrl(menuItem.value.url, authStore.user?.id, authStore.token, isDark ? 'dark' : 'light', locale.value))
+    url.searchParams.set('theme_color', color)
+    url.searchParams.set('theme', mode)
+    return url.toString()
+  }
   return buildEmbeddedUrl(
     menuItem.value.url,
     authStore.user?.id,
@@ -316,9 +325,16 @@ const studioHost = createStudioHostBridge({
   onRecovery: (needed) => { studioRecovery.value = needed },
 })
 
+function syncAppearance() {
+  intelligenceAppearance.send()
+  if (!isMarkdownMode.value && menuItem.value?.url) {
+    sendWelfareAppearance(embeddedFrame.value, menuItem.value.url, appearance().state)
+  }
+}
+
 function handleEmbedLoad() {
   studioFrameLoaded.value = true
-  intelligenceAppearance.send()
+  syncAppearance()
   studioHost.reset()
   studioHost.send()
 }
@@ -503,7 +519,7 @@ onMounted(async () => {
   window.addEventListener('message', handleEmbeddedSessionCheck)
   window.addEventListener('message', intelligenceAppearance.receive)
   window.addEventListener('message', studioHost.receive)
-  stopAppearance = appearance().subscribe(() => intelligenceAppearance.send())
+  stopAppearance = appearance().subscribe(syncAppearance)
   pageTheme.value = detectTheme()
 
   if (typeof document !== 'undefined') {

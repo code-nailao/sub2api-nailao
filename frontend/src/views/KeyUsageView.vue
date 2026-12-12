@@ -21,14 +21,7 @@
           >
             <Icon name="book" size="md" />
           </a>
-          <button
-            @click="toggleTheme"
-            class="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
-            :title="isDark ? t('home.switchToLight') : t('home.switchToDark')"
-          >
-            <Icon v-if="isDark" name="sun" size="md" />
-            <Icon v-else name="moon" size="md" />
-          </button>
+          <ModeMenu :icon="Icon" :locale="modeLocale" />
         </div>
       </nav>
     </header>
@@ -418,6 +411,7 @@
 
 <script setup lang="ts">
 import { useAppearance } from '@/features/sources/useAppearance'
+import ModeMenu from '../../../extensions/sources-brand/ModeMenu.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
@@ -429,6 +423,7 @@ import { formatDateLocalInput } from '@/utils/format'
 import { sanitizeUrl } from '@/utils/url'
 
 const { t, locale } = useI18n()
+const modeLocale = computed(() => locale.value)
 const appStore = useAppStore()
 const subscriptionFeatureEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 
@@ -441,7 +436,7 @@ const githubUrl = 'https://github.com/Wei-Shaw/sub2api'
 
 // ==================== Theme (same as HomeView) ====================
 
-const { isDark, toggleTheme } = useAppearance()
+const { isDark } = useAppearance()
 
 
 const currentYear = computed(() => new Date().getFullYear())

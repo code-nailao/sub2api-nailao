@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import RedeemView from '../RedeemView.vue'
 
+const { generateCodes, copyCodes } = vi.hoisted(() => ({ generateCodes: vi.fn(), copyCodes: vi.fn() }))
 const { listRedeemCodes, batchUpdateRedeemCodes, getAllGroups, showSuccess, showError, showInfo } =
   vi.hoisted(() => ({
     listRedeemCodes: vi.fn(),
@@ -17,7 +18,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     redeem: {
       list: listRedeemCodes,
-      generate: vi.fn(),
+      generate: generateCodes,
       delete: vi.fn(),
       batchDelete: vi.fn(),
       batchUpdate: batchUpdateRedeemCodes,
@@ -39,7 +40,7 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/composables/useClipboard', () => ({
   useClipboard: () => ({
-    copyToClipboard: vi.fn()
+    copyToClipboard: copyCodes
   })
 }))
 
@@ -99,12 +100,14 @@ const SelectStub = {
   `
 }
 
-describe('admin RedeemView batch update', () => {
+describe('admin RedeemView batch operations', () => {
   beforeEach(() => {
     localStorage.clear()
     document.body.innerHTML = ''
 
     listRedeemCodes.mockReset()
+    generateCodes.mockReset()
+    copyCodes.mockReset()
     batchUpdateRedeemCodes.mockReset()
     getAllGroups.mockReset()
     showSuccess.mockReset()
@@ -145,7 +148,7 @@ describe('admin RedeemView batch update', () => {
     getAllGroups.mockResolvedValue([])
   })
 
-  it('submits only checked fields for selected redeem codes', async () => {
+  async function mountView() {
     const wrapper = mount(RedeemView, {
       attachTo: document.body,
       global: {
@@ -167,6 +170,46 @@ describe('admin RedeemView batch update', () => {
     })
 
     await flushPromises()
+    return wrapper
+  }
+
+  it('validates the batch size and copies all 1000 generated codes', async () => {
+    const wrapper = await mountView()
+    const open = () => wrapper.findAll('button').find(b => b.text() === 'admin.redeem.generateCodes')!.trigger('click')
+    await open()
+    const count = () => wrapper.get<HTMLInputElement>('#redeem-count')
+    const submit = () => wrapper.get<HTMLButtonElement>('form button[type="submit"]').element
+    expect(count().element.value).toBe('1')
+    for (const value of ['', '-1', '0', '2.5', '1001']) {
+      await count().setValue(value)
+      expect(count().element.checkValidity()).toBe(false)
+      expect(submit().disabled).toBe(true)
+      await wrapper.get('form').trigger('submit')
+    }
+    expect(generateCodes).not.toHaveBeenCalled()
+    for (const value of ['1', '100', '101', '500', '1000']) {
+      await count().setValue(value)
+      expect(count().element.checkValidity()).toBe(true)
+      expect(submit().disabled).toBe(false)
+    }
+    expect(wrapper.get('form').text()).toContain('admin.redeem.batchTotal')
+    const codes = Array.from({ length: 1000 }, (_, i) => ({ code: `TEST-${i}` }))
+    generateCodes.mockResolvedValueOnce(codes)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(generateCodes).toHaveBeenCalledWith(1000, 'balance', 10, undefined, undefined, undefined)
+    const all = codes.map(c => c.code).join('\n')
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe(all)
+    await wrapper.findAll('button').find(b => b.text() === 'admin.redeem.copyAll')!.trigger('click')
+    expect(copyCodes).toHaveBeenCalledWith(all, 'admin.redeem.copied')
+    await wrapper.get('button[aria-label="common.close"]').trigger('click')
+    await open()
+    expect(count().element.value).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('submits only checked fields for selected redeem codes', async () => {
+    const wrapper = await mountView()
     await wrapper.findAll('[data-test="select-code"]')[0].setValue(true)
     await wrapper.get('[data-test="batch-update-open"]').trigger('click')
     await flushPromises()

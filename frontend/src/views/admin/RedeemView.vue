@@ -274,10 +274,10 @@
 
     <!-- Generate Codes Dialog -->
     <Teleport to="body">
-      <div v-if="showGenerateDialog" class="fixed inset-0 z-50 flex items-center justify-center">
+      <div v-if="showGenerateDialog" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
         <div class="fixed inset-0 bg-black/50" @click="showGenerateDialog = false"></div>
         <div
-          class="relative z-10 w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-dark-800"
+          class="relative z-10 max-h-full w-full max-w-md overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-dark-800 sm:p-6"
         >
           <h2 class="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
             {{ t('admin.redeem.generateCodesTitle') }}
@@ -365,7 +365,7 @@
                   type="button"
                   @click="generateForm.expiry_option = option.value"
                   :class="[
-                    'rounded-lg border px-3 py-2 text-sm transition-colors',
+                    'rounded-lg border px-1 py-2 text-sm transition-colors last:col-span-2 sm:last:col-span-1',
                     generateForm.expiry_option === option.value
                       ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/20 dark:text-primary-300'
                       : 'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700'
@@ -386,12 +386,21 @@
               />
             </div>
             <div>
-              <label class="input-label">{{ t('admin.redeem.count') }}</label>
+              <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-2">
+                <label for="redeem-count" class="input-label mb-0">
+                  {{ t('admin.redeem.count', { max: maxGenerateCount.toLocaleString() }) }}
+                </label>
+                <span v-if="batchTotal" class="text-sm tabular-nums text-gray-600 dark:text-gray-300">
+                  {{ t('admin.redeem.batchTotal', { amount: batchTotal }) }}
+                </span>
+              </div>
               <input
+                id="redeem-count"
                 v-model.number="generateForm.count"
                 type="number"
                 min="1"
-                max="100"
+                :max="maxGenerateCount"
+                step="1"
                 required
                 class="input"
               />
@@ -400,7 +409,7 @@
               <button type="button" @click="showGenerateDialog = false" class="btn btn-secondary">
                 {{ t('common.cancel') }}
               </button>
-              <button type="submit" :disabled="generating" class="btn btn-primary">
+              <button type="submit" :disabled="generating || !validCount" class="btn btn-primary">
                 {{ generating ? t('admin.redeem.generating') : t('admin.redeem.generate') }}
               </button>
             </div>
@@ -561,6 +570,7 @@
             </div>
             <button
               @click="closeResultDialog"
+              :aria-label="t('common.close')"
               class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
             >
               <Icon name="x" size="md" :stroke-width="2" />
@@ -619,6 +629,7 @@ import { useTableSelection } from '@/composables/useTableSelection'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
 import {
+  formatCurrency,
   formatDateTime,
   getBrowserTimeZone,
   parseDateTimeLocalInput
@@ -835,6 +846,7 @@ const redeemCodeExpiryOptions = computed<{ value: RedeemCodeExpiryOption; label:
   { value: 'custom', label: t('admin.redeem.customExpiry') }
 ])
 
+const maxGenerateCount = 1000
 const generateForm = reactive({
   type: 'balance' as RedeemCodeType,
   value: 10,
@@ -843,6 +855,18 @@ const generateForm = reactive({
   validity_days: 30,
   expiry_option: 'never' as RedeemCodeExpiryOption,
   custom_expiry_days: 7
+})
+
+const validCount = computed(() => {
+  const { count } = generateForm
+  return Number.isInteger(count) && count >= 1 && count <= maxGenerateCount
+})
+
+const batchTotal = computed(() => {
+  const { type, value, count } = generateForm
+  return type === 'balance' && validCount.value && count > 1 && value > 0
+    ? formatCurrency(value * count)
+    : null
 })
 
 // 监听类型变化，邀请码类型时自动设置 value 为 0
@@ -1026,6 +1050,8 @@ const buildBatchUpdateFields = (): BatchUpdateRedeemCodeFields | null => {
 }
 
 const handleGenerateCodes = async () => {
+  if (generating.value || !validCount.value) return
+
   // 订阅类型必须选择分组
   if (generateForm.type === 'subscription' && !generateForm.group_id) {
     appStore.showError(t('admin.redeem.groupRequired'))
@@ -1052,6 +1078,7 @@ const handleGenerateCodes = async () => {
     generatedCodes.value = result
     showResultDialog.value = true
     // 重置表单
+    generateForm.count = 1
     generateForm.group_id = null
     generateForm.validity_days = 30
     generateForm.expiry_option = 'never'

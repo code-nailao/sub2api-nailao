@@ -2,17 +2,86 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type redeemGenerateStub struct {
+	service.AdminService
+	calls int
+}
+
+func (s *redeemGenerateStub) GenerateRedeemCodes(_ context.Context, in *service.GenerateRedeemCodesInput) ([]service.RedeemCode, error) {
+	s.calls++
+	codes := make([]service.RedeemCode, in.Count)
+	for i := range codes {
+		codes[i] = service.RedeemCode{
+			ID: int64(i + 1), Code: fmt.Sprintf("TEST-%027d", i), Status: service.StatusUnused,
+			Type: in.Type, Value: in.Value, ExpiresAt: in.ExpiresAt, CreatedAt: time.Unix(1800000000, int64(i)).UTC(),
+		}
+	}
+	return codes, nil
+}
+
+func TestGenerateRedeemCodesLimitsAndReplay(t *testing.T) {
+	previous := service.DefaultIdempotencyCoordinator()
+	t.Cleanup(func() { service.SetDefaultIdempotencyCoordinator(previous) })
+	repo := newMemoryIdempotencyRepoStub()
+	service.SetDefaultIdempotencyCoordinator(service.NewIdempotencyCoordinator(repo, service.DefaultIdempotencyConfig()))
+	stub := &redeemGenerateStub{}
+	router := gin.New()
+	const path = "/api/v1/admin/redeem-codes/generate"
+	router.POST(path, NewRedeemHandler(stub, nil).Generate)
+	post := func(count any, key string, status int) []dto.AdminRedeemCode {
+		t.Helper()
+		payload, err := json.Marshal(gin.H{"count": count, "type": "balance", "value": 5, "expires_in_days": 7})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, status, rec.Code)
+		var result struct {
+			Data []dto.AdminRedeemCode `json:"data"`
+		}
+		if status == http.StatusOK {
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		}
+		return result.Data
+	}
+	for _, count := range []any{-1, 0, 1.5, 1001} {
+		post(count, "", http.StatusBadRequest)
+	}
+	require.Zero(t, stub.calls)
+	for _, count := range []int{1, 100, 101, 500, 1000} {
+		require.Len(t, post(count, "", http.StatusOK), count)
+	}
+	first := post(1000, "batch-limit", http.StatusOK)
+	require.Len(t, first, 1000)
+	require.Equal(t, fmt.Sprintf("TEST-%027d", 999), first[999].Code)
+	stored, err := repo.GetByScopeAndKeyHash(t.Context(), "admin.redeem_codes.generate", service.HashIdempotencyKey("batch-limit"))
+	require.NoError(t, err)
+	require.NotNil(t, stored.ResponseBody)
+	require.NotContains(t, *stored.ResponseBody, "TEST-")
+	replay := post(1000, "batch-limit", http.StatusOK)
+	require.Equal(t, 6, stub.calls)
+	for i := range first {
+		first[i].Code = "***"
+	}
+	require.Equal(t, first, replay)
+}
 
 // newCreateAndRedeemHandler creates a RedeemHandler with a non-nil (but minimal)
 // RedeemService so that CreateAndRedeem's nil guard passes and we can test the
