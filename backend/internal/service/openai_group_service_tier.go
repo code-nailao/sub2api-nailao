@@ -26,7 +26,7 @@ func supportsGroupUltrafastModel(model string) bool {
 
 func supportsGroupFastModel(model string) bool {
 	canonical := canonicalizeOpenAIModelAliasSpelling(model)
-	return supportsGroupUltrafastModel(canonical) ||
+	return supportsGroupUltrafastModel(canonical) || openai.GPT63ModelID(canonical) != "" ||
 		(strings.HasPrefix(canonical, "gpt-6-luna") && openai.IsGPT6SolOrLunaModelSpelling(canonical))
 }
 
@@ -34,7 +34,7 @@ func validateGroupModelServiceTier(model, tier string) *OpenAIFastBlockedError {
 	switch normalizeBillingServiceTier(tier) {
 	case "fast", "priority":
 		if !supportsGroupFastModel(model) {
-			return &OpenAIFastBlockedError{Message: "Fast is supported only for gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol, gpt-6.2-astra and gpt-6-luna in this group"}
+			return &OpenAIFastBlockedError{Message: "Fast is supported only for gpt-6-astra, gpt-6.1-sol, gpt-6.2-sol, gpt-6.2-astra, gpt-6.3-astra and gpt-6-luna in this group"}
 		}
 	case "ultrafast":
 		if !supportsGroupUltrafastModel(model) {
