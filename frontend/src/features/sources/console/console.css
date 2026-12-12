@@ -118,6 +118,8 @@
 .sources-console :is(.btn, .input, .select-trigger) { border-radius: 9px; box-shadow: none; }
 @media (max-width: 767px) {
   .sources-console .sidebar-nav .sidebar-link { height: 44px; }
+  .sources-console .group\/endpoint > code { overflow-wrap: anywhere; }
+  .sources-console :has(> .group\/endpoint) > span { flex-shrink: 0; }
 }
 .sources-console .btn-secondary { border-color: var(--console-line); }
 .sources-console :is(a, button, input, [tabindex]):focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
@@ -222,6 +224,7 @@ a.console-balance:active dd { transform: scale(.96); color: var(--console-strong
   @supports (offset-path: inset(0 round 13px)) and (mask-composite: exclude) {
     .balance-trail {
       display: block;
+      overflow: hidden;
       pointer-events: none;
       position: absolute;
       inset: -1px;
@@ -234,10 +237,10 @@ a.console-balance:active dd { transform: scale(.96); color: var(--console-strong
       position: absolute;
       top: 0;
       left: 0;
-      width: 154px;
-      height: 60px;
+      width: var(--trail-width, 154px);
+      height: var(--trail-height, 60px);
       background: radial-gradient(ellipse 50% 50%, var(--shine) 4%, transparent 100%);
-      offset-path: inset(0 round 13px);
+      offset-path: inset(0 round var(--trail-radius, 13px));
       animation: balance-orbit 6s linear var(--orbit-delay) infinite;
     }
     .balance-trail::after { opacity: .5; animation-delay: calc(var(--orbit-delay) - 3s); }

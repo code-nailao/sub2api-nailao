@@ -21,10 +21,9 @@
         </div>
       </div>
 
-      <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
+      <!-- Header actions and account menu -->
       <div class="flex min-w-0 items-center gap-1 sm:gap-3">
-        <!-- Announcement Bell -->
-        <AnnouncementBell v-if="user" />
+        <AnnouncementBell v-if="user && !userConsole" />
 
         <!-- Docs Link -->
         <a
@@ -41,7 +40,10 @@
         <!-- Model Plaza Entry (icon only below sm) -->
         <router-link
           v-if="user && modelPlazaEnabled"
-          :class="{ 'lg:hidden': sidebarShowsAccount && !authStore.isSimpleMode }"
+          :class="{
+            'lg:hidden': sidebarShowsAccount && !authStore.isSimpleMode,
+            'max-[420px]:hidden': userConsole && !authStore.isSimpleMode && needsWalletSpace,
+          }"
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
@@ -54,10 +56,14 @@
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
         <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
 
-        <!-- Balance Display -->
+        <ConsoleHeaderActions
+          v-if="user && userConsole"
+          :balance="availableBalance"
+          :frozen="frozenBalance"
+          :recharge="canRecharge"
+        />
         <div
-          v-if="user"
-          :class="{ 'lg:hidden': sidebarShowsAccount }"
+          v-else-if="user"
           class="group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
         >
           <svg
@@ -252,6 +258,7 @@ import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { formatHeaderMoney } from '@/features/sources/console/navigation'
 import SidebarThemePicker from '@/features/sources/SidebarThemePicker.vue'
+import ConsoleHeaderActions from '@/features/sources/console/ConsoleHeaderActions.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
@@ -273,7 +280,10 @@ const onboardingStore = useOnboardingStore()
 
 const user = computed(() => authStore.user)
 const desktop = useMediaQuery('(min-width: 1024px)')
-const inSidebar = computed(() => desktop.value && !authStore.isAdmin && !appStore.backendModeEnabled)
+const userConsole = computed(() => !authStore.isAdmin && !appStore.backendModeEnabled)
+const inSidebar = computed(() => desktop.value && userConsole.value)
+const canRecharge = computed(() => !authStore.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.payment)
+  && !appStore.cachedPublicSettings?.payment_balance_disabled)
 const sidebarShowsAccount = computed(() => inSidebar.value && !appStore.sidebarCollapsed)
 const accountTrigger = ref<HTMLButtonElement | null>(null)
 const dropdownOpen = ref(false)
@@ -285,6 +295,8 @@ const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.model
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
 const availableBalance = computed(() => Number(user.value?.balance || 0))
 const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))
+// On narrow phones the plaza is also in the sidebar. Leave space for the full wallet amount.
+const needsWalletSpace = computed(() => frozenBalance.value > 0 || formatHeaderMoney(availableBalance.value).length > 7)
 const totalBalance = computed(() => availableBalance.value + frozenBalance.value)
 const balanceAvailableText = computed(() => t('common.availableBalance') === 'common.availableBalance' ? '可用余额' : t('common.availableBalance'))
 const balanceFrozenText = computed(() => t('common.frozenBalance') === 'common.frozenBalance' ? '冻结金额' : t('common.frozenBalance'))

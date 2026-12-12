@@ -5511,8 +5511,8 @@
         "user_console_navigation_and_keys",
         "local_theme_preferences"
       ],
-      "sha256": "43ad090854c31a3edfd6e6cb8b45c96f5aa93c5faf0c46c91c1b788b92f9630b",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Shows the balance and model shortcut in the header when the corresponding sidebar controls are unavailable. Shares a single account menu between the desktop sidebar and the compact or administrative header. It groups the palette, appearance modes and language with account actions, handles keyboard dismissal and omits the upstream repository link."
+      "sha256": "bfdbb12a78bc37979d28deb6ebe64a8bef7d039197caa6e87e96d797ba8514a3",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Shares a single account menu between the desktop sidebar and the compact or administrative header. It groups the palette, appearance modes and language with account actions, handles keyboard dismissal and omits the upstream repository link. Shows user notifications, a mode toggle and the available-balance wallet at both sidebar widths. Uses the native payment and simple-mode gates and keeps the existing administrative controls."
     },
     {
       "path": "frontend/src/components/layout/AppLayout.vue",
@@ -8887,8 +8887,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "308aad32ad177e44fe0a01e47565dd2d48c3f916a9ac783cc5162023af30d6fb",
-      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles."
+      "sha256": "ba16b9be5808588654dca20b57133efe0fa054e16e90eba4666cc4a2706acdc3",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
@@ -8986,8 +8986,8 @@
         "user_console_navigation_and_keys",
         "local_theme_preferences"
       ],
-      "sha256": "0eb1db435954ce9a430e1b785fc37a3a2261668cf438cb79c5f0ff1848d092fb",
-      "reason": "Tests one accessible account menu in both sidebar widths and the admin header, with inline preferences, account links and keyboard focus restoration."
+      "sha256": "8408a9102cdf60bf95d0a8c44c92386d0c2e1fa46167fa4002f0262fa9d90bf4",
+      "reason": "Tests one accessible account menu in both sidebar widths and the admin header, with inline preferences, account links and keyboard focus restoration. Verifies one bell and wallet with the sidebar expanded or collapsed, mode persistence, held versus available balance, disabled recharge and the unchanged admin header."
     },
     {
       "path": "frontend/src/features/sources/console/OrdersSummary.vue",
@@ -9062,6 +9062,15 @@
       ],
       "sha256": "ebab36e0524dfb14c556c353f2c8a2219073f7ec689d20beb3fa3083952c48b3",
       "reason": "Covers filtering, keyboard selection and composition, preserving route queries, permission changes, modal isolation and appearance commands."
+    },
+    {
+      "path": "frontend/src/features/sources/console/ConsoleHeaderActions.vue",
+      "features": [
+        "local_theme_preferences",
+        "user_console_navigation_and_keys"
+      ],
+      "sha256": "afdff4680623676fad661f1ee02981a1ac95dda572ac2aaf89eb8ce1be966c8a",
+      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available."
     }
   ],
   "scope": [
