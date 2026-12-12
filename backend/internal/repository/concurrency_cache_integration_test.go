@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -229,6 +230,114 @@ func (s *ConcurrencyCacheSuite) TestAccountSlot_TTL() {
 	ttl, err := s.rdb.TTL(s.ctx, slotKey).Result()
 	require.NoError(s.T(), err, "TTL")
 	s.AssertTTLWithin(ttl, 1*time.Second, testSlotTTL)
+}
+
+func (s *ConcurrencyCacheSuite) TestAcquireSlotKeepsIndexFailureSeparate() {
+	for _, test := range []struct {
+		name    string
+		spec    slotIndexSpec
+		acquire func(context.Context, int64, int, string) (bool, error)
+	}{
+		{"account", accountSlotIndex, s.cache.AcquireAccountSlot},
+		{"user", userSlotIndex, s.cache.AcquireUserSlot},
+	} {
+		s.Run(test.name, func() {
+			const id = 41
+			ctx := s.ctx
+			const wrongType = "not a sorted set"
+			require.NoError(s.T(), s.rdb.Set(ctx, test.spec.indexKey, wrongType, 0).Err())
+			acquired, err := test.acquire(ctx, id, 1, "first")
+			require.NoError(s.T(), err)
+			require.True(s.T(), acquired)
+			acquired, err = test.acquire(ctx, id, 1, "second")
+			require.NoError(s.T(), err)
+			require.False(s.T(), acquired, "the first slot remains occupied")
+			require.Equal(s.T(), wrongType, s.rdb.Get(ctx, test.spec.indexKey).Val())
+			require.NoError(s.T(), s.rdb.Set(ctx, test.spec.slotKey(id), wrongType, 0).Err())
+			acquired, err = test.acquire(ctx, id, 1, "first")
+			require.ErrorContains(s.T(), err, "WRONGTYPE")
+			require.False(s.T(), acquired, "a failure in the slot itself must be propagated")
+		})
+	}
+}
+
+func (s *ConcurrencyCacheSuite) TestAcquireSlotMixedPathsPreserveLiveLimitAndRoundTrips() {
+	for _, test := range []struct {
+		name    string
+		spec    slotIndexSpec
+		liveKey func(int64) string
+		acquire func(*concurrencyCache, context.Context, int64, int, string) (bool, error)
+	}{
+		{"account", accountSlotIndex, liveAccountSlotKey, (*concurrencyCache).AcquireAccountSlot},
+		{"user", userSlotIndex, liveUserSlotKey, (*concurrencyCache).AcquireUserSlot},
+	} {
+		s.Run(test.name, func() {
+			ctx := s.ctx
+			client := testRedis(s.T())
+			cache, ok := NewConcurrencyCache(client, testSlotTTLMinutes, int(testSlotTTL.Seconds())).(*concurrencyCache)
+			require.True(s.T(), ok)
+			const id, limit, attempts = 42, 6, 24
+			slotKey, liveKey := test.spec.slotKey(id), test.liveKey(id)
+			acquireLegacy := func(requestID string) (bool, error) {
+				result, now, err := runScriptInt64Pair(ctx, client, acquireScript, []string{slotKey, liveKey}, limit, cache.slotTTLSeconds, requestID)
+				if err == nil && result == 1 {
+					cache.touchActiveIndexAt(ctx, test.spec.indexKey, id, now+int64(cache.slotTTLSeconds))
+				}
+				return result == 1, err
+			}
+			redisTime, err := client.Time(ctx).Result()
+			require.NoError(s.T(), err)
+			require.NoError(s.T(), client.ZAdd(ctx, liveKey, redis.Z{Score: float64(redisTime.Unix()), Member: "existing-live"}).Err())
+
+			type result struct {
+				acquired  bool
+				err       error
+				requestID string
+			}
+			results := make(chan result, attempts)
+			var requests sync.WaitGroup
+			for i := range attempts {
+				requests.Go(func() {
+					requestID := fmt.Sprintf("attempt-%d", i)
+					if i%2 == 0 {
+						acquired, err := acquireLegacy(requestID)
+						results <- result{acquired, err, requestID}
+						return
+					}
+					acquired, err := test.acquire(cache, ctx, id, limit, requestID)
+					results <- result{acquired, err, requestID}
+				})
+			}
+			requests.Wait()
+			close(results)
+			var acquiredIDs []string
+			for res := range results {
+				require.NoError(s.T(), res.err)
+				if res.acquired {
+					acquiredIDs = append(acquiredIDs, res.requestID)
+				}
+			}
+			require.Len(s.T(), acquiredIDs, limit-1)
+			require.ElementsMatch(s.T(), acquiredIDs, client.ZRange(ctx, slotKey, 0, -1).Val())
+
+			hook := &acquireSlotTestHook{}
+			client.AddHook(hook)
+			requestID := acquiredIDs[0]
+			acquired, err := acquireLegacy(requestID)
+			require.NoError(s.T(), err)
+			require.True(s.T(), acquired)
+			require.Equal(s.T(), []string{"evalsha", "zadd"}, hook.commands)
+			hook.commands = nil
+			acquired, err = test.acquire(cache, ctx, id, limit, requestID)
+			require.NoError(s.T(), err)
+			require.True(s.T(), acquired)
+			require.Equal(s.T(), []string{"evalsha"}, hook.commands)
+			indexExpiry := client.ZScore(ctx, test.spec.indexKey, "42").Val()
+			slotTimestamp := client.ZScore(ctx, slotKey, requestID).Val()
+			require.Equal(s.T(), slotTimestamp+float64(cache.slotTTLSeconds), indexExpiry)
+			assertTTLWithin(s.T(), client.TTL(ctx, slotKey).Val(), testSlotTTL-time.Second, testSlotTTL)
+		})
+	}
 }
 
 func (s *ConcurrencyCacheSuite) TestAccountSlot_DuplicateReqID() {

@@ -16,8 +16,8 @@
     },
     {
       "path": "backend/cmd/server/VERSION",
-      "sha256": "5c4a143e5b3305de27e0a1415e559b392899dedb99bc2f0d12286ac8e45b1a48",
-      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Marks the fork version that carried the embedded Studio changes. Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material. Marks the fork version that made the optional image ledger and pending-hold interfaces safe to construct at start-up and made start-up diagnostics visible regardless of log level. This file holds the fork's own version number, which does not follow upstream. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Sets the fork release version for the reviewed wallet overview update. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Sets the common version for this Main and Portal release. Sets the Main-only release version for explicit Standard group policy. Sets the Main-only release version for default-off group and account non-streaming restrictions. Records the release for the compact sidebar and transparent appearance icons.",
+      "sha256": "e66339f385a3b63070c9026979eebdc697fa1ed851b28030cca4564cec2f827b",
+      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Marks the fork version that carried the embedded Studio changes. Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds to the admin V1 channel-monitor list the billing group that each probe key currently belongs to, resolved in one bounded batch from local API keys and returned as null when unknown, without exposing key material. Marks the fork version that made the optional image ledger and pending-hold interfaces safe to construct at start-up and made start-up diagnostics visible regardless of log level. This file holds the fork's own version number, which does not follow upstream. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Sets the fork release version for the reviewed wallet overview update. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Sets the common version for this Main and Portal release. Sets the Main-only release version for explicit Standard group policy. Sets the Main-only release version for default-off group and account non-streaming restrictions. Records the release for the compact sidebar and transparent appearance icons. Sets the Main release version for the upstream model update and gateway performance improvements.",
       "features": [
         "account_wallet_refresh",
         "admin_history_retention",
@@ -1795,20 +1795,21 @@
     },
     {
       "path": "backend/internal/repository/concurrency_cache.go",
-      "sha256": "781f9af023adbf61cfbac196a88fe80b9d10a7cbe9e516d7eae4f77841dca243",
+      "sha256": "3941a11911a210208251bc8f2284a416162c9f3069994dbbe281a990ea9dc3c4",
       "features": [
         "live_instance_concurrency_preservation",
         "concurrency_redis_round_trips"
       ],
-      "reason": "Keeps the concurrency slots and waiters of requests still running in another instance when a new process starts, reaping only TTL-expired orphans, so starting a new instance does not reset live limits. Combines synchronous ordinary slot release with best-effort index maintenance and reads small batches of ordinary, live and queued load in one script. Retains the existing large-batch and fallback paths."
+      "reason": "Keeps the concurrency slots and waiters of requests still running in another instance when a new process starts, reaping only TTL-expired orphans, so starting a new instance does not reset live limits. Combines synchronous ordinary slot release with best-effort index maintenance and reads small batches of ordinary, live and queued load in one script. Retains the existing large-batch and fallback paths. Uses the same Redis clock and Live limits to acquire an ordinary account or user slot and maintain its active index in one script. Index errors remain advisory."
     },
     {
       "path": "backend/internal/repository/concurrency_cache_integration_test.go",
-      "sha256": "58d9e410fc8363c72934f1dbf973e1e1e21b05b82a1d701c6f22cd7d6b0a3851",
+      "sha256": "700856e069cc327e9a6cd8b6bd52dd194549403af3e29d9726deeec333b90e99",
       "features": [
-        "live_instance_concurrency_preservation"
+        "live_instance_concurrency_preservation",
+        "concurrency_redis_round_trips"
       ],
-      "reason": "Keeps the concurrency slots and waiters of requests still running in another instance when a new process starts, reaping only TTL-expired orphans, so starting a new instance does not reset live limits. Tests for this behaviour."
+      "reason": "Keeps the concurrency slots and waiters of requests still running in another instance when a new process starts, reaping only TTL-expired orphans, so starting a new instance does not reset live limits. Tests for this behaviour. Exercises real Redis with mixed old and new acquires, Live limits, index failure, idempotent refresh, timestamps and round trips."
     },
     {
       "path": "backend/internal/repository/concurrency_cache_startup_test.go",
@@ -3752,10 +3753,11 @@
         "grok_content_rejection_billing",
         "group_force_standard",
         "paid_submission_no_replay",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "responses_sse_read_only"
       ],
-      "sha256": "101425179626e85c4c296f0bf8cec8458f00178cae1bd5853b3364b689369f9d",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission."
+      "sha256": "a7be879edbbc0e8253970d98480190b644f82e83f1b23df49198db233a85f122",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Reuses one immutable data line, rechecks event type after rewrites and keeps independent copies of retained failover payloads."
     },
     {
       "path": "backend/internal/service/openai_gateway_record_usage_test.go",
@@ -3796,10 +3798,11 @@
       "features": [
         "grok_content_rejection_billing",
         "upstream_022_request_speed_gateway",
-        "paid_submission_no_replay"
+        "paid_submission_no_replay",
+        "responses_sse_read_only"
       ],
-      "sha256": "400609c690f0f1d6dab237d061c8080caa7994701bf7277136316fba2bce0c19",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety."
+      "sha256": "51e04c227dd92921d4a2c873b970ddcae3323fb80bf4d4c7a7ed409ef376a7ef",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Reads the current immutable SSE data line directly and preserves ownership of retained failover data without changing event delivery or usage processing."
     },
     {
       "path": "backend/internal/service/openai_gateway_responses_anthropic_native.go",
@@ -8845,6 +8848,22 @@
       ],
       "sha256": "361384ea94e6cd18583994bba98cbcba968df3f65f927087bcbf6b5faa64a0a6",
       "reason": "Offers a batch path for fresh composite snapshots with the same group isolation and schedulability checks, falling back to ordered single-bucket reads on misses."
+    },
+    {
+      "path": "backend/internal/repository/concurrency_cache_acquire_test.go",
+      "features": [
+        "concurrency_redis_round_trips"
+      ],
+      "sha256": "c27da976e7c5e82fb8602a741e9e0aba8ece79c6a1d150bc3e96b521c02191f6",
+      "reason": "Checks fallback for explicit Redis rejections and verifies that losing an acquisition reply cannot trigger a second acquisition through the fallback script."
+    },
+    {
+      "path": "backend/internal/service/openai_responses_stream_read_only_test.go",
+      "features": [
+        "responses_sse_read_only"
+      ],
+      "sha256": "a68d1a150c01c3c6aa6f6f211afc0111a2749349fd1b6bc2e81d3ff406386f9f",
+      "reason": "Checks ordinary and passthrough SSE wire bytes, model rewriting, event name fallback, terminal usage and observed tier. Measures allocation cost across long streams."
     }
   ],
   "scope": [
