@@ -13,12 +13,33 @@ describe('MetricGrid', () => {
     const grid = wrapper.get('.metric-cells').element
     expect(wrapper.attributes('aria-busy')).toBe('true')
     expect(wrapper.findAll('.metric-cell[aria-hidden="true"]')).toHaveLength(columns)
+    expect(wrapper.findAll('.metric-content.console-placeholder')).toHaveLength(columns)
     expect(wrapper.text()).toBe('')
     await wrapper.setProps({ loading: false })
     expect(wrapper.get('.metric-cells').element).toBe(grid)
     expect(wrapper.findAll('.metric-cell')).toHaveLength(columns)
+    expect(wrapper.find('.console-placeholder').exists()).toBe(false)
     expect(wrapper.get('.metric-value').text()).toBe('0')
     expect(wrapper.attributes('aria-busy')).toBe('false')
+  })
+
+  it('delays only the placeholder strokes when the metric already has a label and icon', async () => {
+    const wrapper = mount(MetricCell, {
+      props: { label: 'Tokens', icon: 'cube', loading: true, value: 0 },
+      slots: { detail: 'Details' },
+    })
+    const label = wrapper.get('.metric-label').element
+    const icon = wrapper.get('.metric-icon').element
+    expect(label.closest('.console-placeholder')).toBeNull()
+    expect(icon.closest('.console-placeholder')).toBeNull()
+    expect(wrapper.text()).toBe('Tokens')
+    expect(wrapper.findAll('.metric-stroke.console-placeholder')).toHaveLength(2)
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.find('.console-placeholder').exists()).toBe(false)
+    expect(wrapper.get('.metric-label').element).toBe(label)
+    expect(wrapper.get('.metric-icon').element).toBe(icon)
+    expect(wrapper.get('.metric-value').text()).toBe('0')
+    expect(wrapper.get('.metric-detail').text()).toBe('Details')
   })
 
   it('keeps the simple dashboard at seven cells during a failed initial load', async () => {

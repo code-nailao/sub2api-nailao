@@ -218,7 +218,7 @@
                 <span
                   v-if="usageLoading"
                   data-test="usage-pending"
-                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                  class="console-placeholder inline-block h-2.5 w-14 rounded bg-gray-200 dark:bg-dark-600" aria-hidden="true"
                 />
                 <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
                   ${{ usageStats[row.id].today_actual_cost.toFixed(4) }}
@@ -229,7 +229,7 @@
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.total') }}:</span>
                 <span
                   v-if="usageLoading"
-                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                  class="console-placeholder inline-block h-2.5 w-14 rounded bg-gray-200 dark:bg-dark-600" aria-hidden="true"
                 />
                 <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
                   ${{ usageStats[row.id].total_actual_cost.toFixed(4) }}

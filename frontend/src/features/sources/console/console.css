@@ -163,8 +163,7 @@ html[data-theme-color="ink"] .sources-console :is(.input, .select-trigger, .btn-
   line-height: 20px;
   color: var(--console-muted);
   background: var(--console-summary);
-  --trail-radius: var(--console-radius-card);
-  border-radius: var(--trail-radius);
+  border-radius: var(--console-radius-card);
   border: 1px solid var(--console-line);
 }
 .console-balance dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
@@ -298,30 +297,59 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
 }
 .sidebar-tools.flex-col .account-popover { left: calc(100% + 1rem); bottom: 0; margin: 0; max-height: calc(100dvh - 80px); }
 
-/* Two soft highlights follow the actual rounded edge at constant speed. */
+/* The two moving highlights sit above a separate, gently breathing sidebar rim. */
 a.console-balance, a.console-wallet {
   --shine: var(--color-primary-500);
   --ink: color-mix(in srgb, var(--color-primary-700) 64%, var(--console-strong));
 }
 .dark :is(a.console-balance, a.console-wallet) { --ink: var(--color-primary-300); }
 a.console-balance {
+  --trail-radius: var(--console-radius-card);
+  --trail-width: 120px;
+  --halo-edge: color-mix(in srgb, var(--shine) 72%, var(--console-muted));
+  --halo-light: color-mix(in srgb, var(--shine) 30%, transparent);
   position: relative;
   border-color: color-mix(in srgb, var(--shine) 15%, var(--console-line));
   box-shadow: 0 1px 2px rgb(0 0 0 / .03);
-  transition: background-color .2s ease, box-shadow .2s ease, color .2s ease, transform .15s ease;
+  transition: background-color .2s ease, color .2s ease;
+}
+.dark a.console-balance {
+  --halo-edge: color-mix(in srgb, white 78%, var(--shine));
+  --halo-light: color-mix(in srgb, var(--halo-edge) 38%, transparent);
 }
 a.console-balance:is(:hover, :focus-visible) {
-  background-color: color-mix(in srgb, var(--shine) 9%, var(--console-summary));
-  box-shadow: 0 1px 9px color-mix(in srgb, var(--shine) 17%, transparent);
+  background-color: color-mix(in srgb, var(--shine) 6%, var(--console-summary));
   color: color-mix(in srgb, var(--ink) 45%, var(--console-strong));
 }
 a.console-balance dd { transition: color .18s ease; }
 a.console-balance:is(:hover, :focus-visible) dd { color: var(--ink); }
-a.console-balance:active {
-  background-color: color-mix(in srgb, var(--shine) 14%, var(--console-summary));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--shine) 20%, transparent);
+a.console-balance:active { background-color: color-mix(in srgb, var(--shine) 10%, var(--console-summary)); }
+
+/* Only the rim changes intensity. The amount never changes size or position. */
+.balance-halo, .balance-flash, .balance-welcome, .balance-halo::before {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
 }
+.balance-halo::before, .balance-flash, .balance-welcome {
+  box-shadow: inset 0 0 0 1px var(--halo-edge),
+              0 0 4px var(--halo-light), 0 0 12px var(--halo-light);
+}
+/* A white inner rim and a faint tinted penumbra stay readable on pale rails. */
+.balance-welcome {
+  --halo-edge: rgb(255 255 255 / .96);
+  --halo-light: color-mix(in srgb, var(--shine) 32%, transparent);
+}
+.dark .balance-welcome { --halo-light: color-mix(in srgb, white 33%, transparent); }
+.balance-halo { opacity: .74; }
+.balance-halo::before { content: ''; inset: 0; opacity: .36; }
+a.console-balance:is(:hover, :focus-visible, [aria-current="page"]) .balance-halo { opacity: 1; }
 .balance-trail { display: none; }
+.console-balance .balance-trail { opacity: .83; }
+html[data-theme-color="ink"] .console-balance .balance-trail { opacity: .58; }
+html.dark[data-theme-color="ink"] .console-balance .balance-trail { opacity: .82; }
 @media (prefers-reduced-motion: no-preference) {
   @supports (offset-path: inset(0 round 13px)) and (mask-composite: exclude) {
     .balance-trail {
@@ -347,21 +375,43 @@ a.console-balance:active {
     }
     .balance-trail::after { opacity: .5; animation-delay: calc(var(--orbit-delay) - 3s); }
   }
-  a.console-balance:active { transform: scale(.992); transition-duration: 80ms; }
-  a.console-balance.balance-feedback {
-    animation: balance-press var(--pulse-duration) ease-out var(--pulse-delay);
-  }
+  .balance-halo { transition: opacity .28s ease; }
+  .balance-halo::before { animation: balance-breathe 4.4s ease-in-out var(--breath-delay) infinite; }
+  .balance-welcome { animation: balance-welcome 2.8s ease-in-out; }
+  .balance-flash { animation: balance-light var(--pulse-duration) ease-out var(--pulse-delay); }
 }
 @keyframes balance-orbit { to { offset-distance: 100%; } }
-@keyframes balance-press {
-  from {
-    transform: scale(.992);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--shine) 20%, transparent);
-  }
-  to { transform: scale(1); }
+@keyframes balance-welcome {
+  0%, 100% { opacity: 0; }
+  22% { opacity: .86; }
+  48% { opacity: .18; }
+  68% { opacity: .54; }
+}
+@keyframes balance-breathe {
+  0%, 100% { opacity: .18; }
+  44% { opacity: .74; }
+}
+@keyframes balance-light {
+  0%, 100% { opacity: 0; }
+  22% { opacity: .9; }
 }
 @media (prefers-reduced-motion: reduce) {
-  a.console-balance, a.console-balance dd { transition: none; transform: none !important; }
+  a.console-balance, a.console-balance dd { transition: none; }
+}
+
+/* Keep the layout from the first paint. Only placeholder ink waits for slow reads.
+   The delay ends as soon as the placeholder is removed, never delaying real data. */
+.sources-console .console-placeholder,
+.sources-console .console-skeleton .animate-pulse {
+  animation: console-placeholder-reveal 100ms ease-in 240ms backwards;
+}
+@keyframes console-placeholder-reveal {
+  from { visibility: hidden; opacity: 0; }
+  to { visibility: visible; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sources-console .console-placeholder,
+  .sources-console .console-skeleton .animate-pulse { animation-duration: 0s; }
 }
 
 /* Account for the actual workspace width, including a collapsed or open sidebar. */

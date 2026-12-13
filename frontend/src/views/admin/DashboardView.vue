@@ -178,9 +178,11 @@
               @ranking-click="goToUserUsage"
             >
               <template #freshness>
-                <time v-if="distributionGeneratedAt" :datetime="distributionGeneratedAt" class="mb-3 block text-xs text-gray-500 dark:text-gray-400" data-testid="dashboard-distribution-generated-at">
-                  {{ statisticsCalculatedAt(distributionGeneratedAt) }}
-                </time>
+                <div class="mb-3 min-h-4 text-xs text-gray-500 dark:text-gray-400">
+                  <time v-if="distributionGeneratedAt" :datetime="distributionGeneratedAt" data-testid="dashboard-distribution-generated-at">
+                    {{ statisticsCalculatedAt(distributionGeneratedAt) }}
+                  </time>
+                </div>
               </template>
             </ModelDistributionChart>
           </div>
@@ -209,9 +211,11 @@
               </button>
             </div>
           </div>
-          <time v-if="usersResponse?.generated_at" :datetime="usersResponse.generated_at" class="mb-3 block text-xs text-gray-500 dark:text-gray-400" data-testid="dashboard-users-generated-at">
-            {{ statisticsCalculatedAt(usersResponse.generated_at) }}
-          </time>
+          <div class="mb-3 min-h-4 text-xs text-gray-500 dark:text-gray-400">
+            <time v-if="usersResponse?.generated_at" :datetime="usersResponse.generated_at" data-testid="dashboard-users-generated-at">
+              {{ statisticsCalculatedAt(usersResponse.generated_at) }}
+            </time>
+          </div>
           <div v-if="userTrendError" class="mb-4 flex flex-wrap items-center justify-between gap-3" data-testid="dashboard-users-error">
             <p role="alert" class="text-sm text-red-600 dark:text-red-400">
               {{ t(userTrend ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.userUsageTrend') }) }}

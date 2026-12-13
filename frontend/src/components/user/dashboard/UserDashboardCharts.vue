@@ -54,7 +54,7 @@
           <div v-if="trend.length" class="h-56">
             <TokenUsageTrend :key="metric" embedded :trend-data="trend" :series="series" />
           </div>
-          <div v-else-if="!snapshot" class="trend-placeholder h-56" aria-hidden="true" />
+          <div v-else-if="!snapshot" class="trend-placeholder console-placeholder h-56" aria-hidden="true" />
           <div v-else class="placeholder">{{ t('dashboard.noDataAvailable') }}</div>
         </div>
         <div class="min-w-0 border-t border-gray-100 p-4 dark:border-dark-700 sm:p-5 lg:border-l lg:border-t-0">
@@ -82,7 +82,7 @@
               </div>
             </li>
           </ol>
-          <div v-else-if="!snapshot" class="rank-placeholder h-56 space-y-3 pr-1" aria-hidden="true">
+          <div v-else-if="!snapshot" class="rank-placeholder console-placeholder h-56 space-y-3 pr-1" aria-hidden="true">
             <div v-for="i in 5" :key="i" class="ml-6 pt-1.5">
               <div class="flex h-2.5 justify-between"><span class="w-2/5" /><span class="w-1/5" /></div>
               <span class="mt-3 block h-1" />

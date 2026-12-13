@@ -109,7 +109,7 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 标签：`user_console_navigation_and_keys`、`admin_console_navigation`、`console_metric_layout`、`user_dashboard_overview`。
 
-`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`features/sources/console/metrics/` 提供统计网格和占位，分布图按容器宽度排列图表与明细。仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
+`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`SidebarBalance.vue` 在同一边框叠加呼吸与流光，站内切换沿用动效时间基准。路由即时定位新页面和历史坐标。`features/sources/console/metrics/` 提供统计网格和延迟占位，表格、账号用量和运维概览沿用相同的占位样式。分布图按容器宽度排列图表与明细。仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
 
 ### 管理员用量缓存列
 

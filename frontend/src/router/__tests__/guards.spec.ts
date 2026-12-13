@@ -47,6 +47,19 @@ vi.mock('@/api/auth', () => ({
 }))
 
 
+describe('路由滚动位置', () => {
+  it('站内跳转立即回顶，前进后退立即恢复历史坐标', async () => {
+    const { default: router } = await import('@/router')
+    const scroll = router.options.scrollBehavior!
+    const dashboard = router.resolve('/dashboard')
+    const usage = router.resolve('/usage')
+    expect(scroll(dashboard, usage, null)).toEqual({ top: 0, behavior: 'instant' })
+    const saved = { top: 460, left: 8 }
+    expect(scroll(usage, dashboard, saved)).toEqual({ ...saved, behavior: 'instant' })
+    expect(saved).toEqual({ top: 460, left: 8 })
+  })
+})
+
 // 用于测试的 auth 状态
 interface MockAuthState {
   isAuthenticated: boolean

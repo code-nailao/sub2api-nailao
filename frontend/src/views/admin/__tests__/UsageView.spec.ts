@@ -339,7 +339,7 @@ describe('admin UsageView native compaction filter', () => {
   })
 })
 
-describe('admin UsageView distribution metric toggles', () => {
+describe('admin UsageView charts', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     list.mockReset()
@@ -375,35 +375,94 @@ describe('admin UsageView distribution metric toggles', () => {
     vi.useRealTimers()
   })
 
-  it('keeps previous model stats visible during refresh until new data arrives', async () => {
-    // 首次加载返回 A
-    getModelStats.mockResolvedValueOnce({ models: [{ model: 'A', total_tokens: 10 }] })
+  it('shows loading throughout the initial delay and only shows empty charts after the snapshot arrives', async () => {
+    const wrapper = mountRouteFilteredUsageView()
+    const groups = wrapper.getComponent({ name: 'GroupDistributionChart' })
+    const trend = wrapper.getComponent({ name: 'TokenUsageTrend' })
+    expect(groups.props('loading')).toBe(true)
+    expect(trend.props('loading')).toBe(true)
+    vi.advanceTimersByTime(119)
+    await flushPromises()
+    expect(getSnapshotV2).not.toHaveBeenCalled()
+    expect(groups.props('loading')).toBe(true)
+    expect(trend.props('loading')).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+    await flushPromises()
+    expect(groups.props()).toMatchObject({ loading: false, groupStats: [] })
+    expect(trend.props()).toMatchObject({ loading: false, trendData: [] })
+    wrapper.unmount()
+  })
 
-    const wrapper = mount(UsageView, {
-      global: { stubs: {
-        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
-        UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
-        UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
-        DateRangePicker: true, Icon: true, TokenUsageTrend: true,
-        ModelDistributionChart: ModelDistributionChartStub, GroupDistributionChart: GroupDistributionChartStub,
-        EndpointDistributionChart: true, UserTokenRanking: true,
-      } },
-    })
+  it('cancels the delayed snapshot when leaving or refreshing before it fires', async () => {
+    const leaving = mountRouteFilteredUsageView()
+    leaving.unmount()
+    const wrapper = mountRouteFilteredUsageView()
+    wrapper.vm.refreshData()
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('loading')).toBe(true)
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(120)
     await flushPromises()
-    expect((wrapper.vm as any).requestedModelStats).toEqual([{ model: 'A', total_tokens: 10 }])
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
 
-    // 刷新:让第二次 getModelStats 处于 pending,断言旧数据 A 仍在(不被清空成 [])
-    let resolveSecond: (v: any) => void = () => {}
-    getModelStats.mockReturnValueOnce(new Promise((res) => { resolveSecond = res }))
-    ;(wrapper.vm as any).refreshData()
+  it('shows loading when changing granularity even if the previous snapshot had data', async () => {
+    getSnapshotV2.mockResolvedValueOnce({ groups: [{ group_name: 'A' }], trend: [{ date: 'today' }] })
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
     await flushPromises()
-    expect((wrapper.vm as any).requestedModelStats).toEqual([{ model: 'A', total_tokens: 10 }])
+    const granularity = wrapper.getComponent({ name: 'Select' })
+    const next = granularity.props('modelValue') === 'hour' ? 'day' : 'hour'
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    getSnapshotV2.mockReturnValueOnce(pending.then(() => ({ groups: [], trend: [] })))
+    granularity.vm.$emit('update:modelValue', next)
+    granularity.vm.$emit('change', next)
+    await flushPromises()
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({ granularity: next }))
+    expect(wrapper.getComponent({ name: 'GroupDistributionChart' }).props('loading')).toBe(true)
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('loading')).toBe(true)
+    finish()
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props()).toMatchObject({ loading: false, trendData: [] })
+    wrapper.unmount()
+  })
 
-    // 新数据到达后替换为 B
-    resolveSecond({ models: [{ model: 'B', total_tokens: 20 }] })
+  it('keeps rendered chart data visible during refresh and accepts new or empty results', async () => {
+    const models = [{ model: 'A', total_tokens: 10 }]
+    const endpoints = [{ endpoint: 'test', total_tokens: 0 }]
+    const snapshot = { groups: [{ group_name: 'A', total_tokens: 0 }], trend: [{ date: 'today', total_tokens: 0 }] }
+    getModelStats.mockResolvedValueOnce({ models })
+    getStats.mockResolvedValueOnce({ endpoints })
+    getSnapshotV2.mockResolvedValueOnce(snapshot)
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
     await flushPromises()
-    expect((wrapper.vm as any).requestedModelStats).toEqual([{ model: 'B', total_tokens: 20 }])
+    const model = wrapper.getComponent({ name: 'ModelDistributionChart' })
+    const endpoint = wrapper.getComponent({ name: 'EndpointDistributionChart' })
+    const groups = wrapper.getComponent({ name: 'GroupDistributionChart' })
+    const trend = wrapper.getComponent({ name: 'TokenUsageTrend' })
+    const nextModels = [{ model: 'B', total_tokens: 20 }]
+    let finishRefresh!: () => void
+    const pending = new Promise<void>(resolve => { finishRefresh = resolve })
+    getModelStats.mockReturnValueOnce(pending.then(() => ({ models: nextModels })))
+    getStats.mockReturnValueOnce(pending.then(() => ({ endpoints: [] })))
+    getSnapshotV2.mockReturnValueOnce(pending.then(() => ({ groups: [], trend: [] })))
+    wrapper.vm.refreshData()
+    await flushPromises()
+    expect(model.props()).toMatchObject({ loading: false, modelStats: models })
+    expect(endpoint.props()).toMatchObject({ loading: false, endpointStats: endpoints })
+    expect(groups.props()).toMatchObject({ loading: false, groupStats: snapshot.groups })
+    expect(trend.props()).toMatchObject({ loading: false, trendData: snapshot.trend })
+
+    finishRefresh()
+    await flushPromises()
+    expect(model.props('modelStats')).toEqual(nextModels)
+    expect(endpoint.props('endpointStats')).toEqual([])
+    expect(groups.props('groupStats')).toEqual([])
+    expect(trend.props('trendData')).toEqual([])
+    wrapper.unmount()
   })
 
   it('keeps model and group metric toggles independent without refetching chart data', async () => {

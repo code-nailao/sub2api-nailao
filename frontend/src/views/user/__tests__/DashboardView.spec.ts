@@ -9,7 +9,7 @@ import DashboardView from '../DashboardView.vue'
 
 const { api, auth, quotas, batch } = vi.hoisted(() => ({
   api: { getDashboardStats: vi.fn(), getDashboardSnapshotV2: vi.fn(), query: vi.fn() },
-  auth: { user: { balance: 0 }, isSimpleMode: false, refreshUser: vi.fn() },
+  auth: { user: { balance: 0, id: undefined as number | undefined }, isSimpleMode: false, refreshUser: vi.fn() },
   quotas: vi.fn(),
   batch: { allowed: false, refresh: vi.fn() },
 }))
@@ -53,7 +53,7 @@ function deferred() {
 
 function render() {
   return mount(DashboardView, {
-    global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, RouterLink: RouterLinkStub } },
+    global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, RouterLink: RouterLinkStub, DashboardActivity: true } },
   })
 }
 
@@ -66,6 +66,7 @@ async function selectPreset(view: VueWrapper, preset: string) {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  auth.user.id = undefined
   auth.isSimpleMode = false
   batch.allowed = false
   api.getDashboardStats.mockResolvedValue(summary)
@@ -75,6 +76,33 @@ beforeEach(() => {
 })
 
 describe('用户仪表盘', () => {
+  it('并行读取用户和概览，两者就绪后才显示数字', async () => {
+    const pending = deferred()
+    auth.refreshUser.mockReturnValueOnce(pending.promise)
+    const view = render()
+    await flushPromises()
+    expect(auth.refreshUser).toHaveBeenCalledOnce()
+    expect(api.getDashboardStats).toHaveBeenCalledOnce()
+    expect(view.get('.metric-value').text()).toBe('')
+    pending.resolve(auth.user)
+    await flushPromises()
+    expect(view.findAll('.metric-value')[1].text()).toBe(String(summary.total_api_keys))
+    expect(view.find('.metric-grid .console-placeholder').exists()).toBe(false)
+  })
+
+  it('读取期间切换用户时不展示之前请求的概览', async () => {
+    const pending = deferred()
+    api.getDashboardStats.mockReturnValueOnce(pending.promise)
+    auth.user.id = 1
+    const view = render()
+    auth.user.id = 2
+    pending.resolve(summary)
+    await flushPromises()
+    expect(view.get('.metric-grid').attributes('aria-hidden')).toBe('true')
+    expect(view.get('[role="alert"]').text()).toContain('dashboard.summaryFailed')
+    expect(view.get('.metric-grid').text()).not.toContain(String(summary.total_api_keys))
+  })
+
   it('首屏概览保留两排占位，图表、最近调用和快捷操作独立加载', async () => {
     const pending = deferred()
     api.getDashboardStats.mockReturnValueOnce(pending.promise)
@@ -109,7 +137,8 @@ describe('用户仪表盘', () => {
     await flushPromises()
     const panel = view.get('section:has(.metric-switch)')
     expect(panel.find('.spinner').exists()).toBe(false)
-    expect(panel.find('.trend-placeholder.h-56').exists()).toBe(true)
+    expect(panel.find('.trend-placeholder.h-56.console-placeholder').exists()).toBe(true)
+    expect(panel.find('.rank-placeholder.console-placeholder').exists()).toBe(true)
     expect(panel.findAll('.rank-placeholder > div')).toHaveLength(5)
     expect(panel.find('canvas').exists()).toBe(false)
     expect(panel.find('[role=status]').exists()).toBe(true)

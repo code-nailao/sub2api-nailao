@@ -15,6 +15,50 @@ const render = (userId: number, usage = true, recharge = true, orders = true) =>
 afterEach(() => { vi.useRealTimers(); getStats.mockReset() })
 
 describe('console account summary', () => {
+  it('keeps an uninterrupted breathing phase across routes, with a single welcome once visible', async () => {
+    let intersection: ((ratio: number) => void) | undefined
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private notify: (entries: { target: Element; intersectionRatio: number; isIntersecting: boolean }[]) => void) {}
+      observe(target: Element) {
+        intersection = ratio => this.notify([{ target, intersectionRatio: ratio, isIntersecting: ratio > 0 }])
+      }
+      disconnect() { intersection = undefined }
+    })
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(20000)
+    try {
+      const first = render(9, false)
+      await flushPromises()
+      const rim = first.get('.balance-halo')
+      expect(rim.attributes('style')).toContain('-20000ms')
+      const trail = first.get('.balance-trail')
+      expect(trail.attributes('style')).toContain('-20000ms')
+      expect(trail.attributes('aria-hidden')).toBe('true')
+      expect(intersection).toBeDefined()
+      intersection?.(.1)
+      await flushPromises()
+      expect(first.find('.balance-welcome').exists()).toBe(false)
+      intersection?.(1)
+      await flushPromises()
+      expect(first.get('.balance-trail').element).toBe(trail.element)
+      await first.get('.balance-welcome').trigger('animationend')
+      expect(first.find('.balance-welcome').exists()).toBe(false)
+      expect(first.get('.balance-halo').element).toBe(rim.element)
+      first.unmount()
+      clock.mockReturnValue(21000)
+      const next = render(9, false)
+      await flushPromises()
+      expect(next.get('.balance-halo').attributes('style')).toContain('-21000ms')
+      expect(next.get('.balance-trail').attributes('style')).toContain('-21000ms')
+      expect(next.find('.balance-welcome').exists()).toBe(false)
+      expect(intersection).toBeUndefined()
+      next.unmount()
+    } finally {
+      clock.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('links the complete summary to orders and keeps recharge and usage shortcuts separate', async () => {
     getStats.mockResolvedValue({ total_cost: 3, total_actual_cost: 1 })
     const wrapper = render(1)
@@ -51,7 +95,11 @@ describe('console account summary', () => {
       expect(to.find('dl.balance-feedback, dd.balance-feedback').exists()).toBe(false)
       await to.get('dd').trigger('animationend')
       expect(card.classes()).toContain('balance-feedback')
-      await card.trigger('animationend')
+      expect(to.get('.balance-halo').attributes('aria-hidden')).toBe('true')
+      const flash = to.get('.balance-flash')
+      expect(flash.attributes('aria-hidden')).toBe('true')
+      await flash.trigger('animationend')
+      expect(to.find('.balance-flash').exists()).toBe(false)
       expect(card.classes()).not.toContain('balance-feedback')
       to.unmount()
       clock.mockReturnValue(11000)
@@ -63,10 +111,27 @@ describe('console account summary', () => {
     }
   })
 
+  it('restarts the light on repeated clicks without remounting the balance or reading usage again', async () => {
+    getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
+    const wrapper = render(99)
+    await flushPromises()
+    const card = wrapper.get('.console-balance')
+    const figure = card.get('dd').element
+    await card.trigger('click')
+    const first = card.get('.balance-flash').element
+    const trail = card.get('.balance-trail').element
+    await card.trigger('click')
+    expect(card.get('.balance-flash').element).not.toBe(first)
+    expect(card.get('dd').element).toBe(figure)
+    expect(card.get('.balance-trail').element).toBe(trail)
+    expect(getStats).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it('skips hidden actions and does not query usage when disabled', async () => {
     const wrapper = render(2, false, false, false)
     expect(wrapper.findComponent(RouterLinkStub).exists()).toBe(false)
-    expect(wrapper.find('.balance-trail').exists()).toBe(false)
+    expect(wrapper.find('.balance-trail, .balance-halo, .balance-flash').exists()).toBe(false)
     await wrapper.get('dl').trigger('click')
     expect(wrapper.emitted('navigate')).toBeUndefined()
     expect(getStats).not.toHaveBeenCalled()
@@ -97,6 +162,23 @@ describe('console account summary', () => {
     await flushPromises()
     expect(wrapper.findAll('dd')[1].text()).toBe('—')
     wrapper.unmount()
+  })
+
+  it('renders a cached zero on the first render after navigation, only for the same balance', async () => {
+    getStats.mockResolvedValueOnce({ total_actual_cost: 0 }).mockResolvedValueOnce({ total_actual_cost: 1 })
+    const from = render(6)
+    expect(from.findAll('dd')[1].text()).toBe('—')
+    await flushPromises()
+    from.unmount()
+
+    const to = render(6)
+    expect(to.findAll('dd')[1].text()).toBe('$0.00')
+    expect(getStats).toHaveBeenCalledOnce()
+    await to.setProps({ balance: 1 })
+    expect(to.findAll('dd')[1].text()).toBe('—')
+    await flushPromises()
+    expect(to.findAll('dd')[1].text()).toBe('$1.00')
+    to.unmount()
   })
 
   it('shares requests across page mounts and expires the subtotal on balance, day or age changes', async () => {

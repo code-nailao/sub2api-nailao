@@ -10,11 +10,11 @@
             <Icon name="creditCard" size="xl" class="text-white" />
           </div>
           <p class="text-sm font-medium text-primary-100">{{ t('redeem.currentBalance') }}</p>
-          <p class="mt-2 text-4xl font-bold text-white">
-            ${{ user?.balance?.toFixed(2) || '0.00' }}
+          <p class="mt-2 text-4xl font-bold tabular-nums text-white">
+            {{ user?.balance == null ? '—' : `$${user.balance.toFixed(2)}` }}
           </p>
-          <p class="mt-2 text-sm text-primary-100">
-            {{ t('redeem.concurrency') }}: {{ user?.concurrency || 0 }} {{ t('redeem.requests') }}
+          <p class="mt-2 text-sm tabular-nums text-primary-100">
+            {{ t('redeem.concurrency') }}: {{ user?.concurrency ?? '—' }} {{ t('redeem.requests') }}
           </p>
         </div>
       </div>

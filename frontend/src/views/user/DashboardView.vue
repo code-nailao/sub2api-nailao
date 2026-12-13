@@ -86,10 +86,11 @@ const platformsOpen = ref(false)
 const refreshVersion = ref(0)
 const range = () => ({ start_date: startDate.value, end_date: endDate.value })
 
-const summary = useDashboardSection(async signal => {
-  await authStore.refreshUser()
-  signal.throwIfAborted()
-  return usageAPI.getDashboardStats()
+const summary = useDashboardSection(async () => {
+  const userId = authStore.user?.id
+  const [, stats] = await Promise.all([authStore.refreshUser(), usageAPI.getDashboardStats()])
+  if (authStore.user?.id !== userId) throw new Error('Dashboard account changed')
+  return stats
 })
 const charts = useDashboardSection(() => usageAPI.getDashboardSnapshotV2({
   ...range(),

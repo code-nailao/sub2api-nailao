@@ -2188,7 +2188,7 @@ describe('AccountUsageCell', () => {
 
 		await flushPromises()
 
-		expect(wrapper.findAll('.animate-pulse').length).toBeGreaterThan(0)
+		expect(wrapper.findAll('.console-skeleton .animate-pulse').length).toBeGreaterThan(0)
   })
 
   it('Key 账号在无 today stats 且无配额时显示兜底短横线', async () => {

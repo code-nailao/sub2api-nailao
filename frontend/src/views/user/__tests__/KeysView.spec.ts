@@ -1370,7 +1370,7 @@ describe('user KeysView column settings', () => {
       const table = wrapper.findComponent({ name: 'DataTable' })
       expect(table.props('loading')).toBe(false)
       expect(table.props('data')).toHaveLength(1)
-      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(true)
+      expect(wrapper.get('[data-test="usage"]').findAll('.console-placeholder[aria-hidden="true"]')).toHaveLength(2)
 
       resolveUsage({
         stats: { 1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 12.25 } },

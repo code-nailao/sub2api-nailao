@@ -47,6 +47,18 @@ describe('DataTable', () => {
     localStorage.clear()
   })
 
+  it.each([true, false])('delays only the loading rows on desktop and mobile (desktop %s)', async desktop => {
+    if (!desktop) stubMobileMatchMedia()
+    const wrapper = mount(DataTable, {
+      props: { columns: [{ key: 'name', label: 'Name' }], data: [], loading: true }
+    })
+    expect(wrapper.findAll('.console-skeleton[aria-hidden="true"]')).toHaveLength(5)
+    await wrapper.setProps({ loading: false, data: [{ id: 1, name: 'Example' }] })
+    expect(wrapper.find('.console-skeleton').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Example')
+    wrapper.unmount()
+  })
+
   it('renders paired sort arrows and highlights the active direction', async () => {
     const wrapper = mount(DataTable, {
       props: {

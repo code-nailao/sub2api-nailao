@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   state.settings = {}
   state.auth.isSimpleMode = false
+  state.auth.user.id = 1
   api.getStats.mockResolvedValue({ total_actual_cost: 0 })
   api.getHistory.mockResolvedValue({ items: [], total: 0 })
   api.getMyOrders.mockResolvedValue({ data: { items: [], total: 100 } })
@@ -71,6 +72,19 @@ describe('order status filtering', () => {
 })
 
 describe('orders workspace', () => {
+  it('reserves the same amount slot while waiting for today’s spending', async () => {
+    state.auth.user.id = 2
+    let finish!: (value: unknown) => void
+    api.getStats.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = await openOrders(1)
+    const amount = wrapper.get('[aria-labelledby="spending-heading"] .tabular-nums span')
+    expect(amount.classes()).toEqual(expect.arrayContaining(['inline-block', 'min-w-[10ch]']))
+    expect(amount.text()).toBe('—')
+    finish({ total_actual_cost: 1.2345 })
+    await flushPromises()
+    expect(amount.text()).toBe('$1.2345')
+  })
+
   it('links only to visible voucher shops via the configured custom route', async () => {
     state.settings.custom_menu_items = [
       { id: 'hidden', visibility: 'admin', label: '兑换码购买' },

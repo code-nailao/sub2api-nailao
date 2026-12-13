@@ -60,6 +60,7 @@ function stat(view: VueWrapper, label: string) {
 function expectPlaceholders(view: VueWrapper) {
   expect(view.findAll('[data-date]')).toHaveLength(730)
   expect(view.get(today).element.closest('[aria-hidden="true"]')).not.toBeNull()
+  expect(view.findAll('dd .console-placeholder')).toHaveLength(4)
   expect(view.findAll('dd[aria-hidden="true"]').map(value => value.text())).toEqual(['', '', '', ''])
   expect(view.text()).not.toContain(enCommon.common.loading)
 }
@@ -67,6 +68,7 @@ function expectPlaceholders(view: VueWrapper) {
 function expectTokens(view: VueWrapper, daily: number, total: number) {
   const cell = view.get(today)
   expect(cell.element.closest('[aria-hidden="true"]')).toBeNull()
+  expect(view.find('dd .console-placeholder').exists()).toBe(false)
   expect(cell.attributes('aria-label')).toMatch(new RegExp(`Tokens ${daily}$`))
   expect(stat(view, labels.activityTotal).text()).toBe(String(total))
 }

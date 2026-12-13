@@ -12,14 +12,20 @@ defineProps<{
 
 <template>
   <div class="metric-cell" :aria-hidden="loading || undefined">
-    <div class="metric-content" :class="{ 'metric-loading': loading }">
+    <div class="metric-content" :class="{ 'metric-loading': loading, 'console-placeholder': loading && !label }">
       <div v-if="icon || $slots.icon || loading" class="metric-icon" aria-hidden="true">
         <slot name="icon"><Icon v-if="icon" :name="icon" :stroke-width="1.8" /></slot>
       </div>
       <div class="metric-copy" :class="{ 'metric-labelled': label }">
         <p class="metric-label"><slot name="label">{{ label }}</slot></p>
-        <div class="metric-value" :data-tone="tone"><slot v-if="!loading">{{ value }}</slot></div>
-        <div v-if="$slots.detail || loading" class="metric-detail"><slot v-if="!loading" name="detail" /></div>
+        <div class="metric-value" :data-tone="tone">
+          <span v-if="loading" class="metric-stroke" :class="{ 'console-placeholder': label }" />
+          <slot v-else>{{ value }}</slot>
+        </div>
+        <div v-if="$slots.detail || loading" class="metric-detail">
+          <span v-if="loading" class="metric-stroke" :class="{ 'console-placeholder': label }" />
+          <slot v-else name="detail" />
+        </div>
       </div>
     </div>
   </div>
@@ -64,21 +70,20 @@ defineProps<{
 .metric-loading .metric-detail { min-height: 1rem; }
 .metric-loading .metric-value { min-height: 1.75rem; }
 .metric-loading .metric-copy:not(.metric-labelled) .metric-label::before,
-.metric-loading :is(.metric-value, .metric-detail)::before {
+.metric-stroke {
   content: '';
   display: block;
   position: relative;
   top: 3px;
-  width: min(80%, 9rem);
-  height: 10px;
+  width: min(70%, 5rem);
+  height: 8px;
   border-radius: var(--console-radius-inner, 4px);
   background: var(--console-soft);
 }
-.metric-loading .metric-value::before {
-  top: 5px;
-  width: min(60%, 7rem);
-  height: 18px;
-  background: var(--console-line);
+.metric-value .metric-stroke {
+  top: 7px;
+  width: min(55%, 3.5rem);
+  height: 14px;
 }
 @container (max-width: 32rem) {
   .metric-cell { padding: 12px; }

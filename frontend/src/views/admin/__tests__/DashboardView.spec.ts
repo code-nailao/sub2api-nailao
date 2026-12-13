@@ -193,6 +193,22 @@ describe('admin DashboardView', () => {
     expect(cells[7].text()).toContain('3 admin.dashboard.activeUsers')
   })
 
+  it('reserves the same timestamp lines before and after the chart reads', async () => {
+    const generated_at = '2026-02-01T00:00:00Z'
+    getModelStats.mockResolvedValueOnce({ models: [], generated_at })
+    getUserUsageTrend.mockResolvedValueOnce({ trend: [], generated_at })
+    wrapper = mountView()
+    const reserved = wrapper.findAll('.mb-3.min-h-4').map(line => line.element)
+    expect(reserved).toHaveLength(2)
+    expect(wrapper.find('time').exists()).toBe(false)
+    await flushPromises()
+    for (const [index, key] of ['distribution', 'users'].entries()) {
+      const time = wrapper.get(generatedAtSelector(key))
+      expect(time.element.parentElement).toBe(reserved[index])
+      expect(time.attributes('datetime')).toBe(generated_at)
+    }
+  })
+
   it('renders the real overview while processing the default chart requests one at a time', async () => {
     const trend = deferred<{ trend: [] }>()
     const models = deferred<{ models: [] }>()

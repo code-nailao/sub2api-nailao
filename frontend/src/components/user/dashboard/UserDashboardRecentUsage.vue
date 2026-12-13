@@ -32,7 +32,7 @@
         </div>
       </li>
     </ul>
-    <div v-else-if="!failed" class="flex min-h-[17.5rem] items-center justify-center text-sm text-gray-500 dark:text-dark-400">
+    <div v-else-if="!failed" :class="{ 'console-placeholder': loading && !data }" class="flex min-h-[17.5rem] items-center justify-center text-sm text-gray-500 dark:text-dark-400">
       <LoadingSpinner v-if="loading && !data" />
       <span v-else>{{ t('dashboard.noUsageRecords') }}</span>
     </div>

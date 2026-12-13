@@ -21,7 +21,7 @@
           <div v-for="stat in stats" :key="stat.label">
             <dt>{{ t(stat.label) }}</dt>
             <dd v-if="activity.data" :title="stat.title">{{ stat.value }}</dd>
-            <dd v-else aria-hidden="true"><span class="inline-block h-3 w-14 rounded bg-gray-100 dark:bg-dark-700" /></dd>
+            <dd v-else aria-hidden="true"><span class="console-placeholder inline-block h-2.5 w-10 rounded bg-gray-100 dark:bg-dark-700" /></dd>
           </div>
         </dl>
         <div class="min-w-0" :inert="!activity.data" :aria-hidden="!activity.data">

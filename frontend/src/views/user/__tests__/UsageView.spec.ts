@@ -218,6 +218,21 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('keeps the current figures on a same-filter refresh until the new values arrive', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const cards = wrapper.getComponent({ name: 'UsageStatsCards' })
+    const first = cards.props('stats')
+    let finish!: (value: unknown) => void
+    getStats.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await wrapper.findAll('button').find(button => button.text() === 'Refresh')!.trigger('click')
+    expect(cards.props('stats')).toBe(first)
+    finish({ total_actual_cost: 0 })
+    await flushPromises()
+    expect(cards.props('stats').total_actual_cost).toBe(0)
+    wrapper.unmount()
+  })
+
   it('invalidates the summary when the key changes and recovers on refresh', async () => {
     const wrapper = mountUsageView()
     await flushPromises()

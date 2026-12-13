@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import RedeemView from '../RedeemView.vue'
 
 const { redeem, getHistory, refreshUser, fetchActiveSubscriptions, showError, showWarning, showSuccess } = vi.hoisted(() => ({
@@ -16,9 +17,8 @@ vi.mock('@/api', () => ({
   redeemAPI: { redeem, getHistory },
   authAPI: { getPublicSettings: vi.fn().mockResolvedValue({}) },
 }))
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ user: { balance: 10, concurrency: 2 }, refreshUser }),
-}))
+const useAuthStore = vi.hoisted(() => vi.fn())
+vi.mock('@/stores/auth', () => ({ useAuthStore }))
 vi.mock('@/stores/subscriptions', () => ({
   useSubscriptionStore: () => ({ fetchActiveSubscriptions }),
 }))
@@ -44,6 +44,7 @@ async function submitCode() {
 describe('RedeemView refresh after redemption', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useAuthStore.mockReturnValue({ user: { balance: 10, concurrency: 2 }, refreshUser })
     redeem.mockResolvedValue({ type: 'balance', value: 20, message: 'Code applied' })
     getHistory.mockResolvedValue({ items: [], total: 0 })
     refreshUser.mockResolvedValue({ balance: 30, concurrency: 2 })
@@ -53,6 +54,22 @@ describe('RedeemView refresh after redemption', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('distinguishes missing profile figures from a real zero balance and concurrency', async () => {
+    const auth = reactive({ user: null as { balance: number; concurrency: number } | null })
+    useAuthStore.mockReturnValueOnce(auth)
+    const wrapper = mount(RedeemView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
+    })
+    const summary = wrapper.get('.card')
+    expect(summary.get('.text-4xl').text()).toBe('—')
+    expect(summary.text()).toContain('redeem.concurrency: —')
+    auth.user = { balance: 0, concurrency: 0 }
+    await flushPromises()
+    expect(summary.get('.text-4xl').text()).toBe('$0.00')
+    expect(summary.text()).toContain('redeem.concurrency: 0')
+    wrapper.unmount()
   })
 
   it.each(['balance', 'concurrency', 'subscription'])(

@@ -5403,10 +5403,11 @@
     {
       "path": "frontend/src/components/common/DataTable.vue",
       "features": [
-        "admin_channel_list_group_order"
+        "admin_channel_list_group_order",
+        "console_metric_layout"
       ],
-      "sha256": "32d401d2a86230316619dc5655ac32477fcc23b7b5db5828a2ae3013c1094a95",
-      "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "e120e6edd09f5346da3137bcf86ae31b9336f9e11475f3810835d5b277b2e4fa",
+      "reason": "Adds an optional exposed clearSort() that empties the active column sort and resets the direction without emitting a sort event or writing the persisted sort state, so a parent can drop the header sort arrows when switching back to a non-column default order. All existing props, events and default behaviour are unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks initial table and mobile loading rows as decorative and defers their skeleton strokes inside the console."
     },
     {
       "path": "frontend/src/components/common/DateRangePicker.vue",
@@ -5420,10 +5421,11 @@
       "path": "frontend/src/components/common/PendingChargesNotice.vue",
       "features": [
         "content_rejection_public_disclosure",
-        "grok_content_rejection_billing"
+        "grok_content_rejection_billing",
+        "console_metric_layout"
       ],
-      "sha256": "72b4343e8ad116996566c5af99f5a20da1bf670388cf36fba10dcda806b4f3d1",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible."
+      "sha256": "ec188a1b02f56cb28499da8f8c2324e592946759dfd8010fbb87e4580ce1cacd",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Keeps the initial status accessible without displacing the usage table for an empty read. Shows records and errors in the normal flow."
     },
     {
       "path": "frontend/src/components/common/RecommendedGroupPicker.vue",
@@ -5457,19 +5459,21 @@
     {
       "path": "frontend/src/components/common/__tests__/DataTable.spec.ts",
       "features": [
-        "admin_channel_list_group_order"
+        "admin_channel_list_group_order",
+        "console_metric_layout"
       ],
-      "sha256": "3f09272a743ccffe0e05ba74dff89f158cb860ee3b6498f5145dcc45fb55aa86",
-      "reason": "Regression tests for clearSort(): it clears the active column, emits no sort event and does not persist, and the default sort behaviour is unchanged when it is not called."
+      "sha256": "dbe1f98c11a66eac845be8d9b250c06f0e0ae6691d2e0507348e8d6981e617b9",
+      "reason": "Regression tests for clearSort(): it clears the active column, emits no sort event and does not persist, and the default sort behaviour is unchanged when it is not called. Covers placeholder removal and immediate real rows in desktop and mobile layouts."
     },
     {
       "path": "frontend/src/components/common/__tests__/PendingChargesNotice.spec.ts",
       "features": [
         "content_rejection_public_disclosure",
-        "grok_content_rejection_billing"
+        "grok_content_rejection_billing",
+        "console_metric_layout"
       ],
-      "sha256": "1ade6d5ae6f8abc10c4eb39856f42852f4f864812490e9b272ea41d06a604d4d",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour."
+      "sha256": "749ebbd8fd34700f0fbcc39ae608f999c9c7aa2388ba45eedebd96563a855209",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour. Checks that the pending status is visually hidden while records, retries and pagination failures remain visible."
     },
     {
       "path": "frontend/src/components/common/__tests__/RecommendedGroupPicker.spec.ts",
@@ -6558,10 +6562,12 @@
       "features": [
         "media_engine_native_boundary",
         "model_plaza_model_first",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "user_console_navigation_and_keys",
+        "admin_console_navigation"
       ],
-      "sha256": "bd4997d8b1cc02d55c352f1447b134c78fc3b7aa4f3417eb3d7b2b264dce15d2",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there."
+      "sha256": "42a1930a85d0759dd4ac4ab6eeb5f19d0edb6a263fc7da854f057b02035aa41b",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there. Uses immediate route positioning for new pages and saved history coordinates, independently of document smooth scrolling."
     },
     {
       "path": "frontend/src/stores/app.ts",
@@ -6810,8 +6816,8 @@
         "admin_cache_display",
         "console_metric_layout"
       ],
-      "sha256": "eab925962446c05981fa5845522902870121d0f8e367e54a031b94429a62acf5",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Reserves summary space during initial loading and uses responsive chart pairs for usage breakdowns."
+      "sha256": "e488f9a02f166acf8a22c9935b2fa2dc15a30a99c2466da9efa474ff8e6705d5",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Reserves summary space during initial loading and uses responsive chart pairs for usage breakdowns. Tracks the initial staggered chart load from mount, cancels superseded timers and keeps same-filter plots visible during refresh."
     },
     {
       "path": "frontend/src/views/admin/__tests__/AccountsView.priorityColumn.spec.ts",
@@ -6920,10 +6926,11 @@
         "key_more_settings",
         "key_recommended_groups",
         "upstream_022_request_speed_frontend",
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "console_metric_layout"
       ],
-      "sha256": "3ef4190247e6061566b40d7f5dadf8d7bd541c8e4d31b7ff5ae3e214b51db43c",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds the recommended-scope switch to the create-key dialog; the scoped groups drive the provider counts and the group dropdown while the edit dialog and list filter keep all groups. Uses a single DeepSeek tool-injection switch below the key group selector while preserving existing inherited values and omitting the field for other platforms. Disabling it only opts out of automatic search and fetch injection; explicit tools and standalone endpoints retain their existing behavior. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Reserves scrollbar space in the Key dialog to keep disclosure widths stable. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the native list and actions. Offers copy or client setup with the returned key after successful creation."
+      "sha256": "00ff2cc6f3a250962be7191e60706de4f1c277fdda4ef96b3cfb609a054feeea",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds the recommended-scope switch to the create-key dialog; the scoped groups drive the provider counts and the group dropdown while the edit dialog and list filter keep all groups. Uses a single DeepSeek tool-injection switch below the key group selector while preserving existing inherited values and omitting the field for other platforms. Disabling it only opts out of automatic search and fetch injection; explicit tools and standalone endpoints retain their existing behavior. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Reserves scrollbar space in the Key dialog to keep disclosure widths stable. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the native list and actions. Offers copy or client setup with the returned key after successful creation. Defers loading strokes for independent daily and total usage reads without blocking the key list."
     },
     {
       "path": "frontend/src/views/user/UsageView.vue",
@@ -6934,8 +6941,8 @@
         "user_usage_cache_display",
         "console_metric_layout"
       ],
-      "sha256": "b76cecf161695407ff1d3d76fd8c6c3ec910304765c49f658fc65108118dadcb",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Registers the existing cache-hit ratio column in the user request list, visible by default and controlled by the existing persisted column preferences without changing user API or account-detail visibility. Keeps summary cells mounted during initial reads and errors. Adapts chart pairs and filter fields to the available width."
+      "sha256": "dfc49df3a54d4a50235ca76c33d964ad70a898d70eea191afe98104192cf673f",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Registers the existing cache-hit ratio column in the user request list, visible by default and controlled by the existing persisted column preferences without changing user API or account-detail visibility. Keeps summary cells mounted during initial reads and errors. Adapts chart pairs and filter fields to the available width. Retains the current summary while a same-filter refresh is pending and clears it on filter changes or failed reads."
     },
     {
       "path": "frontend/src/views/user/__tests__/ChannelStatusV2View.cards.spec.ts",
@@ -6971,10 +6978,11 @@
         "key_more_settings",
         "key_recommended_groups",
         "upstream_022_request_speed_frontend",
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "console_metric_layout"
       ],
-      "sha256": "97920441e4b4328ad741b00f7da932dcd89b222d385eacebc60a55f09316c819",
-      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Verifies single creation, masked result, copy and client setup even if the returned key is outside the visible page."
+      "sha256": "8aff318aad30cb4480242d96b8a98d1e136a890269d2a31d04baaab45606a83f",
+      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Verifies single creation, masked result, copy and client setup even if the returned key is outside the visible page. Checks deferred placeholders for both daily and total usage while the list is usable."
     },
     {
       "path": "frontend/src/views/user/__tests__/UsageView.spec.ts",
@@ -6984,8 +6992,8 @@
         "user_usage_cache_display",
         "console_metric_layout"
       ],
-      "sha256": "4e92aac3d336901498e1b46d92c64724c7b4919a4a3d0c0422cf117a98e42c45",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour. Verifies the initial user request table includes the cache-hit ratio while retaining hidden account billing and upstream endpoint details. Checks the mounted summary receives distinct initial loading, unavailable and populated states."
+      "sha256": "39a65f478846591456670a7d12eb87ccd6da15c19e4dd7b7311c8be154e15637",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour. Verifies the initial user request table includes the cache-hit ratio while retaining hidden account billing and upstream endpoint details. Checks the mounted summary receives distinct initial loading, unavailable and populated states. Checks same-filter summary retention and replacement with a zero result."
     },
     {
       "path": "frontend/tailwind.config.js",
@@ -7556,10 +7564,11 @@
       "features": [
         "payment_method_recharge_policy",
         "payment_checkout_layout",
-        "payment_method_fee_display"
+        "payment_method_fee_display",
+        "console_metric_layout"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Restores the upstream fee label under each payment name using the current matching server quote, then effective per-method policy or legacy fee; explicit zero remains zero. Removes the duplicate fee badge above the amount input without changing checkout calculations.",
-      "sha256": "8dc92b7afcdf6fb29f658942d577533a8dfcd0d07b3ee2f5c5e276bab80bc269"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Restores the upstream fee label under each payment name using the current matching server quote, then effective per-method policy or legacy fee; explicit zero remains zero. Removes the duplicate fee badge above the amount input without changing checkout calculations. Retains space for the account name and distinguishes an unavailable balance from zero.",
+      "sha256": "32336027dfb70ebf77f38a1f117ca3ff5bcc7eceec0b4f5df7ff8a8d05e1b8d1"
     },
     {
       "path": "frontend/src/views/user/__tests__/PaymentResultView.spec.ts",
@@ -7574,10 +7583,11 @@
       "features": [
         "payment_method_recharge_policy",
         "payment_checkout_layout",
-        "payment_method_fee_display"
+        "payment_method_fee_display",
+        "console_metric_layout"
       ],
-      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Checks effective per-method fees, explicit zero overrides, legacy fallback and the selected server quote fee in the payment selector.",
-      "sha256": "c90098f6f3c724d6cc1eeb989a0805cb3a31302870edd0f9c7c0cb4f10c0b87d"
+      "reason": "Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Keeps amount selection before payment methods, groups Alipay and WeChat above enabled USDT networks, and preserves remaining methods and server quote confirmation. Checks effective per-method fees, explicit zero overrides, legacy fallback and the selected server quote fee in the payment selector. Checks the reserved account line and unavailable and zero balances.",
+      "sha256": "90568cc7d68e1963e3ca92b96a9570ebb874a65ce1eaf7d6d04f9c723cc8f1d6"
     },
     {
       "path": "frontend/src/assets/icons/networks/arbitrum.png",
@@ -8031,10 +8041,11 @@
     {
       "path": "frontend/src/components/account/AccountUsageCell.vue",
       "features": [
-        "upstream_wallet_overview"
+        "upstream_wallet_overview",
+        "console_metric_layout"
       ],
-      "sha256": "af282728b1d02b1dd124c36c73b0af8681c6ffe6b82b89e0ddacfe5616076cab",
-      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances."
+      "sha256": "32c16d1d69d4fffeb8dec16c7033b79ea90a3dc8056a6adc7f5f7f3607692bdd",
+      "reason": "Displays per-channel capacity and native usage in the upstream wallet view using bounded read-only queries, or tests that behavior. Shared-wallet forecasts remain based on identity-bound observed balances. Opts only the loading states for account usage windows and daily badges into delayed placeholder rendering."
     },
     {
       "path": "backend/internal/handler/admin/account_wallet_overview_channels.go",
@@ -8335,8 +8346,8 @@
         "admin_dashboard_resilience",
         "console_metric_layout"
       ],
-      "sha256": "1870399ff5b82c10065c723459435ba90289c1439963904d3d7187ab33e2f869",
-      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present."
+      "sha256": "7e0381f6f94707b924c1a44e40c17ad1255d86d9aba4e1ebb737b08ecc690cc0",
+      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present. Reserves space for calculation timestamps before the queued distribution and user chart reads finish."
     },
     {
       "path": "frontend/src/views/admin/__tests__/DashboardView.spec.ts",
@@ -8344,8 +8355,8 @@
         "admin_dashboard_resilience",
         "console_metric_layout"
       ],
-      "sha256": "6dfab82983967af4b378fbe6b498074a82f49ffe43c73ce717e8a0110a4b1ea0",
-      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region."
+      "sha256": "2abf998969ad15077c4d515204e02eaaaa2386ab45f5aab88e930ffa445834ca",
+      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region. Checks the time containers are reused as dashboard chart results arrive."
     },
     {
       "path": "frontend/src/api/__tests__/admin.dashboard.timeout.spec.ts",
@@ -8940,8 +8951,8 @@
         "console_metric_layout",
         "console_corner_radius"
       ],
-      "sha256": "c8ed6250f06984a96b299e150063a5069b9513b2cc0d7ebd8980289e79834217",
-      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes. Shares the active theme accent with currentColor SVG wrappers without overwriting user-provided fills or strokes. Shares navigation styling with the administrator shell, including compact submenus and focus indicators. Applies a small, motion-aware press to the whole balance link without separately scaling figures. Uses the same near-black canvas, rail and header across roles, with distinct neutral surfaces for cards, controls, menus and tables. Keeps admin drawer controls reachable on short screens. Pins the account footer on short screens, fits the popover inside the drawer and sizes usage chart columns to the available workspace. Defines the Tide Blue and Ink surfaces, light and dark contrasts, flat actions, neutral tables, controls and shared card radii. Aligns the balance highlight path with the configured corners."
+      "sha256": "c3bd853c6d8f47a7552ec903cb4db5f3d32e442f7fdbbd1c3a08f043e291d9eb",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes. Shares the active theme accent with currentColor SVG wrappers without overwriting user-provided fills or strokes. Shares navigation styling with the administrator shell, including compact submenus and focus indicators. Uses the same near-black canvas, rail and header across roles, with distinct neutral surfaces for cards, controls, menus and tables. Keeps admin drawer controls reachable on short screens. Pins the account footer on short screens, fits the popover inside the drawer and sizes usage chart columns to the available workspace. Defines the Tide Blue and Ink surfaces, light and dark contrasts, flat actions, neutral tables, controls and shared card radii. Aligns the balance highlight path with the configured corners. Layers a theme-aware breathing rim, white entry light and click response beneath moving highlights without scaling content. Delays short-lived loading indicators and respects reduced motion."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
@@ -8968,8 +8979,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "1e11a5ae659277457961ff5c8b720e7af5d582cac09b6643e6b0a170bb9ced4f",
-      "reason": "Shows available and frozen balances and daily actual spend with permission-aware shortcuts. Links the entire summary to My Orders when available, independently of the recharge and usage shortcuts, and preserves press timing across navigation. Applies brief press feedback to the whole link and keeps amounts at their normal text size."
+      "sha256": "975e1bc20b4759ea57c118cf50e1345355e8e2f8c988f0921d7bf9498ca4355a",
+      "reason": "Shows available and frozen balances and daily actual spend with permission-aware shortcuts. Links the entire summary to My Orders when available, independently of the recharge and usage shortcuts, and preserves press timing across navigation. Applies brief press feedback to the whole link and keeps amounts at their normal text size. Combines the travelling highlights with a continuous soft rim across navigation. Shows a one-time entry light on first visibility and a separate repeatable click response."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.spec.ts",
@@ -8977,8 +8988,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "ac921a910f220c218604fd4499ef4767a1d016738aac654c04c08bc875afa463",
-      "reason": "Checks the order destination and accessible label, independent recharge and usage links, disabled actions, frozen balances, failure handling and cache boundaries. Verifies that the press belongs to the entire card across navigation and ignores nested animation events."
+      "sha256": "853a525f7edecd095eed2ad992e5f296bacfc750bde5659999478c8889dc42e6",
+      "reason": "Checks the order destination and accessible label, independent recharge and usage links, disabled actions, frozen balances, failure handling and cache boundaries. Verifies that the press belongs to the entire card across navigation and ignores nested animation events. Checks simultaneous edge motion, first visibility, navigation timing, repeated activation and synchronous rendering of a valid daily subtotal."
     },
     {
       "path": "frontend/src/features/sources/console/todayCost.ts",
@@ -8986,8 +8997,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "921457df819547621bc2456054b2e557fdff2ee45602dcd44c294ea1fc5e3183",
-      "reason": "Shares daily actual spend from the user statistics API across the sidebar and orders summary. Coalesces short-lived reads by identity, day and balance, and ignores late results after state changes."
+      "sha256": "d0ce3d2103e22a1e25edaae811a7b6a267dcacfc231fcdbd73bdb5a32d272d65",
+      "reason": "Shares daily actual spend from the user statistics API across the sidebar and orders summary. Coalesces short-lived reads by identity, day and balance, and ignores late results after state changes. Reuses the resolved daily subtotal synchronously on remount under the existing expiry and balance checks."
     },
     {
       "path": "frontend/src/features/sources/console/BillingMenuOrder.vue",
@@ -9053,8 +9064,8 @@
       "features": [
         "user_console_order_history"
       ],
-      "sha256": "4f911e2c5759334813c8f98b41b89a306e6f0496b4ef2c33211c6d938be01e4d",
-      "reason": "Displays available funds and actual daily spending with links to permitted usage, recharge, configured voucher stores and redemption pages."
+      "sha256": "517af2c22fceba7c3dbf92d645ce2078cb05d41676a5778b1b05305901a77306",
+      "reason": "Displays available funds and actual daily spending with links to permitted usage, recharge, configured voucher stores and redemption pages. Reserves a tabular amount slot so the daily spend label stays in place."
     },
     {
       "path": "frontend/src/features/sources/console/PaymentRecords.vue",
@@ -9083,10 +9094,11 @@
     {
       "path": "frontend/src/views/user/RedeemView.vue",
       "features": [
-        "user_console_order_history"
+        "user_console_order_history",
+        "console_metric_layout"
       ],
-      "sha256": "247b779e1613d05916dd12722a69d4a3c55b7f0d02cf4ddbab25c5718fc69d84",
-      "reason": "Delegates redemption history labels and values to the shared formatter without changing redemption behavior."
+      "sha256": "b13d4e6258122cbe45bc802790a42ab98eb4e0909ac65cee9cedb2726db4cfcf",
+      "reason": "Delegates redemption history labels and values to the shared formatter without changing redemption behavior. Uses tabular figures and preserves the distinction between unknown and zero balance or concurrency."
     },
     {
       "path": "frontend/src/views/user/UserOrdersView.vue",
@@ -9101,8 +9113,8 @@
       "features": [
         "user_console_order_history"
       ],
-      "sha256": "2f28262758f232ecda8c1739aa5d2175f4d285349812126e8d86dfbb78ba93d8",
-      "reason": "Checks funding link visibility, currencies, pending and completed orders, cancellation and refund gates, lazy history loading, paging, retries and stale list results."
+      "sha256": "24646ae33123ff336008654242550c7ff43f587c323e58be00c0108faee0a2d6",
+      "reason": "Checks funding link visibility, currencies, pending and completed orders, cancellation and refund gates, lazy history loading, paging, retries and stale list results. Checks that a delayed daily cost replaces the placeholder within a reserved tabular slot."
     },
     {
       "path": "frontend/src/features/sources/console/ConsoleSearch.vue",
@@ -9158,8 +9170,8 @@
         "user_dashboard_overview",
         "local_theme_preferences"
       ],
-      "sha256": "0ec5818ce354386ff9bc975cc1f1584049bd121de740caf8a8a9ad0f9f745e82",
-      "reason": "Shares the token total, token detail, request and spending selector with the ranking and calendar. Embeds the original trend component, preserves chart and ranking height and keeps period controls and retries independent. Keeps the trend area and model ranking in place with static, data-free placeholders and one loading announcement. Uses theme-aware segmented controls."
+      "sha256": "0ce62965664bb6b61449f3d72f2f8b1fd90feba40fff295cebe29435a83bd0c3",
+      "reason": "Shares the token total, token detail, request and spending selector with the ranking and calendar. Embeds the original trend component, preserves chart and ranking height and keeps period controls and retries independent. Keeps the trend area and model ranking in place with static, data-free placeholders and one loading announcement. Uses theme-aware segmented controls. Defers the trend and ranking placeholders without delaying actual chart data."
     },
     {
       "path": "frontend/src/components/user/dashboard/UserDashboardQuickActions.vue",
@@ -9174,8 +9186,8 @@
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "33e1ee8eaac3a3761c29d1b1d9eff73e52316c26ac2f7c8053083ff4b1b16863",
-      "reason": "Shows recent calls for the selected range with cache-inclusive token totals and a breakdown above actual and standard costs, error recovery and an optional usage link. Retains five rows of space after sparse lists load to avoid displacing subsequent sections."
+      "sha256": "72a92499bd1efa726169bbb2a16da026c43082bc3eecfa05be00175fab6d1925",
+      "reason": "Shows recent calls for the selected range with cache-inclusive token totals and a breakdown above actual and standard costs, error recovery and an optional usage link. Retains five rows of space after sparse lists load to avoid displacing subsequent sections. Delays the first loading indicator inside the existing reserved area."
     },
     {
       "path": "frontend/src/components/user/dashboard/UserDashboardStats.vue",
@@ -9250,8 +9262,8 @@
         "user_dashboard_overview",
         "console_metric_layout"
       ],
-      "sha256": "d87ce5e225e4826df6874c3e3f0b887a4953ea85fd43a382b51c02be6cade7bd",
-      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions. Mounts the activity section per user with the active metric, manual refresh and stable chart and summary space. Delegates overview geometry and loading status to the shared grid and keeps retry controls outside the hidden placeholder. Mounts the platform disclosure from the first render in standard mode to preserve page height."
+      "sha256": "07cf336726465266814d611cbe24108b47926b86e55b8c43bf661bdf755c4c6b",
+      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions. Mounts the activity section per user with the active metric, manual refresh and stable chart and summary space. Delegates overview geometry and loading status to the shared grid and keeps retry controls outside the hidden placeholder. Mounts the platform disclosure from the first render in standard mode to preserve page height. Reads current profile and overview in parallel and checks account continuity before showing figures."
     },
     {
       "path": "frontend/src/views/user/__tests__/DashboardView.spec.ts",
@@ -9259,8 +9271,8 @@
         "user_dashboard_overview",
         "console_metric_layout"
       ],
-      "sha256": "0e9b64859bd6dd15b0d1fb25bdfef191daa0de0f9138d93fc5e9533536bed7cb",
-      "reason": "Tests the shared metric selector, native chart options and tooltip callbacks, spending tick precision, ranking shares, theme changes, gaps and independent retries. Covers date changes, stale responses, lazy quotas and simple mode. Exercises the shared summary grid on initial load, retry and simple accounts. Checks stable labels and disclosure, data-free chart placeholders and zero-duration embedded plots with interactive tooltips."
+      "sha256": "f18f67b1a6a7f2fbfc06855e6a28ff81cc43b27a498654912aa80f46708544f3",
+      "reason": "Tests the shared metric selector, native chart options and tooltip callbacks, spending tick precision, ranking shares, theme changes, gaps and independent retries. Covers date changes, stale responses, lazy quotas and simple mode. Exercises the shared summary grid on initial load, retry and simple accounts. Checks stable labels and disclosure, data-free chart placeholders and zero-duration embedded plots with interactive tooltips. Verifies parallel reads, withheld results during account changes and shared chart placeholders."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/tokens.ts",
@@ -9327,16 +9339,16 @@
         "user_dashboard_overview",
         "local_theme_preferences"
       ],
-      "sha256": "131a65891e2ffa62c42994cdeac3518e4b09b85d2cf8b91185bc8181408dd36a",
-      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing."
+      "sha256": "393efd8e16ad8d307b573ac0860e8aac1b216d0c7ae99426d0f2728114ae6a34",
+      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing. Uses the shared delayed placeholder for activity totals while retaining their line height."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.spec.ts",
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "fa360e6e1b411dfe3e5221d2f61ab5301f2b439f55e02ac31b0cb32ac8fa27f5",
-      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels."
+      "sha256": "c1612b5f99dfd6985931127efb06a5a6a40716ba4fa508e625a35cd038d5b3c4",
+      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels. Checks that only pending activity figures carry the delayed placeholder."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/spending.ts",
@@ -9396,16 +9408,16 @@
         "local_theme_preferences",
         "console_corner_radius"
       ],
-      "sha256": "ea5d6fa787c9d1da3832ca84bd448fedc9389a5bc8724947696d4bfbb82b0551",
-      "reason": "Provides shared icon, value, detail and loading slots with neutral surfaces, semantic accents and container-aware wrapping for dense and compact summaries. Keeps icons, labels and line boxes steady while waiting for values. Uses the shared control corner radius for metric icons."
+      "sha256": "317e5364ae52b77934292535b1bc19442982592a3312cd9516f87e7078041cfe",
+      "reason": "Provides shared icon, value, detail and loading slots with neutral surfaces, semantic accents and container-aware wrapping for dense and compact summaries. Keeps icons, labels and line boxes steady while waiting for values. Uses the shared control corner radius for metric icons. Separates short placeholder strokes from real values so quick responses show no intermediate bar and supplied labels remain visible."
     },
     {
       "path": "frontend/src/features/sources/console/metrics/MetricGrid.spec.ts",
       "features": [
         "console_metric_layout"
       ],
-      "sha256": "069c35b6d51566c53fb6289b414192bc6ebf6ae457f13e1529b935124495bff4",
-      "reason": "Checks grid reuse, placeholder counts, accessible loading and error states, zero values and simple account geometry."
+      "sha256": "f58578b92d026665e5c69108240d55b73a4d21c30787fa3f79b4e8f04c586c6c",
+      "reason": "Checks grid reuse, placeholder counts, accessible loading and error states, zero values and simple account geometry. Checks delayed placeholder scope, label and icon reuse, and immediate rendering of confirmed zero values."
     },
     {
       "path": "frontend/src/components/user/profile/ProfileInfoCard.vue",
@@ -9699,6 +9711,79 @@
       ],
       "sha256": "c726c155125af8ca7a934e2b781b511ec0993d1bbe421383b6c504b3d4ef4151",
       "reason": "Checks welfare-only layout and preserves configured external open behavior for ordinary custom pages."
+    },
+    {
+      "path": "frontend/src/components/account/AccountTodayStatsCell.vue",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "1acca1cb9903a25e58505949329daf9d07db831344b092ac115748f3d3788d1d",
+      "reason": "Marks the initial daily account summary for delayed placeholders and leaves available readings visible."
+    },
+    {
+      "path": "frontend/src/components/account/__tests__/AccountTodayStatsCell.spec.ts",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "4b79f004050523e473589100590ae6295ce93493fb4ccbccbc7e3453e43e845c",
+      "reason": "Checks the initial placeholder and existing account figures during a refresh."
+    },
+    {
+      "path": "frontend/src/components/account/__tests__/AccountUsageCell.spec.ts",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "711754ebf2f81737311f2ce290660033a88599101a47c9a6361a330ff8d8418d",
+      "reason": "Checks that pending daily usage participates in the delayed placeholder treatment."
+    },
+    {
+      "path": "frontend/src/router/__tests__/guards.spec.ts",
+      "features": [
+        "user_console_navigation_and_keys",
+        "admin_console_navigation"
+      ],
+      "sha256": "b4fbf28dfe61a4ad43d73176a0612c3f879ad6ced71ed03b8f840b4c9cc314ab",
+      "reason": "Exercises the actual router scroll policy for navigation and history restoration."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/UsageView.spec.ts",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "8ba7c08e54f075044051e1ff347753e1aa645dfd017bea51565be0df1d9514f3",
+      "reason": "Tests the initial delay, leaving or refreshing during the delay, switching granularity and replacing populated charts with fresh or empty results."
+    },
+    {
+      "path": "frontend/src/views/admin/ops/components/OpsDashboardHeader.vue",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "afa8b2ec130ab790d955c343676c695c2fe324e548c9789d7732aa8386e37b79",
+      "reason": "Reserves tabular slots for current throughput and distinguishes unavailable readings from confirmed zero."
+    },
+    {
+      "path": "frontend/src/views/admin/ops/components/OpsDashboardSkeleton.vue",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "8d8579e4cad09ed25a8b00531c127056418fbb7669a10341c361554ea489a962",
+      "reason": "Defers the decorative placeholder strokes during initial monitoring loads."
+    },
+    {
+      "path": "frontend/src/views/admin/ops/components/__tests__/OpsDashboardHeader.spec.ts",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "16944f92f700c4605b573f771baeb247a871fe3ac16232d1cc1f1733f7ab69f3",
+      "reason": "Checks initial and unavailable readings, valid zero and retention of previous throughput during refresh."
+    },
+    {
+      "path": "frontend/src/views/user/__tests__/RedeemView.spec.ts",
+      "features": [
+        "console_metric_layout"
+      ],
+      "sha256": "fb6bcc2e04cc9c95620059a8afa61f824f85512aacfb3fa72b38a04a76e8fca2",
+      "reason": "Checks unavailable and confirmed zero profile figures on the redemption page."
     }
   ],
   "scope": [
