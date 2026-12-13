@@ -8,6 +8,10 @@ const componentPath = resolve(dirname(fileURLToPath(import.meta.url)), '../Table
 const componentSource = readFileSync(componentPath, 'utf8')
 
 describe('TablePageLayout responsive table scrolling', () => {
+  it('lets mobile lists grow so following status messages do not overlay the cards', () => {
+    expect(componentSource).toMatch(/\.table-page-layout\.mobile-mode\s*\{[^}]*height:\s*auto;/)
+  })
+
   it('does not disable the table horizontal scroll container in mobile mode', () => {
     const tableWrapperBlocks = Array.from(
       componentSource.matchAll(/([^{}]*:deep\(\.table-wrapper\)[^{}]*)\{([^{}]*)\}/g)

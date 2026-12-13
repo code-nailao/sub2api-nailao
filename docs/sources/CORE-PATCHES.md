@@ -108,6 +108,10 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 标签 `console_corner_radius` 关联管理员通用设置、公开设置和 HTML 注入。`sources_console_corner_radius.go` 校验像素值，独立更新时仅写该设置。`ConsoleCornerRadius.vue` 提供局部预览，和布局共用 `consoleCornerSizes` 换算卡片、标准控件、紧凑控件与内层选项的圆角。`useConsoleCorners.ts` 在控制台内应用卡片、控件和内层圆角，福利入口通过原外观消息同步。详见 [控制台圆角](THEME-PREFERENCES.md#控制台圆角)。
 
+### 管理端列表操作
+
+`admin_list_toolbar` 关联列表菜单和批量工具栏。`useToolbarMenu.ts` 复用 `getFloatingPanelPosition`，处理视口边距、外部点击和 Escape。`AccountBulkActionsBar.vue` 保留勾选与筛选两套既有事件，`BulkEditAccountModal.vue` 按目标类型显示范围。`UsersView.vue` 在原工具栏区域切换批量操作。`TablePageLayout.vue` 在窄屏按卡片内容确定高度。
+
 ### 控制台布局与统计区
 
 标签：`user_console_navigation_and_keys`、`admin_console_navigation`、`console_metric_layout`、`user_dashboard_overview`。

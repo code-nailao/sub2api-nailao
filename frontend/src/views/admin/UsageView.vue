@@ -89,6 +89,7 @@
               <button
                 data-testid="usage-column-settings"
                 @click="showColumnDropdown = !showColumnDropdown"
+                :aria-expanded="showColumnDropdown"
                 class="btn btn-secondary px-2 md:px-3"
                 :title="t('admin.users.columnSettings')"
               >
@@ -99,7 +100,8 @@
               </button>
               <div
                 v-if="showColumnDropdown"
-                class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
+                :style="columnMenuStyle"
+                class="absolute z-50 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
               >
                 <button
                   v-for="col in currentToggleableColumns"
@@ -113,7 +115,7 @@
                     v-if="isCurrentColumnVisible(col.key)"
                     name="check"
                     size="sm"
-                    class="text-primary-500"
+                    class="text-primary-600 dark:text-primary-300"
                     :stroke-width="2"
                   />
                 </button>
@@ -184,6 +186,7 @@
 </template>
 
 <script setup lang="ts">
+import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
@@ -870,14 +873,7 @@ const onErrPage = (p: number) => { errPage.value = p; loadAdminErrors() }
 const onErrPageSize = (s: number) => { errPageSize.value = s; errPage.value = 1; loadAdminErrors() }
 const openError = (id: number) => { selectedErrorId.value = id; showErrorModal.value = true }
 
-const showColumnDropdown = ref(false)
-const columnDropdownRef = ref<HTMLElement | null>(null)
-
-const handleColumnClickOutside = (event: MouseEvent) => {
-  if (columnDropdownRef.value && !columnDropdownRef.value.contains(event.target as HTMLElement)) {
-    showColumnDropdown.value = false
-  }
-}
+const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyle } = useToolbarMenu(192)
 
 onMounted(() => {
   applyRouteQueryFilters()
@@ -890,13 +886,11 @@ onMounted(() => {
   }, 120)
   loadSavedColumns()
   loadSavedErrColumns()
-  document.addEventListener('click', handleColumnClickOutside)
 })
 onUnmounted(() => {
   window.clearTimeout(initialChartTimer)
   abortController?.abort()
   exportAbortController?.abort()
-  document.removeEventListener('click', handleColumnClickOutside)
 })
 
 watch(modelDistributionSource, (source) => {

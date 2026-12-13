@@ -124,9 +124,9 @@
           </div>
 
           <!-- Right: Actions and Settings -->
-          <div class="flex w-full flex-wrap items-center justify-start gap-2 md:w-auto md:justify-end">
+          <div class="relative flex w-full flex-wrap items-center justify-start gap-2 md:w-auto md:justify-end">
             <!-- Mobile: Secondary buttons (icon only) -->
-            <div class="flex items-center gap-2 md:contents">
+            <div class="flex items-center gap-2 md:contents" :class="{ invisible: selectedCount }" :inert="selectedCount > 0 || undefined">
               <!-- Refresh Button -->
               <button
                 @click="loadUsers"
@@ -140,6 +140,7 @@
               <div class="relative" ref="filterDropdownRef">
                 <button
                   @click="showFilterDropdown = !showFilterDropdown"
+                  :aria-expanded="showFilterDropdown"
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.users.filterSettings')"
                 >
@@ -149,7 +150,8 @@
                 <!-- Dropdown menu -->
                 <div
                   v-if="showFilterDropdown"
-                  class="absolute left-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800 lg:left-auto lg:right-0"
+                  :style="filterMenuStyle"
+                  class="absolute z-50 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
                 >
                   <!-- Built-in filters -->
                   <button
@@ -163,7 +165,7 @@
                       v-if="visibleFilters.has(filter.key)"
                       name="check"
                       size="sm"
-                      class="text-primary-500"
+                      class="text-primary-600 dark:text-primary-300"
                       :stroke-width="2"
                     />
                   </button>
@@ -184,7 +186,7 @@
                       v-if="visibleFilters.has(`attr_${attr.id}`)"
                       name="check"
                       size="sm"
-                      class="text-primary-500"
+                      class="text-primary-600 dark:text-primary-300"
                       :stroke-width="2"
                     />
                   </button>
@@ -194,6 +196,7 @@
               <div class="relative" ref="columnDropdownRef">
                 <button
                   @click="showColumnDropdown = !showColumnDropdown"
+                  :aria-expanded="showColumnDropdown"
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.users.columnSettings')"
                 >
@@ -205,7 +208,8 @@
                 <!-- Dropdown menu -->
                 <div
                   v-if="showColumnDropdown"
-                  class="absolute left-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800 lg:left-auto lg:right-0"
+                  :style="columnMenuStyle"
+                  class="absolute z-50 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
                 >
                   <button
                     v-for="col in toggleableColumns"
@@ -225,7 +229,7 @@
                       v-if="isColumnVisible(col.key)"
                       name="check"
                       size="sm"
-                      :class="isForcedVisibleColumn(col.key) ? 'text-gray-400 dark:text-gray-500' : 'text-primary-500'"
+                      :class="isForcedVisibleColumn(col.key) ? 'text-gray-400 dark:text-gray-500' : 'text-primary-600 dark:text-primary-300'"
                       :stroke-width="2"
                     />
                   </button>
@@ -242,32 +246,28 @@
               </button>
             </div>
 
-            <button
-              v-if="selectedCount > 0"
-              class="btn btn-secondary flex-1 md:flex-initial"
-              data-test="bulk-edit-limits"
-              @click="showBulkEditModal = true"
-            >
-              <Icon name="users" size="md" class="mr-2" />
-              {{ t('admin.users.bulkLimits.action', { count: selectedCount }) }}
-            </button>
-
-            <button
-              v-if="selectedCount > 0"
-              class="btn btn-danger flex-1 md:flex-initial"
-              data-test="bulk-delete-users"
-              :disabled="bulkDeleting"
-              @click="bulkDeleteIds = [...selectedIds]"
-            >
-              <Icon name="trash" size="md" class="mr-2" />
-              {{ t('admin.users.bulkDelete.action', { count: selectedCount }) }}
-            </button>
-
-            <!-- Create User Button (full width on mobile, auto width on desktop) -->
-            <button @click="showCreateModal = true" class="btn btn-primary flex-1 whitespace-nowrap md:flex-initial">
-              <Icon name="plus" size="md" class="mr-2 shrink-0" />
+            <!-- Keep the normal toolbar in flow so selection never moves the table. -->
+            <button @click="showCreateModal = true" class="btn btn-primary flex-1 whitespace-nowrap max-sm:px-2 md:flex-initial"
+              :class="{ invisible: selectedCount }" :inert="selectedCount > 0 || undefined">
+              <Icon name="plus" size="md" class="mr-2 shrink-0 max-[359px]:hidden" />
               {{ t('admin.users.createUser') }}
             </button>
+            <div v-if="selectedCount" class="absolute inset-0 flex items-center justify-end gap-2 whitespace-nowrap" role="group"
+              :aria-label="t('admin.users.bulkLimits.selectedCount', { count: selectedCount })">
+              <button type="button" class="btn btn-secondary px-2 md:px-3" data-test="clear-user-selection"
+                :title="t('admin.accounts.bulkActions.clear')" :aria-label="t('admin.accounts.bulkActions.clear')" @click="clearSelection">
+                <Icon name="x" size="sm" /><span class="ml-1.5 hidden md:inline">{{ t('admin.accounts.bulkActions.clear') }}</span>
+              </button>
+              <button type="button" class="btn btn-secondary flex-1 px-2 md:flex-initial md:px-3" data-test="bulk-edit-limits"
+                @click="showBulkEditModal = true">
+                <Icon name="users" size="sm" class="mr-1.5 hidden md:inline" />
+                {{ t('admin.users.bulkLimits.action', { count: selectedCount }) }}
+              </button>
+              <button type="button" class="btn btn-danger px-3" data-test="bulk-delete-users" :disabled="bulkDeleting"
+                :aria-label="t('admin.users.bulkDelete.action', { count: selectedCount })" @click="bulkDeleteIds = [...selectedIds]">
+                <Icon name="trash" size="sm" class="mr-1.5 hidden md:inline" />{{ t('common.delete') }}
+              </button>
+            </div>
           </div>
         </div>
       </template>
@@ -792,6 +792,7 @@
 </template>
 
 <script setup lang="ts">
+import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -1131,13 +1132,8 @@ const activeAttributeFilters = reactive<Record<number, string>>({})
 // Keys: 'role', 'status', 'attr_${id}'
 const visibleFilters = reactive<Set<string>>(new Set())
 
-// Dropdown states
-const showFilterDropdown = ref(false)
-const showColumnDropdown = ref(false)
-
-// Dropdown refs for click outside detection
-const filterDropdownRef = ref<HTMLElement | null>(null)
-const columnDropdownRef = ref<HTMLElement | null>(null)
+const { open: showFilterDropdown, root: filterDropdownRef, style: filterMenuStyle } = useToolbarMenu(192)
+const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyle } = useToolbarMenu(192)
 
 // localStorage keys
 const FILTER_VALUES_KEY = 'user-filter-values'
@@ -1480,14 +1476,6 @@ const handleClickOutside = (event: MouseEvent) => {
   const target = event.target as HTMLElement
   if (!target.closest('.action-menu-trigger') && !target.closest('.action-menu-content')) {
     closeActionMenu()
-  }
-  // Close filter dropdown when clicking outside
-  if (filterDropdownRef.value && !filterDropdownRef.value.contains(target)) {
-    showFilterDropdown.value = false
-  }
-  // Close column dropdown when clicking outside
-  if (columnDropdownRef.value && !columnDropdownRef.value.contains(target)) {
-    showColumnDropdown.value = false
   }
   // Close usage sort dropdown when clicking outside any usage-sort-trigger
   if (openUsageSortMenu.value !== null && !target.closest('.usage-sort-trigger')) {

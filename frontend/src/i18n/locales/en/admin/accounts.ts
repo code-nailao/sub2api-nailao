@@ -549,6 +549,9 @@ export default {
       bulkSchedulablePartial: 'Scheduling updated partially: {success} succeeded, {failed} failed',
       bulkSchedulableResultUnknown: 'Bulk scheduling result incomplete. Please retry or refresh.',
       bulkActions: {
+        editSelected: 'Update selected',
+        editFiltered: 'Update by filter',
+        selectedAllShort: 'All {count} selected',
         selected: '{count} account(s) selected',
         selectedAll: 'All {count} account(s) selected',
         selectCurrentPage: 'Select this page',
@@ -571,6 +574,7 @@ export default {
       },
       bulkEdit: {
         title: 'Bulk Edit Accounts',
+        filteredInfo: 'The current filters match {count} accounts. Updates apply to all matching accounts at submission, including unchecked accounts. Only fields you select or fill in will change.',
         selectionInfo:
           '{count} account(s) selected. Only checked or filled fields will be updated; others stay unchanged.',
         baseUrlPlaceholder: 'https://api.anthropic.com or https://api.openai.com',
