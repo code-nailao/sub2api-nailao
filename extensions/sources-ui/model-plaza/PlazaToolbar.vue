@@ -1,7 +1,7 @@
 <template>
-  <div class="space-y-4 rounded-2xl border border-gray-200/70 bg-white p-4 shadow-sm dark:border-dark-700/60 dark:bg-dark-800/50">
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-3 rounded-2xl border border-gray-200/70 bg-white p-4 shadow-sm dark:border-dark-700/60 dark:bg-dark-800/50 md:block md:space-y-4">
     <!-- 平台：一条胶囊轨道，选中项用主色浅底 + 描边，计数放在右侧 -->
-    <div class="flex flex-wrap items-center gap-1 rounded-2xl bg-gray-50/90 p-1.5 ring-1 ring-inset ring-gray-200/60 dark:bg-dark-900/40 dark:ring-dark-700/60">
+    <div class="flex w-full flex-wrap items-center gap-1 rounded-2xl bg-gray-50/90 p-1.5 ring-1 ring-inset ring-gray-200/60 dark:bg-dark-900/40 dark:ring-dark-700/60">
       <button
         type="button"
         class="segment"
@@ -36,7 +36,7 @@
     </div>
 
     <!-- 分组倍率：价格的计算口径，默认「全部 · 最低价」 -->
-    <div class="flex items-start gap-2">
+    <div class="flex w-full items-start gap-2">
       <span class="shrink-0 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.groupLabel') }}
       </span>
@@ -92,11 +92,13 @@
     </div>
 
     <!-- 搜索、计数与导出（导出做成低存在感的图标，不影响主视觉） -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <p class="text-xs text-gray-400 dark:text-dark-500">
+    <!-- Flatten the controls on phones to bring the same search field above the filters. -->
+    <div class="contents flex-wrap items-center justify-between gap-3 md:flex">
+      <p class="mr-auto text-xs text-gray-400 dark:text-dark-500 md:mr-0">
         {{ t('modelPlaza.toolbar.summary', { models: modelCount, groups: groups.length }) }}
       </p>
       <RecommendedGroupScope
+        class="max-md:contents"
         :model-value="scope"
         :available="recommendationAvailable"
         :label="recommendationLabel"
@@ -105,8 +107,8 @@
         @update:model-value="$emit('update:scope', $event)"
       >
         <template #footer-controls>
-          <div class="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
-            <div class="relative w-full max-w-full sm:w-64">
+          <div class="contents min-w-0 max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2 md:flex">
+            <div class="relative order-first w-full max-w-full md:order-none md:w-64">
               <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-dark-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                 <circle cx="11" cy="11" r="6.5" /><path stroke-linecap="round" d="m16 16 4 4" />
               </svg>
@@ -115,13 +117,14 @@
                 type="text"
                 :placeholder="t('modelPlaza.filters.searchPlaceholder')"
                 :aria-label="t('modelPlaza.filters.searchPlaceholder')"
-                class="input rounded-full py-1.5 pl-9 pr-9 text-[13px]"
+                enterkeyhint="search"
+                class="input min-h-11 w-full rounded-full py-1.5 pl-9 pr-11 text-base md:min-h-0 md:pr-9 md:text-[13px]"
                 @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
               />
               <button
                 v-if="search"
                 type="button"
-                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 dark:text-dark-500 dark:hover:text-gray-300"
+                class="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-gray-400 transition-colors hover:text-gray-600 dark:text-dark-500 dark:hover:text-gray-300 md:right-2.5 md:h-auto md:w-auto"
                 :aria-label="t('modelPlaza.toolbar.clearSearch')"
                 @click="$emit('update:search', '')"
               >
@@ -131,7 +134,7 @@
               </button>
             </div>
 
-            <label class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-dark-300">
+            <label class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-dark-300 max-md:ml-auto">
               <input
                 type="checkbox"
                 role="switch"
@@ -149,6 +152,7 @@
     </div>
 
     <PlazaGroupSummary
+      class="w-full min-w-0"
       :group="group"
       :server-utc-offset="serverUtcOffset"
       :translate="t"
@@ -276,5 +280,6 @@ watch(
 }
 @media (max-width: 639px) {
   .segment, .pill { min-height: 44px; }
+  .segment { padding-inline: 0.5rem; gap: 0.25rem; }
 }
 </style>

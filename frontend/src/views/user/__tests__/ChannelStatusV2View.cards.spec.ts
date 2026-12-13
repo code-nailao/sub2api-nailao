@@ -67,6 +67,7 @@ describe('V2 card view integration', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.findComponent(ChannelCardBoard).exists()).toBe(true)
+    expect(wrapper.getComponent(ChannelCardBoard).props('hasDimensionFilter')).toBe(false)
     expect(wrapper.find('.metric-grid').exists()).toBe(false)
     expect(wrapper.find('#monitor-admin-diagnostics').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('channelMonitorV2.cards.adminDiagnostics')
@@ -78,6 +79,16 @@ describe('V2 card view integration', () => {
     expect(mocks.models).not.toHaveBeenCalled()
     expect(mocks.errors).not.toHaveBeenCalled()
     expect(mocks.users).not.toHaveBeenCalled()
+  })
+
+  it('passes active admin filters to the board even when there are no matching rows', async () => {
+    mocks.query = { group: '1' }
+    mocks.matrix.mockResolvedValueOnce({ coverage, group_by: 'platform_group', items: [] })
+    const wrapper = render()
+    expect(wrapper.getComponent(ChannelCardBoard).props('loading')).toBe(true)
+    await flushPromises()
+    expect(wrapper.getComponent(ChannelCardBoard).props('hasDimensionFilter')).toBe(true)
+    expect(wrapper.getComponent(ChannelCardBoard).props('rows')).toEqual([])
   })
 
   it('retains admin filters and matrix view inside an explicit collapsible diagnostic area', async () => {
@@ -105,12 +116,14 @@ describe('V2 card view integration', () => {
     await wrapper.findAll('button').find(button => button.text() === 'channelMonitorV2.ranges.24h')!.trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('channelMonitorV2.cards.loadFailedRetained')
+    expect(wrapper.getComponent(ChannelCardBoard).props('loadError')).toBe(true)
     expect(wrapper.find('header .bg-gray-400').exists()).toBe(true)
     expect(wrapper.find('header .bg-emerald-500').exists()).toBe(false)
     expect(wrapper.getComponent(ChannelCardBoard).props('coverage')).toEqual(previousCoverage)
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.getComponent(ChannelCardBoard).props('loadError')).toBe(false)
     expect(mocks.snapshot.mock.calls.at(-1)?.[0].range).toBe('24h')
   })
 
@@ -119,6 +132,7 @@ describe('V2 card view integration', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('channelMonitorV2.cards.loadFailedRetry')
+    expect(wrapper.get('header').text()).not.toContain('common.loading')
     expect(wrapper.findComponent(ChannelCardBoard).exists()).toBe(false)
   })
 

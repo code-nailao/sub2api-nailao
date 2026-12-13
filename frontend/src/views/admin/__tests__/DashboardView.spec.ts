@@ -163,7 +163,7 @@ describe('admin DashboardView', () => {
     expect(grid.text()).not.toContain('admin.accounts.status.overloaded')
   })
 
-  it('keeps the overview order, account states, cost hints and performance units', async () => {
+  it('keeps the overview order, account states, visible cost labels and performance units', async () => {
     getSnapshotV2.mockResolvedValueOnce({ stats: {
       ...createDashboardStats(), total_accounts: 10, normal_accounts: 4, ratelimit_accounts: 2,
       overload_accounts: 3, total_tokens: 1234567, rpm: 1234, tpm: 5678, average_duration_ms: 1234
@@ -185,7 +185,9 @@ describe('admin DashboardView', () => {
     expect(cells[1].text()).toContain('3 admin.accounts.status.overloaded')
     expect(cells[2].text()).toContain('common.total: 12')
     expect(cells[3].text()).toContain('common.total: 13')
-    expect(cells.slice(4, 6).map(cell => cell.findAll('[title]').map(cost => [cost.attributes('title'), cost.text()]))).toEqual([
+    expect(cells.slice(4, 6).map(cell => cell.findAll('dl dt').map(label => [
+      label.text(), label.element.nextElementSibling?.textContent
+    ]))).toEqual([
       [['admin.dashboard.actual', '$1.16'], ['admin.dashboard.accountCost', '$0.679'], ['admin.dashboard.standard', '$1.35']],
       [['admin.dashboard.actual', '$3.00'], ['admin.dashboard.accountCost', '$2.35'], ['admin.dashboard.standard', '$4.00']]
     ])

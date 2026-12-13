@@ -22,6 +22,7 @@
       </div>
 
       <span
+        v-if="overallStatus"
         class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold tracking-wider uppercase"
         :class="overallChipClass"
       >
@@ -29,7 +30,7 @@
           class="w-1.5 h-1.5 rounded-full mr-1.5"
           :class="overallDotClass"
         ></span>
-        {{ overallLabel }}
+        {{ t(`channelStatus.overall.${overallStatus}`) }}
       </span>
 
       <button
@@ -64,7 +65,7 @@ export type MonitorWindow = '7d' | '15d' | '30d'
 export type OverallStatus = 'operational' | 'degraded'
 
 const props = defineProps<{
-  overallStatus: OverallStatus
+  overallStatus: OverallStatus | null
   intervalSeconds: number
   window: MonitorWindow
   loading: boolean
@@ -90,8 +91,6 @@ const windowOptions = computed<{ value: MonitorWindow; label: string }[]>(() => 
   { value: '15d', label: t('channelStatus.windowTab.15d') },
   { value: '30d', label: t('channelStatus.windowTab.30d') },
 ])
-
-const overallLabel = computed(() => t(`channelStatus.overall.${props.overallStatus}`))
 
 const overallChipClass = computed(() => {
   switch (props.overallStatus) {

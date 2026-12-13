@@ -19,7 +19,11 @@
       <header class="flex items-center justify-between gap-3 pt-2"><div class="flex min-w-0 items-center gap-2.5"><span v-if="section.category === 'domestic'" class="domestic-icons" aria-hidden="true"><span v-for="provider in ['deepseek', 'kimi', 'zhipu']" :key="provider"><ProviderIcon :provider="provider" :size="18" /></span></span><span v-else class="section-provider"><Icon v-if="section.category === 'image'" name="image" size="md" /><Icon v-else-if="section.category === 'other'" name="grid" size="md" /><ProviderIcon v-else :provider="section.category" :size="22" /></span><h2 :id="`sources-monitor-${section.category}`" class="text-lg font-bold text-gray-900 dark:text-white">{{ categoryLabel(section.category) }}</h2><span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs tabular-nums text-gray-500 dark:bg-dark-700 dark:text-gray-300">{{ section.rows.length }}</span><span v-if="section.category === 'domestic'" class="hidden text-xs text-gray-400 sm:inline">DeepSeek · Kimi · GLM</span></div><button v-if="isAdmin" type="button" class="btn btn-ghost btn-sm !px-2 text-xs" :aria-label="t('channelMonitorV2.cards.sortGroup', { name: categoryLabel(section.category) })" @click="openOrder(section.category)"><Icon name="menu" size="xs" /><span>{{ t('channelMonitorV2.cards.adjustOrder') }}</span></button></header>
       <div class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"><ChannelCard v-for="row in section.rows" :key="`${row.platform}:${row.group_id}`" :row="row" :category="section.category" :coverage="coverage" :is-admin="isAdmin" :multiplier="rates[row.group_id!]" /></div>
     </section>
-    <div v-if="!loading && !sections.length" class="empty-state rounded-3xl border border-dashed border-gray-200 py-16 dark:border-dark-700"><p class="empty-state-title">{{ t('channelMonitorV2.cards.empty') }}</p><p class="empty-state-description">{{ t('channelMonitorV2.empty.description') }}</p><button v-if="search || attentionOnly || selectedCategory !== 'all'" type="button" class="btn btn-secondary btn-sm mt-4" @click="search = ''; attentionOnly = false; selectedCategory = 'all'">{{ t('channelMonitorV2.clearFilters') }}</button></div>
+    <div v-if="!loading && !loadError && !sections.length" class="empty-state rounded-3xl border border-dashed border-gray-200 py-16 dark:border-dark-700">
+      <p class="empty-state-title">{{ t(hasDimensionFilter || hasCardFilter ? 'channelMonitorV2.cards.empty' : 'channelMonitorV2.empty.title') }}</p>
+      <p class="empty-state-description">{{ t('channelMonitorV2.empty.description') }}</p>
+      <button v-if="hasCardFilter" type="button" class="btn btn-secondary btn-sm mt-4" @click="search = ''; attentionOnly = false; selectedCategory = 'all'">{{ t('channelMonitorV2.clearFilters') }}</button>
+    </div>
     <p v-if="isAdmin" class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.cards.metricHint') }}</p>
 
     <DisplayOrderDialog v-if="isAdmin" :show="showOrder" :loading="orderLoading" :ready="orderConfig !== null" :saving="orderSaving" :order="orderConfig?.display_order" :groups="displayGroups" :initial-category="initialCategory" :error="orderError" @close="showOrder = false" @save="saveOrder" />
@@ -40,13 +44,23 @@ import ChannelCard from './ChannelCard.vue'
 import DisplayOrderDialog from './DisplayOrderDialog.vue'
 import { cardHealth, categoryOrder, orderedGroups, rowGroup, type DisplayCategory, type DisplayGroup } from './display'
 
-const props = defineProps<{ rows: MonitorMatrixRow[]; coverage: MonitorCoverage | null; config: MonitorConfig | null; groups: DisplayGroup[]; isAdmin: boolean; loading: boolean }>()
+const props = defineProps<{
+  rows: MonitorMatrixRow[]
+  coverage: MonitorCoverage | null
+  config: MonitorConfig | null
+  groups: DisplayGroup[]
+  isAdmin: boolean
+  loading: boolean
+  hasDimensionFilter?: boolean
+  loadError?: boolean
+}>()
 const emit = defineEmits<{ saved: [config: MonitorConfig] }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const selectedCategory = ref<DisplayCategory | 'all'>('all')
 const search = ref('')
 const attentionOnly = ref(false)
+const hasCardFilter = computed(() => Boolean(search.value.trim()) || attentionOnly.value || selectedCategory.value !== 'all')
 const rates = ref<Record<number, number>>({})
 const rateLoadFailed = ref(false)
 const showOrder = ref(false)

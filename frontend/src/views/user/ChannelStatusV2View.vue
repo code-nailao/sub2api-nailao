@@ -14,7 +14,7 @@
               {{ t('channelMonitorV2.title') }}
             </h1>
             <div class="page-description mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-              <span class="relative flex h-2 w-2 shrink-0">
+              <span v-if="!loadError || displayedCoverage?.data_through" class="relative flex h-2 w-2 shrink-0">
                 <span
                   class="relative inline-flex h-2 w-2 rounded-full"
                   :class="loadError ? 'bg-gray-400' : displayedCoverage?.data_through ? 'bg-emerald-500' : 'bg-gray-400'"
@@ -27,7 +27,7 @@
               <span v-else-if="displayedCoverage?.data_through">
                 {{ t('channelMonitorV2.updatedTo', { time: formatTime(displayedCoverage.data_through) }) }}
               </span>
-              <span v-else class="text-gray-400">{{ t('common.loading') }}</span>
+              <span v-else-if="!loadError" class="text-gray-400">{{ t(loading ? 'common.loading' : 'common.noData') }}</span>
               <span
                 v-if="snapshot && !snapshot.coverage.coverage_complete && !bootstrapActive"
                 class="badge badge-warning"
@@ -279,6 +279,8 @@
           :groups="dimensions.groups"
           :is-admin="isAdmin"
           :loading="loading || refreshing"
+          :has-dimension-filter="hasDimensionFilter"
+          :load-error="loadError"
           @saved="displayOrderSaved"
         />
         <MonitorTrendChart
@@ -611,7 +613,7 @@ const matrix = ref<MonitorMatrixResponse | null>(null)
 const modelRows = ref<MonitorModelRow[]>([])
 const errorRows = ref<MonitorErrorRow[]>([])
 const userRows = ref<MonitorUserRow[]>([])
-const loading = ref(false)
+const loading = ref(true)
 const tabLoading = ref(false)
 const refreshing = ref(false)
 const loadError = ref(false)

@@ -109,7 +109,7 @@ function formatCustomTimeRangeLabel(startTime: string, endTime: string): string 
 const groups = ref<Array<{ id: number; name: string; platform: string }>>([])
 
 const platformOptions = computed(() => [
-  { value: '', label: t('common.all') },
+  { value: '', label: t('admin.accounts.allPlatforms') },
   ...CONCRETE_PLATFORM_OPTIONS
 ])
 
@@ -135,7 +135,7 @@ const queryModeOptions = computed(() => [
 
 const groupOptions = computed(() => {
   const filtered = props.platform ? groups.value.filter((g) => g.platform === props.platform) : groups.value
-  return [{ value: null, label: t('common.all') }, ...filtered.map((g) => ({ value: g.id, label: g.name }))]
+  return [{ value: null, label: t('admin.accounts.allGroups') }, ...filtered.map((g) => ({ value: g.id, label: g.name }))]
 })
 
 watch(
@@ -890,13 +890,15 @@ function handleToolbarRefresh() {
           <Select
             :model-value="platform"
             :options="platformOptions"
-            class="w-full sm:w-[140px]"
+            :aria-label="t('admin.ops.errorLog.platform')"
+            class="w-full sm:w-[160px]"
             @update:model-value="handlePlatformChange"
           />
 
           <Select
             :model-value="groupId"
             :options="groupOptions"
+            :aria-label="t('admin.ops.errorLog.group')"
             class="w-full sm:w-[160px]"
             @update:model-value="handleGroupChange"
           />

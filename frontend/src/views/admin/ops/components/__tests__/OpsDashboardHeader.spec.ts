@@ -15,9 +15,21 @@ const overview = { tps: { avg: 242.7 } } as OpsDashboardOverview
 function mountHeader(value = overview) {
   return mount(OpsDashboardHeader, {
     props: { overview: value, platform: '', groupId: null, timeRange: '1h', queryMode: 'auto', loading: false, lastUpdated: null },
-    global: { stubs: { Select: true, HelpTooltip: true, BaseDialog: true, Icon: true } }
+    global: { stubs: { HelpTooltip: true, BaseDialog: true, Icon: true } }
   })
 }
+
+describe('OpsDashboardHeader filters', () => {
+  it('distinguishes platform and group in both visible defaults and accessible names', async () => {
+    const wrapper = mountHeader()
+    await flushPromises()
+    const platform = wrapper.get('button[aria-label="admin.ops.errorLog.platform"]')
+    const group = wrapper.get('button[aria-label="admin.ops.errorLog.group"]')
+    expect(platform.text()).toBe('admin.accounts.allPlatforms')
+    expect(group.text()).toBe('admin.accounts.allGroups')
+    wrapper.unmount()
+  })
+})
 
 describe('OpsDashboardHeader realtime traffic', () => {
   const traffic = (qps: number, tps: number) => ({

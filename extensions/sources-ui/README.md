@@ -32,6 +32,8 @@ Main’s `SourcesModelPlazaContent.vue` and Portal’s `PricingPlaza.vue` both r
 
 Models are deduplicated by platform and model name. The search matches model names for model rows and tool names for tool prices. Without a specific group selected, each model row uses the offering with the lowest comparable first-tier input price after its multiplier. Offerings with different currencies are not ranked as a cheapest price. All prices in that row come from the same offering. Selecting a group uses that group’s offering instead. Both pages show official reference prices by default and let users hide them. `plazaDisplay.ts` supplies the model display rules; `pricing.ts` resolves interval price overrides and multipliers. Tool prices follow the same platform, group and search filters and use the final prices from the group without a model multiplier.
 
+Below 768px the shared toolbar places search first. Model and tool rows reuse the table cells in a card layout with visible field names and tier labels. Both layouts share the same price calculation, group selection and model ID copy action.
+
 `PlazaGroupSummary.vue` displays the selected group’s full name, effective multiplier, description and pricing notes. The summary stays visible while that group remains selected and valid, even when search returns no matches. Clearing the selection or changing a filter that invalidates the group hides the summary.
 
 Run the shared display checks from the repository root:
