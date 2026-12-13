@@ -8350,8 +8350,8 @@
         "admin_dashboard_resilience",
         "console_metric_layout"
       ],
-      "sha256": "935cc952808ebdf507580988b5a21c0c425f3d10ac6ef68ac557f9ff38f0492b",
-      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present. Reserves space for calculation timestamps before the queued distribution and user chart reads finish. Labels actual, account and standard costs separately for both token totals, reserving the same height during loading."
+      "sha256": "7e0381f6f94707b924c1a44e40c17ad1255d86d9aba4e1ebb737b08ecc690cc0",
+      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present. Reserves space for calculation timestamps before the queued distribution and user chart reads finish."
     },
     {
       "path": "frontend/src/views/admin/__tests__/DashboardView.spec.ts",
@@ -8359,8 +8359,8 @@
         "admin_dashboard_resilience",
         "console_metric_layout"
       ],
-      "sha256": "f7fcc80f82a6f2bbb9422b665de4ea1bda0bac1120375a531bda260cba170dd8",
-      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region. Checks the time containers are reused as dashboard chart results arrive. Verifies visible cost labels and corresponding amounts on both token totals."
+      "sha256": "2abf998969ad15077c4d515204e02eaaaa2386ab45f5aab88e930ffa445834ca",
+      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region. Checks the time containers are reused as dashboard chart results arrive."
     },
     {
       "path": "frontend/src/api/__tests__/admin.dashboard.timeout.spec.ts",

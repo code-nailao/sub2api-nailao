@@ -3,7 +3,7 @@
     <div class="space-y-6">
       <div class="relative">
         <span v-if="!stats && !overviewError" class="sr-only" role="status">{{ t('common.loading') }}</span>
-        <MetricGrid class="overview-metrics" :columns="4" :rows="2" :loading="!stats" :failed="!stats && overviewError">
+        <MetricGrid :columns="4" :rows="2" :loading="!stats" :failed="!stats && overviewError">
           <template v-if="stats">
             <MetricCell icon="key" :label="t('admin.dashboard.apiKeys')" :value="stats.total_api_keys">
               <template #detail>
@@ -28,26 +28,16 @@
             </MetricCell>
             <MetricCell icon="cube" :label="t('admin.dashboard.todayTokens')" :value="formatTokens(stats.today_tokens)">
               <template #detail>
-                <dl class="token-costs">
-                  <dt>{{ t('admin.dashboard.actual') }}</dt>
-                  <dd class="text-green-700 dark:text-green-400">${{ formatCost(stats.today_actual_cost) }}</dd>
-                  <dt>{{ t('admin.dashboard.accountCost') }}</dt>
-                  <dd class="text-orange-700 dark:text-orange-400">${{ formatCost(stats.today_account_cost) }}</dd>
-                  <dt>{{ t('admin.dashboard.standard') }}</dt>
-                  <dd>${{ formatCost(stats.today_cost) }}</dd>
-                </dl>
+                <span class="text-green-700 dark:text-green-400" :title="t('admin.dashboard.actual')">${{ formatCost(stats.today_actual_cost) }}</span> /
+                <span class="text-orange-700 dark:text-orange-400" :title="t('admin.dashboard.accountCost')">${{ formatCost(stats.today_account_cost) }}</span> /
+                <span :title="t('admin.dashboard.standard')">${{ formatCost(stats.today_cost) }}</span>
               </template>
             </MetricCell>
             <MetricCell icon="database" :label="t('admin.dashboard.totalTokens')" :value="formatTokens(stats.total_tokens)">
               <template #detail>
-                <dl class="token-costs">
-                  <dt>{{ t('admin.dashboard.actual') }}</dt>
-                  <dd class="text-green-700 dark:text-green-400">${{ formatCost(stats.total_actual_cost) }}</dd>
-                  <dt>{{ t('admin.dashboard.accountCost') }}</dt>
-                  <dd class="text-orange-700 dark:text-orange-400">${{ formatCost(stats.total_account_cost) }}</dd>
-                  <dt>{{ t('admin.dashboard.standard') }}</dt>
-                  <dd>${{ formatCost(stats.total_cost) }}</dd>
-                </dl>
+                <span class="text-green-700 dark:text-green-400" :title="t('admin.dashboard.actual')">${{ formatCost(stats.total_actual_cost) }}</span> /
+                <span class="text-orange-700 dark:text-orange-400" :title="t('admin.dashboard.accountCost')">${{ formatCost(stats.total_account_cost) }}</span> /
+                <span :title="t('admin.dashboard.standard')">${{ formatCost(stats.total_cost) }}</span>
               </template>
             </MetricCell>
             <MetricCell icon="bolt" :label="t('admin.dashboard.performance')">
@@ -675,28 +665,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* The two token cells and their skeletons reserve the same three cost lines. */
-.overview-metrics :deep(.metric-cell:is(:nth-child(5), :nth-child(6))) {
-  padding-block: 14px 8px;
-}
-@container (max-width: 32rem) {
-  .overview-metrics :deep(.metric-cell:is(:nth-child(5), :nth-child(6))) { padding-block: 7px; }
-}
-.overview-metrics :deep(.metric-cell:is(:nth-child(5), :nth-child(6)) .metric-detail) {
-  min-height: 2.625rem;
-}
-.token-costs {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: .5rem;
-  max-width: 10rem;
-  line-height: .875rem;
-}
-.token-costs dd { text-align: right; }
-@container metric (width < 140px) {
-  .token-costs { column-gap: .25rem; font-size: .6875rem; }
-}
-
 @media (max-width: 47.99rem) {
   .overview-actions > button { min-height: 4rem; gap: .5rem; }
   .overview-actions > button > svg, .overview-actions > button > span:nth-child(2) > :last-child { display: none; }
