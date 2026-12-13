@@ -3,6 +3,7 @@ import { openCustomSettings, openGroupSettings } from "./studio-settings.js";
 import { frameRounds } from "./frame-round.js";
 
 const params = new URLSearchParams(location.search);
+const initialTheme = document.documentElement.dataset.theme || (params.get("theme") === "dark" ? "dark" : "light");
 const frame = document.querySelector("#studio");
 const select = document.querySelector("#groups");
 const message = document.querySelector("#message");
@@ -60,9 +61,8 @@ function armStartupTimeout() {
   }, 20000);
 }
 function applyAppearance() {
-  const theme = hostConfig?.theme || (params.get("theme") === "dark" ? "dark" : "light");
+  const theme = hostConfig?.theme || initialTheme;
   document.documentElement.dataset.theme = theme;
-  document.documentElement.style.colorScheme = theme;
   if (ack && !locked && studioURL && frame.contentWindow) {
     frame.contentWindow.postMessage({ type: "sources:canvas-appearance", version: 1,
       theme, lang: hostConfig?.lang?.startsWith("en") ? "en-US" : "zh-CN" }, studioURL.origin);
@@ -420,7 +420,7 @@ async function bootstrap() {
     studioURL.searchParams.set("sources_account", String(data.user_id));
     studioURL.searchParams.set("ui_mode", "embedded");
     studioURL.searchParams.set("src_host", location.origin);
-    studioURL.searchParams.set("theme", hostConfig?.theme || (params.get("theme") === "dark" ? "dark" : "light"));
+    studioURL.searchParams.set("theme", hostConfig?.theme || initialTheme);
     document.querySelector("#keys").href = data.main_origin + "/keys";
     if (!renderGroups(data)) {
       select.disabled = true;

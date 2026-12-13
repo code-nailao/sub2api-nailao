@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -20,6 +20,7 @@ const input = ref<HTMLInputElement>()
 const listId = useId()
 const list = ref<HTMLElement>()
 const open = ref(false)
+const leaving = shallowRef<Animation>()
 const query = ref('')
 const selected = ref(0)
 
@@ -76,8 +77,7 @@ function clearPosition() {
 }
 onBeforeUnmount(clearPosition)
 
-function show() {
-  if (!dialog.value || dialog.value.open) return
+function lockPosition() {
   // Measure before [open] hides the scrollbar. Custom scrollbars don't always
   // retain their gutter with overflow: hidden, even with scrollbar-gutter: stable.
   const { clientWidth } = document.documentElement
@@ -85,26 +85,51 @@ function show() {
   const padding = parseFloat(getComputedStyle(document.body).paddingInlineEnd) || 0
   document.body.style.setProperty('--console-search-padding', `${padding + gutter}px`)
   position = { left: window.scrollX, top: window.scrollY }
+}
+
+function show() {
+  const el = dialog.value
+  if (!el || (el.open && !leaving.value)) return
+  // Reverse an exit in place, keeping the original focus target and scrollbar gutter.
+  leaving.value = undefined
+  if (!el.open) lockPosition()
   query.value = ''
   selected.value = 0
+  if (list.value) list.value.scrollTop = 0
   open.value = true
-  dialog.value.showModal()
+  if (!el.open) el.showModal()
   input.value?.focus({ preventScroll: true })
+  el.classList.add('is-visible')
   restorePosition()
 }
 
 function onClose() {
   // A native close event can arrive after a quick reopen.
   if (dialog.value?.open) return
+  dialog.value?.classList.remove('is-visible')
+  leaving.value = undefined
   open.value = false
   restorePosition()
   clearPosition()
 }
 
-function choose(result: Result) {
-  dialog.value?.close()
+async function dismiss(result?: Result) {
+  const el = dialog.value
+  if (!el?.open || leaving.value) return
+  // Keep [open], the result list and the native focus trap until the fade ends.
+  // Reduced motion produces no transition, so close synchronously in that case.
+  el.classList.remove('is-visible')
+  const fade = el.getAnimations?.().find(a => 'transitionProperty' in a && a.transitionProperty === 'opacity')
+  if (fade) {
+    leaving.value = fade
+    // Reversing the transition or changing motion preferences cancels it.
+    await fade.finished.catch(() => {})
+    if (leaving.value !== fade || dialog.value !== el || !el.open) return
+  }
+  el.close()
   // Finish restoring the old page before the router takes over scrolling.
   onClose()
+  if (!result) return
   if ('page' in result) emit('navigate', result.page.path)
   else setMode(result.appearance.key)
 }
@@ -121,10 +146,10 @@ function revealSelection() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.isComposing || !results.value.length) return
+  if (leaving.value || event.isComposing || !results.value.length) return
   if (event.key === 'Enter') {
     event.preventDefault()
-    choose(results.value[selected.value].result)
+    void dismiss(results.value[selected.value].result)
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     const count = results.value.length
@@ -136,12 +161,11 @@ function onKeydown(event: KeyboardEvent) {
 useEventListener(window, 'keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
       !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
-  // Escape removes the native open flag before the queued close event fires.
   const visible = dialog.value?.open
   if (!visible && document.querySelector('[aria-modal="true"], dialog[open]')) return
   event.preventDefault()
   if (event.repeat) return
-  if (visible) dialog.value?.close()
+  if (visible && !leaving.value) void dismiss()
   else show()
 })
 </script>
@@ -157,16 +181,17 @@ useEventListener(window, 'keydown', event => {
     </template>
   </button>
 
-  <dialog ref="dialog" class="nav-search" :aria-label="t('nav.searchMenu')" @close="onClose" @click.self="dialog?.close()">
+  <dialog ref="dialog" class="nav-search" :aria-label="t('nav.searchMenu')"
+    @close="onClose" @cancel.prevent="dismiss()" @click.self="dismiss()">
     <!-- Let showModal focus the panel first so only our preventScroll call focuses the input. -->
     <div class="search-panel" tabindex="-1" autofocus>
       <div class="search-field">
         <Icon name="search" class="shrink-0" />
-        <input ref="input" v-model="query" type="text" autocomplete="off" spellcheck="false"
+        <input ref="input" v-model="query" type="text" autocomplete="off" spellcheck="false" :readonly="!!leaving"
           role="combobox" aria-autocomplete="list" :aria-expanded="open" :aria-label="t('nav.searchMenu')"
           :aria-controls="listId" :aria-activedescendant="results.length ? `${listId}-${selected}` : undefined"
           :placeholder="t('nav.searchHint')" @keydown="onKeydown" />
-        <button type="button" class="search-close" :aria-label="t('common.close')" @click="dialog?.close()">
+        <button type="button" class="search-close" :aria-label="t('common.close')" @click="dismiss()">
           <kbd class="hidden sm:block">Esc</kbd><Icon name="x" class="sm:hidden" />
         </button>
       </div>
@@ -175,7 +200,7 @@ useEventListener(window, 'keydown', event => {
           <div class="group-title" aria-hidden="true">{{ group.label }}</div>
           <button v-for="{ result, index } in group.items" :key="'page' in result ? result.page.path : result.appearance.key"
             :id="`${listId}-${index}`" type="button" tabindex="-1" role="option" :aria-selected="index === selected"
-            @pointermove="selected = index" @mousedown.prevent @click="choose(result)">
+            @pointermove="selected = index" @mousedown.prevent @click="dismiss(result)">
             <template v-if="'page' in result">
               <span v-if="result.page.iconSvg" class="custom-icon" v-html="sanitizeSvg(result.page.iconSvg)"></span>
               <component v-else-if="result.page.icon" :is="result.page.icon" class="h-5 w-5" />
@@ -220,6 +245,17 @@ kbd {
   border-radius: var(--console-radius-card); box-shadow: 0 18px 64px rgb(0 0 0 / .18); overflow: hidden;
 }
 .nav-search::backdrop { background: rgb(16 16 20 / .32); backdrop-filter: blur(3px); }
+.nav-search:not(.is-visible) .search-panel { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .nav-search, .nav-search::backdrop { transition: opacity 120ms ease-in; }
+  .nav-search { transition-property: opacity, transform; }
+  .nav-search:not(.is-visible), .nav-search:not(.is-visible)::backdrop { opacity: 0; }
+  .nav-search:not(.is-visible) { transform: translateY(-6px); }
+  .nav-search.is-visible, .nav-search.is-visible::backdrop {
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(.2, .8, .2, 1);
+  }
+}
 .search-panel { display: flex; flex-direction: column; max-height: min(584px, 76dvh); }
 .search-field { padding: 14px 18px; border-bottom: 1px solid var(--console-line); }
 .nav-search .search-field input { flex: 1; min-width: 0; color: var(--console-strong); background: transparent; font-size: 16px; outline: none; }

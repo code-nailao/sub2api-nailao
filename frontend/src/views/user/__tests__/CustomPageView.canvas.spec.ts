@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { parse as parseStyle } from 'postcss'
 import { reactive } from 'vue'
+import { parse as parseComponent } from 'vue/compiler-sfc'
+import { appearance } from '@/features/sources/useAppearance'
 import CustomPageView from '../CustomPageView.vue'
+import source from '../CustomPageView.vue?raw'
 
 const fixtures = vi.hoisted(() => ({
   app: { publicSettingsLoaded: true, cachedPublicSettings: { custom_menu_items: [] as { id: string; url: string; label: string }[] } },
@@ -33,6 +37,46 @@ function setup(page = 'canvas', mode = 'embedded') {
   return { wrapper, frame: wrapper.get('iframe').element as HTMLIFrameElement }
 }
 describe('Canvas managed custom-page shell', () => {
+  it('paints every loading layer with the page color and reserves the surface color for recovery', () => {
+    const css = parseStyle(parseComponent(source).descriptor.styles[0].content)
+    const backgrounds = new Map<string, string>()
+    css.walkRules(rule => {
+      rule.walkDecls(/^background(-color)?$/, decl => {
+        for (const selector of rule.selectors) backgrounds.set(selector, decl.value)
+      })
+    })
+    for (const layer of ['.studio-page-layout', '.custom-embed-shell.studio-embed-shell', '.studio-loading-state']) {
+      expect(backgrounds.get(layer)).toBe('var(--console-page)')
+    }
+    expect(backgrounds.get('.studio-recovery-bar')).toBe('var(--console-surface)')
+  })
+
+  it.each(['canvas', 'images'])('keeps console colors from standalone %s startup through retry without reloading', async page => {
+    const { wrapper, frame } = setup(page, 'standalone')
+    const src = frame.src
+    const shell = wrapper.get('.studio-embed-shell')
+    expect(shell.element.closest('.sources-console')).toBe(wrapper.element)
+    expect(shell.get('.studio-loading-state .studio-loading-mark').exists()).toBe(true)
+    const theme = appearance()
+    const previous = theme.state.color
+    try {
+      theme.setColor('ink')
+      await flushPromises()
+      expect(wrapper.get('iframe').element).toBe(frame)
+      expect(frame.src).toBe(src)
+      expect(wrapper.find('.studio-loading-state').exists()).toBe(true)
+      frame.dispatchEvent(new Event('load'))
+      await flushPromises()
+      expect(wrapper.find('.studio-loading-state').exists()).toBe(false)
+      vi.advanceTimersByTime(20000)
+      await flushPromises()
+      await shell.get('.studio-recovery-bar button').trigger('click')
+      expect(wrapper.get('iframe').element).toBe(frame)
+      expect(frame.src).toBe(src)
+    } finally {
+      theme.setColor(previous)
+    }
+  })
   it('has no generic card or credential-bearing open link from first paint', () => {
     const { wrapper, frame } = setup()
     expect(wrapper.attributes('data-mode')).toBe('studio')

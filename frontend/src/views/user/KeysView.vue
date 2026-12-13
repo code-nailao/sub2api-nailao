@@ -1125,23 +1125,6 @@
       @cancel="showResetRateLimitDialog = false"
     />
 
-    <BaseDialog :show="!!createdKey" :title="t('keys.keyCreatedSuccess')" width="narrow" @close="createdKey = null">
-      <div v-if="createdKey" class="space-y-4" data-test="created-key">
-        <p class="break-words font-semibold text-gray-900 dark:text-dark-50">{{ createdKey.name }}</p>
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-900">
-          <code class="text-sm">{{ maskApiKey(createdKey.key) }}</code>
-          <button class="btn btn-secondary gap-2" @click="copyToClipboard(createdKey.key, createdKey.id)">
-            <Icon :name="copiedKeyId === createdKey.id ? 'check' : 'copy'" size="sm" />{{ t('keys.copyKey') }}
-          </button>
-        </div>
-        <p class="text-sm text-gray-600 dark:text-dark-300">{{ t('keys.createdHint') }}</p>
-      </div>
-      <template #footer>
-        <button class="btn btn-secondary" @click="createdKey = null">{{ t('keys.backToList') }}</button>
-        <button class="btn btn-primary" data-test="connect-created-key" @click="connectCreatedKey">{{ t('keys.configureClient') }}</button>
-      </template>
-    </BaseDialog>
-
     <!-- Use Key Modal -->
     <UseKeyModal
       :show="showUseKeyModal"
@@ -1482,7 +1465,6 @@ const customKeyValidationAttempted = ref(false)
 const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
-const createdKey = ref<ApiKey | null>(null)
 const showUseKeyModal = ref(false)
 const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
@@ -1837,14 +1819,6 @@ const openUseKeyModal = (key: ApiKey) => {
   showUseKeyModal.value = true
 }
 
-const connectCreatedKey = () => {
-  const key = createdKey.value
-  if (!key) return
-  createdKey.value = null
-  // The create response may only contain group_id. The current page can be filtered.
-  openUseKeyModal({ ...key, group: key.group ?? groups.value.find(g => g.id === key.group_id) })
-}
-
 const closeUseKeyModal = () => {
   showUseKeyModal.value = false
   selectedKey.value = null
@@ -2078,7 +2052,7 @@ const handleSubmit = async () => {
       appStore.showSuccess(t('keys.keyUpdatedSuccess'))
     } else {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
-      const created = await keysAPI.create(
+      await keysAPI.create(
         formData.value.name,
         formData.value.group_id,
         customKey,
@@ -2091,7 +2065,7 @@ const handleSubmit = async () => {
         submitRequestSpeed ? requestSpeedTier.value : undefined,
         isAnthropicFormGroup.value ? formData.value.anthropic_cache_ttl_mode : undefined
       )
-      createdKey.value = created
+      appStore.showSuccess(t('keys.keyCreatedSuccess'))
       // Only advance tour if active, on submit step, and creation succeeded
       if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) {
         onboardingStore.nextStep(500)

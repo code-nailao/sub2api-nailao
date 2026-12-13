@@ -17,6 +17,7 @@ const manageButton = document.querySelector("#manage-groups");
 const ownKeyButton = document.querySelector("#use-own-key");
 const manageRecoveryButton = document.querySelector("#manage-groups-recovery");
 const params = new URLSearchParams(location.search);
+const initialTheme = document.documentElement.dataset.theme || (params.get("theme") === "dark" ? "dark" : "light");
 const validRequestID = (value) => typeof value === "string" && /^[\w-]{16,80}$/.test(value);
 const CUSTOM_CONNECTION_NEEDS_UPDATE = "custom_connection_needs_update";
 let studioURL, mainOrigin, storageKey, hostConfig;
@@ -227,7 +228,7 @@ function publishShell() {
     shellMode: hostConfig?.shellMode || (window.parent === window ? "standalone" : "embedded"),
     groups: shellGroups(), selectedGroupId, viewer, mainOrigin, authorizationName,
     ...(hostConfig?.standaloneUrl ? { standaloneUrl: hostConfig.standaloneUrl } : {}),
-    theme: hostConfig?.theme || (params.get("theme") === "dark" ? "dark" : "light"),
+    theme: hostConfig?.theme || initialTheme,
     lang: hostConfig?.lang || params.get("lang") || "zh",
   };
   const pending = shellPending;
@@ -377,7 +378,6 @@ window.addEventListener("message", async (event) => {
     if (standalone.origin !== location.origin || standalone.username || standalone.password || !/^\/custom\/[^/?#]+$/.test(standalone.pathname) || standalone.search !== "?studio_view=standalone" || standalone.hash) return;
     hostConfig = { requestId: data.requestId, revision: data.revision, shellMode: data.shellMode,
       standaloneUrl: standalone.href, theme: data.theme, lang: typeof data.lang === "string" ? data.lang.slice(0, 20) : "zh" };
-    document.documentElement.style.colorScheme = data.theme;
     document.documentElement.dataset.theme = data.theme;
     publishShell();
     return;
@@ -497,7 +497,7 @@ async function bootstrap() {
       studioURL.searchParams.set("sources_account", String(data.user_id));
       studioURL.searchParams.set("ui_mode", "embedded");
       studioURL.searchParams.set("src_host", location.origin);
-      studioURL.searchParams.set("theme", hostConfig?.theme || (params.get("theme") === "dark" ? "dark" : "light"));
+      studioURL.searchParams.set("theme", hostConfig?.theme || initialTheme);
       document.querySelector("#keys").href = mainOrigin + "/keys";
       updateMetadata(data);
       let remembered;

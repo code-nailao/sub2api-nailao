@@ -1,44 +1,7 @@
-/* A page marker on the signed-in layout also covers its dialogs teleported to body.
-   Outside this layout the original Tailwind colour fallbacks stay in effect. */
-.dark body:has(.sources-console) {
-  --console-neutral-950: 9 11 14;
-  --console-neutral-900: 17 20 24;
-  --console-neutral-800: 28 32 38;
-  --console-neutral-700: 40 45 53;
-  --console-neutral-600: 57 63 73;
-  --console-neutral-500: 117 127 142;
-  --console-neutral-400: 161 169 181;
-  --console-neutral-300: 197 204 214;
-  --console-neutral-200: 214 220 229;
-  --console-neutral-100: 237 240 245;
-  --console-neutral-50: 248 249 251;
-}
+@import '../../../../../extensions/sources-brand/console-surfaces.css';
 
 body:has(.sources-console) {
   background-color: var(--console-page);
-  --console-page: #f6f7f9;
-  --console-rail: #f2f4f7;
-  --console-line: #e1e5eb;
-  --console-surface: #fff;
-  --console-soft: #f1f3f6;
-  --console-hover: #eaeef3;
-  --console-selected: #e3e8ef;
-  --console-muted: #646d7b;
-  --console-strong: #1c212b;
-  --console-text: #404957;
-  --console-summary: var(--console-surface);
-}
-.dark body:has(.sources-console) {
-  --console-page: rgb(var(--console-neutral-950));
-  --console-rail: #0d1014;
-  --console-text: rgb(var(--console-neutral-300));
-  --console-line: rgb(var(--console-neutral-700));
-  --console-surface: rgb(var(--console-neutral-900));
-  --console-soft: rgb(var(--console-neutral-800));
-  --console-hover: #191e24;
-  --console-selected: #222933;
-  --console-muted: rgb(var(--console-neutral-400));
-  --console-strong: rgb(var(--console-neutral-100));
 }
 .sources-console {
   --console-active-icon: var(--color-primary-700);
@@ -48,46 +11,6 @@ body:has(.sources-console) {
 .dark .sources-console {
   --console-active-icon: var(--color-primary-400);
   color: rgb(var(--console-neutral-200));
-}
-/* Ink uses neutral surfaces, including overlays rendered outside the layout. */
-html[data-theme-color="ink"] body:has(.sources-console) {
-  --console-page: #fafafa;
-  --console-rail: #fafafa;
-  --console-surface: #fff;
-  --console-line: #ebebeb;
-  --console-soft: #f2f2f2;
-  --console-hover: #f0f0f0;
-  --console-selected: #ebebeb;
-  --console-muted: #666;
-  --console-strong: #171717;
-  --console-text: #404040;
-}
-html.dark[data-theme-color="ink"] body:has(.sources-console) {
-  --console-neutral-950: 0 0 0;
-  --console-neutral-900: 10 10 10;
-  --console-neutral-800: 26 26 26;
-  --console-neutral-700: 41 41 41;
-  --console-neutral-600: 63 63 63;
-  --console-neutral-500: 116 116 116;
-  --console-neutral-400: 161 161 161;
-  --console-neutral-300: 204 204 204;
-  --console-neutral-200: 222 222 222;
-  --console-neutral-100: 237 237 237;
-  --console-neutral-50: 250 250 250;
-  --console-page: #000;
-  --console-rail: #0a0a0a;
-  --console-surface: #0a0a0a;
-  --console-line: #292929;
-  --console-soft: #1a1a1a;
-  --console-hover: #1f1f1f;
-  --console-selected: #272727;
-  --console-muted: #a1a1a1;
-  --console-strong: #ededed;
-  --console-text: #ccc;
-  --sources-button-from: #ededed;
-  --sources-button-foreground: #171717;
-  --sources-button-hover-from: #ccc;
-  --sources-button-hover-foreground: #0a0a0a;
 }
 html[data-theme-color="ink"] .sources-console {
   --console-active-icon: var(--console-strong);

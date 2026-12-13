@@ -191,10 +191,6 @@ export default {
     lastUsedAt: 'Last Used',
     lastUsedIP: 'Last Used IP',
     useKey: 'Use Key',
-    copyKey: 'Copy key',
-    backToList: 'Back to list',
-    createdHint: 'Keep your key private. Choose a client to see setup instructions.',
-    configureClient: 'Set up client',
     useKeyModal: {
       title: 'Use API Key',
       description:
