@@ -8,7 +8,7 @@
       "
     >
       <!-- Loading state -->
-      <div v-if="loading && !usageInfo" class="space-y-1.5">
+      <div v-if="loading && !usageInfo" class="console-skeleton space-y-1.5">
         <!-- OAuth: 3 rows, Setup Token: 1 row -->
         <div class="flex items-center gap-1">
           <div class="h-3 w-[32px] animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
@@ -197,7 +197,7 @@
           </template>
         </OpenAIQuotaResetCell>
       </div>
-      <div v-else-if="loading" class="space-y-1.5">
+      <div v-else-if="loading" class="console-skeleton space-y-1.5">
         <div class="flex items-center gap-1">
           <div class="h-3 w-[32px] animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
           <div class="h-1.5 w-8 animate-pulse rounded-full bg-gray-200 dark:bg-gray-700"></div>
@@ -307,7 +307,7 @@
       </div>
 
       <!-- Loading state -->
-      <div v-else-if="loading" class="space-y-1.5">
+      <div v-else-if="loading" class="console-skeleton space-y-1.5">
         <div class="flex items-center gap-1">
           <div class="h-3 w-[32px] animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
           <div class="h-1.5 w-8 animate-pulse rounded-full bg-gray-200 dark:bg-gray-700"></div>
@@ -422,7 +422,7 @@
 
     <!-- Grok OAuth accounts: passive xAI quota headers + local Sub2API usage -->
     <template v-else-if="account.platform === 'grok' && account.type === 'oauth'">
-      <div v-if="loading" class="space-y-1.5">
+      <div v-if="loading" class="console-skeleton space-y-1.5">
         <div class="flex items-center gap-1">
           <div class="h-3 w-[32px] animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
           <div class="h-1.5 w-8 animate-pulse rounded-full bg-gray-200 dark:bg-gray-700"></div>
@@ -609,7 +609,7 @@
         </div>
         <div
           v-else-if="showGeminiTodayStats && todayStatsLoading"
-          class="mb-0.5 flex items-center gap-1"
+          class="console-skeleton mb-0.5 flex items-center gap-1"
         >
           <div class="h-3 w-10 animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
           <div class="h-3 w-8 animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
@@ -638,7 +638,7 @@
             color="purple"
           />
         </template>
-        <div v-if="loading && !usageInfo" class="space-y-1">
+        <div v-if="loading && !usageInfo" class="console-skeleton space-y-1">
           <div class="flex items-center gap-1">
             <div class="h-3 w-[32px] animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
             <div class="h-1.5 w-8 animate-pulse rounded-full bg-gray-200 dark:bg-gray-700"></div>
@@ -707,7 +707,7 @@
       <!-- Loading skeleton for today stats -->
       <div
         v-else-if="todayStatsLoading"
-        class="mb-0.5 flex items-center gap-1"
+        class="console-skeleton mb-0.5 flex items-center gap-1"
       >
         <div class="h-3 w-10 animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
         <div class="h-3 w-8 animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import OpsDashboardHeader from '../OpsDashboardHeader.vue'
-import type { OpsDashboardOverview } from '@/api/admin/ops'
+import { opsAPI, type OpsDashboardOverview } from '@/api/admin/ops'
 
 vi.mock('@/api', () => ({ adminAPI: { groups: { getAll: vi.fn().mockResolvedValue([]) } } }))
 vi.mock('@/api/admin/ops', () => ({ opsAPI: { getRealtimeTrafficSummary: vi.fn().mockResolvedValue({ enabled: true, summary: null }) } }))
@@ -15,9 +15,62 @@ const overview = { tps: { avg: 242.7 } } as OpsDashboardOverview
 function mountHeader(value = overview) {
   return mount(OpsDashboardHeader, {
     props: { overview: value, platform: '', groupId: null, timeRange: '1h', queryMode: 'auto', loading: false, lastUpdated: null },
-    global: { stubs: { Select: true, HelpTooltip: true, BaseDialog: true, Icon: true } }
+    global: { stubs: { HelpTooltip: true, BaseDialog: true, Icon: true } }
   })
 }
+
+describe('OpsDashboardHeader filters', () => {
+  it('distinguishes platform and group in both visible defaults and accessible names', async () => {
+    const wrapper = mountHeader()
+    await flushPromises()
+    const platform = wrapper.get('button[aria-label="admin.ops.errorLog.platform"]')
+    const group = wrapper.get('button[aria-label="admin.ops.errorLog.group"]')
+    expect(platform.text()).toBe('admin.accounts.allPlatforms')
+    expect(group.text()).toBe('admin.accounts.allGroups')
+    wrapper.unmount()
+  })
+})
+
+describe('OpsDashboardHeader realtime traffic', () => {
+  const traffic = (qps: number, tps: number) => ({
+    enabled: true,
+    summary: {
+      window: '1min', start_time: '', end_time: '', platform: '',
+      qps: { current: qps, peak: qps, avg: qps },
+      tps: { current: tps, peak: tps, avg: tps }
+    }
+  })
+
+  it('distinguishes pending values from zero and keeps the previous readings during refresh', async () => {
+    const getTraffic = vi.mocked(opsAPI.getRealtimeTrafficSummary)
+    getTraffic.mockResolvedValueOnce(traffic(0, 12.34))
+    const wrapper = mountHeader()
+    const qps = wrapper.get('[data-testid="realtime-qps-current"]')
+    const tps = wrapper.get('[data-testid="realtime-tps-current"]')
+    expect([qps.text(), tps.text()]).toEqual(['—', '—'])
+    await flushPromises()
+    expect([qps.text(), tps.text()]).toEqual(['0.0', '12.3'])
+
+    let resolveRefresh!: (value: ReturnType<typeof traffic>) => void
+    getTraffic.mockReturnValueOnce(new Promise(resolve => { resolveRefresh = resolve }))
+    await wrapper.setProps({ autoRefreshEnabled: true, autoRefreshCountdown: 0 })
+    await flushPromises()
+    expect([qps.text(), tps.text()]).toEqual(['0.0', '12.3'])
+    resolveRefresh(traffic(2.56, 0))
+    await flushPromises()
+    expect([qps.text(), tps.text()]).toEqual(['2.6', '0.0'])
+    wrapper.unmount()
+  })
+
+  it.each([null, traffic(NaN, Infinity).summary])('shows unavailable readings for missing or invalid data: %s', async (summary) => {
+    vi.mocked(opsAPI.getRealtimeTrafficSummary).mockResolvedValueOnce({ enabled: true, summary })
+    const wrapper = mountHeader()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="realtime-qps-current"]').text()).toBe('—')
+    expect(wrapper.get('[data-testid="realtime-tps-current"]').text()).toBe('—')
+    wrapper.unmount()
+  })
+})
 
 describe('OpsDashboardHeader output TPS', () => {
 

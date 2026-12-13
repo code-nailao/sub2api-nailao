@@ -457,6 +457,10 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyPluginManagementEnabled] = strconv.FormatBool(settings.PluginManagementEnabled)
 	updates[SettingKeyKeyRecommendedGroupIDs] = FormatKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs)
 	updates[SettingKeyKeyRecommendedLabel] = NormalizeKeyRecommendedLabel(settings.KeyRecommendedLabel)
+	updates[SettingKeyBillingMenuOrder] = strings.Join(NormalizeBillingMenuOrder(settings.BillingMenuOrder), ",")
+	if err := addConsoleCornerRadiusUpdate(updates, settings.ConsoleCornerRadius); err != nil {
+		return nil, err
+	}
 
 	// Affiliate (邀请返利) feature switch
 	updates[SettingKeyAffiliateEnabled] = strconv.FormatBool(settings.AffiliateEnabled)
@@ -826,10 +830,14 @@ func (s *SettingService) refreshCachedSettings(settings *SystemSettings) {
 	allowlistedUsers, _ := ParseCyberPolicyUserAllowlist(settings.CyberPolicyUserAllowlist)
 	s.cyberSessionBlockRuntimeCache.Store(&cachedCyberSessionBlockRuntime{allowlistedUsers: allowlistedUsers})
 	s.cyberSessionBlockRuntimeMu.Unlock()
+	s.invalidatePublicSettingsCache()
+	s.notifyChannelMonitorRuntimeListeners()
+}
+
+func (s *SettingService) invalidatePublicSettingsCache() {
 	if s.onUpdate != nil {
 		s.onUpdate() // Invalidate cache after settings update
 	}
-	s.notifyChannelMonitorRuntimeListeners()
 }
 
 func (s *SettingService) defaultRewriteMessageCacheControl() bool {

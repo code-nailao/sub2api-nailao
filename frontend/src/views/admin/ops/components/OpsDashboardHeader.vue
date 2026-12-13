@@ -109,7 +109,7 @@ function formatCustomTimeRangeLabel(startTime: string, endTime: string): string 
 const groups = ref<Array<{ id: number; name: string; platform: string }>>([])
 
 const platformOptions = computed(() => [
-  { value: '', label: t('common.all') },
+  { value: '', label: t('admin.accounts.allPlatforms') },
   ...CONCRETE_PLATFORM_OPTIONS
 ])
 
@@ -135,7 +135,7 @@ const queryModeOptions = computed(() => [
 
 const groupOptions = computed(() => {
   const filtered = props.platform ? groups.value.filter((g) => g.platform === props.platform) : groups.value
-  return [{ value: null, label: t('common.all') }, ...filtered.map((g) => ({ value: g.id, label: g.name }))]
+  return [{ value: null, label: t('admin.accounts.allGroups') }, ...filtered.map((g) => ({ value: g.id, label: g.name }))]
 })
 
 watch(
@@ -347,17 +347,9 @@ watch(
   }
 )
 
-// no-op: parent controls refresh cadence
-
-const displayRealTimeQps = computed(() => {
-  const v = realtimeTrafficSummary.value?.qps?.current
-  return typeof v === 'number' && Number.isFinite(v) ? v : 0
-})
-
-const displayRealTimeTps = computed(() => {
-  const v = realtimeTrafficSummary.value?.tps?.current
-  return typeof v === 'number' && Number.isFinite(v) ? v : 0
-})
+function formatCurrentRate(value?: number): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—'
+}
 
 const realtimeQpsPeakLabel = computed(() => {
   const v = realtimeTrafficSummary.value?.qps?.peak
@@ -898,13 +890,15 @@ function handleToolbarRefresh() {
           <Select
             :model-value="platform"
             :options="platformOptions"
-            class="w-full sm:w-[140px]"
+            :aria-label="t('admin.ops.errorLog.platform')"
+            class="w-full sm:w-[160px]"
             @update:model-value="handlePlatformChange"
           />
 
           <Select
             :model-value="groupId"
             :options="groupOptions"
+            :aria-label="t('admin.ops.errorLog.group')"
             class="w-full sm:w-[160px]"
             @update:model-value="handleGroupChange"
           />
@@ -1134,13 +1128,21 @@ function handleToolbarRefresh() {
               <!-- Row 1: Current -->
               <div>
                 <div :class="[props.fullscreen ? 'text-xs' : 'text-[10px]', 'font-bold uppercase text-gray-400']">{{ t('admin.ops.current') }}</div>
-                <div class="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-2">
+                <div class="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-2 tabular-nums">
                   <div class="flex items-baseline gap-1.5">
-                    <span :class="[props.fullscreen ? 'text-4xl' : 'text-xl sm:text-2xl', 'font-black text-gray-900 dark:text-white']">{{ displayRealTimeQps.toFixed(1) }}</span>
+                    <span
+                      data-testid="realtime-qps-current"
+                      class="min-w-[5ch] text-right font-black text-gray-900 dark:text-white"
+                      :class="props.fullscreen ? 'text-4xl' : 'text-xl sm:text-2xl'"
+                    >{{ formatCurrentRate(realtimeTrafficSummary?.qps?.current) }}</span>
                     <span :class="[props.fullscreen ? 'text-sm' : 'text-xs', 'font-bold text-gray-500']">QPS</span>
                   </div>
                   <div class="flex items-baseline gap-1.5">
-                    <span :class="[props.fullscreen ? 'text-4xl' : 'text-xl sm:text-2xl', 'font-black text-gray-900 dark:text-white']">{{ displayRealTimeTps.toFixed(1) }}</span>
+                    <span
+                      data-testid="realtime-tps-current"
+                      class="min-w-[6ch] text-right font-black text-gray-900 dark:text-white"
+                      :class="props.fullscreen ? 'text-4xl' : 'text-xl sm:text-2xl'"
+                    >{{ formatCurrentRate(realtimeTrafficSummary?.tps?.current) }}</span>
                     <span :class="[props.fullscreen ? 'text-sm' : 'text-xs', 'font-bold text-gray-500']">{{ t('admin.ops.tps') }}</span>
                   </div>
                 </div>

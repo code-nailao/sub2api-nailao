@@ -21,6 +21,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAppearance } from '@/features/sources/useAppearance'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -85,27 +86,33 @@ const chartData = computed(() => {
   }
 })
 
-const chartOptions = {
-  responsive: true,
-  maintainAspectRatio: false,
-  interaction: { mode: 'index' as const, intersect: false },
-  scales: {
-    y: {
-      type: 'linear' as const,
-      display: true,
-      position: 'left' as const,
-      title: { display: true, text: t('payment.admin.revenue') },
+const { isDark } = useAppearance()
+const chartOptions = computed(() => {
+  const color = isDark.value ? '#c5ccd6' : '#404957'
+  const grid = { color: isDark.value ? '#282d35' : '#e1e5eb' }
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index' as const, intersect: false },
+    scales: {
+      x: { grid, ticks: { color, maxTicksLimit: 8, maxRotation: 25 } },
+      y: {
+        type: 'linear' as const,
+        position: 'left' as const,
+        grid, ticks: { color },
+        title: { display: true, color, text: t('payment.admin.revenue') },
+      },
+      y1: {
+        type: 'linear' as const,
+        position: 'right' as const,
+        ticks: { color, precision: 0 },
+        title: { display: true, color, text: t('payment.admin.orderCount') },
+        grid: { drawOnChartArea: false },
+      }
     },
-    y1: {
-      type: 'linear' as const,
-      display: true,
-      position: 'right' as const,
-      title: { display: true, text: t('payment.admin.orderCount') },
-      grid: { drawOnChartArea: false },
+    plugins: {
+      legend: { position: 'top' as const, labels: { color, usePointStyle: true } },
     }
-  },
-  plugins: {
-    legend: { position: 'top' as const },
   }
-}
+})
 </script>

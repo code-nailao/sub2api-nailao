@@ -141,6 +141,11 @@ export default defineConfig(({ mode }) => {
               return 'vendor-stripe'
             }
 
+            // Keep checkout SDK initialization out of unrelated console pages.
+            if (id.includes('/@airwallex/components-sdk/')) {
+              return 'vendor-checkout'
+            }
+
             // 其他小型第三方库合并
             return 'vendor-misc'
           }

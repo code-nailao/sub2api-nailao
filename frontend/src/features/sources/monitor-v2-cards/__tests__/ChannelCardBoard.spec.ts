@@ -27,6 +27,23 @@ beforeEach(() => {
 afterEach(() => wrappers.splice(0).forEach(w => w.unmount()))
 
 describe('channel cards authorization and rates', () => {
+  it('separates loading, empty data and a search with no matches', async () => {
+    const wrapper = render()
+    await wrapper.setProps({ rows: [], loading: true })
+    expect(wrapper.find('.empty-state').exists()).toBe(false)
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.get('.empty-state-title').text()).toBe('channelMonitorV2.empty.title')
+    await wrapper.setProps({ hasDimensionFilter: true })
+    expect(wrapper.get('.empty-state-title').text()).toBe('channelMonitorV2.cards.empty')
+    await wrapper.setProps({ loadError: true })
+    expect(wrapper.find('.empty-state').exists()).toBe(false)
+    await wrapper.setProps({ rows: [row(1)], hasDimensionFilter: false, loadError: false })
+    await wrapper.get('input[type="search"]').setValue('missing')
+    expect(wrapper.get('.empty-state-title').text()).toBe('channelMonitorV2.cards.empty')
+    await wrapper.get('.empty-state button').trigger('click')
+    expect(wrapper.findAllComponents(ChannelCard)).toHaveLength(1)
+  })
+
   it('uses a current user override of zero and does not expose admin ordering controls', async () => {
     const wrapper = render()
     await flushPromises()

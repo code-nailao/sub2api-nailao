@@ -752,7 +752,18 @@ export default {
         integrationDoc: '支付集成文档',
         integrationDocHint: '包含接口说明、幂等语义及示例代码'
       },
+      consoleCornerRadius: {
+        title: '控制台圆角',
+        hint: '0–{max} px，默认 {defaultRadius} px，0 为直角。保存后对用户和管理员生效。',
+        input: '圆角半径（像素）',
+        reset: '恢复默认',
+        preview: '卡片预览',
+        button: '按钮',
+      },
       customMenu: {
+        billingOrder: '充值与账单排序',
+        billingHint: '拖动菜单项或用上下方向键调整顺序。应用后请保存系统设置，未启用的入口仍会隐藏。',
+        vouchers: '兑换码购买',
         title: '自定义菜单页面',
         description: '添加自定义 iframe 页面到侧边栏导航。每个页面可以设置为普通用户或管理员可见。',
         itemLabel: '菜单项 #{n}',

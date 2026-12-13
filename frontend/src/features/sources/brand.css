@@ -1,2 +1,8 @@
 /* Shared foreground rules; the palette and preferences do not live in Sub. */
 @import '../../../../extensions/sources-brand/foreground.css';
+
+/* The router and translations load before the application mounts. */
+body:has(> #app:empty) { background-color: #f6f7f9; }
+.dark body:has(> #app:empty) { background-color: #090b0e; }
+html[data-theme-color="ink"] body:has(> #app:empty) { background-color: #fafafa; }
+html.dark[data-theme-color="ink"] body:has(> #app:empty) { background-color: #000; }

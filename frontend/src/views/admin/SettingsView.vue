@@ -13,11 +13,13 @@
         <!-- Tab Navigation -->
         <div class="settings-tabs-shell">
           <nav
+            ref="tabScroll"
             class="settings-tabs-scroll"
             role="tablist"
+            @scroll.passive="updateTabEdges"
             :aria-label="t('admin.settings.title')"
           >
-            <div class="settings-tabs">
+            <div ref="tabList" class="settings-tabs">
               <button
                 v-for="tab in settingsTabs"
                 :key="tab.key"
@@ -42,6 +44,18 @@
               </button>
             </div>
           </nav>
+          <button
+            v-for="side in (['left', 'right'] as const)"
+            v-show="tabEdges[side]"
+            :key="side"
+            type="button"
+            tabindex="-1"
+            :class="['settings-tab-scroll-button', `scroll-${side}`]"
+            :aria-label="side === 'left' ? localText('向左滚动设置页签', 'Scroll settings tabs left') : localText('向右滚动设置页签', 'Scroll settings tabs right')"
+            @click="scrollTabs(side)"
+          >
+            <Icon :name="side === 'left' ? 'chevronLeft' : 'chevronRight'" size="sm" />
+          </button>
         </div>
 
         <!-- Tab: Security — Admin API Key -->
@@ -4527,9 +4541,9 @@
                   <div
                     v-for="(row, i) in codexFingerprintRows"
                     :key="`codex-fp-${i}`"
-                    class="mb-2 flex items-center gap-2"
+                    class="mb-2 flex flex-wrap items-center gap-2"
                   >
-                    <select v-model="row.type" class="input w-32 text-sm">
+                    <select v-model="row.type" class="input text-sm sm:w-36">
                       <option value="header_exact">{{ t("admin.settings.gatewayForwarding.codexFpTypeHeaderExact") }}</option>
                       <option value="header_prefix">{{ t("admin.settings.gatewayForwarding.codexFpTypeHeaderPrefix") }}</option>
                       <option value="body_path">{{ t("admin.settings.gatewayForwarding.codexFpTypeBodyPath") }}</option>
@@ -4537,7 +4551,7 @@
                     <input
                       v-model="row.match"
                       type="text"
-                      class="input flex-1 font-mono text-sm"
+                      class="input min-w-0 font-mono text-sm sm:flex-1"
                       :placeholder="t('admin.settings.gatewayForwarding.codexFpMatchPlaceholder')"
                     />
                     <label class="flex shrink-0 items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
@@ -6660,6 +6674,7 @@
                   {{ t("admin.settings.site.siteLogo") }}
                 </label>
                 <ImageUpload
+                  class="settings-upload"
                   v-model="form.site_logo"
                   mode="image"
                   :upload-label="t('admin.settings.site.uploadImage')"
@@ -6720,6 +6735,10 @@
               </div>
             </div>
           </div>
+
+          <ConsoleCornerRadius v-model="form.console_corner_radius" />
+
+          <BillingMenuOrder v-model="form.billing_menu_order" />
 
           <!-- Custom Menu Items -->
           <div class="card">
@@ -6888,6 +6907,7 @@
                       {{ t("admin.settings.customMenu.iconSvg") }}
                     </label>
                     <ImageUpload
+                      class="settings-upload"
                       :model-value="item.icon_svg"
                       mode="svg"
                       size="sm"
@@ -8280,90 +8300,96 @@
                     <label class="input-label">{{
                       t("admin.settings.payment.cancelRateLimit")
                     }}</label>
-                    <div class="flex items-center gap-2">
-                      <button
-                        type="button"
-                        :class="[
-                          'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                          form.payment_cancel_rate_limit_enabled
-                            ? 'bg-primary-500'
-                            : 'bg-gray-300 dark:bg-dark-600',
-                        ]"
-                        @click="
-                          form.payment_cancel_rate_limit_enabled =
-                            !form.payment_cancel_rate_limit_enabled
-                        "
-                      >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <div class="flex items-center gap-2">
+                        <button
+                          type="button"
+                          :class="[
+                            'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+                            form.payment_cancel_rate_limit_enabled
+                              ? 'bg-primary-500'
+                              : 'bg-gray-300 dark:bg-dark-600',
+                          ]"
+                          @click="
+                            form.payment_cancel_rate_limit_enabled =
+                              !form.payment_cancel_rate_limit_enabled
+                          "
+                        >
+                          <span
+                            :class="[
+                              'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                              form.payment_cancel_rate_limit_enabled
+                                ? 'translate-x-5'
+                                : 'translate-x-0',
+                            ]"
+                          />
+                        </button>
+                        <Select
+                          v-model="form.payment_cancel_rate_limit_window_mode"
+                          :options="cancelRateLimitModeOptions"
+                          class="w-28"
+                          :disabled="!form.payment_cancel_rate_limit_enabled"
+                        />
+                      </div>
+                      <div class="flex items-center gap-2">
                         <span
                           :class="[
-                            'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                            'text-sm whitespace-nowrap',
                             form.payment_cancel_rate_limit_enabled
-                              ? 'translate-x-5'
-                              : 'translate-x-0',
+                              ? 'text-gray-700 dark:text-gray-300'
+                              : 'text-gray-400 dark:text-gray-600',
                           ]"
+                          >{{
+                            t("admin.settings.payment.cancelRateLimitEvery")
+                          }}</span
+                        >
+                        <input
+                          v-model.number="form.payment_cancel_rate_limit_window"
+                          type="number"
+                          min="1"
+                          required
+                          class="input w-14 px-1 text-center"
+                          :disabled="!form.payment_cancel_rate_limit_enabled"
                         />
-                      </button>
-                      <Select
-                        v-model="form.payment_cancel_rate_limit_window_mode"
-                        :options="cancelRateLimitModeOptions"
-                        class="w-24"
-                        :disabled="!form.payment_cancel_rate_limit_enabled"
-                      />
-                      <span
-                        :class="[
-                          'text-sm whitespace-nowrap',
-                          form.payment_cancel_rate_limit_enabled
-                            ? 'text-gray-700 dark:text-gray-300'
-                            : 'text-gray-400 dark:text-gray-600',
-                        ]"
-                        >{{
-                          t("admin.settings.payment.cancelRateLimitEvery")
-                        }}</span
-                      >
-                      <input
-                        v-model.number="form.payment_cancel_rate_limit_window"
-                        type="number"
-                        min="1"
-                        required
-                        class="input w-14 text-center"
-                        :disabled="!form.payment_cancel_rate_limit_enabled"
-                      />
-                      <Select
-                        v-model="form.payment_cancel_rate_limit_unit"
-                        :options="cancelRateLimitUnitOptions"
-                        class="w-28"
-                        :disabled="!form.payment_cancel_rate_limit_enabled"
-                      />
-                      <span
-                        :class="[
-                          'text-sm whitespace-nowrap',
-                          form.payment_cancel_rate_limit_enabled
-                            ? 'text-gray-700 dark:text-gray-300'
-                            : 'text-gray-400 dark:text-gray-600',
-                        ]"
-                        >{{
-                          t("admin.settings.payment.cancelRateLimitAllowMax")
-                        }}</span
-                      >
-                      <input
-                        v-model.number="form.payment_cancel_rate_limit_max"
-                        type="number"
-                        min="1"
-                        required
-                        class="input w-14 text-center"
-                        :disabled="!form.payment_cancel_rate_limit_enabled"
-                      />
-                      <span
-                        :class="[
-                          'text-sm whitespace-nowrap',
-                          form.payment_cancel_rate_limit_enabled
-                            ? 'text-gray-700 dark:text-gray-300'
-                            : 'text-gray-400 dark:text-gray-600',
-                        ]"
-                        >{{
-                          t("admin.settings.payment.cancelRateLimitTimes")
-                        }}</span
-                      >
+                        <Select
+                          v-model="form.payment_cancel_rate_limit_unit"
+                          :options="cancelRateLimitUnitOptions"
+                          class="w-28"
+                          :disabled="!form.payment_cancel_rate_limit_enabled"
+                        />
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <span
+                          :class="[
+                            'text-sm whitespace-nowrap',
+                            form.payment_cancel_rate_limit_enabled
+                              ? 'text-gray-700 dark:text-gray-300'
+                              : 'text-gray-400 dark:text-gray-600',
+                          ]"
+                          >{{
+                            t("admin.settings.payment.cancelRateLimitAllowMax")
+                          }}</span
+                        >
+                        <input
+                          v-model.number="form.payment_cancel_rate_limit_max"
+                          type="number"
+                          min="1"
+                          required
+                          class="input w-14 px-1 text-center"
+                          :disabled="!form.payment_cancel_rate_limit_enabled"
+                        />
+                        <span
+                          :class="[
+                            'text-sm whitespace-nowrap',
+                            form.payment_cancel_rate_limit_enabled
+                              ? 'text-gray-700 dark:text-gray-300'
+                              : 'text-gray-400 dark:text-gray-600',
+                          ]"
+                          >{{
+                            t("admin.settings.payment.cancelRateLimitTimes")
+                          }}</span
+                        >
+                      </div>
                     </div>
                   </div>
                   <div>
@@ -8508,6 +8534,7 @@
                       t("admin.settings.payment.helpImage")
                     }}</label>
                     <ImageUpload
+                      class="settings-upload"
                       v-model="form.payment_help_image_url"
                       :upload-label="t('admin.settings.site.uploadImage')"
                       :remove-label="t('admin.settings.site.remove')"
@@ -9067,6 +9094,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from "vue";
+import { useResizeObserver } from "@vueuse/core";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
@@ -9125,6 +9153,12 @@ import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
+import BillingMenuOrder from "@/features/sources/console/BillingMenuOrder.vue";
+import ConsoleCornerRadius from "@/features/sources/console/ConsoleCornerRadius.vue";
+import {
+  DEFAULT_CONSOLE_CORNER_RADIUS,
+  normalizeConsoleCornerRadius,
+} from "@/features/sources/console/cornerRadius";
 import RechargeMethodPolicySettings from "@/features/sources/payment-policy/RechargeMethodPolicySettings.vue";
 import {
   normalizeRechargeBonusMode,
@@ -9224,14 +9258,42 @@ const settingsTabKeyboardActions = {
   End: "last",
 } as const;
 
-function selectSettingsTab(tab: SettingsTab): void {
-  activeTab.value = tab;
+const tabScroll = ref<HTMLElement | null>(null);
+const tabList = ref<HTMLElement | null>(null);
+const tabEdges = reactive({ left: false, right: false });
+
+function updateTabEdges(): void {
+  const nav = tabScroll.value;
+  if (!nav) return;
+  tabEdges.left = nav.scrollLeft > 1;
+  tabEdges.right = nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 1;
 }
 
-function focusSettingsTab(tab: SettingsTab): void {
-  window.requestAnimationFrame(() => {
-    document.getElementById(`settings-tab-${tab}`)?.focus();
-  });
+function scrollTabs(side: "left" | "right"): void {
+  const nav = tabScroll.value;
+  if (!nav) return;
+  nav.scrollLeft += (side === "left" ? -1 : 1) * nav.clientWidth * 0.6;
+}
+
+function revealSettingsTab(focus = false): void {
+  const nav = tabScroll.value;
+  const tab = nav?.querySelector<HTMLElement>(`#settings-tab-${activeTab.value}`);
+  if (!nav || !tab) return;
+  // Move only the horizontal strip, leaving the sticky header and page in place.
+  if (focus) tab.focus({ preventScroll: true });
+  const inset = parseFloat(getComputedStyle(nav).scrollPaddingLeft) || 0;
+  const left = tab.offsetLeft - inset;
+  const right = tab.offsetLeft + tab.offsetWidth + inset - nav.clientWidth;
+  if (left < nav.scrollLeft) nav.scrollLeft = Math.max(0, left);
+  else if (right > nav.scrollLeft) nav.scrollLeft = Math.min(nav.scrollWidth - nav.clientWidth, right);
+  updateTabEdges();
+}
+
+useResizeObserver([tabScroll, tabList], () => revealSettingsTab());
+
+function selectSettingsTab(tab: SettingsTab, focus = false): void {
+  activeTab.value = tab;
+  revealSettingsTab(focus);
 }
 
 function handleSettingsTabKeydown(event: KeyboardEvent, tab: SettingsTab): void {
@@ -9261,8 +9323,7 @@ function handleSettingsTabKeydown(event: KeyboardEvent, tab: SettingsTab): void 
     return;
   }
 
-  selectSettingsTab(nextTab);
-  focusSettingsTab(nextTab);
+  selectSettingsTab(nextTab, true);
 }
 
 const { copyToClipboard } = useClipboard();
@@ -9954,6 +10015,8 @@ const form = reactive<SettingsForm>({
   payment_alipay_mobile_precreate_deep_link: false,
   table_default_page_size: tablePageSizeDefault,
   table_page_size_options: [10, 20, 50, 100],
+  console_corner_radius: DEFAULT_CONSOLE_CORNER_RADIUS,
+  billing_menu_order: [],
   custom_menu_items: [] as Array<{
     id: string;
     label: string;
@@ -11168,6 +11231,7 @@ async function loadSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    form.console_corner_radius = normalizeConsoleCornerRadius(settings.console_corner_radius);
     form.payment_paused_usdt_networks = settings.payment_paused_usdt_networks ?? [];
     pausedUSDTNetworksDirty.value = false;
     // For this optional override, null explicitly selects per-account rates.
@@ -11650,6 +11714,8 @@ async function saveSettings() {
       hide_ccs_import_button: form.hide_ccs_import_button,
       table_default_page_size: form.table_default_page_size,
       table_page_size_options: form.table_page_size_options,
+      console_corner_radius: normalizeConsoleCornerRadius(form.console_corner_radius),
+      billing_menu_order: form.billing_menu_order,
       custom_menu_items: form.custom_menu_items,
       custom_endpoints: form.custom_endpoints,
       frontend_url: form.frontend_url,
@@ -11987,6 +12053,7 @@ async function saveSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    form.console_corner_radius = normalizeConsoleCornerRadius(updated.console_corner_radius);
     form.payment_paused_usdt_networks = updated.payment_paused_usdt_networks ?? [];
     pausedUSDTNetworksDirty.value = false;
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {
@@ -13475,18 +13542,28 @@ watch(
   @apply h-[42px];
 }
 
+/* Allow upload and remove actions to wrap beside the preview. */
+.settings-upload :deep(.flex-1 > .flex) {
+  flex-wrap: wrap;
+}
+
 /* ============ 系统设置 Tab 导航 ============ */
+.settings-tabs-shell,
+.settings-save-dock {
+  @apply sticky z-20 border p-1.5 shadow-glass-sm;
+  border-color: var(--console-line);
+  background: var(--console-surface);
+}
+
 .settings-tabs-shell {
-  @apply sticky z-20 -mx-1 rounded-2xl border border-white/80 bg-white/90 p-1.5 backdrop-blur-xl;
+  @apply -mx-1 rounded-2xl;
+  --tab-edge: 3rem;
   top: 4.75rem;
-  box-shadow:
-    0 12px 28px rgb(15 23 42 / 0.07),
-    0 1px 0 rgb(255 255 255 / 0.9) inset;
 }
 
 .settings-tabs-scroll {
-  @apply overflow-x-auto;
-  -ms-overflow-style: none;
+  @apply relative overflow-x-auto;
+  scroll-padding-inline: var(--tab-edge);
   scrollbar-width: none;
 }
 
@@ -13495,117 +13572,78 @@ watch(
 }
 
 .settings-tabs {
-  @apply flex min-w-max items-center gap-1;
+  @apply flex w-max min-w-full items-center gap-1;
 }
 
 .settings-tab {
-  @apply relative isolate flex h-10 min-w-[6.75rem] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-transparent px-3 text-sm font-medium text-gray-600 outline-none transition-colors duration-200 ease-out dark:text-gray-300;
+  @apply relative flex h-10 grow shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-transparent px-3 text-sm font-medium transition-colors md:px-2 md:text-[13px];
+  color: var(--console-text);
 }
 
-@media (min-width: 768px) {
-  .settings-tabs {
-    @apply min-w-full;
-  }
-
-  .settings-tab {
-    @apply min-w-0 flex-1 basis-0 overflow-hidden px-2 text-[13px];
-  }
-
-  .settings-tab-icon {
-    @apply h-6 w-6;
-  }
+.settings-tab:not(.settings-tab-active):is(:hover, :focus-visible) {
+  background: var(--console-hover);
+  color: var(--console-strong);
 }
 
-.settings-tab::before {
-  @apply absolute inset-0 -z-10 rounded-xl opacity-0 transition-opacity duration-200;
-  content: "";
-  background: linear-gradient(135deg, rgb(248 250 252 / 0.95), rgb(241 245 249 / 0.8));
-}
-
-.settings-tab:hover::before,
-.settings-tab:focus-visible::before {
-  opacity: 1;
-}
-
-.settings-tab:focus-visible {
-  @apply ring-2 ring-primary-500/40 ring-offset-2 ring-offset-white dark:ring-offset-dark-900;
+.settings-tabs .settings-tab:focus-visible {
+  outline: 2px solid var(--console-active-icon);
+  outline-offset: -2px;
 }
 
 .settings-tab-active {
-  @apply border-primary-200/80 bg-white text-primary-700 shadow-sm dark:border-primary-400/30 dark:bg-dark-700/95 dark:text-primary-200;
-  box-shadow:
-    0 8px 18px rgb(15 23 42 / 0.08),
-    0 1px 0 rgb(255 255 255 / 0.92) inset;
-}
-
-.settings-tab-active::before {
-  opacity: 0;
+  background: var(--console-selected);
+  color: var(--console-strong);
 }
 
 .settings-tab-active::after {
-  position: absolute;
-  right: 0.75rem;
-  bottom: 0.25rem;
-  left: 0.75rem;
-  height: 2px;
-  border-radius: 9999px;
+  @apply absolute inset-x-3 bottom-1 h-0.5 rounded-full;
   content: "";
-  background: linear-gradient(90deg, #14b8a6, #0ea5e9);
+  background: var(--console-active-icon);
 }
 
 .settings-tab-icon {
-  @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors duration-200 dark:text-gray-400;
-}
-
-.settings-tab:hover .settings-tab-icon,
-.settings-tab:focus-visible .settings-tab-icon {
-  @apply text-gray-700 dark:text-gray-200;
+  @apply flex h-7 w-7 shrink-0 items-center justify-center md:h-6 md:w-6;
+  color: var(--console-muted);
 }
 
 .settings-tab-active .settings-tab-icon {
-  @apply bg-primary-50 text-primary-600 dark:bg-primary-400/10 dark:text-primary-300;
+  color: var(--console-active-icon);
 }
 
 .settings-tab-label {
-  @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap leading-none;
+  @apply leading-none;
 }
 
-/* ============ 系统设置 保存浮标 ============ */
+.settings-tab-scroll-button {
+  @apply absolute top-1.5 flex h-10 items-center;
+  width: var(--tab-edge);
+  color: var(--console-text);
+  background: linear-gradient(var(--fade-direction), var(--console-surface) 65%, transparent);
+}
+
+.scroll-left {
+  @apply left-1.5;
+  --fade-direction: to right;
+}
+
+.scroll-right {
+  @apply right-1.5 justify-end;
+  --fade-direction: to left;
+}
+
+.settings-tab-scroll-button svg {
+  @apply h-8 w-8 rounded-lg border p-1.5;
+  border-color: var(--console-line);
+  background: var(--console-soft);
+}
+
+.settings-tab-scroll-button:hover svg {
+  color: var(--console-strong);
+  background: var(--console-hover);
+}
+
 .settings-save-dock {
-  @apply sticky bottom-3 z-20 ml-auto flex w-fit items-center rounded-full border border-white/80 bg-white/90 p-1.5 backdrop-blur-xl;
-  box-shadow:
-    0 10px 26px rgb(15 23 42 / 0.12),
-    0 1px 0 rgb(255 255 255 / 0.9) inset;
-}
-</style>
-
-<style>
-/* Dark-mode overrides for the settings tabs shell. Kept in an UNSCOPED block
-   because Vue's scoped-CSS compiler was dropping the `:global(.dark) ...`
-   rules in the production build, leaving inactive tabs unreadable on dark. */
-.dark .settings-tabs-shell {
-  border-color: rgb(51 65 85 / 0.65);
-  background: rgb(15 23 42 / 0.86);
-  box-shadow:
-    0 16px 36px rgb(0 0 0 / 0.28),
-    0 1px 0 rgb(255 255 255 / 0.06) inset;
-}
-
-.dark .settings-tab::before {
-  background: linear-gradient(135deg, rgb(30 41 59 / 0.9), rgb(51 65 85 / 0.62));
-}
-
-.dark .settings-tab-active {
-  box-shadow:
-    0 12px 26px rgb(0 0 0 / 0.22),
-    0 1px 0 rgb(255 255 255 / 0.08) inset;
-}
-
-.dark .settings-save-dock {
-  border-color: rgb(51 65 85 / 0.65);
-  background: rgb(15 23 42 / 0.86);
-  box-shadow:
-    0 14px 32px rgb(0 0 0 / 0.34),
-    0 1px 0 rgb(255 255 255 / 0.06) inset;
+  @apply bottom-3 ml-auto flex w-fit items-center;
+  border-radius: min(calc(2 * var(--console-radius-card)), calc(var(--console-radius-action) + .375rem));
 }
 </style>

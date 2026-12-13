@@ -1,44 +1,47 @@
 <template>
   <AppLayout>
-    <div class="space-y-4">
-      <!-- Filters -->
-      <div class="card p-4">
-        <div class="flex flex-wrap items-center gap-3">
-          <Select v-model="currentFilter" :options="statusFilters" class="w-36" @change="handlePageChange(1)" />
-          <div class="flex flex-1 items-center justify-end gap-2">
-            <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button class="btn btn-primary" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
-          </div>
+    <div class="orders-workspace mx-auto max-w-4xl">
+      <OrdersSummary />
+      <div class="mt-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gray-200 dark:border-dark-700">
+        <div class="flex gap-5">
+          <button v-for="key in historyTabs" :key="key" type="button" :aria-pressed="tab === key"
+            class="border-b-2 py-3 text-sm font-medium" :class="tab === key ? 'border-primary-500 text-gray-900 dark:text-dark-50' : 'border-transparent text-gray-500 dark:text-dark-400'"
+            @click="tab = key">{{ t(`payment.orders.${key}`) }}</button>
+        </div>
+        <div class="mb-2 ml-auto flex items-center gap-2 sm:mb-0">
+          <Select v-if="tab === 'payments'" v-model="currentFilter" :options="statusFilters" class="w-36" :aria-label="t('payment.orders.status')" @change="handlePageChange(1)" />
+          <button type="button" @click="refreshHistory" :disabled="tab === 'payments' && loading" class="btn btn-secondary h-[42px] w-[42px] p-0" :title="t('common.refresh')">
+            <Icon name="refresh" size="sm" :class="loading && tab === 'payments' ? 'animate-spin' : ''" />
+          </button>
         </div>
       </div>
-
-      <!-- Table -->
-      <OrderTable :orders="orders" :loading="loading">
-        <template #actions="{ row }">
-          <div class="flex items-center gap-2">
-            <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
-              <Icon name="x" size="sm" />
-              <span>{{ t('payment.orders.cancel') }}</span>
-            </button>
-            <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
-              <Icon name="dollar" size="sm" />
-              <span>{{ t('payment.orders.requestRefund') }}</span>
-            </button>
-          </div>
-        </template>
-      </OrderTable>
-
-      <!-- Pagination -->
-      <Pagination
-        v-if="pagination.total > 0"
-        :page="pagination.page"
-        :total="pagination.total"
-        :page-size="pagination.page_size"
-        @update:page="handlePageChange"
-        @update:pageSize="handlePageSizeChange"
-      />
+      <section v-show="tab === 'payments'" class="orders-panel">
+        <PaymentRecords :orders="orders" :loading="loading" :failed="failed">
+          <template #actions="{ row }">
+            <div class="flex items-center gap-2 empty:hidden">
+              <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
+                <Icon name="x" size="sm" />
+                <span>{{ t('payment.orders.cancel') }}</span>
+              </button>
+              <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
+                <Icon name="dollar" size="sm" />
+                <span>{{ t('payment.orders.requestRefund') }}</span>
+              </button>
+            </div>
+          </template>
+        </PaymentRecords>
+        <Pagination class="order-pagination"
+          v-if="pagination.total > 0 && !failed"
+          :page="pagination.page"
+          :total="pagination.total"
+          :page-size="pagination.page_size"
+          @update:page="handlePageChange"
+          @update:pageSize="handlePageSizeChange"
+        />
+      </section>
+      <KeepAlive>
+        <RedemptionRecords v-if="tab === 'redemptions'" ref="redemptions" class="orders-panel" />
+      </KeepAlive>
     </div>
 
     <!-- Cancel Confirm Dialog -->
@@ -83,7 +86,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
@@ -93,10 +95,16 @@ import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
-import OrderTable from '@/components/payment/OrderTable.vue'
+import OrdersSummary from '@/features/sources/console/OrdersSummary.vue'
+import PaymentRecords from '@/features/sources/console/PaymentRecords.vue'
+import RedemptionRecords from '@/features/sources/console/RedemptionRecords.vue'
 
 const { t } = useI18n()
-const router = useRouter()
+const historyTabs = ['payments', 'redemptions'] as const
+const tab = ref<typeof historyTabs[number]>('payments')
+const redemptions = ref<InstanceType<typeof RedemptionRecords>>()
+const failed = ref(false)
+let orderRequest = 0
 const appStore = useAppStore()
 
 const loading = ref(false)
@@ -110,14 +118,24 @@ const refundReason = ref('')
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 
 const statusFilters = computed(() => [
-  { value: '', label: t('common.all') },
+  { value: '', label: t('payment.orders.allStatus') },
   { value: 'PENDING', label: t('payment.status.pending') },
   { value: 'COMPLETED', label: t('payment.status.completed') },
+  { value: 'CANCELLED', label: t('payment.status.cancelled') },
+  { value: 'EXPIRED', label: t('payment.status.expired') },
+  { value: 'PAYMENT_REVIEW', label: t('payment.status.payment_review') },
   { value: 'FAILED', label: t('payment.status.failed') },
   { value: 'REFUNDED', label: t('payment.status.refunded') },
 ])
 
+function refreshHistory() {
+  if (tab.value === 'redemptions') void redemptions.value?.load()
+  else void fetchOrders()
+}
+
 async function fetchOrders() {
+  const request = ++orderRequest
+  failed.value = false
   loading.value = true
   try {
     const res = await paymentAPI.getMyOrders({
@@ -125,12 +143,15 @@ async function fetchOrders() {
       page_size: pagination.page_size,
       status: currentFilter.value || undefined,
     })
+    if (request !== orderRequest) return
     orders.value = res.data.items || []
     pagination.total = res.data.total || 0
   } catch (err: unknown) {
+    if (request !== orderRequest) return
+    failed.value = true
     appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
   } finally {
-    loading.value = false
+    if (request === orderRequest) loading.value = false
   }
 }
 

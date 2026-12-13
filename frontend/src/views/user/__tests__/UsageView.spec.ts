@@ -53,6 +53,7 @@ const messages: Record<string, string> = {
   'admin.usage.allModels': 'All models',
   'usage.allApiKeys': 'All API Keys',
   'usage.errors.allKeys': 'All API Keys',
+  'usage.tabs.analysis': 'Analysis',
   'usage.tabs.usage': 'Usage records',
   'usage.tabs.errors': 'Error records',
   'usage.apiKeyFilter': 'API Key',
@@ -160,7 +161,7 @@ function mountUsageView() {
         Select: true,
         DateRangePicker: true,
         Icon: true,
-        UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
+        UsageStatsCards: { name: 'UsageStatsCards', props: ['stats', 'loading'], template: '<div />' },
         UsageTable: { ...chartStub, props: ['columns', 'showAccountBilling', 'showUpstreamEndpoint'] },
         UserErrorRequestsTable: { name: 'UserErrorRequestsTable', props: ['rows', 'total', 'loading'], template: '<div />' },
         ModelDistributionChart: chartStub,
@@ -218,6 +219,21 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('keeps the current figures on a same-filter refresh until the new values arrive', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const cards = wrapper.getComponent({ name: 'UsageStatsCards' })
+    const first = cards.props('stats')
+    let finish!: (value: unknown) => void
+    getStats.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await wrapper.findAll('button').find(button => button.text() === 'Refresh')!.trigger('click')
+    expect(cards.props('stats')).toBe(first)
+    finish({ total_actual_cost: 0 })
+    await flushPromises()
+    expect(cards.props('stats').total_actual_cost).toBe(0)
+    wrapper.unmount()
+  })
+
   it('invalidates the summary when the key changes and recovers on refresh', async () => {
     const wrapper = mountUsageView()
     await flushPromises()
@@ -232,11 +248,11 @@ describe('user UsageView', () => {
     select.vm.$emit('update:modelValue', 1)
     select.vm.$emit('change', 1)
     await flushPromises()
-    expect(cards().exists()).toBe(false)
+    expect(cards().props()).toMatchObject({ stats: null, loading: true })
 
     rejectStats(new Error('timeout'))
     await flushPromises()
-    expect(wrapper.text()).toContain('usage.statsUnavailable')
+    expect(cards().props()).toMatchObject({ stats: null, loading: false })
     getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
     await wrapper.findAll('button').find((button) => button.text() === 'Refresh')!.trigger('click')
     await flushPromises()
@@ -269,6 +285,87 @@ describe('user UsageView', () => {
     await flushPromises()
     expect(table.props()).toMatchObject({ rows: [{ id: 3 }], total: 55, loading: false })
     wrapper.unmount()
+  })
+
+  it('opens on the record list and shares selection and existing chart data with analysis', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const views = wrapper.get('.usage-views').findAll('button')
+    expect(views.map(button => button.text())).toEqual(['Usage records', 'Error records', 'Analysis'])
+    expect(views[0].attributes('aria-pressed')).toBe('true')
+    const table = wrapper.getComponent(UsageTable)
+    expect(table.props('columns').slice(0, 5).map((column: { key: string }) => column.key))
+      .toEqual(['created_at', 'model', 'api_key', 'tokens', 'cost'])
+    const toggle = wrapper.get('[aria-controls="usage-filters"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    const billing = wrapper.findAllComponents(Select).find(control =>
+      control.props('options').some((option: SelectOption) => option.label === 'Subscription'))!
+    billing.vm.$emit('update:modelValue', 0)
+    billing.vm.$emit('change', 0)
+    await flushPromises()
+    await toggle.trigger('click')
+    expect(toggle.text()).toContain('1')
+    expect(wrapper.find('.usage-charts').exists()).toBe(false)
+    const before = getDashboardSnapshotV2.mock.calls.length
+    await views[2].trigger('click')
+    expect(views[2].attributes('aria-pressed')).toBe('true')
+    expect(toggle.text()).toContain('1')
+    expect(wrapper.findAll('.usage-charts')).toHaveLength(2)
+    expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="usage-column-settings"]').exists()).toBe(false)
+    await views[1].trigger('click')
+    expect(toggle.text()).not.toContain('1')
+    await views[0].trigger('click')
+    expect(toggle.text()).toContain('1')
+    expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(before)
+    expect(wrapper.findComponent(UsageTable).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('resets error filters in one request and preserves the usage selection', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const views = wrapper.get('.usage-views').findAll('button')
+    const toggle = wrapper.get('[aria-controls="usage-filters"]')
+    await toggle.trigger('click')
+    const key = () => wrapper.findAllComponents(Select).find(select =>
+      select.props('options').some((option: SelectOption) => option.label === 'All API Keys'))!
+    key().vm.$emit('update:modelValue', 1)
+    key().vm.$emit('change', 1)
+    await flushPromises()
+    await views[1].trigger('click')
+    key().vm.$emit('update:modelValue', 2)
+    key().vm.$emit('change', 2)
+    await flushPromises()
+    expect(toggle.text()).toContain('1')
+    listMyErrorRequests.mockClear()
+    await wrapper.get('#usage-filters button').trigger('click')
+    await flushPromises()
+    expect(listMyErrorRequests).toHaveBeenCalledTimes(1)
+    expect(listMyErrorRequests).toHaveBeenCalledWith(expect.objectContaining({ api_key_id: undefined, page: 1 }))
+    expect(toggle.text()).not.toContain('1')
+    await views[0].trigger('click')
+    expect(key().props('modelValue')).toBe(1)
+    expect(toggle.text()).toContain('1')
+    wrapper.unmount()
+  })
+
+  it('keeps analysis available when error requests are not enabled', async () => {
+    const settings = appStoreState.cachedPublicSettings
+    try {
+      appStoreState.cachedPublicSettings = { allow_user_view_error_requests: false }
+      const wrapper = mountUsageView()
+      await flushPromises()
+      const buttons = wrapper.get('.usage-views').findAll('button')
+      expect(buttons.map(button => button.text())).toEqual(['Usage records', 'Analysis'])
+      await buttons[1].trigger('click')
+      expect(listMyErrorRequests).not.toHaveBeenCalled()
+      wrapper.unmount()
+    } finally {
+      appStoreState.cachedPublicSettings = settings
+    }
   })
 
   it('loads logs, stats, model stats, and snapshot on first render', async () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 
 import enCommon from "@/i18n/locales/en/common";
 import enSettings from "@/i18n/locales/en/admin/settings";
@@ -136,6 +136,11 @@ vi.mock("@/stores/adminSettings", () => ({
     fetch: adminSettingsFetch,
   }),
 }));
+
+vi.mock("@/api/admin/affiliates", () => {
+  const affiliatesAPI = { listUsers: vi.fn().mockResolvedValue({ items: [], total: 0 }) };
+  return { affiliatesAPI, default: affiliatesAPI };
+});
 
 vi.mock("@/composables/useClipboard", () => ({
   useClipboard: () => ({
@@ -554,11 +559,14 @@ const baseSettingsResponse = {
   },
 };
 
-function mountView() {
+function mountView(attachTo?: HTMLElement) {
   return mount(SettingsView, {
+    attachTo,
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: RouterLinkStub,
+        AdminAccessKeysSettings: true,
         Select: SelectStub,
         Toggle: ToggleStub,
         Icon: true,
@@ -731,6 +739,48 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("scrolls the tab strip without changing settings and keeps keyboard selection in view", async () => {
+    const wrapper = mountView(document.body);
+    await flushPromises();
+    const nav = wrapper.get<HTMLElement>('[role="tablist"]');
+    const first = nav.get<HTMLButtonElement>("#settings-tab-general");
+    const last = nav.get<HTMLButtonElement>("#settings-tab-backup");
+    const left = wrapper.get(".scroll-left");
+    const right = wrapper.get(".scroll-right");
+    Object.defineProperties(nav.element, {
+      clientWidth: { value: 320 },
+      scrollWidth: { value: 900 },
+    });
+    Object.defineProperties(last.element, {
+      offsetLeft: { value: 800 },
+      offsetWidth: { value: 100 },
+    });
+
+    await nav.trigger("scroll");
+    expect(left.isVisible()).toBe(false);
+    expect(right.isVisible()).toBe(true);
+    expect(right.attributes("type")).toBe("button");
+    await right.trigger("click");
+    expect(nav.element.scrollLeft).toBeGreaterThan(0);
+    expect(first.attributes("aria-selected")).toBe("true");
+
+    await first.trigger("keydown", { key: "End" });
+    expect(document.activeElement).toBe(last.element);
+    expect(last.attributes("tabindex")).toBe("0");
+    expect(nav.element.scrollLeft).toBe(580);
+    expect(left.isVisible()).toBe(true);
+    expect(right.isVisible()).toBe(false);
+    expect(wrapper.get(".settings-save-dock").isVisible()).toBe(false);
+
+    await last.trigger("keydown", { key: "ArrowRight" });
+    expect(document.activeElement).toBe(first.element);
+    expect(nav.element.scrollLeft).toBe(0);
+    expect(first.attributes("aria-selected")).toBe("true");
+    expect(wrapper.get(".settings-save-dock").isVisible()).toBe(true);
+    expect(updateSettings).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it("loads and saves the recommended groups of the create-key dialog", async () => {
     getSettings.mockResolvedValue({
       ...baseSettingsResponse,
@@ -799,6 +849,96 @@ describe("admin SettingsView payment visible method controls", () => {
       wrapper.unmount();
     },
   );
+
+  it("saves square console corners with the form and refreshes public settings only after success", async () => {
+    const order = ["orders", "purchase", "redeem", "vouchers"];
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, console_corner_radius: 12, billing_menu_order: order });
+    const wrapper = mountView();
+    await flushPromises();
+    const editor = wrapper.get('[data-test="console-corner-radius"]');
+    const slider = editor.get<HTMLInputElement>('input[type="range"]');
+    expect(slider.element.value).toBe("12");
+    await editor.get("button").trigger("click");
+    expect(slider.element.value).toBe("8");
+    await slider.setValue("0");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(fetchPublicSettings).not.toHaveBeenCalled();
+    expect(getSettings).toHaveBeenCalledTimes(1);
+
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      console_corner_radius: 0,
+      billing_menu_order: order,
+    }));
+    expect(fetchPublicSettings).toHaveBeenCalledTimes(1);
+    expect(fetchPublicSettings).toHaveBeenCalledWith(true);
+    expect(adminSettingsFetch).toHaveBeenCalledTimes(1);
+    expect(adminSettingsFetch).toHaveBeenCalledWith(true);
+    expect(slider.element.value).toBe("0");
+    wrapper.unmount();
+  });
+
+  it("loads a zero console radius and keeps unsaved changes local if saving fails", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, console_corner_radius: 0 });
+    updateSettings.mockRejectedValueOnce(new Error("Save failed"));
+    const wrapper = mountView();
+    await flushPromises();
+    const number = wrapper.get<HTMLInputElement>('[data-test="console-corner-radius"] input[type="number"]');
+    expect(number.element.value).toBe("0");
+    await number.setValue("16");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ console_corner_radius: 16 }));
+    expect(number.element.value).toBe("16");
+    expect(fetchPublicSettings).not.toHaveBeenCalled();
+    expect(showError).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it.each([{}, { console_corner_radius: 17 }, { console_corner_radius: "0" }])(
+    "defaults missing or invalid console radius %j without blocking other settings", async (settings) => {
+      getSettings.mockResolvedValue({ ...baseSettingsResponse, ...settings });
+      const wrapper = mountView();
+      await flushPromises();
+      const slider = wrapper.get<HTMLInputElement>('[data-test="console-corner-radius"] input[type="range"]');
+      expect(slider.element.value).toBe("8");
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await wrapper.get("form").trigger("submit");
+      await flushPromises();
+      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+        console_corner_radius: 8, compact_home_enabled: true,
+      }));
+      wrapper.unmount();
+    },
+  );
+
+  it("loads the saved billing order, submits the new order and shows it on the next settings load", async () => {
+    const initial = ["orders", "purchase", "redeem", "vouchers"];
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: initial });
+    const wrapper = mountView();
+    await flushPromises();
+    const selector = '[data-test="billing-menu-order"]';
+    expect(wrapper.get(`${selector} p`).text()).toMatch(/^nav.myOrders/);
+    await wrapper.get(`${selector} button`).trigger("click");
+    const row = document.querySelector<HTMLElement>('[data-test="billing-sort-list"] li')!;
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-test="billing-sort-apply"]')!.click();
+    await flushPromises();
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    const saved = updateSettings.mock.calls[0][0];
+    expect(saved.billing_menu_order).toEqual(["purchase", "orders", "redeem", "vouchers"]);
+    wrapper.unmount();
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: saved.billing_menu_order });
+    const reopened = mountView();
+    await flushPromises();
+    expect(reopened.get(`${selector} p`).text()).toMatch(/^nav.recharge → nav.myOrders/);
+    reopened.unmount();
+  });
 
   it("loads and saves the open button visibility for each custom menu", async () => {
     const menuItems = [
@@ -1464,6 +1604,8 @@ describe("admin SettingsView payment visible method controls", () => {
       global: {
         stubs: {
           AppLayout: AppLayoutStub,
+          RouterLink: RouterLinkStub,
+          AdminAccessKeysSettings: true,
           Select: SelectStub,
           Toggle: ToggleStub,
           Icon: true,
@@ -1810,6 +1952,8 @@ describe("admin SettingsView payment visible method controls", () => {
       global: {
         stubs: {
           AppLayout: AppLayoutStub,
+          RouterLink: RouterLinkStub,
+          AdminAccessKeysSettings: true,
           Select: SelectStub,
           Toggle: ToggleStub,
           Icon: true,

@@ -1686,6 +1686,12 @@ onBeforeUnmount(() => window.removeEventListener("scroll", updateNavbarState));
   animation-delay: 300ms;
 }
 
+/* 公开首页接替骨架时不再从透明开始，编辑器预览仍使用原入场效果。 */
+.home-ready .animate-fade-in-up {
+  animation: none;
+  opacity: 1;
+}
+
 @keyframes fade-in-up {
   from {
     opacity: 0;

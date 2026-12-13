@@ -59,16 +59,19 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ### V1 渠道监控
 
-标签：`monitor_timing`、`monitor_v1_ordering`、`monitor_streaming`、`channel_monitor_usage_group`。
+标签：`monitor_timing`、`monitor_v1_ordering`、`monitor_streaming`、`channel_monitor_usage_group`、`monitor_refresh_recovery`。
 
 - `channel_monitor_timing.go` 统一参数校验与快照，复用原版 settings。默认黄色 20 秒、总超时 60 秒；黄色阈值 ≥1 且小于超时，超时 2–300 秒。单次探测使用不可变快照，在途请求与历史色条不重判；旧客户端省略字段时不覆盖已有设置。探测 Client 按请求浅拷贝超时，响应头和 Body 共用同一预算。设置页增加两个输入，无新表或迁移。
 - 手动排序：列表按 `sort_order ASC, id ASC`，新建项追加，普通编辑不写排序字段；批量排序在同一事务中按稳定顺序加行锁保存，目标缺失时整批失败。迁移 `246_sources_channel_monitor_sort_order.sql` 只在列不存在时添加并回填。
 - 覆盖请求的最终 Body 中 `stream` 为真时按 SSE 解析，分别校验完成事件、流内错误、断流和响应大小；支持 OpenAI 兼容的 Chat 与 Responses。
 - 管理员列表附带探测 Key 当前所属的计费分组 ID：按本地 `api_keys` 的精确关系批量解析，不输出 Key；Key 或分组不存在时返回 null。
+- `ChannelStatusV1View.vue` 在读取成功且有渠道时才向 `MonitorHero.vue` 提供总体状态。刷新失败时保留原卡片并显示错误，可用刷新按钮重试。
 
 ### V2 渠道卡片
 
-标签：`channel_monitor_v2_cards`。
+标签：`channel_monitor_v2_cards`、`monitor_refresh_recovery`。
+
+`ChannelStatusV2View.vue` 将诊断筛选与读取状态传给 `ChannelCardBoard.vue`，区分无数据、筛选无匹配、加载和失败。
 
 原 V2 页面接入独立展示模块：用户看到卡片，管理员可展开原诊断。倍率沿用用户分组接口。展示排序写入独立的 settings 键，与原配置版本号在同一事务中保存，旧客户端省略时保留。公共统计只增加两个是否有数据的布尔值，区分“无数据”与“为零”而不暴露请求量。生图可集中在末尾分类或放回原品牌末尾，逐渠道分类覆盖优先。管理员降权后立即清除旧作用域并拒绝晚到的响应。V1、网关、账本和调度不变。
 
@@ -99,7 +102,21 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 标签：`brand_build`、`brand_palette`、`local_theme_preferences`。
 
-`extensions/sources-brand/tokens.mjs` 提供 8 套色板和 CSS 变量，`appearance.ts` 管理本地偏好与同源同步；Vue 订阅层和侧栏选择器在 `features/sources/`，原组件只保留小挂接。无新增 API 或数据库设置。详见 [THEME-PREFERENCES](THEME-PREFERENCES.md)。
+`extensions/sources-brand/tokens.mjs` 提供潮汐蓝、墨黑和原有八套色板及 CSS 变量，`appearance.ts` 管理本地偏好与同源同步；Vue 订阅层和侧栏选择器在 `features/sources/`，原组件只保留小挂接。色板由浏览器保存。详见 [THEME-PREFERENCES](THEME-PREFERENCES.md)。
+
+### 控制台圆角
+
+标签 `console_corner_radius` 关联管理员通用设置、公开设置和 HTML 注入。`sources_console_corner_radius.go` 校验像素值，独立更新时仅写该设置。`ConsoleCornerRadius.vue` 提供局部预览，和布局共用 `consoleCornerSizes` 换算卡片、标准控件、紧凑控件与内层选项的圆角。`useConsoleCorners.ts` 在控制台内应用卡片、控件和内层圆角，福利入口通过原外观消息同步。详见 [控制台圆角](THEME-PREFERENCES.md#控制台圆角)。
+
+### 管理端列表操作
+
+`admin_list_toolbar` 关联列表菜单和批量工具栏。`useToolbarMenu.ts` 复用 `getFloatingPanelPosition`，处理视口边距、外部点击和 Escape。`AccountBulkActionsBar.vue` 保留勾选与筛选两套既有事件，`BulkEditAccountModal.vue` 按目标类型显示范围。`UsersView.vue` 在原工具栏区域切换批量操作。`TablePageLayout.vue` 在窄屏按卡片内容确定高度。
+
+### 控制台布局与统计区
+
+标签：`user_console_navigation_and_keys`、`admin_console_navigation`、`console_metric_layout`、`user_dashboard_overview`。
+
+`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`BalanceLights.vue` 为侧栏余额和顶栏钱包共用呼吸、沿边流光和切回标签页的迎宾光，站内切换沿用动效时间基准。路由即时定位新页面和历史坐标。`features/sources/console/metrics/` 提供统计网格和延迟占位，表格、账号用量和运维概览沿用相同的占位样式。用户使用记录分为明细、按权限可见的错误请求和分析。分布图按容器宽度排列图表与明细。管理员仪表盘保留费用悬停提示，运维筛选区分平台和分组。仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
 
 ### 管理员用量缓存列
 

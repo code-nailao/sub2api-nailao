@@ -1,103 +1,196 @@
 <template>
-  <div class="space-y-6">
-    <!-- Date Range Filter -->
-    <div class="card p-4">
-      <div class="flex flex-wrap items-center gap-4">
+  <section class="card" :aria-busy="loading" :aria-label="t('dashboard.usageTrend')">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700">
+      <div class="dashboard-segments metric-switch" role="group" :aria-label="t('dashboard.metric')">
+        <button
+          v-for="(label, key) in metrics"
+          :key="key"
+          type="button"
+          :aria-pressed="metric === key"
+          @click="metric = key"
+        >{{ t(label) }}</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('dashboard.timeRange')">
+        <DateRangePicker :start-date="startDate" :end-date="endDate" @change="applyRange" />
         <div class="flex items-center gap-2">
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.timeRange') }}:</span>
-          <DateRangePicker :start-date="startDate" :end-date="endDate" @update:startDate="$emit('update:startDate', $event)" @update:endDate="$emit('update:endDate', $event)" @change="$emit('dateRangeChange', $event)" />
-        </div>
-        <button @click="$emit('refresh')" :disabled="loading" class="btn btn-secondary">
-          {{ t('common.refresh') }}
-        </button>
-        <div class="ml-auto flex items-center gap-2">
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.granularity') }}:</span>
-          <div class="w-28">
-            <Select :model-value="granularity" :options="[{value:'day', label:t('dashboard.day')}, {value:'hour', label:t('dashboard.hour')}]" @update:model-value="$emit('update:granularity', $event)" @change="$emit('granularityChange')" />
+          <div class="dashboard-segments" role="group" :aria-label="t('dashboard.granularity')">
+            <button v-for="unit in (['day', 'hour'] as const)" :key="unit" type="button" :aria-pressed="granularity === unit" @click="granularity = unit">
+              {{ t(`dashboard.${unit}`) }}
+            </button>
           </div>
+          <button
+            type="button"
+            class="btn btn-secondary h-9 w-9 !p-0"
+            :disabled="refreshing"
+            :title="t('common.refresh')"
+            :aria-label="t('common.refresh')"
+            @click="$emit('refresh')"
+          >
+            <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': refreshing && !!snapshot }" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- Charts Grid -->
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-      <!-- Model Distribution Chart -->
-      <div class="card relative overflow-hidden p-4">
-        <div v-if="loading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 backdrop-blur-sm dark:bg-dark-800/50">
-          <LoadingSpinner size="md" />
+    <span v-if="loading && !snapshot" class="sr-only" role="status">{{ t('common.loading') }}</span>
+    <p v-if="invalidRange" class="px-4 pt-3 text-sm text-red-700 dark:text-red-300" role="alert">{{ t('dashboard.invalidRange') }}</p>
+    <div class="relative">
+      <DashboardLoadError
+        v-if="failed"
+        class="absolute inset-x-4 top-4 z-10"
+        :message="t('dashboard.chartsFailed')"
+        :retained="!!snapshot"
+        @retry="$emit('retry')"
+      />
+      <div class="grid lg:grid-cols-[minmax(0,1.75fr)_minmax(17rem,1fr)]" :class="{ invisible: failed && !snapshot }">
+        <div class="trend-panel min-w-0 p-4 sm:p-5">
+          <div class="trend-heading mb-4 flex min-h-7 items-center justify-between gap-x-3">
+            <h2 class="shrink-0 text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.usageTrend') }}</h2>
+            <div v-if="trend.length" class="flex min-w-0 flex-1 items-baseline gap-2 text-right text-xs text-gray-500 dark:text-dark-400">
+              <span class="flex-1 truncate">{{ metricLabel }}</span>
+              <strong class="min-w-[3.25rem] shrink-0 text-lg font-semibold tabular-nums text-gray-900 dark:text-white" :title="formatValue(total, true)">{{ formatValue(total) }}</strong>
+            </div>
+          </div>
+          <div v-if="trend.length" class="h-56">
+            <TokenUsageTrend :key="metric" embedded :trend-data="trend" :series="series" />
+          </div>
+          <div v-else-if="!snapshot" class="trend-placeholder console-placeholder h-56" aria-hidden="true" />
+          <div v-else class="placeholder">{{ t('dashboard.noDataAvailable') }}</div>
         </div>
-        <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.modelDistribution') }}</h3>
-        <div class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
-          <div class="h-48 w-48 shrink-0">
-            <Doughnut v-if="modelData" :data="modelData" :options="doughnutOptions" />
-            <div v-else class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.noDataAvailable') }}</div>
+        <div class="min-w-0 border-t border-gray-100 p-4 dark:border-dark-700 sm:p-5 lg:border-l lg:border-t-0">
+          <div class="mb-4 flex min-h-7 items-center gap-x-2">
+            <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.modelRanking') }}</h2>
+            <span class="flex-1 truncate text-right text-xs text-gray-500 dark:text-dark-400">{{ metricLabel }} / {{ t('dashboard.share') }}</span>
           </div>
-          <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
-            <table class="w-full text-xs">
-              <thead>
-                <tr class="text-gray-500 dark:text-gray-400">
-                  <th class="pb-2 text-left">{{ t('dashboard.model') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.requests') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.tokens') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.actual') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.standard') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="model in models" :key="model.model" class="border-t border-gray-100 dark:border-dark-700">
-                  <td class="max-w-[100px] truncate py-1.5 font-medium text-gray-900 dark:text-white" :title="model.model">{{ model.model }}</td>
-                  <td class="py-1.5 text-right text-gray-600 dark:text-gray-400">{{ formatNumber(model.requests) }}</td>
-                  <td class="py-1.5 text-right text-gray-600 dark:text-gray-400">{{ formatTokens(model.total_tokens) }}</td>
-                  <td class="py-1.5 text-right text-green-600 dark:text-green-400">${{ formatCost(model.actual_cost) }}</td>
-                  <td class="py-1.5 text-right text-gray-400 dark:text-gray-500">${{ formatCost(model.cost) }}</td>
-                </tr>
-              </tbody>
-            </table>
+          <ol v-if="ranking.length" :key="valueKey" class="h-56 space-y-3 overflow-y-auto pr-1" :aria-label="t('dashboard.modelRanking')" :tabindex="ranking.length > 5 ? 0 : undefined">
+            <li v-for="(row, index) in ranking" :key="row.model" class="flex gap-2 text-[13px] tabular-nums">
+              <span class="min-w-4 text-xs leading-5 text-gray-500 dark:text-dark-400">{{ index + 1 }}</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-baseline justify-between gap-2 leading-5">
+                  <span class="truncate font-medium text-gray-900 dark:text-white" :title="row.model">{{ row.model }}</span>
+                  <span class="shrink-0" :title="rankingHint(row)">
+                    {{ formatValue(row.value) }}
+                    <span class="ml-1 inline-block min-w-12 text-right text-xs text-gray-500 dark:text-dark-400">{{ row.share.toFixed(1) }}%</span>
+                  </span>
+                </div>
+                <div class="mt-2 h-1 rounded-full bg-gray-100 dark:bg-dark-700" aria-hidden="true">
+                  <div v-if="metric === 'details' && row.value" class="flex h-full overflow-hidden rounded-full" :style="{ width: `${row.share}%` }">
+                    <span v-for="part in tokenParts" :key="part.key" :style="{ flex: row[part.key] ?? 0, backgroundColor: part.color }" />
+                  </div>
+                  <div v-else class="h-full rounded-full bg-primary-600 dark:bg-primary-400" :style="{ width: `${row.share}%` }" />
+                </div>
+              </div>
+            </li>
+          </ol>
+          <div v-else-if="!snapshot" class="rank-placeholder console-placeholder h-56 space-y-3 pr-1" aria-hidden="true">
+            <div v-for="i in 5" :key="i" class="ml-6 pt-1.5">
+              <div class="flex h-2.5 justify-between"><span class="w-2/5" /><span class="w-1/5" /></div>
+              <span class="mt-3 block h-1" />
+            </div>
           </div>
+          <div v-else class="placeholder">{{ t('dashboard.noDataAvailable') }}</div>
         </div>
       </div>
-
-      <!-- Token Usage Trend Chart -->
-      <TokenUsageTrend :trend-data="trend" :loading="loading" />
     </div>
-  </div>
+    <slot name="activity" :metric="valueKey" />
+  </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import DateRangePicker from '@/components/common/DateRangePicker.vue'
-import Select from '@/components/common/Select.vue'
-import { Doughnut } from 'vue-chartjs'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
-import type { TrendDataPoint, ModelStat } from '@/types'
-import { formatCostFixed as formatCost, formatNumberLocaleString as formatNumber, formatTokensK as formatTokens } from '@/utils/format'
-import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler } from 'chart.js'
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler)
+import type { UsageDashboardSnapshotV2Response } from '@/api/usage'
+import type { ModelStat } from '@/types'
+import { formatDashboardSpend } from '@/features/sources/console/dashboard/spending'
+import { tokenBreakdown, tokenParts } from '@/features/sources/console/dashboard/tokens'
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
+import Icon from '@/components/icons/Icon.vue'
+import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
+import { resolvePalette, useAppearance } from '@/features/sources/useAppearance'
+import { formatCompactNumber, formatNumberLocaleString } from '@/utils/format'
 
-const props = defineProps<{ loading: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[] }>()
-defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'dateRangeChange', 'granularityChange', 'refresh'])
+const props = defineProps<{
+  snapshot?: UsageDashboardSnapshotV2Response
+  loading: boolean
+  failed: boolean
+  refreshing: boolean
+}>()
+const startDate = defineModel<string>('startDate', { required: true })
+const endDate = defineModel<string>('endDate', { required: true })
+const granularity = defineModel<'day' | 'hour'>('granularity', { required: true })
+defineEmits<{ refresh: []; retry: [] }>()
 const { t } = useI18n()
+const { color, isDark } = useAppearance()
+const invalidRange = ref(false)
 
-const modelData = computed(() => !props.models?.length ? null : {
-  labels: props.models.map((m: ModelStat) => m.model),
-  datasets: [{
-    data: props.models.map((m: ModelStat) => m.total_tokens),
-    backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
-  }]
+// The list and snapshot endpoints have different defaults for missing bounds.
+function applyRange(range: { startDate: string; endDate: string }) {
+  invalidRange.value = !range.startDate || !range.endDate || range.startDate > range.endDate
+  if (invalidRange.value) return
+  startDate.value = range.startDate
+  endDate.value = range.endDate
+}
+
+const metrics = { total_tokens: 'dashboard.totalUsage', details: 'dashboard.tokenDetails', requests: 'dashboard.requests', actual_cost: 'dashboard.spending' }
+const metric = ref<keyof typeof metrics>('total_tokens')
+const trend = computed(() => props.snapshot?.trend ?? [])
+const valueKey = computed(() => metric.value === 'details' ? 'total_tokens' : metric.value)
+const metricLabels = { total_tokens: 'usage.totalTokens', requests: 'dashboard.requests', actual_cost: 'dashboard.actualCharge' }
+const metricLabel = computed(() => t(metricLabels[valueKey.value]))
+const series = computed(() => metric.value === 'details' ? undefined : {
+  key: valueKey.value,
+  label: metricLabel.value,
+  color: resolvePalette(color.value).colors[isDark.value ? 400 : 600],
+})
+const total = computed(() => trend.value.reduce((sum, point) => sum + (point[valueKey.value] ?? 0), 0))
+const ranking = computed(() => {
+  const models = props.snapshot?.models ?? []
+  const key = valueKey.value
+  const sum = models.reduce((acc, model) => acc + (model[key] ?? 0), 0)
+  return models.map(model => {
+    const value = model[key] ?? 0
+    return { ...model, value, share: sum > 0 ? value / sum * 100 : 0 }
+  }).sort((a, b) => b.value - a.value || a.model.localeCompare(b.model))
 })
 
-const doughnutOptions = {
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      callbacks: {
-        label: (context: any) => `${context.label}: ${formatTokens(context.parsed)} tokens`
-      }
-    }
-  }
+function rankingHint(row: ModelStat) {
+  if (metric.value === 'actual_cost') return `${t('dashboard.standard')} ${formatDashboardSpend(row.cost)}`
+  if (metric.value === 'details') return tokenBreakdown(row, t)
+  return formatNumberLocaleString(row[valueKey.value] ?? 0)
+}
+
+function formatValue(value: number, exact = false) {
+  if (metric.value === 'actual_cost') return formatDashboardSpend(value)
+  return exact ? formatNumberLocaleString(value) : formatCompactNumber(value)
 }
 </script>
+
+<style scoped>
+.dashboard-segments { @apply inline-flex shrink-0 rounded-lg p-1; background: var(--console-soft); }
+.dashboard-segments button { @apply min-h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[13px] sm:px-3 font-medium hover:text-gray-900 dark:hover:text-white; color: var(--console-muted); }
+.dashboard-segments button[aria-pressed="true"] {
+  background: var(--console-surface);
+  color: color-mix(in srgb, var(--console-active-icon) 70%, var(--console-strong));
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .04), 0 1px 2px rgb(0 0 0 / .05);
+}
+.trend-panel { container-type: inline-size; }
+.trend-placeholder {
+  background: repeating-linear-gradient(to bottom, var(--console-line) 0 1px, transparent 1px 32px);
+  background-clip: content-box;
+  padding: 8px 1.75rem 1rem 3rem;
+  opacity: .7;
+}
+.rank-placeholder span { border-radius: 2px; background: var(--console-soft); }
+.metric-switch { max-width: 100%; }
+@media (max-width: 399px) {
+  .metric-switch { display: grid; width: 100%; grid-template-columns: auto auto auto auto; }
+  .metric-switch button { padding-inline: .125rem; font-size: 12px; }
+}
+
+@container (max-width: 19rem) {
+  .trend-heading { column-gap: .25rem; }
+  .trend-heading strong { font-size: 1rem; }
+}
+.placeholder { @apply flex h-56 items-center justify-center text-sm text-gray-500 dark:text-dark-400; }
+</style>

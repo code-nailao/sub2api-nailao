@@ -79,10 +79,19 @@ describe('custom page open button', () => {
     vi.unstubAllGlobals()
   })
 
+  it('lets only the welfare page own its gutters while preserving the configured open action', () => {
+    appStore.cachedPublicSettings.custom_menu_items[0].url = 'https://bot.example/me/main-entry'
+    const view = mountPage()
+    expect(view.find('.welfare-page-layout .custom-embed-frame').exists()).toBe(true)
+    expect(view.find('.welfare-page-layout .card').exists()).toBe(false)
+    expect(view.get('.custom-open-fab').attributes('href')).toBe(view.get('iframe').attributes('src'))
+  })
+
   it.each([undefined, false, true])('honors the per-menu hide button setting %s while keeping the iframe', (hidden) => {
     Object.assign(appStore.cachedPublicSettings.custom_menu_items[0], { hide_open_button: hidden })
     const wrapper = mountPage()
     expect(wrapper.find('.custom-open-fab').exists()).toBe(hidden !== true)
+    expect(wrapper.find('.custom-page-layout .card').exists()).toBe(true)
     expect(wrapper.get('iframe').attributes('src')).toContain('https://example.com/docs')
   })
 

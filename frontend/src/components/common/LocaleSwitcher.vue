@@ -1,5 +1,16 @@
 <template>
-  <div class="relative" ref="dropdownRef">
+  <div v-if="inline" class="flex flex-wrap items-center justify-between gap-1.5 border-t border-gray-100 px-3 py-2.5 dark:border-dark-700">
+    <span class="flex items-center gap-2 text-sm"><Icon name="globe" size="sm" />{{ t('nav.language') }}</span>
+    <div role="group" :aria-label="t('nav.language')" class="flex shrink-0 whitespace-nowrap rounded-lg bg-gray-100 p-0.5 dark:bg-dark-950">
+      <button v-for="item in availableLocales" :key="item.code" type="button" :disabled="switching"
+        :aria-pressed="currentLocaleCode === item.code" @click="selectLocale(item.code)"
+        class="rounded-md px-1.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-dark-300"
+        :class="currentLocaleCode === item.code && 'bg-white shadow-sm dark:bg-dark-700 dark:text-dark-50'">
+        {{ item.name }}
+      </button>
+    </div>
+  </div>
+  <div v-else class="relative" ref="dropdownRef">
     <button
       @click="toggleDropdown"
       :disabled="switching"
@@ -47,7 +58,8 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { setLocale, availableLocales } from '@/i18n'
 
-const { locale } = useI18n()
+const props = defineProps<{ inline?: boolean }>()
+const { t, locale } = useI18n()
 
 const isOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
@@ -83,7 +95,7 @@ function handleClickOutside(event: MouseEvent) {
 }
 
 onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
+  if (!props.inline) document.addEventListener('click', handleClickOutside)
 })
 
 onBeforeUnmount(() => {

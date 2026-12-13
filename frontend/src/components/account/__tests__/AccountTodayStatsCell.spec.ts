@@ -24,6 +24,14 @@ const baseStats: WindowStats = {
 const mountCell = (stats: WindowStats) => mount(AccountTodayStatsCell, { props: { stats } })
 
 describe('AccountTodayStatsCell upstream errors', () => {
+  it('delays only the initial placeholder and keeps available stats on refresh', async () => {
+    const wrapper = mount(AccountTodayStatsCell, { props: { loading: true } })
+    expect(wrapper.find('.console-skeleton').exists()).toBe(true)
+    await wrapper.setProps({ stats: baseStats })
+    expect(wrapper.find('.console-skeleton').exists()).toBe(false)
+    expect(wrapper.text()).toContain('admin.accounts.stats.tokens')
+  })
+
   it('highlights a non-zero upstream error count', () => {
     const row = mountCell({ ...baseStats, upstream_errors: 12 }).get('[data-testid="today-upstream-errors"]')
     expect(row.text()).toContain('admin.accounts.stats.upstreamErrors')

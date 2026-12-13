@@ -120,6 +120,8 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		PluginManagementEnabled: settings.PluginManagementEnabled,
 		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:     settings.KeyRecommendedLabel,
+		BillingMenuOrder:        settings.BillingMenuOrder,
+		ConsoleCornerRadius:     settings.ConsoleCornerRadius,
 
 		AffiliateEnabled: settings.AffiliateEnabled,
 

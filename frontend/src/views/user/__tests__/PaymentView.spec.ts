@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
@@ -57,15 +58,10 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({
-    user: {
-      username: 'demo-user',
-      balance: 0,
-    },
-    refreshUser,
-  }),
+const useAuthStore = vi.hoisted(() => vi.fn().mockReturnValue({
+  user: { username: 'demo-user', balance: 0 }, refreshUser,
 }))
+vi.mock('@/stores/auth', () => ({ useAuthStore }))
 
 vi.mock('@/stores/payment', () => ({
   usePaymentStore: () => ({
@@ -437,6 +433,18 @@ describe('PaymentView server recharge quote', () => {
   })
 
   afterEach(() => { vi.useRealTimers() })
+
+  it('reserves the account line and shows zero only once the balance is known', async () => {
+    const auth = reactive({ user: null as { username: string; balance: number } | null })
+    useAuthStore.mockReturnValueOnce(auth)
+    const wrapper = mountRecharge()
+    await flushPromises()
+    expect(wrapper.get('.card .min-h-6').text()).toBe('')
+    expect(wrapper.text()).toContain('payment.currentBalance: —')
+    auth.user = { username: 'demo-user', balance: 0 }
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.currentBalance: 0.00')
+  })
 
   it('places recharge amount before payment methods and the quote after them', async () => {
     getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())

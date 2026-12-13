@@ -137,7 +137,10 @@ async function togglePreview() {
 async function request(path: string, method = "GET", body?: unknown) {
   const result = admin
     ? await authorizedJSON(path, { method, body })
-    : await fetch(path, { credentials: "omit" }).then(async (response) => ({
+    : await fetch(path, {
+        credentials: "omit",
+        signal: AbortSignal.timeout?.(15000),
+      }).then(async (response) => ({
         ok: response.ok,
         status: response.status,
         data: await response.json(),
@@ -154,15 +157,27 @@ async function request(path: string, method = "GET", body?: unknown) {
 
 async function load() {
   error.value = "";
+  const skeleton = document.getElementById("home-skeleton");
+  if (skeleton) skeleton.hidden = false;
   try {
     const data = await request(admin ? "/api/home" : "/public/home");
+    if (!admin) {
+      const brand = data?.config?.brand;
+      if (
+        typeof brand?.hero_title !== "string" ||
+        !brand.sections || !brand.announcement || !brand.pricing_table ||
+        !Array.isArray(brand.contacts) || !data.main_origin
+      ) throw Error("首页配置不可用");
+    }
     config.value = data.config;
     saved.value = JSON.stringify(data.config);
     origin.value = data.main_origin;
     revision.value = data.revision;
     versions.value = data.versions || [];
+    skeleton?.remove();
   } catch (e) {
-    error.value = (e as Error).message;
+    if (skeleton) skeleton.hidden = true;
+    error.value = admin ? (e as Error).message : "首页暂时无法加载，请稍后重试。";
   }
 }
 async function change(action: string, id?: number) {
@@ -1034,8 +1049,10 @@ function addPricingRow() {
       <Home :key="revision" :config="previewConfig" :main-origin="origin" />
     </div>
   </div>
-  <Home v-else-if="config" :config="config" :main-origin="origin" />
-  <p v-else role="status" class="p-10 text-center">
-    {{ error || "正在加载…" }}
-  </p>
+  <Home v-else-if="config" class="home-ready" :config="config" :main-origin="origin" />
+  <div v-else-if="error" role="alert" class="home-surface home-failure">
+    {{ error }}
+    <button type="button" class="home-retry" @click="load">重试</button>
+  </div>
+  <!-- 等待公开配置期间保留 index.html 的首屏，避免挂载时重绘。 -->
 </template>

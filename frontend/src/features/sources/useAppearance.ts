@@ -1,8 +1,14 @@
 import { computed, onScopeDispose, shallowRef } from 'vue'
-import { appearance } from '../../../../extensions/sources-brand/appearance'
+import { appearance, type ColorMode } from '../../../../extensions/sources-brand/appearance'
 
 export { appearance } from '../../../../extensions/sources-brand/appearance'
 export { palettes, resolvePalette } from '../../../../extensions/sources-brand/tokens.mjs'
+
+export const appearanceModes = [
+  { key: 'light', icon: 'sun', label: 'nav.appearanceLight' },
+  { key: 'dark', icon: 'moon', label: 'nav.appearanceDark' },
+  { key: 'system', icon: 'monitor', label: 'nav.appearanceSystem' },
+] as const
 
 export function useAppearance() {
   const controller = appearance()
@@ -11,6 +17,8 @@ export function useAppearance() {
   onScopeDispose(unsubscribe)
   return {
     color: computed(() => state.value.color),
+    mode: computed(() => state.value.mode),
+    setMode: (mode: ColorMode) => controller.setMode(mode),
     isDark: computed(() => state.value.isDark),
     storageAvailable: computed(() => state.value.storageAvailable),
     setColor: (key: unknown) => controller.setColor(key),

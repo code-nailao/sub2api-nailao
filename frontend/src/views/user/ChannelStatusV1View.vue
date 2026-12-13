@@ -10,7 +10,16 @@
       @refresh="refresh()"
     />
 
+    <p
+      v-if="loadFailed"
+      role="alert"
+      class="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
+    >
+      {{ t('channelStatus.loadError') }}
+    </p>
+
     <MonitorCardGrid
+      v-if="!loadFailed || items.length"
       :items="items"
       :window="currentWindow"
       :countdown-seconds="countdown"
@@ -54,7 +63,8 @@ const appStore = useAppStore()
 
 // ── State ──
 const items = ref<UserMonitorView[]>([])
-const loading = ref(false)
+const loading = ref(true)
+const loadFailed = ref(false)
 const currentWindow = ref<MonitorWindow>('7d')
 const detailCache = reactive<Record<number, UserMonitorDetail>>({})
 const showDetail = ref(false)
@@ -73,13 +83,9 @@ const autoRefresh = useAutoRefresh({
 const countdown = autoRefresh.countdown
 
 // ── Computed ──
-const overallStatus = computed<OverallStatus>(() => {
-  if (items.value.length === 0) return 'operational'
-  for (const it of items.value) {
-    if (it.primary_status === 'failed' || it.primary_status === 'error') return 'degraded'
-    if (it.primary_status !== STATUS_OPERATIONAL) return 'degraded'
-  }
-  return 'operational'
+const overallStatus = computed<OverallStatus | null>(() => {
+  if (loading.value || loadFailed.value || !items.value.length) return null
+  return items.value.every(item => item.primary_status === STATUS_OPERATIONAL) ? 'operational' : 'degraded'
 })
 
 const detailTitle = computed(() => {
@@ -91,14 +97,20 @@ async function reload(silent = false) {
   if (abortController) abortController.abort()
   const ctrl = new AbortController()
   abortController = ctrl
-  if (!silent) loading.value = true
+  if (!silent) {
+    loading.value = true
+    loadFailed.value = false
+  }
   try {
     const res = await listChannelMonitorViews({ signal: ctrl.signal })
     if (ctrl.signal.aborted || abortController !== ctrl) return
     items.value = res.items || []
+    loadFailed.value = false
   } catch (err: unknown) {
+    if (ctrl.signal.aborted || abortController !== ctrl) return
     const e = err as { name?: string; code?: string }
     if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
+    loadFailed.value = true
     appStore.showError(extractApiErrorMessage(err, t('channelStatus.loadError')))
   } finally {
     if (abortController === ctrl) {

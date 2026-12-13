@@ -60,12 +60,11 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).not.toContain('modal-content')
   })
 
-  it('MetricCell uses stat-card utility', () => {
+  it('MetricCell composes the shared console summary and keeps health states', () => {
     const src = read('features/channel-monitor-v2/MetricCell.vue')
-    expect(src).toContain('stat-card')
-    expect(src).toContain('stat-label')
-    expect(src).toContain('stat-value')
-    expect(src).toContain('rounded-3xl')
+    expect(src).toContain('@/features/sources/console/metrics/MetricCell.vue')
+    expect(src).toContain('stateClass')
+    expect(read('views/user/ChannelStatusV2View.vue')).toContain('<MetricGrid')
   })
 
   it('MonitorTrendChart uses Ops chart shell tokens', () => {

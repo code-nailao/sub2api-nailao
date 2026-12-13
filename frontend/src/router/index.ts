@@ -775,12 +775,8 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   scrollBehavior(_to, _from, savedPosition) {
-    // Scroll to saved position when using browser back/forward
-    if (savedPosition) {
-      return savedPosition
-    }
-    // Scroll to top for new routes
-    return { top: 0 }
+    // Do not inherit the document's smooth scrolling across page changes.
+    return { ...(savedPosition ?? { top: 0 }), behavior: 'instant' }
   }
 })
 

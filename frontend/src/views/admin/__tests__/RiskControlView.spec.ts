@@ -457,6 +457,10 @@ describe('admin RiskControlView', () => {
 
     await flushPromises()
 
+    const overview = wrapper.get('.metric-grid')
+    expect(overview.findAll('.metric-cell')).toHaveLength(4)
+    expect(overview.text()).toContain('admin.riskControl.overview.status')
+    expect(overview.text()).toContain('admin.riskControl.overview.currentFilter')
     expect(wrapper.text()).toContain('admin.riskControl.workerStatusHint')
     expect(wrapper.text()).not.toContain('admin.riskControl.preBlockSyncStatus')
     expect(wrapper.text()).toContain('admin.riskControl.records')

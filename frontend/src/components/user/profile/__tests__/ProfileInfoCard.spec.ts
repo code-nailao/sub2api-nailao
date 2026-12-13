@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
+import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
+import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
 import type { User } from '@/types'
 
 vi.mock('vue-router', () => ({
@@ -184,6 +186,28 @@ describe('ProfileInfoCard', () => {
     })
 
     expect(wrapper.text()).not.toContain('legacy-user@wechat-connect.invalid')
+  })
+
+  it('keeps the three compact metrics in place and distinguishes missing profile data from zero', async () => {
+    const wrapper = mount(ProfileInfoCard, {
+      props: { user: null },
+      global: { stubs: { Icon: true } }
+    })
+    const grid = wrapper.getComponent(MetricGrid)
+    expect(grid.props()).toMatchObject({ columns: 3, compact: true })
+    const values = () => grid.findAllComponents(MetricCell).map(cell => cell.props('value'))
+    expect(values()).toEqual(['—', '—', '—'])
+
+    const user = createUser()
+    await wrapper.setProps({ user })
+    const joined = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short' })
+      .format(new Date(user.created_at))
+    expect(grid.get('[data-testid="profile-overview-metric-balance"]').text()).toContain(`$${user.balance.toFixed(2)}`)
+    expect(grid.get('[data-testid="profile-overview-metric-concurrency"]').text()).toContain(String(user.concurrency))
+    expect(grid.get('[data-testid="profile-overview-metric-member-since"]').text()).toContain(joined)
+
+    await wrapper.setProps({ user: createUser({ balance: 0, concurrency: 0, created_at: '' }) })
+    expect(values()).toEqual(['$0.00', 0, '-'])
   })
 
   it('renders the approved overview hero and two-column content shell', () => {

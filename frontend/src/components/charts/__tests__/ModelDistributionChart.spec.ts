@@ -313,12 +313,17 @@ describe('ModelDistributionChart', () => {
       'Others',
     ])
     expect(chartData.datasets[0].data).toEqual([12, 8, 0, 10])
-    expect(chartData.datasets[0].backgroundColor[0]).toBe('#3b82f6')
+    expect(chartData.datasets[0].backgroundColor[0]).toBe('#79b8e5')
     expect(chartData.datasets[0].backgroundColor[3]).toBe('#94a3b8')
     expect(chartData.datasets[0].backgroundColor[3]).not.toBe(chartData.datasets[0].backgroundColor[0])
 
     const rows = wrapper.findAll('tbody tr')
     expect(rows).toHaveLength(4)
+    expect(rows[0].findAll('td[data-label]').map(cell => cell.attributes('data-label')))
+      .toEqual(['Requests', 'Tokens', 'Spend'])
+    await rows[0].trigger('click')
+    await rows[3].trigger('click')
+    expect(wrapper.emitted('ranking-click')).toEqual([[wrapper.props('rankingItems')![0]]])
     expect(rows[0].text()).toContain('alpha')
     expect(rows[0].text()).not.toContain('alpha@example.com')
     expect(rows[1].text()).toContain('beta@example.com')

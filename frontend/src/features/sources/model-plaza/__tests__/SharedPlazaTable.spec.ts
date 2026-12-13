@@ -89,6 +89,36 @@ function groupedRows() {
 }
 
 describe('shared PlazaModelTable', () => {
+  it('keeps copy, price units and the active offering together when searching and changing groups', async () => {
+    const name = `catalog/${'long-model-id-'.repeat(6)}preview`
+    const models = [model({ name, pricing_currency: 'CREDIT' }), model({ name: 'unrelated' })]
+    const wrapper = mount(ModelPlaza, {
+      props: {
+        initialScope: 'all',
+        response: { description: '', groups: [
+          group({ models }), group({ id: 2, name: 'Secondary', rate_multiplier: 0.25, models }),
+        ] },
+      },
+    })
+    const search = wrapper.get('input[type="text"]')
+    await search.setValue('preview')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    const row = () => wrapper.get('tbody tr')
+    const copy = () => row().get(`button[aria-label="复制模型 ID ${name}"]`)
+    expect(copy().classes()).toEqual(expect.arrayContaining(['h-11', 'w-11']))
+    expect(row().text()).toContain('余额 / 1M token')
+    expect(row().get('summary').text()).toContain('Secondary')
+    expect(row().findAll('td')[1].text()).toContain('$0.5')
+    await row().get('button[title="切到「Primary」的实付价"]').trigger('click')
+    expect(row().find('details').exists()).toBe(false)
+    expect(row().text()).toContain('Primary')
+    expect(row().findAll('td')[1].text()).toContain('$1')
+    await copy().trigger('click')
+    expect(wrapper.emitted('copy-model')).toEqual([[name]])
+    await wrapper.get('button[aria-label="清空搜索"]').trigger('click')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+  })
+
   it('aligns matching official tiers and keeps long-duration cache prices on their matching tier', () => {
     const tiered = model({
       pricing: pricing({ intervals: [
@@ -112,6 +142,12 @@ describe('shared PlazaModelTable', () => {
       props: { rows: buildPlazaRows([group({ models: [tiered] })], 'all') },
     })
     const cells = wrapper.get('tbody tr').findAll('td')
+    // Cards wrap the four columns into two rows, so each cell needs its own label and tier bounds.
+    expect(cells.slice(1, 5).map(cell => cell.get('span').text().replace(/\s/g, '')))
+      .toEqual(['输入', '输出', '缓存写入', '缓存读取'])
+    for (const cell of cells.slice(2, 5)) {
+      expect(cell.findAll('span.mr-1').map(label => label.text())).toEqual(['≤100K', '≤200K', '>200K'])
+    }
     const inputLines = cells[1].findAll(':scope > div')
     expect(inputLines.map((line) => line.get('span.mr-1').text())).toEqual(['≤100K', '≤200K', '>200K'])
     expect(inputLines.map((line) => line.get('span.font-semibold').text())).toEqual(['$1', '$2', '$3'])

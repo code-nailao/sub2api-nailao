@@ -98,6 +98,19 @@ describe('BulkEditAccountModal', () => {
     } as any)
   })
 
+  it('distinguishes selected accounts from the full filter preview in the scope notice', async () => {
+    const wrapper = mountModal()
+    expect(translate).toHaveBeenCalledWith('admin.accounts.bulkEdit.selectionInfo', { count: 2 })
+    await wrapper.setProps({ target: {
+      mode: 'filtered', filters: { status: 'active' }, previewCount: 9,
+      selectedPlatforms: ['openai'], selectedTypes: ['apikey']
+    } })
+    expect(translate).toHaveBeenCalledWith('admin.accounts.bulkEdit.filteredInfo', { count: 9 })
+    expect(wrapper.text()).not.toContain('admin.accounts.bulkEdit.selectionInfo')
+    expect(adminAPI.accounts.bulkUpdate).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it.each([
     ['restrict', false],
     ['allow', true]

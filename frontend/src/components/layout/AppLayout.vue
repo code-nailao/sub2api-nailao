@@ -1,5 +1,14 @@
 <template>
-  <div class="bg-gray-50 dark:bg-dark-950" :class="mode === 'default' ? 'min-h-screen' : 'h-dvh overflow-hidden'">
+  <div
+    class="bg-gray-50 dark:bg-dark-950"
+    :class="[
+      mode === 'default' ? 'min-h-screen' : 'h-dvh overflow-hidden',
+      {
+        'sources-console': consoleEnabled,
+        'admin-shell': isAdmin && mode !== 'studio-standalone'
+      }
+    ]"
+  >
     <!-- Background Decoration -->
     <div class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
 
@@ -24,8 +33,10 @@
 
 <script setup lang="ts">
 import '@/styles/onboarding.css'
+import '@/features/sources/console/console.css'
 import { computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores'
+import { useConsoleCorners } from '@/features/sources/console/useConsoleCorners'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
@@ -38,6 +49,8 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const isAdmin = computed(() => authStore.user?.role === 'admin')
+const consoleEnabled = computed(() => (isAdmin.value || !appStore.backendModeEnabled) && props.mode !== 'studio-standalone')
+useConsoleCorners(consoleEnabled)
 
 const { replayTour } = useOnboardingTour({
   storageKey: isAdmin.value ? 'admin_guide' : 'user_guide',

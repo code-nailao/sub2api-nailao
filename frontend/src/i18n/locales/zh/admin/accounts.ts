@@ -681,6 +681,9 @@ export default {
       bulkSchedulablePartial: '部分调度更新成功：成功 {success} 个，失败 {failed} 个',
       bulkSchedulableResultUnknown: '批量调度结果不完整，请稍后重试或刷新列表',
       bulkActions: {
+        editSelected: '更新所选',
+        editFiltered: '按筛选更新',
+        selectedAllShort: '已全选 {count}',
         selected: '已选择 {count} 个账号',
         selectedAll: '已选择全部 {count} 个账号',
         selectCurrentPage: '本页全选',
@@ -703,6 +706,7 @@ export default {
       },
       bulkEdit: {
         title: '批量编辑账号',
+        filteredInfo: '当前筛选匹配 {count} 个账号。提交时将更新所有符合筛选条件的账号，包括未勾选的账号。只更新勾选或填写的字段。',
         selectionInfo: '已选择 {count} 个账号。只更新您勾选或填写的字段，未勾选的字段保持不变。',
         baseUrlPlaceholder: 'https://api.anthropic.com 或 https://api.openai.com',
         baseUrlNotice: '适用于 API Key 账号及 Grok OAuth 账号的转发端点，留空则不修改',

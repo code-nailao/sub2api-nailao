@@ -2,7 +2,7 @@
   <section
     v-if="!unsupported && (loading || error || items.length > 0)"
     data-testid="pending-charges-notice"
-    class="card border-amber-200 p-4 dark:border-amber-700/50"
+    :class="loading && !items.length ? 'sr-only' : 'card border-amber-200 p-4 dark:border-amber-700/50'"
     :aria-labelledby="titleId"
     :aria-busy="loading"
   >

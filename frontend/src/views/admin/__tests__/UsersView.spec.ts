@@ -209,6 +209,23 @@ describe('admin UsersView', () => {
     vi.useRealTimers()
   })
 
+  it('keeps the normal toolbar mounted and inactive until the user clears the selection', async () => {
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const settings = wrapper.get('button[title="admin.users.columnSettings"]')
+    const toolbar = settings.element.parentElement!.parentElement!
+    expect(toolbar.hasAttribute('inert')).toBe(false)
+    await wrapper.get('[data-test="select-42"]').trigger('click')
+    expect(toolbar.hasAttribute('inert')).toBe(true)
+    expect(wrapper.get('[data-test="bulk-delete-users"]').attributes('aria-label')).toBe('admin.users.bulkDelete.action:1')
+    await wrapper.get('[data-test="clear-user-selection"]').trigger('click')
+    expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
+    expect(toolbar.hasAttribute('inert')).toBe(false)
+    expect(wrapper.find('[data-test="bulk-delete-users"]').exists()).toBe(false)
+    expect(deleteUser).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('cancels bulk deletion without deleting or clearing selected users', async () => {
     const wrapper = mountBulkDeleteView()
     await flushPromises()
