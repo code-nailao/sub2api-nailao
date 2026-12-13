@@ -267,6 +267,15 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	if policyModel == "" {
 		policyModel = reqModel
 	}
+	if cappedBody, changed, ceilingErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, policyModel, body); ceilingErr != nil {
+		if IsReasoningEffortPolicyDenied(ceilingErr) {
+			writeOpenAIReasoningEffortPolicyDeniedResponse(c, ceilingErr)
+		}
+		return nil, ceilingErr
+	} else if changed {
+		body = cappedBody
+		reasoningEffort = extractOpenAIReasoningEffortFromBody(body, policyModel, reqModel)
+	}
 	updatedBody, policyErr := s.applyOpenAIFastPolicyToBody(ctx, account, policyModel, body)
 	if policyErr != nil {
 		var blocked *OpenAIFastBlockedError
@@ -472,7 +481,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 
 		if reqStream && !upstreamRejectionJSONResponse(account, resp) {
-			result, handleErr := s.handleStreamingResponsePassthrough(ctx, resp, c, account, startTime, reqModel, upstreamPassthroughModel)
+			result, handleErr := s.handleStreamingResponsePassthrough(ctx, resp, c, account, startTime, reqModel, actualModel)
 			if result != nil && result.upstreamRejection != nil {
 				upstreamRejection = result.upstreamRejection
 				if handleErr != nil {
@@ -528,7 +537,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			imageCount = result.imageCount
 			imageOutputSizes = result.imageOutputSizes
 		} else {
-			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, upstreamPassthroughModel)
+			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, actualModel)
 			if result != nil && result.upstreamRejection != nil {
 				upstreamRejection = result.upstreamRejection
 				if handleErr != nil {
@@ -2491,15 +2500,19 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		lineStartsClientOutput := false
 		forceFlushFailedEvent := false
 		if data, ok := extractOpenAISSEDataLine(line); ok {
-			dataBytes := []byte(data)
+			// The line is an immutable string owned by this scan result.
+			upstreamLine := line
+			dataBytes := streamEventBytes(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
 			observer.ObserveOpenAI(dataBytes, rawEventType)
 			if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
-				if replacedData, replaced := extractOpenAISSEDataLine(line); replaced {
-					dataBytes = []byte(replacedData)
-					trimmedData = strings.TrimSpace(replacedData)
+				if line != upstreamLine {
+					if replacedData, replaced := extractOpenAISSEDataLine(line); replaced {
+						dataBytes = streamEventBytes(replacedData)
+						trimmedData = strings.TrimSpace(replacedData)
+					}
 				}
 			}
 			if normalizedData, normalized := normalizeOpenAIResponsesFunctionCallArguments(dataBytes); normalized {
@@ -2525,7 +2538,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					line = "data: " + string(restoredData)
 				}
 			}
-			eventType := effectiveOpenAISSEEventType(dataBytes, rawEventType)
+			eventType := rawEventType
+			if line != upstreamLine {
+				eventType = effectiveOpenAISSEEventType(dataBytes, rawEventType)
+			}
 			createdAtTracker.Observe(dataBytes, eventType)
 			if codexFailureTerminal && sawBareError && !sawResponseFailed && eventType != "response.failed" {
 				suppressCurrentEvent = true
@@ -2598,8 +2614,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 						}
 					}
 					if shouldFailover {
+						// The failover can outlive this handler and owns its payload.
 						return resultWithUsage(),
-							s.newOpenAIStreamFailoverErrorWithModel(c, account, true, upstreamRequestID, dataBytes, failedMessage, mappedModel, resp.Header)
+							s.newOpenAIStreamFailoverErrorWithModel(c, account, true, upstreamRequestID, bytes.Clone(dataBytes), failedMessage, mappedModel, resp.Header)
 					}
 					if !cyberHit && rejectionObserver.Evidence() == nil && !sawBareError {
 						if status, errType, errMsg, matched := applyOpenAIStreamFailedErrorPassthroughRule(c, account.Platform, dataBytes, failedMessage); matched {

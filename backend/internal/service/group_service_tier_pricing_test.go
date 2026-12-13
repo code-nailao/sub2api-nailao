@@ -225,6 +225,8 @@ func TestGroupTierCapabilitiesAndPriceCardScope(t *testing.T) {
 	}{
 		{"gpt-6-astra", true, true}, {"gpt-6", true, true}, {"openai/gpt-6.1-sol-max", true, true},
 		{"gpt-6-luna", true, false}, {"openai/gpt-6-luna-high", true, false},
+		{"gpt-6.3-astra", true, false}, {"openai/gpt-6.3-astra-max", true, false},
+		{"gpt-6.3-astra-2026-12-12", true, false}, {"gpt-6.3-astra-preview", false, false},
 		{"gpt-6-sol", false, false}, {"gpt-5.6-sol", false, false}, {"gpt-image-2", false, false},
 		{"gpt-6-luna-preview", false, false}, {"gpt-6.1-solitude", false, false},
 	} {
@@ -233,6 +235,62 @@ func TestGroupTierCapabilitiesAndPriceCardScope(t *testing.T) {
 		ultra := 6.0
 		err := checkPricesNotNegative(ChannelModelPricing{Models: []string{tc.model}, UltrafastMultiplier: &ultra})
 		require.Equal(t, !tc.ultra, err != nil, tc.model)
+	}
+}
+
+func TestGPT63GroupTierPolicyWithRelayBilling(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	requested := OpenAIFastTierUltrafast
+	account := &Account{
+		ID: 30, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"base_url": "https://relay.example/v1"},
+		Extra:       map[string]any{OpenAIIgnoreDefaultServiceTierDowngradeExtraKey: true},
+	}
+	body := []byte(`{"type":"response.create","model":"gpt-6.3-astra","service_tier":"ultrafast"}`)
+	settings := newOpenAIGatewayServiceWithSettings(t, &OpenAIFastPolicySettings{GroupTierPoliciesEnabled: true}).settingService
+	for _, tc := range []struct {
+		policy, wantTier string
+		multiplier       float64
+	}{
+		{GroupTierForceFast, OpenAIFastTierPriority, 2},
+		{GroupTierForceStandard, openAIStandardTier, 1},
+		{GroupTierForceUltrafast, "", 0},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			usage := &openAIRecordUsageLogRepoStub{inserted: true}
+			svc := newOpenAIRecordUsageServiceForTest(usage, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+			svc.settingService = settings
+			group := &Group{ID: 1, Platform: PlatformOpenAI, Status: StatusActive, Hydrated: true, OpenAIServiceTierPolicy: tc.policy}
+			ctx := context.WithValue(t.Context(), ctxkey.Group, group)
+			forwarded, err := svc.applyOpenAIFastPolicyToBody(ctx, account, model, body)
+			if tc.wantTier == "" {
+				require.ErrorContains(t, err, "Ultrafast is supported only")
+				return
+			}
+			require.NoError(t, err)
+			tier := gjson.GetBytes(forwarded, "service_tier").String()
+			require.Equal(t, tc.wantTier, tier)
+			ws, blocked, err := svc.applyOpenAIFastPolicyToWSResponseCreate(ctx, account, model, body)
+			require.NoError(t, err)
+			require.Nil(t, blocked)
+			require.Equal(t, tier, gjson.GetBytes(ws, "service_tier").String())
+			require.NoError(t, svc.RecordUsage(ctx, &OpenAIRecordUsageInput{
+				Result: &OpenAIForwardResult{
+					RequestID: "tier-" + tc.policy, Model: model, ServiceTier: &tier,
+					RequestedServiceTier: &requested, UpstreamResponseServiceTier: "default",
+					Usage: OpenAIUsage{InputTokens: 20, OutputTokens: 10},
+				},
+				APIKey: &APIKey{ID: 10}, User: &User{ID: 20}, Account: account,
+			}))
+			require.NotNil(t, usage.lastLog)
+			snapshot := usage.lastLog.BillingSnapshot
+			require.NotNil(t, snapshot)
+			require.Equal(t, &requested, snapshot.RequestedTier)
+			require.Equal(t, tc.wantTier, snapshot.ForwardedTier)
+			require.Equal(t, tc.wantTier, snapshot.BilledTier)
+			require.Equal(t, "default", snapshot.ObservedTier)
+			require.InDelta(t, tc.multiplier, snapshot.ChargedTierMultiplier, 1e-12)
+		})
 	}
 }
 

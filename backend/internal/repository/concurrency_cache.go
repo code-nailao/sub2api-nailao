@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -65,15 +66,10 @@ const (
 	legacyWaitSweepMarkerKey = "concurrency:startup:legacy_wait_sweep:v1"
 )
 
-var (
-	// acquireScript 使用有序集合计数并在未达上限时添加槽位
-	// 使用 Redis TIME 命令获取服务器时间，避免多实例时钟不同步问题
-	// KEYS[1] = 普通槽位键，KEYS[2] = 对应 Live 槽位键
-	// ARGV[1] = maxConcurrency
-	// ARGV[2] = TTL（秒）
-	// ARGV[3] = requestID
-	// 返回 {是否成功, Redis 当前秒}，Go 侧复用同一时间源写活跃索引，省去额外 TIME 往返。
-	acquireScript = redis.NewScript(`
+// acquireSlotLua uses the Redis clock to acquire or refresh an ordinary slot.
+// KEYS holds the ordinary and Live slot sets; ARGV holds the limit, TTL and
+// request ID. The reply contains the result and the Redis timestamp.
+const acquireSlotLua = `
 		-- Redis 3.2-4.x compat: opt into effects replication so redis.call('TIME')
 		-- replicates correctly. No-op on Redis 5.0+ (effects replication is default).
 		redis.replicate_commands()
@@ -109,7 +105,30 @@ var (
 		end
 
 		return {0, now}
-	`)
+	`
+
+// The combined script runs the same slot operation and makes the index write
+// best effort. A tagged string reports an index warning after a successful acquire.
+const acquireSlotWithIndexLua = `
+	local function acquireSlot()
+` + acquireSlotLua + `
+	end
+	local result = acquireSlot()
+	if result[1] == 1 then
+		local expireAt = result[2] + tonumber(ARGV[2])
+		if expireAt > 0 then
+			local indexed = redis.pcall('ZADD', KEYS[3], expireAt, ARGV[4])
+			if type(indexed) == 'table' then
+				return 'INDEX ' .. indexed.err
+			end
+		end
+	end
+	return result[1]
+`
+
+var (
+	acquireScript        = redis.NewScript(acquireSlotLua)
+	acquireSlotWithIndex = redis.NewScript(acquireSlotWithIndexLua)
 
 	// getCountScript 统计有序集合中的槽位数量并清理过期条目
 	// 使用 Redis TIME 命令获取服务器时间
@@ -700,20 +719,46 @@ func runScriptInt64Pair(ctx context.Context, rdb *redis.Client, script *redis.Sc
 	return first, second, nil
 }
 
-// Account slot operations
-
-func (c *concurrencyCache) AcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int, requestID string) (bool, error) {
-	key := accountSlotKey(accountID)
-	// 时间戳在 Lua 脚本内使用 Redis TIME 命令获取，确保多实例时钟一致
-	result, now, err := runScriptInt64Pair(ctx, c.rdb, acquireScript, []string{key, liveAccountSlotKey(accountID)}, maxConcurrency, c.slotTTLSeconds, requestID)
+func (c *concurrencyCache) acquireSlotAndTouchIndex(ctx context.Context, spec slotIndexSpec, id int64, liveKey string, maxConcurrency int, requestID string) (bool, error) {
+	slotKey := spec.slotKey(id)
+	if id > 0 {
+		reply, err := acquireSlotWithIndex.Run(ctx, c.rdb, []string{slotKey, liveKey, spec.indexKey},
+			maxConcurrency, c.slotTTLSeconds, requestID, strconv.FormatInt(id, 10)).Result()
+		if err == nil {
+			switch result := reply.(type) {
+			case int64:
+				return result == 1, nil
+			case string:
+				if warning, ok := strings.CutPrefix(result, "INDEX "); ok {
+					logger.LegacyPrintf("repository.concurrency", "Warning: touch active index %s for %d failed: %s", spec.indexKey, id, warning)
+					return true, nil
+				}
+			}
+			return false, fmt.Errorf("unexpected Redis slot acquisition reply type %T", reply)
+		}
+		// Keep go-redis' existing retries of the same request ID. An unknown
+		// result must not trigger another attempt through the old script.
+		// Redis errors raised during a script include a script location.
+		rejected := redis.HasErrorPrefix(err, "CROSSSLOT ") || redis.HasErrorPrefix(err, "NOPERM ") ||
+			redis.HasErrorPrefix(err, "unknown command 'eval")
+		if !rejected || strings.Contains(err.Error(), "script:") {
+			return false, err
+		}
+	}
+	result, now, err := runScriptInt64Pair(ctx, c.rdb, acquireScript, []string{slotKey, liveKey}, maxConcurrency, c.slotTTLSeconds, requestID)
 	if err != nil {
 		return false, err
 	}
 	if result == 1 {
-		// 成功占槽后标记活跃账号，后台清理即可从索引定位候选账号。
-		c.touchActiveIndexAt(ctx, accountActiveIndexKey, accountID, now+int64(c.slotTTLSeconds))
+		c.touchActiveIndexAt(ctx, spec.indexKey, id, now+int64(c.slotTTLSeconds))
 	}
 	return result == 1, nil
+}
+
+// Account slot operations
+
+func (c *concurrencyCache) AcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int, requestID string) (bool, error) {
+	return c.acquireSlotAndTouchIndex(ctx, accountSlotIndex, accountID, liveAccountSlotKey(accountID), maxConcurrency, requestID)
 }
 
 func (c *concurrencyCache) ReleaseAccountSlot(ctx context.Context, accountID int64, requestID string) error {
@@ -802,17 +847,7 @@ func (c *concurrencyCache) GetAccountConcurrencyBatch(ctx context.Context, accou
 // User slot operations
 
 func (c *concurrencyCache) AcquireUserSlot(ctx context.Context, userID int64, maxConcurrency int, requestID string) (bool, error) {
-	key := userSlotKey(userID)
-	// 时间戳在 Lua 脚本内使用 Redis TIME 命令获取，确保多实例时钟一致
-	result, now, err := runScriptInt64Pair(ctx, c.rdb, acquireScript, []string{key, liveUserSlotKey(userID)}, maxConcurrency, c.slotTTLSeconds, requestID)
-	if err != nil {
-		return false, err
-	}
-	if result == 1 {
-		// 成功占槽后标记活跃用户，避免启动清理依赖全量 SCAN。
-		c.touchActiveIndexAt(ctx, userActiveIndexKey, userID, now+int64(c.slotTTLSeconds))
-	}
-	return result == 1, nil
+	return c.acquireSlotAndTouchIndex(ctx, userSlotIndex, userID, liveUserSlotKey(userID), maxConcurrency, requestID)
 }
 
 func (c *concurrencyCache) ReleaseUserSlot(ctx context.Context, userID int64, requestID string) error {
