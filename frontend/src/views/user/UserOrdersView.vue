@@ -10,7 +10,7 @@
         </div>
         <div class="mb-2 ml-auto flex items-center gap-2 sm:mb-0">
           <Select v-if="tab === 'payments'" v-model="currentFilter" :options="statusFilters" class="w-36" :aria-label="t('payment.orders.status')" @change="handlePageChange(1)" />
-          <button type="button" @click="refreshHistory" :disabled="tab === 'payments' && loading" class="btn btn-secondary p-2.5" :title="t('common.refresh')">
+          <button type="button" @click="refreshHistory" :disabled="tab === 'payments' && loading" class="btn btn-secondary h-[42px] w-[42px] p-0" :title="t('common.refresh')">
             <Icon name="refresh" size="sm" :class="loading && tab === 'payments' ? 'animate-spin' : ''" />
           </button>
         </div>

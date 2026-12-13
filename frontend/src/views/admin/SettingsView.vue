@@ -13643,6 +13643,7 @@ watch(
 }
 
 .settings-save-dock {
-  @apply bottom-3 ml-auto flex w-fit items-center rounded-full;
+  @apply bottom-3 ml-auto flex w-fit items-center;
+  border-radius: min(calc(2 * var(--console-radius-card)), calc(var(--console-radius-action) + .375rem));
 }
 </style>

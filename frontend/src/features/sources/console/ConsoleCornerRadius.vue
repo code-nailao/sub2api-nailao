@@ -5,13 +5,13 @@ import Icon from '@/components/icons/Icon.vue'
 import {
   DEFAULT_CONSOLE_CORNER_RADIUS,
   MAX_CONSOLE_CORNER_RADIUS,
-  normalizeConsoleCornerRadius,
+  consoleCornerSizes,
 } from './cornerRadius'
 
 const { t } = useI18n()
 const model = defineModel<number>()
-const radius = computed(() => normalizeConsoleCornerRadius(model.value))
-const controlRadius = computed(() => Math.round(radius.value * 0.75))
+const sizes = computed(() => consoleCornerSizes(model.value))
+const radius = computed(() => sizes.value.card)
 
 function updateRadius(event: Event) {
   const input = event.target as HTMLInputElement
@@ -72,8 +72,8 @@ function finishEditing(event: Event) {
         <div class="text-xs tabular-nums text-gray-500 dark:text-gray-400">{{ radius }} px</div>
       </div>
       <span
-        data-test="radius-preview-button" :style="{ borderRadius: `${controlRadius}px` }"
-        class="shrink-0 bg-primary-500 px-3 py-2 text-xs font-medium text-white"
+        data-test="radius-preview-button" :style="{ borderRadius: `${sizes.action}px` }"
+        class="inline-flex h-[42px] shrink-0 items-center bg-primary-500 px-3 text-sm font-medium text-white"
       >{{ t('admin.settings.consoleCornerRadius.button') }}</span>
     </div>
   </section>

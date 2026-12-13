@@ -1,18 +1,11 @@
 <script lang="ts">
 // A route change remounts AppLayout. Keep the timing, never the amounts.
 let lastActivation = -Infinity
-let arrivalShown = false
-
-function isSiteEntry() {
-  const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
-  if (navigation && navigation.type !== 'navigate') return false
-  return !document.referrer || new URL(document.referrer).origin !== location.origin
-}
 </script>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useIntersectionObserver } from '@vueuse/core'
+import BalanceLights from './BalanceLights.vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { formatHeaderMoney } from './navigation'
@@ -22,31 +15,13 @@ const props = defineProps<{ userId: number; balance: number; frozen: number; ord
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t } = useI18n()
 const today = useTodayCost(() => props.userId, () => props.balance, () => props.usage)
-const start = performance.now()
-const phase = `${-start}ms`
 const feedbackDuration = 760
 const press = ref(0)
-const elapsed = ref(start - lastActivation)
-const halo = ref<HTMLElement>()
-const arriving = ref(false)
-
-// The sidebar is already mounted off screen on phones. Wait for the first
-// visible balance, once per document, even if the layout remounts on every route.
-if (!arrivalShown && isSiteEntry()) {
-  const { stop } = useIntersectionObserver(halo, entries => {
-    if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .75)) return
-    stop()
-    if (arrivalShown) return
-    arrivalShown = true
-    arriving.value = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  }, { threshold: .75 })
-}
+const elapsed = ref(performance.now() - lastActivation)
 
 function activate() {
   if (!props.orders) return
-  arrivalShown = true
   lastActivation = performance.now()
-  arriving.value = false
   press.value++
   elapsed.value = 0
   emit('navigate', '/orders')
@@ -63,12 +38,9 @@ function activate() {
     @click="activate"
   >
     <span v-if="orders" class="sr-only">{{ t('nav.myOrders') }}</span>
-    <span v-if="orders" ref="halo" class="balance-halo" aria-hidden="true" :style="{ '--breath-delay': phase }" />
-    <span v-if="orders && arriving" class="balance-welcome" aria-hidden="true"
-      @animationend="arriving = false" @animationcancel="arriving = false" />
+    <BalanceLights v-if="orders" placement="sidebar" :pressed="elapsed < feedbackDuration" />
     <span v-if="orders && elapsed < feedbackDuration" :key="press" class="balance-flash" aria-hidden="true"
       @animationend.self="elapsed = feedbackDuration" @animationcancel.self="elapsed = feedbackDuration" />
-    <span v-if="orders" class="balance-trail" aria-hidden="true" :style="{ '--orbit-delay': phase }" />
     <dl>
       <dt>{{ t(frozen > 0 ? 'common.availableBalance' : 'common.balance') }}</dt><dd>{{ formatHeaderMoney(balance) }}</dd>
       <template v-if="usage">

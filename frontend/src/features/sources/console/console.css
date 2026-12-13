@@ -194,14 +194,24 @@ html[data-theme-color="ink"] .sources-console :is(.input, .select-trigger, .btn-
     background: var(--console-rail);
   }
 }
-.sources-console :is(.btn, .input, .select-trigger) { border-radius: var(--console-radius-control); box-shadow: none; }
+/* Standard form controls are taller than navigation and inline actions. */
+.sources-console :is(.btn, .input, button.select-trigger):where(:not(.rounded-full)) {
+  border-radius: var(--console-radius-action);
+  box-shadow: none;
+}
+.sources-console :is(.btn, .input):is(.btn-sm, .btn-icon, .h-8, .h-9):where(:not(.rounded-full)),
+.sources-console .page-size-select .select-trigger { border-radius: var(--console-radius-control); }
+.sources-console .console-toolbar .date-picker-trigger,
+.sources-console :is(.layout-section-fixed, .console-toolbar) .btn:where(:not(.btn-sm, .btn-icon, .btn-md, .h-8, .h-9, .rounded-full)),
+.sources-console select.input:where(:not(.h-8, .h-9)) { min-height: 2.625rem; }
 @media (max-width: 767px) {
   .sources-console .sidebar-nav .sidebar-link { height: 44px; }
   .sources-console .group\/endpoint > code { overflow-wrap: anywhere; }
   .sources-console :has(> .group\/endpoint) > span { flex-shrink: 0; }
 }
+.sources-console .console-toolbar .date-picker-trigger { border-radius: var(--console-radius-action); }
 .sources-console .btn-secondary { border-color: var(--console-line); }
-.sources-console :is(a, button, input, [tabindex]):focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
+.sources-console :is(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
 
 .sources-console :is(.btn-primary, .btn-primary:hover) { background-image: none; }
 .sources-console .btn-primary { background-color: var(--sources-button-from); color: var(--sources-button-foreground); }
@@ -300,20 +310,20 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
 /* The two moving highlights sit above a separate, gently breathing sidebar rim. */
 a.console-balance, a.console-wallet {
   --shine: var(--color-primary-500);
+  --halo-edge: color-mix(in srgb, var(--shine) 72%, var(--console-muted));
+  --halo-light: color-mix(in srgb, var(--shine) 30%, transparent);
   --ink: color-mix(in srgb, var(--color-primary-700) 64%, var(--console-strong));
 }
 .dark :is(a.console-balance, a.console-wallet) { --ink: var(--color-primary-300); }
 a.console-balance {
   --trail-radius: var(--console-radius-card);
   --trail-width: 120px;
-  --halo-edge: color-mix(in srgb, var(--shine) 72%, var(--console-muted));
-  --halo-light: color-mix(in srgb, var(--shine) 30%, transparent);
   position: relative;
   border-color: color-mix(in srgb, var(--shine) 15%, var(--console-line));
   box-shadow: 0 1px 2px rgb(0 0 0 / .03);
   transition: background-color .2s ease, color .2s ease;
 }
-.dark a.console-balance {
+.dark :is(a.console-balance, a.console-wallet) {
   --halo-edge: color-mix(in srgb, white 78%, var(--shine));
   --halo-light: color-mix(in srgb, var(--halo-edge) 38%, transparent);
 }
@@ -344,6 +354,8 @@ a.console-balance:active { background-color: color-mix(in srgb, var(--shine) 10%
 }
 .dark .balance-welcome { --halo-light: color-mix(in srgb, white 33%, transparent); }
 .balance-halo { opacity: .74; }
+.console-wallet .balance-halo { opacity: .55; }
+.console-wallet:is(:hover, :focus-visible) .balance-halo { opacity: .8; }
 .balance-halo::before { content: ''; inset: 0; opacity: .36; }
 a.console-balance:is(:hover, :focus-visible, [aria-current="page"]) .balance-halo { opacity: 1; }
 .balance-trail { display: none; }
