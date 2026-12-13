@@ -134,6 +134,7 @@ vi.mock("@/stores", () => ({
 vi.mock("@/stores/adminSettings", () => ({
   useAdminSettingsStore: () => ({
     fetch: adminSettingsFetch,
+    setAdminSidebarOrderLocal: vi.fn(),
   }),
 }));
 
@@ -869,10 +870,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(updateSettings).toHaveBeenCalledTimes(1);
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      console_corner_radius: 0,
-      billing_menu_order: order,
-    }));
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ console_corner_radius: 0 }));
+    expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("billing_menu_order");
     expect(fetchPublicSettings).toHaveBeenCalledTimes(1);
     expect(fetchPublicSettings).toHaveBeenCalledWith(true);
     expect(adminSettingsFetch).toHaveBeenCalledTimes(1);
@@ -908,35 +907,61 @@ describe("admin SettingsView payment visible method controls", () => {
       await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
       await wrapper.get("form").trigger("submit");
       await flushPromises();
-      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-        console_corner_radius: 8, compact_home_enabled: true,
-      }));
+      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ compact_home_enabled: true }));
+      const saved = updateSettings.mock.calls[0][0];
+      for (const key of ["console_corner_radius", "console_theme_color", "user_sidebar_order", "admin_sidebar_order", "custom_menu_items"]) {
+        expect(saved).not.toHaveProperty(key);
+      }
       wrapper.unmount();
     },
   );
 
-  it("loads the saved billing order, submits the new order and shows it on the next settings load", async () => {
+  it("saves just the edited appearance fields, including an explicit false, and keeps the site preview local", async () => {
+    const adminOrder = { sections: ["adminResources", "adminCore"] };
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, console_theme_mode: "dark", admin_sidebar_order: adminOrder });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get("#settings-tab-appearance").trigger("click");
+    const panel = wrapper.get('[data-test="site-appearance"]');
+    expect(panel.get<HTMLInputElement>('input[value="dark"]').element.checked).toBe(true);
+    await panel.get('input[value="ink"]').setValue();
+    await panel.get('input[value="system"]').setValue();
+    await panel.get('[data-testid="console-theme-customizable-toggle"]').setValue(false);
+    expect(updateSettings).not.toHaveBeenCalled();
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith({
+      console_theme_color: "ink", console_theme_mode: "system", console_theme_customizable: false,
+    });
+    expect(fetchPublicSettings).toHaveBeenCalledWith(true);
+    wrapper.unmount();
+  });
+
+  it("loads legacy billing order in the unified editor and saves user and admin orders independently", async () => {
     const initial = ["orders", "purchase", "redeem", "vouchers"];
     getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: initial });
     const wrapper = mountView();
     await flushPromises();
-    const selector = '[data-test="billing-menu-order"]';
-    expect(wrapper.get(`${selector} p`).text()).toMatch(/^nav.myOrders/);
-    await wrapper.get(`${selector} button`).trigger("click");
-    const row = document.querySelector<HTMLElement>('[data-test="billing-sort-list"] li')!;
-    row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await wrapper.get("#settings-tab-appearance").trigger("click");
+    await wrapper.get('[data-test="sidebar-order-user"]').trigger("click");
+    const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-sort-section="billing"] [data-sort-item]'));
+    expect(rows()[0].dataset.sortItem).toBe("/orders");
+    rows()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     await flushPromises();
-    document.querySelector<HTMLButtonElement>('[data-test="billing-sort-apply"]')!.click();
+    document.querySelector<HTMLButtonElement>('[data-test="sidebar-order-apply"]')!.click();
     await flushPromises();
-    await wrapper.find("form").trigger("submit.prevent");
+    await wrapper.get("form").trigger("submit");
     await flushPromises();
     const saved = updateSettings.mock.calls[0][0];
     expect(saved.billing_menu_order).toEqual(["purchase", "orders", "redeem", "vouchers"]);
+    expect(saved.user_sidebar_order.items.billing.slice(0, 2)).toEqual(["/purchase", "/orders"]);
+    expect(saved).not.toHaveProperty("admin_sidebar_order");
     wrapper.unmount();
-    getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: saved.billing_menu_order });
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, ...saved });
     const reopened = mountView();
     await flushPromises();
-    expect(reopened.get(`${selector} p`).text()).toMatch(/^nav.recharge → nav.myOrders/);
+    await reopened.get('[data-test="sidebar-order-user"]').trigger("click");
+    expect(rows()[0].dataset.sortItem).toBe("/purchase");
     reopened.unmount();
   });
 
@@ -949,6 +974,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
     await flushPromises();
 
+    await wrapper.get("#settings-tab-appearance").trigger("click");
     const toggles = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-hide-open-button"]');
     expect(toggles.map(toggle => toggle.element.checked)).toEqual([false, true]);
     await toggles[0].setValue(true);
@@ -956,12 +982,12 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+    expect(updateSettings).toHaveBeenCalledWith({
       custom_menu_items: [
         { ...menuItems[0], hide_open_button: true },
         { ...menuItems[1], hide_open_button: false },
       ],
-    }));
+    });
     wrapper.unmount();
   });
 

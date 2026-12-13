@@ -7,11 +7,20 @@
     <script nonce="__CSP_NONCE_VALUE__">
       // Match the saved mode before styles and deferred modules can paint an empty page.
       (() => {
-        let mode
+        const settings = window.__APP_CONFIG__ || {}
+        let mode = settings.console_theme_mode
+        let color = settings.console_theme_color
         try {
-          mode = localStorage.getItem('theme')
-          if (localStorage.getItem('theme-color') === 'ink') document.documentElement.dataset.themeColor = 'ink'
-        } catch { /* use system preference */ }
+          const owner = localStorage.getItem('sources:appearance-owner')
+          const user = JSON.parse(localStorage.getItem('auth_user') || 'null')
+          if ((!owner || owner === String(user?.id)) && (settings.console_theme_customizable !== false || user?.role === 'admin')) {
+            const saved = localStorage.getItem('theme')
+            if (saved === 'light' || saved === 'dark') mode = saved
+            else if (localStorage.getItem('sources:personal-appearance') === 'system') mode = 'system'
+            color = localStorage.getItem('theme-color') || color
+          }
+        } catch { /* use site defaults */ }
+        if (color === 'ink') document.documentElement.dataset.themeColor = 'ink'
         document.documentElement.classList.toggle('dark', mode === 'dark' ||
           (mode !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches))
       })()

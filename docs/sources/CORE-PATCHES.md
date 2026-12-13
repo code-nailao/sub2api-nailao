@@ -98,15 +98,17 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `types/index.ts`、`stores/app.ts`、`api/admin/settings.ts`、`i18n/locales/{zh,en}/dashboard.ts`、`i18n/locales/{zh,en}/admin/settings.ts`：类型、默认值和文案。
 - 不改 `/groups/available`、分组可见与授权、密钥绑定校验、网关和计费；无数据库迁移，不改 Ent。
 
-### 品牌与本地主题
+### 品牌与账号主题
 
-标签：`brand_build`、`brand_palette`、`local_theme_preferences`。
+`brand_build`、`brand_palette`、`local_theme_preferences` 关联共享色板、浏览器缓存与同源同步。`console_appearance_preferences` 关联站点默认外观、普通用户个性化开关与登录用户偏好。管理员设置沿用原有权限、审计和公开设置注入。个人偏好复用已有用户鉴权，仅在独立新增的 `sources_user_appearance` 表按账号保存主题色与明暗模式。详见 [主题偏好](THEME-PREFERENCES.md)。
 
-`extensions/sources-brand/tokens.mjs` 提供潮汐蓝、墨黑和原有八套色板及 CSS 变量，`appearance.ts` 管理本地偏好与同源同步；Vue 订阅层和侧栏选择器在 `features/sources/`，原组件只保留小挂接。色板由浏览器保存。详见 [THEME-PREFERENCES](THEME-PREFERENCES.md)。
+### 侧栏与搜索顺序
+
+`console_sidebar_order` 关联用户和管理区的分组、内置菜单、自定义项与二级菜单排序。`SidebarOrderEditor.vue` 替代原账单排序弹窗，继续兼容原四项顺序。公开设置不包含管理区顺序。前端只对权限和开关过滤后留下的入口排序，搜索和侧栏使用同一结果。外观页只提交变动字段，复用已有自定义链接校验。详见 [侧边栏排序](THEME-PREFERENCES.md#侧边栏排序)。
 
 ### 控制台圆角
 
-标签 `console_corner_radius` 关联管理员通用设置、公开设置和 HTML 注入。`sources_console_corner_radius.go` 校验像素值，独立更新时仅写该设置。`ConsoleCornerRadius.vue` 提供局部预览，和布局共用 `consoleCornerSizes` 换算卡片、标准控件、紧凑控件与内层选项的圆角。`useConsoleCorners.ts` 在控制台内应用卡片、控件和内层圆角，福利入口通过原外观消息同步。详见 [控制台圆角](THEME-PREFERENCES.md#控制台圆角)。
+标签 `console_corner_radius` 关联管理员外观与导航设置、公开设置和 HTML 注入。`sources_console_corner_radius.go` 校验像素值，独立更新时仅写该设置。`ConsoleCornerRadius.vue` 提供局部预览，和布局共用 `consoleCornerSizes` 换算卡片、标准控件、紧凑控件与内层选项的圆角。`useConsoleCorners.ts` 在控制台内应用卡片、控件和内层圆角，福利入口通过原外观消息同步。详见 [控制台圆角](THEME-PREFERENCES.md#控制台圆角)。
 
 ### 管理端列表操作
 

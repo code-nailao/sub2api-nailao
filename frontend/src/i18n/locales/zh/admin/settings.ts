@@ -4,6 +4,7 @@ export default {
       description: '管理注册、邮箱验证、默认值和 SMTP 设置',
       tabs: {
         general: '通用设置',
+        appearance: '外观与导航',
         agreement: '登录条款',
         features: '功能开关',
         security: '安全与认证',
@@ -761,9 +762,6 @@ export default {
         button: '按钮',
       },
       customMenu: {
-        billingOrder: '充值与账单排序',
-        billingHint: '拖动菜单项或用上下方向键调整顺序。应用后请保存系统设置，未启用的入口仍会隐藏。',
-        vouchers: '兑换码购买',
         title: '自定义菜单页面',
         description: '添加自定义 iframe 页面到侧边栏导航。每个页面可以设置为普通用户或管理员可见。',
         itemLabel: '菜单项 #{n}',

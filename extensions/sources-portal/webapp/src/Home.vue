@@ -609,6 +609,12 @@ const theme = appearance();
 const isDark = ref(theme.state.isDark);
 const unsubscribeTheme = theme.subscribe(state => { isDark.value = state.isDark; });
 onBeforeUnmount(unsubscribeTheme);
+// Only relay an explicit menu selection. Storage and system changes are read-only.
+if (window.parent !== window) {
+  onBeforeUnmount(theme.onChange(({ mode }) => {
+    if (mode) window.parent.postMessage({ type: "sources:home-mode", mode }, location.origin);
+  }));
+}
 const navbarScrolled = ref(false);
 const signinCardRef = ref<HTMLElement | null>(null);
 const calendarPressWrapRef = ref<HTMLElement | null>(null);

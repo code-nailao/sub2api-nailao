@@ -4,6 +4,7 @@
     <!-- iframe mode -->
     <iframe
       v-if="isHomeContentUrl"
+      ref="homeFrame"
       :src="homeContent.trim()"
       class="h-screen w-full border-0"
       allowfullscreen
@@ -481,7 +482,8 @@
 
 <script setup lang="ts">
 import ModeMenu from '../../../extensions/sources-brand/ModeMenu.vue'
-import { computed, onMounted } from 'vue'
+import { appearance, isColorMode } from '../../../extensions/sources-brand/appearance'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
@@ -532,11 +534,22 @@ const userInitial = computed(() => {
 // Current year for footer
 const currentYear = computed(() => new Date().getFullYear())
 
-// Toggle theme
+const homeFrame = ref<HTMLIFrameElement>()
+function onHomeMode(event: MessageEvent) {
+  const frame = homeFrame.value
+  if (!frame?.contentWindow || event.source !== frame.contentWindow || event.origin !== location.origin ||
+      event.data?.type !== 'sources:home-mode' || !isColorMode(event.data.mode)) return
+  // The configured homepage may also be an external site. Only our own Portal
+  // can relay selections to the signed-in account's appearance controller.
+  try {
+    if (new URL(frame.src).origin !== location.origin) return
+  } catch { return }
+  appearance().setMode(event.data.mode)
+}
 
-// Initialize theme
-
+onBeforeUnmount(() => window.removeEventListener('message', onHomeMode))
 onMounted(() => {
+  window.addEventListener('message', onHomeMode)
 
   // Check auth state
   authStore.checkAuth()

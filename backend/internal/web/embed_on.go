@@ -213,9 +213,12 @@ func (s *FrontendServer) injectSettings(settingsJSON []byte) []byte {
 	// The placeholder will be replaced with actual nonce at request time
 	script := []byte(`<script nonce="` + NonceHTMLPlaceholder + `">window.__APP_CONFIG__=` + string(settingsJSON) + `;</script>`)
 
-	// Inject before </head>
-	headClose := []byte("</head>")
-	result := bytes.Replace(s.baseHTML, headClose, append(script, headClose...), 1)
+	// Resolve site defaults before the nonce-protected first-paint theme script.
+	anchor := []byte(`<script nonce="` + NonceHTMLPlaceholder + `">`)
+	if !bytes.Contains(s.baseHTML, anchor) {
+		anchor = []byte("</head>")
+	}
+	result := bytes.Replace(s.baseHTML, anchor, append(script, anchor...), 1)
 
 	// Apply custom branding before the browser paints the static defaults.
 	result = injectSiteTitle(result, settingsJSON)

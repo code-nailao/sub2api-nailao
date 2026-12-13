@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="mode-picker" :class="{ sidebarMode: sidebar, compactMode: collapsed }" @keydown.esc.stop="close(true)" @focusout="onBlur">
+  <div v-if="customizable" ref="root" class="mode-picker" :class="{ sidebarMode: sidebar, compactMode: collapsed }" @keydown.esc.stop="close(true)" @focusout="onBlur">
     <button ref="trigger" type="button" :class="sidebar ? 'sidebar-link mode-trigger' : 'mode-trigger mode-button'"
       :aria-label="`${label}: ${labels[mode]}`" :title="labels[mode]" aria-haspopup="menu" :aria-expanded="open"
       @click="toggle" @keydown.up.prevent="show" @keydown.down.prevent="show">
@@ -23,7 +23,11 @@ const controller = appearance()
 const modes: ColorMode[] = ['light','dark','system']
 const icons = { light:'sun', dark:'moon', system:'monitor' }
 const mode = ref(controller.state.mode)
-const off = controller.subscribe(value => { mode.value = value.mode })
+const customizable = ref(true)
+const off = controller.subscribe(value => {
+  mode.value = value.mode
+  customizable.value = value.customizable !== false
+})
 const english = computed(() => props.locale?.startsWith('en'))
 const label = computed(() => english.value ? 'Appearance' : '外观')
 const labels = computed(() => english.value

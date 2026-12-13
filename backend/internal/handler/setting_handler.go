@@ -123,6 +123,11 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		BillingMenuOrder:        settings.BillingMenuOrder,
 		ConsoleCornerRadius:     settings.ConsoleCornerRadius,
 
+		ConsoleThemeColor:        settings.ConsoleThemeColor,
+		ConsoleThemeMode:         settings.ConsoleThemeMode,
+		ConsoleThemeCustomizable: settings.ConsoleThemeCustomizable,
+		UserSidebarOrder:         settings.UserSidebarOrder,
+
 		AffiliateEnabled: settings.AffiliateEnabled,
 
 		RiskControlEnabled: settings.RiskControlEnabled,

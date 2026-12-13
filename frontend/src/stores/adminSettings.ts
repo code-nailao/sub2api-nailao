@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { adminAPI } from '@/api'
-import type { CustomMenuItem } from '@/types'
+import type { CustomMenuItem, SidebarOrder } from '@/types'
 
 export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const loaded = ref(false)
@@ -50,12 +50,14 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const opsQueryModeDefault = ref(readCachedString('ops_query_mode_default_cached', 'auto'))
   const paymentEnabled = ref(readCachedBool('payment_enabled_cached', false))
   const customMenuItems = ref<CustomMenuItem[]>([])
+  const adminSidebarOrder = ref<SidebarOrder>({})
 
   async function fetch(force = false): Promise<void> {
     if (loaded.value && !force) return
     if (loading.value) return
 
     loading.value = true
+    const orderAtStart = adminSidebarOrder.value
     try {
       const [settings, paymentConfigResp] = await Promise.all([
         adminAPI.settings.getSettings(),
@@ -71,6 +73,10 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
       writeCachedString('ops_query_mode_default_cached', opsQueryModeDefault.value)
 
       customMenuItems.value = Array.isArray(settings.custom_menu_items) ? settings.custom_menu_items : []
+      // A settings save may have completed while this request was in flight.
+      if (adminSidebarOrder.value === orderAtStart) {
+        adminSidebarOrder.value = settings.admin_sidebar_order ?? {}
+      }
 
       paymentEnabled.value = paymentConfigResp.data?.enabled ?? false
       writeCachedBool('payment_enabled_cached', paymentEnabled.value)
@@ -82,6 +88,10 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     } finally {
       loading.value = false
     }
+  }
+
+  function setAdminSidebarOrderLocal(order: SidebarOrder) {
+    adminSidebarOrder.value = order
   }
 
   function setOpsMonitoringEnabledLocal(value: boolean) {
@@ -140,7 +150,9 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     opsQueryModeDefault,
     paymentEnabled,
     customMenuItems,
+    adminSidebarOrder,
     fetch,
+    setAdminSidebarOrderLocal,
     setOpsMonitoringEnabledLocal,
     setOpsRealtimeMonitoringEnabledLocal,
     setPaymentEnabledLocal,

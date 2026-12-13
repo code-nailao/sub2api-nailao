@@ -642,10 +642,12 @@
         "monitor_timing",
         "payment_usdt_network_checkout_pause",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "54465d6d37a14d4a202b5af5e73e676a23ee7cb7de53e68e711baa73f9ac666a",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Returns the recommended-group settings in the admin settings read. Reads the saved per-network USDT checkout pauses separately from the legacy provider selection list. Returns the stored billing menu order to administrators. Returns the site console corner radius in administrator settings."
+      "sha256": "4efb307155ccdd00714ecde32d3016a750b26872523c4300c73b2bef9d1a33c1",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Returns the recommended-group settings in the admin settings read. Reads the saved per-network USDT checkout pauses separately from the legacy provider selection list. Returns the stored billing menu order to administrators. Returns the site console corner radius in administrator settings. Returns the site theme policy and both sidebar orders to the administrator settings editor."
     },
     {
       "path": "backend/internal/handler/admin/setting_handler_audit.go",
@@ -654,10 +656,12 @@
         "model_plaza_cn_note",
         "monitor_timing",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "968f3aac9d67345c3e8202a0a6ec4e71656ac808b38fa9dce9be2208217d44ed",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Records changes to the recommended-group settings in the settings audit keys. Reports changes of the billing menu order field in the settings audit. Reports changes to the site console corner radius by key."
+      "sha256": "dadc44a8dc5267059ff73edcb2786390f7e96030855d6e55dc3782496767fd00",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Records changes to the recommended-group settings in the settings audit keys. Reports changes of the billing menu order field in the settings audit. Reports changes to the site console corner radius by key. Reports changes to the default palette, mode, customization policy and each sidebar order by field name."
     },
     {
       "path": "backend/internal/handler/admin/setting_handler_group_tier_test.go",
@@ -691,10 +695,12 @@
         "monitor_timing",
         "payment_usdt_network_checkout_pause",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "d711de5089f3769cdf92d0cd61927b7aa7252da86e94045f0b3b6323799920d7",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Accepts the recommended-group settings as optional fields: omitted or null keeps the stored value, an empty list or string clears it, and the list is normalized on write. Saves and returns the optional USDT new-order pause list; omission retains the current list and an empty list clears it. Handles the optional billing order field, preserving the previous setting for older clients and returning the updated order. Accepts a bounded integer corner radius. Missing or null values retain prior settings. A radius-only update preserves unrelated legacy settings, and mixed saves return the updated value."
+      "sha256": "7386c096315f81be5872f634ae70e7c47b52359bbd80b1bbd171563243030791",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Accepts the recommended-group settings as optional fields: omitted or null keeps the stored value, an empty list or string clears it, and the list is normalized on write. Saves and returns the optional USDT new-order pause list; omission retains the current list and an empty list clears it. Handles the optional billing order field, preserving the previous setting for older clients and returning the updated order. Accepts a bounded integer corner radius. Missing or null values retain prior settings. A radius-only update preserves unrelated legacy settings, and mixed saves return the updated value. Validates and merges partial presentation updates through the existing settings and audit flow without rewriting unrelated settings."
     },
     {
       "path": "backend/internal/handler/admin/sources_openai_manual_refresh_test.go",
@@ -869,10 +875,12 @@
         "monitor_timing",
         "payment_usdt_network_checkout_pause",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "e8f03e38ae7ae67febecc3df66fa3a60a27ecda88ad3909dd938753cc6e8c611",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin and public settings DTOs. Projects the saved USDT checkout pause list to administrators. Adds the presentation-only order field to public and administrator settings responses. Exposes the presentation radius as a numeric setting to administrators and read-only public clients."
+      "sha256": "9c9588bb81d1fb6b238922eb571814c1737b355924d7097213850b03ce1205dd",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin and public settings DTOs. Projects the saved USDT checkout pause list to administrators. Adds the presentation-only order field to public and administrator settings responses. Exposes the presentation radius as a numeric setting to administrators and read-only public clients. Adds site theme policy and user order to settings responses, with management order restricted to the administrator response."
     },
     {
       "path": "backend/internal/handler/dto/types.go",
@@ -1104,10 +1112,12 @@
       "features": [
         "key_recommended_groups",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "3db0a6de66c9a2d3331059619ad8c69b7e5fd2be9fb00155c48b2dadd24e1a84",
-      "reason": "Maps the recommended-group fields into the public settings response. Returns billing navigation order through the existing public settings endpoint. Serves the current site radius in the public settings response."
+      "sha256": "58d080a3fbebb3766bb1b63ae26c1df5203500fc1ebed5934eb8698b0290f41a",
+      "reason": "Maps the recommended-group fields into the public settings response. Returns billing navigation order through the existing public settings endpoint. Serves the current site radius in the public settings response. Publishes only site theme policy and user-facing navigation order through public settings."
     },
     {
       "path": "backend/internal/handler/sources_media_engine.go",
@@ -2301,10 +2311,12 @@
         "key_recommended_groups",
         "key_anthropic_cache_ttl",
         "console_corner_radius",
-        "user_console_navigation_and_keys"
+        "user_console_navigation_and_keys",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "0901089f74c557d6e99d269f1835bb54a09fa7cefb7f7d834f52a453083b7e07",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. The API contract snapshot includes the deliberate added fields. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings golden contract. Covers the additive Key cache TTL response field and the inherit default in creation and paginated API contracts. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Verifies zero and default radii in settings contracts and accounts for the previously registered billing menu order in both expected responses."
+      "sha256": "8d1b0085440b17cdaf368a352a201bac05cec575665a7635e86455dc9edddd23",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. The API contract snapshot includes the deliberate added fields. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings golden contract. Covers the additive Key cache TTL response field and the inherit default in creation and paginated API contracts. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Verifies zero and default radii in settings contracts and accounts for the previously registered billing menu order in both expected responses. Pins theme defaults, explicit overrides and the role-specific sidebar order response shapes."
     },
     {
       "path": "backend/internal/server/middleware/api_key_auth.go",
@@ -2457,10 +2469,11 @@
       "path": "backend/internal/server/routes/user.go",
       "features": [
         "grok_content_rejection_billing",
-        "studio_conditional_key_name"
+        "studio_conditional_key_name",
+        "console_appearance_preferences"
       ],
-      "sha256": "3d8430b3c6cb0753d8367f075265cee135d4183d22a7d71e3ab688e20583c35b",
-      "reason": "Adds an owner-scoped endpoint that renames an API key only if its current name still matches, so the embedded Studio can label keys without racing other edits; credentials, group, quota and usage are untouched. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks."
+      "sha256": "aefc9b38a48bea08ec495092806fd9ce2da5eb2707bfb91965c17e3ad9465818",
+      "reason": "Adds an owner-scoped endpoint that renames an API key only if its current name still matches, so the embedded Studio can label keys without racing other edits; credentials, group, quota and usage are untouched. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Registers appearance reads and updates under the existing authenticated user group."
     },
     {
       "path": "backend/internal/service/account.go",
@@ -4315,10 +4328,12 @@
         "model_plaza_cn_note",
         "monitor_timing",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "42598432f662e04119f0b988280df5edfae93770ad31ec1d3d03f7e86956e6a9",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds defaults and parsing for the recommended-group settings. Defaults and decodes the billing navigation order in the system settings view. Initializes a missing console radius and parses the existing value without losing zero."
+      "sha256": "7700df2e92d8aa344b2788adb8c6f21f4f7c54d810d6101ffd5dbf7f31cb93ef",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds defaults and parsing for the recommended-group settings. Defaults and decodes the billing navigation order in the system settings view. Initializes a missing console radius and parses the existing value without losing zero. Normalizes site theme defaults and decodes saved user and administrator sidebar orders."
     },
     {
       "path": "backend/internal/service/setting_public.go",
@@ -4327,10 +4342,12 @@
         "model_plaza_cn_note",
         "monitor_timing",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "63ae01993c1f6e3ea2d6a40d921528d291e23c27c00bc4d1ca5946c678f6819f",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Exposes only the recommended group ID array (empty array when unset) and the label through public settings. Reads the billing navigation order for public settings and injects the identical field on initial page load. Reads and injects the normalized console radius alongside public site settings before mount."
+      "sha256": "790ca0acf80ff8cb51717e7089aec826b77c615e9b5be1b80423c9bc5cd09074",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Exposes only the recommended group ID array (empty array when unset) and the label through public settings. Reads the billing navigation order for public settings and injects the identical field on initial page load. Reads and injects the normalized console radius alongside public site settings before mount. Includes only site-wide theme defaults, personalization policy and filtered user menu ordering in public reads and first-paint injection."
     },
     {
       "path": "backend/internal/service/setting_update.go",
@@ -4339,10 +4356,12 @@
         "model_plaza_cn_note",
         "monitor_timing",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "75b9bcc538ec4a7438a741caf552b7dc402c539124c06bae8a7031dee3f60b9b",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Persists the normalized recommended-group settings. Stores the normalized list of billing navigation slots in the existing settings store. Validates the radius on full updates and shares the existing public cache invalidation hook with single-key writes."
+      "sha256": "69feb0f01eb3b1d88277d288dcc0d323437d84a150d5dee423e49346dd22127f",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Persists the normalized recommended-group settings. Stores the normalized list of billing navigation slots in the existing settings store. Validates the radius on full updates and shares the existing public cache invalidation hook with single-key writes. Uses the same appearance, custom menu and sidebar validation and serialization on full and scoped saves."
     },
     {
       "path": "backend/internal/service/settings_view.go",
@@ -4352,10 +4371,12 @@
         "model_plaza_cn_note",
         "monitor_timing",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "bd57a75d3c469c500c561f8f40c3fc92e810556a83ebbf0f820bacd5c15864dd",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the system and public settings views. Exposes the billing navigation order on both settings views. Adds the numeric console radius to the internal and public settings models."
+      "sha256": "4bd008b603e59585a6c2bde811ac03108b7d3556f1f2e493876ab3a8d01b7dae",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the system and public settings views. Exposes the billing navigation order on both settings views. Adds the numeric console radius to the internal and public settings models. Separates the public theme and user menu settings from administrator-only navigation preferences."
     },
     {
       "path": "backend/internal/service/sources_anthropic_cache_ttl.go",
@@ -4905,10 +4926,11 @@
       "path": "backend/internal/web/embed_on.go",
       "features": [
         "account_wallet_refresh",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "console_appearance_preferences"
       ],
-      "sha256": "b6f8d542668702c0f10a5471eaacd85da72df5dab79c7228274cf443aabf53dd",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour."
+      "sha256": "779b2a3b1494461518ddb2e37ee5c9b6af199a55a345c3c1aae765eaac67d6b3",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Injects the public settings before the nonce-protected first-paint theme script and retains the legacy head fallback."
     },
     {
       "path": "backend/internal/web/sources_export_off.go",
@@ -5133,10 +5155,12 @@
         "monitor_timing",
         "payment_usdt_network_checkout_pause",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "360648a8313c54b93a5fe3ee60f31206270e64e666178b56c0d247edec8117ff",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Types the optional USDT network pause list on system settings requests and responses. Types the optional site billing navigation order for admin settings reads and updates. Types the optional console corner radius for administrator reads and updates."
+      "sha256": "e3ebd6f58b8614ed552f5a9239972e46d5f943a913919016798402c4d34e716e",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Types the optional USDT network pause list on system settings requests and responses. Types the optional site billing navigation order for admin settings reads and updates. Types the optional console corner radius for administrator reads and updates. Types theme policy and independent user and management menu order for administrator settings reads and partial updates."
     },
     {
       "path": "frontend/src/api/channelMonitorV2.ts",
@@ -5549,20 +5573,22 @@
         "model_plaza_model_first",
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "user_console_order_history"
+        "user_console_order_history",
+        "console_sidebar_order"
       ],
-      "sha256": "2cbec02e4b3bf1823d0ca69ded4dfe0db8684adba749734a5ba33a1728438ab3",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus."
+      "sha256": "ab5ddade3379b8a70be1e4f887924570cc70dfaa9f6b91a3d000efa30159777b",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
       "features": [
         "media_engine_native_boundary",
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "console_sidebar_order"
       ],
-      "sha256": "7c86b0c4f2ff36e2c6e0ef987f18cbd33710407a5b80f9fa8c0c7746c0cd4c2f",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state."
+      "sha256": "0c10d0368e58ff3ec5c80a7066ef05463ee4481ec196501ade5415ff76b1cdc6",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -5713,10 +5739,11 @@
     {
       "path": "frontend/src/features/sources/SidebarThemePicker.vue",
       "features": [
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "console_appearance_preferences"
       ],
-      "sha256": "195485b0278ca55a09fc472f103635581e1b70565c7de7a6a138ea9e13888821",
-      "reason": "Presents keyboard-accessible palette and appearance radio groups inside the account menu and reports temporary storage. Uses the same appearance choices as the navigation search dialog. Adds named Tide Blue and Ink swatches in two rows without exposing the administrator-only corner setting."
+      "sha256": "74eecff0dd1cf1d7be8eecdd89a9db5b3ded9d3d9987a00756bd0490f5098046",
+      "reason": "Presents keyboard-accessible palette and appearance radio groups inside the account menu and reports temporary storage. Uses the same appearance choices as the navigation search dialog. Adds named Tide Blue and Ink swatches in two rows without exposing the administrator-only corner setting. Honors site policy, shows reset and save feedback, and keeps the picker open for consecutive palette and mode choices."
     },
     {
       "path": "frontend/src/features/sources/__tests__/ImageTaskReview.spec.ts",
@@ -5729,10 +5756,11 @@
     {
       "path": "frontend/src/features/sources/__tests__/SidebarThemePicker.spec.ts",
       "features": [
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "console_appearance_preferences"
       ],
-      "sha256": "a2ce117469ec40e457cd24b1da51d247e96b6ec95ccef5b4c26e1ebf84847f9f",
-      "reason": "Exercises palette and mode selection in the account menu, persistence, following the system and unavailable storage. Checks the new default, Ink selection, all ten swatches and independent mode persistence."
+      "sha256": "372f86aa323cb63de6065571db276dbb4e3f26ccbd1e407b518e81c1c76cfd3c",
+      "reason": "Exercises palette and mode selection in the account menu, persistence, following the system and unavailable storage. Checks the new default, Ink selection, all ten swatches and independent mode persistence. Verifies pointer interaction does not move focus outside the account menu before the selected radio activates."
     },
     {
       "path": "frontend/src/features/sources/__tests__/appearance.spec.ts",
@@ -6201,10 +6229,11 @@
     {
       "path": "frontend/src/features/sources/useAppearance.ts",
       "features": [
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "console_appearance_preferences"
       ],
-      "sha256": "4bae9a8c47b031b5d0da4410eaff064c3968e1ba942dd48401e97a224501301c",
-      "reason": "Exposes the shared appearance controller to Vue, including its current mode, explicit mode selection and subscription cleanup. Shares mode icons and labels across the account menu and navigation search."
+      "sha256": "14a51fb5e46aa12213c221f4f176da47b197dd46cc5e26c592a1378e87b4a970",
+      "reason": "Exposes the shared appearance controller to Vue, including its current mode, explicit mode selection and subscription cleanup. Shares mode icons and labels across the account menu and navigation search. Exposes policy, override state, site reset and save feedback to Vue controls."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/accounts.ts",
@@ -6261,10 +6290,12 @@
         "payment_usdt_network_checkout_pause",
         "shared_recommendation_scope",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "632cb0e9110f27a1c15f8301413dc6defa308c7b05be8f3e84b7314220c2ef59",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Uses the English recharge and billing section name in the menu sorting dialog and explains dragging, keyboard actions and the distinction between apply and save. Adds English descriptions, reset and preview labels for the console corner setting."
+      "sha256": "6402e3f0a858c2c654d2bfdf3858fdb5888d802b2d2a4889530c69dd6dde1d4f",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds English descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in English and removes the superseded billing-only sorting labels."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -6283,10 +6314,11 @@
         "local_theme_preferences",
         "media_engine_native_boundary",
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "console_appearance_preferences"
       ],
-      "sha256": "a26446d9a191995d135a5d8bab67cec38092b202556996ad32c9f1cd965dd2f5",
-      "reason": "Lets each browser pick one of ten local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink."
+      "sha256": "5043318d87f637de8b96624f73fc6f6b88bf8bd3a82e8e1cb1e1fc43159f0e1c",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink. Adds English account preference reset and sync failure labels."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -6434,10 +6466,12 @@
         "payment_usdt_network_checkout_pause",
         "shared_recommendation_scope",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "fbf1854cb5152b910a05164d6461a3a343a119d176f5b17f99a4f1df6447dee1",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Uses the Chinese recharge and billing section name in the menu sorting dialog and explains dragging, keyboard actions and the distinction between apply and save. Adds Chinese descriptions, reset and preview labels for the console corner setting."
+      "sha256": "90c1bc83cbc859672847908c1b08a9c7aec5d05ea28dee1d75299e679b9d77c2",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds Chinese descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in Chinese and removes the superseded billing-only sorting labels."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -6456,10 +6490,11 @@
         "local_theme_preferences",
         "media_engine_native_boundary",
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "console_appearance_preferences"
       ],
-      "sha256": "b274d03d789f5dbeaafb8b4071be14b047cb4d8c5f29157095cb6b1fabf7285c",
-      "reason": "Lets each browser pick one of ten local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink."
+      "sha256": "6366dd45a4600b9e9d595bba7d3be7468bc03a204b2077d0a60a0dda199318c7",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink. Adds Chinese account preference reset and sync failure labels."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -6556,10 +6591,11 @@
       "path": "frontend/src/main.ts",
       "features": [
         "brand_palette",
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "console_appearance_preferences"
       ],
-      "sha256": "395e82b4f6a0c49710e139d89a3030199d6ed2b092005cc81f1758b7a46c9272",
-      "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added."
+      "sha256": "cd70972366e37d9b0df1acf3ad99b8349467a42e8cf28b49febbdc448132dc26",
+      "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Shares palette and light or dark choices across same-origin browser pages. Applies injected site defaults before mount and binds the active account to appearance synchronization after navigation is ready."
     },
     {
       "path": "frontend/src/router/index.ts",
@@ -6596,10 +6632,12 @@
         "key_recommended_groups",
         "upstream_022_request_speed_frontend",
         "user_console_navigation_and_keys",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "2258da526dc87a981464d1e5d94b6783f065fce341bdebb3998a7b1b4de622aa",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Adds the recommended-group fields to the public settings type. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Accepts the optional server generation time for spending rankings. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds the optional billing navigation order to customer-facing public settings. Exposes the optional read-only console radius on public settings."
+      "sha256": "34448517dfa0bf1b4bb37d745d8f5f28f9cedbd0450699ec0e0021b9d00d87ce",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Adds the recommended-group fields to the public settings type. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Accepts the optional server generation time for spending rankings. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds the optional billing navigation order to customer-facing public settings. Exposes the optional read-only console radius on public settings. Defines shared sidebar order and public appearance settings without exposing the management order to public clients."
     },
     {
       "path": "frontend/src/types/payment.ts",
@@ -6741,10 +6779,11 @@
     {
       "path": "frontend/src/views/HomeView.vue",
       "features": [
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "console_appearance_preferences"
       ],
-      "sha256": "f45f86eac6961d48936f85443f56cc0e3de0a8e529dd4e247965a2e182ad4b78",
-      "reason": "Lets each browser pick one of eight local colour palettes and light or dark mode, synchronised across same-origin pages, through a sidebar picker; upstream components keep only small hooks and no API or database setting is added. Use the shared appearance menu across native homepage layouts."
+      "sha256": "5b7deb41b98d105f86f7248d784f3bf197ac9c6f47a7e2842eae4575c018f6d1",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Use the shared appearance menu across native homepage layouts. Accepts explicit mode selections only from the active same-origin home frame and applies them through the shared appearance controller."
     },
     {
       "path": "frontend/src/views/KeyUsageView.vue",
@@ -6811,10 +6850,12 @@
         "verified_native_payment",
         "admin_console_navigation",
         "local_theme_preferences",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "bc59ec6dc950b22fb9e6003c1b01871dc71a06f3ebe611e46191caf2d8f5cd4c",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Mounts the console radius editor next to navigation order and handles normalized load, save and response values in the existing settings flow. Fits the save dock to the button radius and padding while preserving a square configuration."
+      "sha256": "ad3fcf89f102dd689bbbd89c844a484f9ac84faa29d52d72c430eda6c3ccdc3a",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Fits the save dock to the button radius and padding while preserving a square configuration. Groups theme preview, role-specific menu ordering and custom links in a dedicated tab and submits only edited presentation fields through existing settings verification."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -6872,10 +6913,12 @@
         "payment_usdt_network_checkout_pause",
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "8ad9e48a6ac53dcd1ccf1a3600a8b39e3c3972da548d86bb52d2ca836d7308a3",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings."
+      "sha256": "06b6e7da7eb5397cdf0dd8e6126c95de2d99949f54d41c4fec280e6506ca6644",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings. Checks isolated theme and custom menu changes, saving an explicit disabled policy and reopening the unified order editor with legacy compatibility."
     },
     {
       "path": "frontend/src/views/admin/ops/OpsDashboard.vue",
@@ -7029,10 +7072,11 @@
       "path": "frontend/vite.config.ts",
       "features": [
         "shared_recommendation_scope",
-        "checkout_sdk_lazy_loading"
+        "checkout_sdk_lazy_loading",
+        "console_appearance_preferences"
       ],
-      "sha256": "86dd10ad81cdee3ae318f68858060484f7107d6900242c03bd3fc67f3bec5782",
-      "reason": "Deduplicates Vue to the owning frontend runtime when compiling shared components. Splits the additional checkout SDK into its own deferred chunk to avoid initialization and script requests on unrelated pages."
+      "sha256": "d9c01b74b4e0fdd3b9d7534bc71c6f26be0eebfde7e9b97dab9307c3dedfcb34",
+      "reason": "Deduplicates Vue to the owning frontend runtime when compiling shared components. Splits the additional checkout SDK into its own deferred chunk to avoid initialization and script requests on unrelated pages. Injects development settings ahead of the theme bootstrap to match the embedded page."
     },
     {
       "path": "frontend/vitest.config.ts",
@@ -8987,19 +9031,21 @@
       "features": [
         "user_console_navigation_and_keys",
         "user_console_order_history",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "console_sidebar_order"
       ],
-      "sha256": "49b18449ab9fd420979b9c77314d679f10c32b0675bf47b4851b7726b5fb7422",
-      "reason": "Combines workspace destinations, orders authorized billing links and matches user-visible voucher stores for the sidebar and orders summary. Shares the balance formatter. Places operations after the admin dashboard, keeps audit under system and security, and separates unmatched admin destinations from personal tools."
+      "sha256": "f6b58f099fc31127c3832b6c52067dec04101fb1c85ddce725af1f5065397e4f",
+      "reason": "Combines workspace destinations, orders authorized billing links and matches user-visible voucher stores for the sidebar and orders summary. Shares the balance formatter. Places operations after the admin dashboard, keeps audit under system and security, and separates unmatched admin destinations from personal tools. Reorders existing authorized links and nested children by stable path, appending new entries without introducing destinations."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.spec.ts",
       "features": [
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "console_sidebar_order"
       ],
-      "sha256": "8305e2288833c9b815e98027f68487483b7efc419157bd072450889bd47455b2",
-      "reason": "Tests merged workspace ordering, tool and billing destinations, retained custom links, feature filtering and empty sections. Verifies that grouped administrator links retain new and custom pages without exposing missing destinations. Checks admin dashboard and operations ordering, image review, audit sections and separate unclassified admin destinations."
+      "sha256": "da1fb629fad131e544a15a4dfbec3460b26ca74066b0280dfaa8352e3bb41652",
+      "reason": "Tests merged workspace ordering, tool and billing destinations, retained custom links, feature filtering and empty sections. Verifies that grouped administrator links retain new and custom pages without exposing missing destinations. Checks admin dashboard and operations ordering, image review, audit sections and separate unclassified admin destinations. Checks ordering after filtering, cross-group and child moves, fallback for new destinations and compatibility with legacy billing slots."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.vue",
@@ -9027,22 +9073,6 @@
       ],
       "sha256": "d0ce3d2103e22a1e25edaae811a7b6a267dcacfc231fcdbd73bdb5a32d272d65",
       "reason": "Shares daily actual spend from the user statistics API across the sidebar and orders summary. Coalesces short-lived reads by identity, day and balance, and ignores late results after state changes. Reuses the resolved daily subtotal synchronously on remount under the existing expiry and balance checks."
-    },
-    {
-      "path": "frontend/src/features/sources/console/BillingMenuOrder.vue",
-      "features": [
-        "user_console_navigation_and_keys"
-      ],
-      "sha256": "1e0ae531ffcb906bc1540bf582a017423b44c562cb018d2c86cacb2af780f809",
-      "reason": "Edits the four billing slots in a drag-and-drop dialog with keyboard movement and cancellable reset. Applying changes the draft settings form only."
-    },
-    {
-      "path": "frontend/src/features/sources/console/BillingMenuOrder.spec.ts",
-      "features": [
-        "user_console_navigation_and_keys"
-      ],
-      "sha256": "83a22a636309492cf6a3fbfe59cbdfe64584ed16b86431169f9845c8de15d191",
-      "reason": "Tests drag events, arrow key moves, cancellation and reset without mutating the settings input."
     },
     {
       "path": "backend/internal/handler/admin/sources_billing_menu_order_test.go",
@@ -9151,10 +9181,11 @@
         "user_console_navigation_and_keys",
         "local_theme_preferences",
         "admin_console_navigation",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences"
       ],
-      "sha256": "cc97337c55b88a8eec7b43e1d92fc72ae6cfcfbef71ae022e89ac421f54d4e07",
-      "reason": "Opens a keyboard-accessible picker for customer and administrator pages. Reserves the current scrollbar width during modal display, restores background scroll, scrolls only results and ignores delayed close events after reopening. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance. Uses the same theme accent as the sidebar for the selected native or custom search result. Matches parent titles for authorized child destinations without exposing the non-navigable group. Applies the shared corner scale to the search trigger, command dialog, keyboard hints and list items. Fades and translates the native search dialog without scaling text, holding focus and scroll position through exit and respecting reduced motion."
+      "sha256": "8c9942c2000b06dae6deeee0e6a189fed7105e85f816b372a6827cac13e369af",
+      "reason": "Opens a keyboard-accessible picker for customer and administrator pages. Reserves the current scrollbar width during modal display, restores background scroll, scrolls only results and ignores delayed close events after reopening. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance. Uses the same theme accent as the sidebar for the selected native or custom search result. Matches parent titles for authorized child destinations without exposing the non-navigable group. Applies the shared corner scale to the search trigger, command dialog, keyboard hints and list items. Fades and translates the native search dialog without scaling text, holding focus and scroll position through exit and respecting reduced motion. Filters appearance commands from search when the site disables personalization."
     },
     {
       "path": "frontend/src/features/sources/console/ConsoleSearch.spec.ts",
@@ -9172,10 +9203,11 @@
         "local_theme_preferences",
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences"
       ],
-      "sha256": "f0964465b9805fc04208e1e20004fdec7aefe29b15931052bde54831d9226d77",
-      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes. Uses the original banknote artwork for both roles. Keeps the wallet edge animation and its popover aligned with site corner settings. Uses the same welcome and breathing effect as the sidebar for the linked wallet. Read-only wallets remain static."
+      "sha256": "67a1d59ce0438e537fe51f7de4e70401f2db7f62e62ecbe5a0202ac222f0797c",
+      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes. Uses the original banknote artwork for both roles. Keeps the wallet edge animation and its popover aligned with site corner settings. Uses the same welcome and breathing effect as the sidebar for the linked wallet. Read-only wallets remain static. Hides the quick mode switch when personalization is unavailable."
     },
     {
       "path": "frontend/src/features/sources/console/activeIcon.spec.ts",
@@ -9655,18 +9687,21 @@
     {
       "path": "backend/internal/handler/sources_console_corner_radius_test.go",
       "features": [
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences",
+        "console_sidebar_order"
       ],
-      "sha256": "538d01648e45a0e606e99b7d21cad4762695458d70ddc92e2cd88162065c4e07",
-      "reason": "Exercises radius writes and reads through the repository and both handler types, including reopening settings and preserving unrelated navigation data."
+      "sha256": "2997e75f041177c8ac69c124b68df762cc25f7e1f6b81d91dbf84142f8c052e2",
+      "reason": "Exercises radius writes and reads through the repository and both handler types, including reopening settings and preserving unrelated navigation data. Verifies persisted appearance and order after reopening settings and separation of management links from public data."
     },
     {
       "path": "backend/internal/service/sources_console_corner_radius.go",
       "features": [
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences"
       ],
-      "sha256": "0e922c3d08cd97cdd9bb1d683894549bede08b9bb3378f8cbeda1b88646fe736",
-      "reason": "Defines the site radius key, validates writes, falls back to eight pixels on missing or invalid reads and supports isolated changes without rewriting unrelated settings."
+      "sha256": "37ebeda9319a553cee91fa1ca92ad55de5bb6e940704a22e1dd6e30c22763317",
+      "reason": "Defines the site radius key, validates writes, falls back to eight pixels on missing or invalid reads and supports isolated changes without rewriting unrelated settings. Reuses the scoped presentation persistence and invalidation path for a radius-only update."
     },
     {
       "path": "backend/internal/service/sources_console_corner_radius_test.go",
@@ -9680,10 +9715,11 @@
       "path": "frontend/index.html",
       "features": [
         "local_theme_preferences",
-        "user_dashboard_overview"
+        "user_dashboard_overview",
+        "console_appearance_preferences"
       ],
-      "sha256": "b0a2d36fbd5e32a1b688b8024ca3d95621b7b6e3535f65b6aaff63b1b3dc3116",
-      "reason": "Applies the stored or system light mode and the Ink canvas preference before the module loads using the existing nonce placeholder."
+      "sha256": "036cefb0dca9b4a8c7ed103aab972856ba7c1e1ac6f0fc6fd7170a3a08dffe64",
+      "reason": "Applies the stored or system light mode and the Ink canvas preference before the module loads using the existing nonce placeholder. Resolves the initial light or dark canvas and Ink palette from injected defaults, policy and matching local overrides before styles load."
     },
     {
       "path": "frontend/src/components/user/dashboard/__tests__/UserDashboardRecentUsage.spec.ts",
@@ -9696,18 +9732,20 @@
     {
       "path": "frontend/src/features/sources/console/ConsoleCornerRadius.vue",
       "features": [
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences"
       ],
-      "sha256": "4375d523170b496d2b059bc5e6a9fcd3b0a554834476af79ab47ab8a03744ba6",
-      "reason": "Allows an administrator to preview and reset the radius with a synchronized slider and numeric field. Draft values are local to the settings form. Shows the actual standard action proportions in the local preview using the common size calculation."
+      "sha256": "bfe7319f49a7123006d446f6b4fcc3d7b09c28466628464373d7afd928e0a1b4",
+      "reason": "Allows an administrator to preview and reset the radius with a synchronized slider and numeric field. Draft values are local to the settings form. Shows the actual standard action proportions in the local preview using the common size calculation. Supports embedded radius controls without duplicating the site preview, retaining numeric validation and keyboard access."
     },
     {
       "path": "frontend/src/features/sources/console/ConsoleCornerRadius.spec.ts",
       "features": [
-        "console_corner_radius"
+        "console_corner_radius",
+        "console_appearance_preferences"
       ],
-      "sha256": "5c7248ef7a9df1f151e2636a96398ab666574d25e9eb99849555e3d9b5f0bc6f",
-      "reason": "Checks bounds, zero, reset, accessible input state and draft isolation from page styling. Checks the standard preview at default, custom and maximum radii."
+      "sha256": "c071e0a974219cd9c9aaac963eed28a73f4f04cd446a37f4af1992dc0aad03af",
+      "reason": "Checks bounds, zero, reset, accessible input state and draft isolation from page styling. Checks the standard preview at default, custom and maximum radii. Checks accessible radius controls inside the combined site preview."
     },
     {
       "path": "frontend/src/features/sources/console/cornerRadius.ts",
@@ -9917,6 +9955,178 @@
       ],
       "sha256": "2a03e5f54832120a22c20a44774c35b94d66f238eabedde3922a6c2b6c585b75",
       "reason": "Checks the normal controls become inert during selection and clearing the selection restores them without deleting users."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_console_settings.go",
+      "features": [
+        "console_appearance_preferences",
+        "console_sidebar_order"
+      ],
+      "sha256": "02ee2e4a78febc0427868918eed9f90f744c51906ae5116642683ef33eec35c7",
+      "reason": "Identifies presentation-only saves, preserves omitted fields, and shares the existing custom menu validation and identifier generation across partial and full updates."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_console_settings_test.go",
+      "features": [
+        "console_appearance_preferences",
+        "console_sidebar_order"
+      ],
+      "sha256": "090bb27473c2ab057e6c4c42306713ca214504e0b797b7177ff47902cf3780d7",
+      "reason": "Tests scoped saves, menu validation, generated IDs, role changes, explicit resets, omissions, audit and rejection without partial writes."
+    },
+    {
+      "path": "backend/internal/service/sources_console_settings_test.go",
+      "features": [
+        "console_appearance_preferences",
+        "console_sidebar_order"
+      ],
+      "sha256": "a11537f5cc158ef5f48217c3a53a761869b67b9590dba539a4e9db5023d722bb",
+      "reason": "Covers theme defaults, menu ordering and legacy data, public filtering, validation and cache invalidation after successful writes."
+    },
+    {
+      "path": "backend/internal/service/sources_console_theme.go",
+      "features": [
+        "console_appearance_preferences",
+        "console_sidebar_order"
+      ],
+      "sha256": "84e750495efd9cf6963d6ab55da252f44c2cd3b42f634142f1508230d86cbc11",
+      "reason": "Validates named palettes and modes, reads the personalization policy and saves only requested presentation keys with public cache invalidation."
+    },
+    {
+      "path": "backend/internal/handler/sources_user_appearance.go",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "21624a19311cd64b34fba186547cd0e9a0bc77b8a1454f3cddcc861c4f316b53",
+      "reason": "Reads and updates only the authenticated user’s appearance overrides with strict partial fields and server-side personalization policy checks."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_appearance.go",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "4f86a897b1120c8e64a3a3b098198c4261ab5831cbd6d01479609f484808789c",
+      "reason": "Loads a single account preference row and merges independent partial writes atomically, distinguishing an absent row from explicit inheritance."
+    },
+    {
+      "path": "backend/internal/server/routes/sources_user_appearance_test.go",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "b6d4cfebaa9c8ffdbdba21a5367b39e060f3ddad6d4aeb14796a7ca6cde63474",
+      "reason": "Exercises authenticated appearance routes against the migrated repository, covering concurrent writes, isolation, site policy, invalid input and storage errors."
+    },
+    {
+      "path": "backend/internal/service/sources_user_appearance.go",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "d6a3c1ee5b0e17f159c28cffc76e210876bdb5f1697d207f75610ef386b74105",
+      "reason": "Defines account appearance overrides and validates supported colors, modes and explicit inheritance without modifying profile or billing data."
+    },
+    {
+      "path": "backend/internal/web/embed_test.go",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "892060ecb3d461ad06d9d1754a151ad46817b02d926d7d16cddbf363bbd326c2",
+      "reason": "Asserts nonce-preserving public settings injection before theme initialization and compatibility with older templates."
+    },
+    {
+      "path": "backend/internal/service/sources_sidebar_order.go",
+      "features": [
+        "console_sidebar_order"
+      ],
+      "sha256": "60f1261eb68890a0e2b437ac132eea793a64762e2ef0277cd79b518d9452b245",
+      "reason": "Validates bounded section and path lists, keeps child menus under their parents and removes private or unresolved custom links from public ordering."
+    },
+    {
+      "path": "backend/migrations/279_sources_user_appearance.sql",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "bfe843602f2bbc25cc7e25e3da2d3b99e5344f6edb9cf75e97f6dc1d789cd584",
+      "reason": "Adds an independent per-user appearance table with inheritable palette and mode columns, leaving existing user rows unchanged."
+    },
+    {
+      "path": "frontend/src/views/__tests__/HomeView.compact.spec.ts",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "aaa61af10e44df0da939e2f337e7b4771b065a3a483c777dede4ec91a33f1a55",
+      "reason": "Checks that the current home frame can forward valid modes and rejects wrong origins, sources, payloads and messages after teardown."
+    },
+    {
+      "path": "frontend/src/features/sources/__tests__/accountAppearance.spec.ts",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "c6591b9b94b160126453c9028288cdf5e7bd50dccbc7235f18846b20cbf68236",
+      "reason": "Tests browser fallback, explicit inheritance, system mode, guest behavior, queued writes and retry, account changes and administrator policy isolation."
+    },
+    {
+      "path": "frontend/src/features/sources/accountAppearance.ts",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "4d256f1f836b6321121a5b18e03bb2cff7dff42e70e555ce83ea5005ae610a51",
+      "reason": "Binds site policy and account preference reads to the current session and serializes explicit partial edits with stale response protection."
+    },
+    {
+      "path": "frontend/src/features/sources/console/SiteAppearance.spec.ts",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "869d09b576431add2f0a18b7331d324f76b627de179da9e26a73dfebae4080b6",
+      "reason": "Checks all palettes, local preview isolation, theme modes, radius limits, resets, policy controls and localized labels."
+    },
+    {
+      "path": "frontend/src/features/sources/console/SiteAppearance.vue",
+      "features": [
+        "console_appearance_preferences"
+      ],
+      "sha256": "25da2fb9a9a01c4fa0c7a4f27eab354f563e57160ce13aca9236016d649d9aee",
+      "reason": "Edits site palette, mode, corner radius and personalization policy with a scoped live preview and explicit reset."
+    },
+    {
+      "path": "frontend/src/features/sources/console/SidebarOrderEditor.spec.ts",
+      "features": [
+        "console_sidebar_order"
+      ],
+      "sha256": "522daf89bbc03d7055d64950f3b813425ac16c5b453a8987e9ed1ad6cecdcdae",
+      "reason": "Tests drag and keyboard ordering, moving entries across groups, child constraints, cancellation and resets, including legacy billing projection."
+    },
+    {
+      "path": "frontend/src/features/sources/console/SidebarOrderEditor.vue",
+      "features": [
+        "console_sidebar_order"
+      ],
+      "sha256": "c97be9ac3bdbc26e09c6260fcf09c31cb3a5e2fb0e19603ae4c731f793091d7d",
+      "reason": "Edits separate user and management group orders, custom links and nested entries with a cancellable drag and keyboard dialog."
+    },
+    {
+      "path": "frontend/src/features/sources/console/adminSidebarOrder.spec.ts",
+      "features": [
+        "console_sidebar_order"
+      ],
+      "sha256": "4add7475e1aedeefe796ef663996b8d424abedae66d44043a0b98f4d299f83df",
+      "reason": "Covers loading and resetting management order and preventing an earlier settings request from replacing a confirmed save."
+    },
+    {
+      "path": "frontend/src/features/sources/console/sidebarOrder.ts",
+      "features": [
+        "console_sidebar_order"
+      ],
+      "sha256": "36dce45560d85547fcb6b6ce809e677f7f8e61a7749e9324519570f0743fd333",
+      "reason": "Builds role-specific editor drafts, serializes stable section and child positions and projects user edits into the previous billing order format."
+    },
+    {
+      "path": "frontend/src/stores/adminSettings.ts",
+      "features": [
+        "console_sidebar_order"
+      ],
+      "sha256": "28bad67bb5d9e98ffde44286c2ae2b0a431e8fd3f9a932cffa0aa40e98fb6891",
+      "reason": "Loads administrator-only order separately from public settings and preserves newer local saves over stale fetch responses."
     }
   ],
   "scope": [

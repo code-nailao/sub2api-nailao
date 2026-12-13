@@ -402,6 +402,12 @@ type UpdateSettingsRequest struct {
 	KeyRecommendedLabel    *string   `json:"key_recommended_label"`
 	BillingMenuOrder       *[]string `json:"billing_menu_order"`
 	ConsoleCornerRadius    *int      `json:"console_corner_radius"`
+
+	ConsoleThemeColor        *string               `json:"console_theme_color"`
+	ConsoleThemeMode         *string               `json:"console_theme_mode"`
+	ConsoleThemeCustomizable *bool                 `json:"console_theme_customizable"`
+	UserSidebarOrder         *service.SidebarOrder `json:"user_sidebar_order"`
+	AdminSidebarOrder        *service.SidebarOrder `json:"admin_sidebar_order"`
 }
 
 // UpdateSettings 更新系统设置
@@ -533,10 +539,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
-	if req.ConsoleCornerRadius == nil {
-		omitted[service.SettingKeyConsoleCornerRadius] = struct{}{}
-	} else if err := service.ValidateConsoleCornerRadius(*req.ConsoleCornerRadius); err != nil {
-		response.ErrorFrom(c, err)
+	if req.ConsoleCornerRadius != nil {
+		if err := service.ValidateConsoleCornerRadius(*req.ConsoleCornerRadius); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
+	if req.ConsoleThemeColor != nil && !service.ValidConsoleThemeColor(*req.ConsoleThemeColor) {
+		response.BadRequest(c, "Invalid console_theme_color")
+		return
+	}
+	if req.ConsoleThemeMode != nil && !service.ValidConsoleThemeMode(*req.ConsoleThemeMode) {
+		response.BadRequest(c, "Invalid console_theme_mode")
 		return
 	}
 
@@ -545,17 +559,21 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	// The whole-document update also rewrites unrelated pointer fields (e.g. legacy menu orders).
-	if _, sent := sentFields[service.SettingKeyConsoleCornerRadius]; sent && len(sentFields) == 1 {
-		if req.ConsoleCornerRadius != nil {
-			if err := h.settingService.UpdateConsoleCornerRadius(c.Request.Context(), *req.ConsoleCornerRadius); err != nil {
-				response.ErrorFrom(c, err)
-				return
-			}
-			after := *previousSettings
-			after.ConsoleCornerRadius = *req.ConsoleCornerRadius
-			h.auditSettingsUpdate(c, previousSettings, &after, nil, nil, auditReq)
+	customMenuJSON, err := req.customMenuJSON(previousSettings.CustomMenuItems, omitted)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	// Avoid normalizing unrelated legacy settings on a console-only save.
+	if onlyConsoleSettings(sentFields) {
+		after := *previousSettings
+		after.CustomMenuItems = customMenuJSON
+		req.mergeConsoleSettings(&after, previousSettings, omitted)
+		if err := h.settingService.UpdateConsoleSettings(c.Request.Context(), &after, omitted); err != nil {
+			response.ErrorFrom(c, err)
+			return
 		}
+		h.auditSettingsUpdate(c, previousSettings, &after, nil, nil, auditReq)
 		h.GetSettings(c)
 		return
 	}
@@ -1335,94 +1353,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		}
 	}
 
-	// 自定义菜单项验证
-	const (
-		maxCustomMenuItems    = 20
-		maxMenuItemLabelLen   = 50
-		maxMenuItemURLLen     = 2048
-		maxMenuItemIconSVGLen = 10 * 1024 // 10KB
-		maxMenuItemIDLen      = 32
-	)
-
-	customMenuJSON := previousSettings.CustomMenuItems
-	if req.CustomMenuItems != nil {
-		items := *req.CustomMenuItems
-		if len(items) > maxCustomMenuItems {
-			response.BadRequest(c, "Too many custom menu items (max 20)")
-			return
-		}
-		for i, item := range items {
-			if strings.TrimSpace(item.Label) == "" {
-				response.BadRequest(c, "Custom menu item label is required")
-				return
-			}
-			if len(item.Label) > maxMenuItemLabelLen {
-				response.BadRequest(c, "Custom menu item label is too long (max 50 characters)")
-				return
-			}
-			urlTrimmed := strings.TrimSpace(item.URL)
-			if strings.HasPrefix(urlTrimmed, "md:") {
-				// Markdown page mode: URL = "md:<slug>"
-				slug := strings.TrimPrefix(urlTrimmed, "md:")
-				if slug == "" {
-					response.BadRequest(c, "Custom menu item markdown slug cannot be empty (use md:slug format)")
-					return
-				}
-			} else {
-				if urlTrimmed == "" {
-					response.BadRequest(c, "Custom menu item URL is required (use md:slug for markdown pages)")
-					return
-				}
-				if len(item.URL) > maxMenuItemURLLen {
-					response.BadRequest(c, "Custom menu item URL is too long (max 2048 characters)")
-					return
-				}
-				if err := config.ValidateAbsoluteHTTPURL(urlTrimmed); err != nil {
-					response.BadRequest(c, "Custom menu item URL must be an absolute http(s) URL or md:<slug>")
-					return
-				}
-			}
-			if item.Visibility != "user" && item.Visibility != "admin" {
-				response.BadRequest(c, "Custom menu item visibility must be 'user' or 'admin'")
-				return
-			}
-			if len(item.IconSVG) > maxMenuItemIconSVGLen {
-				response.BadRequest(c, "Custom menu item icon SVG is too large (max 10KB)")
-				return
-			}
-			// Auto-generate ID if missing
-			if strings.TrimSpace(item.ID) == "" {
-				id, err := generateMenuItemID()
-				if err != nil {
-					response.Error(c, http.StatusInternalServerError, "Failed to generate menu item ID")
-					return
-				}
-				items[i].ID = id
-			} else if len(item.ID) > maxMenuItemIDLen {
-				response.BadRequest(c, "Custom menu item ID is too long (max 32 characters)")
-				return
-			} else if !menuItemIDPattern.MatchString(item.ID) {
-				response.BadRequest(c, "Custom menu item ID contains invalid characters (only a-z, A-Z, 0-9, - and _ are allowed)")
-				return
-			}
-		}
-		// ID uniqueness check
-		seen := make(map[string]struct{}, len(items))
-		for _, item := range items {
-			if _, exists := seen[item.ID]; exists {
-				response.BadRequest(c, "Duplicate custom menu item ID: "+item.ID)
-				return
-			}
-			seen[item.ID] = struct{}{}
-		}
-		menuBytes, err := json.Marshal(items)
-		if err != nil {
-			response.BadRequest(c, "Failed to serialize custom menu items")
-			return
-		}
-		customMenuJSON = string(menuBytes)
-	}
-
 	// 自定义端点验证
 	const (
 		maxCustomEndpoints        = 10
@@ -2086,13 +2016,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaCNPrefixes
 		}(),
-		ConsoleCornerRadius: intValueOrDefault(req.ConsoleCornerRadius, previousSettings.ConsoleCornerRadius),
-		BillingMenuOrder: func() []string {
-			if req.BillingMenuOrder != nil {
-				return service.NormalizeBillingMenuOrder(*req.BillingMenuOrder)
-			}
-			return previousSettings.BillingMenuOrder
-		}(),
 		KeyRecommendedGroupIDs: func() []int64 {
 			if req.KeyRecommendedGroupIDs != nil {
 				return service.NormalizeKeyRecommendedGroupIDs(*req.KeyRecommendedGroupIDs)
@@ -2142,6 +2065,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			return previousSettings.CyberSessionBlockTTLSeconds
 		}(),
 	}
+
+	req.mergeConsoleSettings(settings, previousSettings, omitted)
 
 	// req.AuthSourceXxxPlatformQuotas 为 nil 表示本次请求未包含该 source 的 quota 配置（保留 previousAuthSourceDefaults 中的值）；
 	// non-nil（含 empty map）表示整体覆盖：empty map = 清空该 source 的所有 quota 配置。
@@ -2561,6 +2486,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		BillingMenuOrder:        updatedSettings.BillingMenuOrder,
 		ConsoleCornerRadius:     updatedSettings.ConsoleCornerRadius,
 		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
+
+		ConsoleThemeColor:        updatedSettings.ConsoleThemeColor,
+		ConsoleThemeMode:         updatedSettings.ConsoleThemeMode,
+		ConsoleThemeCustomizable: updatedSettings.ConsoleThemeCustomizable,
+		UserSidebarOrder:         updatedSettings.UserSidebarOrder,
+		AdminSidebarOrder:        updatedSettings.AdminSidebarOrder,
 
 		AffiliateEnabled: updatedSettings.AffiliateEnabled,
 

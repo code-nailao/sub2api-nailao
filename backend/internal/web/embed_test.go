@@ -231,7 +231,15 @@ func TestFrontendServer_InjectSettings(t *testing.T) {
 		// Should contain the script with nonce placeholder
 		assert.Contains(t, string(result), `<script nonce="__CSP_NONCE_VALUE__">`)
 		assert.Contains(t, string(result), `window.__APP_CONFIG__={"test":"data"};`)
-		assert.Contains(t, string(result), `</script></head>`)
+		assert.Contains(t, string(result), `window.__APP_CONFIG__={"test":"data"};</script>`)
+	})
+
+	t.Run("settings_precede_first_paint_and_keep_legacy_fallback", func(t *testing.T) {
+		server := &FrontendServer{baseHTML: []byte(`<head><script nonce="__CSP_NONCE_VALUE__">paint()</script></head>`)}
+		page := string(server.injectSettings([]byte(`{"console_theme_mode":"dark"}`)))
+		assert.Contains(t, page, `window.__APP_CONFIG__={"console_theme_mode":"dark"};</script><script nonce="__CSP_NONCE_VALUE__">paint()`)
+		server.baseHTML = []byte(`<head></head>`)
+		assert.Contains(t, string(server.injectSettings([]byte(`{}`))), `window.__APP_CONFIG__={};</script></head>`)
 	})
 
 	t.Run("injects_before_head_close", func(t *testing.T) {

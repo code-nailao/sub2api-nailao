@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
-import type { CustomMenuItem } from '@/types'
+import type { CustomMenuItem, SidebarOrder } from '@/types'
+import { sidebarDraft } from '@/features/sources/console/sidebarOrder'
 import AppSidebar from '../AppSidebar.vue'
 
 const customMenuItems: CustomMenuItem[] = [
@@ -17,12 +18,14 @@ const state = reactive({
     backendModeEnabled: false,
     cachedPublicSettings: {
       custom_menu_items: customMenuItems, billing_menu_order: ['orders', 'redeem', 'purchase'],
+      user_sidebar_order: {} as SidebarOrder,
+      model_plaza_enabled: false, channel_monitor_enabled: true, plugin_management_enabled: false,
       risk_control_enabled: false, mcp_enabled: true, affiliate_enabled: true,
     },
     toggleSidebar() { this.sidebarCollapsed = !this.sidebarCollapsed }, setMobileOpen: vi.fn(),
   },
   auth: { isAdmin: true, isSimpleMode: true },
-  admin: { opsMonitoringEnabled: true, paymentEnabled: false, customMenuItems, fetch: vi.fn() },
+  admin: { opsMonitoringEnabled: true, paymentEnabled: false, adminSidebarOrder: {} as SidebarOrder, customMenuItems, fetch: vi.fn() },
 })
 
 vi.mock('@/stores', () => ({
@@ -60,6 +63,11 @@ async function openSearch() {
 beforeEach(() => {
   state.app.sidebarScrollTop = 0
   state.app.cachedPublicSettings.risk_control_enabled = false
+  state.app.cachedPublicSettings.model_plaza_enabled = false
+  state.app.cachedPublicSettings.channel_monitor_enabled = true
+  state.app.cachedPublicSettings.plugin_management_enabled = false
+  state.app.cachedPublicSettings.user_sidebar_order = {}
+  state.admin.adminSidebarOrder = {}
   state.app.sidebarCollapsed = false
   state.app.mobileOpen = false
   state.admin.paymentEnabled = false
@@ -244,5 +252,104 @@ describe('user navigation destinations', () => {
     await wrapper.get('[role=combobox]').setValue('batchImage')
     expect(wrapper.get('[role=status]').text()).toBe('nav.noMatches')
     expect(wrapper.get('.sidebar-nav').text()).toContain('nav.apiKeys')
+  })
+})
+
+describe('configured sidebar order', () => {
+  it.each([true, false])('applies the user order to personal links and live search results (admin=%s)', async admin => {
+    state.auth.isAdmin = admin
+    state.auth.isSimpleMode = false
+    const settings = state.app.cachedPublicSettings
+    settings.user_sidebar_order = {
+      sections: ['personal', 'workspace', 'tools'],
+      items: {
+        personal: ['/dashboard', '/custom/studio', '/custom/help', '/orders', '/admin/ops'],
+        tools: ['/model-plaza', '/usage'],
+      },
+    }
+    render()
+    const workspace = admin ? 'adminPersonal' : 'workspace'
+    expect(wrapper.findAll('[data-section]').slice(-4).map(el => el.attributes('data-section')))
+      .toEqual(['personal', workspace, 'tools', 'billing'])
+    expect(paths('personal')).toEqual([...(admin ? [] : ['/dashboard']), '/custom/studio', '/orders', '/affiliate', '/profile'])
+    expect(paths('tools')).toEqual(['/usage'])
+    expect(paths('billing')).toEqual(['/redeem', '/purchase', '/subscriptions'])
+    expect(paths(workspace)).toEqual(['/keys', '/settings/mcp', '/monitor'])
+    await openSearch()
+    await wrapper.get('[role=combobox]').setValue('/model-plaza')
+    expect(wrapper.findAll('[role=option]')).toHaveLength(0)
+    settings.model_plaza_enabled = true
+    await nextTick()
+    expect(paths('tools')).toEqual(['/model-plaza?embedded=1', '/usage'])
+    expect(wrapper.get('[role=option]').text()).toContain('nav.modelPlaza')
+    settings.user_sidebar_order = { items: { tools: ['/usage', '/model-plaza'] } }
+    await nextTick()
+    expect(paths('tools')).toEqual(['/usage', '/model-plaza?embedded=1', '/custom/studio'])
+  })
+
+  it('reorders closed parent results, preserves active children and never reintroduces hidden links', async () => {
+    state.auth.isSimpleMode = false
+    state.route.path = '/admin/orders/plans'
+    state.admin.paymentEnabled = true
+    state.app.cachedPublicSettings.channel_monitor_enabled = false
+    state.admin.adminSidebarOrder = {
+      sections: ['adminMore', 'adminSystem'],
+      items: { adminMore: ['/custom/help', '/admin/orders', '/admin/security-audit', '/keys', '/custom/studio'] },
+      children: {
+        '/admin/orders': ['/admin/orders/plans', '/admin/orders', '/admin/channels/pricing'],
+        '/admin/channels': ['/admin/channels/monitor', '/admin/orders'],
+      },
+    }
+    render()
+    expect(wrapper.get('[data-section]').attributes('data-section')).toBe('adminMore')
+    expect(paths('adminMore')).toEqual(['/custom/help', '/admin/orders/plans', '/admin/orders', '/admin/orders/dashboard'])
+    expect(wrapper.get('[data-section=adminMore] .sidebar-link-active').text()).toBe('nav.paymentPlans')
+    await wrapper.get('button[aria-label="nav.orderManagement"]').trigger('click')
+    expect(paths('adminMore')).toEqual(['/custom/help'])
+    await openSearch()
+    const results = () => wrapper.findAll('[role=option] .truncate').map(el => el.text())
+    expect(results().slice(0, 4)).toEqual(['Help', 'nav.paymentPlans', 'nav.orderManagement', 'nav.paymentDashboard'])
+    expect(results()).not.toContain('nav.channelMonitor')
+    expect(results()).not.toContain('nav.promptAudit')
+    state.admin.adminSidebarOrder = { children: { '/admin/orders': ['/admin/orders'] } }
+    await wrapper.get('[role=combobox]').setValue('nav.orderManagement')
+    expect(results()).toEqual(['nav.orderManagement', 'nav.paymentDashboard', 'nav.paymentPlans'])
+    state.admin.paymentEnabled = false
+    await nextTick()
+    expect(results()).toEqual([])
+  })
+
+  it('only orders permitted simple-mode keys in the admin area and hides empty sections', () => {
+    state.admin.adminSidebarOrder = { items: {
+      adminSystem: ['/settings/mcp', '/keys', '/admin/users', '/custom/studio'], adminCore: ['/admin/announcements'],
+    } }
+    state.app.cachedPublicSettings.user_sidebar_order = { items: { personal: ['/keys', '/settings/mcp'] } }
+    render()
+    expect(paths('adminSystem')).toEqual(['/settings/mcp', '/keys'])
+    expect(paths('adminCore')[0]).toBe('/admin/announcements')
+    expect(wrapper.find('[data-section=personal]').exists()).toBe(false)
+    expect(wrapper.find('[data-section=adminBusiness]').exists()).toBe(false)
+    expect(paths().filter(path => path === '/keys')).toHaveLength(1)
+  })
+
+  it('keeps the editor inventory in sync with all sidebar links, including simple-mode exceptions', async () => {
+    state.admin.paymentEnabled = true
+    state.auth.isSimpleMode = false
+    Object.assign(state.app.cachedPublicSettings, { model_plaza_enabled: true, risk_control_enabled: true, plugin_management_enabled: true })
+    render()
+    const editor = (role: 'admin' | 'user') => sidebarDraft(role, customMenuItems, window.location.origin)
+      .flatMap(group => group.items).filter(item => !item.simpleOnly)
+    const admin = editor('admin')
+    const parents = admin.filter(item => item.children)
+    expect(wrapper.findAll('button[aria-expanded].sidebar-link').map(el => el.attributes('aria-label'))).toEqual(parents.map(item => item.label))
+    for (const item of parents) {
+      await wrapper.get(`button[aria-label="${item.label}"]`).trigger('click')
+    }
+    const management = wrapper.findAll('[data-section^=admin]:not([data-section=adminPersonal])')
+      .flatMap(group => group.findAllComponents(RouterLinkStub).map(link => link.props('to')))
+    expect(management).toEqual(admin.flatMap(item => item.children?.map(child => child.path) ?? [item.path]))
+    state.auth.isAdmin = false
+    await nextTick()
+    expect(paths().map(path => path.split('?')[0]).sort()).toEqual(editor('user').map(item => item.path).sort())
   })
 })

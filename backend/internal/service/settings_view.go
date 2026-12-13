@@ -329,6 +329,12 @@ type SystemSettings struct {
 	KeyRecommendedLabel    string   `json:"key_recommended_label"`
 	BillingMenuOrder       []string `json:"billing_menu_order"`
 	ConsoleCornerRadius    int      `json:"console_corner_radius"`
+
+	ConsoleThemeColor        string       `json:"console_theme_color"`
+	ConsoleThemeMode         string       `json:"console_theme_mode"`
+	ConsoleThemeCustomizable bool         `json:"console_theme_customizable"`
+	UserSidebarOrder         SidebarOrder `json:"user_sidebar_order"`
+	AdminSidebarOrder        SidebarOrder `json:"admin_sidebar_order"`
 }
 
 type DefaultSubscriptionSetting struct {
@@ -437,6 +443,11 @@ type PublicSettings struct {
 	KeyRecommendedLabel    string   `json:"key_recommended_label"`
 	BillingMenuOrder       []string `json:"billing_menu_order"`
 	ConsoleCornerRadius    int      `json:"console_corner_radius"`
+
+	ConsoleThemeColor        string       `json:"console_theme_color"`
+	ConsoleThemeMode         string       `json:"console_theme_mode"`
+	ConsoleThemeCustomizable bool         `json:"console_theme_customizable"`
+	UserSidebarOrder         SidebarOrder `json:"user_sidebar_order"`
 }
 
 type LoginAgreementDocument struct {

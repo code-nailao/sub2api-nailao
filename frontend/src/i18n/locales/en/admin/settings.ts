@@ -4,6 +4,7 @@ export default {
       description: 'Manage registration, email verification, default values, and SMTP settings',
       tabs: {
         general: 'General',
+        appearance: 'Appearance & navigation',
         agreement: 'Agreement',
         features: 'Feature Switches',
         security: 'Security',
@@ -766,9 +767,6 @@ export default {
         button: 'Button',
       },
       customMenu: {
-        billingOrder: 'Recharge & billing menu order',
-        billingHint: 'Drag items or use the up and down arrow keys to reorder. Apply, then save system settings. Disabled entries stay hidden.',
-        vouchers: 'Buy redemption codes',
         title: 'Custom Menu Pages',
         description: 'Add custom iframe pages to the sidebar navigation. Each page can be visible to regular users or administrators.',
         itemLabel: 'Menu Item #{n}',

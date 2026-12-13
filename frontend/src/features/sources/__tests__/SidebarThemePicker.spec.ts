@@ -38,6 +38,19 @@ describe('appearance inside the account menu', () => {
     w.unmount()
   })
 
+  it('prevents intermediate sidebar focus when pressing a swatch or mode, leaving label activation intact', async () => {
+    const w = mount(SidebarThemePicker, { attachTo: document.body })
+    for (const [key, field] of [['teal', 'theme-color'], ['dark', 'theme']]) {
+      const label = w.get(`input[value="${key}"]`).element.closest('label')!
+      const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      label.querySelector('span')!.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      label.click()
+      expect(localStorage.getItem(field)).toBe(key)
+    }
+    w.unmount()
+  })
+
   it('keeps temporary selections visible and reports unavailable storage', async () => {
     const w = mount(SidebarThemePicker)
     spyOnStorage('setItem').mockImplementation(() => { throw new Error('blocked') })

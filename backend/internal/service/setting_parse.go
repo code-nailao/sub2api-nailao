@@ -222,6 +222,12 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyBillingMenuOrder:       "",
 		SettingKeyConsoleCornerRadius:    strconv.Itoa(defaultConsoleCornerRadius),
 
+		SettingKeyConsoleThemeColor:        defaultConsoleThemeColor,
+		SettingKeyConsoleThemeMode:         defaultConsoleThemeMode,
+		SettingKeyConsoleThemeCustomizable: "true",
+		SettingKeyUserSidebarOrder:         "{}",
+		SettingKeyAdminSidebarOrder:        "{}",
+
 		// Affiliate (邀请返利) feature (default disabled; opt-in)
 		SettingKeyAffiliateEnabled:              "false",
 		SettingKeyAffiliateAdminRechargeEnabled: strconv.FormatBool(AdminRechargeRebateEnabledDefault),
@@ -855,6 +861,11 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.KeyRecommendedLabel = NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel])
 	result.BillingMenuOrder = NormalizeBillingMenuOrder(strings.Split(settings[SettingKeyBillingMenuOrder], ","))
 	result.ConsoleCornerRadius = parseConsoleCornerRadius(settings[SettingKeyConsoleCornerRadius])
+	result.ConsoleThemeColor = parseConsoleThemeColor(settings[SettingKeyConsoleThemeColor])
+	result.ConsoleThemeMode = parseConsoleThemeMode(settings[SettingKeyConsoleThemeMode])
+	result.ConsoleThemeCustomizable = !isFalseSettingValue(settings[SettingKeyConsoleThemeCustomizable])
+	result.UserSidebarOrder = parseSidebarOrder(settings, SettingKeyUserSidebarOrder, false)
+	result.AdminSidebarOrder = parseSidebarOrder(settings, SettingKeyAdminSidebarOrder, false)
 
 	// Affiliate (邀请返利) feature (default: disabled; strict true)
 	result.AffiliateEnabled = settings[SettingKeyAffiliateEnabled] == "true"

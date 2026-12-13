@@ -13,7 +13,7 @@ const props = defineProps<{ sections: { name: string; items: Page[] }[]; collaps
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t } = useI18n()
 const route = useRoute()
-const { mode, setMode } = useAppearance()
+const { mode, setMode, customizable } = useAppearance()
 const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 const dialog = ref<HTMLDialogElement>()
 const input = ref<HTMLInputElement>()
@@ -47,7 +47,7 @@ const groups = computed(() => {
   }))
   const appearance = {
     label: t('nav.appearance'),
-    items: appearanceModes.filter(option => matches(t(option.label), option.key, modeAliases[option.key], t('nav.appearance'), '主题 theme'))
+    items: (customizable?.value === false ? [] : appearanceModes).filter(option => matches(t(option.label), option.key, modeAliases[option.key], t('nav.appearance'), '主题 theme'))
       .map(option => ({ appearance: option, label: t(option.label) })),
   }
   let index = 0

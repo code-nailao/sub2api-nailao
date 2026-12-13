@@ -2,6 +2,7 @@ package admin
 
 import (
 	"log/slog"
+	"reflect"
 	"slices"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
@@ -618,6 +619,21 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.ConsoleCornerRadius != after.ConsoleCornerRadius {
 		changed = append(changed, service.SettingKeyConsoleCornerRadius)
+	}
+	if before.ConsoleThemeColor != after.ConsoleThemeColor {
+		changed = append(changed, service.SettingKeyConsoleThemeColor)
+	}
+	if before.ConsoleThemeMode != after.ConsoleThemeMode {
+		changed = append(changed, service.SettingKeyConsoleThemeMode)
+	}
+	if before.ConsoleThemeCustomizable != after.ConsoleThemeCustomizable {
+		changed = append(changed, service.SettingKeyConsoleThemeCustomizable)
+	}
+	if !reflect.DeepEqual(before.UserSidebarOrder, after.UserSidebarOrder) {
+		changed = append(changed, service.SettingKeyUserSidebarOrder)
+	}
+	if !reflect.DeepEqual(before.AdminSidebarOrder, after.AdminSidebarOrder) {
+		changed = append(changed, service.SettingKeyAdminSidebarOrder)
 	}
 	if before.KeyRecommendedLabel != after.KeyRecommendedLabel {
 		changed = append(changed, "key_recommended_label")

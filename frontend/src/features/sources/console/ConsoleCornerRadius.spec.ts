@@ -26,6 +26,23 @@ describe('console corner radius contract', () => {
 })
 
 describe('ConsoleCornerRadius', () => {
+  it('embeds just the controls and keeps the radius-only reset available', async () => {
+    const wrapper = mount(ConsoleCornerRadius, { props: { embedded: true, modelValue: 16 } })
+    expect(wrapper.classes()).not.toContain('card')
+    expect(wrapper.find('[data-test="radius-preview-card"]').exists()).toBe(false)
+    const slider = wrapper.get<HTMLInputElement>('input[type="range"]')
+    const number = wrapper.get<HTMLInputElement>('input[type="number"]')
+    expect(slider.attributes('aria-labelledby')).toBe(wrapper.get('h3').attributes('id'))
+    expect(slider.attributes('aria-describedby')).toBe(wrapper.get('p').attributes('id'))
+    await number.setValue('17')
+    await number.trigger('blur')
+    expect(number.element.value).toBe('16')
+    await wrapper.get('button').trigger('click')
+    expect(slider.element.value).toBe('8')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[8]])
+    wrapper.unmount()
+  })
+
   it('syncs both controls and the local preview, leaving circles and the page unchanged', async () => {
     const rootStyle = document.documentElement.getAttribute('style')
     const bodyStyle = document.body.getAttribute('style')
