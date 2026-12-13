@@ -1,10 +1,13 @@
 <template>
-  <AppLayout :mode="studioLayoutMode">
+  <AppLayout
+    :mode="studioLayoutMode"
+    :class="{ 'sources-console': studioLayoutMode === 'studio-standalone' }"
+  >
     <div class="custom-page-layout" :class="{ 'studio-page-layout': managedWorkspacePage, 'welfare-page-layout': welfarePage }">
       <div class="flex-1 min-h-0 overflow-hidden" :class="{ card: !managedWorkspacePage && !welfarePage }">
         <div v-if="loading" class="flex h-full items-center justify-center py-12">
           <div
-            class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
+            :class="managedWorkspacePage ? 'studio-loading-mark' : 'h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent'"
           ></div>
         </div>
 
@@ -567,12 +570,25 @@ onUnmounted(() => {
 :global(.sources-console main:has(> .welfare-page-layout)) { padding: 0; }
 .welfare-page-layout { height: calc(100dvh - 65px); }
 .welfare-page-layout .custom-embed-shell { border-radius: 0; background: var(--console-page); }
-.studio-page-layout { height: 100%; }
-.studio-loading-state { @apply absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-gray-50 text-sm text-gray-700 dark:bg-dark-950 dark:text-dark-200; }
-.studio-loading-mark { @apply h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-primary-500 dark:border-dark-700 dark:border-t-primary-400; }
-.studio-recovery-bar { @apply absolute bottom-4 left-4 right-4 z-20 flex flex-wrap items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white p-3 text-sm shadow-sm dark:border-dark-600 dark:bg-dark-900; }
+.studio-page-layout { height: 100%; background: var(--console-page); }
+.custom-embed-shell.studio-embed-shell { border-radius: 0; background: var(--console-page); }
+.studio-loading-state {
+  @apply absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 text-sm;
+  background: var(--console-page);
+  color: var(--console-strong);
+}
+.studio-loading-mark {
+  @apply h-8 w-8 animate-spin rounded-full border-2;
+  border-color: var(--console-line);
+  border-top-color: var(--console-active-icon);
+}
+.studio-recovery-bar {
+  @apply absolute bottom-4 left-4 right-4 z-20 flex flex-wrap items-center justify-center gap-3 rounded-xl border p-3 text-sm shadow-sm;
+  background: var(--console-surface);
+  color: var(--console-text);
+  border-color: var(--console-line);
+}
 @media (prefers-reduced-motion: reduce) { .studio-loading-mark { animation: none; } }
-.custom-embed-shell.studio-embed-shell { border-radius: 0; background: transparent; }
 
 .toc-sidebar {
   @apply flex flex-col h-full border-r border-gray-200 dark:border-dark-600 bg-gray-50 dark:bg-dark-800;

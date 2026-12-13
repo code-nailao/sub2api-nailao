@@ -686,25 +686,68 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
-    it('configures the returned key without relying on the visible page or creating a second key', async () => {
+    it('returns to the refreshed list with a single success toast and no follow-up dialog', async () => {
       const wrapper = await openCreate()
-      const created = { ...createApiKey(), id: 99, key: 'example-created-for-test', group_id: 1, group: undefined }
+      const created = { ...createApiKey(), id: 99, name: 'Example', key: 'example-created-for-test', group_id: 1 }
       vi.mocked(keysAPI.create).mockResolvedValueOnce(created)
-      await wrapper.get('[data-tour="key-form-name"]').setValue('Example')
+      listKeys.mockClear()
+      listKeys.mockResolvedValueOnce({
+        items: [{ ...created, group: availableGroups[0] }], total: 1, page: 1, page_size: 20, pages: 1,
+      })
+      await wrapper.get('[data-tour="key-form-name"]').setValue(created.name)
       await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
       await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
-      expect(wrapper.get('[data-test="created-key"]').text()).not.toContain(created.key)
-      await getButtonByText(wrapper, 'keys.copyKey').trigger('click')
-      expect(copyToClipboard).toHaveBeenCalledWith(created.key, 'keys.copied')
-      await wrapper.get('[data-test="connect-created-key"]').trigger('click')
+
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(showSuccess).toHaveBeenCalledOnce()
+      expect(showSuccess).toHaveBeenCalledWith('keys.keyCreatedSuccess')
+      expect(nextStep).not.toHaveBeenCalled()
+      expect(listKeys).toHaveBeenCalledOnce()
+      expect(wrapper.text()).toContain(created.name)
+      expect(wrapper.text()).not.toContain(created.key)
       const setup = wrapper.findComponent({ name: 'UseKeyModal' })
+      expect(setup.props('show')).toBe(false)
+      expect(copyToClipboard).not.toHaveBeenCalled()
+
+      await wrapper.get('button[title="keys.copyToClipboard"]').trigger('click')
+      expect(copyToClipboard).toHaveBeenCalledWith(created.key, 'keys.copied')
+      await getButtonByText(wrapper, 'keys.useKey').trigger('click')
       expect(setup.props()).toMatchObject({ show: true, apiKey: created.key, platform: 'anthropic' })
-      expect(wrapper.find('[data-test="created-key"]').exists()).toBe(false)
       expect(keysAPI.create).toHaveBeenCalledOnce()
       setup.vm.$emit('close')
       await nextTick()
       expect(setup.props('apiKey')).toBe('')
+      wrapper.unmount()
+    })
+
+    it('keeps the draft on failure and advances the submit tour only after a successful retry', async () => {
+      const wrapper = await openCreate()
+      isCurrentStep.mockReturnValue(true)
+      listKeys.mockClear()
+      vi.mocked(keysAPI.create)
+        .mockRejectedValueOnce({ response: { data: { detail: 'Name already taken' } } })
+        .mockResolvedValueOnce(createApiKey())
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Example')
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+
+      expect(showError).toHaveBeenCalledWith('Name already taken')
+      expect(showSuccess).not.toHaveBeenCalled()
+      expect(nextStep).not.toHaveBeenCalled()
+      expect(listKeys).not.toHaveBeenCalled()
+      expect(wrapper.get<HTMLInputElement>('[data-tour="key-form-name"]').element.value).toBe('Example')
+      expect(groupSelect(wrapper).props('modelValue')).toBe(1)
+      expect(wrapper.get<HTMLButtonElement>('[data-tour="key-form-submit"]').element.disabled).toBe(false)
+
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Updated')
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(isCurrentStep).toHaveBeenCalledWith('[data-tour="key-form-submit"]')
+      expect(nextStep).toHaveBeenCalledOnce()
+      expect(nextStep).toHaveBeenCalledWith(500)
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
       wrapper.unmount()
     })
 

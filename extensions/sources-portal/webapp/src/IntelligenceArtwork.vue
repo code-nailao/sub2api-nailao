@@ -80,6 +80,6 @@ onBeforeUnmount(() => { generation++; clearTimeout(exitTimer); observer?.disconn
     <div v-if="source" class="art-stage" :class="{ 'art-stage-loading':!ready }" :style="stageStyle">
       <iframe ref="frame" :src="source" :style="frameStyle" :title="label" sandbox="allow-scripts" referrerpolicy="no-referrer" :tabindex="thumbnail ? -1 : 0" @load="ready=true"></iframe>
     </div>
-    <div v-if="!source || !ready" class="art-placeholder" :class="{ 'art-loading-overlay':source }">{{ error || (visible ? '正在读取作品…' : '作品预览') }}</div>
+    <div v-if="!source || !ready" class="art-placeholder" :class="{ 'art-loading-overlay':source, 'result-error':error }">{{ error || (visible ? '正在读取作品…' : '作品预览') }}</div>
   </div>
 </template>

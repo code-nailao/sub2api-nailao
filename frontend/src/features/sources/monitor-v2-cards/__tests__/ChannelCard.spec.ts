@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { parse as parseStyle } from 'postcss'
+import { parse as parseComponent } from 'vue/compiler-sfc'
 import ChannelCard from '../ChannelCard.vue'
+import cardSource from '../ChannelCard.vue?raw'
+import boardSource from '../ChannelCardBoard.vue?raw'
 import { health, metric, row } from './fixtures'
 
 vi.mock('vue-i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }))
@@ -9,6 +13,31 @@ afterEach(() => wrappers.splice(0).forEach(w => w.unmount()))
 function timeline(count: number) {
   return Array.from({ length: count }, (_, i) => ({ bucket_start: new Date(Date.UTC(2026, 10, 17, 0, i * 5)).toISOString(), metrics: metric(), health: health() }))
 }
+
+describe('channel card console theme', () => {
+  // Include dark-mode overrides so they cannot silently replace the shared surface.
+  function colors(source: string, selector: RegExp, property: RegExp) {
+    const css = parseComponent(source).descriptor.styles[0].content
+    const values = new Set<string>()
+    parseStyle(css).walkRules(rule => {
+      if (!rule.selectors.some(name => selector.test(name))) return
+      rule.walkDecls(property, decl => { values.add(decl.value) })
+    })
+    return [...values]
+  }
+
+  it('uses the same console surface and border for the three metrics and bucket details', () => {
+    const tile = /\.channel-metrics\s*>\s*div$/
+    expect(colors(cardSource, tile, /^background(-color)?$/)).toEqual(['var(--console-soft)'])
+    expect(colors(cardSource, tile, /^border(-color)?$/)).toEqual(['1px solid var(--console-line)'])
+  })
+
+  it('keeps the rate badge and category selection in the console palette', () => {
+    expect(colors(cardSource, /\.rate-tag$/, /^background(-color)?$/)).toEqual(['var(--console-soft)'])
+    expect(colors(boardSource, /\.category-tab\.selected$/, /^background(-color)?$/)).toEqual(['var(--console-selected)'])
+  })
+})
+
 describe('channel card keyboard timeline', () => {
   it('keeps one tab stop after switching from a longer to a shorter time window', async () => {
     const currentRow = { ...row(1), buckets: timeline(30) }

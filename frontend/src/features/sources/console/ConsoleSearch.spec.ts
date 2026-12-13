@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ConsoleSearch from './ConsoleSearch.vue'
 
@@ -37,12 +37,107 @@ afterEach(() => {
   setMode.mockClear()
 })
 
-function shortcut() {
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }))
+function shortcut(modifier: 'ctrlKey' | 'metaKey' = 'ctrlKey') {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', [modifier]: true, cancelable: true }))
   return nextTick()
 }
 
+// jsdom does not run CSS transitions. Control the browser's completion signal
+// instead of testing against a second copy of the CSS duration.
+function pendingFade(dialog: HTMLDialogElement) {
+  let finish!: () => void
+  let cancel!: () => void
+  const finished = new Promise<void>((resolve, reject) => { finish = resolve; cancel = reject })
+  dialog.getAnimations = () => [{ transitionProperty: 'opacity', finished } as unknown as CSSTransition]
+  return { finish, cancel }
+}
+
 describe('console navigation search', () => {
+  it.each(['Escape', 'backdrop', 'close button', 'shortcut'])('keeps the list and scroll lock until %s finishes the exit', async source => {
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    const fade = pendingFade(dialog)
+    await wrapper.get('.console-search').trigger('click')
+    expect(dialog.classList.contains('is-visible')).toBe(true)
+    if (source === 'Escape') {
+      const cancel = new Event('cancel', { cancelable: true })
+      dialog.dispatchEvent(cancel)
+      expect(cancel.defaultPrevented).toBe(true)
+    } else if (source === 'shortcut') await shortcut('metaKey')
+    else await wrapper.get(source === 'backdrop' ? 'dialog' : '.search-close').trigger('click')
+
+    expect(dialog.open).toBe(true)
+    expect(dialog.classList.contains('is-visible')).toBe(false)
+    expect(wrapper.find('[role=listbox]').exists()).toBe(true)
+    expect(document.body.style.getPropertyValue('--console-search-padding')).not.toBe('')
+    await wrapper.get('input').trigger('keydown', { key: 'Enter' })
+    fade.finish()
+    await flushPromises()
+    expect(dialog.open).toBe(false)
+    expect(wrapper.find('[role=listbox]').exists()).toBe(false)
+    expect(document.body.style.getPropertyValue('--console-search-padding')).toBe('')
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+  })
+
+  it('reverses a pending selection in place and ignores its completion during the next exit', async () => {
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    const showModal = vi.spyOn(dialog, 'showModal')
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => window.innerWidth - (dialog.open ? 0 : 13))
+    await shortcut('metaKey')
+    const input = wrapper.get('input')
+    const list = wrapper.get('[role=listbox]').element
+    const first = pendingFade(dialog)
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    list.scrollTop = 90
+    await input.trigger('keydown', { key: 'Enter' })
+    await shortcut('metaKey')
+    expect(showModal).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(input.element)
+    expect(input.element.readOnly).toBe(false)
+    expect(list.scrollTop).toBe(0)
+    expect(wrapper.get('[aria-selected=true]').text()).toContain('API Keys')
+    expect(document.body.style.getPropertyValue('--console-search-padding')).toBe('13px')
+
+    const second = pendingFade(dialog)
+    await input.trigger('keydown', { key: 'Enter' })
+    await input.trigger('keydown', { key: 'Enter' })
+    first.cancel()
+    await flushPromises()
+    expect(dialog.open).toBe(true)
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+    second.finish()
+    await flushPromises()
+    expect(dialog.open).toBe(false)
+    expect(wrapper.emitted('navigate')).toEqual([['/keys']])
+  })
+
+  it('closes immediately without a transition and releases the lock if motion stops mid-exit', async () => {
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    dialog.getAnimations = () => []
+    await shortcut()
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    expect(dialog.open).toBe(false)
+    await shortcut()
+    const fade = pendingFade(dialog)
+    await shortcut()
+    fade.cancel()
+    await flushPromises()
+    expect(dialog.open).toBe(false)
+    expect(document.body.style.getPropertyValue('--console-search-padding')).toBe('')
+  })
+
+  it('discards a pending command when the sidebar unmounts', async () => {
+    const dialog = wrapper.get('dialog').element as HTMLDialogElement
+    const fade = pendingFade(dialog)
+    await shortcut()
+    await wrapper.get('input').setValue('dark')
+    await wrapper.get('[role=option]').trigger('click')
+    wrapper.unmount()
+    fade.finish()
+    await flushPromises()
+    expect(setMode).not.toHaveBeenCalled()
+    expect(document.body.style.getPropertyValue('--console-search-padding')).toBe('')
+  })
+
   it('compensates only the scrollbar present before opening and releases the lock on close or unmount', async () => {
     const dialog = wrapper.get('dialog').element as HTMLDialogElement
     const width = vi.spyOn(Element.prototype, 'clientWidth', 'get')

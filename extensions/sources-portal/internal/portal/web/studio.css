@@ -1,15 +1,32 @@
-:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{margin:0}header{display:flex;align-items:center;flex-wrap:wrap;gap:16px;padding:12px 18px;border-bottom:1px solid #8885}label{margin-left:auto}select,button{padding:8px;border-radius:8px;border:1px solid #8885;background:transparent;color:inherit}a{color:#a36b1c}#message{padding:4px 18px;font-size:13px;color:#888}iframe{width:100%;height:calc(100dvh - 112px);border:0}@media(max-width:500px){header{gap:8px}label{margin-left:0}iframe{height:calc(100dvh - 160px)}}
-/* Image Studio startup styles are isolated; /canvas still uses the legacy rules above. */
-:root{--studio-bg:#f9fafb;--studio-surface:#fff;--studio-text:#111827;--studio-muted:#64748b;--studio-border:#e2e8f0;--studio-accent:#a36b1c}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--studio-bg:#0f172a;--studio-surface:#172033;--studio-text:#f1f5f9;--studio-muted:#a1aec2;--studio-border:#334155;--studio-accent:#e6b96c}}
-:root[data-theme="dark"]{color-scheme:dark;--studio-bg:#0f172a;--studio-surface:#172033;--studio-text:#f1f5f9;--studio-muted:#a1aec2;--studio-border:#334155;--studio-accent:#e6b96c}
-:root[data-theme="light"]{color-scheme:light}
+/* Both entry pages use the host's resolved colors. Only direct visits need defaults. */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --studio-bg: var(--console-page, light-dark(#f6f7f9, #090b0e));
+  --studio-surface: var(--console-surface, light-dark(#fff, #111418));
+  --studio-text: var(--console-strong, light-dark(#1c212b, #edf0f5));
+  --studio-muted: var(--console-muted, light-dark(#646d7b, #a1a9b5));
+  --studio-border: var(--console-line, light-dark(#e1e5eb, #282d35));
+  --studio-accent: var(--console-active-icon, light-dark(#1c4eb0, #78aaff));
+  background: var(--studio-bg);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme-color="ink"] {
+  --console-page: light-dark(#fafafa, #000);
+  --console-surface: light-dark(#fff, #0a0a0a);
+  --console-strong: light-dark(#171717, #ededed);
+  --console-muted: light-dark(#666, #a1a1a1);
+  --console-line: light-dark(#ebebeb, #292929);
+  --console-active-icon: var(--console-strong);
+}
+header { flex-wrap: wrap; }
 body[data-surface="studio"] *{box-sizing:border-box}body[data-surface="studio"]{margin:0;background:var(--studio-bg);color:var(--studio-text)}body[data-surface="studio"] [hidden]{display:none!important}body[data-surface="studio"] a{color:var(--studio-accent);text-underline-offset:3px}body[data-surface="studio"] :is(button,select,summary,a){touch-action:manipulation}body[data-surface="studio"] :is(button,select){min-height:44px;padding:9px 12px;border-radius:10px;border:1px solid var(--studio-border);background:var(--studio-surface);color:inherit;font:inherit}body[data-surface="studio"] :is(button,summary){cursor:pointer}body[data-surface="studio"] :is(button,select):disabled{cursor:default;opacity:.55}body[data-surface="studio"] :is(button,select,summary,a):focus-visible{outline:2px solid var(--studio-accent);outline-offset:3px}body[data-surface="studio"] a{display:inline-flex;align-items:center;min-height:44px}body[data-surface="studio"] iframe{width:100%;border:0;height:auto}
 body[data-surface="studio"]{height:100dvh;display:flex;flex-direction:column;overflow:hidden}body[data-surface="studio"]>iframe{flex:1;min-height:0}#loading-panel{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center;overflow:auto}#status-title{font-size:18px;font-weight:600;line-height:1.5;margin:0}body[data-surface="studio"] #message{padding:0;max-width:40rem;margin:0;color:var(--studio-muted);font-size:14px;line-height:1.7;overflow-wrap:anywhere}.loading-mark{height:32px;width:32px;border:2px solid var(--studio-border);border-top-color:var(--studio-accent);border-radius:50%;animation:studio-spin 1s linear infinite}#recovery-actions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}body[data-state="recovery"] .loading-mark{display:none}body[data-state="recovery"]:has(>iframe:not([hidden])) #loading-panel{flex:none;padding:12px 20px;gap:6px}body[data-state="recovery"]:has(>iframe:not([hidden])) #status-title{font-size:14px}
 #connection-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 18px;border-bottom:1px solid var(--studio-border);background:var(--studio-surface);flex-shrink:0}#connection-menu{position:relative}#connection-menu>summary{min-height:44px;padding:11px 8px;font-size:14px}.connection-controls{position:absolute;z-index:2;right:0;top:100%;display:flex;flex-direction:column;align-items:stretch;gap:10px;width:min(340px,calc(100vw - 32px));padding:16px;border:1px solid var(--studio-border);border-radius:12px;background:var(--studio-surface);box-shadow:0 10px 32px #0002;text-align:left}.connection-controls label{margin-left:0;display:flex;flex-direction:column;gap:6px;font-size:14px}.connection-controls select{width:100%;max-width:100%}.connection-controls a{font-size:14px}.connection-controls button{text-align:left}
 @keyframes studio-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.loading-mark{animation:none}}@media(max-width:500px){#connection-bar{padding:8px 12px}#loading-panel{padding:24px 16px}#status-title{font-size:17px}}
 /* Canvas uses one compact connection row; successful authorization has no permanent title/helper banner. */
-body[data-surface="canvas"]{height:100dvh;margin:0;display:flex;flex-direction:column;overflow:hidden;background:var(--studio-surface);color:var(--studio-text)}
+body[data-surface="canvas"]{height:100dvh;margin:0;display:flex;flex-direction:column;overflow:hidden;background:var(--studio-bg);color:var(--studio-text)}
 body[data-surface="canvas"] *{box-sizing:border-box}body[data-surface="canvas"] [hidden]{display:none!important}
 body[data-surface="canvas"] :is(a,button,summary,select){touch-action:manipulation;font:inherit}body[data-surface="canvas"] :is(a,button,summary,select):focus-visible{outline:2px solid var(--studio-accent);outline-offset:3px}
 body[data-surface="canvas"] :is(button,summary,select){min-height:40px}body[data-surface="canvas"] :is(button,select){color:inherit;background:var(--studio-surface);border:1px solid var(--studio-border);border-radius:8px;padding:8px 10px}body[data-surface="canvas"] :is(button,summary){cursor:pointer}body[data-surface="canvas"] :disabled{cursor:default;opacity:.55}
@@ -25,7 +42,7 @@ body[data-surface="canvas"]>iframe{flex:1;width:100%;min-height:0;height:auto;bo
 @media(prefers-reduced-motion:reduce){.canvas-loading-mark{animation:none}}
 /* Settings dialogs shared by Image Studio and Canvas; they open above the client frame. */
 .portal-dialog{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--studio-border);border-radius:14px;background:var(--studio-surface);color:var(--studio-text);box-shadow:0 18px 48px #0004;font-size:14px;line-height:1.6}
-.portal-dialog[open]{display:flex;flex-direction:column}.portal-dialog::backdrop{background:#0f172a80}.portal-dialog *{box-sizing:border-box}
+.portal-dialog[open]{display:flex;flex-direction:column}.portal-dialog::backdrop{background:#0008}.portal-dialog *{box-sizing:border-box}
 .portal-dialog h2{margin:0;padding:18px 20px 0;font-size:17px;font-weight:600}.portal-dialog-hint{margin:0;padding:6px 20px 12px;color:var(--studio-muted);font-size:13px}
 .portal-dialog-body{flex:1;min-height:0;overflow:auto;padding:4px 20px 12px;display:flex;flex-direction:column;gap:14px}.portal-dialog-body p{margin:0}
 .portal-dialog-status{margin:0;padding:0 20px;min-height:22px;color:var(--studio-muted);font-size:13px;overflow-wrap:anywhere}.portal-dialog-status[data-kind="error"]{color:#c2410c}
