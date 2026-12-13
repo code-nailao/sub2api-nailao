@@ -33,8 +33,8 @@ afterEach(() => { controller?.dispose(); disposeAppearance(); vi.restoreAllMocks
 describe('shared browser-local appearance', () => {
   it('initializes the current default before mounting, without creating a stored preference', () => {
     controller = createAppearance(window)
-    expect(controller.state.color).toBe('yellow')
-    expect(document.documentElement.dataset.themeColor).toBe('yellow')
+    expect(controller.state.color).toBe('tide-blue')
+    expect(document.documentElement.dataset.themeColor).toBe('tide-blue')
     expect(localStorage.getItem('theme-color')).toBeNull()
   })
   it.each(palettes)('keeps the legacy $key preference and all CSS variables', palette => {
@@ -48,7 +48,7 @@ describe('shared browser-local appearance', () => {
   it('only accepts named palettes, not arbitrary CSS or unknown data', () => {
     localStorage.setItem('theme-color', 'not-a-palette')
     controller = createAppearance(window)
-    expect(controller.state.color).toBe('yellow')
+    expect(controller.state.color).toBe('tide-blue')
     expect(controller.setColor('url(https://example.invalid)')).toBe(false)
     expect(localStorage.getItem('theme-color')).toBe('not-a-palette')
   })
@@ -68,7 +68,7 @@ describe('shared browser-local appearance', () => {
     localStorage.setItem('theme-color', 'teal')
     const writes = spyOnStorage('setItem')
     window.dispatchEvent(new StorageEvent('storage', { key: 'auth_token' }))
-    expect(controller.state.color).toBe('yellow')
+    expect(controller.state.color).toBe('tide-blue')
     storageEvent('theme-color')
     expect(controller.state.color).toBe('teal')
     expect(writes).not.toHaveBeenCalled()
@@ -79,7 +79,7 @@ describe('shared browser-local appearance', () => {
     storageEvent('theme-color', sessionStorage)
     expect(controller.state.color).toBe('red')
     localStorage.clear(); storageEvent(null)
-    expect(controller.state.color).toBe('yellow')
+    expect(controller.state.color).toBe('tide-blue')
   })
   it('follows OS changes only until an explicit mode is chosen', () => {
     controller = createAppearance(window)
@@ -112,8 +112,8 @@ describe('shared browser-local appearance', () => {
   it('keeps working when reading browser storage is blocked', () => {
     spyOnStorage('getItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError') })
     controller = createAppearance(window)
-    expect(controller.state).toMatchObject({ color: 'yellow', storageAvailable: false })
-    expect(document.documentElement.style.getPropertyValue('--color-primary-500')).toBe('#f2c14e')
+    expect(controller.state).toMatchObject({ color: 'tide-blue', storageAvailable: false })
+    expect(document.documentElement.style.getPropertyValue('--color-primary-500')).toBe('#326ce5')
   })
   it('applies an in-memory selection when writes fail, and reports that it is temporary', () => {
     controller = createAppearance(window)

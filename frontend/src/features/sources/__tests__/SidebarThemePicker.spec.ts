@@ -18,10 +18,13 @@ afterEach(() => {
 describe('appearance inside the account menu', () => {
   it('shows every palette and the three modes without nested menus', async () => {
     const w = mount(SidebarThemePicker)
-    expect(w.findAll('[name="account-palette"]')).toHaveLength(8)
+    expect(w.findAll('[name="account-palette"]')).toHaveLength(10)
     expect(w.findAll('[name="account-mode"]')).toHaveLength(3)
-    expect(w.get('input[name="account-palette"]:checked').attributes('value')).toBe('yellow')
+    expect(w.get('input[name="account-palette"]:checked').attributes('value')).toBe('tide-blue')
     expect(w.get('input[name="account-mode"]:checked').attributes('value')).toBe('system')
+    await w.get('input[aria-label="nav.themeInk"]').setValue()
+    expect(document.documentElement.dataset.themeColor).toBe('ink')
+    expect(localStorage.getItem('theme-color')).toBe('ink')
     await w.get('input[value="teal"]').setValue()
     await w.get('input[value="dark"]').setValue()
     expect(localStorage.getItem('theme-color')).toBe('teal')

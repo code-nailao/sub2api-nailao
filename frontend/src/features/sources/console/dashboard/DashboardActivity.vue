@@ -21,10 +21,10 @@
           <div v-for="stat in stats" :key="stat.label">
             <dt>{{ t(stat.label) }}</dt>
             <dd v-if="activity.data" :title="stat.title">{{ stat.value }}</dd>
-            <dd v-else aria-hidden="true"><span class="inline-block h-3 w-14 rounded bg-gray-100 dark:bg-dark-700 motion-safe:animate-pulse" /></dd>
+            <dd v-else aria-hidden="true"><span class="inline-block h-3 w-14 rounded bg-gray-100 dark:bg-dark-700" /></dd>
           </div>
         </dl>
-        <div class="min-w-0" :inert="!activity.data" :aria-hidden="!activity.data" :class="{ 'motion-safe:animate-pulse': !activity.data }">
+        <div class="min-w-0" :inert="!activity.data" :aria-hidden="!activity.data">
           <ActivityCalendar :weeks="calendar.weeks" :metric="metric" />
         </div>
       </div>
@@ -103,6 +103,24 @@ const stats = computed(() => {
   container-type: inline-size;
 }
 :global(.dark .dashboard-activity) { --activity-ink: var(--color-primary-400); }
+/* Separate ramps keep low-volume days blue against both surfaces. */
+:global(html:is([data-theme-color="tide-blue"], [data-theme-color="ink"]) .dashboard-activity) {
+  --activity-0: #eef1f5;
+  --activity-1: #cfe8ff;
+  --activity-2: #80c3ff;
+  --activity-3: #299aff;
+  --activity-4: #0863bd;
+}
+:global(html.dark:is([data-theme-color="tide-blue"], [data-theme-color="ink"]) .dashboard-activity) {
+  --activity-0: #1c2026;
+  --activity-1: #0d3154;
+  --activity-2: #0c508d;
+  --activity-3: #147bdc;
+  --activity-4: #57afff;
+}
+/* Neutral empty days keep the Ink canvas monochrome. */
+:global(html[data-theme-color="ink"] .dashboard-activity) { --activity-0: #eee; }
+:global(html.dark[data-theme-color="ink"] .dashboard-activity) { --activity-0: #202020; }
 .activity-error { position: absolute; inset: 0 0 auto; z-index: 2; }
 .activity-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .activity-stats { @apply grid grid-cols-4 gap-y-3; width: min(100%, 38rem); }

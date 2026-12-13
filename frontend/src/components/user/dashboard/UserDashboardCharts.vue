@@ -26,12 +26,13 @@
             :aria-label="t('common.refresh')"
             @click="$emit('refresh')"
           >
-            <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': refreshing }" aria-hidden="true" />
+            <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': refreshing && !!snapshot }" aria-hidden="true" />
           </button>
         </div>
       </div>
     </div>
 
+    <span v-if="loading && !snapshot" class="sr-only" role="status">{{ t('common.loading') }}</span>
     <p v-if="invalidRange" class="px-4 pt-3 text-sm text-red-700 dark:text-red-300" role="alert">{{ t('dashboard.invalidRange') }}</p>
     <div class="relative">
       <DashboardLoadError
@@ -53,10 +54,8 @@
           <div v-if="trend.length" class="h-56">
             <TokenUsageTrend :key="metric" embedded :trend-data="trend" :series="series" />
           </div>
-          <div v-else class="placeholder">
-            <LoadingSpinner v-if="loading && !snapshot" size="md" />
-            <span v-else-if="snapshot">{{ t('dashboard.noDataAvailable') }}</span>
-          </div>
+          <div v-else-if="!snapshot" class="trend-placeholder h-56" aria-hidden="true" />
+          <div v-else class="placeholder">{{ t('dashboard.noDataAvailable') }}</div>
         </div>
         <div class="min-w-0 border-t border-gray-100 p-4 dark:border-dark-700 sm:p-5 lg:border-l lg:border-t-0">
           <div class="mb-4 flex min-h-7 items-center gap-x-2">
@@ -83,10 +82,13 @@
               </div>
             </li>
           </ol>
-          <div v-else class="placeholder">
-            <LoadingSpinner v-if="loading && !snapshot" size="md" />
-            <span v-else-if="snapshot">{{ t('dashboard.noDataAvailable') }}</span>
+          <div v-else-if="!snapshot" class="rank-placeholder h-56 space-y-3 pr-1" aria-hidden="true">
+            <div v-for="i in 5" :key="i" class="ml-6 pt-1.5">
+              <div class="flex h-2.5 justify-between"><span class="w-2/5" /><span class="w-1/5" /></div>
+              <span class="mt-3 block h-1" />
+            </div>
           </div>
+          <div v-else class="placeholder">{{ t('dashboard.noDataAvailable') }}</div>
         </div>
       </div>
     </div>
@@ -103,7 +105,6 @@ import type { ModelStat } from '@/types'
 import { formatDashboardSpend } from '@/features/sources/console/dashboard/spending'
 import { tokenBreakdown, tokenParts } from '@/features/sources/console/dashboard/tokens'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
 import { resolvePalette, useAppearance } from '@/features/sources/useAppearance'
@@ -166,10 +167,21 @@ function formatValue(value: number, exact = false) {
 </script>
 
 <style scoped>
-.dashboard-segments { @apply inline-flex shrink-0 rounded-lg bg-gray-100 p-1 dark:bg-dark-700/60; }
-.dashboard-segments button { @apply min-h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[13px] sm:px-3 font-medium text-gray-500 hover:text-gray-900 dark:text-dark-400 dark:hover:text-white; }
-.dashboard-segments button[aria-pressed="true"] { @apply bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-400; }
+.dashboard-segments { @apply inline-flex shrink-0 rounded-lg p-1; background: var(--console-soft); }
+.dashboard-segments button { @apply min-h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[13px] sm:px-3 font-medium hover:text-gray-900 dark:hover:text-white; color: var(--console-muted); }
+.dashboard-segments button[aria-pressed="true"] {
+  background: var(--console-surface);
+  color: color-mix(in srgb, var(--console-active-icon) 70%, var(--console-strong));
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .04), 0 1px 2px rgb(0 0 0 / .05);
+}
 .trend-panel { container-type: inline-size; }
+.trend-placeholder {
+  background: repeating-linear-gradient(to bottom, var(--console-line) 0 1px, transparent 1px 32px);
+  background-clip: content-box;
+  padding: 8px 1.75rem 1rem 3rem;
+  opacity: .7;
+}
+.rank-placeholder span { border-radius: 2px; background: var(--console-soft); }
 .metric-switch { max-width: 100%; }
 @media (max-width: 399px) {
   .metric-switch { display: grid; width: 100%; grid-template-columns: auto auto auto auto; }

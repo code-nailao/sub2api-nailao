@@ -12,6 +12,17 @@ describe('welfare appearance', () => {
     }
     sendWelfareAppearance(frame, 'https://bot.example/me/main-entry?test=1', state)
     expect(postMessage).toHaveBeenCalledTimes(1)
-    expect(postMessage).toHaveBeenCalledWith({type:'sources:welfare-appearance',color:'teal',mode:'system'}, 'https://bot.example')
+    expect(postMessage).toHaveBeenCalledWith({type:'sources:welfare-appearance',color:'teal',mode:'system',cornerRadius:8}, 'https://bot.example')
+  })
+
+  it.each([[0, 0], [12, 12], [17, 8], [-1, 8], [0.25, 8]])('sends a bounded site radius for %s', (radius, expected) => {
+    const postMessage = vi.fn()
+    const frame = { contentWindow: { postMessage } } as unknown as HTMLIFrameElement
+    sendWelfareAppearance(frame, 'https://bot.example/me/main-entry', {
+      color: 'tide-blue', mode: 'dark', isDark: true, storageAvailable: true,
+    }, radius)
+    expect(postMessage).toHaveBeenCalledWith({
+      type: 'sources:welfare-appearance', color: 'tide-blue', mode: 'dark', cornerRadius: expected,
+    }, 'https://bot.example')
   })
 })

@@ -404,6 +404,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:     settings.KeyRecommendedLabel,
 		BillingMenuOrder:        settings.BillingMenuOrder,
+		ConsoleCornerRadius:     settings.ConsoleCornerRadius,
 
 		AffiliateEnabled: settings.AffiliateEnabled,
 

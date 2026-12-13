@@ -57,7 +57,7 @@ const orbitDelay = `${-performance.now() - 1500}ms`
 .console-mode, .console-bell :deep(button:not(.text-blue-600)) { color: var(--console-muted); }
 .console-mode:hover, .console-bell :deep(button:hover) { background: var(--console-hover); }
 .console-wallet {
-  --trail-radius: 8px;
+  --trail-radius: var(--console-radius-control, 6px);
   --trail-width: 72px;
   --trail-height: 30px;
   position: relative;
@@ -100,7 +100,7 @@ a.console-wallet:is(:hover, :focus-visible) .wallet-icon { color: inherit; }
   background: var(--console-surface);
   color: var(--console-text);
   border: 1px solid var(--console-line);
-  border-radius: 10px;
+  border-radius: var(--console-radius-card, 8px);
   box-shadow: 0 6px 18px rgb(0 0 0 / .1);
   font-size: 13px;
   font-weight: 400;

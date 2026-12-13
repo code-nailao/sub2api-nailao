@@ -1,6 +1,26 @@
-// Eight reviewed legacy color options; data is shared by both builds and runtimes.
+// Shared palette, including the eight original options in their existing order.
 // Source: private Main f9e85bdd / frontend/src/theme/palettes.ts.
 const catalog = [
+  {
+    key: 'tide-blue',
+    name: 'Tide Blue',
+    rgb: '50 108 229',
+    contrast: '#ffffff',
+    colors: {
+      50: '#f1f6ff', 100: '#e2edff', 200: '#c5daff', 300: '#a3c6ff', 400: '#78aaff',
+      500: '#326ce5', 600: '#215ed6', 700: '#1c4eb0', 800: '#193e85', 900: '#172f60', 950: '#101e3b',
+    },
+  },
+  {
+    key: 'ink',
+    name: 'Ink',
+    rgb: '23 23 23',
+    contrast: '#ffffff',
+    colors: {
+      50: '#fafafa', 100: '#f2f2f2', 200: '#e5e5e5', 300: '#d4d4d4', 400: '#b8b8b8',
+      500: '#171717', 600: '#262626', 700: '#171717', 800: '#141414', 900: '#101010', 950: '#080808',
+    },
+  },
   {
     "key": "sources-blue",
     "name": "Blue",
@@ -155,7 +175,7 @@ const catalog = [
   }
 ]
 
-export const DEFAULT_THEME_COLOR = 'yellow'
+export const DEFAULT_THEME_COLOR = 'tide-blue'
 export const THEME_COLOR_KEY = 'theme-color'
 export const THEME_MODE_KEY = 'theme'
 export const palettes = Object.freeze(catalog.map(p => Object.freeze({ ...p, colors: Object.freeze(p.colors) })))

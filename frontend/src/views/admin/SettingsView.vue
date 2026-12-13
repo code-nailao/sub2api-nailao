@@ -6736,6 +6736,8 @@
             </div>
           </div>
 
+          <ConsoleCornerRadius v-model="form.console_corner_radius" />
+
           <BillingMenuOrder v-model="form.billing_menu_order" />
 
           <!-- Custom Menu Items -->
@@ -9152,6 +9154,11 @@ import BackupSettings from "@/views/admin/BackupView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import BillingMenuOrder from "@/features/sources/console/BillingMenuOrder.vue";
+import ConsoleCornerRadius from "@/features/sources/console/ConsoleCornerRadius.vue";
+import {
+  DEFAULT_CONSOLE_CORNER_RADIUS,
+  normalizeConsoleCornerRadius,
+} from "@/features/sources/console/cornerRadius";
 import RechargeMethodPolicySettings from "@/features/sources/payment-policy/RechargeMethodPolicySettings.vue";
 import {
   normalizeRechargeBonusMode,
@@ -10008,6 +10015,7 @@ const form = reactive<SettingsForm>({
   payment_alipay_mobile_precreate_deep_link: false,
   table_default_page_size: tablePageSizeDefault,
   table_page_size_options: [10, 20, 50, 100],
+  console_corner_radius: DEFAULT_CONSOLE_CORNER_RADIUS,
   billing_menu_order: [],
   custom_menu_items: [] as Array<{
     id: string;
@@ -11223,6 +11231,7 @@ async function loadSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    form.console_corner_radius = normalizeConsoleCornerRadius(settings.console_corner_radius);
     form.payment_paused_usdt_networks = settings.payment_paused_usdt_networks ?? [];
     pausedUSDTNetworksDirty.value = false;
     // For this optional override, null explicitly selects per-account rates.
@@ -11705,6 +11714,7 @@ async function saveSettings() {
       hide_ccs_import_button: form.hide_ccs_import_button,
       table_default_page_size: form.table_default_page_size,
       table_page_size_options: form.table_page_size_options,
+      console_corner_radius: normalizeConsoleCornerRadius(form.console_corner_radius),
       billing_menu_order: form.billing_menu_order,
       custom_menu_items: form.custom_menu_items,
       custom_endpoints: form.custom_endpoints,
@@ -12043,6 +12053,7 @@ async function saveSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    form.console_corner_radius = normalizeConsoleCornerRadius(updated.console_corner_radius);
     form.payment_paused_usdt_networks = updated.payment_paused_usdt_networks ?? [];
     pausedUSDTNetworksDirty.value = false;
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {

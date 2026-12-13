@@ -328,6 +328,7 @@ type SystemSettings struct {
 	KeyRecommendedGroupIDs []int64  `json:"key_recommended_group_ids"`
 	KeyRecommendedLabel    string   `json:"key_recommended_label"`
 	BillingMenuOrder       []string `json:"billing_menu_order"`
+	ConsoleCornerRadius    int      `json:"console_corner_radius"`
 }
 
 type DefaultSubscriptionSetting struct {
@@ -435,6 +436,7 @@ type PublicSettings struct {
 	KeyRecommendedGroupIDs []int64  `json:"key_recommended_group_ids"`
 	KeyRecommendedLabel    string   `json:"key_recommended_label"`
 	BillingMenuOrder       []string `json:"billing_menu_order"`
+	ConsoleCornerRadius    int      `json:"console_corner_radius"`
 }
 
 type LoginAgreementDocument struct {

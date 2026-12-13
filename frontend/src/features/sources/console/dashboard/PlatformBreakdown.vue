@@ -4,6 +4,7 @@
       <button
         type="button"
         class="flex w-full items-center gap-2 rounded-xl p-4 text-left text-sm font-semibold text-gray-900 dark:text-white"
+        :disabled="!stats"
         :aria-expanded="expanded"
         aria-controls="dashboard-platforms"
         @click="expanded = !expanded"
@@ -137,7 +138,7 @@ interface FusedPlatformCard {
 }
 
 const props = defineProps<{
-  stats: UserDashboardStats
+  stats?: UserDashboardStats
   platformQuotas?: PlatformQuotaItem[]
   loading: boolean
   failed: boolean

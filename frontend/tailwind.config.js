@@ -115,7 +115,13 @@ export default {
         xs: '2px'
       },
       borderRadius: {
-        '4xl': '2rem'
+        DEFAULT: 'var(--console-radius-inner, 0.25rem)',
+        md: 'var(--console-radius-inner, 0.375rem)',
+        lg: 'var(--console-radius-control, 0.5rem)',
+        xl: 'var(--console-radius-control, 0.75rem)',
+        '2xl': 'var(--console-radius-card, 1rem)',
+        '3xl': 'var(--console-radius-card, 1.5rem)',
+        '4xl': 'var(--console-radius-card, 2rem)'
       }
     }
   },

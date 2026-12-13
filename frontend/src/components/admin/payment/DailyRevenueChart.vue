@@ -88,8 +88,8 @@ const chartData = computed(() => {
 
 const { isDark } = useAppearance()
 const chartOptions = computed(() => {
-  const color = isDark.value ? '#c7c7c9' : '#454547'
-  const grid = { color: isDark.value ? '#2a2a2b' : '#e4e4e5' }
+  const color = isDark.value ? '#c5ccd6' : '#404957'
+  const grid = { color: isDark.value ? '#282d35' : '#e1e5eb' }
   return {
     responsive: true,
     maintainAspectRatio: false,

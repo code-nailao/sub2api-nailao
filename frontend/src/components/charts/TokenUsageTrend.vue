@@ -60,12 +60,12 @@ const props = defineProps<{
   series?: { key: 'total_tokens' | 'requests' | 'actual_cost'; label: string; color: string }
 }>()
 
-const { isDark: isDarkMode } = useAppearance()
+const { isDark: isDarkMode, color } = useAppearance()
 const reducedMotion = usePreferredReducedMotion()
 
 const chartColors = computed(() => ({
-  text: isDarkMode.value ? '#e5e7eb' : '#374151',
-  grid: isDarkMode.value ? '#2a2a2b' : '#e5e7eb',
+  text: color.value === 'ink' ? (isDarkMode.value ? '#ccc' : '#555') : isDarkMode.value ? '#c5ccd6' : '#404957',
+  grid: color.value === 'ink' ? (isDarkMode.value ? '#292929' : '#ebebeb') : isDarkMode.value ? '#282d35' : '#e1e5eb',
   input: '#3b82f6',
   output: '#10b981',
   cacheCreation: '#f59e0b',
@@ -141,7 +141,9 @@ const chartData = computed(() => {
 })
 
 const lineOptions = computed(() => ({
-  ...(reducedMotion.value === 'reduce' ? { animation: false as const } : {}),
+  // Draw the dashboard at its final coordinates. Keeping animation enabled for
+  // active elements preserves the native hover and tooltip transitions.
+  ...(reducedMotion.value === 'reduce' ? { animation: false as const } : props.embedded ? { animation: { duration: 0 } } : {}),
   responsive: true,
   maintainAspectRatio: false,
   interaction: {

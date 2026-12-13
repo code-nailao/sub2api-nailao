@@ -1,4 +1,4 @@
-export type ThemeColor = 'sources-blue' | 'teal' | 'warm-natural' | 'forest-green' | 'orange' | 'yellow' | 'red' | 'slate'
+export type ThemeColor = 'tide-blue' | 'ink' | 'sources-blue' | 'teal' | 'warm-natural' | 'forest-green' | 'orange' | 'yellow' | 'red' | 'slate'
 export type Shade = 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 | 950
 export interface ThemePalette {
   readonly key: ThemeColor

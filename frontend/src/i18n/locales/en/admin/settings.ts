@@ -757,6 +757,14 @@ export default {
         integrationDoc: 'Payment Integration Docs',
         integrationDocHint: 'Covers endpoint specs, idempotency semantics, and code samples'
       },
+      consoleCornerRadius: {
+        title: 'Console corner radius',
+        hint: '0–{max} px (default {defaultRadius} px). Use 0 for square corners. Save to apply to all consoles.',
+        input: 'Corner radius in pixels',
+        reset: 'Reset to default',
+        preview: 'Card preview',
+        button: 'Button',
+      },
       customMenu: {
         billingOrder: 'Recharge & billing menu order',
         billingHint: 'Drag items or use the up and down arrow keys to reorder. Apply, then save system settings. Disabled entries stay hidden.',

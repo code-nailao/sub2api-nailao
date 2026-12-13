@@ -616,6 +616,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if !slices.Equal(before.BillingMenuOrder, after.BillingMenuOrder) {
 		changed = append(changed, "billing_menu_order")
 	}
+	if before.ConsoleCornerRadius != after.ConsoleCornerRadius {
+		changed = append(changed, service.SettingKeyConsoleCornerRadius)
+	}
 	if before.KeyRecommendedLabel != after.KeyRecommendedLabel {
 		changed = append(changed, "key_recommended_label")
 	}

@@ -23,14 +23,14 @@
   gap: .125rem;
   padding: .125rem;
   border: 1px solid var(--console-line, #e5e7eb);
-  border-radius: .5rem;
+  border-radius: var(--console-radius-control, .5rem);
   background: var(--console-soft, #f3f4f6);
   color: var(--console-muted, #6b7280);
 }
 
 .distribution-toggle button {
   padding: .25rem .625rem;
-  border-radius: .375rem;
+  border-radius: var(--console-radius-inner, .375rem);
   font-size: .75rem;
   line-height: 1rem;
   font-weight: 500;

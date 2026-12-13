@@ -250,6 +250,8 @@ export default {
     appearanceDark: '深色',
     appearanceSystem: '跟随系统',
     themeColor: '主题色',
+    themeTideBlue: '潮汐蓝',
+    themeInk: '墨黑',
     themeColorTemporary: '浏览器未允许保存，当前配色仅本次有效。',
     collapse: '收起',
     expand: '展开',

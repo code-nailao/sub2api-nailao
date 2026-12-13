@@ -125,6 +125,16 @@ describe('DashboardActivity', () => {
     expect(getTrend).toHaveBeenCalledOnce()
   })
 
+  it('uses the same five color steps for the legend and calendar', async () => {
+    getTrend.mockResolvedValueOnce(initial)
+    const { view, setVisible } = render()
+    await setVisible(true)
+    expect(view.findAll('.activity-footer i').map(item => item.attributes('style'))).toEqual(
+      [0, 1, 2, 3, 4].map(level => `background: var(--activity-${level});`),
+    )
+    expect(view.get(today).attributes('style')).toContain('var(--activity-4)')
+  })
+
   it('keeps the two date windows in the information popover only', async () => {
     getTrend.mockResolvedValueOnce(initial)
     const { view, setVisible } = render()

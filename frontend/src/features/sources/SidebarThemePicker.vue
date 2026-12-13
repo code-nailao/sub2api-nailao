@@ -4,6 +4,11 @@ import Icon from '@/components/icons/Icon.vue'
 import { appearanceModes, palettes, useAppearance } from './useAppearance'
 
 const { t } = useI18n()
+function paletteLabel(palette: typeof palettes[number]) {
+  if (palette.key === 'tide-blue') return t('nav.themeTideBlue')
+  if (palette.key === 'ink') return t('nav.themeInk')
+  return palette.name
+}
 const { color, mode, setMode, setColor, storageAvailable } = useAppearance()
 </script>
 
@@ -11,11 +16,11 @@ const { color, mode, setMode, setColor, storageAvailable } = useAppearance()
   <div class="account-appearance border-t border-gray-100 px-3 py-3 dark:border-dark-700">
     <fieldset>
       <legend class="mb-1 px-1 text-[13px] font-medium text-gray-600 dark:text-dark-300">{{ t('nav.themeColor') }}</legend>
-      <div class="grid grid-cols-8">
-        <label v-for="palette in palettes" :key="palette.key" :title="palette.name" class="flex h-8 cursor-pointer items-center justify-center">
-          <input type="radio" class="peer sr-only" name="account-palette" :aria-label="palette.name"
+      <div class="grid grid-cols-5 gap-y-1">
+        <label v-for="palette in palettes" :key="palette.key" :title="paletteLabel(palette)" class="flex h-8 cursor-pointer items-center justify-center rounded-md hover:bg-gray-100 dark:hover:bg-dark-800">
+          <input type="radio" class="peer sr-only" name="account-palette" :aria-label="paletteLabel(palette)"
             :value="palette.key" :checked="color === palette.key" @change="setColor(palette.key)" />
-          <span class="flex h-5 w-5 items-center justify-center rounded-full ring-1 ring-inset ring-black/10 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"
+          <span class="flex h-5 w-5 items-center justify-center rounded-full ring-1 ring-inset ring-black/10 dark:ring-white/25 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"
             :style="{ backgroundColor: palette.colors[500] }">
             <Icon v-if="color === palette.key" name="check" size="sm" :stroke-width="3" :style="{ color: 'var(--color-primary-500-contrast)' }" aria-hidden="true" />
           </span>

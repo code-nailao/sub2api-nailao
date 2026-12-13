@@ -401,6 +401,7 @@ type UpdateSettingsRequest struct {
 	KeyRecommendedGroupIDs *[]int64  `json:"key_recommended_group_ids"`
 	KeyRecommendedLabel    *string   `json:"key_recommended_label"`
 	BillingMenuOrder       *[]string `json:"billing_menu_order"`
+	ConsoleCornerRadius    *int      `json:"console_corner_radius"`
 }
 
 // UpdateSettings 更新系统设置
@@ -532,10 +533,30 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	if req.ConsoleCornerRadius == nil {
+		omitted[service.SettingKeyConsoleCornerRadius] = struct{}{}
+	} else if err := service.ValidateConsoleCornerRadius(*req.ConsoleCornerRadius); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 
 	previousSettings, err := h.settingService.GetAllSettings(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	// The whole-document update also rewrites unrelated pointer fields (e.g. legacy menu orders).
+	if _, sent := sentFields[service.SettingKeyConsoleCornerRadius]; sent && len(sentFields) == 1 {
+		if req.ConsoleCornerRadius != nil {
+			if err := h.settingService.UpdateConsoleCornerRadius(c.Request.Context(), *req.ConsoleCornerRadius); err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
+			after := *previousSettings
+			after.ConsoleCornerRadius = *req.ConsoleCornerRadius
+			h.auditSettingsUpdate(c, previousSettings, &after, nil, nil, auditReq)
+		}
+		h.GetSettings(c)
 		return
 	}
 	previousAuthSourceDefaults, err := h.settingService.GetAuthSourceDefaultSettings(c.Request.Context())
@@ -2065,6 +2086,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaCNPrefixes
 		}(),
+		ConsoleCornerRadius: intValueOrDefault(req.ConsoleCornerRadius, previousSettings.ConsoleCornerRadius),
 		BillingMenuOrder: func() []string {
 			if req.BillingMenuOrder != nil {
 				return service.NormalizeBillingMenuOrder(*req.BillingMenuOrder)
@@ -2537,6 +2559,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(updatedSettings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:     updatedSettings.KeyRecommendedLabel,
 		BillingMenuOrder:        updatedSettings.BillingMenuOrder,
+		ConsoleCornerRadius:     updatedSettings.ConsoleCornerRadius,
 		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
 
 		AffiliateEnabled: updatedSettings.AffiliateEnabled,

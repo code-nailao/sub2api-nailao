@@ -250,6 +250,8 @@ export default {
     appearanceDark: 'Dark',
     appearanceSystem: 'System',
     themeColor: 'Theme Color',
+    themeTideBlue: 'Tide Blue',
+    themeInk: 'Ink',
     themeColorTemporary: 'Storage is unavailable; this color lasts for this page only.',
     collapse: 'Collapse',
     expand: 'Expand',

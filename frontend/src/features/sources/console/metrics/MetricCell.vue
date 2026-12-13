@@ -16,10 +16,10 @@ defineProps<{
       <div v-if="icon || $slots.icon || loading" class="metric-icon" aria-hidden="true">
         <slot name="icon"><Icon v-if="icon" :name="icon" :stroke-width="1.8" /></slot>
       </div>
-      <div class="metric-copy">
+      <div class="metric-copy" :class="{ 'metric-labelled': label }">
         <p class="metric-label"><slot name="label">{{ label }}</slot></p>
-        <div class="metric-value" :data-tone="tone"><slot>{{ value }}</slot></div>
-        <div v-if="$slots.detail || loading" class="metric-detail"><slot name="detail" /></div>
+        <div class="metric-value" :data-tone="tone"><slot v-if="!loading">{{ value }}</slot></div>
+        <div v-if="$slots.detail || loading" class="metric-detail"><slot v-if="!loading" name="detail" /></div>
       </div>
     </div>
   </div>
@@ -40,7 +40,7 @@ defineProps<{
   width: 36px;
   height: 36px;
   margin-top: 14px;
-  border-radius: 9px;
+  border-radius: var(--console-radius-control, 6px);
   background: var(--console-soft);
   color: var(--console-muted);
 }
@@ -59,12 +59,27 @@ defineProps<{
 .metric-value[data-tone="accent"] { color: color-mix(in srgb, var(--console-active-icon) 68%, var(--console-strong)); }
 .metric-value[data-tone="success"] { @apply text-emerald-700 dark:text-emerald-400; }
 .metric-detail { color: var(--console-muted); text-wrap: pretty; }
-.metric-loading { @apply motion-safe:animate-pulse; }
-.metric-loading :is(.metric-label, .metric-value, .metric-detail) {
-  width: 50%; height: 10px; margin-block: 4px; border-radius: 4px; background: var(--console-soft);
+/* Draw placeholder strokes inside the same line boxes used by the real values. */
+.metric-loading .metric-copy:not(.metric-labelled) .metric-label,
+.metric-loading .metric-detail { min-height: 1rem; }
+.metric-loading .metric-value { min-height: 1.75rem; }
+.metric-loading .metric-copy:not(.metric-labelled) .metric-label::before,
+.metric-loading :is(.metric-value, .metric-detail)::before {
+  content: '';
+  display: block;
+  position: relative;
+  top: 3px;
+  width: min(80%, 9rem);
+  height: 10px;
+  border-radius: var(--console-radius-inner, 4px);
+  background: var(--console-soft);
 }
-.metric-loading .metric-value { width: 68%; height: 18px; margin-block: 8px; background: var(--console-line); }
-.metric-loading .metric-detail { width: 80%; }
+.metric-loading .metric-value::before {
+  top: 5px;
+  width: min(60%, 7rem);
+  height: 18px;
+  background: var(--console-line);
+}
 @container (max-width: 32rem) {
   .metric-cell { padding: 12px; }
 }
@@ -74,7 +89,7 @@ defineProps<{
   .metric-copy { display: contents; }
   .metric-label { display: flex; align-items: center; min-height: 32px; }
   .metric-value, .metric-detail, .metric-copy:first-child .metric-label { grid-column: 1 / -1; }
-  .metric-loading .metric-label { min-height: 10px; }
+  .metric-loading .metric-copy:not(.metric-labelled) .metric-label { min-height: 32px; }
 }
 @container metric (width < 150px) {
   .metric-content { min-height: 112px; }

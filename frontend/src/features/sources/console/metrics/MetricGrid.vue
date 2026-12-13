@@ -27,13 +27,10 @@ withDefaults(defineProps<{
 .metric-grid {
   container-type: inline-size;
   min-width: 0;
-  border-radius: 1rem;
+  border-radius: var(--console-radius-card, 8px);
   border: 1px solid var(--console-line);
   background: var(--console-line);
   overflow: clip;
-}
-@supports (corner-shape: squircle) {
-  .metric-grid { corner-shape: squircle; }
 }
 .metric-cells {
   display: grid;

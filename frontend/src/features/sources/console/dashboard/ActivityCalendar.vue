@@ -258,13 +258,12 @@ useEventListener(document, 'keydown', event => {
 }
 .month { grid-row: 1; width: max-content; white-space: nowrap; padding-top: 1px; }
 .month-end { grid-column-end: -1; justify-self: end; }
-.day { position: relative; border-radius: 3px; scroll-snap-align: start; }
+.day { position: relative; border-radius: 4px; scroll-snap-align: start; }
 .day::after { content: ''; position: absolute; inset: calc(var(--gap) / -2); }
 .calendar-days .day:is(:hover, :focus-visible) { outline: 2px solid var(--console-strong); outline-offset: -2px; }
 @media (pointer: coarse) {
   .activity-calendar { --cell: 16px; --gap: 4px; }
   .activity-footer { min-height: 32px; }
   .calendar-page { width: 36px; height: 32px; }
-  .day { border-radius: 4px; }
 }
 </style>

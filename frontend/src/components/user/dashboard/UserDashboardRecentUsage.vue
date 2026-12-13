@@ -15,7 +15,7 @@
       :retained="!!data"
       @retry="$emit('retry')"
     />
-    <ul v-if="data?.length" class="divide-y divide-gray-100 dark:divide-dark-700">
+    <ul v-if="data?.length" class="min-h-[17.5rem] divide-y divide-gray-100 dark:divide-dark-700">
       <li v-for="log in data" :key="log.id" class="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 tabular-nums">
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm font-medium text-gray-900 dark:text-white" :title="log.model">{{ log.model }}</p>

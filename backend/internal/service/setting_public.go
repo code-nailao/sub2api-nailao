@@ -242,6 +242,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyKeyRecommendedGroupIDs,
 		SettingKeyKeyRecommendedLabel,
 		SettingKeyBillingMenuOrder,
+		SettingKeyConsoleCornerRadius,
 		SettingKeyPluginManagementEnabled,
 		SettingKeyAffiliateEnabled,
 		SettingKeyRiskControlEnabled,
@@ -380,6 +381,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		KeyRecommendedGroupIDs: ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs]),
 		KeyRecommendedLabel:    NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel]),
 		BillingMenuOrder:       NormalizeBillingMenuOrder(strings.Split(settings[SettingKeyBillingMenuOrder], ",")),
+		ConsoleCornerRadius:    parseConsoleCornerRadius(settings[SettingKeyConsoleCornerRadius]),
 
 		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
 
@@ -675,6 +677,7 @@ type PublicSettingsInjectionPayload struct {
 	KeyRecommendedGroupIDs []int64  `json:"key_recommended_group_ids"`
 	KeyRecommendedLabel    string   `json:"key_recommended_label"`
 	BillingMenuOrder       []string `json:"billing_menu_order"`
+	ConsoleCornerRadius    int      `json:"console_corner_radius"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -760,6 +763,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		KeyRecommendedGroupIDs:               NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:                  settings.KeyRecommendedLabel,
 		BillingMenuOrder:                     settings.BillingMenuOrder,
+		ConsoleCornerRadius:                  settings.ConsoleCornerRadius,
 		AffiliateEnabled:                     settings.AffiliateEnabled,
 		RiskControlEnabled:                   settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:           settings.AllowUserViewErrorRequests,

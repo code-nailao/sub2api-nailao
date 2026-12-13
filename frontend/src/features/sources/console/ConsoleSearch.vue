@@ -201,13 +201,13 @@ useEventListener(window, 'keydown', event => {
 .console-search, .search-field, .search-results button, .search-keys { display: flex; align-items: center; gap: 12px; }
 .console-search {
   width: 100%; height: 36px; padding: 0 10px; font-size: 14px; font-weight: 500; line-height: 20px;
-  border: 1px solid var(--console-line); border-radius: 8px; color: var(--console-text);
+  border: 1px solid var(--console-line); border-radius: var(--console-radius-control); color: var(--console-text);
 }
 .console-search:hover, .search-close:hover { background: var(--console-hover); }
 .console-search.compact { height: 40px; justify-content: center; border-color: transparent; }
 kbd {
   min-width: 20px; padding: 0 4px; line-height: 18px; font-family: inherit; font-size: 11px; text-align: center;
-  color: var(--console-muted); border: 1px solid color-mix(in srgb, var(--console-line) 90%, currentColor); border-radius: 5px;
+  color: var(--console-muted); border: 1px solid color-mix(in srgb, var(--console-line) 90%, currentColor); border-radius: var(--console-radius-inner);
 }
 :global(html:has(.nav-search[open])) { scroll-behavior: auto; }
 :global(body:has(.nav-search[open])) {
@@ -217,18 +217,18 @@ kbd {
 .nav-search {
   width: min(560px, calc(100vw - 28px)); margin: min(15dvh, 144px) auto auto; padding: 0;
   color: var(--console-muted); background: var(--console-surface); border: 1px solid var(--console-line);
-  border-radius: 16px; box-shadow: 0 18px 64px rgb(0 0 0 / .18); overflow: hidden;
+  border-radius: var(--console-radius-card); box-shadow: 0 18px 64px rgb(0 0 0 / .18); overflow: hidden;
 }
 .nav-search::backdrop { background: rgb(16 16 20 / .32); backdrop-filter: blur(3px); }
 .search-panel { display: flex; flex-direction: column; max-height: min(584px, 76dvh); }
 .search-field { padding: 14px 18px; border-bottom: 1px solid var(--console-line); }
 .nav-search .search-field input { flex: 1; min-width: 0; color: var(--console-strong); background: transparent; font-size: 16px; outline: none; }
 .search-field input::placeholder { color: var(--console-muted); }
-.search-close { padding: 4px; border-radius: 6px; }
+.search-close { padding: 4px; border-radius: var(--console-radius-control); }
 .search-results { overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px 8px; }
 .search-results > div + div { border-top: 1px solid var(--console-line); margin-top: 6px; }
 .group-title { padding: 10px 12px 5px; font-size: 12px; font-weight: 500; }
-.search-results button { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 9px; text-align: left; font-size: 14px; color: var(--console-text); }
+.search-results button { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: var(--console-radius-control); text-align: left; font-size: 14px; color: var(--console-text); }
 .search-results button[aria-selected="true"] { background: var(--console-selected); color: var(--console-strong); }
 .search-results button[aria-selected="true"] > :first-child { color: var(--console-active-icon); }
 .custom-icon :deep(svg) { width: 20px; height: 20px; }

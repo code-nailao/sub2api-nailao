@@ -99,7 +99,11 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 标签：`brand_build`、`brand_palette`、`local_theme_preferences`。
 
-`extensions/sources-brand/tokens.mjs` 提供 8 套色板和 CSS 变量，`appearance.ts` 管理本地偏好与同源同步；Vue 订阅层和侧栏选择器在 `features/sources/`，原组件只保留小挂接。无新增 API 或数据库设置。详见 [THEME-PREFERENCES](THEME-PREFERENCES.md)。
+`extensions/sources-brand/tokens.mjs` 提供潮汐蓝、墨黑和原有八套色板及 CSS 变量，`appearance.ts` 管理本地偏好与同源同步；Vue 订阅层和侧栏选择器在 `features/sources/`，原组件只保留小挂接。色板由浏览器保存。详见 [THEME-PREFERENCES](THEME-PREFERENCES.md)。
+
+### 控制台圆角
+
+标签 `console_corner_radius` 关联管理员通用设置、公开设置和 HTML 注入。`sources_console_corner_radius.go` 校验像素值，独立更新时仅写该设置。`ConsoleCornerRadius.vue` 提供局部预览。`useConsoleCorners.ts` 在控制台内应用卡片、控件和内层圆角，福利入口通过原外观消息同步。详见 [控制台圆角](THEME-PREFERENCES.md#控制台圆角)。
 
 ### 控制台布局与统计区
 

@@ -39,10 +39,10 @@ describe('DailyRevenueChart', () => {
           plugins: { legend: { labels: { color, usePointStyle: true } } }
         })
       }
-      expectTheme('#454547', '#e4e4e5')
+      expectTheme('#404957', '#e1e5eb')
       theme.setMode('dark')
       await nextTick()
-      expectTheme('#c7c7c9', '#2a2a2b')
+      expectTheme('#c5ccd6', '#282d35')
     } finally {
       theme.setMode(initialMode)
     }

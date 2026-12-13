@@ -47,7 +47,7 @@
       </div>
 
       <PlatformBreakdown
-        v-if="summary.data && !authStore.isSimpleMode"
+        v-if="!authStore.isSimpleMode"
         v-model:expanded="platformsOpen"
         :stats="summary.data"
         :platform-quotas="quotas.data"

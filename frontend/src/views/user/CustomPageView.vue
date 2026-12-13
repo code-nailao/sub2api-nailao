@@ -1,7 +1,7 @@
 <template>
   <AppLayout :mode="studioLayoutMode">
-    <div class="custom-page-layout" :class="{ 'studio-page-layout': managedWorkspacePage }">
-      <div class="flex-1 min-h-0 overflow-hidden" :class="{ card: !managedWorkspacePage }">
+    <div class="custom-page-layout" :class="{ 'studio-page-layout': managedWorkspacePage, 'welfare-page-layout': welfarePage }">
+      <div class="flex-1 min-h-0 overflow-hidden" :class="{ card: !managedWorkspacePage && !welfarePage }">
         <div v-if="loading" class="flex h-full items-center justify-center py-12">
           <div
             class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
@@ -262,6 +262,7 @@ const markdownSlug = computed(() => {
 })
 
 const isMarkdownMode = computed(() => !!markdownSlug.value)
+const welfarePage = computed(() => !isMarkdownMode.value && isWelfareEntry(menuItem.value?.url ?? ''))
 const canvasPage = computed(() => !isMarkdownMode.value && isCanvasPage(menuItem.value?.url || '', window.location.origin))
 const managedWorkspacePage = computed(() => canvasPage.value || (!isMarkdownMode.value && isStudioPage(menuItem.value?.url || '', window.location.origin)))
 const studioIntegrated = ref(false)
@@ -328,7 +329,7 @@ const studioHost = createStudioHostBridge({
 function syncAppearance() {
   intelligenceAppearance.send()
   if (!isMarkdownMode.value && menuItem.value?.url) {
-    sendWelfareAppearance(embeddedFrame.value, menuItem.value.url, appearance().state)
+    sendWelfareAppearance(embeddedFrame.value, menuItem.value.url, appearance().state, appStore.cachedPublicSettings?.console_corner_radius)
   }
 }
 
@@ -339,6 +340,7 @@ function handleEmbedLoad() {
   studioHost.send()
 }
 
+watch(() => appStore.cachedPublicSettings?.console_corner_radius, syncAppearance)
 watch([pageTheme, () => locale.value, studioShellMode], () => studioHost.send())
 // A different custom page owns a different browsing context. Appearance and
 // same-workspace group changes retain the frame, but stale page content cannot flash.
@@ -561,6 +563,10 @@ onUnmounted(() => {
   height: calc(100vh - 64px - 4rem);
 }
 
+/* The member page already has its own responsive gutters and card boundaries. */
+:global(.sources-console main:has(> .welfare-page-layout)) { padding: 0; }
+.welfare-page-layout { height: calc(100dvh - 65px); }
+.welfare-page-layout .custom-embed-shell { border-radius: 0; background: var(--console-page); }
 .studio-page-layout { height: 100%; }
 .studio-loading-state { @apply absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-gray-50 text-sm text-gray-700 dark:bg-dark-950 dark:text-dark-200; }
 .studio-loading-mark { @apply h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-primary-500 dark:border-dark-700 dark:border-t-primary-400; }

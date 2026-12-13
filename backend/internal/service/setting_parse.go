@@ -220,6 +220,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyKeyRecommendedGroupIDs: "",
 		SettingKeyKeyRecommendedLabel:    "",
 		SettingKeyBillingMenuOrder:       "",
+		SettingKeyConsoleCornerRadius:    strconv.Itoa(defaultConsoleCornerRadius),
 
 		// Affiliate (邀请返利) feature (default disabled; opt-in)
 		SettingKeyAffiliateEnabled:              "false",
@@ -853,6 +854,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.KeyRecommendedGroupIDs = ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs])
 	result.KeyRecommendedLabel = NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel])
 	result.BillingMenuOrder = NormalizeBillingMenuOrder(strings.Split(settings[SettingKeyBillingMenuOrder], ","))
+	result.ConsoleCornerRadius = parseConsoleCornerRadius(settings[SettingKeyConsoleCornerRadius])
 
 	// Affiliate (邀请返利) feature (default: disabled; strict true)
 	result.AffiliateEnabled = settings[SettingKeyAffiliateEnabled] == "true"
