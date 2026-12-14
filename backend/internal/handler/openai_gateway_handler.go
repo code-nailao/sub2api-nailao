@@ -795,6 +795,17 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
+			if lastFailoverErr != nil && lastFailoverErr.IsResponsesCapabilityRejection() {
+				// A rate-limited eligible account can recover. Don't replace that
+				// signal with a permanent capability error from another account.
+				if cls := classifySelectionFailureError(err, noAccountErrorClassification{}); cls.Status != 0 {
+					if cls.Status == http.StatusTooManyRequests {
+						markOpsRoutingCapacityLimited(c)
+					}
+					h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
+					return
+				}
+			}
 			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 				return
@@ -842,7 +853,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if selection == nil || selection.Account == nil {
-			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
+			if lastFailoverErr != nil && (lastFailoverErr.IsResponsesCapabilityRejection() || service.IsNonStreamingTextGeneration(c.Request.Context())) {
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 				return
 			}
@@ -1233,9 +1244,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					}
 					h.gatewayService.RecordOpenAIAccountSwitch()
 					failedAccountIDs[account.ID] = struct{}{}
-					lastFailoverErr = failoverErr
+					// A later incompatible route cannot supersede a real capacity failure.
+					capacity := lastFailoverErr != nil && (lastFailoverErr.StatusCode == http.StatusTooManyRequests ||
+						lastFailoverErr.StatusCode >= 500 || lastFailoverErr.IsOpenAICapacityShed())
+					if !capacity || failoverErr.Stage != service.GatewayFailureStageRequestCompatibility {
+						lastFailoverErr = failoverErr
+					}
 					if switchCount >= maxAccountSwitches {
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 						return
 					}
 					switchCount++

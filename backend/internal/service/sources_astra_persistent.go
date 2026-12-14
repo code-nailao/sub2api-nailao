@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
@@ -130,11 +131,11 @@ func astraCompleteHTTPRejection(resp *http.Response, payload []byte) bool {
 // Only a structured, pre-execution parameter rejection can move a request.
 // Match the exact outgoing feature and diagnostic, not arbitrary user text.
 func astraPersistentRejection(c *gin.Context, account *Account, model string, wire, original []byte, status int, payload []byte, canSwitch bool) *UpstreamFailoverError {
-	if status != http.StatusBadRequest || account == nil || !account.IsOpenAI() || openai.GPT63ModelID(model) == "" || !gjson.ValidBytes(payload) {
+	if status != http.StatusBadRequest || account == nil || !account.IsOpenAI() || openai.GPT63ModelID(model) == "" || !gjson.ValidBytes(payload) || !utf8.Valid(payload) {
 		return nil
 	}
 	event := parseRawJSONView(payload)
-	if event.Get("error.type").Str != "invalid_request_error" || hasDuplicateJSONObjectKeys(event) || hasDuplicateJSONObjectKeys(event.Get("error")) {
+	if event.Get("error.type").Str != "invalid_request_error" || !responsesCapabilityEnvelope(event, event.Get("error")) {
 		return nil
 	}
 	switch event.Get("error.code").Str {
@@ -142,24 +143,21 @@ func astraPersistentRejection(c *gin.Context, account *Account, model string, wi
 	default:
 		return nil
 	}
-	for _, field := range []string{"response", "response_id", "usage", "output", "error.usage", "error.response_id"} {
-		if event.Get(field).Exists() {
-			return nil
-		}
-	}
-	if typ := event.Get("type").Str; typ != "" && typ != "error" {
-		return nil
-	}
+	param := event.Get("error.param").Str
 	req := parseRawJSONView(wire)
 	message := strings.TrimSpace(event.Get("error.message").Str)
 	disabled, persistent := astraPersistentFields(req)
 	switch message {
 	case "invalid requested reasoning effort: request.reasoning.effort has invalid value \"disabled\"":
-		if !disabled {
+		if !disabled || (param != "" && param != "reasoning.effort" && param != "request.reasoning.effort") {
 			return nil
 		}
-	case "Unsupported tool type: clock", "Unknown parameter: 'reasoning.experimental.persistent'.", "Unknown parameter: 'reasoning.experimental'.":
-		if !req.Get(`tools.#(type=="clock")`).Exists() || (!persistent && !disabled) {
+	case "Unsupported tool type: clock", "Unsupported tool type: 'clock'", "clock is not supported on this model":
+		if !matchesResponsesToolParam(param, "clock", wire) || !req.Get(`tools.#(type=="clock")`).Exists() || (!persistent && !disabled) {
+			return nil
+		}
+	case "Unknown parameter: 'reasoning.experimental.persistent'.", "Unknown parameter: 'reasoning.experimental'.":
+		if !persistent || (param != "" && message != "Unknown parameter: '"+param+"'.") {
 			return nil
 		}
 	default:
@@ -181,6 +179,12 @@ func astraPersistentRetryMismatch(c *gin.Context, account *Account, model string
 	return c != nil && c.GetBool(astraPersistentRetryKey) && (!account.IsOpenAI() || openai.GPT63ModelID(model) == "")
 }
 
+// IsResponsesCapabilityRejection lets a real capacity error take priority
+// when another route cannot represent the requested feature.
+func (e *UpstreamFailoverError) IsResponsesCapabilityRejection() bool {
+	return e != nil && (e.Reason == astraPersistentUnsupported || e.Reason == OpenAIResponsesCapabilityUnsupported)
+}
+
 func astraPersistentFailure(action NextAccountAction) *UpstreamFailoverError {
 	return &UpstreamFailoverError{
 		StatusCode:        http.StatusBadRequest,
@@ -197,16 +201,25 @@ func astraPersistentFailure(action NextAccountAction) *UpstreamFailoverError {
 // original client bytes. Unknown input types and provider-owned state stay put.
 func astraStatelessInput(body []byte) bool {
 	req := parseRawJSONView(body)
-	if !gjson.ValidBytes(body) || !req.IsObject() || hasDuplicateJSONObjectKeys(req) {
+	if !gjson.ValidBytes(body) || !responsesUnboundObject(req) {
 		return false
 	}
-	for _, key := range []string{"previous_response_id", "conversation", "prompt", "background", "prompt_cache_options.prewarm", "prompt_cache_options.comparison_response_id", "metadata.task_id", "file_id", "container", "session_id", "project_id", "conversation_id", "response_id", "turn_state", "encrypted_content", "vector_store_ids"} {
+	for _, key := range []string{"prompt", "background", "prompt_cache_options.prewarm", "prompt_cache_options.comparison_response_id", "session_id", "additional_tools"} {
 		if req.Get(key).Exists() {
+			return false
+		}
+	}
+	for _, key := range []string{"metadata", "client_metadata", "reasoning", "prompt_cache_options"} {
+		if value := req.Get(key); value.Exists() && !responsesUnboundObject(value) {
 			return false
 		}
 	}
 	safe := true
 	req.Get("tools").ForEach(func(_, tool gjson.Result) bool {
+		if !responsesUnboundObject(tool) {
+			safe = false
+			return false
+		}
 		switch tool.Get("type").Str {
 		case "clock", "function":
 		default:
@@ -222,7 +235,7 @@ func astraStatelessInput(body []byte) bool {
 		return false
 	}
 	input.ForEach(func(_, item gjson.Result) bool {
-		if item.Get("id").Exists() || item.Get("file_id").Exists() || item.Get("call_id").Exists() {
+		if !responsesUnboundObject(item) {
 			safe = false
 			return false
 		}
@@ -245,7 +258,7 @@ func astraStatelessInput(body []byte) bool {
 				return false
 			}
 			content.ForEach(func(_, part gjson.Result) bool {
-				safe = part.Get("type").Str == "input_text" && !part.Get("file_id").Exists()
+				safe = part.Get("type").Str == "input_text" && responsesUnboundObject(part)
 				return safe
 			})
 		default:
