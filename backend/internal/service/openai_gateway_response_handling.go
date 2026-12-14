@@ -186,6 +186,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	responseID := ""
+	checkResponseID := account != nil && account.IsOpenAI()
+	var streamID sourcesResponsesStreamID
 	var firstOutputScanGuard atomic.Bool
 	firstOutputScanGuard.Store(stageFirstOutput)
 	scanner := bufio.NewScanner(resp.Body)
@@ -564,6 +566,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
 			suppressCurrentEvent = codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed && eventType != "response.failed"))
+			if checkResponseID && sourcesResponsesCompletion(eventType) {
+				streamID.header = line
+				eventInProgress = true
+				return
+			}
 			if forwardsKeepaliveDirect(eventType) {
 				keepaliveEventDirect = true
 				eventInProgress = true
@@ -606,6 +613,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				if strings.TrimSpace(data) == "[DONE]" {
 					terminalEventType = "[DONE]"
 				}
+			}
+			if checkResponseID {
+				streamID.observe(eventType, dataBytes)
 			}
 			if responseID == "" {
 				responseID = extractOpenAIResponseIDFromJSONBytes(dataBytes)
@@ -773,6 +783,26 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				data = string(stampedData)
 				line = "data: " + data
 			}
+			if checkResponseID && sourcesResponsesCompletion(eventType) && !sawFailedEvent {
+				fixed, idErr := streamID.complete(dataBytes)
+				if idErr != nil {
+					s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+					responseID = ""
+					streamEarlyErr = idErr
+					s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, sourcesInvalidResponseIDCode, nil, idErr.Error())
+					flushPending("Client disconnected before response ID failure")
+					if !clientDisconnected {
+						writeSourcesResponseIDFailure(c, dataBytes, createdAtStamper.Value())
+					}
+					return
+				}
+				responseID = streamID.id
+				if fixed != nil {
+					dataBytes = fixed
+					data = string(fixed)
+					line = "data: " + data
+				}
+			}
 			// Replace model in response if needed.
 			if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
@@ -817,7 +847,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					shouldFlush = true
 				}
 				eventShouldFlush = eventShouldFlush || shouldFlush
-				if _, err := writePendingString(line); err != nil {
+				if err := streamID.writeHeader(writePendingString); err != nil {
+					handlePendingWriteError(err)
+				} else if _, err := writePendingString(line); err != nil {
 					handlePendingWriteError(err)
 				} else if _, err := writePendingString("\n"); err != nil {
 					handlePendingWriteError(err)
@@ -838,6 +870,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 
 		// A blank line dispatches a guarded event from the attempt-local stage.
 		if stageFirstOutput && line == "" {
+			streamID.header = ""
 			pendingSSEEventType = ""
 			if keepaliveEventDirect {
 				keepaliveEventDirect = false
