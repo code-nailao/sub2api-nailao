@@ -84,7 +84,8 @@ const cells = computed(() => {
     if (!day) return []
     const value = props.metric === 'actual_cost' ? formatDashboardSpend(day.value) : formatNumberLocaleString(day.value)
     return [{
-      date: day.date, level: day.level, when: when.format(Date.parse(day.date)), detail: `${label} ${value}`,
+      date: day.date, level: day.level, when: when.format(Date.parse(day.date)),
+      detail: day.missing ? t('admin.dashboard.siteActivityMissing') : `${label} ${value}`,
       style: { gridColumn: Math.floor(slot / 7) + 1, gridRow: slot % 7 + 2, background: `var(--activity-${day.level})` },
     }]
   })

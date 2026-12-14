@@ -84,6 +84,19 @@ export async function getUsageTrend(params?: TrendParams, signal?: AbortSignal):
   return data
 }
 
+export interface SiteActivityResponse {
+  start_date: string
+  end_date: string
+  generated_at: string
+  trend: Pick<TrendDataPoint, 'date' | 'requests' | 'total_tokens' | 'actual_cost'>[]
+}
+
+/** The server bounds this calendar to retained daily rollups. Do not use the general trend fallback. */
+export async function getSiteActivity(signal?: AbortSignal): Promise<SiteActivityResponse> {
+  const { data } = await apiClient.get<SiteActivityResponse>('/admin/dashboard/activity', { signal, timeout: 8000 })
+  return data
+}
+
 export interface ModelStatsParams {
   start_date?: string
   end_date?: string
@@ -365,6 +378,7 @@ export async function getBatchApiKeysUsage(
 export const dashboardAPI = {
   getStats,
   getRealtimeMetrics,
+  getSiteActivity,
   getUsageTrend,
   getModelStats,
   getGroupStats,

@@ -426,6 +426,12 @@ func shouldUsePreaggregatedTrend(granularity string, userID, apiKeyID, accountID
 		nativeCompactionV2 == nil
 }
 
+// GetDailyUsageAggregates preserves empty results and errors. The general trend
+// path would retry both against a view that includes live usage logs.
+func (r *usageLogRepository) GetDailyUsageAggregates(ctx context.Context, start, end time.Time) ([]TrendDataPoint, error) {
+	return r.getUsageTrendFromAggregates(ctx, start, end, "day")
+}
+
 func (r *usageLogRepository) getUsageTrendFromAggregates(ctx context.Context, startTime, endTime time.Time, granularity string) (results []TrendDataPoint, err error) {
 	dateFormat := safeDateFormat(granularity)
 	query := ""
@@ -449,6 +455,9 @@ func (r *usageLogRepository) getUsageTrendFromAggregates(ctx context.Context, st
 			ORDER BY bucket_start ASC
 		`, dateFormat)
 	case "day":
+		// bucket_date is a civil DATE. Bind calendar labels directly so $1::date
+		// and $2::date never need to interpret an instant in the session zone.
+		args = []any{startTime.Format(time.DateOnly), endTime.Format(time.DateOnly)}
 		query = fmt.Sprintf(`
 			SELECT
 				TO_CHAR(bucket_date::timestamp, '%s') as date,

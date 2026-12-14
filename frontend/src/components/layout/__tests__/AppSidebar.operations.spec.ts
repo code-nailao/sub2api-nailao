@@ -24,7 +24,7 @@ const state = reactive({
     },
     toggleSidebar() { this.sidebarCollapsed = !this.sidebarCollapsed }, setMobileOpen: vi.fn(),
   },
-  auth: { isAdmin: true, isSimpleMode: true },
+  auth: { isAdmin: true, isSimpleMode: true, user: null as { id: number } | null },
   admin: { opsMonitoringEnabled: true, paymentEnabled: false, adminSidebarOrder: {} as SidebarOrder, customMenuItems, fetch: vi.fn() },
 })
 
@@ -45,7 +45,7 @@ let wrapper: ReturnType<typeof mount>
 function render() {
   wrapper = mount(AppSidebar, {
     global: {
-      stubs: { RouterLink: RouterLinkStub, VersionBadge: true, Icon: true },
+      stubs: { RouterLink: RouterLinkStub, VersionBadge: true, Icon: true, AdminSidebarMetrics: true, SidebarBalance: true },
     },
   })
   return wrapper
@@ -72,6 +72,7 @@ beforeEach(() => {
   state.app.mobileOpen = false
   state.admin.paymentEnabled = false
   state.route.path = '/admin/dashboard'
+  state.auth.user = null
   state.auth.isAdmin = true
   state.auth.isSimpleMode = true
   state.admin.opsMonitoringEnabled = true
@@ -121,6 +122,33 @@ describe('sidebar brand', () => {
 })
 
 describe('administrator navigation', () => {
+  it('only mounts the admin counters in an expanded rail or open drawer, never alongside a user balance', async () => {
+    const viewport = Object.assign(new EventTarget(), { media: '(min-width: 1024px)', matches: true })
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation(query =>
+      query === viewport.media ? viewport as MediaQueryList : matchMedia(query))
+    state.auth.user = { id: 1 }
+    render()
+    await nextTick()
+    const metrics = () => wrapper.find('admin-sidebar-metrics-stub').exists()
+    expect(metrics()).toBe(true)
+    expect(wrapper.find('sidebar-balance-stub').exists()).toBe(false)
+    state.app.sidebarCollapsed = true
+    await nextTick()
+    expect(metrics()).toBe(false)
+    viewport.matches = false
+    viewport.dispatchEvent(Object.assign(new Event('change'), { matches: false }))
+    await nextTick()
+    expect(metrics()).toBe(false)
+    state.app.mobileOpen = true
+    await nextTick()
+    expect(metrics()).toBe(true)
+    state.auth.isAdmin = false
+    await nextTick()
+    expect(metrics()).toBe(false)
+    expect(wrapper.find('sidebar-balance-stub').exists()).toBe(true)
+  })
+
   it('links directly to ops after the dashboard and highlights image review under resources', () => {
     state.route.path = '/admin/image-tasks'
     render()

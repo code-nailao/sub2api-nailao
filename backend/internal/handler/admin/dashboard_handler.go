@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 type DashboardHandler struct {
 	dashboardService   *service.DashboardService
 	aggregationService *service.DashboardAggregationService
+	activityCache      *snapshotCache
 	startTime          time.Time // Server start time for uptime calculation
 }
 
@@ -28,6 +30,7 @@ func NewDashboardHandler(dashboardService *service.DashboardService, aggregation
 	return &DashboardHandler{
 		dashboardService:   dashboardService,
 		aggregationService: aggregationService,
+		activityCache:      newSnapshotCache(2 * time.Minute),
 		startTime:          time.Now(),
 	}
 }
@@ -197,6 +200,34 @@ func (h *DashboardHandler) GetRealtimeMetrics(c *gin.Context) {
 		"requests_per_minute":   0,
 		"average_response_time": 0,
 		"error_rate":            0.0,
+	})
+}
+
+// GetActivity serves a fixed site-wide calendar, independent of request filters.
+// GET /api/v1/admin/dashboard/activity
+func (h *DashboardHandler) GetActivity(c *gin.Context) {
+	const days = 730
+	// Take the site date first. UTC is only a calendar for DATE arithmetic,
+	// including in zones where a DST transition skips local midnight.
+	y, m, d := timezone.Now().Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	start := today.AddDate(0, 0, 1-days)
+	endDate := today.Format(time.DateOnly)
+	entry, hit, err := h.activityCache.GetOrLoadContext(c.Request.Context(), endDate, 3*time.Second, func(ctx context.Context) (any, error) {
+		// Previous dates will never be looked up again for lazy expiration.
+		h.activityCache.pruneExpired()
+		return h.dashboardService.GetDailyUsageAggregates(ctx, start, today.AddDate(0, 0, 1))
+	})
+	if err != nil {
+		response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Dashboard activity is unavailable", "DASHBOARD_ACTIVITY_UNAVAILABLE", nil)
+		return
+	}
+	c.Header("X-Snapshot-Cache", cacheStatusValue(hit))
+	response.Success(c, gin.H{
+		"start_date":   start.Format(time.DateOnly),
+		"end_date":     endDate,
+		"trend":        entry.Payload,
+		"generated_at": entry.GeneratedAt,
 	})
 }
 

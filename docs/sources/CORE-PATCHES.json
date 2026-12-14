@@ -2259,10 +2259,11 @@
         "admin_history_retention",
         "upstream_022_request_speed_rollup",
         "admin_dashboard_resilience",
-        "admin_dashboard_query_cost"
+        "admin_dashboard_query_cost",
+        "admin_dashboard_activity"
       ],
-      "sha256": "0a7183b52f98fa0af80264c4dc79d5befe2da5dede54fa255aff0cea95b3d68d",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Keeps per-group usage rollups and trends consistent with request-speed tiers and with retained admin history. Aggregates and ranks before joining user labels; groups selected users in local-time buckets before formatting and supports a shared bitmap lookup for small top-user limits, preserving live plus retained usage totals. Resolves the session time zone once per trend query and merges per-user live and retained totals for spending windows of at least 48 hours before ranking."
+      "sha256": "d210e96f5bc416d3bc6337088bfd23c08c6cf57b4674ab568c731810705c7c6e",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Keeps per-group usage rollups and trends consistent with request-speed tiers and with retained admin history. Aggregates and ranks before joining user labels; groups selected users in local-time buckets before formatting and supports a shared bitmap lookup for small top-user limits, preserving live plus retained usage totals. Resolves the session time zone once per trend query and merges per-user live and retained totals for spending windows of at least 48 hours before ranking. Provides a daily-only read that preserves empty results and query errors without retrying against logs. Binds civil day labels for date buckets."
     },
     {
       "path": "backend/internal/repository/usage_log_session_id_unit_test.go",
@@ -2406,10 +2407,11 @@
         "gateway_capacity_reject_aggregation",
         "media_engine_native_boundary",
         "model_plaza_reference_prices",
-        "monitor_v1_ordering"
+        "monitor_v1_ordering",
+        "admin_dashboard_activity"
       ],
-      "sha256": "10ebad4d505fa5ef8f72aa4d580f18883fb3647fdca059eaf3b8aece3c4b7289",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard."
+      "sha256": "e368b535f49f55dd6d795a5c53c2a3d6f0b7c685f06f79b76f570127eaa841ed",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -5583,10 +5585,11 @@
         "user_console_navigation_and_keys",
         "admin_console_navigation",
         "user_console_order_history",
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "admin_sidebar_metrics"
       ],
-      "sha256": "ab5ddade3379b8a70be1e4f887924570cc70dfaa9f6b91a3d000efa30159777b",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results."
+      "sha256": "595e94f6cd8173102ff7bd41805cce64b8895cd97d12ddb6751c879e66f23f77",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -5594,10 +5597,11 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "admin_sidebar_metrics"
       ],
-      "sha256": "0c10d0368e58ff3ec5c80a7066ef05463ee4481ec196501ade5415ff76b1cdc6",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks."
+      "sha256": "3fab0d0819449aaf53b70822e870e1af0b979127a3f0e4740ed761ec6f0607e4",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -6282,10 +6286,11 @@
         "group_force_standard",
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "admin_dashboard_activity"
       ],
-      "sha256": "8a2438eaef05951648feb3ca6e0742b09948e12f45ed42f9fa2feea7b207e9b2",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides."
+      "sha256": "c7746d0cb5da7bbcc6aa936cd04567dec5ef989d7f3c918c347a990528663c87",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds English model spending and site activity labels, summary explanations and missing-data messages."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/settings.ts",
@@ -6348,8 +6353,8 @@
         "user_dashboard_overview",
         "console_metric_layout"
       ],
-      "sha256": "ab0dd019cc22f83e34557e88318fba4543de654468c3e07b6b426f8d1b522e83",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds English labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds English paging labels and explains the site time zone and the two activity windows only in the help text. Names the analysis view alongside usage and error records in English."
+      "sha256": "a0af1bd734f9a832b333bc461bf7811f4e7c1115642fee375232adbc5d7d1b38",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds English labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds English paging labels and explains the site time zone and the two activity windows only in the help text. Removes the unused standalone analysis tab label after restoring inline usage charts."
     },
     {
       "path": "frontend/src/i18n/locales/en/deepseekTools.ts",
@@ -6458,10 +6463,11 @@
         "group_force_standard",
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "admin_dashboard_activity"
       ],
-      "sha256": "e114604366ba21d5b185aa76fd56c1dcd5d631150f4298b167daa25f473d44c9",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides."
+      "sha256": "cf3adbc768d5c9c56c31a1166925413b050b8e83d43afbd37238095ff9015472",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds Chinese model spending and site activity labels, summary explanations and missing-data messages."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/settings.ts",
@@ -6524,8 +6530,8 @@
         "user_dashboard_overview",
         "console_metric_layout"
       ],
-      "sha256": "70ae7797877b052164e484e1da577f08e2334456f69bb220a9922be671d12aa5",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds Chinese labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds Chinese paging labels and explains the site time zone and the two activity windows only in the help text. Names the analysis view alongside usage and error records in Chinese."
+      "sha256": "d104e440fc319c16a64d95023ca3d64ab2870d1a46c2d7879b13debd31747110",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds Chinese labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds Chinese paging labels and explains the site time zone and the two activity windows only in the help text. Removes the unused standalone analysis tab label after restoring inline usage charts."
     },
     {
       "path": "frontend/src/i18n/locales/zh/deepseekTools.ts",
@@ -7009,8 +7015,8 @@
         "console_metric_layout",
         "console_corner_radius"
       ],
-      "sha256": "800103d345e871c6d2ea0bdfa13ca3d130050139898d2a810f49a0888ba8cb65",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Registers the existing cache-hit ratio column in the user request list, visible by default and controlled by the existing persisted column preferences without changing user API or account-detail visibility. Keeps summary cells mounted during initial reads and errors. Adapts chart pairs and filter fields to the available width. Retains the current summary while a same-filter refresh is pending and clears it on filter changes or failed reads. Applies the shared toolbar sizing to date controls and user usage filters. Opens the request list before charts, with date and active filter count visible. Reuses usage data and selection in analysis, retains sorting, and resets error filters without duplicate reads or clearing usage selections."
+      "sha256": "7870f824803df5af08544ba27866a1dd522656dc43f0251aee62f3a4b564e0e5",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Registers the existing cache-hit ratio column in the user request list, visible by default and controlled by the existing persisted column preferences without changing user API or account-detail visibility. Keeps summary cells mounted during initial reads and errors. Adapts chart pairs and filter fields to the available width. Retains the current summary while a same-filter refresh is pending and clears it on filter changes or failed reads. Applies the shared toolbar sizing to date controls and user usage filters. Restores the upstream chart and table layout with always-visible filters, persisted column preferences and independent error-request resets."
     },
     {
       "path": "frontend/src/views/user/__tests__/ChannelStatusV2View.cards.spec.ts",
@@ -7061,8 +7067,8 @@
         "user_usage_cache_display",
         "console_metric_layout"
       ],
-      "sha256": "63c8b7e10efa2753c3a33678c88b4f8ad066d6232a797bf1e29882d0f5a30224",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour. Verifies the initial user request table includes the cache-hit ratio while retaining hidden account billing and upstream endpoint details. Checks the mounted summary receives distinct initial loading, unavailable and populated states. Checks same-filter summary retention and replacement with a zero result. Verifies record-first navigation, column priority, error permissions, zero-valued filters, query reuse and independent error resets."
+      "sha256": "83723ddf7fc90495376809d06322c5528ffbd09e98271fe3c119e22ba3403dec",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour. Verifies the initial user request table includes the cache-hit ratio while retaining hidden account billing and upstream endpoint details. Checks the mounted summary receives distinct initial loading, unavailable and populated states. Checks same-filter summary retention and replacement with a zero result. Tests the restored chart order, exposed filters, original columns with cache ratio, error permissions and independent filter resets."
     },
     {
       "path": "frontend/tailwind.config.js",
@@ -8386,63 +8392,72 @@
     {
       "path": "frontend/src/api/admin/dashboard.ts",
       "features": [
-        "admin_dashboard_resilience"
+        "admin_dashboard_resilience",
+        "admin_dashboard_activity"
       ],
-      "sha256": "67fde6e019e2251538deb96325b045f6411605629eb994a79e08a50c54d04a98",
-      "reason": "Passes optional AbortSignal values through existing dashboard requests so obsolete charts and leaving-page loads can be cancelled. Uses a two-minute timeout only for the five heavy statistics endpoints while retaining the overview and shared client default. Accepts server generation times for model statistics and user trends."
+      "sha256": "1a00601eeae20fd215fa3ccfe779bcb8dea8c23d2a8f1e7ee41b9de7429d8505",
+      "reason": "Passes optional AbortSignal values through existing dashboard requests so obsolete charts and leaving-page loads can be cancelled. Uses a two-minute timeout only for the five heavy statistics endpoints while retaining the overview and shared client default. Accepts server generation times for model statistics and user trends. Reads the fixed administrator activity calendar with an abort signal and a separate timeout."
     },
     {
       "path": "frontend/src/components/charts/ModelDistributionChart.vue",
       "features": [
         "admin_dashboard_resilience",
         "console_metric_layout",
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "admin_dashboard_activity"
       ],
-      "sha256": "be2fb766543c4d7fbfa1429933092c50e264e613de81ee6321807153d1ec8344",
-      "reason": "Distinguishes failed initial model loading from a successful empty distribution while preserving the independently available spending ranking. Clears expanded user breakdowns on filter changes and ignores stale responses while preserving the selected chart tab. Cancels obsolete breakdown requests on context changes, collapse and unmount. Reports chart tab selection to the dashboard and offers a slot for the active chart timestamp. Uses responsive model and ranking chart and table layouts, shared colors, labelled compact values and accessible selection states. Preserves cost visibility and row actions."
+      "sha256": "6b1268cd01a9eeca4017572003460587b2f3b503f75cafa69e3ceb5a9cf46109",
+      "reason": "Distinguishes failed initial model loading from a successful empty distribution while preserving the independently available spending ranking. Clears expanded user breakdowns on filter changes and ignores stale responses while preserving the selected chart tab. Cancels obsolete breakdown requests on context changes, collapse and unmount. Reports chart tab selection to the dashboard and offers a slot for the active chart timestamp. Uses responsive model and ranking chart and table layouts, shared colors, labelled compact values and accessible selection states. Preserves cost visibility and row actions. Supports opt-in model spend, user spend and token distribution views. Model views reorder one response and share the chart and drill-down."
     },
     {
       "path": "frontend/src/components/charts/__tests__/ModelDistributionChart.spec.ts",
       "features": [
         "admin_dashboard_resilience",
-        "console_metric_layout"
+        "console_metric_layout",
+        "admin_dashboard_activity"
       ],
-      "sha256": "b878d201dcfc3ecccd036af0ccd402523d2bf6b78a615cffbcd0be6feeaa2326",
-      "reason": "Verifies model failure does not appear as empty usage and does not hide a successful spending ranking. Covers obsolete breakdown responses after dates, filters, source or expanded rows change. Cancels obsolete breakdown requests on context changes, collapse and unmount. Verifies ranking colors, compact field names and activation of selectable rows only."
+      "sha256": "6afa5eb0161dcfa207d15867bca885a03839d06316176b50dbdc8c87784b7c0b",
+      "reason": "Verifies model failure does not appear as empty usage and does not hide a successful spending ranking. Covers obsolete breakdown responses after dates, filters, source or expanded rows change. Cancels obsolete breakdown requests on context changes, collapse and unmount. Verifies ranking colors, compact field names and activation of selectable rows only. Tests both model ranking metrics, toggling user spending, retained drill-down and unchanged behavior outside the dashboard."
     },
     {
       "path": "frontend/src/views/admin/DashboardView.vue",
       "features": [
         "admin_dashboard_resilience",
-        "console_metric_layout"
+        "console_metric_layout",
+        "admin_dashboard_activity",
+        "admin_sidebar_metrics"
       ],
-      "sha256": "7e0381f6f94707b924c1a44e40c17ad1255d86d9aba4e1ebb737b08ecc690cc0",
-      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present. Reserves space for calculation timestamps before the queued distribution and user chart reads finish."
+      "sha256": "30c72e9f1eb709db1dd001de51f27a311e60bdb1095e297cbeb64d0e674173c4",
+      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present. Reserves space for calculation timestamps before the queued distribution and user chart reads finish. Adds site activity between the detailed token chart and recent usage. Reuses model data for spending and distribution and shares overview stats with the sidebar."
     },
     {
       "path": "frontend/src/views/admin/__tests__/DashboardView.spec.ts",
       "features": [
         "admin_dashboard_resilience",
-        "console_metric_layout"
+        "console_metric_layout",
+        "admin_dashboard_activity",
+        "admin_sidebar_metrics"
       ],
-      "sha256": "2abf998969ad15077c4d515204e02eaaaa2386ab45f5aab88e930ffa445834ca",
-      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region. Checks the time containers are reused as dashboard chart results arrive."
+      "sha256": "d25d112b40fe8b04bdb380b46df1f2a05f6a16524813b5c3955c60dcc464044d",
+      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region. Checks the time containers are reused as dashboard chart results arrive. Checks independent calendar loading and refresh, the detailed token chart and request reuse between model views."
     },
     {
       "path": "frontend/src/api/__tests__/admin.dashboard.timeout.spec.ts",
       "features": [
-        "admin_dashboard_resilience"
+        "admin_dashboard_resilience",
+        "admin_dashboard_activity"
       ],
-      "sha256": "967359e559beea4cc9cc1550068df4fb6d1c2738860cb7a5d590d6d25a260600",
-      "reason": "Verifies per-endpoint two-minute statistics timeout, cancellation propagation, unchanged overview defaults and manual retry after timeout."
+      "sha256": "b45f44c8e2c6f1d365b310ece0d6be79fd9d7e13261d8780582898a3f17e9094",
+      "reason": "Verifies per-endpoint two-minute statistics timeout, cancellation propagation, unchanged overview defaults and manual retry after timeout. Checks cancellation and the independent site activity timeout without caller-supplied range filters."
     },
     {
       "path": "backend/internal/handler/admin/dashboard_handler.go",
       "features": [
-        "admin_dashboard_resilience"
+        "admin_dashboard_resilience",
+        "admin_dashboard_activity"
       ],
-      "sha256": "484c844b7fb79e4b42c6abae9f88dbe55fdc6fba39afe64cb2a9bb7b7911a3c2",
-      "reason": "Coalesces ranking reads by date range and normalized limit, keeps all ranking totals, and returns generation times for the three heavy statistics responses."
+      "sha256": "82c159ffdbfd3db62bdbbdb5dc4335b74f308d7c802e04fd6b1d5a8c89451a2a",
+      "reason": "Coalesces ranking reads by date range and normalized limit, keeps all ranking totals, and returns generation times for the three heavy statistics responses. Serves the fixed site calendar from retained daily totals with a day-keyed two-minute cache and a three-second shared query budget."
     },
     {
       "path": "backend/internal/handler/admin/dashboard_handler_cache_test.go",
@@ -8479,10 +8494,11 @@
     {
       "path": "backend/internal/handler/admin/snapshot_cache.go",
       "features": [
-        "admin_dashboard_resilience"
+        "admin_dashboard_resilience",
+        "admin_dashboard_activity"
       ],
-      "sha256": "ecaf3aa26d9dc0e80fb1bc3ddc3cececeff4bf4547e005c46e41976a29f92f18",
-      "reason": "Stores the original generation time with each cached result. Heavy dashboard reads share one in-process load and can cancel independently; the load stops once all callers leave."
+      "sha256": "b15625ad9092e17c0664399e20430ea2f3d35e36e7490ef4ee034d2855f1c5af",
+      "reason": "Stores the original generation time with each cached result. Heavy dashboard reads share one in-process load and can cancel independently; the load stops once all callers leave. Prunes expired site calendar entries whose previous day keys will not be looked up again."
     },
     {
       "path": "backend/internal/handler/admin/snapshot_cache_test.go",
@@ -9068,10 +9084,11 @@
       "path": "frontend/src/features/sources/console/SidebarBalance.vue",
       "features": [
         "user_console_navigation_and_keys",
-        "user_console_order_history"
+        "user_console_order_history",
+        "admin_sidebar_metrics"
       ],
-      "sha256": "3753298e57485c66e68503bec32271a2611b7eba692b5fd834736128f32bdf64",
-      "reason": "Shows available and frozen balances and daily actual spend with permission-aware shortcuts. Links the entire summary to My Orders when available, independently of the recharge and usage shortcuts, and preserves press timing across navigation. Applies brief press feedback to the whole link and keeps amounts at their normal text size. Combines the travelling highlights with a continuous soft rim across navigation. Delegates the entry, return and continuous lighting to BalanceLights while retaining the dedicated click response."
+      "sha256": "fda853ea6b72fcddc155383ee32cdafda7a4de5ca6e969a8c169d66b3a3d26b4",
+      "reason": "Shows available and frozen balances and daily actual spend with permission-aware shortcuts. Links the entire summary to My Orders when available, independently of the recharge and usage shortcuts, and preserves press timing across navigation. Applies brief press feedback to the whole link and keeps amounts at their normal text size. Combines the travelling highlights with a continuous soft rim across navigation. Reuses the summary shell for the personal card while preserving permission-gated shortcuts and navigation."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.spec.ts",
@@ -9382,10 +9399,11 @@
     {
       "path": "frontend/src/features/sources/console/dashboard/activity.ts",
       "features": [
-        "user_dashboard_overview"
+        "user_dashboard_overview",
+        "admin_dashboard_activity"
       ],
-      "sha256": "6f30cf477483fe25ab8d44def6f1f956b09fa14bddae2de997b8717133413a67",
-      "reason": "Builds a Monday-first history of 730 days using the site reporting zone when available. Derives per-metric intensity across history while limiting totals, averages and request streaks to the latest 365 days."
+      "sha256": "dc476cb1d108446a1e400128acbc2ecb779af121fa1411ae73a170ae71c99c2f",
+      "reason": "Builds a Monday-first history of 730 days using the site reporting zone when available. Derives per-metric intensity across history while limiting totals, averages and request streaks to the latest 365 days. Accepts daily activity fields and uses only reported days for site averages while preserving personal calendar behavior."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/activity.spec.ts",
@@ -9398,10 +9416,11 @@
     {
       "path": "frontend/src/features/sources/console/dashboard/ActivityCalendar.vue",
       "features": [
-        "user_dashboard_overview"
+        "user_dashboard_overview",
+        "admin_dashboard_activity"
       ],
-      "sha256": "b7f12bfc035ff11871e99d72ffacf09d07c013c5fed1505f5e557889f28feea8",
-      "reason": "Shows fixed-size cells for whole weeks with localized axes, paging, touch and arrow navigation. Hides clipped month labels, keeps one visible keyboard entry after scrolling and bounds tooltips to the viewport. Uses small four-pixel corners for the fixed-size daily cells."
+      "sha256": "9376c1cbe55d632333219dbfe29ffb18bdc582e8428a706d8e5bea32847efd4e",
+      "reason": "Shows fixed-size cells for whole weeks with localized axes, paging, touch and arrow navigation. Hides clipped month labels, keeps one visible keyboard entry after scrolling and bounds tooltips to the viewport. Uses small four-pixel corners for the fixed-size daily cells. Labels missing site aggregates separately from measured zero values in day tooltips and accessible names."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/ActivityCalendar.spec.ts",
@@ -9415,18 +9434,20 @@
       "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.vue",
       "features": [
         "user_dashboard_overview",
-        "local_theme_preferences"
+        "local_theme_preferences",
+        "admin_dashboard_activity"
       ],
-      "sha256": "393efd8e16ad8d307b573ac0860e8aac1b216d0c7ae99426d0f2728114ae6a34",
-      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing. Uses the shared delayed placeholder for activity totals while retaining their line height."
+      "sha256": "b98f9714845ce4e8351c12b492ee827f4f96c031339211d806a5edd27f1dfdd0",
+      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing. Uses the shared delayed placeholder for activity totals while retaining their line height. Defers the administrator calendar until its independent aggregate read, keeps the panel height stable and switches metrics locally."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.spec.ts",
       "features": [
-        "user_dashboard_overview"
+        "user_dashboard_overview",
+        "admin_dashboard_activity"
       ],
-      "sha256": "c1612b5f99dfd6985931127efb06a5a6a40716ba4fa508e625a35cd038d5b3c4",
-      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels. Checks that only pending activity figures carry the delayed placeholder."
+      "sha256": "ae6c30fe8508fedafc4ee9cf158c39c0607ea82cc0b9994eeca540b43da78970",
+      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels. Checks that only pending activity figures carry the delayed placeholder. Tests the administrator source, deferred rendering, site dates, missing days, reported zeros, empty data, isolation and cancellation."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/spending.ts",
@@ -10153,6 +10174,78 @@
       ],
       "sha256": "28bad67bb5d9e98ffde44286c2ae2b0a431e8fd3f9a932cffa0aa40e98fb6891",
       "reason": "Loads administrator-only order separately from public settings and preserves newer local saves over stale fetch responses."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_dashboard_activity_test.go",
+      "features": [
+        "admin_dashboard_activity"
+      ],
+      "sha256": "b46e6bed5bc7b8b010cc72e1dfc21f8a6e1923ef367cdf6c762796f6429b14e7",
+      "reason": "Checks site day boundaries, DST, fixed history, concurrent request coalescing, cache expiry, unavailable aggregates and timeout recovery."
+    },
+    {
+      "path": "backend/internal/pkg/adminaccess/catalog.go",
+      "features": [
+        "admin_dashboard_activity"
+      ],
+      "sha256": "598d55e2a383948670975118c31c0407a3a09922079e9796df79a68ee6f87440",
+      "reason": "Includes read-only site activity in the existing dashboard report permission."
+    },
+    {
+      "path": "backend/internal/repository/usage_log_repo_unit_test.go",
+      "features": [
+        "admin_dashboard_activity"
+      ],
+      "sha256": "28ea1a5c39ffde9944dd650991e2fcfd2f9e9ef3b9c4d4fa3baacce29c24038d",
+      "reason": "Checks sparse, empty and unavailable daily buckets without live or archived detail fallback."
+    },
+    {
+      "path": "backend/internal/server/routes/sources_dashboard_activity_test.go",
+      "features": [
+        "admin_dashboard_activity"
+      ],
+      "sha256": "b8bcc92b110127d49940da1eeb0ec13fe2dd1096941abf3077663e091da9df14",
+      "reason": "Checks the site calendar route and existing dashboard read permission, including on a warm cache."
+    },
+    {
+      "path": "backend/internal/service/dashboard_service.go",
+      "features": [
+        "admin_dashboard_activity"
+      ],
+      "sha256": "b16cca7a74f5c35ef4f3cd2759159b379cadd493b9f8721194f68138b2878a90",
+      "reason": "Exposes the daily-only aggregate reader and returns unavailable for disabled or unsupported aggregation."
+    },
+    {
+      "path": "frontend/src/features/sources/console/SidebarSummary.vue",
+      "features": [
+        "admin_sidebar_metrics"
+      ],
+      "sha256": "ebee17f784dc93eafe72440ccb5b8c41a1d40cea19dff49a234602bf114202bc",
+      "reason": "Shares whole-card navigation, breathing light, entry and click feedback across user balances and administrator counters."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminSidebarMetrics.vue",
+      "features": [
+        "admin_sidebar_metrics"
+      ],
+      "sha256": "ad2dfda3fee4f0577ad736ed39c4158b3d89983cd2d3a4799d97a31c7a46d8ba",
+      "reason": "Shows today’s site tokens and RPM with aligned values and dashboard navigation."
+    },
+    {
+      "path": "frontend/src/features/sources/console/adminMetrics.ts",
+      "features": [
+        "admin_sidebar_metrics"
+      ],
+      "sha256": "e925a481b977651d7b59c59de7cd1fadb9990768bb76d8c126ad78c0b460063c",
+      "reason": "Shares overview readings with the dashboard and bounds visible sidebar refreshes with a per-account in-memory summary."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminSidebarMetrics.spec.ts",
+      "features": [
+        "admin_sidebar_metrics"
+      ],
+      "sha256": "88b75d57495c98688042bc18b100863a2034a0bfa731068b455f84668d9b17a3",
+      "reason": "Verifies label formatting, interaction, overview reuse, account isolation, failure handling and background polling suspension."
     }
   ],
   "scope": [

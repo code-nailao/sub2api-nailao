@@ -1,10 +1,8 @@
 <template>
   <div class="card distribution-card p-4" :class="{ 'has-account-cost': showAccountCost }">
     <div class="distribution-header">
-      <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-        {{ !enableRankingView || activeView === 'model_distribution'
-          ? t('admin.dashboard.modelDistribution')
-          : t('admin.dashboard.spendingRankingTitle') }}
+      <h3 class="text-sm font-semibold text-gray-900 dark:text-white" :class="{ 'sr-only': showSpendingViews }">
+        {{ viewTitle }}
       </h3>
       <div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
         <div v-if="showSourceToggle" class="distribution-toggle">
@@ -30,7 +28,7 @@
             {{ t('usage.mapping') }}
           </button>
         </div>
-        <div v-if="showMetricToggle" class="distribution-toggle">
+        <div v-if="showMetricToggle && !showSpendingViews" class="distribution-toggle">
           <button
             type="button"
             :aria-pressed="metric === 'tokens'"
@@ -46,20 +44,15 @@
             {{ t('admin.dashboard.metricActualCost') }}
           </button>
         </div>
-        <div v-if="enableRankingView" class="distribution-toggle">
+        <div v-if="enableRankingView" class="distribution-toggle" :class="{ 'spending-views': showSpendingViews }">
           <button
+            v-for="view in viewOptions"
+            :key="view"
             type="button"
-            :aria-pressed="activeView === 'model_distribution'"
-            @click="selectView('model_distribution')"
+            :aria-pressed="selectedView === view"
+            @click="selectView(view)"
           >
-            {{ t('admin.dashboard.viewModelDistribution') }}
-          </button>
-          <button
-            type="button"
-            :aria-pressed="activeView === 'spending_ranking'"
-            @click="selectView('spending_ranking')"
-          >
-            {{ t('admin.dashboard.viewSpendingRanking') }}
+            {{ t(viewLabels[view]) }}
           </button>
         </div>
       </div>
@@ -237,6 +230,7 @@ const props = withDefaults(defineProps<{
   mappingModelStats?: ModelStat[]
   source?: ModelSource
   enableRankingView?: boolean
+  spendingViews?: boolean
   rankingItems?: UserSpendingRankingItem[]
   rankingTotalActualCost?: number
   rankingTotalRequests?: number
@@ -258,6 +252,7 @@ const props = withDefaults(defineProps<{
   mappingModelStats: () => [],
   source: 'requested',
   enableRankingView: false,
+  spendingViews: false,
   rankingItems: () => [],
   rankingTotalActualCost: 0,
   rankingTotalRequests: 0,
@@ -333,15 +328,44 @@ const emit = defineEmits<{
   'ranking-click': [item: UserSpendingRankingItem]
 }>()
 
-const enableRankingView = computed(() => props.enableRankingView)
 const showAccountCost = computed(() => props.showAccountCost)
 const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
-const activeView = ref<DistributionView>('model_distribution')
-const selectView = (view: DistributionView) => {
-  if (activeView.value === view) return
-  activeView.value = view
-  emit('view-change', view)
+
+const viewLabels = {
+  model_spending: 'admin.dashboard.modelSpendingRanking',
+  spending_ranking: 'admin.dashboard.viewSpendingRanking',
+  model_distribution: 'admin.dashboard.viewModelDistribution',
+} as const
+type ChartView = keyof typeof viewLabels
+const showSpendingViews = computed(() => props.enableRankingView && props.spendingViews)
+const viewOptions = computed<ChartView[]>(() => showSpendingViews.value
+  ? ['model_spending', 'spending_ranking', 'model_distribution']
+  : ['model_distribution', 'spending_ranking'])
+const selectedView = ref<ChartView>(viewOptions.value[0])
+// Both model views use the same dashboard section and drill-down data.
+const activeView = computed<DistributionView>(() =>
+  selectedView.value === 'model_spending' ? 'model_distribution' : selectedView.value
+)
+const viewTitle = computed(() => {
+  if (showSpendingViews.value) return t(viewLabels[selectedView.value])
+  return activeView.value === 'spending_ranking'
+    ? t('admin.dashboard.spendingRankingTitle')
+    : t('admin.dashboard.modelDistribution')
+})
+const selectView = (view: ChartView) => {
+  if (selectedView.value === view) return
+  selectedView.value = view
+  emit('view-change', activeView.value)
 }
+watch([showSpendingViews, () => props.enableRankingView], () => {
+  if (activeView.value === 'model_distribution') selectedView.value = viewOptions.value[0]
+  else if (!props.enableRankingView) selectView('model_distribution')
+})
+
+const modelMetricKey = computed<'actual_cost' | 'total_tokens'>(() => {
+  if (showSpendingViews.value) return selectedView.value === 'model_spending' ? 'actual_cost' : 'total_tokens'
+  return props.metric === 'actual_cost' ? 'actual_cost' : 'total_tokens'
+})
 
 const displayModelStats = computed(() => {
   const sourceStats = props.source === 'upstream'
@@ -351,7 +375,7 @@ const displayModelStats = computed(() => {
       : props.modelStats
   if (!sourceStats?.length) return []
 
-  const metricKey = props.metric === 'actual_cost' ? 'actual_cost' : 'total_tokens'
+  const metricKey = modelMetricKey.value
   return [...sourceStats].sort((a, b) => toFiniteNumber(b[metricKey]) - toFiniteNumber(a[metricKey]))
 })
 
@@ -362,7 +386,7 @@ const chartData = computed(() => {
     labels: displayModelStats.value.map((m) => m.model),
     datasets: [
       {
-        data: displayModelStats.value.map((m) => toFiniteNumber(props.metric === 'actual_cost' ? m.actual_cost : m.total_tokens)),
+        data: displayModelStats.value.map((m) => toFiniteNumber(m[modelMetricKey.value])),
         backgroundColor: distributionColors.slice(0, displayModelStats.value.length),
         borderWidth: 0
       }
@@ -440,7 +464,7 @@ const doughnutOptions = computed(() => ({
           const value = context.raw as number
           const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
           const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
-          const formattedValue = props.metric === 'actual_cost'
+          const formattedValue = modelMetricKey.value === 'actual_cost'
             ? `$${formatCost(value)}`
             : formatTokens(value)
           return `${context.label}: ${formattedValue} (${percentage}%)`
@@ -516,3 +540,18 @@ const formatCost = (value: number | null | undefined): string => {
 </script>
 
 <style scoped src="./distribution-chart.css"></style>
+
+<style scoped>
+.spending-views {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+.spending-views button {
+  flex: none;
+  padding-inline: clamp(.25rem, 2cqi, .625rem);
+  white-space: nowrap;
+}
+</style>

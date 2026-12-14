@@ -118,7 +118,11 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 标签：`user_console_navigation_and_keys`、`admin_console_navigation`、`console_metric_layout`、`user_dashboard_overview`。
 
-`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`BalanceLights.vue` 为侧栏余额和顶栏钱包共用呼吸、沿边流光和切回标签页的迎宾光，站内切换沿用动效时间基准。路由即时定位新页面和历史坐标。`features/sources/console/metrics/` 提供统计网格和延迟占位，表格、账号用量和运维概览沿用相同的占位样式。用户使用记录分为明细、按权限可见的错误请求和分析。分布图按容器宽度排列图表与明细。管理员仪表盘保留费用悬停提示，运维筛选区分平台和分组。仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
+`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`BalanceLights.vue` 为侧栏余额和顶栏钱包共用呼吸、沿边流光和切回标签页的迎宾光，站内切换沿用动效时间基准。路由即时定位新页面和历史坐标。`features/sources/console/metrics/` 提供统计网格和延迟占位，表格、账号用量和运维概览沿用相同的占位样式。用户使用记录恢复原版图表和明细布局，筛选始终显示，并保留按权限可见的错误请求。分布图按容器宽度排列图表与明细。管理员仪表盘保留费用悬停提示，运维筛选区分平台和分组。用户仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
+
+`admin_dashboard_activity` 关联管理员全站活动和消费排行。`GET /api/v1/admin/dashboard/activity` 沿用 `dashboard.read` 权限，以站点当天为截止日期，最多读取 `usage_dashboard_daily` 的 730 个日期桶。按日期缓存两分钟，并发读取合并，查询超时三秒。聚合关闭、缺表或查询失败时仅报告活动不可用，不回查明细或触发回填。模型消费和模型分布共用已加载的模型统计，切换至用户消费榜时才读取对应结果。排行榜继续使用原有按时间范围的统计与缓存。
+
+`admin_sidebar_metrics` 关联搜索下方的全站统计卡与 `SidebarSummary.vue`。管理员仪表盘通过 Vue 注入共享概览，其余页面从原有统计接口读取两个计数。仅在侧栏展开且页面可见时定时刷新。用户余额卡与管理员卡共用高光，点击反馈按目标地址分别延续。
 
 ### 管理员用量缓存列
 

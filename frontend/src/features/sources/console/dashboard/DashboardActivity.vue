@@ -1,26 +1,33 @@
 <template>
-  <section ref="panel" class="dashboard-activity border-t border-gray-100 px-4 py-4 dark:border-dark-700 sm:px-5" :aria-label="t('dashboard.activityTitle')" :aria-busy="activity.loading">
-    <div class="mb-2.5 flex items-center justify-between gap-2">
+  <section ref="panel" class="dashboard-activity px-4 py-4 sm:px-5" :class="site ? 'card site-activity' : 'border-t border-gray-100 dark:border-dark-700'" :aria-label="t(titleKey)" :aria-busy="activity.loading">
+    <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.activityTitle') }}</h2>
+        <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t(titleKey) }}</h2>
         <div class="relative">
           <button type="button" class="flex h-6 w-5 items-center justify-center text-gray-500 dark:text-dark-400"
             :aria-expanded="showHint" :aria-label="t('dashboard.activityInfo')" :aria-controls="hintId"
             @click="showHint = !showHint" @keydown.esc="showHint = false" @blur="showHint = false">
             <Icon name="infoCircle" size="sm" aria-hidden="true" />
           </button>
-          <p v-if="showHint" :id="hintId" class="activity-hint">{{ t('dashboard.activityHint') }}</p>
+          <p v-if="showHint" :id="hintId" class="activity-hint">{{ t(site ? 'admin.dashboard.siteActivityHint' : 'dashboard.activityHint') }}</p>
         </div>
       </div>
-      <span class="flex-1 text-right text-xs text-gray-500 dark:text-dark-400">{{ t(metrics[metric]) }}</span>
+      <div v-if="site" class="activity-controls" role="group" :aria-label="t('dashboard.metric')">
+        <button v-for="(label, key) in metrics" :key="key" type="button" :aria-pressed="metric === key"
+          @click="emit('update:metric', key)">{{ t(label) }}</button>
+      </div>
+      <span v-else class="flex-1 text-right text-xs text-gray-500 dark:text-dark-400">{{ t(metrics[metric]) }}</span>
     </div>
     <div class="relative">
       <DashboardLoadError v-if="activity.failed" class="activity-error" :message="t('dashboard.activityFailed')" :retained="!!activity.data" @retry="activity.load" />
-      <div class="activity-body" :class="{ invisible: activity.failed && !activity.data }">
+      <p v-if="site && !activity.failed && activity.data?.points.length === 0" role="status" class="activity-empty">
+        {{ t('admin.dashboard.siteActivityEmpty') }}
+      </p>
+      <div v-if="!site || hasData" class="activity-body" :class="{ invisible: activity.failed && !activity.data }">
         <dl class="activity-stats">
           <div v-for="stat in stats" :key="stat.label">
             <dt>{{ t(stat.label) }}</dt>
-            <dd v-if="activity.data" :title="stat.title">{{ stat.value }}</dd>
+            <dd v-if="activity.data" :title="site && !calendar.reportedDays ? undefined : stat.title">{{ site && !calendar.reportedDays ? '—' : stat.value }}</dd>
             <dd v-else aria-hidden="true"><span class="console-placeholder inline-block h-2.5 w-10 rounded bg-gray-100 dark:bg-dark-700" /></dd>
           </div>
         </dl>
@@ -28,6 +35,7 @@
           <ActivityCalendar :weeks="calendar.weeks" :metric="metric" />
         </div>
       </div>
+      <div v-else class="activity-reserved" aria-hidden="true" />
     </div>
   </section>
 </template>
@@ -40,13 +48,19 @@ import { usageAPI } from '@/api/usage'
 import { useAppStore } from '@/stores/app'
 import Icon from '@/components/icons/Icon.vue'
 import { formatCompactNumber, formatNumberLocaleString } from '@/utils/format'
-import { activityRange, buildActivity, type ActivityMetric } from './activity'
+import { activityRange, buildActivity, type ActivityMetric, type ActivityPoint } from './activity'
 import ActivityCalendar from './ActivityCalendar.vue'
 import DashboardLoadError from './DashboardLoadError.vue'
 import { formatDashboardSpend } from './spending'
 import { useDashboardSection } from './useDashboardSection'
 
-const props = defineProps<{ metric: ActivityMetric; refresh: number }>()
+const props = defineProps<{
+  metric: ActivityMetric
+  refresh: number
+  site?: (signal: AbortSignal) => Promise<{ end_date: string; trend: ActivityPoint[] }>
+}>()
+const emit = defineEmits<{ 'update:metric': [metric: ActivityMetric] }>()
+const titleKey = computed(() => props.site ? 'admin.dashboard.siteActivity' : 'dashboard.activityTitle')
 const { t } = useI18n()
 const appStore = useAppStore()
 const currentRange = () => activityRange(new Date(), appStore.cachedPublicSettings?.server_timezone)
@@ -56,7 +70,14 @@ const hintId = useId()
 const metrics = { total_tokens: 'dashboard.tokens', requests: 'dashboard.requests', actual_cost: 'dashboard.spending' }
 
 // The same read serves the annual summary and all scroll positions, at every width.
-const activity = useDashboardSection(async () => {
+const activity = useDashboardSection(async signal => {
+  if (props.site) {
+    const { trend, end_date: end } = await props.site(signal)
+    if (!Array.isArray(trend) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || !Number.isFinite(Date.parse(end)) || new Date(end).toISOString().slice(0, 10) !== end) {
+      throw new Error('Invalid site activity response')
+    }
+    return { end, points: trend }
+  }
   const range = currentRange()
   const { trend } = await usageAPI.getDashboardTrend({ ...range, granularity: 'day' })
   return { end: range.end_date, points: trend ?? [] }
@@ -72,7 +93,8 @@ watch(() => props.refresh, () => {
   if (!activity.loading && (activity.data || activity.failed)) void activity.load()
 })
 
-const calendar = computed(() => buildActivity(activity.data?.points ?? [], activity.data?.end ?? currentRange().end_date, props.metric))
+const hasData = computed(() => !!activity.data?.points.length)
+const calendar = computed(() => buildActivity(activity.data?.points ?? [], activity.data?.end ?? currentRange().end_date, props.metric, !!props.site))
 const stats = computed(() => {
   const { total, longestStreak, dailyAverage, weeklyAverage } = calendar.value
   const currency = props.metric === 'actual_cost'
@@ -93,6 +115,15 @@ const stats = computed(() => {
 </script>
 
 <style scoped>
+.activity-controls { display: flex; padding: 3px; gap: 2px; background: var(--console-soft); border-radius: var(--console-radius-control); }
+.activity-controls button { border-radius: var(--console-radius-inner); padding: 4px 10px; font-size: 12px; line-height: 18px; color: var(--console-muted); }
+.activity-controls button[aria-pressed="true"] { background: var(--console-surface); color: var(--console-active-icon); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+.activity-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--console-muted); font-size: 14px; }
+/* The admin page defers the entire calendar until its daily totals arrive. */
+.activity-reserved { height: 210px; }
+@container (min-width: 76rem) { .activity-reserved { height: 160px; } }
+@container (max-width: 39rem) { .activity-reserved { height: 260px; } }
+@media (pointer: coarse) { .activity-reserved { padding-bottom: 36px; box-sizing: content-box; } }
 .dashboard-activity {
   --activity-0: color-mix(in srgb, var(--console-strong) 6%, var(--console-surface));
   --activity-ink: var(--color-primary-600);

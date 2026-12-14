@@ -6,6 +6,7 @@ export interface ActivityDay {
   date: string
   value: number
   level: 0 | 1 | 2 | 3 | 4
+  missing?: boolean
   requests: number
   total_tokens: number
   actual_cost: number
@@ -74,12 +75,17 @@ function intensityScale(days: Iterable<ActivityDay>) {
   }))
 }
 
-export function buildActivity(points: TrendDataPoint[], endDate: string, metric: ActivityMetric) {
+export type ActivityPoint = Pick<TrendDataPoint, 'date' | 'requests' | 'total_tokens' | 'actual_cost'>
+
+export function buildActivity(points: ActivityPoint[], endDate: string, metric: ActivityMetric, reportedOnly = false) {
   const { weeks, days } = calendar(endDate)
+  // Only the site calendar can distinguish missing rollups from reported zeros.
+  if (reportedOnly) for (const day of days.values()) day.missing = true
   // Each point is a daily snapshot. Keep the last valid reading for each field.
   for (const point of points) {
     const day = days.get(point.date)
     if (!day) continue
+    if (reportedOnly) day.missing = false
     if (Number.isSafeInteger(point.requests) && point.requests >= 0) day.requests = point.requests
     if (Number.isSafeInteger(point.total_tokens) && point.total_tokens >= 0) day.total_tokens = point.total_tokens
     if (Number.isFinite(point.actual_cost) && point.actual_cost >= 0) day.actual_cost = point.actual_cost
@@ -91,10 +97,12 @@ export function buildActivity(points: TrendDataPoint[], endDate: string, metric:
   let index = 0
   let streak = 0
   let longestStreak = 0
+  let reportedDays = 0
   for (const day of days.values()) {
     day.level = levels.get(day.value) ?? 0
     // Extra weeks are for browsing only. The summary always uses the past year.
     if (index++ < HISTORY_DAYS - SUMMARY_DAYS) continue
+    if (!day.missing) reportedDays++
     total += day.value
     if (day.requests > 0) {
       streak++
@@ -104,6 +112,6 @@ export function buildActivity(points: TrendDataPoint[], endDate: string, metric:
     }
   }
 
-  const dailyAverage = total / SUMMARY_DAYS
-  return { weeks, total, dailyAverage, weeklyAverage: dailyAverage * WEEK_SIZE, longestStreak }
+  const dailyAverage = reportedDays ? total / reportedDays : 0
+  return { weeks, total, reportedDays, dailyAverage, weeklyAverage: dailyAverage * WEEK_SIZE, longestStreak }
 }

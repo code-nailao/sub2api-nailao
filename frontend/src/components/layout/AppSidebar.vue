@@ -35,6 +35,12 @@
 
     <div v-if="isAdmin || !appStore.backendModeEnabled" class="console-top" :class="{ 'console-top-compact': sidebarCollapsed }">
       <ConsoleSearch :sections="searchSections" :collapsed="sidebarCollapsed" @navigate="navigateFromSearch" />
+      <AdminSidebarMetrics
+        v-if="isAdmin && authStore.user && !sidebarCollapsed && (desktop || mobileOpen)"
+        :key="authStore.user.id"
+        :user-id="authStore.user.id"
+        @navigate="handleMenuItemClick"
+      />
       <SidebarBalance
         v-if="!isAdmin && !sidebarCollapsed && authStore.user"
         :user-id="authStore.user.id"
@@ -161,6 +167,7 @@ import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import ConsoleSearch from '@/features/sources/console/ConsoleSearch.vue'
 import SidebarBalance from '@/features/sources/console/SidebarBalance.vue'
+import AdminSidebarMetrics from '@/features/sources/console/AdminSidebarMetrics.vue'
 import { adminSections, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'

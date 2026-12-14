@@ -124,6 +124,23 @@ func (s *DashboardService) GetDashboardStats(ctx context.Context) (*usagestats.D
 	return stats, nil
 }
 
+// GetDailyUsageAggregates only reads existing buckets. A disabled or unsupported
+// aggregation backend must never send an activity request through the trend fallback.
+func (s *DashboardService) GetDailyUsageAggregates(ctx context.Context, start, end time.Time) ([]usagestats.TrendDataPoint, error) {
+	type dailyUsageReader interface {
+		GetDailyUsageAggregates(context.Context, time.Time, time.Time) ([]usagestats.TrendDataPoint, error)
+	}
+	repo, ok := s.usageRepo.(dailyUsageReader)
+	if !s.aggEnabled || !ok {
+		return nil, errors.New("daily dashboard aggregates unavailable")
+	}
+	trend, err := repo.GetDailyUsageAggregates(ctx, start, end)
+	if err == nil && trend == nil {
+		trend = []usagestats.TrendDataPoint{}
+	}
+	return trend, err
+}
+
 func (s *DashboardService) GetUsageTrendWithFilters(ctx context.Context, startTime, endTime time.Time, granularity string, userID, apiKeyID, accountID, groupID int64, model string, requestType *int16, stream *bool, billingType *int8) ([]usagestats.TrendDataPoint, error) {
 	trend, err := s.usageRepo.GetUsageTrendWithFilters(ctx, startTime, endTime, granularity, userID, apiKeyID, accountID, groupID, model, requestType, stream, billingType)
 	if err != nil {

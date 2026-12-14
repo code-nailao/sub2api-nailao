@@ -5,7 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
+const { getSiteActivity, getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
+  getSiteActivity: vi.fn(),
   getSnapshotV2: vi.fn(),
   getUsageTrend: vi.fn(),
   getModelStats: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock('vue-chartjs', () => ({
 }))
 
 vi.mock('@/api/admin', () => ({
-  adminAPI: { dashboard: { getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } }
+  adminAPI: { dashboard: { getSiteActivity, getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } }
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -88,11 +89,12 @@ function mountView() {
     Select: true,
     ModelDistributionChart: {
       name: 'ModelDistributionChart',
-      props: ['rankingTotalTokens'],
+      props: { rankingTotalTokens: Number, spendingViews: Boolean },
       emits: ['view-change'],
       template: '<div><slot name="freshness" /></div>'
     },
-    TokenUsageTrend: true
+    TokenUsageTrend: true,
+    ActivityCalendar: true
   } } })
 }
 
@@ -121,6 +123,7 @@ let wrapper: ReturnType<typeof mountView> | undefined
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  getSiteActivity.mockReset().mockResolvedValue({ end_date: '2026-02-02', trend: [] })
   getSnapshotV2.mockReset().mockResolvedValue({ stats: createDashboardStats() })
   getUsageTrend.mockReset().mockResolvedValue({ trend: [] })
   getModelStats.mockReset().mockResolvedValue({ models: [] })
@@ -131,9 +134,45 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  vi.unstubAllGlobals()
 })
 
 describe('admin DashboardView', () => {
+  it('keeps site activity independent of chart filters and shares one model query between spending and tokens', async () => {
+    let enterViewport!: () => void
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe() { enterViewport = () => this.callback([{ isIntersecting: true }]) }
+      disconnect() {}
+    })
+    getSiteActivity.mockResolvedValueOnce({ end_date: '2026-02-02', trend: [
+      { date: '2026-02-02', requests: 2, total_tokens: 103, actual_cost: 0.12 },
+    ] })
+    wrapper = mountView()
+    await flushPromises()
+    expect(getSiteActivity).not.toHaveBeenCalled()
+    enterViewport()
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'ModelDistributionChart' }).props('spendingViews')).toBe(true)
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('series')).toBeUndefined()
+    expect(getSiteActivity).toHaveBeenCalledOnce()
+    expect(getSiteActivity).toHaveBeenCalledWith(expect.any(AbortSignal))
+    const controls = wrapper.findAll('.activity-controls button')
+    await controls[2].trigger('click')
+    expect(controls[2].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('.activity-stats').text()).toContain('$0.12')
+    selectDistributionView(wrapper, 'model_distribution')
+    await flushPromises()
+    expect(getModelStats).toHaveBeenCalledOnce()
+    selectDates(wrapper, '2026-01-02', '2026-01-05')
+    await flushPromises()
+    expect(getSiteActivity).toHaveBeenCalledOnce()
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
+    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await flushPromises()
+    expect(getSiteActivity).toHaveBeenCalledTimes(2)
+  })
+
   it('reserves the eight overview slots on first load and keeps their values while refreshing', async () => {
     const initial = deferred<{ stats: DashboardStats }>()
     const refresh = deferred<{ stats: DashboardStats }>()
