@@ -244,6 +244,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyBillingMenuOrder,
 		SettingKeyConsoleCornerRadius,
 		SettingKeyConsoleThemeColor,
+		SettingKeyConsoleThemeNeutral,
 		SettingKeyConsoleThemeMode,
 		SettingKeyConsoleThemeCustomizable,
 		SettingKeyUserSidebarOrder,
@@ -388,6 +389,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ConsoleCornerRadius:    parseConsoleCornerRadius(settings[SettingKeyConsoleCornerRadius]),
 
 		ConsoleThemeColor:        parseConsoleThemeColor(settings[SettingKeyConsoleThemeColor]),
+		ConsoleThemeNeutral:      parseConsoleThemeNeutral(settings[SettingKeyConsoleThemeNeutral]),
 		ConsoleThemeMode:         parseConsoleThemeMode(settings[SettingKeyConsoleThemeMode]),
 		ConsoleThemeCustomizable: !isFalseSettingValue(settings[SettingKeyConsoleThemeCustomizable]),
 		UserSidebarOrder:         parseSidebarOrder(settings, SettingKeyUserSidebarOrder, true),
@@ -689,6 +691,7 @@ type PublicSettingsInjectionPayload struct {
 	ConsoleCornerRadius    int      `json:"console_corner_radius"`
 
 	ConsoleThemeColor        string       `json:"console_theme_color"`
+	ConsoleThemeNeutral      string       `json:"console_theme_neutral"`
 	ConsoleThemeMode         string       `json:"console_theme_mode"`
 	ConsoleThemeCustomizable bool         `json:"console_theme_customizable"`
 	UserSidebarOrder         SidebarOrder `json:"user_sidebar_order"`
@@ -779,6 +782,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		BillingMenuOrder:                     settings.BillingMenuOrder,
 		ConsoleCornerRadius:                  settings.ConsoleCornerRadius,
 		ConsoleThemeColor:                    settings.ConsoleThemeColor,
+		ConsoleThemeNeutral:                  settings.ConsoleThemeNeutral,
 		ConsoleThemeMode:                     settings.ConsoleThemeMode,
 		ConsoleThemeCustomizable:             settings.ConsoleThemeCustomizable,
 		UserSidebarOrder:                     settings.UserSidebarOrder,

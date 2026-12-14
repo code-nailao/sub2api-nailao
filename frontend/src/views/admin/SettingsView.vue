@@ -6742,6 +6742,7 @@
         <div v-show="activeTab === 'appearance'" class="space-y-6">
           <SiteAppearance
             v-model:color="form.console_theme_color"
+            v-model:neutral="form.console_theme_neutral"
             v-model:mode="form.console_theme_mode"
             v-model:customizable="form.console_theme_customizable"
             v-model:radius="form.console_corner_radius"
@@ -9169,6 +9170,7 @@ import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue"
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import SidebarOrderEditor from "@/features/sources/console/SidebarOrderEditor.vue";
 import SiteAppearance from "@/features/sources/console/SiteAppearance.vue";
+import { normalizeNeutral, type ThemeNeutral } from "../../../../extensions/sources-brand/neutrals";
 import { DEFAULT_THEME_COLOR, resolvePalette, type ThemeColor } from "../../../../extensions/sources-brand/tokens.mjs";
 import { isColorMode } from "../../../../extensions/sources-brand/appearance";
 import {
@@ -9904,6 +9906,7 @@ type SettingsForm = Omit<
   | "openai_oauth_scheduling_rate_multiplier"
 > & {
   console_theme_color: ThemeColor;
+  console_theme_neutral: ThemeNeutral;
   console_theme_mode: "light" | "dark" | "system";
   console_theme_customizable: boolean;
   user_sidebar_order: SidebarOrder;
@@ -10041,6 +10044,7 @@ const form = reactive<SettingsForm>({
   table_default_page_size: tablePageSizeDefault,
   table_page_size_options: [10, 20, 50, 100],
   console_theme_color: DEFAULT_THEME_COLOR,
+  console_theme_neutral: "auto",
   console_theme_mode: "system",
   console_theme_customizable: true,
   user_sidebar_order: {},
@@ -11253,6 +11257,7 @@ const claudeSyncedVersionLabel = computed(() => {
 function appearanceFields() {
   return {
     console_theme_color: form.console_theme_color,
+    console_theme_neutral: form.console_theme_neutral,
     console_theme_mode: form.console_theme_mode,
     console_theme_customizable: form.console_theme_customizable,
     console_corner_radius: normalizeConsoleCornerRadius(form.console_corner_radius),
@@ -11272,6 +11277,7 @@ function changedAppearanceFields(): UpdateSettingsRequest {
 
 function loadConsolePreferences(settings: SystemSettings) {
   form.console_theme_color = resolvePalette(settings.console_theme_color).key;
+  form.console_theme_neutral = normalizeNeutral(settings.console_theme_neutral);
   form.console_theme_mode = isColorMode(settings.console_theme_mode) ? settings.console_theme_mode : "system";
   form.console_theme_customizable = settings.console_theme_customizable !== false;
   form.user_sidebar_order = settings.user_sidebar_order ?? {};

@@ -909,7 +909,7 @@ describe("admin SettingsView payment visible method controls", () => {
       await flushPromises();
       expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ compact_home_enabled: true }));
       const saved = updateSettings.mock.calls[0][0];
-      for (const key of ["console_corner_radius", "console_theme_color", "user_sidebar_order", "admin_sidebar_order", "custom_menu_items"]) {
+      for (const key of ["console_corner_radius", "console_theme_color", "console_theme_neutral", "user_sidebar_order", "admin_sidebar_order", "custom_menu_items"]) {
         expect(saved).not.toHaveProperty(key);
       }
       wrapper.unmount();
@@ -934,6 +934,32 @@ describe("admin SettingsView payment visible method controls", () => {
       console_theme_color: "ink", console_theme_mode: "system", console_theme_customizable: false,
     });
     expect(fetchPublicSettings).toHaveBeenCalledWith(true);
+    wrapper.unmount();
+  });
+
+  it("saves just the chosen preset colors and preserves settings when previewing or editing only neutrals", async () => {
+    const initial = { ...baseSettingsResponse, console_theme_neutral: "unknown", console_theme_mode: "dark", console_corner_radius: 12 };
+    getSettings.mockResolvedValue(initial);
+    updateSettings.mockImplementation(async patch => ({ ...initial, ...patch }));
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get("#settings-tab-appearance").trigger("click");
+    const area = wrapper.get('[data-test="site-appearance"]');
+    expect(area.get('[data-test="theme-neutrals"] input:checked').attributes("value")).toBe("auto");
+    await area.get('[data-preview-mode="light"]').trigger("click");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    await area.get('[data-preset="graphite"] input').setValue();
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith({ console_theme_color: "slate", console_theme_neutral: "graphite" });
+    expect(area.get('[data-test="theme-presets"] input:checked').attributes("value")).toBe("preset-graphite");
+    await area.get('[data-test="theme-neutrals"] input[value="warm"]').setValue();
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith({ console_theme_neutral: "warm" });
+    expect(fetchPublicSettings).toHaveBeenCalledTimes(2);
     wrapper.unmount();
   });
 

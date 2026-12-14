@@ -217,6 +217,7 @@ export interface SidebarOrder {
 
 export interface ConsolePreferences {
   console_theme_color?: string
+  console_theme_neutral?: string
   console_theme_mode?: 'system' | 'light' | 'dark'
   console_theme_customizable?: boolean
   user_sidebar_order?: SidebarOrder

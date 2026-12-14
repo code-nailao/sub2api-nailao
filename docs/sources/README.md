@@ -22,7 +22,7 @@
 - [PAYMENT-IMPLEMENTATION.md](PAYMENT-IMPLEMENTATION.md)：原生 BEpusdt 支付、唯一付款凭证与旧单恢复。
 - [PAYMENT-NETWORK-ICONS.md](PAYMENT-NETWORK-ICONS.md)：支付网络官方图标来源与使用边界。
 - [PAYMENT-METHOD-POLICY.md](PAYMENT-METHOD-POLICY.md)：按支付方式配置手续费、充值优惠和冻结报价的实现与接口。
-- [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：本地主题色与深浅色偏好。
+- [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：站点主题预设、中性色、账号偏好与侧栏排序。
 - [UPSTREAM-BALANCE.md](UPSTREAM-BALANCE.md)：用个人访问令牌查询上游账号余额。
 - [UPSTREAM-DIFF.md](UPSTREAM-DIFF.md)：全仓与原版的路径对照方法。
 - [WORKSPACE.md](WORKSPACE.md)：分支、工作区与文档分工。

@@ -100,7 +100,7 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ### 品牌与账号主题
 
-`brand_build`、`brand_palette`、`local_theme_preferences` 关联共享色板、浏览器缓存与同源同步。`console_appearance_preferences` 关联站点默认外观、普通用户个性化开关与登录用户偏好。管理员设置沿用原有权限、审计和公开设置注入。个人偏好复用已有用户鉴权，仅在独立新增的 `sources_user_appearance` 表按账号保存主题色与明暗模式。详见 [主题偏好](THEME-PREFERENCES.md)。
+`brand_build`、`brand_palette`、`local_theme_preferences` 关联共享色板、浏览器缓存与同源同步。`console_appearance_preferences` 关联站点默认外观、普通用户个性化开关与登录用户偏好。`console_theme_presets` 关联主题预设、站点中性色和独立的深浅预览。预设复用站点主题色，额外保存中性色枚举，首屏和嵌入页面共用控制台的配色。管理员设置沿用原有权限、审计和公开设置注入。个人偏好复用已有用户鉴权，仅在独立新增的 `sources_user_appearance` 表按账号保存主题色与明暗模式。详见 [主题偏好](THEME-PREFERENCES.md)。
 
 ### 侧栏与搜索顺序
 

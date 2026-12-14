@@ -404,6 +404,7 @@ type UpdateSettingsRequest struct {
 	ConsoleCornerRadius    *int      `json:"console_corner_radius"`
 
 	ConsoleThemeColor        *string               `json:"console_theme_color"`
+	ConsoleThemeNeutral      *string               `json:"console_theme_neutral"`
 	ConsoleThemeMode         *string               `json:"console_theme_mode"`
 	ConsoleThemeCustomizable *bool                 `json:"console_theme_customizable"`
 	UserSidebarOrder         *service.SidebarOrder `json:"user_sidebar_order"`
@@ -547,6 +548,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	if req.ConsoleThemeColor != nil && !service.ValidConsoleThemeColor(*req.ConsoleThemeColor) {
 		response.BadRequest(c, "Invalid console_theme_color")
+		return
+	}
+	if req.ConsoleThemeNeutral != nil && !service.ValidConsoleThemeNeutral(*req.ConsoleThemeNeutral) {
+		response.BadRequest(c, "Invalid console_theme_neutral")
 		return
 	}
 	if req.ConsoleThemeMode != nil && !service.ValidConsoleThemeMode(*req.ConsoleThemeMode) {
@@ -2488,6 +2493,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
 
 		ConsoleThemeColor:        updatedSettings.ConsoleThemeColor,
+		ConsoleThemeNeutral:      updatedSettings.ConsoleThemeNeutral,
 		ConsoleThemeMode:         updatedSettings.ConsoleThemeMode,
 		ConsoleThemeCustomizable: updatedSettings.ConsoleThemeCustomizable,
 		UserSidebarOrder:         updatedSettings.UserSidebarOrder,

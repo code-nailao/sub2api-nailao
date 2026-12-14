@@ -715,6 +715,7 @@ func TestAPIContracts(t *testing.T) {
 					service.SettingKeyConsoleCornerRadius:  "0",
 
 					service.SettingKeyConsoleThemeColor:        "ink",
+					service.SettingKeyConsoleThemeNeutral:      "graphite",
 					service.SettingKeyConsoleThemeMode:         "dark",
 					service.SettingKeyConsoleThemeCustomizable: "false",
 					service.SettingKeyUserSidebarOrder:         `{"items":{"workspace":["/orders"]}}`,
@@ -1043,6 +1044,7 @@ func TestAPIContracts(t *testing.T) {
 					"billing_menu_order": ["purchase", "vouchers", "redeem", "orders"],
 					"console_corner_radius": 0,
 					"console_theme_color": "ink",
+					"console_theme_neutral": "graphite",
 					"console_theme_mode": "dark",
 					"console_theme_customizable": false,
 					"user_sidebar_order": {"sections":[],"items":{"workspace":["/orders"]},"children":{}},
@@ -1379,6 +1381,7 @@ func TestAPIContracts(t *testing.T) {
 					"billing_menu_order": ["purchase", "vouchers", "redeem", "orders"],
 					"console_corner_radius": 8,
 					"console_theme_color": "tide-blue",
+					"console_theme_neutral": "auto",
 					"console_theme_mode": "system",
 					"console_theme_customizable": true,
 					"user_sidebar_order": {"sections":[],"items":{},"children":{}},

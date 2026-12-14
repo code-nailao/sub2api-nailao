@@ -79,10 +79,39 @@ func TestUpdateSettingsConsolePreferences(t *testing.T) {
 	require.JSONEq(t, adminOrder, repo.values[service.SettingKeyAdminSidebarOrder])
 }
 
+func TestUpdateSettingsConsoleThemeNeutralOnly(t *testing.T) {
+	const key = "console_theme_neutral"
+	stored := map[string]string{
+		service.SettingKeyConsoleThemeColor:        "ink",
+		service.SettingKeyConsoleThemeMode:         "dark",
+		service.SettingKeyConsoleThemeCustomizable: "false",
+		service.SettingKeyBillingMenuOrder:         "orders,redeem",
+		service.SettingKeyAdminSidebarOrder:        `{"sections":["adminCore"]}`,
+	}
+	h, repo := newStepUpSwitchTestHandler(t, maps.Clone(stored))
+	var invalidations int
+	h.settingService.SetOnUpdateCallback(func() { invalidations++ })
+	for i, value := range []string{"fog", "neutral", "cool", "graphite", "warm", "auto"} {
+		before, err := h.settingService.GetAllSettings(t.Context())
+		require.NoError(t, err)
+		rec := doUpdateSettings(t, h, map[string]any{key: value}, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, value, gjson.GetBytes(rec.Body.Bytes(), "data.console_theme_neutral").String())
+		require.Equal(t, map[string]string{key: value}, repo.lastUpdates)
+		stored[key] = value
+		require.Equal(t, stored, repo.values)
+		require.Equal(t, i+1, invalidations)
+		after, err := h.settingService.GetAllSettings(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, []string{key}, diffSettings(before, after, nil, nil, UpdateSettingsRequest{}))
+	}
+}
+
 func TestUpdateSettingsConsolePreferencesPreserveOmittedAndNull(t *testing.T) {
 	stored := map[string]string{
-		service.SettingKeyCustomMenuItems:   `[ {"id":"existing","visibility":"user","legacy":true} ]`,
-		service.SettingKeyConsoleThemeColor: "ink", service.SettingKeyConsoleThemeMode: "light", service.SettingKeyConsoleThemeCustomizable: "false",
+		service.SettingKeyCustomMenuItems:     `[ {"id":"existing","visibility":"user","legacy":true} ]`,
+		service.SettingKeyConsoleThemeNeutral: "graphite",
+		service.SettingKeyConsoleThemeColor:   "ink", service.SettingKeyConsoleThemeMode: "light", service.SettingKeyConsoleThemeCustomizable: "false",
 		service.SettingKeyUserSidebarOrder: `{"items":{"more":["/keys"]}}`, service.SettingKeyAdminSidebarOrder: `{"sections":["adminCore"]}`,
 		service.SettingKeyConsoleCornerRadius: "0", service.SettingKeyBillingMenuOrder: "orders,redeem",
 	}
@@ -90,7 +119,8 @@ func TestUpdateSettingsConsolePreferencesPreserveOmittedAndNull(t *testing.T) {
 	var invalidations int
 	h.settingService.SetOnUpdateCallback(func() { invalidations++ })
 	nulls := map[string]any{
-		"console_theme_color": nil, "console_theme_mode": nil, "console_theme_customizable": nil,
+		"console_theme_neutral": nil,
+		"console_theme_color":   nil, "console_theme_mode": nil, "console_theme_customizable": nil,
 		"user_sidebar_order": nil, "admin_sidebar_order": nil, "custom_menu_items": nil,
 	}
 	rec := doUpdateSettings(t, h, nulls, nil)
@@ -115,6 +145,7 @@ func TestUpdateSettingsConsolePreferencesPreserveOmittedAndNull(t *testing.T) {
 	require.Equal(t, "dark", repo.values[service.SettingKeyConsoleThemeMode])
 	data := gjson.GetBytes(rec.Body.Bytes(), "data")
 	require.Equal(t, "ink", data.Get("console_theme_color").String())
+	require.Equal(t, "graphite", data.Get("console_theme_neutral").String())
 	require.Equal(t, "dark", data.Get("console_theme_mode").String())
 	require.Equal(t, "false", data.Get("console_theme_customizable").Raw)
 	require.JSONEq(t, `["/keys"]`, data.Get("user_sidebar_order.items.more").Raw)
@@ -124,6 +155,7 @@ func TestUpdateSettingsConsolePreferencesPreserveOmittedAndNull(t *testing.T) {
 func TestUpdateSettingsConsolePreferencesKeepLegacyValues(t *testing.T) {
 	legacy := map[string]string{
 		service.SettingKeyConsoleThemeColor:        "retired-color",
+		service.SettingKeyConsoleThemeNeutral:      "retired-neutral",
 		service.SettingKeyConsoleThemeMode:         "auto",
 		service.SettingKeyConsoleThemeCustomizable: "off",
 		service.SettingKeyUserSidebarOrder:         `{"items":{"tools":["/admin/users"]}}`,
@@ -139,6 +171,7 @@ func TestUpdateSettingsConsolePreferencesKeepLegacyValues(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		data := gjson.GetBytes(rec.Body.Bytes(), "data")
 		require.Equal(t, "tide-blue", data.Get("console_theme_color").String())
+		require.Equal(t, "auto", data.Get("console_theme_neutral").String())
 		require.Equal(t, "system", data.Get("console_theme_mode").String())
 		require.Equal(t, "false", data.Get("console_theme_customizable").Raw)
 		require.JSONEq(t, `{}`, data.Get("user_sidebar_order.items").Raw)
@@ -203,6 +236,7 @@ func TestUpdateSettingsConsolePreferencesMenuVisibilityChange(t *testing.T) {
 	// The appearance form can contain a stale order alongside a newly changed menu role.
 	body := map[string]any{
 		"console_theme_color": "ink", "console_theme_mode": "dark", "console_theme_customizable": false,
+		"console_theme_neutral": "cool",
 		"console_corner_radius": 0, "billing_menu_order": []string{"orders"},
 		"custom_menu_items": []map[string]string{
 			{"id": "moving", "visibility": "admin", "label": "Moved", "url": "md:moved"},
@@ -227,11 +261,15 @@ func TestUpdateSettingsConsolePreferencesMenuVisibilityChange(t *testing.T) {
 func TestUpdateSettingsConsoleCustomMenuMixedSave(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
 	rec := doUpdateSettings(t, h, map[string]any{
-		"site_name":         "Updated",
-		"custom_menu_items": []map[string]string{{"label": "Help", "visibility": "user", "url": "md:help"}},
+		"site_name":             "Updated",
+		"console_theme_neutral": "warm",
+		"custom_menu_items":     []map[string]string{{"label": "Help", "visibility": "user", "url": "md:help"}},
 	}, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "Updated", repo.values[service.SettingKeySiteName])
+	require.Equal(t, "warm", repo.values[service.SettingKeyConsoleThemeNeutral])
+	require.Equal(t, "warm", gjson.GetBytes(rec.Body.Bytes(), "data.console_theme_neutral").String())
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyConsoleThemeColor)
 	stored := repo.values[service.SettingKeyCustomMenuItems]
 	require.Regexp(t, `^[a-f0-9]{16}$`, gjson.Get(stored, "0.id").String())
 	require.JSONEq(t, stored, gjson.GetBytes(rec.Body.Bytes(), "data.custom_menu_items").Raw)
@@ -284,6 +322,8 @@ func TestUpdateSettingsConsoleCustomMenuCountLimit(t *testing.T) {
 func TestUpdateSettingsConsolePreferencesRejectInvalid(t *testing.T) {
 	for _, tc := range []struct{ key, raw string }{
 		{"console_theme_color", `""`}, {"console_theme_color", `"#000"`}, {"console_theme_color", `5`},
+		{"console_theme_neutral", `""`}, {"console_theme_neutral", `"ink"`}, {"console_theme_neutral", `"Warm"`},
+		{"console_theme_neutral", `" fog "`}, {"console_theme_neutral", `false`}, {"console_theme_neutral", `[]`},
 		{"console_theme_mode", `""`}, {"console_theme_mode", `"auto"`}, {"console_theme_mode", `false`},
 		{"console_theme_customizable", `"false"`}, {"console_theme_customizable", `0`},
 		{"user_sidebar_order", `[]`}, {"user_sidebar_order", `{"section":[]}`},

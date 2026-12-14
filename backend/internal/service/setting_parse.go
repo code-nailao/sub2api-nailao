@@ -223,6 +223,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyConsoleCornerRadius:    strconv.Itoa(defaultConsoleCornerRadius),
 
 		SettingKeyConsoleThemeColor:        defaultConsoleThemeColor,
+		SettingKeyConsoleThemeNeutral:      defaultConsoleThemeNeutral,
 		SettingKeyConsoleThemeMode:         defaultConsoleThemeMode,
 		SettingKeyConsoleThemeCustomizable: "true",
 		SettingKeyUserSidebarOrder:         "{}",
@@ -862,6 +863,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.BillingMenuOrder = NormalizeBillingMenuOrder(strings.Split(settings[SettingKeyBillingMenuOrder], ","))
 	result.ConsoleCornerRadius = parseConsoleCornerRadius(settings[SettingKeyConsoleCornerRadius])
 	result.ConsoleThemeColor = parseConsoleThemeColor(settings[SettingKeyConsoleThemeColor])
+	result.ConsoleThemeNeutral = parseConsoleThemeNeutral(settings[SettingKeyConsoleThemeNeutral])
 	result.ConsoleThemeMode = parseConsoleThemeMode(settings[SettingKeyConsoleThemeMode])
 	result.ConsoleThemeCustomizable = !isFalseSettingValue(settings[SettingKeyConsoleThemeCustomizable])
 	result.UserSidebarOrder = parseSidebarOrder(settings, SettingKeyUserSidebarOrder, false)

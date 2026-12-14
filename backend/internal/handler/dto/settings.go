@@ -370,6 +370,7 @@ type SystemSettings struct {
 	ConsoleCornerRadius    int      `json:"console_corner_radius"`
 
 	ConsoleThemeColor        string               `json:"console_theme_color"`
+	ConsoleThemeNeutral      string               `json:"console_theme_neutral"`
 	ConsoleThemeMode         string               `json:"console_theme_mode"`
 	ConsoleThemeCustomizable bool                 `json:"console_theme_customizable"`
 	UserSidebarOrder         service.SidebarOrder `json:"user_sidebar_order"`
@@ -476,6 +477,7 @@ type PublicSettings struct {
 	ConsoleCornerRadius    int      `json:"console_corner_radius"`
 
 	ConsoleThemeColor        string               `json:"console_theme_color"`
+	ConsoleThemeNeutral      string               `json:"console_theme_neutral"`
 	ConsoleThemeMode         string               `json:"console_theme_mode"`
 	ConsoleThemeCustomizable bool                 `json:"console_theme_customizable"`
 	UserSidebarOrder         service.SidebarOrder `json:"user_sidebar_order"`

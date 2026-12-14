@@ -13,7 +13,8 @@ func onlyConsoleSettings(fields map[string]json.RawMessage) bool {
 	for key := range fields {
 		switch key {
 		case service.SettingKeyConsoleCornerRadius, service.SettingKeyBillingMenuOrder,
-			service.SettingKeyConsoleThemeColor, service.SettingKeyConsoleThemeMode, service.SettingKeyConsoleThemeCustomizable,
+			service.SettingKeyConsoleThemeColor, service.SettingKeyConsoleThemeNeutral,
+			service.SettingKeyConsoleThemeMode, service.SettingKeyConsoleThemeCustomizable,
 			service.SettingKeyUserSidebarOrder, service.SettingKeyAdminSidebarOrder, service.SettingKeyCustomMenuItems:
 		default:
 			return false
@@ -36,6 +37,7 @@ func (req *UpdateSettingsRequest) mergeConsoleSettings(dst, previous *service.Sy
 	dst.ConsoleCornerRadius = consoleSettingValue(service.SettingKeyConsoleCornerRadius, req.ConsoleCornerRadius, previous.ConsoleCornerRadius, omitted)
 	dst.BillingMenuOrder = service.NormalizeBillingMenuOrder(consoleSettingValue(service.SettingKeyBillingMenuOrder, req.BillingMenuOrder, previous.BillingMenuOrder, omitted))
 	dst.ConsoleThemeColor = consoleSettingValue(service.SettingKeyConsoleThemeColor, req.ConsoleThemeColor, previous.ConsoleThemeColor, omitted)
+	dst.ConsoleThemeNeutral = consoleSettingValue(service.SettingKeyConsoleThemeNeutral, req.ConsoleThemeNeutral, previous.ConsoleThemeNeutral, omitted)
 	dst.ConsoleThemeMode = consoleSettingValue(service.SettingKeyConsoleThemeMode, req.ConsoleThemeMode, previous.ConsoleThemeMode, omitted)
 	dst.ConsoleThemeCustomizable = consoleSettingValue(service.SettingKeyConsoleThemeCustomizable, req.ConsoleThemeCustomizable, previous.ConsoleThemeCustomizable, omitted)
 	dst.UserSidebarOrder = consoleSettingValue(service.SettingKeyUserSidebarOrder, req.UserSidebarOrder, previous.UserSidebarOrder, omitted)

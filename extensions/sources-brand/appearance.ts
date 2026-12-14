@@ -1,10 +1,12 @@
 import { DEFAULT_THEME_COLOR, THEME_COLOR_KEY, THEME_MODE_KEY, isThemeColor, resolvePalette, variablesFor, type ThemeColor } from './tokens.mjs'
+import { normalizeNeutral, resolveNeutral, type ThemeNeutral } from './neutrals'
 
 export type ColorMode = 'light' | 'dark' | 'system'
 export type AppearanceChoice = { color: ThemeColor | ''; mode: ColorMode | '' }
 export interface AppearanceState {
   readonly color: ThemeColor
   readonly mode: ColorMode
+  readonly neutral?: ThemeNeutral
   readonly isDark: boolean
   readonly storageAvailable: boolean
   readonly customizable?: boolean
@@ -12,6 +14,7 @@ export interface AppearanceState {
 }
 export interface SiteAppearance {
   console_theme_color?: string
+  console_theme_neutral?: string
   console_theme_mode?: string
   console_theme_customizable?: boolean
 }
@@ -30,7 +33,7 @@ export function createAppearance(win: Window) {
   const modernMediaEvents = typeof media?.addEventListener === 'function'
   const listeners = new Set<(value: AppearanceState) => void>()
   const changes = new Set<(patch: Partial<AppearanceChoice>) => void>()
-  let defaults = { color: DEFAULT_THEME_COLOR, mode: 'system' as ColorMode, customizable: true }
+  let defaults = { color: DEFAULT_THEME_COLOR, neutral: 'auto' as ThemeNeutral, mode: 'system' as ColorMode, customizable: true }
   // An administrator can still preview a personal theme. Never persist that
   // exemption as site policy for guests or other same-origin documents.
   let admin = false
@@ -52,13 +55,16 @@ export function createAppearance(win: Window) {
       root.dataset.themeColor = color
       appliedColor = color
     }
+    const neutral = resolveNeutral(defaults.neutral, color)
+    if (root.dataset.themeNeutral !== neutral) root.dataset.themeNeutral = neutral
     root.classList.toggle('dark', isDark)
-    state = Object.freeze({ color, mode, isDark, storageAvailable, customizable, hasOverrides: !!(choice.color || choice.mode) })
+    state = Object.freeze({ color, mode, neutral: defaults.neutral, isDark, storageAvailable, customizable, hasOverrides: !!(choice.color || choice.mode) })
     for (const listener of listeners) listener(state)
   }
   function setDefaults(settings: SiteAppearance) {
     defaults = {
       color: resolvePalette(settings.console_theme_color).key,
+      neutral: normalizeNeutral(settings.console_theme_neutral),
       mode: isColorMode(settings.console_theme_mode) ? settings.console_theme_mode : 'system',
       customizable: settings.console_theme_customizable !== false,
     }
@@ -122,7 +128,10 @@ export function createAppearance(win: Window) {
       admin = isAdmin
       setDefaults(settings)
       // Cache only appearance keys, never the public settings document.
-      const saved = { console_theme_color: defaults.color, console_theme_mode: defaults.mode, console_theme_customizable: defaults.customizable }
+      const saved = {
+        console_theme_color: defaults.color, console_theme_neutral: defaults.neutral,
+        console_theme_mode: defaults.mode, console_theme_customizable: defaults.customizable,
+      }
       storageAvailable = persist(SITE_THEME_KEY, JSON.stringify(saved))
       apply()
     },

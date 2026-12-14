@@ -17,6 +17,11 @@ import (
 func TestConsoleThemeAllowlist(t *testing.T) {
 	for _, color := range []string{"tide-blue", "ink", "sources-blue", "teal", "warm-natural", "forest-green", "orange", "yellow", "red", "slate"} {
 		require.True(t, ValidConsoleThemeColor(color), color)
+		require.False(t, ValidConsoleThemeNeutral(color), color)
+	}
+	for _, neutral := range []string{"auto", "fog", "neutral", "cool", "graphite", "warm"} {
+		require.True(t, ValidConsoleThemeNeutral(neutral), neutral)
+		require.False(t, ValidConsoleThemeColor(neutral), neutral)
 	}
 	for _, mode := range []string{"system", "light", "dark"} {
 		require.True(t, ValidConsoleThemeMode(mode), mode)
@@ -34,12 +39,15 @@ func TestSettingService_ConsoleSettingsDefaults(t *testing.T) {
 	require.True(t, svc.IsConsoleThemeCustomizable(ctx)) // no key on existing sites
 	require.NoError(t, svc.InitializeDefaultSettings(ctx))
 	require.Equal(t, "tide-blue", repo.values[SettingKeyConsoleThemeColor])
+	require.Equal(t, "auto", repo.values[SettingKeyConsoleThemeNeutral])
 	require.Equal(t, "system", repo.values[SettingKeyConsoleThemeMode])
 	require.Equal(t, "true", repo.values[SettingKeyConsoleThemeCustomizable])
 	require.Equal(t, "{}", repo.values[SettingKeyUserSidebarOrder])
 	require.Equal(t, "{}", repo.values[SettingKeyAdminSidebarOrder])
 	repo.values[SettingKeyConsoleThemeCustomizable] = "false"
+	repo.values[SettingKeyConsoleThemeNeutral] = "graphite"
 	require.NoError(t, svc.InitializeDefaultSettings(ctx))
+	require.Equal(t, "graphite", repo.values[SettingKeyConsoleThemeNeutral])
 	require.False(t, svc.IsConsoleThemeCustomizable(ctx))
 
 	failed := newMockSettingRepo()
@@ -52,14 +60,16 @@ func TestSettingService_ConsoleSettingsLegacyRead(t *testing.T) {
 		{},
 		{
 			SettingKeyConsoleThemeColor:        "arbitrary",
+			SettingKeyConsoleThemeNeutral:      "retired-neutral",
 			SettingKeyConsoleThemeMode:         "auto",
 			SettingKeyConsoleThemeCustomizable: "invalid",
 			SettingKeyUserSidebarOrder:         `{"items":{"tools":["/admin/users"]}}`,
 			SettingKeyAdminSidebarOrder:        `broken`,
 		},
 		{
-			SettingKeyUserSidebarOrder:  `{"children":{"/admin/orders":["/admin/orders/plans"]}}`,
-			SettingKeyAdminSidebarOrder: `{"sections":["workspace"]}`,
+			SettingKeyConsoleThemeNeutral: "",
+			SettingKeyUserSidebarOrder:    `{"children":{"/admin/orders":["/admin/orders/plans"]}}`,
+			SettingKeyAdminSidebarOrder:   `{"sections":["workspace"]}`,
 		},
 	} {
 		repo := newMockSettingRepo()
@@ -68,6 +78,7 @@ func TestSettingService_ConsoleSettingsLegacyRead(t *testing.T) {
 		admin, err := svc.GetAllSettings(t.Context())
 		require.NoError(t, err)
 		require.Equal(t, "tide-blue", admin.ConsoleThemeColor)
+		require.Equal(t, "auto", admin.ConsoleThemeNeutral)
 		require.Equal(t, "system", admin.ConsoleThemeMode)
 		require.True(t, admin.ConsoleThemeCustomizable)
 		require.True(t, svc.IsConsoleThemeCustomizable(t.Context()))
@@ -78,6 +89,7 @@ func TestSettingService_ConsoleSettingsLegacyRead(t *testing.T) {
 		injected, err := json.Marshal(payload)
 		require.NoError(t, err)
 		require.Equal(t, "tide-blue", gjson.GetBytes(injected, "console_theme_color").String())
+		require.Equal(t, "auto", gjson.GetBytes(injected, "console_theme_neutral").String())
 		require.Equal(t, "system", gjson.GetBytes(injected, "console_theme_mode").String())
 		require.Equal(t, "true", gjson.GetBytes(injected, "console_theme_customizable").Raw)
 		require.JSONEq(t, `{"sections":[],"items":{},"children":{}}`, gjson.GetBytes(injected, "user_sidebar_order").Raw)
@@ -140,13 +152,14 @@ func TestSettingService_ConsoleSettingsWriteFailure(t *testing.T) {
 	svc := NewSettingService(repo, &config.Config{})
 	svc.SetOnUpdateCallback(func() { t.Fatal("unexpected cache invalidation") })
 	for _, invalid := range []*SystemSettings{
-		{ConsoleThemeColor: "blue"}, {ConsoleThemeMode: "auto"},
+		{ConsoleThemeColor: "blue"}, {ConsoleThemeNeutral: "ink"}, {ConsoleThemeMode: "auto"},
 		{UserSidebarOrder: SidebarOrder{Items: map[string][]string{"tools": {"/admin/users"}}}},
 		{AdminSidebarOrder: SidebarOrder{Sections: []string{"more"}}},
 	} {
 		require.True(t, infraerrors.IsBadRequest(svc.UpdateSettings(t.Context(), invalid)))
 		require.Nil(t, repo.updates)
 	}
-	require.ErrorIs(t, svc.UpdateConsoleSettings(t.Context(), &SystemSettings{ConsoleThemeMode: "light"}, nil), repo.setMultipleErr)
+	require.ErrorIs(t, svc.UpdateConsoleSettings(t.Context(), &SystemSettings{ConsoleThemeMode: "light", ConsoleThemeNeutral: "fog"}, nil), repo.setMultipleErr)
 	require.Equal(t, "light", repo.updates[SettingKeyConsoleThemeMode])
+	require.Equal(t, "fog", repo.updates[SettingKeyConsoleThemeNeutral])
 }

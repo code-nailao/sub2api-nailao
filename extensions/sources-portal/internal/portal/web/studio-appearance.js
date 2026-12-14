@@ -23,7 +23,7 @@
     const observer = new MutationObserver(sync);
     function start() {
       sync();
-      observer.observe(hostRoot, { attributes: true, attributeFilter: ["class", "data-theme-color"] });
+      observer.observe(hostRoot, { attributes: true, attributeFilter: ["class", "data-theme-color", "data-theme-neutral"] });
     }
     start();
     window.addEventListener("pagehide", () => observer.disconnect());

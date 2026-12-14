@@ -407,6 +407,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		ConsoleCornerRadius:     settings.ConsoleCornerRadius,
 
 		ConsoleThemeColor:        settings.ConsoleThemeColor,
+		ConsoleThemeNeutral:      settings.ConsoleThemeNeutral,
 		ConsoleThemeMode:         settings.ConsoleThemeMode,
 		ConsoleThemeCustomizable: settings.ConsoleThemeCustomizable,
 		UserSidebarOrder:         settings.UserSidebarOrder,

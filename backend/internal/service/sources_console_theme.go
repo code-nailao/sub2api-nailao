@@ -11,9 +11,11 @@ import (
 
 const (
 	SettingKeyConsoleThemeColor        = "console_theme_color"
+	SettingKeyConsoleThemeNeutral      = "console_theme_neutral"
 	SettingKeyConsoleThemeMode         = "console_theme_mode"
 	SettingKeyConsoleThemeCustomizable = "console_theme_customizable"
 	defaultConsoleThemeColor           = "tide-blue"
+	defaultConsoleThemeNeutral         = "auto"
 	defaultConsoleThemeMode            = "system"
 )
 
@@ -21,6 +23,15 @@ const (
 func ValidConsoleThemeColor(color string) bool {
 	switch color {
 	case "tide-blue", "ink", "sources-blue", "teal", "warm-natural", "forest-green", "orange", "yellow", "red", "slate":
+		return true
+	}
+	return false
+}
+
+// ValidConsoleThemeNeutral checks the site-wide neutral palette independently of the accent color.
+func ValidConsoleThemeNeutral(neutral string) bool {
+	switch neutral {
+	case "auto", "fog", "neutral", "cool", "graphite", "warm":
 		return true
 	}
 	return false
@@ -36,6 +47,13 @@ func parseConsoleThemeColor(raw string) string {
 		return raw
 	}
 	return defaultConsoleThemeColor
+}
+
+func parseConsoleThemeNeutral(raw string) string {
+	if ValidConsoleThemeNeutral(raw) {
+		return raw
+	}
+	return defaultConsoleThemeNeutral
 }
 
 func parseConsoleThemeMode(raw string) string {
@@ -72,6 +90,12 @@ func addConsoleSettingsUpdates(updates map[string]string, settings *SystemSettin
 			return infraerrors.BadRequest("INVALID_CONSOLE_THEME_COLOR", "Invalid console_theme_color")
 		}
 		updates[SettingKeyConsoleThemeColor] = settings.ConsoleThemeColor
+	}
+	if settings.ConsoleThemeNeutral != "" {
+		if !ValidConsoleThemeNeutral(settings.ConsoleThemeNeutral) {
+			return infraerrors.BadRequest("INVALID_CONSOLE_THEME_NEUTRAL", "Invalid console_theme_neutral")
+		}
+		updates[SettingKeyConsoleThemeNeutral] = settings.ConsoleThemeNeutral
 	}
 	if settings.ConsoleThemeMode != "" {
 		if !ValidConsoleThemeMode(settings.ConsoleThemeMode) {

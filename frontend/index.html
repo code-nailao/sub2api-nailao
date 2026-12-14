@@ -21,6 +21,9 @@
           }
         } catch { /* use site defaults */ }
         if (color === 'ink') document.documentElement.dataset.themeColor = 'ink'
+        const neutral = settings.console_theme_neutral
+        document.documentElement.dataset.themeNeutral = ['fog', 'neutral', 'cool', 'graphite', 'warm'].includes(neutral)
+          ? neutral : (color === 'ink' ? 'neutral' : 'fog')
         document.documentElement.classList.toggle('dark', mode === 'dark' ||
           (mode !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches))
       })()

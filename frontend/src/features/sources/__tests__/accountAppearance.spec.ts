@@ -101,6 +101,23 @@ describe('account appearance', () => {
     expect(localStorage.getItem('sources:personal-appearance')).toBeNull()
   })
 
+  it('applies a site neutral independently of personal color changes without sending it to the account', async () => {
+    get.mockResolvedValue(saved('ink'))
+    const { app } = begin(1, { console_theme_neutral: 'cool' })
+    await flushPromises()
+    expect(document.documentElement.dataset.themeNeutral).toBe('cool')
+    app.cachedPublicSettings = { console_theme_neutral: 'warm' }
+    await flushPromises()
+    expect(theme.state.color).toBe('ink')
+    expect(document.documentElement.dataset.themeNeutral).toBe('warm')
+    expect(put).not.toHaveBeenCalled()
+    put.mockResolvedValue(saved('teal'))
+    theme.setColor('teal')
+    await flushPromises()
+    expect(put.mock.calls[0][1]).toEqual({ color: 'teal' })
+    expect(document.documentElement.dataset.themeNeutral).toBe('warm')
+  })
+
   it('aborts an old account read, ignores its late response and clears personal choices at logout', async () => {
     let finish!: (value: ReturnType<typeof saved>) => void
     get.mockReturnValueOnce(new Promise(resolve => { finish = resolve })).mockResolvedValueOnce(saved('teal', 'light'))
@@ -181,10 +198,10 @@ describe('account appearance', () => {
 
   it('enforces policy without deleting a stored choice or persisting administrator privileges', async () => {
     get.mockResolvedValue(saved('red', 'light'))
-    const policy = { console_theme_color: 'ink', console_theme_mode: 'dark', console_theme_customizable: false }
+    const policy = { console_theme_color: 'ink', console_theme_neutral: 'warm', console_theme_mode: 'dark', console_theme_customizable: false }
     const { auth, app } = begin(1, policy)
     await flushPromises()
-    expect(theme.state).toMatchObject({ color: 'ink', mode: 'dark', customizable: false })
+    expect(theme.state).toMatchObject({ color: 'ink', neutral: 'warm', mode: 'dark', customizable: false })
     theme.setMode('system')
     expect(theme.setColor('orange')).toBe(false)
     expect(put).not.toHaveBeenCalled()

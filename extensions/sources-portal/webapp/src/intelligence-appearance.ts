@@ -1,5 +1,6 @@
 import { shallowRef } from 'vue'
 import { appearance, type AppearanceState, type ColorMode } from '../../../sources-brand/appearance'
+import { normalizeNeutral, resolveNeutral } from '../../../sources-brand/neutrals'
 import { isThemeColor, variablesFor, type ThemeColor } from '../../../sources-brand/tokens.mjs'
 
 const params = new URLSearchParams(location.search)
@@ -24,6 +25,7 @@ function apply(base: AppearanceState) {
   const root = document.documentElement
   for (const [name, value] of Object.entries(variablesFor(color))) root.style.setProperty(name, value)
   root.dataset.themeColor = color
+  root.dataset.themeNeutral = resolveNeutral(base.neutral, color)
   root.classList.toggle('dark', isDark)
   root.style.colorScheme = isDark ? 'dark' : 'light'
   state.value = { ...base, color, mode, isDark }
@@ -40,7 +42,8 @@ window.addEventListener('message', event => {
   if (!embedded || event.source !== window.parent || event.origin !== location.origin ||
       event.data?.type !== 'sources:intelligence-appearance' ||
       !validMode(event.data.mode) || !isThemeColor(event.data.color)) return
-  apply({ ...shared.state, color: event.data.color, mode: event.data.mode })
+  apply({ ...shared.state, color: event.data.color, mode: event.data.mode,
+    neutral: normalizeNeutral(event.data.neutral ?? shared.state.neutral) })
 })
 if (embedded) window.parent.postMessage({ type: 'sources:intelligence-appearance-ready' }, location.origin)
 

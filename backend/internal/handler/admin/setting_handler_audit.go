@@ -623,6 +623,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ConsoleThemeColor != after.ConsoleThemeColor {
 		changed = append(changed, service.SettingKeyConsoleThemeColor)
 	}
+	if before.ConsoleThemeNeutral != after.ConsoleThemeNeutral {
+		changed = append(changed, service.SettingKeyConsoleThemeNeutral)
+	}
 	if before.ConsoleThemeMode != after.ConsoleThemeMode {
 		changed = append(changed, service.SettingKeyConsoleThemeMode)
 	}

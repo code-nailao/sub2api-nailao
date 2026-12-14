@@ -27,9 +27,9 @@ export function createIntelligenceAppearanceBridge(options: {
   const send = () => {
     const target = options.getFrame()?.contentWindow
     if (!options.isEnabled() || !target) return
-    const { color, mode } = options.getState()
+    const { color, mode, neutral } = options.getState()
     // No identity or credentials; the frame URL never changes on theme updates.
-    target.postMessage({ type: INTELLIGENCE_APPEARANCE, color, mode }, window.location.origin)
+    target.postMessage({ type: INTELLIGENCE_APPEARANCE, color, mode, neutral }, window.location.origin)
   }
   return {
     send,

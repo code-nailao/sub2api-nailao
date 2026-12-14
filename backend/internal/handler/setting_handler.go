@@ -124,6 +124,7 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		ConsoleCornerRadius:     settings.ConsoleCornerRadius,
 
 		ConsoleThemeColor:        settings.ConsoleThemeColor,
+		ConsoleThemeNeutral:      settings.ConsoleThemeNeutral,
 		ConsoleThemeMode:         settings.ConsoleThemeMode,
 		ConsoleThemeCustomizable: settings.ConsoleThemeCustomizable,
 		UserSidebarOrder:         settings.UserSidebarOrder,

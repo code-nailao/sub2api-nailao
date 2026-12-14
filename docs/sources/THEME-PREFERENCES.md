@@ -1,6 +1,6 @@
 # 控制台外观与导航
 
-管理员在「系统设置 → 外观与导航」统一管理站点默认色、明暗模式、控制台圆角、用户个性化开关和侧栏顺序。修改时仅更新局部预览，保存后生效。出厂默认潮汐蓝、跟随系统、允许个性化，卡片圆角为 8px。
+管理员在「系统设置 → 外观与导航」统一管理主题预设、中性色、明暗模式、控制台圆角、用户个性化开关和侧栏顺序。修改时仅更新局部预览，保存后生效。出厂默认潮汐蓝、跟随系统、允许个性化，卡片圆角为 8px。
 
 ## 实现选择
 
@@ -27,7 +27,23 @@
 | Red | `red` | `#ef4444` |
 | Slate | `slate` | `#64748b` |
 
-原有八套色板保留全部色阶、名称、键和值，继续做哈希回归。已保存的有效选择继续生效。无偏好或非法值使用潮汐蓝，异步加载的站点设置不会覆盖配色。
+原有八套色板保留全部色阶、名称、键和值，继续做哈希回归。已保存的有效选择继续生效。没有个人选择时继承站点默认色。站点设置缺失或非法时回退至潮汐蓝。
+
+## 主题预设与中性色
+
+在「系统设置 → 外观与导航」选择预设后，管理员可以继续调整主题色和中性色。预设仅填入这两个字段，保留明暗模式、圆角、个性化开关和侧栏排序。右侧预览的深浅切换只影响样例与缩略图。点击「保存设置」后，控制台在读取新版站点配置时生效。
+
+| 预设 | 主题色 | 中性色 |
+|---|---|---|
+| Sources 默认 | 潮汐蓝 | 自动 |
+| Vercel 极简黑白 | 墨黑 | 中性灰 |
+| OpenRouter 蓝 | 潮汐蓝 | 冷灰蓝 |
+| 石墨灰 | 石板灰 | 石墨灰 |
+| 暖灰白 | 暖沙 | 暖灰 |
+
+- `console_theme_neutral` 沿用站点设置表，支持 `auto`、`fog`、`neutral`、`cool`、`graphite`、`warm`，分别对应自动、雾灰、中性灰、冷灰蓝、石墨灰和暖灰。旧设置缺失或非法时回退到自动，更新时省略或传 `null` 保留原值。提交未知值会被拒绝。
+- 自动沿用之前的配色规则。当前主题色为墨黑时使用中性灰，其余主题色使用雾灰。管理员明确指定中性色时，个人主题色仍可覆盖站点主色，背景和文字灰阶使用指定的站点中性色。账号偏好接口仍只保存个人颜色和明暗模式。
+- 预设名由保存的颜色组合推导，其他组合显示「自定义」。站点首屏、控制台、弹窗和预览复用 `console-surfaces.css`。同源测评页面同步中性色，工作台和画布观察宿主颜色属性的变化。侧栏宽度、行高、间距和头像位置沿用原布局。
 
 ## 站点默认与账号同步
 
@@ -111,7 +127,7 @@ Tailwind 使用 `rgb(var(--color-primary-*-rgb) / <alpha-value>)`，兼容原透
 入口：
 
 ```sh
-node --test extensions/sources-brand/tokens.test.mjs extensions/sources-portal/webapp/src/HomeLoading.test.mjs
+node --test extensions/sources-brand/tokens.test.mjs extensions/sources-portal/webapp/src/*.test.mjs extensions/sources-portal/internal/portal/studio-appearance.test.mjs
 pnpm --dir frontend exec vitest run src/features/sources/__tests__/appearance.spec.ts src/features/sources/__tests__/accountAppearance.spec.ts src/features/sources/__tests__/SidebarThemePicker.spec.ts src/features/sources/console src/views/user/__tests__/UserOrdersView.filters.spec.ts
 pnpm --dir frontend exec vitest run src/views/{user,admin}/__tests__/DashboardView.spec.ts src/components/user/dashboard src/components/layout/__tests__/AppSidebar.operations.spec.ts src/composables/__tests__/useOnboardingTour.spec.ts
 pnpm --dir frontend run typecheck
