@@ -904,8 +904,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if result == nil {
 				return errors.New("websocket http bridge turn result is nil")
 			}
-			historyLost = !cacheTurn || collector.overflow || result.wsInvalidResponseBillingID != ""
-			if historyLost {
+			historyLost = !cacheTurn || collector.overflow
+			if historyLost || result.wsInvalidResponseBillingID != "" {
 				bridgeReplayInput, bridgeAccountFailoverInput = nil, nil
 				bridgeReplayInputExists, bridgeAccountFailoverInputExists = false, false
 				history.resize(0)

@@ -97,7 +97,12 @@ func TestOpenAIWSHTTPBridgeRejectsUnresolvedPreviousResponseID(t *testing.T) {
 				require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(priorFrame)))
 				_, event, err := client.Read(ctx)
 				require.NoError(t, err)
-				require.Equal(t, tc.terminal, gjson.GetBytes(event, "type").String())
+				if tc.terminal == "response.completed" && tc.responseID == "" {
+					require.Equal(t, "response.failed", gjson.GetBytes(event, "type").String())
+					require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(event, "response.error.code").String())
+				} else {
+					require.Equal(t, tc.terminal, gjson.GetBytes(event, "type").String())
+				}
 			}
 			require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-6.1-sol","previous_response_id":"resp_parent","input":[{"role":"user","content":"delta needing parent"}]}`)))
 			_, event, readErr := client.Read(ctx)
