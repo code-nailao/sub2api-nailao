@@ -137,7 +137,7 @@ type relayExitSignal struct {
 
 type observedUpstreamEvent struct {
 	clientPayload       []byte
-	invalidResponseID   bool
+	completionWithoutID bool
 	terminal            bool
 	eventType           string
 	responseID          string
@@ -808,15 +808,15 @@ func observeUpstreamMessage(
 		typ, wire, id := state.normalizeResponseEvent(eventType, message, responseID)
 		if isTerminalEvent(eventType) && eventType != "error" {
 			observed.clientPayload = wire
-			observed.invalidResponseID = typ != eventType && typ == "response.failed"
+			observed.completionWithoutID = id == "" && (eventType == "response.completed" || eventType == "response.done")
 			observed.eventType, observed.responseID = typ, id
 			eventType, responseID = typ, id
 		}
 	}
 	var turnTiming *relayTurnTiming
-	if observed.invalidResponseID {
+	if observed.completionWithoutID {
 		// The adapter permits only one active response.create. Discard all
-		// conflicting IDs together while retaining timing for this failed turn.
+		// candidate IDs together while retaining timing for this turn.
 		turnTiming = state.activeTurn
 		clear(state.turnTimingByID)
 		if turnTiming == nil {
@@ -895,7 +895,7 @@ func finalizeObservedRelayTerminal(state *relayState, observed observedUpstreamE
 	observed.usage = finalizeRelayTurnUsage(state)
 	observed.terminal = true
 	responseID := strings.TrimSpace(observed.responseID)
-	if responseID != "" || observed.invalidResponseID {
+	if responseID != "" || observed.completionWithoutID {
 		state.lastResponseID = responseID
 		if turnTiming, ok := openAIWSRelayDeleteTurnTiming(state, responseID); ok {
 			observed.responseModel = relayTurnResponseModel(&turnTiming)
@@ -928,7 +928,7 @@ func emitTurnComplete(
 		return
 	}
 	responseID := strings.TrimSpace(observed.responseID)
-	if responseID == "" && !observed.invalidResponseID && strings.TrimSpace(observed.eventType) != "error" {
+	if responseID == "" && !observed.completionWithoutID && strings.TrimSpace(observed.eventType) != "error" {
 		return
 	}
 	requestModel := ""

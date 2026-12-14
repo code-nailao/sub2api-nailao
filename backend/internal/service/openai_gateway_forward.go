@@ -56,6 +56,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if persistentRetry && !account.IsOpenAI() {
 		return nil, astraPersistentFailure(NextAccountRetry)
 	}
+	ctx = withSourcesStatelessCodex(ctx, c, body)
 	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
 	defer func() {
 		StampFixedUpstreamRequestTier(ctx, out)

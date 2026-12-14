@@ -666,6 +666,30 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		var bridgeAccountFailoverInput []json.RawMessage
 		bridgeAccountFailoverInputExists := false
 		for turn := 1; ; turn++ {
+			if turn > 1 {
+				nextClientMessage, readErr := readClientMessage()
+				if readErr != nil {
+					if isOpenAIWSSessionPreempted(ctx) {
+						return errOpenAIWSSessionPreempted
+					}
+					if isOpenAIWSClientDisconnectError(readErr) {
+						closeStatus, closeReason := summarizeOpenAIWSReadCloseError(readErr)
+						logOpenAIWSModeInfo(
+							"ingress_ws_http_bridge_client_closed account_id=%d close_status=%s close_reason=%s",
+							account.ID,
+							closeStatus,
+							truncateOpenAIWSLogValue(closeReason, openAIWSHeaderValueMaxLen),
+						)
+						return nil
+					}
+					return fmt.Errorf("read client websocket request: %w", readErr)
+				}
+				nextPayload, parseErr := parseClientPayload(turn, nextClientMessage, bridgeLastResponseID, bridgeAccountFailoverInput)
+				if parseErr != nil {
+					return parseErr
+				}
+				currentBridgePayload = nextPayload
+			}
 			if turn > 1 && hooks != nil && hooks.BeforeRequest != nil {
 				if err := hooks.BeforeRequest(turn, currentBridgePayload.rawForHash, currentBridgePayload.originalModel); err != nil {
 					return err
@@ -675,6 +699,16 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				if err := hooks.BeforeTurn(turn); err != nil {
 					return err
 				}
+			}
+			if turn == 1 && account.IsOpenAI() && sourcesCodexBridgePrewarm(c, currentBridgePayload.rawForHash) {
+				writeErr := writeClientMessage([]byte(sourcesCodexBridgeReady))
+				if hooks != nil && hooks.AfterTurn != nil {
+					hooks.AfterTurn(turn, nil, writeErr)
+				}
+				if writeErr != nil {
+					return writeErr
+				}
+				continue
 			}
 			if turnState != "" && c != nil && c.Request != nil {
 				c.Request.Header.Set(openAIWSTurnStateHeader, turnState)
@@ -858,7 +892,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				disabled: !cacheTurn,
 			}
 			result, bridgeErr := s.proxyOpenAIWSHTTPBridgeTurn(
-				ctx,
+				withSourcesStatelessCodex(ctx, c, currentBridgePayload.rawForHash),
 				c,
 				account,
 				token,
@@ -909,7 +943,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				return errors.New("websocket http bridge turn result is nil")
 			}
 			historyLost = !cacheTurn || collector.overflow
-			if historyLost || result.wsInvalidResponseBillingID != "" {
+			if historyLost || result.wsFallbackBillingID != "" {
 				bridgeReplayInput, bridgeAccountFailoverInput = nil, nil
 				bridgeReplayInputExists, bridgeAccountFailoverInputExists = false, false
 				history.resize(0)
@@ -958,28 +992,6 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				ttl := s.openAIWSResponseStickyTTL()
 				logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, stateStore.BindResponseAccount(ctx, groupID, responseID, account.ID, ttl))
 			}
-			nextClientMessage, readErr := readClientMessage()
-			if readErr != nil {
-				if isOpenAIWSSessionPreempted(ctx) {
-					return errOpenAIWSSessionPreempted
-				}
-				if isOpenAIWSClientDisconnectError(readErr) {
-					closeStatus, closeReason := summarizeOpenAIWSReadCloseError(readErr)
-					logOpenAIWSModeInfo(
-						"ingress_ws_http_bridge_client_closed account_id=%d close_status=%s close_reason=%s",
-						account.ID,
-						closeStatus,
-						truncateOpenAIWSLogValue(closeReason, openAIWSHeaderValueMaxLen),
-					)
-					return nil
-				}
-				return fmt.Errorf("read client websocket request: %w", readErr)
-			}
-			nextPayload, parseErr := parseClientPayload(turn+1, nextClientMessage, bridgeLastResponseID, bridgeAccountFailoverInput)
-			if parseErr != nil {
-				return parseErr
-			}
-			currentBridgePayload = nextPayload
 		}
 	}
 
@@ -1168,7 +1180,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	var rejectedFieldRetryState *openAIResponsesRejectedFieldRetryState
-	sendAndRelay := func(turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string, requestedServiceTier string, allowPrevResponseRecovery bool) (*OpenAIForwardResult, error) {
+	sendAndRelay := func(clientPayload []byte, turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string, requestedServiceTier string, allowPrevResponseRecovery bool) (*OpenAIForwardResult, error) {
 		if blocked := s.validateFixedRequestSpeedAccount(ctx, account, gjson.GetBytes(payload, "model").String()); blocked != nil {
 			return nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, blocked.Message, blocked)
 		}
@@ -1209,6 +1221,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 
 		var turnID sourcesResponsesWSID
+		turnID.stream.statelessCodex = sourcesStatelessCodex(c, clientPayload)
 		responseID := ""
 		usage := OpenAIUsage{}
 		imageCounter := newOpenAIImageOutputCounter()
@@ -1457,8 +1470,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			if isTerminalEvent || terminateOnRelayedError {
 				terminalEvent := "error"
-				if turnID.invalid {
-					terminalEvent = "response.failed"
+				if turnID.withoutID {
+					terminalEvent = eventType
 				} else if isTerminalEvent {
 					terminalEvent = s.handleOpenAIWSTerminalTransientFailure(ctx, account, mappedModel, lease.HandshakeHeaders(), upstreamMessage)
 				}
@@ -1490,7 +1503,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				imageCount := imageCounter.Count()
 				result := &OpenAIForwardResult{
 					RequestID:                     responseID,
-					wsInvalidResponseBillingID:    turnID.billingID(),
+					wsFallbackBillingID:           turnID.billingID(),
 					Usage:                         usage,
 					Model:                         originalModel,
 					UpstreamModel:                 mappedModel,
@@ -2130,7 +2143,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			currentPreviousResponseID != "" &&
 			currentTurnReplayInputComplete &&
 			!hasCurrentOrReplayFunctionCallOutput(currentPayload)
-		result, relayErr := sendAndRelay(turn, sessionLease, currentPayload, currentPayloadBytes, currentOriginalModel, currentImageBillingModel, currentImageSizeTier, currentImageInputSize, currentRequestedReasoningEffort, currentRequestedServiceTier, allowPrevResponseRecovery)
+		result, relayErr := sendAndRelay(currentClientPayload, turn, sessionLease, currentPayload, currentPayloadBytes, currentOriginalModel, currentImageBillingModel, currentImageSizeTier, currentImageInputSize, currentRequestedReasoningEffort, currentRequestedServiceTier, allowPrevResponseRecovery)
 		if relayErr != nil {
 			lastTurnClean = false
 			if isOpenAIWSSessionPreempted(ctx) {
@@ -2180,7 +2193,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		lastTurnReplayInput = currentTurnReplayInput
 		lastTurnReplayInputExists = currentTurnReplayInputExists
 		lastTurnReplayInputComplete = currentTurnReplayInputComplete && result.wsReplayOutputsComplete
-		if result.wsInvalidResponseBillingID != "" {
+		if result.wsFallbackBillingID != "" {
 			lastTurnReplayInput = nil
 			lastTurnReplayInputExists, lastTurnReplayInputComplete = false, false
 		} else if result.wsReplayInputExists {

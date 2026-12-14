@@ -383,7 +383,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
-	var turnID sourcesResponsesWSID
+	turnID := sourcesResponsesWSID{stream: newSourcesResponsesStreamID(ctx)}
 	responseID := ""
 	var finalResponse []byte
 	wroteDownstream := false
@@ -436,6 +436,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	resultWithUsage := func() *OpenAIForwardResult {
 		return &OpenAIForwardResult{
 			RequestID:                     responseID,
+			wsFallbackBillingID:           turnID.billingID(),
 			ResponseID:                    responseID,
 			Usage:                         *usage,
 			Model:                         originalModel,
@@ -805,8 +806,8 @@ readLoop:
 			if !clientDisconnected {
 				markOpenAIWSClientVisibleFailure(c, eventType, message)
 			}
-			if turnID.invalid {
-				upstreamTerminalEvent = "response.failed"
+			if turnID.withoutID {
+				upstreamTerminalEvent = eventType
 			} else {
 				upstreamTerminalEvent = s.handleOpenAIWSTerminalTransientFailure(ctx, account, mappedModel, lease.HandshakeHeaders(), message)
 			}

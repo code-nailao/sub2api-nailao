@@ -2369,7 +2369,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	var firstTokenMs *int
 	responseID := ""
 	checkResponseID := account != nil && account.IsOpenAI()
-	var streamID sourcesResponsesStreamID
+	streamID := newSourcesResponsesStreamID(ctx)
 	ttftMode := s.openAITTFTMode(ctx)
 	clientDisconnected := false
 	sawDone := false
@@ -2693,7 +2693,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					stopKeepalive()
 					s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, sourcesInvalidResponseIDCode, nil, idErr.Error())
 					if !clientDisconnected && writePendingLines() {
-						writeSourcesResponseIDFailure(c, dataBytes, createdAtTracker.Value())
+						streamID.writeFailure(c, dataBytes, createdAtTracker.Value())
 					}
 					return resultWithUsage(), idErr
 				}

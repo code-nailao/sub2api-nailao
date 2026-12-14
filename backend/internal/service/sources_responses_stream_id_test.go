@@ -108,3 +108,95 @@ func TestSourcesResponsesStreamID(t *testing.T) {
 		}
 	}
 }
+
+const (
+	codexIDUA      = "codex_exec/0.177.4"
+	codexIDMessage = `{"type":"message","id":"msg_done","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok"}]}`
+	codexIDTool    = `{"type":"function_call","id":"fc_done","status":"completed","name":"read_time","arguments":"{}","call_id":"call_done"}`
+)
+
+func codexIDEvents(item string) (string, string) {
+	return `{"type":"response.output_item.done","item":` + item + `}`, strings.Replace(wsIDEnd, `"usage":`, `"output":[`+item+`],"usage":`, 1)
+}
+
+func TestSourcesResponsesStatelessCodex(t *testing.T) {
+	done, end := codexIDEvents(codexIDMessage)
+	call, toolEnd := codexIDEvents(codexIDTool)
+	custom, customEnd := codexIDEvents(`{"type":"custom_tool_call","id":"ctc_done","namespace":"functions","name":"exec","input":"sample","call_id":"call_done"}`)
+	const base = `"store":false`
+	const ok = "response.completed"
+	const fail = "response.failed"
+	const incomplete = "response.incomplete"
+	for _, tc := range []struct{ name, ua, fields, start, end, event, id string }{
+		{"message", codexIDUA, base, done, end, ok, ""},
+		{"tool", codexIDUA, base, call, toolEnd, ok, ""},
+		{"custom", codexIDUA, base, custom, customEnd, ok, ""},
+		{"custom-input-conflict", codexIDUA, base, custom, strings.Replace(customEnd, "sample", "different", 1), incomplete, ""},
+		{"custom-namespace-conflict", codexIDUA, base, custom, strings.Replace(customEnd, "functions", "other", 1), incomplete, ""},
+		{"custom-incomplete", codexIDUA, base, strings.Replace(custom, `"input"`, `"status":"in_progress","input"`, 1), customEnd, incomplete, ""},
+		{"custom-empty", codexIDUA, base, strings.Replace(custom, "sample", "", 1), strings.Replace(customEnd, "sample", "", 1), incomplete, ""},
+		{"repair", codexIDUA, base, wsIDStart, end, ok, "resp_real"},
+		{"conflict", codexIDUA, base, wsIDStart + "\n" + done, strings.Replace(end, `"status"`, `"id":"resp_other","status"`, 1), incomplete, ""},
+		{"wrong-type", codexIDUA, base, done, strings.Replace(end, `"status"`, `"id":42,"status"`, 1), incomplete, ""},
+		{"earlier-wrong-type", codexIDUA, base, strings.Replace(wsIDStart, `"resp_real"`, "42", 1) + "\n" + done, end, incomplete, ""},
+		{"no-delivery", codexIDUA, base, "", end, incomplete, ""},
+		{"no-output", codexIDUA, base, "", wsIDEnd, incomplete, ""},
+		{"partial", codexIDUA, base, done, strings.Replace(end, `"status":"completed"`, `"status":"incomplete"`, 1), incomplete, ""},
+		{"error", codexIDUA, base, done, strings.Replace(end, `"usage"`, `"error":{"message":"failed"},"usage"`, 1), incomplete, ""},
+		{"details", codexIDUA, base, done, strings.Replace(end, `"usage"`, `"incomplete_details":{"reason":"limit"},"usage"`, 1), incomplete, ""},
+		{"no-usage", codexIDUA, base, done, strings.Replace(end, `"usage"`, `"ignored"`, 1), incomplete, ""},
+		{"missing-tool", codexIDUA, base, call, end, incomplete, ""},
+		{"wrong-call", codexIDUA, base, call, strings.Replace(toolEnd, "call_done", "call_other", 1), incomplete, ""},
+		{"partial-tool", codexIDUA, base, strings.Replace(call, "completed", "in_progress", 1), toolEnd, incomplete, ""},
+		{"stored", codexIDUA, `"store":true`, done, end, fail, ""},
+		{"prewarm", codexIDUA, base + `,"generate":false`, done, end, fail, ""},
+		{"background", codexIDUA, base + `,"background":true`, done, end, fail, ""},
+		{"other", "test-client/1.0", base, done, end, fail, ""},
+	} {
+		for _, pass := range []bool{false, true} {
+			mode := "normal"
+			if pass {
+				mode = "passthrough"
+			}
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				wire := ""
+				for _, ev := range strings.Split(tc.start+"\n"+tc.end, "\n") {
+					if ev != "" {
+						wire += "event: " + gjson.Get(ev, "type").Str + "\ndata: " + ev + "\n\n"
+					}
+				}
+				up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(wire))}}
+				svc := newOpenAIImageGenerationControlTestService(up)
+				c, w := newOpenAIImageGenerationControlTestContext(true, tc.ua)
+				a := newOpenAIImageGenerationControlTestAccount()
+				a.Extra = map[string]any{"openai_passthrough": pass}
+				result, err := svc.Forward(t.Context(), c, a, []byte(`{"model":"gpt-5.1","input":"hello","stream":true,`+tc.fields+`}`))
+				require.Len(t, up.requests, 1)
+				require.NotNil(t, result)
+				require.Equal(t, tc.id, result.ResponseID)
+				require.Equal(t, int(gjson.Get(tc.end, "response.usage.input_tokens").Int()), result.Usage.InputTokens)
+				out := w.Body.String()
+				_, data, found := strings.Cut(out, "event: "+tc.event+"\ndata: ")
+				require.True(t, found, out)
+				require.Equal(t, tc.event, gjson.Get(data, "type").Str)
+				if tc.event == ok {
+					require.NoError(t, err)
+					id := gjson.Get(data, "response.id")
+					require.Equal(t, gjson.String, id.Type)
+					require.Equal(t, tc.id, id.Str)
+					require.JSONEq(t, gjson.Get(tc.end, "response.output").Raw, gjson.Get(data, "response.output").Raw)
+					require.Equal(t, 2, result.Usage.OutputTokens)
+				} else {
+					require.ErrorIs(t, err, errSourcesResponseID)
+					require.NotContains(t, out, ok)
+					if tc.event == incomplete {
+						require.Equal(t, sourcesInvalidResponseIDCode, gjson.Get(data, "response.incomplete_details.reason").Str)
+					}
+				}
+				groupID := getOpenAIGroupIDFromContext(c)
+				require.False(t, svc.HasPreviousResponseBinding(t.Context(), &groupID, "msg_done"))
+				require.False(t, svc.HasPreviousResponseBinding(t.Context(), &groupID, "call_done"))
+			})
+		}
+	}
+}
