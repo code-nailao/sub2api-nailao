@@ -322,6 +322,7 @@ type OpenAIForwardResult struct {
 	// AudioUsage carries Voice billing units when present.
 	AudioUsage *AudioUsage
 
+	wsInvalidResponseBillingID   string
 	wsReplayInput                []json.RawMessage
 	wsReplayInputExists          bool
 	wsReplayOutputsComplete      bool
