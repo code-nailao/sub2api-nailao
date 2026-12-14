@@ -228,14 +228,14 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
 }
 .sidebar-tools.flex-col .account-popover { left: calc(100% + 1rem); bottom: 0; margin: 0; max-height: calc(100dvh - 80px); }
 
-/* The two moving highlights sit above a separate, gently breathing sidebar rim. */
-a.console-balance, a.console-wallet {
+/* The admin wallet shares the lights, but only links get press feedback. */
+a.console-balance, .console-wallet-lit {
   --shine: var(--color-primary-500);
   --halo-edge: color-mix(in srgb, var(--shine) 72%, var(--console-muted));
   --halo-light: color-mix(in srgb, var(--shine) 30%, transparent);
   --ink: color-mix(in srgb, var(--color-primary-700) 64%, var(--console-strong));
 }
-.dark :is(a.console-balance, a.console-wallet) { --ink: var(--color-primary-300); }
+.dark :is(a.console-balance, .console-wallet-lit) { --ink: var(--color-primary-300); }
 a.console-balance {
   --trail-radius: var(--console-radius-card);
   --trail-width: 120px;
@@ -244,7 +244,7 @@ a.console-balance {
   box-shadow: 0 1px 2px rgb(0 0 0 / .03);
   transition: background-color .2s ease, color .2s ease;
 }
-.dark :is(a.console-balance, a.console-wallet) {
+.dark :is(a.console-balance, .console-wallet-lit) {
   --halo-edge: color-mix(in srgb, white 78%, var(--shine));
   --halo-light: color-mix(in srgb, var(--halo-edge) 38%, transparent);
 }
