@@ -892,7 +892,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				disabled: !cacheTurn,
 			}
 			result, bridgeErr := s.proxyOpenAIWSHTTPBridgeTurn(
-				withSourcesStatelessCodex(ctx, c, currentBridgePayload.rawForHash),
+				withSourcesResponseMode(ctx, c, currentBridgePayload.rawForHash),
 				c,
 				account,
 				token,
@@ -1221,7 +1221,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 
 		var turnID sourcesResponsesWSID
-		turnID.stream.statelessCodex = sourcesStatelessCodex(c, clientPayload)
+		turnID.stream.mode = sourcesResponseRequestMode(c, clientPayload)
 		responseID := ""
 		usage := OpenAIUsage{}
 		imageCounter := newOpenAIImageOutputCounter()

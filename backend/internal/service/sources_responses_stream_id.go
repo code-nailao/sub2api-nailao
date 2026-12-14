@@ -17,49 +17,72 @@ const sourcesInvalidResponseIDCode = "invalid_upstream_response_id"
 
 var errSourcesResponseID = errors.New("upstream response failed: missing or inconsistent response.id")
 
-type sourcesStatelessCodexKey struct{}
+type sourcesResponseModeKey struct{}
+type sourcesResponseMode uint32
 
-// Decide from the client request, before account policies can force store=false.
-// A previous_response_id (including a prewarm) identifies the *input* only.
-func sourcesStatelessCodexRequest(c *gin.Context, body []byte) (gjson.Result, bool) {
-	if c == nil || c.Request == nil || !openai.IsCodexOfficialClientRequestStrict(c.GetHeader("User-Agent")) {
-		return gjson.Result{}, false
-	}
+const (
+	sourcesRequireResponseID sourcesResponseMode = iota
+	sourcesConfirmStatelessSDK
+	sourcesStatelessSDK
+	sourcesStatelessCodex
+)
+
+// Check the original request before account policies can override storage.
+// A previous_response_id on a Codex request can refer to an input prewarm.
+func sourcesResponseRequestMode(c *gin.Context, body []byte) sourcesResponseMode {
 	req := parseRawJSONView(body)
-	return req, req.Get("store").Type == gjson.False && !req.Get("background").Bool() && !req.Get("conversation").Exists()
-}
-
-func sourcesStatelessCodex(c *gin.Context, body []byte) bool {
-	req, ok := sourcesStatelessCodexRequest(c, body)
-	return ok && req.Get("generate").Type != gjson.False
-}
-
-func withSourcesStatelessCodex(ctx context.Context, c *gin.Context, body []byte) context.Context {
-	if sourcesStatelessCodex(c, body) {
-		return context.WithValue(ctx, sourcesStatelessCodexKey{}, true)
+	stored := req.Get("store")
+	if (stored.Exists() && stored.Type != gjson.False) || req.Get("background").Bool() ||
+		req.Get("conversation").Exists() || req.Get("generate").Type == gjson.False ||
+		req.Get("prompt_cache_options.prewarm").Bool() {
+		return sourcesRequireResponseID
 	}
-	return ctx
+	if isSourcesCodexClient(c) {
+		if stored.Type == gjson.False {
+			return sourcesStatelessCodex
+		}
+		return sourcesRequireResponseID
+	}
+	if req.Get("previous_response_id").Exists() {
+		return sourcesRequireResponseID
+	}
+	// SDKs often omit store. Require explicit upstream confirmation in that case.
+	if !stored.Exists() {
+		return sourcesConfirmStatelessSDK
+	}
+	return sourcesStatelessSDK
+}
+
+func isSourcesCodexClient(c *gin.Context) bool {
+	return c != nil && c.Request != nil && openai.IsCodexOfficialClientRequestStrict(c.GetHeader("User-Agent"))
+}
+
+func withSourcesResponseMode(ctx context.Context, c *gin.Context, body []byte) context.Context {
+	return context.WithValue(ctx, sourcesResponseModeKey{}, sourcesResponseRequestMode(c, body))
 }
 
 func newSourcesResponsesStreamID(ctx context.Context) sourcesResponsesStreamID {
-	enabled, _ := ctx.Value(sourcesStatelessCodexKey{}).(bool)
-	return sourcesResponsesStreamID{statelessCodex: enabled && !openAICachePrewarm(ctx)}
+	mode, _ := ctx.Value(sourcesResponseModeKey{}).(sourcesResponseMode)
+	if openAICachePrewarm(ctx) {
+		mode = sourcesRequireResponseID
+	}
+	return sourcesResponsesStreamID{mode: mode}
 }
 
 // One tracker per forwarding attempt or WebSocket turn. The top-level event id and the ids of output
 // items are not response ids, even when their spelling happens to look right.
 type sourcesResponsesStreamID struct {
-	id             string
-	conflict       bool
-	header         string
-	statelessCodex bool
-	done           []sourcesCodexOutput
+	id       string
+	conflict bool
+	header   string
+	mode     sourcesResponseMode
+	done     []sourcesCodexOutput
 }
 
 // Retain only the identity of completed items, never their text or arguments.
 type sourcesCodexOutput struct {
 	kind, id, callID, name, namespace string
-	inputDigest                       [sha256.Size]byte
+	contentDigest                     [sha256.Size]byte
 }
 
 func sourcesCodexCompletedOutput(item gjson.Result) (sourcesCodexOutput, bool) {
@@ -71,7 +94,20 @@ func sourcesCodexCompletedOutput(item gjson.Result) (sourcesCodexOutput, bool) {
 	}
 	switch key.kind {
 	case "message":
-		return key, item.Get("role").Str == "assistant" && openAIResponsesMessageItemHasVisibleText(item)
+		if item.Get("role").Str != "assistant" || !openAIResponsesMessageItemHasVisibleText(item) {
+			return key, false
+		}
+		// Compare the text delivered with the final message without retaining it.
+		digest := sha256.New()
+		for _, part := range item.Get("content").Array() {
+			if part.Get("type").Str == "output_text" {
+				text := part.Get("text").Str
+				fmt.Fprintf(digest, "%d:", len(text))
+				digest.Write([]byte(text))
+			}
+		}
+		copy(key.contentDigest[:], digest.Sum(nil))
+		return key, true
 	case "function_call", "custom_tool_call":
 		key.callID = item.Get("call_id").Str
 		key.name = item.Get("name").Str
@@ -91,22 +127,26 @@ func sourcesCodexCompletedOutput(item gjson.Result) (sourcesCodexOutput, bool) {
 				return key, false
 			}
 		}
-		key.inputDigest = sha256.Sum256([]byte(input))
+		key.contentDigest = sha256.Sum256([]byte(input))
 		return key, true
 	}
 	return key, false
 }
 
-// Codex consumes output_item.done during streaming. A terminal alone, an
+// Streaming clients consume output_item.done before the terminal. A terminal alone, an
 // unfinished tool call or a usage-only event cannot establish delivery.
 func (s *sourcesResponsesStreamID) canFinishWithoutID(data []byte) bool {
-	if !s.statelessCodex || s.id != "" || len(s.done) == 0 {
+	if s.mode == sourcesRequireResponseID || s.id != "" || len(s.done) == 0 {
 		return false
 	}
 	r := parseRawJSONView(data).Get("response")
 	usage := r.Get("usage.output_tokens")
 	output := r.Get("output")
-	if !output.IsArray() || r.Get("status").Str != "completed" || openAIResponsesCompletedHasError(data) ||
+	stored := r.Get("store")
+	if (stored.Exists() && stored.Type != gjson.False) ||
+		(s.mode == sourcesConfirmStatelessSDK && stored.Type != gjson.False) ||
+		r.Get("background").Bool() || r.Get("conversation").Type != gjson.Null || !output.IsArray() ||
+		r.Get("status").Str != "completed" || openAIResponsesCompletedHasError(data) ||
 		r.Get("incomplete_details").Type != gjson.Null || usage.Type != gjson.Number || usage.Int() <= 0 {
 		return false
 	}
@@ -142,7 +182,7 @@ func (s *sourcesResponsesStreamID) writeHeader(writeString func(string) (int, er
 func (s *sourcesResponsesStreamID) observe(eventType string, data []byte) {
 	switch eventType {
 	case "response.output_item.done":
-		if !s.statelessCodex || s.id != "" {
+		if s.mode == sourcesRequireResponseID || s.id != "" {
 			return
 		}
 		item := parseRawJSONView(data).Get("item")
@@ -158,7 +198,7 @@ func (s *sourcesResponsesStreamID) observe(eventType string, data []byte) {
 	case "response.created", "response.queued", "response.in_progress":
 		id := gjson.GetBytes(data, "response.id")
 		if !gjson.ValidBytes(data) || (id.Type != gjson.String && id.Type != gjson.Null) {
-			s.conflict = s.conflict || s.statelessCodex
+			s.conflict = s.conflict || s.mode != sourcesRequireResponseID
 			return
 		}
 		if strings.TrimSpace(id.Str) == "" {
@@ -214,7 +254,7 @@ func (s *sourcesResponsesStreamID) writeFailure(c *gin.Context, data []byte, cre
 
 func (s *sourcesResponsesStreamID) failure(data []byte, createdAt int64) (string, []byte) {
 	// Codex retries response.failed even after tools may have executed.
-	if s.statelessCodex {
+	if s.mode == sourcesStatelessCodex {
 		return "response.incomplete", fmt.Appendf(nil, `{"type":"response.incomplete","sequence_number":%d,"response":{"object":"response","created_at":%d,"status":"incomplete","output":[],"incomplete_details":{"reason":"%s"},"error":{"code":"%s","message":"Upstream response ID missing or inconsistent."}}}`,
 			openAIResponsesFailedSequenceNumber(data), createdAt, sourcesInvalidResponseIDCode, sourcesInvalidResponseIDCode)
 	}

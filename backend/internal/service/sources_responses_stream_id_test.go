@@ -151,7 +151,22 @@ func TestSourcesResponsesStatelessCodex(t *testing.T) {
 		{"stored", codexIDUA, `"store":true`, done, end, fail, ""},
 		{"prewarm", codexIDUA, base + `,"generate":false`, done, end, fail, ""},
 		{"background", codexIDUA, base + `,"background":true`, done, end, fail, ""},
-		{"other", "test-client/1.0", base, done, end, fail, ""},
+		{"sdk-text", "test-client/1.0", base, done, end, ok, ""},
+		{"sdk-tool", "OpenAI/Python", base, call, toolEnd, ok, ""},
+		{"sdk-without-ua", "", base, done, end, ok, ""},
+		{"sdk-conflict", "test-client/1.0", base, wsIDStart + "\n" + done, strings.Replace(end, `"status"`, `"id":"resp_other","status"`, 1), fail, ""},
+		{"sdk-stored", "OpenAI/Python", `"store":true`, done, end, fail, ""},
+		{"sdk-response-stored", "OpenAI/Python", base, done, strings.Replace(end, `"usage":`, `"store":true,"usage":`, 1), fail, ""},
+		{"sdk-store-omitted", "OpenAI/Python", `"background":false`, done, end, fail, ""},
+		{"sdk-background", "OpenAI/Python", base + `,"background":true`, done, end, fail, ""},
+		{"sdk-default-confirmed", "OpenAI/Python", `"background":false`, done, strings.Replace(end, `"usage":`, `"store":false,"usage":`, 1), ok, ""},
+		{"sdk-explicit-storage", "OpenAI/Python", `"store":true`, done, strings.Replace(end, `"usage":`, `"store":false,"usage":`, 1), fail, ""},
+		{"sdk-content-conflict", "OpenAI/Python", base, done, strings.Replace(end, `"text":"ok"`, `"text":"edited"`, 1), fail, ""},
+		{"sdk-no-done", "OpenAI/Python", base, "", end, fail, ""},
+		{"sdk-no-usage", "OpenAI/Python", base, done, strings.Replace(end, `"usage"`, `"ignored"`, 1), fail, ""},
+		{"sdk-conversation", "OpenAI/Python", base + `,"conversation":"conv_known"`, done, end, fail, ""},
+		{"sdk-previous", "OpenAI/Python", base + `,"previous_response_id":"resp_known"`, done, end, fail, ""},
+		{"sdk-prewarm", "OpenAI/Python", base + `,"generate":false`, done, end, fail, ""},
 	} {
 		for _, pass := range []bool{false, true} {
 			mode := "normal"
