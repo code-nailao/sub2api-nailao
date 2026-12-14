@@ -356,6 +356,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 	}
 
+	if rejected := s.responsesCapabilityFailure(c, account, policyModel, canonicalImageIntentBody, body, nil, nil); rejected != nil {
+		return nil, rejected
+	}
 	// Get access token
 	token, _, err := s.GetAccessToken(ctx, account)
 	if err != nil {
@@ -409,6 +412,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 		if resp.StatusCode >= 400 {
 			probeBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+			complete = complete && (resp.ContentLength <= 0 || resp.ContentLength == int64(len(probeBody)))
 			if imageIntent && resp.StatusCode == http.StatusRequestTimeout {
 				return stopOpenAIImageSubmissionAfterTimeout(c, resp, s.redactAgentIdentitySensitiveBody(ctx, account, probeBody))
 			}
@@ -420,14 +424,17 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			if account.GetUpstreamRejectionProfile() != "" {
 				observedHTTPStatus = resp.StatusCode
 			}
-			if complete && astraCompleteHTTPRejection(resp, probeBody) {
-				if rejected := astraPersistentRejection(c, account, policyModel, body, canonicalImageIntentBody, resp.StatusCode, probeBody, true); rejected != nil {
+			if complete {
+				if rejected := astraPersistentRejection(c, account, actualModel, body, canonicalImageIntentBody, resp.StatusCode, probeBody, true); rejected != nil {
+					return nil, rejected
+				}
+				if rejected := s.responsesCapabilityFailure(c, account, actualModel, canonicalImageIntentBody, body, resp, probeBody); rejected != nil {
 					return nil, rejected
 				}
 			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize passthrough rejected Responses field retry body: %w", retryErr)
-			} else if changed && account.GetUpstreamRejectionProfile() == "" && rejectedFieldRetryState.Allow(retryBody) {
+			} else if changed && complete && account.GetUpstreamRejectionProfile() == "" && rejectedFieldRetryState.Allow(retryBody) {
 				body = retryBody
 				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Retrying passthrough request after %s (account: %s)", reason, account.Name)
 				continue

@@ -48,11 +48,13 @@ func (s *OpenAIGatewayService) forwardWithDeepSeekTools(ctx context.Context, c *
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (out *OpenAIForwardResult, forwardErr error) {
-	if c != nil && c.GetBool(astraPersistentRetryKey) {
-		model := resolveOpenAIAccountUpstreamModelForRequest(account, gjson.GetBytes(body, "model").Str, isOpenAIResponsesCompactPath(c))
-		if astraPersistentRetryMismatch(c, account, model) || s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, upstreamRoutingModel(account, body, "")) != APIProtocolResponses {
-			return nil, astraPersistentFailure(NextAccountRetry)
-		}
+	required := responsesRetryCapabilities(c)
+	if required != 0 && !account.IsOpenAI() {
+		return nil, required.failure(NextAccountRetry)
+	}
+	persistentRetry := c != nil && c.GetBool(astraPersistentRetryKey)
+	if persistentRetry && !account.IsOpenAI() {
+		return nil, astraPersistentFailure(NextAccountRetry)
 	}
 	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
 	defer func() {
@@ -90,6 +92,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			if fallback := s.resolveOpenAICompactFallbackModel(account, requested); fallback != "" {
 				resolvedModel = fallback
 			}
+		}
+		if persistentRetry && astraPersistentRetryMismatch(c, account, resolvedModel) {
+			return nil, astraPersistentFailure(NextAccountRetry)
 		}
 		normalized, err := normalizeGPT63ResponsesRequest(body, resolvedModel)
 		if err != nil {
@@ -299,7 +304,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if account.IsOpenCodeGo() && IsOpenCodeUnsupportedModel(routingModel) {
 		return nil, writeOpenCodeUnsupportedModelError(c, false, routingModel)
 	}
-	switch s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, routingModel) {
+	upstreamProtocol := s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, routingModel)
+	if persistentRetry && upstreamProtocol != APIProtocolResponses {
+		return nil, astraPersistentFailure(NextAccountRetry)
+	}
+	if required != 0 && upstreamProtocol != APIProtocolResponses {
+		return nil, required.failure(NextAccountRetry)
+	}
+	switch upstreamProtocol {
 	case APIProtocolAnthropic:
 		if err := s.checkOpenAIAnthropicMediaCompatibility(c, body); err != nil {
 			return nil, err
@@ -941,6 +953,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		imageSizeTier = imageCfg.SizeTier
 		imageInputSize = imageCfg.InputSize
 	}
+	if wsDecision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
+		if rejected := s.responsesCapabilityFailure(c, account, upstreamModel, canonicalImageIntentBody, body, nil, nil); rejected != nil {
+			return nil, rejected
+		}
+	}
 	// Get access token
 	token, _, err := s.GetAccessToken(ctx, account)
 	if err != nil {
@@ -1290,11 +1307,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		if resp.StatusCode >= 400 {
 			respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+			complete = complete && (resp.ContentLength <= 0 || resp.ContentLength == int64(len(respBody)))
 			if imageIntent && resp.StatusCode == http.StatusRequestTimeout {
 				return stopOpenAIImageSubmissionAfterTimeout(c, resp, s.redactAgentIdentitySensitiveBody(ctx, account, respBody))
 			}
-			if complete && astraCompleteHTTPRejection(resp, respBody) {
+			if complete {
 				if rejected := astraPersistentRejection(c, account, upstreamModel, body, canonicalImageIntentBody, resp.StatusCode, respBody, !cachePrewarm); rejected != nil {
+					return nil, rejected
+				}
+				if rejected := s.responsesCapabilityFailure(c, account, upstreamModel, canonicalImageIntentBody, body, resp, respBody); rejected != nil {
 					return nil, rejected
 				}
 			}
@@ -1341,7 +1362,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, respBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize rejected Responses field retry body: %w", retryErr)
-			} else if changed && rejectedFieldRetryState.Allow(retryBody) {
+			} else if changed && complete && rejectedFieldRetryState.Allow(retryBody) {
 				body = retryBody
 				requestView = newOpenAIRequestView(body)
 				reqBody = nil

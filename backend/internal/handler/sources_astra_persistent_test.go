@@ -134,3 +134,41 @@ func TestSourcesAstraPersistentRetryRequiresCompatibleModel(t *testing.T) {
 		}
 	}
 }
+
+func TestSourcesAstraPersistentClockIsolation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const persistent = `{"model":"public-alias","input":"test","reasoning":{"effort":"disabled"},"tools":[{"type":"clock"}]}`
+	const ordinary = `{"model":"public-alias","input":"test","tools":[{"type":"clock"}]}`
+	const clockRejected = `{"error":{"type":"invalid_request_error","message":"Unsupported tool type: clock"}}`
+	reject := func() *http.Response {
+		return capabilityReply(http.StatusBadRequest, "application/json", clockRejected)
+	}
+	// Both requests declare the same clock. Only an ordinary tool
+	// rejection should affect subsequent ordinary invocations.
+	up := newAstraProCapturedUpstream(reject(), astra200(), reject(), astra200(), astra200(), astra200())
+	h, repo := newSolToolsFailoverHandler(t, astraChatCompatibilityAccounts(true, true), up)
+	requireCapabilitySuccess(t, h, persistent, ordinary, ordinary, persistent)
+	_, ids, bodies := up.snapshot()
+	require.Equal(t, []int64{1, 2, 1, 2, 2, 1}, ids)
+	for i, wire := range bodies {
+		require.Len(t, gjson.GetBytes(wire, `tools.#(type=="clock")#`).Array(), 1)
+		require.Equal(t, i < 2 || i == 5, gjson.GetBytes(wire, "reasoning.experimental.persistent").Exists())
+	}
+	require.Empty(t, repo.errorIDs())
+	require.Empty(t, repo.rateLimitedAccountIDs())
+}
+
+func TestSourcesAstraPersistentCapacity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const persistent = `{"model":"public-alias","input":"test","reasoning":{"effort":"disabled"}}`
+	const limited = `{"error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}`
+	const clockRejected = `{"error":{"type":"invalid_request_error","message":"Unsupported tool type: clock"}}`
+	up := newAstraProCapturedUpstream(capabilityReply(429, "application/json", limited), capabilityReply(400, "application/json", clockRejected))
+	h, _ := newSolToolsFailoverHandler(t, astraChatCompatibilityAccounts(true, true), up)
+	c, rec := newAstraProFailoverContext(t, persistent)
+	h.Responses(c)
+	_, ids, _ := up.snapshot()
+	require.Equal(t, []int64{1, 2}, ids)
+	require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+	require.Equal(t, "rate_limit_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").Str)
+}

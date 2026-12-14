@@ -152,7 +152,8 @@ func normalizeOpenAIResponsesRejectedFieldRetryBody(statusCode int, body, respon
 	if cacheParam != "" && cacheParamMatchesMessage && cacheModelRejection {
 		// A user-selected boundary is not an optional legacy hint. Replaying
 		// without it could prewarm or charge for a different prefix.
-		if strings.HasSuffix(cacheParam, "prompt_cache_breakpoint") && parseRawJSONView(body).Get("prompt_cache_options").IsObject() {
+		if strings.HasSuffix(cacheParam, "prompt_cache_breakpoint") && (parseRawJSONView(body).Get("prompt_cache_options").IsObject() ||
+			declaredResponsesCapabilities(body)&capCacheBreakpoint != 0) {
 			return nil, "", false, nil
 		}
 		if cacheParam == "prompt_cache_breakpoint" && gjson.GetBytes(body, cacheParam).Exists() {

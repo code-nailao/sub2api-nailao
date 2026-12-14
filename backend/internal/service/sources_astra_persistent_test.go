@@ -101,6 +101,8 @@ func TestSourcesAstraPersistentSafety(t *testing.T) {
 		`{"input":[{"role":"user","content":[{"type":"input_file","file_id":"file_test"}]}]}`,
 		`{"input":[{"type":"reasoning","encrypted_content":"opaque"}]}`,
 		`{"input":"test","tools":[{"type":"file_search"}]}`,
+		`{"input":"test","client_metadata":{"task_id":"fixture"}}`,
+		`{"input":[{"type":"configuration_update","response_id":"resp_parent"}]}`,
 		`{"input":"test","prompt_cache_options":{"prewarm":true}}`,
 	} {
 		denied := astraPersistentRejection(c, a, astraPersistentModel, wire, []byte(v), 400, []byte(astraDisabledErr), true)
@@ -110,6 +112,9 @@ func TestSourcesAstraPersistentSafety(t *testing.T) {
 	require.False(t, astraPersistentRejection(c, a, astraPersistentModel, wire, wire, 400, []byte(astraDisabledErr), false).ShouldRetryNextAccount())
 	for _, v := range []string{
 		astraClockErr,
+		strings.Replace(astraDisabledErr, `"message"`, `"param":"tools[0].type","message"`, 1),
+		strings.Replace(astraDisabledErr, `"message"`, `"output":[],"message"`, 1),
+		strings.Replace(astraDisabledErr, `"status":400`, `"status":500`, 1),
 		strings.Replace(astraDisabledErr, `"message"`, `"code":"content_policy_violation","message"`, 1),
 		strings.Replace(astraDisabledErr, "invalid requested", "example: invalid requested", 1), strings.Replace(astraDisabledErr, `"status"`, `"usage":{},"status"`, 1), strings.Replace(astraDisabledErr, "invalid_request_error", "server_error", 1)} {
 		require.Nil(t, astraPersistentRejection(c, a, astraPersistentModel, wire, wire, 400, []byte(v), true))
