@@ -795,6 +795,17 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
+			if lastFailoverErr != nil && lastFailoverErr.Reason == service.OpenAIResponsesCapabilityUnsupported {
+				// A rate-limited eligible account can recover. Don't replace that
+				// signal with a permanent capability error from another account.
+				if cls := classifySelectionFailureError(err, noAccountErrorClassification{}); cls.Status != 0 {
+					if cls.Status == http.StatusTooManyRequests {
+						markOpsRoutingCapacityLimited(c)
+					}
+					h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
+					return
+				}
+			}
 			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 				return
@@ -842,7 +853,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if selection == nil || selection.Account == nil {
-			if lastFailoverErr != nil && service.IsNonStreamingTextGeneration(c.Request.Context()) {
+			if lastFailoverErr != nil && (lastFailoverErr.Reason == service.OpenAIResponsesCapabilityUnsupported || service.IsNonStreamingTextGeneration(c.Request.Context())) {
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 				return
 			}
@@ -1233,9 +1244,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					}
 					h.gatewayService.RecordOpenAIAccountSwitch()
 					failedAccountIDs[account.ID] = struct{}{}
-					lastFailoverErr = failoverErr
+					// A later incompatible route cannot supersede a real capacity failure.
+					capacity := lastFailoverErr != nil && (lastFailoverErr.StatusCode == http.StatusTooManyRequests ||
+						lastFailoverErr.StatusCode >= 500 || lastFailoverErr.IsOpenAICapacityShed())
+					if !capacity || failoverErr.Stage != service.GatewayFailureStageRequestCompatibility {
+						lastFailoverErr = failoverErr
+					}
 					if switchCount >= maxAccountSwitches {
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 						return
 					}
 					switchCount++
@@ -4387,8 +4403,8 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 		return
 	}
 	if failoverErr.Stage == service.GatewayFailureStageRequestCompatibility && failoverErr.ClientStatusCode != 0 && failoverErr.ClientMessage != "" {
-		// No upstream request was sent for this local capability mismatch. Keep
-		// the original client error without attributing it to upstream health.
+		// A local mismatch or explicit pre-execution rejection is a request
+		// error, not a signal that the account is unhealthy.
 		h.handleStreamingAwareError(c, failoverErr.ClientStatusCode, "invalid_request_error", failoverErr.ClientMessage, streamStarted)
 		return
 	}
