@@ -35,6 +35,12 @@
 
     <div v-if="isAdmin || !appStore.backendModeEnabled" class="console-top" :class="{ 'console-top-compact': sidebarCollapsed }">
       <ConsoleSearch :sections="searchSections" :collapsed="sidebarCollapsed" @navigate="navigateFromSearch" />
+      <AdminSidebarMetrics
+        v-if="isAdmin && authStore.user && !sidebarCollapsed && (desktop || mobileOpen)"
+        :key="authStore.user.id"
+        :user-id="authStore.user.id"
+        @navigate="handleMenuItemClick"
+      />
       <SidebarBalance
         v-if="!isAdmin && !sidebarCollapsed && authStore.user"
         :user-id="authStore.user.id"
@@ -161,7 +167,8 @@ import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import ConsoleSearch from '@/features/sources/console/ConsoleSearch.vue'
 import SidebarBalance from '@/features/sources/console/SidebarBalance.vue'
-import { adminSections, userSections } from '@/features/sources/console/navigation'
+import AdminSidebarMetrics from '@/features/sources/console/AdminSidebarMetrics.vue'
+import { adminSections, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
@@ -722,18 +729,8 @@ function navigateFromSearch(path: string) {
 }
 
 // Custom menu items filtered by visibility
-const customMenuItemsForUser = computed(() => {
-  const items = appStore.cachedPublicSettings?.custom_menu_items ?? []
-  return items
-    .filter((item) => item.visibility === 'user')
-    .sort((a, b) => a.sort_order - b.sort_order)
-})
-
-const customMenuItemsForAdmin = computed(() => {
-  return adminSettingsStore.customMenuItems
-    .filter((item) => item.visibility === 'admin')
-    .sort((a, b) => a.sort_order - b.sort_order)
-})
+const customMenuItemsForUser = computed(() => sidebarCustomItems(appStore.cachedPublicSettings?.custom_menu_items, 'user'))
+const customMenuItemsForAdmin = computed(() => sidebarCustomItems(adminSettingsStore.customMenuItems, 'admin'))
 
 // Admin navigation items
 const adminNavItems = computed((): NavItem[] => {
@@ -829,10 +826,11 @@ const adminNavItems = computed((): NavItem[] => {
 // already have their permitted personal entries in the management section.
 const sections = computed(() => {
   if (!isAdmin.value && appStore.backendModeEnabled) return []
-  const management = isAdmin.value ? adminSections(adminNavItems.value) : []
+  const management = isAdmin.value ? adminSections(adminNavItems.value, adminSettingsStore.adminSidebarOrder) : []
   if (isAdmin.value && authStore.isSimpleMode) return management
   const personal = userSections(
-    userNavItems.value, customMenuItemsForUser.value, window.location.origin, appStore.cachedPublicSettings?.billing_menu_order,
+    userNavItems.value, customMenuItemsForUser.value, window.location.origin,
+    appStore.cachedPublicSettings?.billing_menu_order, appStore.cachedPublicSettings?.user_sidebar_order,
   )
   return [...management, ...personal.map(section => ({
     ...section,

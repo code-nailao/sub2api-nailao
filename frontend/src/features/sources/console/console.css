@@ -1,5 +1,3 @@
-@import '../../../../../extensions/sources-brand/console-surfaces.css';
-
 body:has(.sources-console) {
   background-color: var(--console-page);
 }

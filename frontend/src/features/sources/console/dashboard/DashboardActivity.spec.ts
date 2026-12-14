@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { usageAPI, type TrendResponse } from '@/api/usage'
 import enCommon from '@/i18n/locales/en/common'
 import en from '@/i18n/locales/en/dashboard'
+import admin from '@/i18n/locales/en/admin/overview'
 import type { TrendDataPoint } from '@/types'
 import type { ActivityMetric } from './activity'
 import DashboardActivity from './DashboardActivity.vue'
@@ -33,7 +34,7 @@ function deferTrend() {
   return resolve
 }
 
-function render(metric: ActivityMetric = 'total_tokens') {
+function render(metric: ActivityMetric = 'total_tokens', site?: (signal: AbortSignal) => Promise<TrendResponse>) {
   // Exercise VueUse's real observe/stop lifecycle. Disconnected panels receive no further entries.
   let notify: ((visible: boolean) => void) | undefined
   vi.stubGlobal('IntersectionObserver', class {
@@ -41,8 +42,8 @@ function render(metric: ActivityMetric = 'total_tokens') {
     observe(target: Element) { notify = isIntersecting => this.callback([{ target, isIntersecting }]) }
     disconnect() { notify = undefined }
   })
-  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...enCommon, ...en } } })
-  const view = mount(DashboardActivity, { props: { metric, refresh: 0 }, global: { plugins: [i18n] } })
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...enCommon, ...en, admin } } })
+  const view = mount(DashboardActivity, { props: { metric, refresh: 0, site }, global: { plugins: [i18n] } })
   async function setVisible(visible: boolean) {
     await nextTick()
     notify?.(visible)
@@ -86,6 +87,64 @@ afterEach(() => {
 })
 
 describe('DashboardActivity', () => {
+  it('defers the site calendar, respects the server day and redraws each metric from one daily series', async () => {
+    const site = vi.fn().mockResolvedValue({ ...initial, end_date: '2024-12-31' })
+    const { view, setVisible } = render('total_tokens', site)
+    await setVisible(false)
+    expect(view.find('.activity-reserved').exists()).toBe(true)
+    expect(view.find('[data-date]').exists()).toBe(false)
+    expect(site).not.toHaveBeenCalled()
+    await setVisible(true)
+    expect(view.findAll('[data-date]')).toHaveLength(730)
+    expect(view.findAll('[data-date]').at(-1)?.attributes('data-date')).toBe('2024-12-31')
+    expect(view.get('h2').text()).toBe(admin.dashboard.siteActivity)
+    expect(stat(view, labels.activityTotal).text()).toBe('250')
+    expect(stat(view, labels.dailyAverage).text()).toBe('250')
+    expect(view.get('[data-date="2024-12-30"]').attributes('aria-label')).toContain(admin.dashboard.siteActivityMissing)
+    const choices = view.findAll('.activity-controls button')
+    await choices[1].trigger('click')
+    expect(view.emitted('update:metric')).toEqual([['requests']])
+    await view.setProps({ metric: 'requests' })
+    expect(stat(view, labels.activityTotal).text()).toBe('6')
+    await view.setProps({ metric: 'actual_cost' })
+    expect(stat(view, labels.activityTotal).text()).toBe('$0.01')
+    expect(site).toHaveBeenCalledOnce()
+    expect(getTrend).not.toHaveBeenCalled()
+  })
+
+  it('keeps a reported zero distinct from an unreported site day', async () => {
+    const site = vi.fn().mockResolvedValue({ ...range, trend: [point(range.end_date, 0, 0, 0)] })
+    const { view, setVisible } = render('total_tokens', site)
+    await setVisible(true)
+    expect(view.get(today).attributes('aria-label')).toMatch(/Tokens 0$/)
+    expect(view.get('[data-date="2024-12-31"]').attributes('aria-label')).toContain(admin.dashboard.siteActivityMissing)
+    expect(stat(view, labels.activityTotal).text()).toBe('0')
+    expect(stat(view, labels.dailyAverage).text()).toBe('0')
+  })
+
+  it('shows unavailable and empty rollups separately, without fetching personal data or falling back to logs', async () => {
+    const site = vi.fn().mockRejectedValueOnce(new Error('disabled')).mockResolvedValueOnce({ ...range, trend: [] })
+    const { view, setVisible } = render('total_tokens', site)
+    await setVisible(true)
+    expect(view.find('.activity-body').exists()).toBe(false)
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(view.get('[role="status"]').text()).toBe(admin.dashboard.siteActivityEmpty)
+    expect(view.find('[data-date]').exists()).toBe(false)
+    expect(getTrend).not.toHaveBeenCalled()
+  })
+
+  it('cancels a slow aggregate read when leaving the admin dashboard', async () => {
+    const site = vi.fn().mockReturnValue(new Promise(() => {}))
+    const { view, setVisible } = render('total_tokens', site)
+    await setVisible(true)
+    const signal = site.mock.calls[0][0]
+    expect(signal.aborted).toBe(false)
+    view.unmount()
+    expect(signal.aborted).toBe(true)
+    expect(getTrend).not.toHaveBeenCalled()
+  })
+
   it('进入可见区前和首请求期间保留点阵与摘要占位，重复可见只查一次含当天的 730 天日数据', async () => {
     const finishLoad = deferTrend()
     const { view, setVisible } = render()

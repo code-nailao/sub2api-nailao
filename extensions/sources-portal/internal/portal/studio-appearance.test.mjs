@@ -28,8 +28,12 @@ function boot({ frameElement = null, search = '', saved = {}, systemDark = false
     URLSearchParams, localStorage: { getItem: key => saved[key] }, CSS: { supports: (_, value) => value.startsWith('#') },
     MutationObserver: class {
       constructor(sync) { this.sync = sync; }
-      observe(target) { this.target = target; target.addEventListener('change', this.sync); }
-      disconnect() { this.target.removeEventListener('change', this.sync); }
+      observe(target, options) {
+        this.target = target;
+        target.addEventListener('change', this.sync);
+        if (options.attributeFilter.includes('data-theme-neutral')) target.addEventListener('neutral', this.sync);
+      }
+      disconnect() { this.target.removeEventListener('change', this.sync); this.target.removeEventListener('neutral', this.sync); }
     },
   });
   return { window, props, dataset: root.dataset };
@@ -44,6 +48,9 @@ test('only resolved console colors follow the managed parent, including palette-
   const { window, dataset, props } = boot({ frameElement, search: '?theme=light' });
   assert.equal(dataset.theme, 'dark');
   assert.deepEqual(Object.fromEntries(props), { '--console-page': '#090b0e', '--console-active-icon': '#78aaff' });
+  colors['--console-page'] = '#f7f5f1';
+  host.dispatchEvent(new Event('neutral'));
+  assert.equal(props.get('--console-page'), '#f7f5f1');
   host.dataset.themeColor = 'ink';
   colors['--console-page'] = '#000';
   delete colors['--console-active-icon'];

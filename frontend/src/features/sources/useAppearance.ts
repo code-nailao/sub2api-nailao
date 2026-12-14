@@ -1,8 +1,10 @@
-import { computed, onScopeDispose, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { appearance, type ColorMode } from '../../../../extensions/sources-brand/appearance'
 
 export { appearance } from '../../../../extensions/sources-brand/appearance'
 export { palettes, resolvePalette } from '../../../../extensions/sources-brand/tokens.mjs'
+
+export const appearanceSaveFailed = ref(false)
 
 export const appearanceModes = [
   { key: 'light', icon: 'sun', label: 'nav.appearanceLight' },
@@ -16,6 +18,9 @@ export function useAppearance() {
   const unsubscribe = controller.subscribe(value => { state.value = value })
   onScopeDispose(unsubscribe)
   return {
+    customizable: computed(() => state.value.customizable !== false),
+    hasOverrides: computed(() => state.value.hasOverrides),
+    reset: () => controller.reset(),
     color: computed(() => state.value.color),
     mode: computed(() => state.value.mode),
     setMode: (mode: ColorMode) => controller.setMode(mode),

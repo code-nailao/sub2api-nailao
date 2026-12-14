@@ -10,6 +10,7 @@ vi.mock('@/api/admin/dashboard', () => ({ getUserBreakdown }))
 
 const messages: Record<string, string> = {
   'admin.dashboard.modelDistribution': 'Model Distribution',
+  'admin.dashboard.modelSpendingRanking': 'Model Spending Ranking',
   'admin.dashboard.spendingRankingTitle': 'User Spending Ranking',
   'admin.dashboard.viewModelDistribution': 'Model Distribution',
   'admin.dashboard.viewSpendingRanking': 'User Spending Ranking',
@@ -150,6 +151,107 @@ describe('ModelDistributionChart', () => {
       dataset: { data: [1.4, 0.2] },
     })
     expect(label).toBe('model-b: $1.40 (87.5%)')
+  })
+
+  it('requires both flags for three views and keeps the existing metric controls otherwise', async () => {
+    const wrapper = mount(ModelDistributionChart, {
+      props: { modelStats, enableRankingView: true },
+    })
+    const buttons = () => wrapper.findAll('button').map(button => button.text())
+    expect(buttons()).toEqual(['Model Distribution', 'User Spending Ranking'])
+    expect(wrapper.get('tbody tr').text()).toContain('model-a')
+    await wrapper.setProps({ enableRankingView: false, spendingViews: true, showMetricToggle: true })
+    expect(buttons()).toEqual(['By Tokens', 'By Actual Cost'])
+    expect(wrapper.get('h3').text()).toBe('Model Distribution')
+    await wrapper.findAll('button')[1].trigger('click')
+    expect(wrapper.emitted('update:metric')).toEqual([['actual_cost']])
+    await wrapper.setProps({ metric: 'actual_cost' })
+    expect(wrapper.get('tbody tr').text()).toContain('model-b')
+    expect(wrapper.emitted('view-change')).toBeUndefined()
+    await wrapper.setProps({ enableRankingView: true, showMetricToggle: false })
+    expect(wrapper.get('h3').text()).toBe('Model Spending Ranking')
+    await wrapper.findAll('button')[1].trigger('click')
+    await wrapper.setProps({ spendingViews: false })
+    expect(wrapper.get('h3').text()).toBe('User Spending Ranking')
+    await wrapper.setProps({ enableRankingView: false })
+    expect(wrapper.get('h3').text()).toBe('Model Distribution')
+    expect(wrapper.emitted('view-change')).toEqual([['spending_ranking'], ['model_distribution']])
+    wrapper.unmount()
+  })
+
+  it('uses the same models, chart, tooltip and expanded detail when switching spend and token order', async () => {
+    getUserBreakdown.mockReset().mockResolvedValueOnce(breakdown('model-detail'))
+    const wrapper = mount(ModelDistributionChart, {
+      props: { modelStats, enableRankingView: true, spendingViews: true, showMetricToggle: true },
+    })
+    const buttons = wrapper.findAll('button')
+    expect(buttons.map(button => button.text())).toEqual([
+      'Model Spending Ranking', 'User Spending Ranking', 'Model Distribution',
+    ])
+    const [spend, , distribution] = buttons
+    const chart = () => JSON.parse(wrapper.get('.chart-data').text())
+    const models = () => wrapper.findAll('.distribution-results > table > tbody > tr > td[title]').map(cell => cell.attributes('title'))
+    const tooltip = (wrapper.vm as any).$?.setupState.doughnutOptions.plugins.tooltip.callbacks.label
+    expect(spend.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('h3').text()).toBe('Model Spending Ranking')
+    expect(models()).toEqual(['model-b', 'model-a'])
+    expect(chart().labels).toEqual(models())
+    expect(chart().datasets[0].data).toEqual([1.4, 0.2])
+    expect(tooltip({ label: 'model-b', raw: 1.4, dataset: chart().datasets[0] })).toBe('model-b: $1.40 (87.5%)')
+    expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual([
+      'Model', 'Requests', 'Tokens', 'Actual', 'Account Cost', 'Standard',
+    ])
+    await spend.trigger('click')
+    expect(wrapper.emitted('view-change')).toBeUndefined()
+    expect(getUserBreakdown).not.toHaveBeenCalled()
+    await wrapper.get('td[title="model-b"]').trigger('click')
+    await flushPromises()
+    expect(getUserBreakdown).toHaveBeenCalledWith(expect.objectContaining({ model: 'model-b' }), expect.anything())
+    expect(wrapper.getComponent(UserBreakdownSubTable).text()).toContain('model-detail')
+
+    await wrapper.setProps({ metric: 'actual_cost' })
+    await distribution.trigger('click')
+    expect(distribution.attributes('aria-pressed')).toBe('true')
+    expect(models()).toEqual(['model-a', 'model-b'])
+    expect(chart().labels).toEqual(models())
+    expect(chart().datasets[0].data).toEqual([1000, 500])
+    expect(tooltip({ label: 'model-a', raw: 1000, dataset: chart().datasets[0] })).toBe('model-a: 1.00K (66.7%)')
+    expect(wrapper.getComponent(UserBreakdownSubTable).text()).toContain('model-detail')
+    await spend.trigger('click')
+    expect(models()).toEqual(['model-b', 'model-a'])
+    expect(getUserBreakdown).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('update:metric')).toBeUndefined()
+    expect(wrapper.emitted('view-change')).toEqual([['model_distribution'], ['model_distribution']])
+    wrapper.unmount()
+  })
+
+  it('keeps the user ranking, Others and click behavior with only the two dashboard event keys', async () => {
+    getUserBreakdown.mockReset()
+    const item = { user_id: 1, email: '', username: 'example', actual_cost: 1, requests: 2, tokens: 3 }
+    const wrapper = mount(ModelDistributionChart, {
+      props: {
+        modelStats, enableRankingView: true, spendingViews: true,
+        rankingItems: [item], rankingTotalActualCost: 2,
+      },
+    })
+    const [spend, users, distribution] = wrapper.findAll('button')
+    await users.trigger('click')
+    expect(users.attributes('aria-pressed')).toBe('true')
+    expect(JSON.parse(wrapper.get('.chart-data').text()).labels).toEqual(['#1 example', 'Others'])
+    const rows = wrapper.findAll('tbody tr')
+    await rows[0].trigger('click')
+    await rows[1].trigger('click')
+    expect(wrapper.emitted('ranking-click')).toEqual([[item]])
+    await distribution.trigger('click')
+    expect(wrapper.get('tbody tr').text()).toContain('model-a')
+    await users.trigger('click')
+    await spend.trigger('click')
+    expect(wrapper.get('tbody tr').text()).toContain('model-b')
+    expect(wrapper.emitted('view-change')).toEqual([
+      ['spending_ranking'], ['model_distribution'], ['spending_ranking'], ['model_distribution'],
+    ])
+    expect(getUserBreakdown).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('can hide account cost for user usage stats without account_cost', () => {

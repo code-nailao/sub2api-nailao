@@ -164,6 +164,7 @@
             <ModelDistributionChart
               :model-stats="modelStats ?? []"
               :enable-ranking-view="true"
+              spending-views
               :ranking-items="rankingData?.ranking ?? []"
               :ranking-total-actual-cost="rankingData?.total_actual_cost"
               :ranking-total-requests="rankingData?.total_requests"
@@ -186,7 +187,7 @@
               </template>
             </ModelDistributionChart>
           </div>
-          <div class="space-y-3">
+          <div class="trend-section min-w-0 space-y-3">
             <div v-if="trendError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-trend-error">
               <p role="alert" class="text-sm text-red-600 dark:text-red-400">
                 {{ t(trendData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.tokenUsageTrend') }) }}
@@ -195,9 +196,11 @@
                 {{ t('admin.dashboard.retry') }}
               </button>
             </div>
-            <TokenUsageTrend v-if="!trendError || trendData" :trend-data="trendData ?? []" :loading="trendLoading && !trendData" />
+            <TokenUsageTrend v-if="!trendError || trendData" class="trend-card" :trend-data="trendData ?? []" :loading="trendLoading && !trendData" />
           </div>
         </div>
+
+        <DashboardActivity v-model:metric="activityMetric" :site="loadSiteActivity" :refresh="activityRefresh" />
 
         <!-- User Usage Trend (Full Width) -->
         <div class="card p-4">
@@ -243,7 +246,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, shallowRef, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, shallowRef, provide, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { adminAPI } from '@/api/admin'
@@ -255,10 +258,13 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import DashboardActivity from '@/features/sources/console/dashboard/DashboardActivity.vue'
+import type { ActivityMetric } from '@/features/sources/console/dashboard/activity'
 import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { formatDateTimeToMinute } from '@/utils/format'
+import { adminOverviewKey, formatDashboardCount as formatTokens } from '@/features/sources/console/adminMetrics'
 
 import {
   Chart as ChartJS,
@@ -287,6 +293,9 @@ const { t } = useI18n()
 const router = useRouter()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const userTrendMetric = ref<'tokens' | 'actual_cost'>('tokens')
+const loadSiteActivity = (signal: AbortSignal) => adminAPI.dashboard.getSiteActivity(signal)
+const activityMetric = ref<ActivityMetric>('total_tokens')
+const activityRefresh = ref(0)
 const rankingLimit = 12
 const distributionChart = ref<'models' | 'ranking'>('models')
 const statisticsCalculatedAt = (time: string) => t('admin.dashboard.statisticsCalculatedAt', { time: formatDateTimeToMinute(time) })
@@ -573,18 +582,6 @@ const userTrendChartData = computed(() => {
 const formatUserTrendValue = (value: number): string =>
   userTrendMetric.value === 'tokens' ? formatTokens(value) : `$${formatCost(value)}`
 
-const formatTokens = (value: number | undefined): string => {
-  if (value === undefined || value === null) return '0'
-  if (value >= 1_000_000_000) {
-    return `${(value / 1_000_000_000).toFixed(2)}B`
-  } else if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2)}M`
-  } else if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(2)}K`
-  }
-  return value.toLocaleString()
-}
-
 const toFiniteNumber = (value: unknown): number => {
   const numberValue = Number(value)
   return Number.isFinite(numberValue) ? numberValue : 0
@@ -646,7 +643,11 @@ const loadOverview = () => {
   void overview.run()
 }
 
+// The sidebar can reuse this overview without loading a second dashboard snapshot.
+provide(adminOverviewKey, { stats, refresh: loadOverview })
+
 const refreshDashboard = () => {
+  activityRefresh.value++
   loadOverview()
   queueCharts(visibleCharts())
 }
@@ -665,6 +666,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.trend-section { display: flex; flex-direction: column; }
+/* Let the grid size the chart, even after its canvas has been drawn at a taller viewport. */
+.trend-card { flex: 1; min-height: 18.3125rem; }
+.trend-card :deep(canvas) { position: absolute; inset: 0; }
 @media (max-width: 47.99rem) {
   .overview-actions > button { min-height: 4rem; gap: .5rem; }
   .overview-actions > button > svg, .overview-actions > button > span:nth-child(2) > :last-child { display: none; }

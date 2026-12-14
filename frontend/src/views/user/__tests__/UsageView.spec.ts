@@ -53,7 +53,6 @@ const messages: Record<string, string> = {
   'admin.usage.allModels': 'All models',
   'usage.allApiKeys': 'All API Keys',
   'usage.errors.allKeys': 'All API Keys',
-  'usage.tabs.analysis': 'Analysis',
   'usage.tabs.usage': 'Usage records',
   'usage.tabs.errors': 'Error records',
   'usage.apiKeyFilter': 'API Key',
@@ -117,7 +116,6 @@ vi.mock('vue-i18n', async () => {
 })
 
 const simpleStub = { template: '<div><slot /></div>' }
-const chartStub = { template: '<div />' }
 
 const usageLog = {
   id: 1,
@@ -162,12 +160,12 @@ function mountUsageView() {
         DateRangePicker: true,
         Icon: true,
         UsageStatsCards: { name: 'UsageStatsCards', props: ['stats', 'loading'], template: '<div />' },
-        UsageTable: { ...chartStub, props: ['columns', 'showAccountBilling', 'showUpstreamEndpoint'] },
-        UserErrorRequestsTable: { name: 'UserErrorRequestsTable', props: ['rows', 'total', 'loading'], template: '<div />' },
-        ModelDistributionChart: chartStub,
-        GroupDistributionChart: chartStub,
-        EndpointDistributionChart: chartStub,
-        TokenUsageTrend: chartStub,
+        UsageTable: true,
+        UserErrorRequestsTable: true,
+        ModelDistributionChart: true,
+        GroupDistributionChart: true,
+        EndpointDistributionChart: true,
+        TokenUsageTrend: true,
       },
     },
   })
@@ -287,84 +285,142 @@ describe('user UsageView', () => {
     wrapper.unmount()
   })
 
-  it('opens on the record list and shares selection and existing chart data with analysis', async () => {
+  it('shows the original chart rows, expanded filters and actions above the records on first render', async () => {
     const wrapper = mountUsageView()
     await flushPromises()
-    const views = wrapper.get('.usage-views').findAll('button')
-    expect(views.map(button => button.text())).toEqual(['Usage records', 'Error records', 'Analysis'])
-    expect(views[0].attributes('aria-pressed')).toBe('true')
-    const table = wrapper.getComponent(UsageTable)
-    expect(table.props('columns').slice(0, 5).map((column: { key: string }) => column.key))
-      .toEqual(['created_at', 'model', 'api_key', 'tokens', 'cost'])
-    const toggle = wrapper.get('[aria-controls="usage-filters"]')
-    expect(toggle.attributes('aria-expanded')).toBe('false')
-    await toggle.trigger('click')
-    expect(toggle.attributes('aria-expanded')).toBe('true')
-    const billing = wrapper.findAllComponents(Select).find(control =>
-      control.props('options').some((option: SelectOption) => option.label === 'Subscription'))!
-    billing.vm.$emit('update:modelValue', 0)
-    billing.vm.$emit('change', 0)
-    await flushPromises()
-    await toggle.trigger('click')
-    expect(toggle.text()).toContain('1')
-    expect(wrapper.find('.usage-charts').exists()).toBe(false)
-    const before = getDashboardSnapshotV2.mock.calls.length
-    await views[2].trigger('click')
-    expect(views[2].attributes('aria-pressed')).toBe('true')
-    expect(toggle.text()).toContain('1')
-    expect(wrapper.findAll('.usage-charts')).toHaveLength(2)
-    expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
-    expect(wrapper.find('[data-testid="usage-column-settings"]').exists()).toBe(false)
-    await views[1].trigger('click')
-    expect(toggle.text()).not.toContain('1')
-    await views[0].trigger('click')
-    expect(toggle.text()).toContain('1')
-    expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(before)
-    expect(wrapper.findComponent(UsageTable).exists()).toBe(true)
+
+    const sections = wrapper.findAll([
+      'date-range-picker-stub', 'model-distribution-chart-stub', 'group-distribution-chart-stub',
+      'endpoint-distribution-chart-stub', 'token-usage-trend-stub', 'pending-charges-notice-stub',
+      '.input-label', 'button', 'usage-table-stub', 'pagination-stub',
+    ].join(', '))
+    expect(sections.map(section => section.text() || section.element.localName)).toEqual([
+      'date-range-picker-stub', 'model-distribution-chart-stub', 'group-distribution-chart-stub',
+      'endpoint-distribution-chart-stub', 'token-usage-trend-stub', 'pending-charges-notice-stub',
+      'API Key', 'Model', 'Group', 'Type', 'Request Kind', 'Billing type', 'Billing mode',
+      'Refresh', 'Reset', 'Columns', 'Export CSV', 'Usage records', 'Error records',
+      'usage-table-stub', 'pagination-stub',
+    ])
+    expect(wrapper.findAll('.grid.lg\\:grid-cols-2')).toHaveLength(2)
+    expect(wrapper.findAllComponents(Select).every(control => control.isVisible())).toBe(true)
+    expect(wrapper.get('.tab-active').text()).toBe('Usage records')
+    expect(listMyErrorRequests).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('resets error filters in one request and preserves the usage selection', async () => {
+  it('keeps balance filters across charts and records and ignores late responses after a change', async () => {
+    let rejectLogs!: (error: Error) => void
+    let finishSnapshot!: (value: unknown) => void
+    query.mockReturnValueOnce(new Promise((_, reject) => { rejectLogs = reject }))
+    getDashboardSnapshotV2.mockReturnValueOnce(new Promise(resolve => { finishSnapshot = resolve }))
     const wrapper = mountUsageView()
     await flushPromises()
-    const views = wrapper.get('.usage-views').findAll('button')
-    const toggle = wrapper.get('[aria-controls="usage-filters"]')
-    await toggle.trigger('click')
+    const selects = wrapper.findAllComponents(Select)
+    const billing = selects.find(control => control.props('ariaLabel') === 'Billing type')!
+    billing.vm.$emit('update:modelValue', 0)
+    billing.vm.$emit('change', 0)
+    await flushPromises()
+    expect(query.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }), expect.anything())
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }))
+    expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }))
+
+    const granularity = selects.find(control => control.props('ariaLabel') === 'Granularity')!
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [{ date: 'current' }], groups: [] })
+    granularity.vm.$emit('update:modelValue', 'day')
+    granularity.vm.$emit('change', 'day')
+    await flushPromises()
+    expect(getDashboardSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0, granularity: 'day' }))
+    expect(query).toHaveBeenCalledTimes(2)
+    rejectLogs(new Error('obsolete request'))
+    finishSnapshot({ trend: [{ date: 'obsolete' }], groups: [] })
+    await flushPromises()
+    expect(showError).not.toHaveBeenCalled()
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('trendData')).toEqual([{ date: 'current' }])
+    wrapper.unmount()
+  })
+
+  it('resets error filters in one request and preserves the usage selection and sort', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const views = wrapper.findAll('.tab')
     const key = () => wrapper.findAllComponents(Select).find(select =>
       select.props('options').some((option: SelectOption) => option.label === 'All API Keys'))!
     key().vm.$emit('update:modelValue', 1)
     key().vm.$emit('change', 1)
     await flushPromises()
+    wrapper.getComponent(UsageTable).vm.$emit('sort', 'model', 'asc')
     await views[1].trigger('click')
+    expect(wrapper.get('.tab-active').text()).toBe('Error records')
+    expect(wrapper.text()).not.toContain('Export CSV')
+    expect(wrapper.findAll('.input-label').map(label => label.text())).toEqual([
+      'usage.errors.keyName', 'usage.errors.model', 'usage.errors.category', 'usage.errors.status',
+    ])
+    expect(key().isVisible()).toBe(true)
+    expect(wrapper.get('token-usage-trend-stub').isVisible()).toBe(true)
     key().vm.$emit('update:modelValue', 2)
     key().vm.$emit('change', 2)
     await flushPromises()
-    expect(toggle.text()).toContain('1')
     listMyErrorRequests.mockClear()
-    await wrapper.get('#usage-filters button').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Reset')!.trigger('click')
     await flushPromises()
     expect(listMyErrorRequests).toHaveBeenCalledTimes(1)
     expect(listMyErrorRequests).toHaveBeenCalledWith(expect.objectContaining({ api_key_id: undefined, page: 1 }))
-    expect(toggle.text()).not.toContain('1')
+    expect(key().props('modelValue')).toBeNull()
+    const before = getDashboardSnapshotV2.mock.calls.length
     await views[0].trigger('click')
     expect(key().props('modelValue')).toBe(1)
-    expect(toggle.text()).toContain('1')
+    expect(wrapper.getComponent(UsageTable).props()).toMatchObject({ defaultSortKey: 'model', defaultSortOrder: 'asc' })
+    expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(before)
     wrapper.unmount()
   })
 
-  it('keeps analysis available when error requests are not enabled', async () => {
+  it('shows charts and records without the tab bar when error requests are disabled', async () => {
     const settings = appStoreState.cachedPublicSettings
     try {
       appStoreState.cachedPublicSettings = { allow_user_view_error_requests: false }
       const wrapper = mountUsageView()
       await flushPromises()
-      const buttons = wrapper.get('.usage-views').findAll('button')
-      expect(buttons.map(button => button.text())).toEqual(['Usage records', 'Analysis'])
-      await buttons[1].trigger('click')
+      expect(wrapper.find('.tab').exists()).toBe(false)
+      expect(wrapper.get('token-usage-trend-stub').isVisible()).toBe(true)
+      expect(wrapper.getComponent(UsageTable).isVisible()).toBe(true)
       expect(listMyErrorRequests).not.toHaveBeenCalled()
       wrapper.unmount()
     } finally {
       appStoreState.cachedPublicSettings = settings
+    }
+  })
+
+  it('honors saved column preferences independently for usage and error records', async () => {
+    const usageKey = 'user-usage-hidden-columns'
+    const errorKey = 'user-usage-error-hidden-columns'
+    localStorage.setItem(usageKey, JSON.stringify(['cache_hit_rate', 'endpoint']))
+    localStorage.setItem(errorKey, JSON.stringify(['client_ip']))
+    const wrapper = mountUsageView()
+    try {
+      await flushPromises()
+      const columns = () => wrapper.getComponent(UsageTable).props('columns').map(column => column.key)
+      expect(columns()).not.toContain('cache_hit_rate')
+      expect(columns()).not.toContain('endpoint')
+      expect(columns().slice(-2)).toEqual(['created_at', 'user_agent'])
+      const settings = wrapper.get('[data-testid="usage-column-settings"]')
+      await settings.trigger('click')
+      await wrapper.get('[data-testid="usage-column-toggle-cache_hit_rate"]').trigger('click')
+      expect(columns().slice(-4)).toEqual(['latency', 'cache_hit_rate', 'created_at', 'user_agent'])
+      expect(localStorage.getItem(usageKey)).toBe(JSON.stringify(['endpoint']))
+      await wrapper.findAll('.tab')[1].trigger('click')
+      expect(settings.attributes('aria-expanded')).toBe('false')
+      const errors = wrapper.getComponent({ name: 'UserErrorRequestsTable' })
+      expect(errors.props('visibleColumnKeys')).not.toContain('client_ip')
+      expect(errors.props('visibleColumnKeys')).toContain('endpoint')
+      await settings.trigger('click')
+      await wrapper.get('[data-testid="usage-column-toggle-client_ip"]').trigger('click')
+      expect(localStorage.getItem(errorKey)).toBe('[]')
+      expect(localStorage.getItem(usageKey)).toBe(JSON.stringify(['endpoint']))
+    } finally {
+      wrapper.unmount()
+      localStorage.removeItem(usageKey)
+      localStorage.removeItem(errorKey)
     }
   })
 
@@ -374,8 +430,10 @@ describe('user UsageView', () => {
 
     const table = wrapper.findComponent(UsageTable)
     const columnKeys = table.props('columns').map((column: { key: string }) => column.key)
-    expect(columnKeys).toEqual(expect.arrayContaining(['latency', 'cache_hit_rate']))
-    expect(columnKeys).not.toContain('account')
+    expect(columnKeys).toEqual([
+      'api_key', 'model', 'reasoning_effort', 'endpoint', 'ip_address', 'group', 'stream',
+      'billing_mode', 'tokens', 'cost', 'latency', 'cache_hit_rate', 'created_at',
+    ])
     expect(table.props()).toMatchObject({ showAccountBilling: false, showUpstreamEndpoint: false })
     expect(query).toHaveBeenCalled()
     expect(getStats).toHaveBeenCalled()

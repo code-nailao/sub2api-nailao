@@ -9,7 +9,7 @@ import BalanceLights from './BalanceLights.vue'
 
 const props = defineProps<{ balance: number; frozen: number; recharge: boolean }>()
 const { t } = useI18n()
-const { isDark, toggleTheme } = useAppearance()
+const { isDark, toggleTheme, customizable } = useAppearance()
 const switchLabel = computed(() => t(isDark.value ? 'home.switchToLight' : 'home.switchToDark'))
 const amount = computed(() => formatHeaderMoney(props.balance))
 const walletLabel = computed(() => [
@@ -23,7 +23,7 @@ const walletLabel = computed(() => [
 <template>
   <div class="console-header-actions flex min-w-0 items-center gap-1">
     <AnnouncementBell class="console-bell" />
-    <button type="button" class="console-mode flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+    <button v-if="customizable" type="button" class="console-mode flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
       :aria-label="switchLabel" :title="switchLabel" @click="toggleTheme">
       <Icon :name="isDark ? 'moon' : 'sun'" size="md" aria-hidden="true" />
     </button>

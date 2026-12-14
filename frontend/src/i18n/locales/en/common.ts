@@ -252,6 +252,8 @@ export default {
     themeColor: 'Theme Color',
     themeTideBlue: 'Tide Blue',
     themeInk: 'Ink',
+    useSiteAppearance: 'Use site defaults',
+    appearanceSaveFailed: 'Your selection is applied here but has not synced yet.',
     themeColorTemporary: 'Storage is unavailable; this color lasts for this page only.',
     collapse: 'Collapse',
     expand: 'Expand',

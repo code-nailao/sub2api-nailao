@@ -83,6 +83,17 @@ func (c *snapshotCache) Get(key string) (snapshotCacheEntry, bool) {
 	return entry, true
 }
 
+func (c *snapshotCache) pruneExpired() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	for key, entry := range c.items {
+		if now.After(entry.ExpiresAt) {
+			delete(c.items, key)
+		}
+	}
+}
+
 func (c *snapshotCache) Set(key string, payload any) snapshotCacheEntry {
 	if c == nil {
 		return snapshotCacheEntry{}

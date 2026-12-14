@@ -22,12 +22,12 @@ describe('intelligence embed boundary', () => {
     const bridge = createIntelligenceAppearanceBridge({
       getFrame: () => ({ contentWindow: target }) as unknown as HTMLIFrameElement,
       isEnabled: () => true,
-      getState: () => ({ color: 'yellow', mode: 'dark', isDark: true, storageAvailable: false }),
+      getState: () => ({ color: 'yellow', mode: 'dark', neutral: 'graphite', isDark: true, storageAvailable: false }),
     })
     bridge.receive({ origin: 'https://evil.example', source: target, data: { type: 'sources:intelligence-appearance-ready' } } as unknown as MessageEvent)
     bridge.receive({ origin: window.location.origin, source: {}, data: { type: 'sources:intelligence-appearance-ready' } } as MessageEvent)
     expect(target.postMessage).not.toHaveBeenCalled()
     bridge.send()
-    expect(target.postMessage).toHaveBeenCalledWith({ type: 'sources:intelligence-appearance', color: 'yellow', mode: 'dark' }, window.location.origin)
+    expect(target.postMessage).toHaveBeenCalledWith({ type: 'sources:intelligence-appearance', color: 'yellow', mode: 'dark', neutral: 'graphite' }, window.location.origin)
   })
 })

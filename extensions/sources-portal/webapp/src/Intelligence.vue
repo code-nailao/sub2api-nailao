@@ -350,8 +350,8 @@ onBeforeUnmount(()=>{clearTimeout(pollTimer);document.removeEventListener('visib
     </defs></svg>
     <header v-if="!embedded" class="app-header">
       <div class="page-identity"><h1>智商测试</h1><p>持续观察各分组的模型表现</p></div>
-      <div class="header-actions"><a href="/">Sources Code</a><button class="secondary-button" :aria-expanded="appearanceOpen" @click="appearanceOpen=!appearanceOpen">外观</button></div>
-      <div v-if="appearanceOpen" class="appearance-panel">
+      <div class="header-actions"><a href="/">Sources Code</a><button v-if="appearanceState.customizable !== false" class="secondary-button" :aria-expanded="appearanceOpen" @click="appearanceOpen=!appearanceOpen">外观</button></div>
+      <div v-if="appearanceOpen && appearanceState.customizable !== false" class="appearance-panel">
         <div class="mode-options"><button v-for="m in (['light','dark','system'] as const)" :key="m" :aria-pressed="appearanceState.mode===m" @click="setMode(m)">{{ ({light:'亮色',dark:'暗色',system:'跟随系统'})[m] }}</button></div>
         <div class="palette-options"><button v-for="p in palettes" :key="p.key" :aria-label="p.name" :aria-pressed="appearanceState.color===p.key" :title="p.name" :style="{backgroundColor:p.colors[500]}" @click="setColor(p.key)"><span v-if="appearanceState.color===p.key">✓</span></button></div>
         <p v-if="!appearanceState.storageAvailable" class="muted">当前外观仅本次有效。</p>

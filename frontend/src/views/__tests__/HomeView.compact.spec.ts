@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
+import { appearance, disposeAppearance } from '../../../../extensions/sources-brand/appearance'
 
 const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
@@ -95,6 +96,33 @@ describe('HomeView compact mode', () => {
 
     expect(wrapper.get('iframe').attributes('src')).toBe('https://example.com/home')
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
+  })
+
+  it('accepts explicit valid mode selections only from the current same-origin home frame', () => {
+    disposeAppearance()
+    const changed = vi.fn()
+    appearance().onChange(changed)
+    const wrapper = mountHome({ home_content: `${location.origin}/brand-home` })
+    const frame = wrapper.get('iframe').element as HTMLIFrameElement
+    const source = frame.contentWindow ?? window
+    if (!frame.contentWindow) Object.defineProperty(frame, 'contentWindow', { value: source })
+    const receive = (mode: string, origin = location.origin, sender: Window | null = source) => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin, source: sender, data: { type: 'sources:home-mode', mode },
+      }))
+    }
+    receive('dark', 'https://example.com')
+    receive('dark', location.origin, null)
+    receive('invalid')
+    expect(changed).not.toHaveBeenCalled()
+    receive('system')
+    expect(changed).toHaveBeenCalledWith({ mode: 'system' })
+    frame.src = 'https://example.com/home'
+    receive('light')
+    wrapper.unmount()
+    receive('dark')
+    expect(changed).toHaveBeenCalledOnce()
+    disposeAppearance()
   })
 
   it('treats whitespace-only custom content as empty and selects compact mode', () => {

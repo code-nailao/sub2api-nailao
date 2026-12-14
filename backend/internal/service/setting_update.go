@@ -357,7 +357,6 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 		return nil, fmt.Errorf("marshal table page size options: %w", err)
 	}
 	updates[SettingKeyTablePageSizeOptions] = string(tablePageSizeOptionsJSON)
-	updates[SettingKeyCustomMenuItems] = settings.CustomMenuItems
 	updates[SettingKeyCustomEndpoints] = settings.CustomEndpoints
 
 	// 默认配置
@@ -457,8 +456,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyPluginManagementEnabled] = strconv.FormatBool(settings.PluginManagementEnabled)
 	updates[SettingKeyKeyRecommendedGroupIDs] = FormatKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs)
 	updates[SettingKeyKeyRecommendedLabel] = NormalizeKeyRecommendedLabel(settings.KeyRecommendedLabel)
-	updates[SettingKeyBillingMenuOrder] = strings.Join(NormalizeBillingMenuOrder(settings.BillingMenuOrder), ",")
-	if err := addConsoleCornerRadiusUpdate(updates, settings.ConsoleCornerRadius); err != nil {
+	if err := addConsoleSettingsUpdates(updates, settings); err != nil {
 		return nil, err
 	}
 

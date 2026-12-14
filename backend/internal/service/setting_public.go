@@ -243,6 +243,11 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyKeyRecommendedLabel,
 		SettingKeyBillingMenuOrder,
 		SettingKeyConsoleCornerRadius,
+		SettingKeyConsoleThemeColor,
+		SettingKeyConsoleThemeNeutral,
+		SettingKeyConsoleThemeMode,
+		SettingKeyConsoleThemeCustomizable,
+		SettingKeyUserSidebarOrder,
 		SettingKeyPluginManagementEnabled,
 		SettingKeyAffiliateEnabled,
 		SettingKeyRiskControlEnabled,
@@ -382,6 +387,12 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		KeyRecommendedLabel:    NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel]),
 		BillingMenuOrder:       NormalizeBillingMenuOrder(strings.Split(settings[SettingKeyBillingMenuOrder], ",")),
 		ConsoleCornerRadius:    parseConsoleCornerRadius(settings[SettingKeyConsoleCornerRadius]),
+
+		ConsoleThemeColor:        parseConsoleThemeColor(settings[SettingKeyConsoleThemeColor]),
+		ConsoleThemeNeutral:      parseConsoleThemeNeutral(settings[SettingKeyConsoleThemeNeutral]),
+		ConsoleThemeMode:         parseConsoleThemeMode(settings[SettingKeyConsoleThemeMode]),
+		ConsoleThemeCustomizable: !isFalseSettingValue(settings[SettingKeyConsoleThemeCustomizable]),
+		UserSidebarOrder:         parseSidebarOrder(settings, SettingKeyUserSidebarOrder, true),
 
 		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
 
@@ -678,6 +689,12 @@ type PublicSettingsInjectionPayload struct {
 	KeyRecommendedLabel    string   `json:"key_recommended_label"`
 	BillingMenuOrder       []string `json:"billing_menu_order"`
 	ConsoleCornerRadius    int      `json:"console_corner_radius"`
+
+	ConsoleThemeColor        string       `json:"console_theme_color"`
+	ConsoleThemeNeutral      string       `json:"console_theme_neutral"`
+	ConsoleThemeMode         string       `json:"console_theme_mode"`
+	ConsoleThemeCustomizable bool         `json:"console_theme_customizable"`
+	UserSidebarOrder         SidebarOrder `json:"user_sidebar_order"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -764,6 +781,11 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		KeyRecommendedLabel:                  settings.KeyRecommendedLabel,
 		BillingMenuOrder:                     settings.BillingMenuOrder,
 		ConsoleCornerRadius:                  settings.ConsoleCornerRadius,
+		ConsoleThemeColor:                    settings.ConsoleThemeColor,
+		ConsoleThemeNeutral:                  settings.ConsoleThemeNeutral,
+		ConsoleThemeMode:                     settings.ConsoleThemeMode,
+		ConsoleThemeCustomizable:             settings.ConsoleThemeCustomizable,
+		UserSidebarOrder:                     settings.UserSidebarOrder,
 		AffiliateEnabled:                     settings.AffiliateEnabled,
 		RiskControlEnabled:                   settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:           settings.AllowUserViewErrorRequests,

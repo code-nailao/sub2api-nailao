@@ -406,6 +406,13 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		BillingMenuOrder:        settings.BillingMenuOrder,
 		ConsoleCornerRadius:     settings.ConsoleCornerRadius,
 
+		ConsoleThemeColor:        settings.ConsoleThemeColor,
+		ConsoleThemeNeutral:      settings.ConsoleThemeNeutral,
+		ConsoleThemeMode:         settings.ConsoleThemeMode,
+		ConsoleThemeCustomizable: settings.ConsoleThemeCustomizable,
+		UserSidebarOrder:         settings.UserSidebarOrder,
+		AdminSidebarOrder:        settings.AdminSidebarOrder,
+
 		AffiliateEnabled: settings.AffiliateEnabled,
 
 		AccountSchedulingThresholds: settings.AccountSchedulingThresholds,

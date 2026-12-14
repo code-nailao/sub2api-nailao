@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../client'
 import {
   getModelStats,
+  getSiteActivity,
   getSnapshotV2,
   getStats,
   getUsageTrend,
@@ -33,6 +34,12 @@ describe('admin dashboard request timeout', () => {
       signal,
       timeout: 120_000
     })
+  })
+
+  it('loads the unfiltered site calendar through its own bounded endpoint', async () => {
+    const { signal } = new AbortController()
+    await getSiteActivity(signal)
+    expect(apiClient.get).toHaveBeenCalledWith('/admin/dashboard/activity', { signal, timeout: 8000 })
   })
 
   it('leaves the overview and the shared client on the default timeout', async () => {

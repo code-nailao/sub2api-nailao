@@ -44,9 +44,5 @@ func (s *SettingService) UpdateConsoleCornerRadius(ctx context.Context, radius i
 	if err := addConsoleCornerRadiusUpdate(updates, radius); err != nil {
 		return err
 	}
-	if err := s.settingRepo.SetMultiple(ctx, updates); err != nil {
-		return err
-	}
-	s.invalidatePublicSettingsCache()
-	return nil
+	return s.saveConsoleSettings(ctx, updates)
 }

@@ -252,6 +252,8 @@ export default {
     themeColor: '主题色',
     themeTideBlue: '潮汐蓝',
     themeInk: '墨黑',
+    useSiteAppearance: '恢复站点默认',
+    appearanceSaveFailed: '偏好尚未同步，已在当前页面应用。',
     themeColorTemporary: '浏览器未允许保存，当前配色仅本次有效。',
     collapse: '收起',
     expand: '展开',

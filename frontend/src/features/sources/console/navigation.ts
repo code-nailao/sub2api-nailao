@@ -1,4 +1,4 @@
-import type { CustomMenuItem } from '@/types'
+import type { CustomMenuItem, SidebarOrder } from '@/types'
 import { isStudioPage, isCanvasPage } from '@/utils/studio-embed'
 import { isIntelligencePage } from '@/utils/intelligence-embed'
 import { isWelfareEntry } from '@/utils/welfare-embed'
@@ -6,24 +6,28 @@ import { isWelfareEntry } from '@/utils/welfare-embed'
 const defaultBilling = ['purchase', 'vouchers', 'redeem', 'orders'] as const
 type BillingSlot = typeof defaultBilling[number]
 
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter(item => typeof item === 'string') : []
+}
+
 export function billingOrder(saved?: string[]): BillingSlot[] {
-  const valid = (saved ?? []).filter((slot): slot is BillingSlot => defaultBilling.some(item => item === slot))
+  const valid = strings(saved).map(slot => slot.trim())
+    .filter((slot): slot is BillingSlot => defaultBilling.some(item => item === slot))
   return [...new Set([...valid, ...defaultBilling])]
 }
 
-const sections = {
-  workspace: ['/dashboard', '/keys', '/usage', '/settings/mcp', '/model-plaza', '/monitor', 'intelligence'],
-  tools: ['studio', 'canvas'],
-  billing: [] as string[],
-  personal: ['welfare', '/affiliate', '/profile'],
-  more: [],
+export function sidebarCustomItems(items: CustomMenuItem[] | undefined, role: CustomMenuItem['visibility']) {
+  if (!Array.isArray(items)) return []
+  return items.filter(item => item?.visibility === role && typeof item.id === 'string' &&
+    /^[a-zA-Z0-9_-]{1,32}$/.test(item.id) && typeof item.label === 'string')
+    .sort((a, b) => a.sort_order - b.sort_order)
 }
 
 export function isVoucherShop(item: CustomMenuItem) {
   return item.visibility === 'user' && /^(兑换码购买|购买兑换码|buy redemption codes?)/i.test(item.label.trim())
 }
 
-function destination(item: CustomMenuItem, origin: string) {
+export function customMenuDestination(item: CustomMenuItem, origin: string) {
   if (!item.page_slug) {
     if (isStudioPage(item.url, origin)) return 'studio'
     if (isCanvasPage(item.url, origin)) return 'canvas'
@@ -35,27 +39,75 @@ function destination(item: CustomMenuItem, origin: string) {
   return 'other'
 }
 
-/** Group only the links that survived the native permission and feature checks. */
-export function userSections<T extends { path: string }>(items: T[], custom: CustomMenuItem[], origin: string, savedOrder?: string[]) {
-  const destinations = new Map(custom.map(item => [`/custom/${item.id}`, destination(item, origin)]))
-  const ranked = items.map(item => ({ item, key: destinations.get(item.path) ?? item.path.split('?')[0] }))
-  const billing = billingOrder(savedOrder).map(slot => slot === 'vouchers' ? slot : `/${slot}`)
-  const ordered = { ...sections, billing: [...billing, '/subscriptions'] }
-  const known = Object.values(ordered).flat()
-  return Object.entries(ordered).map(([name, order]) => ({
-    name,
-    items: (name === 'more'
-      ? ranked.filter(({ key }) => !known.includes(key))
-      : order.flatMap(route => ranked.filter(({ key }) => route === key))
-    ).map(({ item }) => item),
-  })).filter(section => section.items.length)
+type Link = { path: string }
+type Section<T> = { name: string; items: T[] }
+const pathKey = (item: Link) => item.path.split('?')[0]
+
+// Consume each matching key once. The original link (including its query, icon
+// and feature metadata) always comes from the caller, never the saved settings.
+function take<T>(available: Map<string, T>, keys: string[]): T[] {
+  const result: T[] = []
+  for (const key of keys) {
+    const item = available.get(key)
+    if (item === undefined) continue
+    available.delete(key)
+    result.push(item)
+  }
+  return result
+}
+
+function applyOrder<T extends Link>(defaults: Section<T>[], order?: SidebarOrder, includeEmpty = false) {
+  const groups = new Map(defaults.map(section => [section.name, section]))
+  const sorted = [...take(groups, strings(order?.sections)), ...groups.values()]
+  const available = new Map<string, T>()
+  for (const { items } of defaults) {
+    for (const item of items) {
+      const key = pathKey(item)
+      if (!available.has(key)) available.set(key, item)
+    }
+  }
+  // Reserve all explicit moves before filling gaps, including moves into a
+  // later or originally empty section. New links retain their default group.
+  const sections = sorted.map(({ name }) => ({ name, items: take(available, strings(order?.items?.[name])) }))
+  sections.forEach((section, index) => {
+    section.items.push(...take(available, sorted[index].items.map(pathKey)))
+  })
+  return includeEmpty ? sections : sections.filter(section => section.items.length)
+}
+
+function groupLinks<T extends Link>(items: T[], groups: Record<string, string[]>, more: string, key: (item: T) => string) {
+  const slots = new Map(Object.values(groups).flat().map(path => [path, [] as T[]]))
+  const unmatched: T[] = []
+  for (const item of items) {
+    const bucket = slots.get(key(item)) ?? unmatched
+    bucket.push(item)
+  }
+  const sections = Object.entries(groups).map(([name, paths]) => ({
+    name, items: paths.flatMap(path => slots.get(path) ?? []),
+  }))
+  sections.push({ name: more, items: unmatched })
+  return sections
+}
+
+/** Only reorder links that survived the native permission and feature checks. */
+export function userSections<T extends Link>(
+  items: T[], custom: CustomMenuItem[], origin: string, savedBilling?: string[], order?: SidebarOrder, includeEmpty = false,
+) {
+  const destinations = new Map(custom.map(item => [`/custom/${item.id}`, customMenuDestination(item, origin)]))
+  const billing = billingOrder(savedBilling).map(slot => slot === 'vouchers' ? slot : `/${slot}`)
+  const defaults = groupLinks(items, {
+    workspace: ['/dashboard', '/keys', '/usage', '/settings/mcp', '/model-plaza', '/monitor', 'intelligence'],
+    tools: ['studio', 'canvas'],
+    billing: [...billing, '/subscriptions'],
+    personal: ['welfare', '/affiliate', '/profile'],
+  }, 'more', item => destinations.get(pathKey(item)) ?? pathKey(item))
+  return applyOrder(defaults, order, includeEmpty)
 }
 
 export function formatHeaderMoney(value: number) {
   return Number.isFinite(value) ? `$${value.toFixed(2)}` : '$0.00'
 }
 
-// Only order entries supplied by the role and feature filters. New routes stay discoverable.
 const adminOrder = {
   adminCore: ['/admin/dashboard', '/admin/ops', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/keys', '/settings/mcp', '/admin/settings'],
   adminResources: ['/admin/channels', '/admin/upstream-balances', '/admin/image-tasks', '/admin/proxies'],
@@ -63,11 +115,13 @@ const adminOrder = {
   adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/plugins'],
 }
 
-export function adminSections<T extends { path: string }>(visible: T[]) {
-  const known = new Set(Object.values(adminOrder).flat())
-  const sections = Object.entries(adminOrder).map(([name, paths]) => ({
-    name, items: paths.flatMap(path => visible.filter(item => item.path === path)),
-  }))
-  sections.push({ name: 'adminMore', items: visible.filter(item => !known.has(item.path)) })
-  return sections.filter(section => section.items.length > 0)
+export function adminSections<T extends Link & { children?: Link[] }>(visible: T[], order?: SidebarOrder, includeEmpty = false) {
+  const items = visible.map(item => {
+    if (!item.children) return item
+    // Each parent owns its own key space. /admin/orders is also one of its children.
+    const children = new Map(item.children.map(child => [pathKey(child), child]))
+    const first = take(children, strings(order?.children?.[pathKey(item)]))
+    return { ...item, children: [...first, ...children.values()] }
+  })
+  return applyOrder(groupLinks(items, adminOrder, 'adminMore', pathKey), order, includeEmpty)
 }

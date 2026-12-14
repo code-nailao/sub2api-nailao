@@ -1,20 +1,7 @@
-/* Signed-in controls (including body portals) and embedded tools share these colors.
-   Do not apply them to login, public home or unrelated Portal pages. */
-.dark body:is(:has(.sources-console), .console-embed) {
-  --console-neutral-950: 9 11 14;
-  --console-neutral-900: 17 20 24;
-  --console-neutral-800: 28 32 38;
-  --console-neutral-700: 40 45 53;
-  --console-neutral-600: 57 63 73;
-  --console-neutral-500: 117 127 142;
-  --console-neutral-400: 161 169 181;
-  --console-neutral-300: 197 204 214;
-  --console-neutral-200: 214 220 229;
-  --console-neutral-100: 237 240 245;
-  --console-neutral-50: 248 249 251;
-}
-
-body:is(:has(.sources-console), .console-embed) {
+/* One set of surfaces for the console, its overlays, embedded tools and the
+   isolated settings samples. The first paint uses these same variables. */
+body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample {
   --console-page: #f6f7f9;
   --console-rail: #f2f4f7;
   --console-line: #e1e5eb;
@@ -27,7 +14,71 @@ body:is(:has(.sources-console), .console-embed) {
   --console-text: #404957;
   --console-summary: var(--console-surface);
 }
-.dark body:is(:has(.sources-console), .console-embed) {
+html[data-theme-neutral="neutral"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-neutral="neutral"] {
+  --console-page: #fafafa;
+  --console-rail: #fafafa;
+  --console-line: #ebebeb;
+  --console-soft: #f2f2f2;
+  --console-hover: #f0f0f0;
+  --console-selected: #ebebeb;
+  --console-muted: #666;
+  --console-strong: #171717;
+  --console-text: #404040;
+}
+html[data-theme-neutral="cool"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-neutral="cool"] {
+  --console-page: #f3f6fc;
+  --console-rail: #edf2fa;
+  --console-line: #dce4f2;
+  --console-soft: #edf2fb;
+  --console-hover: #e7edf8;
+  --console-selected: #dce6f6;
+  --console-muted: #586a86;
+  --console-strong: #17243d;
+  --console-text: #364966;
+}
+html[data-theme-neutral="graphite"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-neutral="graphite"] {
+  --console-page: #f1f2f4;
+  --console-rail: #e9eaed;
+  --console-line: #dadce1;
+  --console-surface: #fdfdfe;
+  --console-soft: #eeeff2;
+  --console-hover: #e3e5ea;
+  --console-selected: #d9dce3;
+  --console-muted: #5e626e;
+  --console-strong: #191a21;
+  --console-text: #393d46;
+}
+html[data-theme-neutral="warm"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-neutral="warm"] {
+  --console-page: #f7f5f1;
+  --console-rail: #f2efe9;
+  --console-line: #e5dfd5;
+  --console-surface: #fffefa;
+  --console-soft: #f4f1ec;
+  --console-hover: #ece8e1;
+  --console-selected: #e5ded4;
+  --console-muted: #70675e;
+  --console-strong: #28231e;
+  --console-text: #4d453c;
+}
+
+/* Keep dark utility classes and semantic surfaces on the same scale. */
+html.dark body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-mode="dark"] {
+  --console-neutral-950: 9 11 14;
+  --console-neutral-900: 17 20 24;
+  --console-neutral-800: 28 32 38;
+  --console-neutral-700: 40 45 53;
+  --console-neutral-600: 57 63 73;
+  --console-neutral-500: 117 127 142;
+  --console-neutral-400: 161 169 181;
+  --console-neutral-300: 197 204 214;
+  --console-neutral-200: 214 220 229;
+  --console-neutral-100: 237 240 245;
+  --console-neutral-50: 248 249 251;
   --console-page: rgb(var(--console-neutral-950));
   --console-rail: #0d1014;
   --console-text: rgb(var(--console-neutral-300));
@@ -39,21 +90,8 @@ body:is(:has(.sources-console), .console-embed) {
   --console-muted: rgb(var(--console-neutral-400));
   --console-strong: rgb(var(--console-neutral-100));
 }
-
-/* Ink uses neutral surfaces, including overlays rendered outside the layout. */
-html[data-theme-color="ink"] body:is(:has(.sources-console), .console-embed) {
-  --console-page: #fafafa;
-  --console-rail: #fafafa;
-  --console-surface: #fff;
-  --console-line: #ebebeb;
-  --console-soft: #f2f2f2;
-  --console-hover: #f0f0f0;
-  --console-selected: #ebebeb;
-  --console-muted: #666;
-  --console-strong: #171717;
-  --console-text: #404040;
-}
-html.dark[data-theme-color="ink"] body:is(:has(.sources-console), .console-embed) {
+html.dark[data-theme-neutral="neutral"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-mode="dark"][data-neutral="neutral"] {
   --console-neutral-950: 0 0 0;
   --console-neutral-900: 10 10 10;
   --console-neutral-800: 26 26 26;
@@ -65,16 +103,72 @@ html.dark[data-theme-color="ink"] body:is(:has(.sources-console), .console-embed
   --console-neutral-200: 222 222 222;
   --console-neutral-100: 237 237 237;
   --console-neutral-50: 250 250 250;
-  --console-page: #000;
   --console-rail: #0a0a0a;
-  --console-surface: #0a0a0a;
-  --console-line: #292929;
-  --console-soft: #1a1a1a;
   --console-hover: #1f1f1f;
   --console-selected: #272727;
-  --console-muted: #a1a1a1;
-  --console-strong: #ededed;
-  --console-text: #ccc;
+}
+html.dark[data-theme-neutral="cool"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-mode="dark"][data-neutral="cool"] {
+  --console-neutral-950: 8 13 23;
+  --console-neutral-900: 15 22 36;
+  --console-neutral-800: 25 35 54;
+  --console-neutral-700: 38 50 72;
+  --console-neutral-600: 54 69 94;
+  --console-neutral-500: 110 129 157;
+  --console-neutral-400: 157 175 201;
+  --console-neutral-300: 192 207 227;
+  --console-neutral-200: 213 224 241;
+  --console-neutral-100: 235 242 252;
+  --console-neutral-50: 247 250 255;
+  --console-rail: #0b1220;
+  --console-hover: #172133;
+  --console-selected: #202e46;
+}
+html.dark[data-theme-neutral="graphite"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-mode="dark"][data-neutral="graphite"] {
+  --console-neutral-950: 17 18 21;
+  --console-neutral-900: 25 26 31;
+  --console-neutral-800: 35 37 43;
+  --console-neutral-700: 49 51 59;
+  --console-neutral-600: 68 70 80;
+  --console-neutral-500: 128 130 142;
+  --console-neutral-400: 171 173 184;
+  --console-neutral-300: 204 206 214;
+  --console-neutral-200: 222 223 230;
+  --console-neutral-100: 240 241 245;
+  --console-neutral-50: 250 250 252;
+  --console-rail: #15161a;
+  --console-hover: #212228;
+  --console-selected: #2c2e36;
+}
+html.dark[data-theme-neutral="warm"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+.console-sample[data-mode="dark"][data-neutral="warm"] {
+  --console-neutral-950: 17 15 13;
+  --console-neutral-900: 26 23 20;
+  --console-neutral-800: 39 35 30;
+  --console-neutral-700: 53 48 42;
+  --console-neutral-600: 77 70 62;
+  --console-neutral-500: 139 129 116;
+  --console-neutral-400: 182 171 157;
+  --console-neutral-300: 215 206 195;
+  --console-neutral-200: 231 225 216;
+  --console-neutral-100: 246 241 233;
+  --console-neutral-50: 253 251 247;
+  --console-rail: #151310;
+  --console-hover: #25211d;
+  --console-selected: #302a24;
+}
+
+/* Retain the sand accent on warm dark surfaces without changing the legacy
+   palette or its automatic appearance on other installations. */
+html.dark[data-theme-neutral="warm"][data-theme-color="warm-natural"] body:is(:has(.sources-console), .console-embed) {
+  --color-primary-400: var(--color-primary-500);
+  --color-primary-400-rgb: var(--color-primary-500-rgb);
+  --color-primary-400-contrast: var(--color-primary-500-contrast);
+}
+
+/* Ink actions remain legible on any neutral background. */
+html.dark[data-theme-color="ink"] body:is(:has(.sources-console), .console-embed) {
   --sources-button-from: #ededed;
   --sources-button-foreground: #171717;
   --sources-button-hover-from: #ccc;

@@ -208,7 +208,22 @@ export interface LoginAgreementDocument {
   content_md: string
 }
 
-export interface PublicSettings {
+/** Presentation order only. The server never grants access from this list. */
+export interface SidebarOrder {
+  sections?: string[]
+  items?: Record<string, string[]>
+  children?: Record<string, string[]>
+}
+
+export interface ConsolePreferences {
+  console_theme_color?: string
+  console_theme_neutral?: string
+  console_theme_mode?: 'system' | 'light' | 'dark'
+  console_theme_customizable?: boolean
+  user_sidebar_order?: SidebarOrder
+}
+
+export interface PublicSettings extends ConsolePreferences {
   registration_enabled: boolean
   email_verify_enabled: boolean
   force_email_on_third_party_signup: boolean

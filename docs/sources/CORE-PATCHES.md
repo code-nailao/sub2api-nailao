@@ -98,15 +98,17 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `types/index.ts`、`stores/app.ts`、`api/admin/settings.ts`、`i18n/locales/{zh,en}/dashboard.ts`、`i18n/locales/{zh,en}/admin/settings.ts`：类型、默认值和文案。
 - 不改 `/groups/available`、分组可见与授权、密钥绑定校验、网关和计费；无数据库迁移，不改 Ent。
 
-### 品牌与本地主题
+### 品牌与账号主题
 
-标签：`brand_build`、`brand_palette`、`local_theme_preferences`。
+`brand_build`、`brand_palette`、`local_theme_preferences` 关联共享色板、浏览器缓存与同源同步。`console_appearance_preferences` 关联站点默认外观、普通用户个性化开关与登录用户偏好。`console_theme_presets` 关联主题预设、站点中性色和独立的深浅预览。预设复用站点主题色，额外保存中性色枚举，首屏和嵌入页面共用控制台的配色。管理员设置沿用原有权限、审计和公开设置注入。个人偏好复用已有用户鉴权，仅在独立新增的 `sources_user_appearance` 表按账号保存主题色与明暗模式。详见 [主题偏好](THEME-PREFERENCES.md)。
 
-`extensions/sources-brand/tokens.mjs` 提供潮汐蓝、墨黑和原有八套色板及 CSS 变量，`appearance.ts` 管理本地偏好与同源同步；Vue 订阅层和侧栏选择器在 `features/sources/`，原组件只保留小挂接。色板由浏览器保存。详见 [THEME-PREFERENCES](THEME-PREFERENCES.md)。
+### 侧栏与搜索顺序
+
+`console_sidebar_order` 关联用户和管理区的分组、内置菜单、自定义项与二级菜单排序。`SidebarOrderEditor.vue` 替代原账单排序弹窗，继续兼容原四项顺序。公开设置不包含管理区顺序。前端只对权限和开关过滤后留下的入口排序，搜索和侧栏使用同一结果。外观页只提交变动字段，复用已有自定义链接校验。详见 [侧边栏排序](THEME-PREFERENCES.md#侧边栏排序)。
 
 ### 控制台圆角
 
-标签 `console_corner_radius` 关联管理员通用设置、公开设置和 HTML 注入。`sources_console_corner_radius.go` 校验像素值，独立更新时仅写该设置。`ConsoleCornerRadius.vue` 提供局部预览，和布局共用 `consoleCornerSizes` 换算卡片、标准控件、紧凑控件与内层选项的圆角。`useConsoleCorners.ts` 在控制台内应用卡片、控件和内层圆角，福利入口通过原外观消息同步。详见 [控制台圆角](THEME-PREFERENCES.md#控制台圆角)。
+标签 `console_corner_radius` 关联管理员外观与导航设置、公开设置和 HTML 注入。`sources_console_corner_radius.go` 校验像素值，独立更新时仅写该设置。`ConsoleCornerRadius.vue` 提供局部预览，和布局共用 `consoleCornerSizes` 换算卡片、标准控件、紧凑控件与内层选项的圆角。`useConsoleCorners.ts` 在控制台内应用卡片、控件和内层圆角，福利入口通过原外观消息同步。详见 [控制台圆角](THEME-PREFERENCES.md#控制台圆角)。
 
 ### 管理端列表操作
 
@@ -116,7 +118,11 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 标签：`user_console_navigation_and_keys`、`admin_console_navigation`、`console_metric_layout`、`user_dashboard_overview`。
 
-`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`BalanceLights.vue` 为侧栏余额和顶栏钱包共用呼吸、沿边流光和切回标签页的迎宾光，站内切换沿用动效时间基准。路由即时定位新页面和历史坐标。`features/sources/console/metrics/` 提供统计网格和延迟占位，表格、账号用量和运维概览沿用相同的占位样式。用户使用记录分为明细、按权限可见的错误请求和分析。分布图按容器宽度排列图表与明细。管理员仪表盘保留费用悬停提示，运维筛选区分平台和分组。仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
+`AppHeader.vue` 将账户菜单挂到 `AppSidebar.vue` 的底部，窄屏抽屉与桌面侧栏共用入口。`BalanceLights.vue` 为侧栏余额和顶栏钱包共用呼吸、沿边流光和切回标签页的迎宾光，站内切换沿用动效时间基准。路由即时定位新页面和历史坐标。`features/sources/console/metrics/` 提供统计网格和延迟占位，表格、账号用量和运维概览沿用相同的占位样式。用户使用记录恢复原版图表和明细布局，筛选始终显示，并保留按权限可见的错误请求。分布图按容器宽度排列图表与明细。管理员仪表盘保留费用悬停提示，运维筛选区分平台和分组。用户仪表盘活动点阵复用日趋势查询，按站点时区解释日期，历史浏览与年度摘要使用同一次读取。通用请求拦截器保留显式指定的统计时区。详见 [控制台外观与导航](THEME-PREFERENCES.md#控制台外观与导航)。
+
+`admin_dashboard_activity` 关联管理员全站活动和消费排行。`GET /api/v1/admin/dashboard/activity` 沿用 `dashboard.read` 权限，以站点当天为截止日期，最多读取 `usage_dashboard_daily` 的 730 个日期桶。按日期缓存两分钟，并发读取合并，查询超时三秒。聚合关闭、缺表或查询失败时仅报告活动不可用，不回查明细或触发回填。模型消费和模型分布共用已加载的模型统计，切换至用户消费榜时才读取对应结果。排行榜继续使用原有按时间范围的统计与缓存。
+
+`admin_sidebar_metrics` 关联搜索下方的全站统计卡与 `SidebarSummary.vue`。管理员仪表盘通过 Vue 注入共享概览，其余页面从原有统计接口读取两个计数。仅在侧栏展开且页面可见时定时刷新。用户余额卡与管理员卡共用高光，点击反馈按目标地址分别延续。
 
 ### 管理员用量缓存列
 

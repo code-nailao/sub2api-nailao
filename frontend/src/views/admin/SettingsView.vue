@@ -6736,9 +6736,23 @@
             </div>
           </div>
 
-          <ConsoleCornerRadius v-model="form.console_corner_radius" />
+        </div>
+        <!-- /Tab: General -->
 
-          <BillingMenuOrder v-model="form.billing_menu_order" />
+        <div v-show="activeTab === 'appearance'" class="space-y-6">
+          <SiteAppearance
+            v-model:color="form.console_theme_color"
+            v-model:neutral="form.console_theme_neutral"
+            v-model:mode="form.console_theme_mode"
+            v-model:customizable="form.console_theme_customizable"
+            v-model:radius="form.console_corner_radius"
+          />
+          <SidebarOrderEditor
+            v-model:user-order="form.user_sidebar_order"
+            v-model:admin-order="form.admin_sidebar_order"
+            v-model:billing-order="form.billing_menu_order"
+            :custom-menu-items="form.custom_menu_items"
+          />
 
           <!-- Custom Menu Items -->
           <div class="card">
@@ -6943,7 +6957,7 @@
             </div>
           </div>
 	        </div>
-	        <!-- /Tab: General -->
+        <!-- /Tab: Appearance -->
 
 	        <!-- Tab: Login Agreement -->
 	        <div v-show="activeTab === 'agreement'" class="space-y-6">
@@ -9126,6 +9140,7 @@ import type {
 } from "@/api/admin/settings";
 import type {
   AdminGroup,
+  SidebarOrder,
   LoginAgreementDocument,
   NotifyEmailEntry,
   Proxy,
@@ -9153,8 +9168,11 @@ import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
-import BillingMenuOrder from "@/features/sources/console/BillingMenuOrder.vue";
-import ConsoleCornerRadius from "@/features/sources/console/ConsoleCornerRadius.vue";
+import SidebarOrderEditor from "@/features/sources/console/SidebarOrderEditor.vue";
+import SiteAppearance from "@/features/sources/console/SiteAppearance.vue";
+import { normalizeNeutral, type ThemeNeutral } from "../../../../extensions/sources-brand/neutrals";
+import { DEFAULT_THEME_COLOR, resolvePalette, type ThemeColor } from "../../../../extensions/sources-brand/tokens.mjs";
+import { isColorMode } from "../../../../extensions/sources-brand/appearance";
 import {
   DEFAULT_CONSOLE_CORNER_RADIUS,
   normalizeConsoleCornerRadius,
@@ -9227,6 +9245,7 @@ const paymentMethodsHref = computed(() =>
 
 type SettingsTab =
   | "general"
+  | "appearance"
   | "agreement"
   | "features"
   | "security"
@@ -9235,10 +9254,13 @@ type SettingsTab =
   | "payment"
   | "email"
   | "backup";
-const activeTab = ref<SettingsTab>("general");
+const activeTab = ref<SettingsTab>(
+  new URLSearchParams(window.location.search).get("tab") === "appearance" ? "appearance" : "general",
+);
 const paymentPolicyRefresh = ref(0);
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
+  { key: "appearance" as SettingsTab, icon: "monitor" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
   { key: "features" as SettingsTab, icon: "bolt" as const },
   { key: "security" as SettingsTab, icon: "shield" as const },
@@ -9883,6 +9905,12 @@ type SettingsForm = Omit<
   | "wechat_connect_mobile_enabled"
   | "openai_oauth_scheduling_rate_multiplier"
 > & {
+  console_theme_color: ThemeColor;
+  console_theme_neutral: ThemeNeutral;
+  console_theme_mode: "light" | "dark" | "system";
+  console_theme_customizable: boolean;
+  user_sidebar_order: SidebarOrder;
+  admin_sidebar_order: SidebarOrder;
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
@@ -10015,6 +10043,12 @@ const form = reactive<SettingsForm>({
   payment_alipay_mobile_precreate_deep_link: false,
   table_default_page_size: tablePageSizeDefault,
   table_page_size_options: [10, 20, 50, 100],
+  console_theme_color: DEFAULT_THEME_COLOR,
+  console_theme_neutral: "auto",
+  console_theme_mode: "system",
+  console_theme_customizable: true,
+  user_sidebar_order: {},
+  admin_sidebar_order: {},
   console_corner_radius: DEFAULT_CONSOLE_CORNER_RADIUS,
   billing_menu_order: [],
   custom_menu_items: [] as Array<{
@@ -11218,6 +11252,42 @@ const claudeSyncedVersionLabel = computed(() => {
   });
 });
 
+// Keep these edits independent of the other settings tabs. In particular a
+// visual-only save must not submit billing, mail or authentication settings.
+function appearanceFields() {
+  return {
+    console_theme_color: form.console_theme_color,
+    console_theme_neutral: form.console_theme_neutral,
+    console_theme_mode: form.console_theme_mode,
+    console_theme_customizable: form.console_theme_customizable,
+    console_corner_radius: normalizeConsoleCornerRadius(form.console_corner_radius),
+    user_sidebar_order: form.user_sidebar_order,
+    admin_sidebar_order: form.admin_sidebar_order,
+    billing_menu_order: form.billing_menu_order,
+    custom_menu_items: form.custom_menu_items,
+  };
+}
+let savedAppearance: Record<string, unknown> = {};
+
+function changedAppearanceFields(): UpdateSettingsRequest {
+  return Object.fromEntries(Object.entries(appearanceFields()).filter(
+    ([key, value]) => JSON.stringify(value) !== JSON.stringify(savedAppearance[key]),
+  ));
+}
+
+function loadConsolePreferences(settings: SystemSettings) {
+  form.console_theme_color = resolvePalette(settings.console_theme_color).key;
+  form.console_theme_neutral = normalizeNeutral(settings.console_theme_neutral);
+  form.console_theme_mode = isColorMode(settings.console_theme_mode) ? settings.console_theme_mode : "system";
+  form.console_theme_customizable = settings.console_theme_customizable !== false;
+  form.user_sidebar_order = settings.user_sidebar_order ?? {};
+  form.admin_sidebar_order = settings.admin_sidebar_order ?? {};
+  form.console_corner_radius = normalizeConsoleCornerRadius(settings.console_corner_radius);
+  form.billing_menu_order = settings.billing_menu_order ?? [];
+  form.custom_menu_items = settings.custom_menu_items ?? [];
+  savedAppearance = JSON.parse(JSON.stringify(appearanceFields()));
+}
+
 async function loadSettings() {
   loading.value = true;
   loadFailed.value = false;
@@ -11231,7 +11301,7 @@ async function loadSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
-    form.console_corner_radius = normalizeConsoleCornerRadius(settings.console_corner_radius);
+    loadConsolePreferences(settings);
     form.payment_paused_usdt_networks = settings.payment_paused_usdt_networks ?? [];
     pausedUSDTNetworksDirty.value = false;
     // For this optional override, null explicitly selects per-account rates.
@@ -11498,8 +11568,21 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  if (saving.value || loadFailed.value) return;
   saving.value = true;
   try {
+    if (activeTab.value === "appearance") {
+      const changes = changedAppearanceFields();
+      if (Object.keys(changes).length) {
+        const updated = await settingsStepUp.run(() => adminAPI.settings.updateSettings(changes));
+        loadConsolePreferences(updated);
+        adminSettingsStore.setAdminSidebarOrderLocal(form.admin_sidebar_order);
+        await appStore.fetchPublicSettings(true);
+        await adminSettingsStore.fetch(true);
+      }
+      appStore.showSuccess(t("admin.settings.settingsSaved"));
+      return;
+    }
     const monitorDegradedSeconds = Number(form.channel_monitor_degraded_threshold_seconds);
     const monitorTimeoutSeconds = Number(form.channel_monitor_request_timeout_seconds);
     if (!Number.isInteger(monitorDegradedSeconds) || !Number.isInteger(monitorTimeoutSeconds) ||
@@ -11714,9 +11797,7 @@ async function saveSettings() {
       hide_ccs_import_button: form.hide_ccs_import_button,
       table_default_page_size: form.table_default_page_size,
       table_page_size_options: form.table_page_size_options,
-      console_corner_radius: normalizeConsoleCornerRadius(form.console_corner_radius),
-      billing_menu_order: form.billing_menu_order,
-      custom_menu_items: form.custom_menu_items,
+      ...changedAppearanceFields(),
       custom_endpoints: form.custom_endpoints,
       frontend_url: form.frontend_url,
       smtp_host: form.smtp_host,
@@ -12053,7 +12134,8 @@ async function saveSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
-    form.console_corner_radius = normalizeConsoleCornerRadius(updated.console_corner_radius);
+    loadConsolePreferences(updated);
+    adminSettingsStore.setAdminSidebarOrderLocal(form.admin_sidebar_order);
     form.payment_paused_usdt_networks = updated.payment_paused_usdt_networks ?? [];
     pausedUSDTNetworksDirty.value = false;
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {

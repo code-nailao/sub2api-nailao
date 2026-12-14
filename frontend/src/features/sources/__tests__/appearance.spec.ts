@@ -1,6 +1,6 @@
 import { spyOnStorage } from './storageSpy'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAppearance, disposeAppearance } from '../../../../../extensions/sources-brand/appearance'
+import { createAppearance, disposeAppearance, SITE_THEME_KEY } from '../../../../../extensions/sources-brand/appearance'
 import { palettes, variablesFor } from '../../../../../extensions/sources-brand/tokens.mjs'
 
 function storageEvent(key: string | null, area: Storage = localStorage) {
@@ -20,6 +20,7 @@ beforeEach(() => {
   document.documentElement.className = ''
   document.documentElement.removeAttribute('style')
   delete document.documentElement.dataset.themeColor
+  delete document.documentElement.dataset.themeNeutral
   darkSystem = false
   systemChange = undefined
   vi.stubGlobal('matchMedia', vi.fn(() => ({
@@ -36,6 +37,24 @@ describe('shared browser-local appearance', () => {
     expect(controller.state.color).toBe('tide-blue')
     expect(document.documentElement.dataset.themeColor).toBe('tide-blue')
     expect(localStorage.getItem('theme-color')).toBeNull()
+  })
+  it('preserves the legacy Ink mapping in automatic mode and respects explicit neutral changes from the site', () => {
+    controller = createAppearance(window)
+    expect(document.documentElement.dataset.themeNeutral).toBe('fog')
+    controller.setColor('ink')
+    expect(document.documentElement.dataset.themeNeutral).toBe('neutral')
+    controller.configure({ console_theme_neutral: 'fog' })
+    expect(document.documentElement.dataset.themeNeutral).toBe('fog')
+    controller.configure({ console_theme_neutral: 'unsupported' })
+    expect(document.documentElement.dataset.themeNeutral).toBe('neutral')
+    controller.configure({ console_theme_neutral: 'graphite' })
+    controller.dispose()
+    controller = createAppearance(window)
+    expect(document.documentElement.dataset.themeNeutral).toBe('graphite')
+    localStorage.setItem(SITE_THEME_KEY, JSON.stringify({ console_theme_neutral: 'warm' }))
+    storageEvent(SITE_THEME_KEY)
+    expect(document.documentElement.dataset.themeNeutral).toBe('warm')
+    expect(controller.choice).toEqual({ color: 'ink', mode: '' })
   })
   it.each(palettes)('keeps the legacy $key preference and all CSS variables', palette => {
     localStorage.setItem('theme-color', palette.key)
