@@ -10294,16 +10294,16 @@
         "responses_stream_terminal_id",
         "responses_ws_terminal_id"
       ],
-      "sha256": "30b5e356026f4e660de17484ff5854495a079d824347001dbc877d9b33bd4da9",
-      "reason": "Tracks nested lifecycle response IDs within a single HTTP stream, repairs missing canonical IDs and emits a non-resumable failure for ambiguous completions. Shares the same non-resumable error envelope with WebSocket turns. Checks completed output item identities and usage for stateless Codex clients. Uses the empty string to disable continuation or reports an incomplete protocol result on invalid output."
+      "sha256": "c8cdfd7fecd38e4ffec020f8254ec68a95c26573c3f584e6f82265bb9f294e29",
+      "reason": "Tracks nested lifecycle response IDs within a single HTTP stream, repairs missing canonical IDs and emits a non-resumable failure for ambiguous completions. Shares the same non-resumable error envelope with WebSocket turns. Checks completed output item identities and usage for stateless Codex clients. Uses the empty string to disable continuation or reports an incomplete protocol result on invalid output. Matches function and custom tool calls using the call ID, tool name, namespace and a digest of the input."
     },
     {
       "path": "backend/internal/service/sources_responses_stream_id_test.go",
       "features": [
         "responses_stream_terminal_id"
       ],
-      "sha256": "b26148ed0d72c1682aed78812e8547cfe60bac3067ab902d6e7a58ce1b9c0214",
-      "reason": "Checks final SSE bytes, continuation bindings, single dispatch and usage retention across normal, asynchronous and passthrough HTTP Responses streams. Verifies explicit opt-in, text and tool delivery, conflicting or missing identifiers, error cases and unchanged stateful behavior."
+      "sha256": "760f292faaff7b906eb9eca409d16c45743d98cef539287228d6cf08ebad2534",
+      "reason": "Checks final SSE bytes, continuation bindings, single dispatch and usage retention across normal, asynchronous and passthrough HTTP Responses streams. Verifies explicit opt-in, text and tool delivery, conflicting or missing identifiers, error cases and unchanged stateful behavior. Covers custom tool calls and rejects mismatched input, namespace and partial delivery."
     },
     {
       "path": "backend/internal/service/openai_gateway_response_flush_test.go",

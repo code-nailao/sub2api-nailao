@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -56,20 +57,42 @@ type sourcesResponsesStreamID struct {
 }
 
 // Retain only the identity of completed items, never their text or arguments.
-type sourcesCodexOutput struct{ kind, id, callID string }
+type sourcesCodexOutput struct {
+	kind, id, callID, name, namespace string
+	inputDigest                       [sha256.Size]byte
+}
 
 func sourcesCodexCompletedOutput(item gjson.Result) (sourcesCodexOutput, bool) {
 	key := sourcesCodexOutput{kind: item.Get("type").Str, id: item.Get("id").Str}
-	if key.id == "" || item.Get("status").Str != "completed" {
+	// A custom call carries free-form input and may omit status entirely.
+	status := item.Get("status")
+	if key.id == "" || (status.Str != "completed" && (key.kind != "custom_tool_call" || status.Exists())) {
 		return key, false
 	}
 	switch key.kind {
 	case "message":
 		return key, item.Get("role").Str == "assistant" && openAIResponsesMessageItemHasVisibleText(item)
-	case "function_call":
+	case "function_call", "custom_tool_call":
 		key.callID = item.Get("call_id").Str
-		args := item.Get("arguments").Str
-		return key, key.callID != "" && item.Get("name").Str != "" && gjson.Valid(args) && gjson.Parse(args).IsObject()
+		key.name = item.Get("name").Str
+		key.namespace = item.Get("namespace").Str
+		if key.callID == "" || key.name == "" {
+			return key, false
+		}
+		var input string
+		if key.kind == "custom_tool_call" {
+			input = item.Get("input").Str
+			if strings.TrimSpace(input) == "" {
+				return key, false
+			}
+		} else {
+			input = item.Get("arguments").Str
+			if !gjson.Valid(input) || !gjson.Parse(input).IsObject() {
+				return key, false
+			}
+		}
+		key.inputDigest = sha256.Sum256([]byte(input))
+		return key, true
 	}
 	return key, false
 }
@@ -129,6 +152,7 @@ func (s *sourcesResponsesStreamID) observe(eventType string, data []byte) {
 				key = sourcesCodexOutput{}
 			}
 			key.id, key.callID, key.kind = strings.Clone(key.id), strings.Clone(key.callID), strings.Clone(key.kind)
+			key.name, key.namespace = strings.Clone(key.name), strings.Clone(key.namespace)
 			s.done = append(s.done, key)
 		}
 	case "response.created", "response.queued", "response.in_progress":

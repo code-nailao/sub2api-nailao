@@ -122,6 +122,7 @@ func codexIDEvents(item string) (string, string) {
 func TestSourcesResponsesStatelessCodex(t *testing.T) {
 	done, end := codexIDEvents(codexIDMessage)
 	call, toolEnd := codexIDEvents(codexIDTool)
+	custom, customEnd := codexIDEvents(`{"type":"custom_tool_call","id":"ctc_done","namespace":"functions","name":"exec","input":"sample","call_id":"call_done"}`)
 	const base = `"store":false`
 	const ok = "response.completed"
 	const fail = "response.failed"
@@ -129,6 +130,11 @@ func TestSourcesResponsesStatelessCodex(t *testing.T) {
 	for _, tc := range []struct{ name, ua, fields, start, end, event, id string }{
 		{"message", codexIDUA, base, done, end, ok, ""},
 		{"tool", codexIDUA, base, call, toolEnd, ok, ""},
+		{"custom", codexIDUA, base, custom, customEnd, ok, ""},
+		{"custom-input-conflict", codexIDUA, base, custom, strings.Replace(customEnd, "sample", "different", 1), incomplete, ""},
+		{"custom-namespace-conflict", codexIDUA, base, custom, strings.Replace(customEnd, "functions", "other", 1), incomplete, ""},
+		{"custom-incomplete", codexIDUA, base, strings.Replace(custom, `"input"`, `"status":"in_progress","input"`, 1), customEnd, incomplete, ""},
+		{"custom-empty", codexIDUA, base, strings.Replace(custom, "sample", "", 1), strings.Replace(customEnd, "sample", "", 1), incomplete, ""},
 		{"repair", codexIDUA, base, wsIDStart, end, ok, "resp_real"},
 		{"conflict", codexIDUA, base, wsIDStart + "\n" + done, strings.Replace(end, `"status"`, `"id":"resp_other","status"`, 1), incomplete, ""},
 		{"wrong-type", codexIDUA, base, done, strings.Replace(end, `"status"`, `"id":42,"status"`, 1), incomplete, ""},
