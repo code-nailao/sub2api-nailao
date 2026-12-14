@@ -13,11 +13,12 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+const astraDisabledRejection = `{"error":{"type":"invalid_request_error","message":"invalid requested reasoning effort: request.reasoning.effort has invalid value \"disabled\""}}`
+
 func TestSourcesAstraPersistentRejection(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const request = `{"model":"gpt-6.3-astra","input":"test","stream":false,"reasoning":{"effort":"disabled"}}`
-	const disabled = `{"error":{"type":"invalid_request_error","message":"invalid requested reasoning effort: request.reasoning.effort has invalid value \"disabled\""}}`
-	const clock = `{"error":{"type":"invalid_request_error","message":"Unsupported tool type: clock"}}`
+	alias := strings.Replace(request, "gpt-6.3-astra", "public-alias", 1)
 	reject := func(body string) *http.Response {
 		return &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
 	}
@@ -25,12 +26,14 @@ func TestSourcesAstraPersistentRejection(t *testing.T) {
 		name, request, reply   string
 		oauth, stop, exhausted bool
 	}{
-		{"oauth", request, disabled, true, false, false},
-		{"api", strings.Replace(request, "gpt-6.3-astra", "public-alias", 1), clock, false, false, false},
-		{"bound", strings.Replace(request, `"input"`, `"previous_response_id":"resp_parent","input"`, 1), disabled, true, true, false},
-		{"bound-history", strings.Replace(request, `"input":"test"`, `"input":[{"role":"assistant","content":"prior"},{"role":"user","content":"test"}]`, 1), disabled, true, true, false},
-		{"exhausted", request, disabled, true, false, true},
-		{"other-error", request, strings.Replace(disabled, "invalid requested", "unrelated", 1), true, true, false},
+		{"oauth", request, astraDisabledRejection, true, false, false},
+		{"api", alias, astraDisabledRejection, false, false, false},
+		{"bound", strings.Replace(request, `"input"`, `"previous_response_id":"resp_parent","input"`, 1), astraDisabledRejection, true, true, false},
+		{"bound-history", strings.Replace(request, `"input":"test"`, `"input":[{"role":"assistant","content":"prior"},{"role":"user","content":"test"}]`, 1), astraDisabledRejection, true, true, false},
+		{"exhausted", request, astraDisabledRejection, true, false, true},
+		{"wrapped", alias, strings.Replace(astraDisabledRejection, `"message"`, `"code":"upstream_error","message"`, 1), false, true, false},
+		{"already-used", alias, strings.Replace(astraDisabledRejection, `{"error"`, `{"usage":{"output_tokens":1},"error"`, 1), false, true, false},
+		{"other-error", request, strings.Replace(astraDisabledRejection, "invalid requested", "unrelated", 1), true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			next := astra200()
@@ -56,6 +59,7 @@ func TestSourcesAstraPersistentRejection(t *testing.T) {
 			}
 			if tc.stop {
 				require.Len(t, ids, 1)
+				require.NotEqual(t, http.StatusOK, rec.Code)
 			} else {
 				require.Len(t, ids, 2)
 				require.NotEqual(t, ids[0], ids[1])
@@ -67,13 +71,9 @@ func TestSourcesAstraPersistentRejection(t *testing.T) {
 				require.Equal(t, 200, rec.Code)
 			}
 			for _, wire := range bodies {
-				if tc.oauth {
-					require.Equal(t, "disabled", gjson.GetBytes(wire, "reasoning.effort").Str)
-				} else {
-					require.Equal(t, "24h", gjson.GetBytes(wire, "reasoning.experimental.persistent.deadline").Str)
-					require.True(t, gjson.GetBytes(wire, `tools.#(type=="clock")`).Exists())
-					require.False(t, gjson.GetBytes(wire, "reasoning.effort").Exists())
-				}
+				require.Equal(t, "disabled", gjson.GetBytes(wire, "reasoning.effort").Str)
+				require.False(t, gjson.GetBytes(wire, "reasoning.experimental.persistent").Exists())
+				require.False(t, gjson.GetBytes(wire, `tools.#(type=="clock")`).Exists())
 			}
 		})
 	}
@@ -81,16 +81,15 @@ func TestSourcesAstraPersistentRejection(t *testing.T) {
 
 func TestSourcesAstraPersistentIncompleteOrBound(t *testing.T) {
 	const request = `{"model":"gpt-6.3-astra","input":"test","stream":true,"reasoning":{"effort":"disabled"}}`
-	const refusal = `{"error":{"type":"invalid_request_error","message":"invalid requested reasoning effort: request.reasoning.effort has invalid value \"disabled\""}}`
 	for _, mode := range []string{"incomplete", "project", "turn-state"} {
 		t.Run(mode, func(t *testing.T) {
-			response := &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(refusal))}
+			response := &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(astraDisabledRejection))}
 			up := newAstraProCapturedUpstream(response, astra200())
 			h := newOpenAIResponsesFailoverTestHandler(t, up)
 			c, rec := newAstraProFailoverContext(t, request)
 			switch mode {
 			case "incomplete":
-				response.ContentLength = int64(len(refusal) + 1)
+				response.ContentLength = int64(len(astraDisabledRejection) + 1)
 			case "project":
 				c.Request.Header.Set("OpenAI-Project", "fixture")
 			case "turn-state":
@@ -107,7 +106,6 @@ func TestSourcesAstraPersistentIncompleteOrBound(t *testing.T) {
 func TestSourcesAstraPersistentRetryRequiresCompatibleModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	template := `{"model":"public-alias","input":"test","reasoning":{"effort":"disabled"}}`
-	const clock = `{"error":{"type":"invalid_request_error","message":"Unsupported tool type: clock"}}`
 	for _, pass := range []bool{false, true} {
 		accounts := astraChatCompatibilityAccounts(true, true, true)
 		model := "public-alias"
@@ -120,7 +118,7 @@ func TestSourcesAstraPersistentRetryRequiresCompatibleModel(t *testing.T) {
 			accounts[i].Extra["openai_passthrough"] = pass && i != 1
 		}
 		accounts[1].Credentials["model_mapping"] = map[string]any{model: "gpt-6.2-astra"}
-		up := newAstraProCapturedUpstream(&http.Response{StatusCode: 400, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(clock))}, astra200())
+		up := newAstraProCapturedUpstream(&http.Response{StatusCode: 400, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(astraDisabledRejection))}, astra200())
 		h, _ := newSolToolsFailoverHandler(t, accounts, up)
 		h.maxAccountSwitches = 3
 		c, rec := newAstraProFailoverContext(t, body)
@@ -129,7 +127,8 @@ func TestSourcesAstraPersistentRetryRequiresCompatibleModel(t *testing.T) {
 		require.Equal(t, []int64{1, 3}, ids, "passthrough=%v, status=%v", pass, rec.Code)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		for _, wire := range bodies {
-			require.Equal(t, "24h", gjson.GetBytes(wire, "reasoning.experimental.persistent.deadline").Str)
+			require.Equal(t, "disabled", gjson.GetBytes(wire, "reasoning.effort").Str)
+			require.False(t, gjson.GetBytes(wire, `tools.#(type=="clock")`).Exists())
 			require.Equal(t, "gpt-6.3-astra", gjson.GetBytes(wire, "model").Str)
 		}
 	}
@@ -152,7 +151,8 @@ func TestSourcesAstraPersistentClockIsolation(t *testing.T) {
 	require.Equal(t, []int64{1, 2, 1, 2, 2, 1}, ids)
 	for i, wire := range bodies {
 		require.Len(t, gjson.GetBytes(wire, `tools.#(type=="clock")#`).Array(), 1)
-		require.Equal(t, i < 2 || i == 5, gjson.GetBytes(wire, "reasoning.experimental.persistent").Exists())
+		require.Equal(t, i < 2 || i == 5, gjson.GetBytes(wire, "reasoning.effort").Str == "disabled")
+		require.False(t, gjson.GetBytes(wire, "reasoning.experimental.persistent").Exists())
 	}
 	require.Empty(t, repo.errorIDs())
 	require.Empty(t, repo.rateLimitedAccountIDs())
@@ -162,8 +162,7 @@ func TestSourcesAstraPersistentCapacity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const persistent = `{"model":"public-alias","input":"test","reasoning":{"effort":"disabled"}}`
 	const limited = `{"error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}`
-	const clockRejected = `{"error":{"type":"invalid_request_error","message":"Unsupported tool type: clock"}}`
-	up := newAstraProCapturedUpstream(capabilityReply(429, "application/json", limited), capabilityReply(400, "application/json", clockRejected))
+	up := newAstraProCapturedUpstream(capabilityReply(429, "application/json", limited), capabilityReply(400, "application/json", astraDisabledRejection))
 	h, _ := newSolToolsFailoverHandler(t, astraChatCompatibilityAccounts(true, true), up)
 	c, rec := newAstraProFailoverContext(t, persistent)
 	h.Responses(c)
@@ -171,4 +170,43 @@ func TestSourcesAstraPersistentCapacity(t *testing.T) {
 	require.Equal(t, []int64{1, 2}, ids)
 	require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
 	require.Equal(t, "rate_limit_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").Str)
+}
+
+// The client chooses its persistent protocol. API key authentication alone
+// does not advertise support for hosted tools or public reasoning options.
+func TestSourcesAstraPersistentPreservesClientProtocol(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct{ name, fields string }{
+		{"codex", `"reasoning":{"effort":"disabled","summary":"auto","context":"all_turns"},"input":"test"`},
+		{"update", `"reasoning":{"effort":"low"},"input":[{"role":"user","content":"test"},{"type":"configuration_update","reasoning":{"effort":"disabled"}}]`},
+		{"superseded", `"reasoning":{"effort":"low"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}},{"type":"configuration_update","reasoning":{"effort":"high"}},{"role":"user","content":"test"}]`},
+		{"escaped", `"reasoning":{"effort":"dis\u0061bled"},"input":"test"`},
+		{"public", `"reasoning":{"experimental":{"persistent":{"deadline":"3h"}}},"input":"test","tools":[{"type":"clock"}]`},
+		{"client-tools", `"reasoning":{"effort":"disabled"},"input":"test","tools":[{"type":"function","name":"lookup"},{"type":"clock"}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"model":"gpt-6.3-astra",` + tc.fields + `}`
+			for _, pass := range []bool{false, true} {
+				accounts := astraChatCompatibilityAccounts(true)
+				accounts[0].Credentials["model_mapping"] = map[string]any{"gpt-6.3-astra": "gpt-6.3-astra"}
+				accounts[0].Extra["openai_passthrough"] = pass
+				up := newAstraProCapturedUpstream(astra200())
+				h, _ := newSolToolsFailoverHandler(t, accounts, up)
+				c, rec := newAstraProFailoverContext(t, body)
+				c.Request.Header.Set("User-Agent", "codex_cli_rs/0.166.0")
+				h.Responses(c)
+				_, _, sent := up.snapshot()
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.Len(t, sent, 1)
+				for _, key := range []string{"reasoning", "input", "tools"} {
+					want, got := gjson.Get(body, key), gjson.GetBytes(sent[0], key)
+					if !want.Exists() {
+						require.False(t, got.Exists(), "passthrough=%v key=%s", pass, key)
+						continue
+					}
+					require.JSONEq(t, want.Raw, got.Raw, "passthrough=%v key=%s", pass, key)
+				}
+			}
+		})
+	}
 }

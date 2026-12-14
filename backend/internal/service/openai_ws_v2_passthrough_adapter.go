@@ -766,7 +766,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if astraPersistentRetryMismatch(c, account, firstModel) {
 		return astraPersistentFailure(NextAccountRetry)
 	}
-	if next, policyErr := prepareAstraWSRequest(account, firstModel, firstClientMessage, hooks); policyErr != nil {
+	if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(firstClientMessage, firstModel, hooks); policyErr != nil {
 		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 	} else {
 		firstClientMessage = next
@@ -1144,7 +1144,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				if err := s.ValidatePreviousResponseRequestSpeed(ctx, nil, gjson.GetBytes(payload, "previous_response_id").String()); err != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
 				}
-				if next, policyErr := prepareAstraWSRequest(account, model, payload, hooks); policyErr != nil {
+				if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(payload, model, hooks); policyErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 				} else {
 					payload = next
