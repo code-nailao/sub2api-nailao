@@ -1,8 +1,6 @@
 package service
 
 import (
-	"bytes"
-	"fmt"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -10,110 +8,9 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 const astraPersistentUnsupported GatewayFailureReason = "astra_persistent_unsupported"
-
-// Codex encodes Persistent as "disabled". The public Responses API needs
-// clock and an explicit deadline instead. Run only after mapping and group
-// policy, and leave the Codex OAuth protocol and other models untouched.
-func prepareAstraPersistent(account *Account, model string, body []byte) ([]byte, bool, error) {
-	if account == nil || !account.IsOpenAIApiKey() || openai.GPT63ModelID(model) == "" ||
-		(!bytes.Contains(body, []byte("disabled")) && !JSONMayEscapePlainASCII(body)) {
-		return body, false, nil
-	}
-	req := parseRawJSONView(body)
-	tools := req.Get("tools")
-	if tools.Type != gjson.Null && !tools.IsArray() {
-		return body, false, nil
-	}
-	// Rewrite only protocol objects, never a nested message, tool argument
-	// or text. Rebuild the input array once even with many historical updates.
-	out := body
-	changed := false
-	if r := req.Get("reasoning"); r.Get("effort").Str == "disabled" {
-		converted, err := astraPersistentReasoning(r)
-		if err != nil {
-			return body, false, err
-		}
-		out, err = sjson.SetRawBytes(out, "reasoning", converted)
-		if err != nil {
-			return body, false, err
-		}
-		changed = true
-	}
-	if input := req.Get("input"); input.IsArray() && (strings.Contains(input.Raw, responsesConfigurationUpdate) || JSONMayEscapePlainASCII(body)) {
-		var updates []byte
-		offset := 0
-		var updateErr error
-		input.ForEach(func(_, item gjson.Result) bool {
-			if item.Get("type").Str != responsesConfigurationUpdate {
-				return true
-			}
-			r := item.Get("reasoning")
-			if r.Get("effort").Str != "disabled" {
-				return true
-			}
-			converted, err := astraPersistentReasoning(r)
-			if err != nil {
-				updateErr = err
-				return false
-			}
-			pos := r.Index - input.Index
-			if pos < offset || pos+len(r.Raw) > len(input.Raw) || input.Raw[pos:pos+len(r.Raw)] != r.Raw {
-				updateErr = fmt.Errorf("invalid configuration_update reasoning offset")
-				return false
-			}
-			updates = append(updates, input.Raw[offset:pos]...)
-			updates = append(updates, converted...)
-			offset = pos + len(r.Raw)
-			return true
-		})
-		if updateErr != nil {
-			return body, false, updateErr
-		}
-		if offset > 0 {
-			updates = append(updates, input.Raw[offset:]...)
-			var err error
-			out, err = sjson.SetRawBytes(out, "input", updates)
-			if err != nil {
-				return body, false, err
-			}
-			changed = true
-		}
-	}
-	if !changed || req.Get(`tools.#(type=="clock")`).Exists() {
-		return out, changed, nil
-	}
-	var err error
-	if tools.Type == gjson.Null {
-		out, err = sjson.SetRawBytes(out, "tools", []byte(`[{"type":"clock"}]`))
-	} else {
-		out, err = sjson.SetRawBytes(out, "tools.-1", []byte(`{"type":"clock"}`))
-	}
-	return out, true, err
-}
-
-func astraPersistentReasoning(r gjson.Result) ([]byte, error) {
-	v, err := sjson.DeleteBytes([]byte(r.Raw), "effort")
-	if err != nil {
-		return nil, err
-	}
-	if r.Get("experimental.persistent.deadline").Exists() {
-		return v, nil
-	}
-	return sjson.SetBytes(v, "experimental.persistent.deadline", "24h")
-}
-
-func prepareAstraWSRequest(account *Account, model string, body []byte, hooks *OpenAIWSIngressHooks) ([]byte, error) {
-	body, err := enforceOpenAIWSGPT63PersistentCeiling(body, model, hooks)
-	if err != nil {
-		return nil, err
-	}
-	body, _, err = prepareAstraPersistent(account, model, body)
-	return body, err
-}
 
 func astraUnboundRequest(c *gin.Context) bool {
 	if c == nil || c.Request == nil || c.Request.Context().Err() != nil || IsResponseCommitted(c) {
