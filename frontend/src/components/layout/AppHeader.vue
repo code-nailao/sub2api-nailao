@@ -62,6 +62,7 @@
           :balance="availableBalance"
           :frozen="frozenBalance"
           :recharge="canRecharge"
+          :wallet-lights="authStore.isAdmin || canRecharge"
         />
 
         <!-- The account stays in the footer at every width. Keep logout accessible without personal navigation. -->

@@ -5560,8 +5560,8 @@
         "local_theme_preferences",
         "admin_console_navigation"
       ],
-      "sha256": "fb39ec2f9440f00decc592bbd67b8168d92a76170a80f6f547faaee26d0eb683",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Restricts recharge to eligible users and leaves administrator balances read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal."
+      "sha256": "dd142c85cf62ab1695fb5317ae1797fabf9f6a8ae1fd93aa9a66f5cdc374f546",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Enables wallet lights for administrators and eligible users, independently of recharge links. Administrator balances remain read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal."
     },
     {
       "path": "frontend/src/components/layout/AppLayout.vue",
@@ -9056,8 +9056,8 @@
         "console_corner_radius",
         "console_theme_presets"
       ],
-      "sha256": "d2a0009c88a39ced59720ec7094e9720609d33190732b623f72b18fde4eeae02",
-      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes. Shares the active theme accent with currentColor SVG wrappers without overwriting user-provided fills or strokes. Shares navigation styling with the administrator shell, including compact submenus and focus indicators. Uses the same near-black canvas, rail and header across roles, with distinct neutral surfaces for cards, controls, menus and tables. Keeps admin drawer controls reachable on short screens. Pins the account footer on short screens, fits the popover inside the drawer and sizes usage chart columns to the available workspace. Defines the Tide Blue and Ink surfaces, light and dark contrasts, flat actions, neutral tables, controls and shared card radii. Aligns the balance highlight path with the configured corners. Layers a theme-aware breathing rim, white entry light and click response beneath moving highlights without scaling content. Delays short-lived loading indicators and respects reduced motion. Shares glow colors with a quieter wallet. Adjusts standard control radii, aligns toolbar actions and date controls, and gives native selects and textareas the same keyboard outline as text fields. Shares console surface variables with the opt-in intelligence document while keeping layout styling scoped to the console. Leaves shared surface loading to the initial brand stylesheet while preserving console and sidebar geometry."
+      "sha256": "628d633c14b4f955c65bcf6a0554ee8a24bc78591e13a41ec93644026436a050",
+      "reason": "Styles the neutral console rail and surfaces, account menu, shortcuts, order records, chart labels and sticky cells. Provides theme-aware edge highlights, focus and press feedback with a reduced-motion fallback. Keeps the search icon aligned when the sidebar is collapsed. The search component owns its trigger and dialog styles. Clips the moving edge highlights and shares their geometry with the smaller wallet. Allows long endpoint text to wrap on narrow key pages. Shares theme-derived wallet and sidebar highlight and hover colors in both modes. Shares the active theme accent with currentColor SVG wrappers without overwriting user-provided fills or strokes. Shares navigation styling with the administrator shell, including compact submenus and focus indicators. Uses the same near-black canvas, rail and header across roles, with distinct neutral surfaces for cards, controls, menus and tables. Keeps admin drawer controls reachable on short screens. Pins the account footer on short screens, fits the popover inside the drawer and sizes usage chart columns to the available workspace. Defines the Tide Blue and Ink surfaces, light and dark contrasts, flat actions, neutral tables, controls and shared card radii. Aligns the balance highlight path with the configured corners. Layers a theme-aware breathing rim, white entry light and click response beneath moving highlights without scaling content. Delays short-lived loading indicators and respects reduced motion. Shares glow colors with the quieter wallet rim in both modes, independently of whether the wallet is a link. Adjusts standard control radii, aligns toolbar actions and date controls, and gives native selects and textareas the same keyboard outline as text fields. Shares console surface variables with the opt-in intelligence document while keeping layout styling scoped to the console. Leaves shared surface loading to the initial brand stylesheet while preserving console and sidebar geometry."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.ts",
@@ -9148,8 +9148,8 @@
         "local_theme_preferences",
         "admin_console_navigation"
       ],
-      "sha256": "a963159a7260c179e6af5941279cc5d9bf0688a86a08e6f511f0fc8ac405e4e7",
-      "reason": "Tests single footer placement for both roles across breakpoints, desktop collapse, drawer focus, profile navigation, touch balances, appearance, language, original wallet artwork and recharge restrictions."
+      "sha256": "32dc2149f1f3e0aa0580bfe8d7cdc28ff6b263ef998aed46f8774dc8c6891020",
+      "reason": "Tests single footer placement for both roles across breakpoints, desktop collapse, drawer focus, profile navigation, touch balances, appearance, language, original wallet artwork, read-only administrator highlights across modes and recharge restrictions for regular users."
     },
     {
       "path": "frontend/src/features/sources/console/OrdersSummary.vue",
@@ -9240,8 +9240,8 @@
         "console_corner_radius",
         "console_appearance_preferences"
       ],
-      "sha256": "67a1d59ce0438e537fe51f7de4e70401f2db7f62e62ecbe5a0202ac222f0797c",
-      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes. Uses the original banknote artwork for both roles. Keeps the wallet edge animation and its popover aligned with site corner settings. Uses the same welcome and breathing effect as the sidebar for the linked wallet. Read-only wallets remain static. Hides the quick mode switch when personalization is unavailable."
+      "sha256": "7db5c425a72b1f93bba886374b8137c9b8a7aab23b88949f88891ee5d5a0f0a6",
+      "reason": "Groups the announcement bell with the shared light and dark switch and a compact wallet. Displays available funds, discloses holds on hover or focus and links to recharge only when available. Uses the shared palette for the border, highlight and hover state and keeps the original fine icon strokes. Uses the original banknote artwork for both roles. Keeps the wallet edge animation and its popover aligned with site corner settings. Shares the sidebar welcome, breathing rim and moving highlights with the administrator and linked user wallet. Unlinked regular user wallets remain static. Only recharge links show press feedback. Hides the quick mode switch when personalization is unavailable."
     },
     {
       "path": "frontend/src/features/sources/console/activeIcon.spec.ts",
@@ -9419,16 +9419,16 @@
         "user_dashboard_overview",
         "admin_dashboard_activity"
       ],
-      "sha256": "9376c1cbe55d632333219dbfe29ffb18bdc582e8428a706d8e5bea32847efd4e",
-      "reason": "Shows fixed-size cells for whole weeks with localized axes, paging, touch and arrow navigation. Hides clipped month labels, keeps one visible keyboard entry after scrolling and bounds tooltips to the viewport. Uses small four-pixel corners for the fixed-size daily cells. Labels missing site aggregates separately from measured zero values in day tooltips and accessible names."
+      "sha256": "fae4d07dc44d4938025eaefc0943fe7cb8d68308ac6987b7df8de01b3d957b67",
+      "reason": "Shows fixed-size cells for whole weeks with localized axes, paging, touch and arrow navigation. Hides clipped month labels, keeps one visible keyboard entry after scrolling and bounds tooltips to the viewport. Uses small four-pixel corners for the fixed-size daily cells. Distinguishes missing aggregates from measured zeros. Pairs compact two-decimal Token units with the exact count for the active day only, preserving full accessible names."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/ActivityCalendar.spec.ts",
       "features": [
         "user_dashboard_overview"
       ],
-      "sha256": "c0acd1afbcd6ab84b3f80ba4dc108e4b21238d18769d5f6b76b00a25563619ab",
-      "reason": "Tests partial weeks and months, localized labels, full-page moves, a visible tab stop on scroll and touch, focus retention, arrow navigation and metric tooltips."
+      "sha256": "7269bf29fbb2ff869c47bfe5b5e13aa4a2b6384527ca2f2269ee1e6f4b1d7065",
+      "reason": "Tests partial weeks and months, localized labels, full-page moves, a visible tab stop on scroll and touch, focus retention, arrow navigation and metric tooltips. Checks two-decimal Token units, rounding across unit boundaries, exact accessible values and unabridged small counts across input methods."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.vue",

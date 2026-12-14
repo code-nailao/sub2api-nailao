@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers() })
 function calendar(metric: ActivityMetric) {
   const { weeks } = buildActivity([], '2025-01-29', metric)
   const last = weeks[weeks.length - 1][2]!
-  Object.assign(last, { requests: 7, total_tokens: 12345, actual_cost: 0.125, level: 4 })
+  Object.assign(last, { requests: 12_345, total_tokens: 12_345, actual_cost: 0.125, level: 4 })
   last.value = last[metric]
   return { weeks, metric }
 }
@@ -146,17 +146,40 @@ describe('ActivityCalendar', () => {
     expect(tooltip()).toBeUndefined()
   })
 
+  it('pairs two-decimal Token units with exact counts, but reads the full count only once', async () => {
+    const view = render('zh')
+    const samples = [
+      [0, '0'], [999, '999'], [1_000, '1.00K · 1,000'], [999_995, '1.00M · 999,995'],
+      [1_250_000, '1.25M · 1,250,000'], [123_455_678_901, '123.46B · 123,455,678,901'],
+      [1_000_000_000_000, '1.00T · 1,000,000,000,000'],
+    ] as const
+    const trend = samples.map(([total_tokens], i) => ({
+      date: `2025-01-${23 + i}`, total_tokens, requests: 1, actual_cost: 0,
+    }))
+    await view.setProps({ weeks: buildActivity(trend, '2025-01-29', 'total_tokens').weeks })
+    for (const [i, [count, expected]] of samples.entries()) {
+      const day = view.get<HTMLButtonElement>(`[data-date="${trend[i].date}"]`)
+      day.element.focus()
+      await nextTick()
+      expect(document.body.querySelector('[role="tooltip"] > div')?.textContent).toBe(`Token ${expected}`)
+      expect(day.attributes('aria-label').split(' · ').at(-1)).toBe(`Token ${count.toLocaleString()}`)
+    }
+  })
+
   it('shows exact values on hover and tap, updates the metric and dismisses outside', async () => {
     const view = render()
     const last = view.get('[data-date="2025-01-29"]')
     await last.trigger('pointerenter', { pointerType: 'mouse' })
-    expect(tooltip()).toContain('Tokens 12,345')
+    expect(tooltip()).toContain('Tokens 12.35K · 12,345')
     await last.trigger('pointerleave', { pointerType: 'mouse' })
     expect(tooltip()).toBeUndefined()
+    await last.trigger('click')
+    expect(tooltip()).toContain('Tokens 12.35K · 12,345')
     await view.setProps(calendar('requests'))
     await last.trigger('click')
     await last.trigger('pointerleave', { pointerType: 'touch' })
-    expect(tooltip()).toContain('Requests 7')
+    expect(tooltip()).toContain('Requests 12,345')
+    expect(tooltip()).not.toContain('·')
     await view.setProps(calendar('actual_cost'))
     expect(tooltip()).toContain('Actual charge $0.13')
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))

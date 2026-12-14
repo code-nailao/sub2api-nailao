@@ -86,11 +86,23 @@ const cells = computed(() => {
     return [{
       date: day.date, level: day.level, when: when.format(Date.parse(day.date)),
       detail: day.missing ? t('admin.dashboard.siteActivityMissing') : `${label} ${value}`,
+      tokens: !day.missing && props.metric === 'total_tokens' ? day.value : undefined,
       style: { gridColumn: Math.floor(slot / 7) + 1, gridRow: slot % 7 + 2, background: `var(--activity-${day.level})` },
     }]
   })
 })
 const active = computed(() => shown.value === undefined ? undefined : cells.value[shown.value])
+
+// Use K/M/B/T in both languages. Only abbreviate the visible day, not every accessible name.
+const compactTokens = new Intl.NumberFormat('en-US', {
+  notation: 'compact', minimumFractionDigits: 2, maximumFractionDigits: 2,
+})
+const tokenTip = computed(() => {
+  const count = active.value?.tokens
+  if (count === undefined || count < 1_000) return
+  return { label: `${t(metrics.total_tokens)} ${compactTokens.format(count)}`, exact: formatNumberLocaleString(count) }
+})
+
 watch(() => cells.value[cells.value.length - 1]?.date, () => {
   cursor.value = shown.value = undefined
   tabSync.start()
@@ -202,7 +214,10 @@ useEventListener(document, 'keydown', event => {
     <Teleport to="body">
       <div v-if="active" ref="tooltip" role="tooltip"
         class="pointer-events-none fixed left-0 top-0 z-50 w-max max-w-[calc(100vw-1rem)] break-words rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs tabular-nums text-gray-900 shadow-md dark:border-dark-600 dark:bg-dark-800 dark:text-white">
-        <strong class="block font-semibold">{{ active.detail }}</strong>
+        <div>
+          <strong class="font-semibold">{{ tokenTip?.label ?? active.detail }}</strong>
+          <span v-if="tokenTip" class="text-gray-600 dark:text-dark-200"> · {{ tokenTip.exact }}</span>
+        </div>
         <span class="mt-0.5 block text-gray-500 dark:text-dark-300">{{ active.when }}</span>
       </div>
     </Teleport>
