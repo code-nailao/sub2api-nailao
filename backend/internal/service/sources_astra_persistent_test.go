@@ -26,59 +26,9 @@ const (
 func assertAstraPersistentWire(t *testing.T, wire []byte, path string) {
 	t.Helper()
 	require.True(t, gjson.ValidBytes(wire))
-	require.False(t, gjson.GetBytes(wire, path+".effort").Exists())
-	require.Equal(t, "24h", gjson.GetBytes(wire, path+".experimental.persistent.deadline").String())
-	require.Len(t, gjson.GetBytes(wire, `tools.#(type=="clock")#`).Array(), 1)
-}
-
-func TestSourcesAstraPersistent(t *testing.T) {
-	a := rawChatCompletionsTestAccount()
-	for _, tc := range []struct {
-		body, model string
-		want        bool
-	}{
-		{astraPersistentCreate, astraPersistentModel, true},
-		{astraPersistentUpdate, astraPersistentModel, true},
-		{astraPersistentCreate, "gpt-6.3-astra-2026-12-11", true},
-		{astraPersistentCreate, "gpt-6.2-astra", false},
-		{astraPersistentCreate, "gpt-6.3-astra-other", false},
-		{strings.Replace(astraPersistentCreate, "disabled", "max", 1), astraPersistentModel, false},
-		{`{"input":[{"role":"user","content":"disabled","reasoning":{"effort":"disabled"}}]}`, astraPersistentModel, false},
-		{`{"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}},"tools":[{"type":"clock"}]}`, astraPersistentModel, false},
-	} {
-		raw := []byte(tc.body)
-		wire, changed, err := prepareAstraPersistent(a, tc.model, raw)
-		require.NoError(t, err)
-		require.Equal(t, tc.want, changed)
-		if !changed {
-			require.Equal(t, raw, wire)
-			continue
-		}
-		if tc.body == astraPersistentUpdate {
-			assertAstraPersistentWire(t, wire, "input.0.reasoning")
-			require.Equal(t, "low", gjson.GetBytes(wire, "reasoning.effort").String())
-		} else {
-			assertAstraPersistentWire(t, wire, "reasoning")
-			require.Equal(t, "auto", gjson.GetBytes(wire, "reasoning.summary").String())
-		}
-		second, again, err := prepareAstraPersistent(a, tc.model, wire)
-		require.NoError(t, err)
-		require.False(t, again)
-		require.Equal(t, wire, second)
-	}
-	body := []byte(`{"reasoning":{"effort":"low"},"tools":[{"type":"function","name":"lookup"},{"type":"clock"}],"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}},{"type":"configuration_update","reasoning":{"effort":"high"}},{"type":"configuration_update","reasoning":{"effort":"dis\u0061bled","experimental":{"other":true}}}]}`)
-	wire, _, err := prepareAstraPersistent(a, astraPersistentModel, body)
-	require.NoError(t, err)
-	assertAstraPersistentWire(t, wire, "input.0.reasoning")
-	assertAstraPersistentWire(t, wire, "input.2.reasoning")
-	require.True(t, gjson.GetBytes(wire, "input.2.reasoning.experimental.other").Bool())
-	require.Equal(t, "high", gjson.GetBytes(wire, "input.1.reasoning.effort").Str)
-	require.Equal(t, "lookup", gjson.GetBytes(wire, "tools.0.name").Str)
-	a.Type = AccountTypeOAuth
-	unchanged, changed, err := prepareAstraPersistent(a, astraPersistentModel, body)
-	require.NoError(t, err)
-	require.False(t, changed)
-	require.Equal(t, body, unchanged)
+	require.Equal(t, "disabled", gjson.GetBytes(wire, path+".effort").Str)
+	require.False(t, gjson.GetBytes(wire, path+".experimental.persistent").Exists())
+	require.False(t, gjson.GetBytes(wire, `tools.#(type=="clock")`).Exists())
 }
 
 func TestSourcesAstraPersistentSafety(t *testing.T) {
@@ -169,6 +119,8 @@ func TestSourcesAstraPersistentWS(t *testing.T) {
 		require.Len(t, writes, 2)
 		assertAstraPersistentWire(t, writes[0], "reasoning")
 		assertAstraPersistentWire(t, writes[1], "input.0.reasoning")
+		require.Equal(t, "auto", gjson.GetBytes(writes[0], "reasoning.summary").Str)
+		require.Equal(t, "low", gjson.GetBytes(writes[1], "reasoning.effort").Str)
 	}
 }
 
@@ -178,9 +130,9 @@ func TestSourcesAstraPersistentWSRejection(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			staged := newStagedPassthroughConn()
-			capture := &openAIWSCaptureConn{events: [][]byte{[]byte(astraClockErr)}}
+			capture := &openAIWSCaptureConn{events: [][]byte{[]byte(astraDisabledErr)}}
 			svc, a := sourcesIDPoolService(capture)
-			recorder := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 400, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(astraClockErr))}}
+			recorder := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 400, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(astraDisabledErr))}}
 			var err error
 			switch mode {
 			case "bridge":
@@ -203,7 +155,7 @@ func TestSourcesAstraPersistentWSRejection(t *testing.T) {
 				defer func() { _ = conn.CloseNow() }()
 				if mode == "passthrough" {
 					wire = requirePassthroughUpstreamWrite(t, staged, 2*time.Second)
-					staged.Send(astraClockErr)
+					staged.Send(astraDisabledErr)
 				}
 				select {
 				case err = <-finished:

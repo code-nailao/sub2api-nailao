@@ -276,10 +276,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		body = cappedBody
 		reasoningEffort = extractOpenAIReasoningEffortFromBody(body, policyModel, reqModel)
 	}
-	body, _, err = prepareAstraPersistent(account, policyModel, body)
-	if err != nil {
-		return nil, err
-	}
 	updatedBody, policyErr := s.applyOpenAIFastPolicyToBody(ctx, account, policyModel, body)
 	if policyErr != nil {
 		var blocked *OpenAIFastBlockedError

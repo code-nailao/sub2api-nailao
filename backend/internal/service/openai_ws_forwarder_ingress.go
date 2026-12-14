@@ -451,7 +451,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if turn == 1 && astraPersistentRetryMismatch(c, account, upstreamModel) {
 			return openAIWSClientPayload{}, astraPersistentFailure(NextAccountRetry)
 		}
-		if next, policyErr := prepareAstraWSRequest(account, upstreamModel, normalized, hooks); policyErr != nil {
+		if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(normalized, upstreamModel, hooks); policyErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 		} else {
 			normalized = next

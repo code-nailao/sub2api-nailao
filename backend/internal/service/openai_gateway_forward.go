@@ -897,13 +897,6 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		requestView = newOpenAIRequestView(body)
 		reqBody = nil
 	}
-	if prepared, changed, err := prepareAstraPersistent(account, upstreamModel, body); err != nil {
-		return nil, err
-	} else if changed {
-		body = prepared
-		requestView = newOpenAIRequestView(body)
-		reqBody = nil
-	}
 	// Run after orphan-output filtering and all request-map rebuilds so a
 	// compaction trigger cannot remain ahead of surviving history items.
 	if normalizedBody, changed, normalizeErr := normalizeCompactionTriggerInputOrderValidated(body, bodyValidated); normalizeErr != nil {
