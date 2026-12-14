@@ -693,6 +693,13 @@ readLoop:
 		}
 
 		if eventType == "error" {
+			if !clientDisconnected && !wroteDownstream && eventCount == 1 && openAIWSRejectedFieldRetryHTTPStatus(message) == http.StatusBadRequest {
+				wire := payloadAsJSONBytes(payload)
+				if rejected := astraPersistentRejection(account, mappedModel, wire, wire, http.StatusBadRequest, message, attempt == 1 && turnState == "" && astraUnboundRequest(c)); rejected != nil {
+					lease.MarkBroken()
+					return nil, rejected
+				}
+			}
 			s.handleOpenAIWSErrorEventTransientFailure(ctx, account, mappedModel, lease.HandshakeHeaders(), message)
 			errCodeRaw, errTypeRaw, errMsgRaw := parseOpenAIWSErrorEventFields(message)
 			s.persistOpenAIWSRateLimitSignal(ctx, account, lease.HandshakeHeaders(), message, errCodeRaw, errTypeRaw, errMsgRaw, mappedModel)

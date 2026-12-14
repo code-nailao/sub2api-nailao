@@ -879,6 +879,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		requestView = newOpenAIRequestView(body)
 		reqBody = nil
 	}
+	if prepared, changed, err := prepareAstraPersistent(account, upstreamModel, body); err != nil {
+		return nil, err
+	} else if changed {
+		body = prepared
+		requestView = newOpenAIRequestView(body)
+		reqBody = nil
+	}
 	// Run after orphan-output filtering and all request-map rebuilds so a
 	// compaction trigger cannot remain ahead of surviving history items.
 	if normalizedBody, changed, normalizeErr := normalizeCompactionTriggerInputOrderValidated(body, bodyValidated); normalizeErr != nil {
@@ -1055,6 +1062,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				wsLastFailureReason,
 				&agentTaskRecoveryTried,
 			)
+			var rejected *UpstreamFailoverError
+			if errors.As(wsErr, &rejected) && rejected.Reason == astraPersistentUnsupported {
+				if !astraStatelessInput(canonicalImageIntentBody) {
+					rejected.NextAccountAction = NextAccountStop
+				}
+				return nil, rejected
+			}
 			if wsErr == nil || cachePrewarm {
 				break
 			}
@@ -1269,15 +1283,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			return stopPaidResponsesSubmissionAfterTimeout(c, originalModel)
 		}
 		if resp.StatusCode >= 400 {
-			respBody := s.readUpstreamErrorBody(resp)
-			_ = resp.Body.Close()
+			respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
 			if imageIntent && resp.StatusCode == http.StatusRequestTimeout {
 				return stopOpenAIImageSubmissionAfterTimeout(c, resp, s.redactAgentIdentitySensitiveBody(ctx, account, respBody))
 			}
-			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-
-			upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
-			upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
+			if complete && astraCompleteHTTPRejection(resp, respBody) {
+				if rejected := astraPersistentRejection(account, upstreamModel, body, canonicalImageIntentBody, resp.StatusCode, respBody, !cachePrewarm && astraUnboundRequest(c)); rejected != nil {
+					return nil, rejected
+				}
+			}
 			upstreamCode := extractUpstreamErrorCode(respBody)
 			if !agentTaskRecoveryTried && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 				agentTaskRecoveryTried = true

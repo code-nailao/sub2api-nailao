@@ -1057,19 +1057,20 @@
     {
       "path": "backend/internal/handler/openai_gateway_handler.go",
       "features": [
+        "account_non_streaming_routing",
+        "astra_persistent_responses",
         "deepseek_builtin_tools",
         "gateway_capacity_reject_aggregation",
         "grok_content_rejection_billing",
-        "paid_submission_no_replay",
-        "upstream_022_request_speed_gateway",
-        "account_non_streaming_routing",
         "group_non_streaming_restriction",
-        "responses_native_replay",
+        "paid_submission_no_replay",
         "responses_audio_compat",
-        "responses_prompt_cache"
+        "responses_native_replay",
+        "responses_prompt_cache",
+        "upstream_022_request_speed_gateway"
       ],
-      "sha256": "76fba01a0cc33a473cbcc18b98d1b10635ebb0d3529e4e1e7d7b081941a093ee",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries. Marks local slot and image limits at their decision points and records the diagnostic scope. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Returns the original request-compatibility error after exhausting locally incompatible routes rather than reporting an upstream outage."
+      "sha256": "a9d57606a29586ab05ed62cb730488aefc6f395a2989b01dad36bf16223e4bcc",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries. Marks local slot and image limits at their decision points and records the diagnostic scope. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Returns the original request-compatibility error after exhausting locally incompatible routes rather than reporting an upstream outage. Reports an explicit capability mismatch on WebSocket exhaustion without treating it as an account outage."
     },
     {
       "path": "backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go",
@@ -3719,19 +3720,20 @@
     {
       "path": "backend/internal/service/openai_gateway_forward.go",
       "features": [
+        "astra_persistent_responses",
         "deepseek_builtin_tools",
         "deepseek_in_chat_tool_types",
         "group_force_standard",
         "group_service_tier_pricing",
         "paid_submission_no_replay",
-        "upstream_022_request_speed_gateway",
-        "responses_stream_terminal_id",
-        "responses_native_replay",
         "responses_audio_compat",
-        "responses_prompt_cache"
+        "responses_native_replay",
+        "responses_prompt_cache",
+        "responses_stream_terminal_id",
+        "upstream_022_request_speed_gateway"
       ],
-      "sha256": "06a7eb61c88b70ff36c39742693e282afa59342f32fc0f3952960a3c502b36e5",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Returns a terminal non-retryable 408 when a Responses image submission may already have been accepted. Handles HTTP 408 from the hosted DeepSeek loop at the gateway boundary so the Chat filtering implementation can stay aligned with main. Stops Responses requests with hosted search tools after HTTP 408 and marks the outcome as unknown. Applies the hosted tool classifier to paid Responses timeouts. Uses the effective hosted-tool classifier for a Responses timeout. Emits a terminal Responses event on an already-open SSE stream when a hosted submission returns HTTP 408. On native HTTP Responses, disables automatic body replay and retries an upstream reset once only when the first attempt is known unsent. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Returns the normal metering result alongside a terminal response ID error without re-entering fallback. Preserves native cache controls, verifies media at protocol boundaries, and protects cache-only requests from ambiguous upstream replay. Both default-instruction fallback points honor an existing developer prefix on non-compact GPT-6.2 and GPT-6.3 Codex Responses requests."
+      "sha256": "a5d4af3e290dd1b17b3c837dc9d973bb7ff6f41f31561e8882492c24bdd93d51",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Recognizes the provider's own web tool types (deepseek_web_search as search, deepseek_read_url as fetch) in the hosted DeepSeek tool loop for all three protocols; removes them before forwarding when the loop does not take a request, so the provider never runs tool calls the gateway does not bill; answers a request whose declared web tools cannot be set up as an ordinary one without them and with a notice instead of an error; and removes the unused native tool passthrough with its hook in shared response handling and its account switch. The three forwarding entry points take the body to forward from the hook. Returns a terminal non-retryable 408 when a Responses image submission may already have been accepted. Handles HTTP 408 from the hosted DeepSeek loop at the gateway boundary so the Chat filtering implementation can stay aligned with main. Stops Responses requests with hosted search tools after HTTP 408 and marks the outcome as unknown. Applies the hosted tool classifier to paid Responses timeouts. Uses the effective hosted-tool classifier for a Responses timeout. Emits a terminal Responses event on an already-open SSE stream when a hosted submission returns HTTP 408. On native HTTP Responses, disables automatic body replay and retries an upstream reset once only when the first attempt is known unsent. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Returns the normal metering result alongside a terminal response ID error without re-entering fallback. Preserves native cache controls, verifies media at protocol boundaries, and protects cache-only requests from ambiguous upstream replay. Both default-instruction fallback points honor an existing developer prefix on non-compact GPT-6.2 and GPT-6.3 Codex Responses requests. Adapts GPT-6.3 persistent requests after policy and handles confirmed pre-execution rejection before normal reconnect logic."
     },
     {
       "path": "backend/internal/service/openai_gateway_grok.go",
@@ -3794,16 +3796,17 @@
     {
       "path": "backend/internal/service/openai_gateway_passthrough.go",
       "features": [
+        "astra_persistent_responses",
         "grok_content_rejection_billing",
         "group_force_standard",
         "paid_submission_no_replay",
-        "upstream_022_request_speed_root_upstream_integration",
+        "responses_prompt_cache",
         "responses_sse_read_only",
         "responses_stream_terminal_id",
-        "responses_prompt_cache"
+        "upstream_022_request_speed_root_upstream_integration"
       ],
-      "sha256": "8b70ad4e92159cead8026215a38db3da67fe2b9fd0e73df595df0a000dc190a9",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Reuses one immutable data line, rechecks event type after rewrites and keeps independent copies of retained failover payloads. Uses the same per-attempt terminal ID validation and non-replayable metered failure for passthrough Responses streams. Recognizes cache-only terminal streams and prevents ambiguous passthrough timeouts from initiating another prewarm attempt."
+      "sha256": "9b664a9bea23e827e8a458be0f3b4a57342d6ebe64ef893d9b7a2a4d6415ac12",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Reuses one immutable data line, rechecks event type after rewrites and keeps independent copies of retained failover payloads. Uses the same per-attempt terminal ID validation and non-replayable metered failure for passthrough Responses streams. Recognizes cache-only terminal streams and prevents ambiguous passthrough timeouts from initiating another prewarm attempt. Adapts Astra persistent requests and requires a complete rejection before considering another account."
     },
     {
       "path": "backend/internal/service/openai_gateway_record_usage_test.go",
@@ -4061,14 +4064,15 @@
     {
       "path": "backend/internal/service/openai_ws_forwarder_ingress.go",
       "features": [
+        "astra_persistent_responses",
         "group_force_standard",
         "group_service_tier_pricing",
         "responses_native_replay",
         "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "c687ee8e616d5527698e384cddb76eb556eb0b95c65908492e5c120ecb0c8327",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Validates response IDs per pooled turn and discards unusable continuation history on both pooled and HTTP bridge turns. Joins result-only turns to the bounded full bridge history and protects a pending function result until its matching call can be restored."
+      "sha256": "d0bcaad5abc3e2788e92e536ab9b4a20e1e753bcdc7a247fdd3466a670b2cd14",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Validates response IDs per pooled turn and discards unusable continuation history on both pooled and HTTP bridge turns. Joins result-only turns to the bounded full bridge history and protects a pending function result until its matching call can be restored. Applies the Astra protocol conversion per mapped turn and keeps bound WebSocket requests on their original account."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_support.go",
@@ -4085,16 +4089,18 @@
     {
       "path": "backend/internal/service/openai_ws_forwarder_v2.go",
       "features": [
+        "astra_persistent_responses",
         "group_service_tier_pricing",
         "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "4fcd27fcd6f3751a6eedb8ce1b9c5737eca4b42dea90100f935bacabaf40f98a",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Validates streaming WebSocket completions before forwarding them as HTTP SSE and binding the response."
+      "sha256": "2d0f02d2db2e00f99d159f832183fa8a1d3d717ef1d6af1f5ca66a185038f227",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Validates streaming WebSocket completions before forwarding them as HTTP SSE and binding the response. Distinguishes an initial Astra capability rejection from a transport reconnect after submission."
     },
     {
       "path": "backend/internal/service/openai_ws_http_bridge.go",
       "features": [
+        "astra_persistent_responses",
         "group_force_standard",
         "group_service_tier_pricing",
         "paid_submission_no_replay",
@@ -4102,8 +4108,8 @@
         "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "bea058ac2399026b193dcf78b1721a0b2a5bac7539c7e255b8d72bdac8782a02",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Checks the response ID before committing a successful HTTP bridge completion or adding replay output. Keeps ordered native output for video or hosted clock replay within the existing connection budget, deduplicating final items and normalizing execution on copies."
+      "sha256": "26f7a1d5c74e3777b8889e49333947f739aa73535adc8e86daff4a370dcc4ca0",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Checks the response ID before committing a successful HTTP bridge completion or adding replay output. Keeps ordered native output for video or hosted clock replay within the existing connection budget, deduplicating final items and normalizing execution on copies. Recognizes complete pre-execution Astra rejections without replaying a bridge follow-up."
     },
     {
       "path": "backend/internal/service/openai_ws_http_bridge_resume_test.go",
@@ -4124,13 +4130,14 @@
     {
       "path": "backend/internal/service/openai_ws_v2_passthrough_adapter.go",
       "features": [
+        "astra_persistent_responses",
         "group_force_standard",
         "group_service_tier_pricing",
         "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "652ffb33661d0678ee0f0636dbb7a10afa9046f3be03b4efb414ae62589152ab",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Installs the response ID validator on OpenAI passthrough and preserves per-turn accounting on protocol failure."
+      "sha256": "a6ea68a1c17c0fe577dd293e5e3858d7a7adde7609bbd711b07c0b693167d8d0",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Installs the response ID validator on OpenAI passthrough and preserves per-turn accounting on protocol failure. Prepares each mapped Astra frame and checks first-turn capability rejections before any client output."
     },
     {
       "path": "backend/internal/service/opencode_go_usage.go",
@@ -10584,6 +10591,38 @@
       ],
       "sha256": "39e1ca9dddb6a19f6fa78c59a3c36d1e64bcbc55815f0dd47a2dda9213e39f0a",
       "reason": "Verifies failed completion and unresolved-parent rejection without dispatching an orphan turn."
+    },
+    {
+      "path": "backend/internal/handler/sources_astra_persistent_test.go",
+      "features": [
+        "astra_persistent_responses"
+      ],
+      "sha256": "1b29a8967afca97d6aaea495ee09cd35e1d2602f663c2ca5d5b51e4968203259",
+      "reason": "Tests account selection and rejection handling for persistent requests, including exhausted, incomplete and bound attempts."
+    },
+    {
+      "path": "backend/internal/service/openai_gpt63_test.go",
+      "features": [
+        "astra_persistent_responses"
+      ],
+      "sha256": "6eef9913e6c2b9ee11e6e76df6cc209a5a0c537bf5dd7eb16d26af8aa6a7dbe7",
+      "reason": "Checks public persistent request fields on API-key routes while retaining sampling and effort checks."
+    },
+    {
+      "path": "backend/internal/service/sources_astra_persistent.go",
+      "features": [
+        "astra_persistent_responses"
+      ],
+      "sha256": "b64f757629dba6ead69381751cd5189a049f383e5ea77661cfde47ce1e4a2528",
+      "reason": "Translates Codex Persistent into the public Responses reasoning deadline and clock tool for GPT-6.3 API-key requests and guards account switches."
+    },
+    {
+      "path": "backend/internal/service/sources_astra_persistent_test.go",
+      "features": [
+        "astra_persistent_responses"
+      ],
+      "sha256": "21dcd1f5760442567f7ab776228289978118d7c65d9602073074f36f0c53c95f",
+      "reason": "Tests configuration updates, preserved model and protocol behavior, rejection safety and WebSocket forwarding."
     }
   ],
   "scope": [
