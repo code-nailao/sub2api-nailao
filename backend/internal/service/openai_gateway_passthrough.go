@@ -372,6 +372,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	var resp *http.Response
 	var usage *OpenAIUsage
+	var terminalErr error
 	var firstTokenMs *int
 	responseID := ""
 	imageCount := 0
@@ -498,6 +499,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					_ = resp.Body.Close()
 					return forward, &UpstreamRejectionError{Evidence: upstreamRejection}
 				}
+			}
+			if errors.Is(handleErr, errSourcesResponseID) {
+				// Keep the normal result and its metering fields, but never bind or retry this turn.
+				terminalErr, handleErr = handleErr, nil
 			}
 			if handleErr != nil && result != nil && account.GetUpstreamRejectionProfile() != "" {
 				partial := upstreamRejectionForwardResult(resp, reqModel, actualModel, actualModel, reqStream, startTime, nil)
@@ -640,7 +645,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		forwardResult.ImageOutputSizes = imageOutputSizes
 		forwardResult.BillingModel = imageBillingModel
 	}
-	return forwardResult, nil
+	return forwardResult, terminalErr
 }
 
 func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
@@ -2356,6 +2361,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
 	responseID := ""
+	checkResponseID := account != nil && account.IsOpenAI()
+	var streamID sourcesResponsesStreamID
 	ttftMode := s.openAITTFTMode(ctx)
 	clientDisconnected := false
 	sawDone := false
@@ -2498,6 +2505,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
+			if checkResponseID && sourcesResponsesCompletion(eventType) {
+				streamID.header = line
+				continue
+			}
 			suppressCurrentEvent = codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed && eventType != "response.failed"))
 		}
 		lineStartsClientOutput := false
@@ -2509,6 +2520,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
 			observer.ObserveOpenAI(dataBytes, rawEventType)
+			if checkResponseID {
+				streamID.observe(rawEventType, dataBytes)
+			}
 			if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
 				if line != upstreamLine {
@@ -2664,6 +2678,25 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				trimmedData = strings.TrimSpace(string(sanitizedData))
 				line = "data: " + string(sanitizedData)
 			}
+			if checkResponseID && sourcesResponsesCompletion(eventType) && !sawFailedEvent {
+				fixed, idErr := streamID.complete(dataBytes)
+				if idErr != nil {
+					s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+					responseID = ""
+					stopKeepalive()
+					s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, sourcesInvalidResponseIDCode, nil, idErr.Error())
+					if !clientDisconnected && writePendingLines() {
+						writeSourcesResponseIDFailure(c, dataBytes, createdAtTracker.Value())
+					}
+					return resultWithUsage(), idErr
+				}
+				responseID = streamID.id
+				if fixed != nil {
+					dataBytes = fixed
+					trimmedData = string(fixed)
+					line = "data: " + trimmedData
+				}
+			}
 			lineStartsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(trimmedData, eventType)
 			if lineStartsClientOutput && trimmedData != "[DONE]" && !openAIStreamEventTypeIsTerminal(eventType) {
 				semanticOutputSeen = true
@@ -2684,6 +2717,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
 		}
 		if line == "" {
+			streamID.header = ""
 			pendingSSEEventType = ""
 			if suppressCurrentEvent {
 				suppressCurrentEvent = false
@@ -2706,6 +2740,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				if !writePendingLines() {
 					continue
 				}
+			}
+			if err := streamID.writeHeader(w.WriteString); err != nil {
+				clientDisconnected = true
+				continue
 			}
 			if _, err := fmt.Fprintln(w, line); err != nil {
 				clientDisconnected = true
