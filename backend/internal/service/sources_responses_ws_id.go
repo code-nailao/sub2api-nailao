@@ -9,8 +9,10 @@ import (
 // would start inference. Acknowledge connection setup locally without
 // recording a model turn, inventing usage or enabling continuation.
 func sourcesCodexBridgePrewarm(c *gin.Context, body []byte) bool {
-	req, ok := sourcesStatelessCodexRequest(c, body)
-	if !ok || req.Get("generate").Type != gjson.False || req.Get("previous_response_id").Exists() ||
+	req := parseRawJSONView(body)
+	if !isSourcesCodexClient(c) || req.Get("store").Type != gjson.False ||
+		req.Get("background").Bool() || req.Get("conversation").Exists() ||
+		req.Get("generate").Type != gjson.False || req.Get("previous_response_id").Exists() ||
 		req.Get("prompt").Exists() || req.Get("prompt_cache_options").Exists() {
 		return false
 	}

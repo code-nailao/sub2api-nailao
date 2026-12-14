@@ -102,6 +102,17 @@ func TestSourcesResponsesWSIDHTTPTransports(t *testing.T) {
 }
 
 func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
+	for _, client := range []struct{ name, ua, failure string }{
+		{"codex", codexIDUA, "response.incomplete"},
+		{"sdk", "OpenAI/Python", "response.failed"},
+	} {
+		t.Run(client.name, func(t *testing.T) {
+			testSourcesResponsesWSIDMultipleTurns(t, client.ua, client.failure)
+		})
+	}
+}
+
+func testSourcesResponsesWSIDMultipleTurns(t *testing.T, ua, failure string) {
 	for _, passthrough := range []bool{false, true} {
 		mode := "ctx-pool"
 		if passthrough {
@@ -142,7 +153,7 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 			}
 			results := make(chan *OpenAIForwardResult, len(turns)+1)
 			server, finished := startPassthroughLifecycleServerWithHooks(t, ctx, svc, account, func(c *gin.Context) *OpenAIWSIngressHooks {
-				c.Request.Header.Set("User-Agent", codexIDUA)
+				c.Request.Header.Set("User-Agent", ua)
 				return &OpenAIWSIngressHooks{AfterTurn: func(_ int, r *OpenAIForwardResult, _ error) { results <- r }}
 			})
 			defer server.Close()
@@ -183,8 +194,11 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 						require.Equal(t, i != 10, r.SucceededForScheduling())
 						require.Equal(t, r.UpstreamTerminalEvent, gjson.GetBytes(last, "type").Str)
 						if i == 10 {
-							require.Equal(t, "response.incomplete", r.UpstreamTerminalEvent)
-							require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(last, "response.incomplete_details.reason").Str)
+							require.Equal(t, failure, r.UpstreamTerminalEvent)
+							require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(last, "response.error.code").Str)
+							if failure == "response.incomplete" {
+								require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(last, "response.incomplete_details.reason").Str)
+							}
 						} else {
 							require.Equal(t, "response.completed", r.UpstreamTerminalEvent)
 							require.Equal(t, `""`, gjson.GetBytes(last, "response.id").Raw)
@@ -358,7 +372,7 @@ func TestSourcesResponsesCodexIncompleteOps(t *testing.T) {
 	_, marked := GetOpsStreamError(c)
 	require.False(t, marked)
 
-	turn := sourcesResponsesWSID{stream: sourcesResponsesStreamID{statelessCodex: true}}
+	turn := sourcesResponsesWSID{stream: sourcesResponsesStreamID{mode: sourcesStatelessCodex}}
 	typ, wire, _ := turn.normalize("response.completed", []byte(wsIDEnd), "")
 	require.Equal(t, "response.incomplete", typ)
 	markOpenAIWSClientVisibleFailure(c, typ, wire)
