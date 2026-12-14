@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -649,6 +650,10 @@ func openAIWSInputIsPrefixExtended(previousPayload, currentPayload []byte) (bool
 }
 
 func openAIWSRawItemsHasPrefix(items []json.RawMessage, prefix []json.RawMessage) bool {
+	return openAIWSReplayItemsHavePrefix(items, prefix, false)
+}
+
+func openAIWSReplayItemsHavePrefix(items, prefix []json.RawMessage, allowTerminalEnrichment bool) bool {
 	if len(prefix) == 0 {
 		return true
 	}
@@ -660,6 +665,9 @@ func openAIWSRawItemsHasPrefix(items []json.RawMessage, prefix []json.RawMessage
 		if bytes.Equal(bytes.TrimSpace(prefix[idx]), bytes.TrimSpace(items[idx])) {
 			continue
 		}
+		if allowTerminalEnrichment && openAIWSReplayOnlyTerminalFieldDiffers(prefix[idx], items[idx]) {
+			continue
+		}
 		previousNormalized := normalizeOpenAIWSJSONForCompareOrRaw(prefix[idx])
 		currentNormalized := normalizeOpenAIWSJSONForCompareOrRaw(items[idx])
 		if !bytes.Equal(previousNormalized, currentNormalized) {
@@ -667,6 +675,38 @@ func openAIWSRawItemsHasPrefix(items []json.RawMessage, prefix []json.RawMessage
 		}
 	}
 	return true
+}
+
+func openAIWSReplayOnlyTerminalFieldDiffers(stored, incoming json.RawMessage) bool {
+	a, b := parseRawJSONView(stored), parseRawJSONView(incoming)
+	typ := a.Get("type").String()
+	if typ != b.Get("type").String() {
+		return false
+	}
+	var field string
+	switch {
+	case typ == "reasoning":
+		if id := a.Get("id").String(); id == "" || id != b.Get("id").String() {
+			return false
+		}
+		field = "encrypted_content"
+	case isCodexOpaqueToolCallItemType(typ):
+		if callID := a.Get("call_id").String(); callID == "" || callID != b.Get("call_id").String() {
+			return false
+		}
+		field = "id"
+	default:
+		return false
+	}
+	// An older event may not have the same terminal field. All other fields
+	// still have to match in the same position; identity alone is insufficient.
+	if a.Get(field).Type != gjson.String || b.Get(field).Type != gjson.Null {
+		return false
+	}
+	older, olderErr := sjson.Delete(b.Raw, field)
+	newer, newerErr := sjson.Delete(a.Raw, field)
+	return olderErr == nil && newerErr == nil && bytes.Equal(
+		normalizeOpenAIWSJSONForCompareOrRaw([]byte(older)), normalizeOpenAIWSJSONForCompareOrRaw([]byte(newer)))
 }
 
 func openAIWSRawItemsHasFunctionCallOutput(items []json.RawMessage) bool {
@@ -691,24 +731,24 @@ func openAIWSRawItemsHaveToolCallContextForOutputs(items []json.RawMessage) bool
 	if len(items) == 0 {
 		return false
 	}
-	contextCallIDs := make(map[string]struct{})
-	outputCallIDs := make(map[string]struct{})
+	contextCallIDs := make(map[codexToolCallPair]struct{})
+	outputCallIDs := make(map[codexToolCallPair]struct{})
 	for _, item := range items {
 		itemType := gjson.GetBytes(item, "type").String()
-		callID := strings.TrimSpace(gjson.GetBytes(item, "call_id").String())
+		key := codexToolCallPairKey(itemType, gjson.GetBytes(item, "call_id").String())
 		switch {
 		case isCodexToolCallContextItemType(itemType):
-			if callID != "" {
-				contextCallIDs[callID] = struct{}{}
+			if key.id != "" {
+				contextCallIDs[key] = struct{}{}
 			}
 		case isCodexToolCallOutputItemType(itemType):
-			if isStandaloneNamedFunctionCallOutput(itemType, callID, gjson.GetBytes(item, "name").String()) {
+			if isStandaloneNamedFunctionCallOutput(itemType, key.id, gjson.GetBytes(item, "name").String()) {
 				continue
 			}
-			if callID == "" {
+			if key.id == "" {
 				return false
 			}
-			outputCallIDs[callID] = struct{}{}
+			outputCallIDs[key] = struct{}{}
 		}
 	}
 	if len(outputCallIDs) == 0 || len(contextCallIDs) == 0 {
@@ -733,7 +773,7 @@ func sanitizeOpenAIWSHistoricalReplayToolCalls(
 	outputCallIDs := make(map[string]struct{})
 	collectOutputCallIDs := func(items []json.RawMessage) {
 		for _, item := range items {
-			if !isCodexToolCallOutputItemType(gjson.GetBytes(item, "type").String()) {
+			if !openAIResponsesOrphanCleanupCandidate(gjson.GetBytes(item, "type").String()) {
 				continue
 			}
 			if callID := strings.TrimSpace(gjson.GetBytes(item, "call_id").String()); callID != "" {
@@ -746,7 +786,8 @@ func sanitizeOpenAIWSHistoricalReplayToolCalls(
 
 	sanitized := make([]json.RawMessage, 0, len(previousItems))
 	for _, item := range previousItems {
-		if isCodexToolCallContextItemType(gjson.GetBytes(item, "type").String()) {
+		typ := gjson.GetBytes(item, "type").String()
+		if isCodexToolCallContextItemType(typ) && !isCodexOpaqueToolCallItemType(typ) {
 			callID := strings.TrimSpace(gjson.GetBytes(item, "call_id").String())
 			if _, paired := outputCallIDs[callID]; !paired {
 				continue
@@ -755,6 +796,164 @@ func sanitizeOpenAIWSHistoricalReplayToolCalls(
 		sanitized = append(sanitized, item)
 	}
 	return sanitized
+}
+
+func openAIWSNeedsCompleteReplay(items []json.RawMessage) bool {
+	for _, raw := range items {
+		item := parseRawJSONView(raw)
+		typ := item.Get("type").String()
+		if isCodexCompleteReplayItemType(typ) || ((typ == "message" || typ == "") &&
+			item.Get(`content.#(type=="input_video_reference")`).Exists()) {
+			return true
+		}
+	}
+	return false
+}
+
+// An output-only request in a native replay chain may return a pending ordinary
+// function result. Recognize it before the OAuth orphan sanitizer sees the delta.
+func openAIWSHasPendingOrdinaryReplayOutput(payload []byte, history []json.RawMessage) bool {
+	if len(history) == 0 {
+		return false
+	}
+	input := parseRawJSONView(payload).Get("input")
+	if !input.IsArray() {
+		return false
+	}
+	var candidates map[string]bool
+	native := false
+	input.ForEach(func(_, item gjson.Result) bool {
+		typ := item.Get("type").String()
+		native = native || isCodexCompleteReplayItemType(typ)
+		if openAIResponsesOrphanCleanupCandidate(typ) {
+			if id := strings.TrimSpace(item.Get("call_id").String()); id != "" {
+				if candidates == nil {
+					candidates = make(map[string]bool)
+				}
+				candidates[id] = false
+			}
+		}
+		return true
+	})
+	if len(candidates) == 0 || (!native && !openAIWSNeedsCompleteReplay(history)) {
+		return false
+	}
+	input.ForEach(func(_, item gjson.Result) bool {
+		if typ := item.Get("type").String(); isCodexToolCallContextItemType(typ) && !isCodexOpaqueToolCallItemType(typ) {
+			delete(candidates, firstNonEmptyString(item.Get("call_id").String(), item.Get("id").String()))
+		}
+		return len(candidates) > 0
+	})
+	for _, raw := range history {
+		if len(candidates) == 0 {
+			return false
+		}
+		item := parseRawJSONView(raw)
+		typ := item.Get("type").String()
+		switch {
+		case openAIResponsesOrphanCleanupCandidate(typ):
+			delete(candidates, strings.TrimSpace(item.Get("call_id").String()))
+		case isCodexToolCallContextItemType(typ) && !isCodexOpaqueToolCallItemType(typ):
+			if id := firstNonEmptyString(item.Get("call_id").String(), item.Get("id").String()); id != "" {
+				if _, wanted := candidates[id]; wanted {
+					candidates[id] = true
+				}
+			}
+		}
+	}
+	for _, match := range candidates {
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+func appendOpenAIWSCompleteReplayInput(previous, current []json.RawMessage) []json.RawMessage {
+	// A client can resend the output as it received it, where execution was
+	// absent. Normalize replay copies before checking for a repeated prefix.
+	copied := false
+	for i, raw := range current {
+		original := parseRawJSONView(raw)
+		if item := normalizeOpenAIWSReplayVideoRead(original); item.Raw != original.Raw {
+			if !copied {
+				current = slices.Clone(current)
+				copied = true
+			}
+			current[i] = json.RawMessage(item.Raw)
+		}
+	}
+	if openAIWSReplayItemsHavePrefix(current, previous, true) {
+		current = current[len(previous):]
+	} else if history := sanitizeOpenAIWSHistoricalReplayToolCalls(previous, nil); len(history) != len(previous) &&
+		openAIWSReplayItemsHavePrefix(current, history, true) {
+		// A client may resend the last outgoing replay, which omitted calls
+		// still waiting for a result. Keep those calls in the archive.
+		current = current[len(history):]
+	}
+	merged := slices.Concat(previous, current)
+
+	nativeReferences := make(map[string]struct{})
+	ordinaryCalls := make(map[string]struct{})
+	ordinaryReferences := make(map[string]struct{})
+	for _, raw := range merged {
+		item := parseRawJSONView(raw)
+		typ := item.Get("type").String()
+		id := item.Get("id").String()
+		switch {
+		case isCodexCompleteReplayItemType(typ):
+			if id != "" {
+				nativeReferences[id] = struct{}{}
+			}
+			if isCodexToolCallContextItemType(typ) {
+				if callID := item.Get("call_id").String(); callID != "" {
+					nativeReferences[callID] = struct{}{}
+				}
+			}
+		case isCodexToolCallContextItemType(typ):
+			if callID := firstNonEmptyString(item.Get("call_id").String(), id); callID != "" {
+				ordinaryCalls[callID] = struct{}{}
+			}
+		case typ == "item_reference":
+			if id := strings.TrimSpace(id); id != "" {
+				ordinaryReferences[id] = struct{}{}
+			}
+		}
+	}
+	for id := range nativeReferences {
+		delete(ordinaryReferences, strings.TrimSpace(id))
+	}
+	seen := make(map[string]struct{})
+	filtered := merged[:0]
+	for _, raw := range merged {
+		item := parseRawJSONView(raw)
+		typ := item.Get("type").String()
+		switch {
+		case isCodexCompleteReplayItemType(typ):
+			key := openAIWSReplayKey(item)
+			if _, duplicate := seen[key]; duplicate {
+				continue
+			}
+			seen[key] = struct{}{}
+		case typ == "item_reference":
+			id := item.Get("id").String()
+			_, nativeResolved := nativeReferences[id]
+			_, ordinaryResolved := ordinaryCalls[strings.TrimSpace(id)]
+			if nativeResolved || ordinaryResolved {
+				continue
+			}
+		case openAIResponsesOrphanCleanupCandidate(typ):
+			callID := strings.TrimSpace(item.Get("call_id").String())
+			_, hasCall := ordinaryCalls[callID]
+			_, hasReference := ordinaryReferences[callID]
+			if !hasCall && !hasReference && !isStandaloneNamedFunctionCallOutput(typ, callID, item.Get("name").String()) {
+				continue
+			}
+		}
+		filtered = append(filtered, raw)
+	}
+	clear(merged[len(filtered):]) // Do not retain dropped items behind the history slice.
+	return filtered
 }
 
 func openAIWSRawPayloadHasToolCallOutput(payload []byte) bool {
@@ -800,6 +999,9 @@ func buildOpenAIWSReplayInputSequenceFromItems(
 	if !hasPreviousResponseID || !previousFullInputExists {
 		return currentItems, currentExists
 	}
+	if openAIWSNeedsCompleteReplay(previousFullInput) || openAIWSNeedsCompleteReplay(currentItems) {
+		return appendOpenAIWSCompleteReplayInput(previousFullInput, currentItems), true
+	}
 	previousFullInput = sanitizeOpenAIWSHistoricalReplayToolCalls(previousFullInput, currentItems)
 	if !currentExists || len(currentItems) == 0 {
 		return previousFullInput, true
@@ -840,6 +1042,11 @@ func setOpenAIWSPayloadInputSequence(
 ) ([]byte, error) {
 	if !fullInputExists {
 		return payload, nil
+	}
+	if openAIWSNeedsCompleteReplay(fullInput) {
+		// Keep pending ordinary calls in the replay archive for later results.
+		// Each request must send only calls that already have a result.
+		fullInput = sanitizeOpenAIWSHistoricalReplayToolCalls(fullInput, nil)
 	}
 	// Preserve [] vs null semantics when input exists but is empty.
 	inputForMarshal := fullInput

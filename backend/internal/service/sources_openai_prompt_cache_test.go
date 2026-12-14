@@ -1,0 +1,231 @@
+//go:build unit
+
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+)
+
+func TestResponsesNativeCacheChoices(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const parts = `[{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/wav;base64,QUJD","prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}},{"type":"input_text","text":"Describe"}]}]`
+	const options = `{"mode":"explicit","ttl":"12h","prewarm":false}`
+	for _, tc := range []struct {
+		model, mapped      string
+		oauth, passthrough bool
+	}{
+		{"gpt-6.3-astra", "", false, false},
+		{"alias", "gpt-6.3-astra-2026-12-11", false, false},
+		{"gpt-6.3-astra", "", true, false},
+		{"gpt-6.3-astra", "", false, true},
+		{"gpt-6.3-astra", "", true, true},
+		{"gpt-5.6-sol", "", false, false},
+	} {
+		t.Run(fmt.Sprintf("%s/oauth=%t/pass=%t", tc.model, tc.oauth, tc.passthrough), func(t *testing.T) {
+			body := []byte(fmt.Sprintf(`{"model":%q,"instructions":"inspect","input":%s,"prompt_cache_options":%s}`, tc.model, parts, options))
+			up := &httpUpstreamRecorder{resp: cacheFixtureResponse(false, true)}
+			svc := newOpenAIImageGenerationControlTestService(up)
+			c, _ := newOpenAIImageGenerationControlTestContext(false, "compat-client")
+			account := newOpenAIImageGenerationControlTestAccount()
+			account.Extra = map[string]any{"openai_passthrough": tc.passthrough}
+			if tc.oauth {
+				account.Type = AccountTypeOAuth
+				account.Credentials = map[string]any{"access_token": "fixture"}
+			}
+			if tc.mapped != "" {
+				account.Credentials["model_mapping"] = map[string]any{tc.model: tc.mapped}
+			}
+			result, err := svc.Forward(context.Background(), c, account, body)
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			require.Len(t, up.requests, 1)
+			require.JSONEq(t, options, gjson.GetBytes(up.lastBody, "prompt_cache_options").Raw)
+			require.JSONEq(t, parts, gjson.GetBytes(up.lastBody, "input").Raw)
+		})
+	}
+}
+
+func cacheFixtureResponse(stream, withUsage bool) *http.Response {
+	usage := ""
+	if withUsage {
+		usage = `,"usage":{"input_tokens":1600,"output_tokens":0,"input_tokens_details":{"audio_tokens":40,"cached_tokens":100,"cache_write_tokens":1200,"cache_write_tokens_details":{"ttl_30m_tokens":200,"ttl_12h_tokens":1000}}}`
+	}
+	body := `{"id":"resp_cache","object":"response","status":"completed","output":[]` + usage + `}`
+	mime := "application/json"
+	if stream {
+		mime = "text/event-stream"
+		body = "data: {\"type\":\"response.completed\",\"response\":" + body + "}\n\n"
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{mime}}, Body: io.NopCloser(strings.NewReader(body))}
+}
+
+func TestResponsesNativeCachePrewarm(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, pass := range []bool{false, true} {
+		for _, stream := range []bool{false, true} {
+			for _, metered := range []bool{false, true} {
+				t.Run(fmt.Sprintf("pass=%t/stream=%t/metered=%t", pass, stream, metered), func(t *testing.T) {
+					up := &httpUpstreamRecorder{resp: cacheFixtureResponse(stream, metered)}
+					svc := newOpenAIImageGenerationControlTestService(up)
+					c, w := newOpenAIImageGenerationControlTestContext(false, "compat-client")
+					account := newOpenAIImageGenerationControlTestAccount()
+					account.Extra = map[string]any{"openai_passthrough": pass}
+					body := []byte(fmt.Sprintf(`{"model":"gpt-6.3-astra","stream":%t,"input":"template","prompt_cache_options":{"prewarm":true,"ttl":"12h"}}`, stream))
+					result, err := svc.Forward(context.Background(), c, account, body)
+					require.NoError(t, err)
+					require.NotNil(t, result)
+					require.Len(t, up.requests, 1)
+					require.True(t, gjson.GetBytes(up.lastBody, "prompt_cache_options.prewarm").Bool())
+					require.Contains(t, w.Body.String(), "resp_cache")
+					require.Zero(t, result.Usage.OutputTokens)
+					if metered {
+						u := result.Usage.billingUsageTokens()
+						require.Equal(t, 300, u.InputTokens)
+						require.Equal(t, 100, u.CacheReadTokens)
+						require.Equal(t, 1200, u.CacheCreationTokens)
+						require.Equal(t, 200, u.CacheCreation30mTokens)
+						require.Equal(t, 1000, u.CacheCreation12hTokens)
+					} else {
+						require.False(t, openAIUsageHasTokens(&result.Usage))
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestResponsesNativeCachePrewarmGuard(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, model, value string
+		status             int
+		pass               bool
+	}{
+		{"mapped-to-legacy", "gpt-5.4", `true`, 0, false},
+		{"malformed", "gpt-6.3-astra", `"true"`, 0, false},
+		{"timeout", "gpt-6.3-astra", `true`, 408, false},
+		{"passthrough-timeout", "gpt-6.3-astra", `true`, 408, true},
+		{"relay-failed", "gpt-6.3-astra", `true`, 502, false},
+		{"relay-failed-passthrough", "gpt-6.3-astra", `true`, 502, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: tc.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"message":"unavailable"}}`))}}
+			svc := newOpenAIImageGenerationControlTestService(up)
+			c, w := newOpenAIImageGenerationControlTestContext(false, "compat-client")
+			account := newOpenAIImageGenerationControlTestAccount()
+			account.Extra = map[string]any{"openai_passthrough": tc.pass}
+			account.Credentials["model_mapping"] = map[string]any{"gpt-6.3-astra": tc.model}
+			body := []byte(`{"model":"gpt-6.3-astra","input":"template","prompt_cache_options":{"prewarm":` + tc.value + `}}`)
+			_, err := svc.Forward(context.Background(), c, account, body)
+			require.Error(t, err)
+			var failover *UpstreamFailoverError
+			if errors.As(err, &failover) {
+				require.False(t, failover.ShouldRetryNextAccount())
+				require.False(t, failover.RetryableOnSameAccount)
+			}
+			if tc.status == 0 {
+				require.Empty(t, up.requests)
+				require.Equal(t, 400, w.Code)
+			} else {
+				require.Len(t, up.requests, 1)
+				require.Equal(t, "false", w.Header().Get("x-should-retry"))
+			}
+		})
+	}
+}
+
+func TestResponsesNativeCachePreservesSystemBoundaryOnlyOnce(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, message := range []string{
+		`{"role":"system","content":[{"type":"input_text","text":"stable reference","prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}}]}`,
+		`{"role":"system","content":"stable reference","prompt_cache_breakpoint":{"mode":"explicit"}}`,
+	} {
+		body := []byte(`{"model":"gpt-6.3-astra","instructions":"work","prompt_cache_options":{"mode":"explicit"},"input":[` + message + `,{"role":"user","content":"inspect"}]}`)
+		up := &httpUpstreamRecorder{resp: cacheFixtureResponse(false, true)}
+		svc := newOpenAIImageGenerationControlTestService(up)
+		c, _ := newOpenAIImageGenerationControlTestContext(false, "compat-client")
+		account := newOpenAIImageGenerationControlTestAccount()
+		account.Type = AccountTypeOAuth
+		account.Credentials = map[string]any{"access_token": "fixture"}
+		_, err := svc.Forward(t.Context(), c, account, body)
+		require.NoError(t, err)
+		require.JSONEq(t, strings.Replace(message, `"system"`, `"developer"`, 1), gjson.GetBytes(up.lastBody, "input.0").Raw)
+		require.NotContains(t, gjson.GetBytes(up.lastBody, "instructions").Str, "stable reference")
+	}
+}
+
+func TestResponsesNativeCacheNoReplayAfterRejection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name        string
+		status      int
+		payload     string
+		pass, oauth bool
+	}{
+		{"ambiguous-processing", 400, `{"error":{"message":"An error occurred while processing your request"}}`, false, false},
+		{"passthrough-gateway", 502, `{"error":{"message":"unavailable"}}`, true, true},
+		{"breakpoint", 400, `{"error":{"code":"invalid_parameter","message":"input[0].prompt_cache_breakpoint is not supported on this model","param":"input[0].prompt_cache_breakpoint"}}`, false, false},
+		{"passthrough-breakpoint", 400, `{"error":{"code":"invalid_parameter","message":"input[0].prompt_cache_breakpoint is not supported on this model","param":"input[0].prompt_cache_breakpoint"}}`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := &httpUpstreamRecorder{responses: []*http.Response{newOpenAIRejectedFieldTestResponse(tc.status, tc.payload), cacheFixtureResponse(false, true)}}
+			svc := newOpenAIImageGenerationControlTestService(up)
+			c, w := newOpenAIImageGenerationControlTestContext(false, "compat-client")
+			account := newOpenAIImageGenerationControlTestAccount()
+			account.Extra = map[string]any{"openai_passthrough": tc.pass}
+			if tc.oauth {
+				account.Type = AccountTypeOAuth
+				account.Credentials = map[string]any{"access_token": "fixture"}
+			}
+			body := []byte(`{"model":"gpt-6.3-astra","instructions":"inspect","prompt_cache_options":{"mode":"explicit","prewarm":true},"input":[{"type":"message","role":"developer","content":"prefix","prompt_cache_breakpoint":{"mode":"explicit"}}]}`)
+			_, err := svc.Forward(t.Context(), c, account, body)
+			require.Error(t, err)
+			require.Len(t, up.requests, 1)
+			var failover *UpstreamFailoverError
+			if errors.As(err, &failover) {
+				require.False(t, failover.ShouldRetryNextAccount())
+				require.False(t, failover.RetryableOnSameAccount)
+			}
+			if !strings.Contains(tc.name, "breakpoint") {
+				require.Equal(t, "false", w.Header().Get("x-should-retry"))
+			}
+		})
+	}
+}
+
+func TestResponsesNativeCacheBreakdownAcrossChatBridge(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			body := []byte(fmt.Sprintf(`{"model":"gpt-6.3-astra","stream":%t,"stream_options":{"include_usage":true},"prompt_cache_options":{"mode":"explicit","ttl":"12h"},"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"QUJD","format":"wav"},"prompt_cache_breakpoint":{"mode":"explicit"}}]}]}`, stream))
+			up := &httpUpstreamRecorder{resp: cacheFixtureResponse(true, true)}
+			svc := newOpenAIImageGenerationControlTestService(up)
+			c, w := newAstraCompatibilityContext("/v1/chat/completions", body)
+			result, err := svc.ForwardAsChatCompletions(t.Context(), c, newOpenAIImageGenerationControlTestAccount(), body, "", "")
+			require.NoError(t, err)
+			require.Len(t, up.requests, 1)
+			require.Equal(t, "12h", gjson.GetBytes(up.lastBody, "prompt_cache_options.ttl").Str)
+			require.Equal(t, "explicit", gjson.GetBytes(up.lastBody, "input.0.content.0.prompt_cache_breakpoint.mode").Str)
+			require.Equal(t, 200, result.Usage.CacheCreation30mInputTokens)
+			require.Equal(t, 1000, result.Usage.CacheCreation12hInputTokens)
+			var details gjson.Result
+			for _, line := range strings.Split(w.Body.String(), "\n") {
+				if candidate := gjson.Get(strings.TrimPrefix(line, "data: "), "usage.prompt_tokens_details"); candidate.IsObject() {
+					details = candidate
+				}
+			}
+			require.Equal(t, int64(40), details.Get("audio_tokens").Int())
+			require.JSONEq(t, `{"ttl_30m_tokens":200,"ttl_12h_tokens":1000}`, details.Get("cache_write_tokens_details").Raw)
+		})
+	}
+}

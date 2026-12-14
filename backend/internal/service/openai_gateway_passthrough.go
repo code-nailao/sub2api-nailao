@@ -398,7 +398,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			// a failover so the handler switches to a healthy account.
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
 		}
-		if resp.StatusCode == http.StatusRequestTimeout && !imageIntent && submissionMayRunHostedTools(body) {
+		if resp.StatusCode == http.StatusRequestTimeout && !imageIntent && (openAICachePrewarm(ctx) || submissionMayRunHostedTools(body)) {
 			_ = resp.Body.Close()
 			return stopPaidResponsesSubmissionAfterTimeout(c, reqModel)
 		}
@@ -461,6 +461,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			// probeBody 已在上方任务探测时读取过一次，直接复用避免重复读取。
 			if shouldFailoverOpenAIPassthroughResponse(account, resp.StatusCode, probeBody) {
 				return nil, s.handleFailoverErrorResponsePassthrough(ctx, resp, c, account, body, probeBody)
+			}
+			if openAICachePrewarm(ctx) && (resp.StatusCode >= 500 || isOpenAITransientProcessingError(resp.StatusCode, upstreamMsg, probeBody)) {
+				c.Header("x-should-retry", "false")
 			}
 			return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, body, probeBody)
 		}
@@ -2671,7 +2674,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			// recording a successful 0/0 usage turn (issue #5009).
 			if (eventType == "response.completed" || eventType == "response.done") &&
 				!sawFailedEvent && !semanticOutputSeen && !clientOutputStarted && rejectionObserver.Evidence() == nil &&
-				openAIResponsesCompletedEventIsEmpty(dataBytes, usage) {
+				openAIResponsesCompletedEventIsEmpty(dataBytes, usage) && !openAICachePrewarm(ctx) {
 				return resultWithUsage(), newOpenAIResponsesEmptyCompletedFailoverError(c, account, upstreamRequestID)
 			}
 			if firstTokenMs == nil && openAIStreamDataStartsTTFT(trimmedData, eventType, forceFlushFailedEvent, ttftMode) {

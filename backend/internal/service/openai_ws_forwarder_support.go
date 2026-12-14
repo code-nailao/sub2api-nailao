@@ -39,7 +39,7 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 		return nil
 	}
 	connID := strings.TrimSpace(lease.ConnID())
-	if !s.isOpenAIWSGeneratePrewarmEnabled() {
+	if !s.isOpenAIWSGeneratePrewarmEnabled() || openAICachePrewarm(ctx) {
 		return nil
 	}
 	if decision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {

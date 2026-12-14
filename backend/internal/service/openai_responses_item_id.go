@@ -67,10 +67,12 @@ func shouldStripOpenAIResponsesNonPairCallID(itemType string) bool {
 var (
 	openAIResponsesIDFieldBytes     = []byte(`"id"`)
 	openAIResponsesCallIDFieldBytes = []byte(`"call_id"`)
+	openAIResponsesVideoReadBytes   = []byte(`"video_read_call"`)
 )
 
 func sanitizeOpenAIResponsesInputItemIDs(body []byte) ([]byte, bool, error) {
-	if !bytes.Contains(body, openAIResponsesIDFieldBytes) && !bytes.Contains(body, openAIResponsesCallIDFieldBytes) && !JSONMayEscapePlainASCII(body) {
+	if !bytes.Contains(body, openAIResponsesIDFieldBytes) && !bytes.Contains(body, openAIResponsesCallIDFieldBytes) &&
+		!bytes.Contains(body, openAIResponsesVideoReadBytes) && !JSONMayEscapePlainASCII(body) {
 		return body, false, nil
 	}
 	input := parseRawJSONView(body).Get("input")
@@ -85,7 +87,8 @@ func sanitizeOpenAIResponsesInputItemIDsWithInput(body []byte, input gjson.Resul
 		return body, false, nil
 	}
 	inputBytes := unsafe.Slice(unsafe.StringData(input.Raw), len(input.Raw))
-	if !bytes.Contains(inputBytes, openAIResponsesIDFieldBytes) && !bytes.Contains(inputBytes, openAIResponsesCallIDFieldBytes) && !JSONMayEscapePlainASCII(inputBytes) {
+	if !bytes.Contains(inputBytes, openAIResponsesIDFieldBytes) && !bytes.Contains(inputBytes, openAIResponsesCallIDFieldBytes) &&
+		!bytes.Contains(inputBytes, openAIResponsesVideoReadBytes) && !JSONMayEscapePlainASCII(inputBytes) {
 		return body, false, nil
 	}
 
@@ -96,6 +99,7 @@ func sanitizeOpenAIResponsesInputItemIDsWithInput(body []byte, input gjson.Resul
 	}
 
 	items := make([]inputItem, 0)
+	hasSanitization := false
 	input.ForEach(func(_, item gjson.Result) bool {
 		parsed := inputItem{raw: item.Raw}
 		if item.IsObject() {
@@ -121,21 +125,21 @@ func sanitizeOpenAIResponsesInputItemIDsWithInput(body []byte, input gjson.Resul
 				return !seenType || !seenID || !seenCallID
 			})
 			trimmedItemType := strings.TrimSpace(itemType.String())
+			// Clients may echo an output item with no execution mode. Repair
+			// only this replayed copy, in the same pass for HTTP and WS.
+			if trimmedItemType == "video_read_call" {
+				parsed.raw = normalizeOpenAIWSReplayVideoRead(item).Raw
+				hasSanitization = hasSanitization || parsed.raw != item.Raw
+			}
 			parsed.stripCallID = seenCallID && shouldStripOpenAIResponsesNonPairCallID(trimmedItemType)
 			if seenID && id.Type == gjson.String {
 				parsed.stripID = shouldStripOpenAIResponsesInputItemID(trimmedItemType, id.String())
 			}
 		}
+		hasSanitization = hasSanitization || parsed.stripID || parsed.stripCallID
 		items = append(items, parsed)
 		return true
 	})
-	hasSanitization := false
-	for _, item := range items {
-		if item.stripID || item.stripCallID {
-			hasSanitization = true
-			break
-		}
-	}
 	if !hasSanitization {
 		return body, false, nil
 	}

@@ -803,7 +803,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if account != nil && (account.Platform == PlatformOpenAI || account.Platform == PlatformGrok) &&
 				(eventType == "response.completed" || eventType == "response.done") &&
 				!sawFailedEvent && !responsesSemanticOutputSeen && !clientOutputStarted && rejectionObserver.Evidence() == nil &&
-				openAIResponsesCompletedEventIsEmpty(dataBytes, usage) {
+				openAIResponsesCompletedEventIsEmpty(dataBytes, usage) && !openAICachePrewarm(ctx) {
 				sawTerminalEvent = true
 				streamEarlyErr = newOpenAIResponsesEmptyCompletedFailoverError(c, account, upstreamRequestID)
 				return
@@ -1856,18 +1856,22 @@ func openAICacheCreationTTLTokensFromUsage(value gjson.Result, aggregate int) (i
 		if !details.Exists() {
 			continue
 		}
-		short, long := details.Get("ttl_30m_tokens"), details.Get("ttl_12h_tokens")
-		if short.Type != gjson.Number || long.Type != gjson.Number {
-			return 0, 0
-		}
-		a, b := short.Int(), long.Int()
-		if a < 0 || b < 0 || float64(a) != short.Float() || float64(b) != long.Float() ||
-			a > int64(aggregate) || b != int64(aggregate)-a {
-			return 0, 0
-		}
-		return int(a), int(b)
+		return openAICacheWriteTTLBreakdown(details, aggregate)
 	}
 	return 0, 0
+}
+
+func openAICacheWriteTTLBreakdown(details gjson.Result, aggregate int) (int, int) {
+	short, long := details.Get("ttl_30m_tokens"), details.Get("ttl_12h_tokens")
+	if short.Type != gjson.Number || long.Type != gjson.Number {
+		return 0, 0
+	}
+	a, b := short.Int(), long.Int()
+	if a < 0 || b < 0 || float64(a) != short.Float() || float64(b) != long.Float() ||
+		a > int64(aggregate) || b != int64(aggregate)-a {
+		return 0, 0
+	}
+	return int(a), int(b)
 }
 
 func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, mappedModel string) (result *openaiNonStreamingResult, resultErr error) {
@@ -1941,6 +1945,13 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	}
 
 	usageValue, usageOK := extractOpenAIUsageFromJSONBytes(body)
+	// Some relays acknowledge a successful prewarm without reporting tokens.
+	// Return that acknowledgement once, without inventing usage.
+	if !usageOK && openAICachePrewarm(ctx) && gjson.ValidBytes(body) {
+		reply := parseRawJSONView(body)
+		usageOK = reply.Get("status").Str == "completed" && reply.Get("output.#").Raw == "0" &&
+			!openAIResponsesCompletedHasError(body) && reply.Get("usage").Type == gjson.Null
+	}
 	if rejection != nil {
 		usageOK = true
 	}
