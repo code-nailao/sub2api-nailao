@@ -16,6 +16,88 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestResponsesCodexDeveloperPrefix(t *testing.T) {
+	const (
+		astra = "gpt-6.3-astra"
+		dev   = `{"role":"developer","content":[{"type":"input_text","text":"base","prompt_cache_breakpoint":{"mode":"explicit"}}]}`
+		tools = `{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"lookup"}]}`
+		user  = `{"role":"user","content":"question"}`
+	)
+	for _, tc := range []struct {
+		name, model, input, extra, wantInstructions string
+	}{
+		{"client template", astra, fmt.Sprintf(`{"role":"developer","content":%q},`+user, defaultCodexSynthInstructions(astra)), "", ""},
+		{"tools then marked prefix", "gpt-6.2-sol", tools + "," + dev + "," + user, `,"prompt_cache_options":{"mode":"explicit","ttl":"12h"}`, ""},
+		{"mapped snapshot", "gpt-6.3-astra-2026-12-11", dev + "," + user, `,"instructions":" "`, ""},
+		{"history", "gpt-6.2-astra", dev + "," + user + `,{"role":"assistant","content":"answer"},` + user, "", ""},
+		{"explicit instructions", astra, dev + "," + user, `,"instructions":"keep"`, "keep"},
+		{"user first", astra, user + "," + dev, "", defaultCodexSynthInstructions(astra)},
+		{"continuation without prefix", astra, user, `,"previous_response_id":"resp_previous"`, defaultCodexSynthInstructions(astra)},
+		{"tools only prefix", astra, tools + "," + user, "", defaultCodexSynthInstructions(astra)},
+		{"empty prefix", astra, `{"role":"developer","content":[{"type":"input_text","text":" "}]},` + user, "", defaultCodexSynthInstructions(astra)},
+		{"older target", "gpt-5.4", dev + "," + user, "", defaultCodexSynthInstructions("gpt-5.4")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := instructionsEchoOAuthAccount(false)
+			account.Credentials["model_mapping"] = map[string]any{"public-alias": tc.model}
+			up := instructionsEchoUpstream("null")
+			body := `{"model":"public-alias","stream":true,"input":[` + tc.input + `]` + tc.extra + `}`
+			_, _, err := instructionsEchoForward(t, account, up, body)
+			require.NoError(t, err)
+			require.Len(t, up.requests, 1)
+			// The response echo is restored to the client's value. Inspect the actual request.
+			wire := gjson.ParseBytes(up.lastBody)
+			instructions := wire.Get("instructions")
+			require.Equal(t, gjson.String, instructions.Type)
+			require.Equal(t, len(tc.wantInstructions), len(instructions.Str))
+			require.Equal(t, tc.wantInstructions, instructions.Str)
+			require.JSONEq(t, gjson.Get(body, "input").Raw, wire.Get("input").Raw)
+			require.Equal(t, gjson.Get(body, "prompt_cache_options.ttl").Str, wire.Get("prompt_cache_options.ttl").Str)
+		})
+	}
+}
+
+func TestResponsesCodexDeveloperPrefixTransports(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const model = "gpt-6.3-astra"
+	const input = `[{"role":"developer","content":"base"},{"role":"user","content":"question"}]`
+	for _, mode := range []string{"lite", "compact", "api-key", "passthrough"} {
+		t.Run(mode, func(t *testing.T) {
+			path := "/v1/responses"
+			if mode == "compact" {
+				path += "/compact"
+			}
+			body := []byte(fmt.Sprintf(`{"model":%q,"stream":%t,"input":%s}`, model, mode != "compact", input))
+			c, _ := newAstraCompatibilityContext(path, body)
+			c.Request.Header.Set("User-Agent", "codex_cli_rs/0.177.3")
+			if mode == "lite" {
+				c.Request.Header.Set(responsesLiteHeader, "true")
+			}
+			account := instructionsEchoOAuthAccount(mode == "passthrough")
+			if mode == "api-key" {
+				account = newOpenAIImageGenerationControlTestAccount()
+			}
+			up := &httpUpstreamRecorder{resp: cacheFixtureResponse(mode != "compact", true)}
+			svc := newOpenAIImageGenerationControlTestService(up)
+			_, err := svc.Forward(t.Context(), c, account, body)
+			require.NoError(t, err)
+			require.Len(t, up.requests, 1)
+			wire := gjson.ParseBytes(up.lastBody)
+			require.JSONEq(t, input, wire.Get("input").Raw)
+			instructions := wire.Get("instructions")
+			switch mode {
+			case "lite":
+				require.Equal(t, gjson.String, instructions.Type)
+				require.Empty(t, instructions.Str)
+			case "compact":
+				require.Equal(t, defaultCodexSynthInstructions(model), instructions.Str)
+			default:
+				require.False(t, instructions.Exists())
+			}
+		})
+	}
+}
+
 func TestResponsesNativeCacheChoices(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const parts = `[{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/wav;base64,QUJD","prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}},{"type":"input_text","text":"Describe"}]}]`
@@ -150,17 +232,19 @@ func TestResponsesNativeCachePreservesSystemBoundaryOnlyOnce(t *testing.T) {
 		`{"role":"system","content":[{"type":"input_text","text":"stable reference","prompt_cache_breakpoint":{"mode":"explicit","ttl":"12h"}}]}`,
 		`{"role":"system","content":"stable reference","prompt_cache_breakpoint":{"mode":"explicit"}}`,
 	} {
-		body := []byte(`{"model":"gpt-6.3-astra","instructions":"work","prompt_cache_options":{"mode":"explicit"},"input":[` + message + `,{"role":"user","content":"inspect"}]}`)
-		up := &httpUpstreamRecorder{resp: cacheFixtureResponse(false, true)}
-		svc := newOpenAIImageGenerationControlTestService(up)
-		c, _ := newOpenAIImageGenerationControlTestContext(false, "compat-client")
-		account := newOpenAIImageGenerationControlTestAccount()
-		account.Type = AccountTypeOAuth
-		account.Credentials = map[string]any{"access_token": "fixture"}
-		_, err := svc.Forward(t.Context(), c, account, body)
-		require.NoError(t, err)
-		require.JSONEq(t, strings.Replace(message, `"system"`, `"developer"`, 1), gjson.GetBytes(up.lastBody, "input.0").Raw)
-		require.NotContains(t, gjson.GetBytes(up.lastBody, "instructions").Str, "stable reference")
+		for _, extra := range []string{"", `,"instructions":"work"`} {
+			body := []byte(`{"model":"gpt-6.3-astra","prompt_cache_options":{"mode":"explicit"},"input":[` + message + `,{"role":"user","content":"inspect"}]` + extra + `}`)
+			up := &httpUpstreamRecorder{resp: cacheFixtureResponse(false, true)}
+			svc := newOpenAIImageGenerationControlTestService(up)
+			c, _ := newOpenAIImageGenerationControlTestContext(false, "compat-client")
+			_, err := svc.Forward(t.Context(), c, instructionsEchoOAuthAccount(false), body)
+			require.NoError(t, err)
+			require.Len(t, up.requests, 1)
+			wire := gjson.ParseBytes(up.lastBody)
+			require.JSONEq(t, strings.Replace(gjson.GetBytes(body, "input").Raw, `"system"`, `"developer"`, 1), wire.Get("input").Raw)
+			require.Equal(t, gjson.String, wire.Get("instructions").Type)
+			require.Equal(t, gjson.GetBytes(body, "instructions").Str, wire.Get("instructions").Str)
+		}
 	}
 }
 

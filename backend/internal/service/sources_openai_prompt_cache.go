@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -67,6 +68,30 @@ func stopAmbiguousCachePrewarmRetry(c *gin.Context, err error) {
 		}
 	}
 	stopOpenAIUnknownUpstreamSubmission(c, failure)
+}
+
+// additional_tools can itself have role developer. Only the leading message
+// supplies the base instructions, never a later item in conversation history.
+func hasCodexDeveloperPrefix(input any) bool {
+	items, _ := input.([]any)
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		switch item["type"] {
+		case openAIAdditionalToolsItemType:
+			continue
+		case nil, "", "message":
+		default:
+			return false
+		}
+		// A marked system message stays in input as developer during OAuth conversion.
+		markedSystem := item["role"] == "system" && hasOpenAISystemCacheBreakpoint(item)
+		if item["role"] != "developer" && !markedSystem {
+			return false
+		}
+		text, ok := extractLosslessTextFromContent(item["content"])
+		return ok && strings.TrimSpace(text) != ""
+	}
+	return false
 }
 
 func hasOpenAISystemCacheBreakpoint(item map[string]any) bool {
