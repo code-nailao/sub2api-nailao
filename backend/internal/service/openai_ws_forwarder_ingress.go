@@ -238,7 +238,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return rebuilt, nil
 	}
 
-	parseClientPayload := func(turn int, raw []byte) (openAIWSClientPayload, error) {
+	parseClientPayload := func(turn int, raw []byte, replayParentID string, replayInput []json.RawMessage) (openAIWSClientPayload, error) {
 		trimmed := bytes.TrimSpace(raw)
 		if len(trimmed) == 0 {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "empty websocket request payload", nil)
@@ -285,9 +285,27 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			normalized = next
 		}
 		responsesLite := isOpenAIResponsesLiteWebSocketPayload(normalized)
-		if compatibilityBody, compatibilityChanged, compatibilityErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, normalized, account, responsesLite); compatibilityErr != nil {
+		compatibilityInput := normalized
+		protectPendingOutput := account.IsOpenAIOAuthLike() && replayParentID != "" && strings.TrimSpace(values[3].String()) == "" &&
+			openAIWSHasPendingOrdinaryReplayOutput(normalized, replayInput)
+		if protectPendingOutput {
+			// OAuth compatibility normally removes orphan outputs. This result is
+			// paired in the connection's archive, which will be joined below.
+			var err error
+			compatibilityInput, err = setPreviousResponseIDToRawPayload(normalized, replayParentID)
+			if err != nil {
+				return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", err)
+			}
+		}
+		if compatibilityBody, compatibilityChanged, compatibilityErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, compatibilityInput, account, responsesLite); compatibilityErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", compatibilityErr)
 		} else if compatibilityChanged {
+			if protectPendingOutput {
+				compatibilityBody, _, compatibilityErr = dropPreviousResponseIDFromRawPayload(compatibilityBody)
+				if compatibilityErr != nil {
+					return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", compatibilityErr)
+				}
+			}
 			normalized = compatibilityBody
 		}
 		if account.IsOpenAIOAuthLike() {
@@ -566,7 +584,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return payload, nil
 	}
 
-	firstPayload, err := parseClientPayload(1, firstClientMessage)
+	firstPayload, err := parseClientPayload(1, firstClientMessage, "", nil)
 	if err != nil {
 		return err
 	}
@@ -715,7 +733,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			bridgePayloadBytes := currentBridgePayload.payloadBytes
 			toolOutputCoverage := AnalyzeToolCallOutputContextCoverageBytes(currentBridgePayload.payloadRaw)
 			needsBridgeReplay := currentBridgePayload.previousResponseID != "" ||
-				(toolOutputCoverage.HasFunctionCallOutput && !toolOutputCoverage.ContextCoversAllCallIDs)
+				(toolOutputCoverage.HasFunctionCallOutput && (!toolOutputCoverage.ContextCoversAllCallIDs ||
+					openAIWSHasPendingOrdinaryReplayOutput(currentBridgePayload.payloadRaw, bridgeAccountFailoverInput)))
 			if needsBridgeReplay && historyLost {
 				return NewResponsesWSBridgeHistoryCloseError()
 			}
@@ -761,12 +780,18 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				cacheTurn = history.reserve(ResponsesWSBridgeReplayItemsBytes(items))
 				if cacheTurn {
 					items = CloneResponsesWSBridgeReplayItems(items)
-					turnReplayInput, turnReplayInputExists = buildOpenAIWSReplayInputSequenceFromItems(
-						bridgeReplayInput, bridgeReplayInputExists, items, exists, needsBridgeReplay,
-					)
 					turnAccountFailoverInput, turnAccountFailoverInputExists = buildOpenAIWSReplayInputSequenceFromItems(
 						bridgeAccountFailoverInput, bridgeAccountFailoverInputExists, items, exists, needsBridgeReplay,
 					)
+					if needsBridgeReplay && openAIWSNeedsCompleteReplay(turnAccountFailoverInput) {
+						// The complete history also includes earlier text/assistant
+						// turns captured before the native tool or clock appeared.
+						turnReplayInput, turnReplayInputExists = turnAccountFailoverInput, turnAccountFailoverInputExists
+					} else {
+						turnReplayInput, turnReplayInputExists = buildOpenAIWSReplayInputSequenceFromItems(
+							bridgeReplayInput, bridgeReplayInputExists, items, exists, needsBridgeReplay,
+						)
+					}
 					turnBytes := ResponsesWSBridgeReplayUnionBytes(turnReplayInput, turnAccountFailoverInput)
 					cacheTurn = history.resize(turnBytes)
 				}
@@ -946,7 +971,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				}
 				return fmt.Errorf("read client websocket request: %w", readErr)
 			}
-			nextPayload, parseErr := parseClientPayload(turn+1, nextClientMessage)
+			nextPayload, parseErr := parseClientPayload(turn+1, nextClientMessage, bridgeLastResponseID, bridgeAccountFailoverInput)
 			if parseErr != nil {
 				return parseErr
 			}
@@ -2201,7 +2226,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			return fmt.Errorf("read client websocket request: %w", readErr)
 		}
 
-		nextPayload, parseErr := parseClientPayload(turn+1, nextClientMessage)
+		nextPayload, parseErr := parseClientPayload(turn+1, nextClientMessage, lastTurnResponseID, lastTurnReplayInput)
 		if parseErr != nil {
 			return parseErr
 		}

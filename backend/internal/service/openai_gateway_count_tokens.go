@@ -679,7 +679,7 @@ func estimateOpenAIInputTokensForInputItems(codec tokenizer.Codec, items []apico
 		if err := countText(item.Arguments); err != nil {
 			return 0, err
 		}
-		if err := countText(item.Output); err != nil {
+		if err := countText(openAIInputTokensToolOutputText(item)); err != nil {
 			return 0, err
 		}
 		if err := countText(item.CallID); err != nil {
@@ -733,6 +733,60 @@ func estimateOpenAIInputTokensForInputItems(codec tokenizer.Codec, items []apico
 	}
 
 	return total, nil
+}
+
+func openAIInputTokensToolOutputText(item apicompat.ResponsesInputItem) string {
+	output := parseRawJSONView(item.StructuredOutput())
+	array := output.IsArray()
+	video := item.Type == "video_read_call_output" && output.IsObject()
+	if !array && !video {
+		return item.Output
+	}
+
+	// This fallback estimates text. Media bytes are not text tokens, and we
+	// cannot infer the upstream's media usage from its encoding.
+	isMedia := func(key, value gjson.Result) bool {
+		var kind string
+		if array && value.IsObject() {
+			kind = value.Get("type").Str
+		}
+		switch {
+		case kind == "input_audio", kind == "input_image", kind == "image_url",
+			video && key.Str == "frames" && value.IsArray(),
+			video && key.Str == "audio" && value.IsObject():
+			return true
+		}
+		return false
+	}
+	var hasMedia bool
+	output.ForEach(func(key, value gjson.Result) bool {
+		hasMedia = isMedia(key, value)
+		return !hasMedia
+	})
+	if !hasMedia {
+		return item.Output
+	}
+
+	var text strings.Builder
+	output.ForEach(func(key, value gjson.Result) bool {
+		if !isMedia(key, value) {
+			if text.Len() == 0 {
+				_ = text.WriteByte(output.Raw[0])
+			} else {
+				_ = text.WriteByte(',')
+			}
+			if video {
+				_, _ = text.WriteString(key.Raw)
+				_ = text.WriteByte(':')
+			}
+			_, _ = text.WriteString(value.Raw)
+		}
+		return true
+	})
+	if text.Len() > 0 {
+		_ = text.WriteByte(output.Raw[len(output.Raw)-1])
+	}
+	return text.String()
 }
 
 func estimateOpenAIInputImageText(imageURL string) string {

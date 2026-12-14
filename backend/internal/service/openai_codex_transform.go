@@ -1347,6 +1347,14 @@ func extractSystemMessagesFromInput(reqBody map[string]any, omitPromoted bool) b
 			continue
 		}
 
+		// Promoting a marked item to instructions would discard the user's
+		// cache boundary. Keep a single copy at the same position in input.
+		if hasOpenAISystemCacheBreakpoint(m) {
+			m["role"] = "developer"
+			filteredInput = append(filteredInput, item)
+			modified = true
+			continue
+		}
 		if omitPromoted {
 			if losslessText, lossless := extractLosslessTextFromContent(m["content"]); lossless {
 				if losslessText != "" {
@@ -1559,19 +1567,33 @@ func normalizeCodexFilterCallID(itemType, id string, preserve bool) string {
 	return normalizeCodexCallIDForItemType(itemType, id)
 }
 
-func codexItemReferenceIDMappings(input []any, preserveCallIDs bool) map[string]string {
+func codexItemReferenceIDMappings(input []any, preserveCallIDs bool) (map[string]string, map[string]struct{}) {
 	mappings := make(map[string]string)
 	ambiguous := make(map[string]struct{})
+	var opaqueIDs map[string]struct{}
 	for _, rawItem := range input {
 		item, ok := rawItem.(map[string]any)
 		if !ok {
 			continue
 		}
-		itemType := strings.TrimSpace(firstNonEmptyString(item["type"]))
+		itemType := firstNonEmptyString(item["type"])
 		if !isCodexToolCallItemType(itemType) {
 			continue
 		}
-		rawCallID := strings.TrimSpace(firstNonEmptyString(item["call_id"]))
+		if isCodexOpaqueToolCallItemType(itemType) {
+			// Native identifiers match verbatim and do not participate in the
+			// legacy call-ID remapping, even if they start with call_.
+			for _, field := range []string{"id", "call_id"} {
+				if id, ok := item[field].(string); ok && id != "" {
+					if opaqueIDs == nil {
+						opaqueIDs = make(map[string]struct{})
+					}
+					opaqueIDs[id] = struct{}{}
+				}
+			}
+			continue
+		}
+		rawCallID := firstNonEmptyString(item["call_id"])
 		if rawCallID == "" {
 			continue
 		}
@@ -1585,18 +1607,21 @@ func codexItemReferenceIDMappings(input []any, preserveCallIDs bool) map[string]
 			mappings[rawCallID] = normalized
 		}
 	}
-	return mappings
+	return mappings, opaqueIDs
 }
 
 func codexInputItemIDs(input []any) map[string]struct{} {
 	itemIDs := make(map[string]struct{})
 	for _, rawItem := range input {
 		item, ok := rawItem.(map[string]any)
-		if !ok || strings.TrimSpace(firstNonEmptyString(item["type"])) == "item_reference" {
+		if !ok {
 			continue
 		}
-		itemType := strings.TrimSpace(firstNonEmptyString(item["type"]))
-		id := strings.TrimSpace(firstNonEmptyString(item["id"]))
+		itemType := firstNonEmptyString(item["type"])
+		if itemType == "item_reference" || isCodexOpaqueToolCallItemType(itemType) {
+			continue
+		}
+		id := firstNonEmptyString(item["id"])
 		if id != "" && !shouldStripOpenAIResponsesInputItemID(itemType, id) {
 			itemIDs[id] = struct{}{}
 		}
@@ -1608,10 +1633,14 @@ func codexInputCallIDs(input []any) map[string]struct{} {
 	callIDs := make(map[string]struct{})
 	for _, rawItem := range input {
 		item, ok := rawItem.(map[string]any)
-		if !ok || !isCodexToolCallItemType(strings.TrimSpace(firstNonEmptyString(item["type"]))) {
+		if !ok {
 			continue
 		}
-		if callID := strings.TrimSpace(firstNonEmptyString(item["call_id"])); callID != "" {
+		itemType := firstNonEmptyString(item["type"])
+		if !isCodexToolCallItemType(itemType) || isCodexOpaqueToolCallItemType(itemType) {
+			continue
+		}
+		if callID := firstNonEmptyString(item["call_id"]); callID != "" {
 			callIDs[callID] = struct{}{}
 		}
 	}
@@ -1694,7 +1723,7 @@ func normalizeCodexAdditionalToolsIDsBody(body []byte) ([]byte, bool, error) {
 
 func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []any {
 	filtered := make([]any, 0, len(input))
-	referenceIDMappings := codexItemReferenceIDMappings(input, opts.PreserveCallIDs)
+	referenceIDMappings, opaqueReferenceIDs := codexItemReferenceIDMappings(input, opts.PreserveCallIDs)
 	additionalToolsIDMappings := codexAdditionalToolsIDMappings(input)
 	inputItemIDs := codexInputItemIDs(input)
 	inputCallIDs := codexInputCallIDs(input)
@@ -1705,6 +1734,12 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 			continue
 		}
 		typ, _ := m["type"].(string)
+		// These native items carry opaque IDs. A call item ID is distinct from
+		// its call_id, and must never be copied into call_id or normalized.
+		if isCodexCompleteReplayItemType(typ) {
+			filtered = append(filtered, item)
+			continue
+		}
 
 		// chatgpt.com codex (OAuth path) runs with store=false (forced by
 		// applyCodexOAuthTransform). Replaying a reasoning item with its rs_*
@@ -1752,6 +1787,11 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 
 		if typ == "item_reference" {
 			if !opts.PreserveReferences {
+				continue
+			}
+			id, _ := m["id"].(string)
+			if _, opaque := opaqueReferenceIDs[id]; opaque {
+				filtered = append(filtered, item)
 				continue
 			}
 			newItem := make(map[string]any, len(m))
@@ -1875,24 +1915,6 @@ func isCodexExternalMessageOutputMap(item map[string]any, typ string) bool {
 	}
 	name, ok := item["name"].(string)
 	return ok && strings.TrimSpace(name) != ""
-}
-
-func isCodexToolCallItemType(typ string) bool {
-	switch typ {
-	case "function_call",
-		"tool_call",
-		"local_shell_call",
-		"tool_search_call",
-		"custom_tool_call",
-		"mcp_tool_call",
-		"function_call_output",
-		"mcp_tool_call_output",
-		"custom_tool_call_output",
-		"tool_search_output":
-		return true
-	default:
-		return false
-	}
 }
 
 // isCodexToolCallInputType 仅匹配 call-input 类型（不含 output），这些类型的

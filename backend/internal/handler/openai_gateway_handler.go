@@ -4386,7 +4386,7 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 		h.gatewayService.WriteAlphaSearchResponse(c, failoverErr.StatusCode, failoverErr.ResponseHeaders, failoverErr.ResponseBody)
 		return
 	}
-	if failoverErr.Reason == service.OpenAIResponsesToolsUnsupportedReason {
+	if failoverErr.Stage == service.GatewayFailureStageRequestCompatibility && failoverErr.ClientStatusCode != 0 && failoverErr.ClientMessage != "" {
 		// No upstream request was sent for this local capability mismatch. Keep
 		// the original client error without attributing it to upstream health.
 		h.handleStreamingAwareError(c, failoverErr.ClientStatusCode, "invalid_request_error", failoverErr.ClientMessage, streamStarted)

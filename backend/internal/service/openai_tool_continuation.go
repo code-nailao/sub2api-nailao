@@ -10,7 +10,7 @@ import (
 type ToolContinuationSignals struct {
 	HasFunctionCallOutput              bool
 	HasFunctionCallOutputMissingCallID bool
-	HasToolCallContext                 bool
+	HasToolCallContext                 bool // With outputs, every output must have its matching call in input.
 	HasItemReference                   bool
 	HasItemReferenceForAllCallIDs      bool
 	FunctionCallOutputCallIDs          []string
@@ -31,6 +31,9 @@ func isCodexToolCallContextItemType(typ string) bool {
 		"local_shell_call",
 		"tool_search_call",
 		"custom_tool_call",
+		"video_metadata_call",
+		"video_read_call",
+		"clock_call",
 		"mcp_tool_call":
 		return true
 	default:
@@ -43,11 +46,63 @@ func isCodexToolCallOutputItemType(typ string) bool {
 	case "function_call_output",
 		"tool_search_output",
 		"custom_tool_call_output",
+		"video_metadata_call_output",
+		"video_read_call_output",
+		"clock_call_output",
 		"mcp_tool_call_output":
 		return true
 	default:
 		return false
 	}
+}
+
+func isCodexToolCallItemType(typ string) bool {
+	return isCodexToolCallContextItemType(typ) || isCodexToolCallOutputItemType(typ)
+}
+
+func isCodexVideoCallItemType(typ string) bool {
+	switch strings.TrimSpace(typ) {
+	case "video_metadata_call", "video_metadata_call_output", "video_read_call", "video_read_call_output":
+		return true
+	default:
+		return false
+	}
+}
+
+func isCodexClockCallItemType(typ string) bool {
+	switch strings.TrimSpace(typ) {
+	case "clock_call", "clock_call_output":
+		return true
+	default:
+		return false
+	}
+}
+
+func isCodexOpaqueToolCallItemType(typ string) bool {
+	return isCodexVideoCallItemType(typ) || isCodexClockCallItemType(typ)
+}
+
+func isCodexCompleteReplayItemType(typ string) bool {
+	switch strings.TrimSpace(typ) {
+	case "reasoning_deadline", "current_time_reminder":
+		return true
+	default:
+		return isCodexOpaqueToolCallItemType(typ)
+	}
+}
+
+// Opaque native tools have independent call ID namespaces. Legacy calls and
+// references continue to share the existing generic lookup by call ID.
+type codexToolCallPair struct {
+	typ string
+	id  string
+}
+
+func codexToolCallPairKey(typ, id string) codexToolCallPair {
+	if isCodexOpaqueToolCallItemType(typ) {
+		return codexToolCallPair{typ: strings.TrimSuffix(strings.TrimSpace(typ), "_output"), id: id}
+	}
+	return codexToolCallPair{id: strings.TrimSpace(id)}
 }
 
 // isStandaloneNamedFunctionCallOutput 判断是否为 Codex 注入的带名称、无 call_id 的独立输入（如任务派发 create_thread）。
@@ -92,8 +147,7 @@ func NeedsToolContinuation(reqBody map[string]any) bool {
 }
 
 // AnalyzeToolContinuationSignals 单次遍历 input，提取工具输出/工具调用上下文/item_reference 相关信号。
-// 字段名保留 FunctionCallOutput 是为了兼容既有调用点；语义覆盖 Codex 的所有工具输出
-// （function_call_output/tool_search_output/custom_tool_call_output/mcp_tool_call_output）。
+// 字段名保留 FunctionCallOutput 是为了兼容既有调用点；语义覆盖 Codex 的所有工具输出。
 func AnalyzeToolContinuationSignals(reqBody map[string]any) ToolContinuationSignals {
 	signals := ToolContinuationSignals{}
 	if reqBody == nil {
@@ -105,6 +159,7 @@ func AnalyzeToolContinuationSignals(reqBody map[string]any) ToolContinuationSign
 	}
 
 	var callIDs map[string]struct{}
+	var outputPairs, contextPairs map[codexToolCallPair]struct{}
 	var referenceIDs map[string]struct{}
 
 	for _, item := range input {
@@ -116,25 +171,30 @@ func AnalyzeToolContinuationSignals(reqBody map[string]any) ToolContinuationSign
 		switch {
 		case isCodexToolCallContextItemType(itemType):
 			callID, _ := itemMap["call_id"].(string)
-			if strings.TrimSpace(callID) != "" {
-				signals.HasToolCallContext = true
+			if pair := codexToolCallPairKey(itemType, callID); pair.id != "" {
+				if contextPairs == nil {
+					contextPairs = make(map[codexToolCallPair]struct{})
+				}
+				contextPairs[pair] = struct{}{}
 			}
 		case isCodexToolCallOutputItemType(itemType):
 			callID, _ := itemMap["call_id"].(string)
-			callID = strings.TrimSpace(callID)
+			pair := codexToolCallPairKey(itemType, callID)
 			name, _ := itemMap["name"].(string)
-			if isStandaloneNamedFunctionCallOutput(itemType, callID, name) {
+			if isStandaloneNamedFunctionCallOutput(itemType, pair.id, name) {
 				continue
 			}
 			signals.HasFunctionCallOutput = true
-			if callID == "" {
+			if pair.id == "" {
 				signals.HasFunctionCallOutputMissingCallID = true
 				continue
 			}
 			if callIDs == nil {
 				callIDs = make(map[string]struct{})
+				outputPairs = make(map[codexToolCallPair]struct{})
 			}
-			callIDs[callID] = struct{}{}
+			callIDs[pair.id] = struct{}{}
+			outputPairs[pair] = struct{}{}
 		case itemType == "item_reference":
 			signals.HasItemReference = true
 			idValue, _ := itemMap["id"].(string)
@@ -149,6 +209,17 @@ func AnalyzeToolContinuationSignals(reqBody map[string]any) ToolContinuationSign
 		}
 	}
 
+	signals.HasToolCallContext = len(contextPairs) > 0 && !signals.HasFunctionCallOutputMissingCallID
+	if signals.HasToolCallContext {
+		// A reference can resolve on the existing response chain but cannot
+		// stand in for the call when deciding whether to infer that chain.
+		for pair := range outputPairs {
+			if _, matched := contextPairs[pair]; !matched {
+				signals.HasToolCallContext = false
+				break
+			}
+		}
+	}
 	if len(callIDs) == 0 {
 		return signals
 	}
@@ -186,7 +257,7 @@ func ValidateFunctionCallOutputContextBytes(body []byte) FunctionCallOutputValid
 		}
 		itemType := item.Get("type").String()
 		switch {
-		case isCodexToolCallOutputItemType(itemType):
+		case openAIResponsesOrphanCleanupCandidate(itemType):
 			result.HasFunctionCallOutput = true
 			callID := strings.TrimSpace(item.Get("call_id").String())
 			if callID == "" {
@@ -197,7 +268,7 @@ func ValidateFunctionCallOutputContextBytes(body []byte) FunctionCallOutputValid
 				callIDs = make(map[string]struct{})
 			}
 			callIDs[callID] = struct{}{}
-		case isCodexToolCallContextItemType(itemType):
+		case isCodexToolCallContextItemType(itemType) && !isCodexOpaqueToolCallItemType(itemType):
 			if strings.TrimSpace(item.Get("call_id").String()) != "" {
 				result.HasToolCallContext = true
 			}
@@ -232,7 +303,7 @@ func ValidateFunctionCallOutputContextBytes(body []byte) FunctionCallOutputValid
 type ToolCallOutputContextCoverage struct {
 	HasFunctionCallOutput bool
 	// ContextCoversAllCallIDs 表示每个工具输出的 call_id 都能在 input 内找到
-	// 同 call_id 的工具调用上下文项或同 id 的 item_reference，且不存在缺失 call_id 的输出。
+	// 同 call_id 的工具调用上下文项。普通函数兼容同 id 的 item_reference。
 	// 任一输出无法由 input 自身重建时为 false，此时剥离 previous_response_id 会导致
 	// 上游以 "No tool call found for function call output" 拒绝请求。
 	ContextCoversAllCallIDs bool
@@ -252,8 +323,8 @@ func AnalyzeToolCallOutputContextCoverageBytes(body []byte) ToolCallOutputContex
 	}
 
 	missingCallID := false
-	var outputCallIDs map[string]struct{}
-	var contextIDs map[string]struct{}
+	var outputCallIDs map[codexToolCallPair]struct{}
+	var contextIDs map[codexToolCallPair]struct{}
 	analyzeItem := func(item gjson.Result) {
 		if !item.IsObject() {
 			return
@@ -261,37 +332,37 @@ func AnalyzeToolCallOutputContextCoverageBytes(body []byte) ToolCallOutputContex
 		itemType := item.Get("type").String()
 		switch {
 		case isCodexToolCallOutputItemType(itemType):
-			callID := strings.TrimSpace(item.Get("call_id").String())
-			if isStandaloneNamedFunctionCallOutput(itemType, callID, item.Get("name").String()) {
+			key := codexToolCallPairKey(itemType, item.Get("call_id").String())
+			if isStandaloneNamedFunctionCallOutput(itemType, key.id, item.Get("name").String()) {
 				return
 			}
 			coverage.HasFunctionCallOutput = true
-			if callID == "" {
+			if key.id == "" {
 				missingCallID = true
 				return
 			}
 			if outputCallIDs == nil {
-				outputCallIDs = make(map[string]struct{})
+				outputCallIDs = make(map[codexToolCallPair]struct{})
 			}
-			outputCallIDs[callID] = struct{}{}
+			outputCallIDs[key] = struct{}{}
 		case isCodexToolCallContextItemType(itemType):
-			callID := strings.TrimSpace(item.Get("call_id").String())
-			if callID == "" {
+			key := codexToolCallPairKey(itemType, item.Get("call_id").String())
+			if key.id == "" {
 				return
 			}
 			if contextIDs == nil {
-				contextIDs = make(map[string]struct{})
+				contextIDs = make(map[codexToolCallPair]struct{})
 			}
-			contextIDs[callID] = struct{}{}
+			contextIDs[key] = struct{}{}
 		case itemType == "item_reference":
 			idValue := strings.TrimSpace(item.Get("id").String())
 			if idValue == "" {
 				return
 			}
 			if contextIDs == nil {
-				contextIDs = make(map[string]struct{})
+				contextIDs = make(map[codexToolCallPair]struct{})
 			}
-			contextIDs[idValue] = struct{}{}
+			contextIDs[codexToolCallPair{id: idValue}] = struct{}{}
 		}
 	}
 	if input.IsArray() {
@@ -319,7 +390,7 @@ func AnalyzeToolCallOutputContextCoverageBytes(body []byte) ToolCallOutputContex
 // 1) 无工具输出直接返回
 // 2) 若已存在工具调用上下文则提前返回
 // 3) 仅在无工具上下文时才构建 call_id / item_reference 集合
-// 字段名保留 FunctionCallOutput 是为了兼容既有调用点；语义覆盖所有 Codex 工具输出。
+// 原生视频与时钟回执由其协议处理，不参加普通函数输出校验。
 func ValidateFunctionCallOutputContext(reqBody map[string]any) FunctionCallOutputValidation {
 	result := FunctionCallOutputValidation{}
 	if reqBody == nil {
@@ -337,9 +408,9 @@ func ValidateFunctionCallOutputContext(reqBody map[string]any) FunctionCallOutpu
 		}
 		itemType, _ := itemMap["type"].(string)
 		switch {
-		case isCodexToolCallOutputItemType(itemType):
+		case openAIResponsesOrphanCleanupCandidate(itemType):
 			result.HasFunctionCallOutput = true
-		case isCodexToolCallContextItemType(itemType):
+		case isCodexToolCallContextItemType(itemType) && !isCodexOpaqueToolCallItemType(itemType):
 			callID, _ := itemMap["call_id"].(string)
 			if strings.TrimSpace(callID) != "" {
 				result.HasToolCallContext = true
@@ -363,7 +434,7 @@ func ValidateFunctionCallOutputContext(reqBody map[string]any) FunctionCallOutpu
 		}
 		itemType, _ := itemMap["type"].(string)
 		switch {
-		case isCodexToolCallOutputItemType(itemType):
+		case openAIResponsesOrphanCleanupCandidate(itemType):
 			callID, _ := itemMap["call_id"].(string)
 			callID = strings.TrimSpace(callID)
 			if callID == "" {
@@ -401,8 +472,7 @@ func HasFunctionCallOutput(reqBody map[string]any) bool {
 	return AnalyzeToolContinuationSignals(reqBody).HasFunctionCallOutput
 }
 
-// HasToolCallContext 判断 input 是否包含带 call_id 的工具调用上下文，
-// 用于判断工具输出是否具备可关联的上下文。
+// HasToolCallContext 检查 input 是否包含工具调用；有工具输出时，要求每个输出都有对应调用。
 func HasToolCallContext(reqBody map[string]any) bool {
 	return AnalyzeToolContinuationSignals(reqBody).HasToolCallContext
 }

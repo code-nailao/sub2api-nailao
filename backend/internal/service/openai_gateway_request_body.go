@@ -1232,6 +1232,7 @@ type openAIRequestView struct {
 	HasPromptCacheRetention bool
 	HasSafetyIdentifier     bool
 	HasPromptCacheOptions   bool
+	PromptCacheOptions      gjson.Result
 	Input                   gjson.Result
 	patches                 []openAIRequestPatch
 	patchesDisabled         bool
@@ -1403,6 +1404,7 @@ func newOpenAIRequestView(body []byte) openAIRequestView {
 		case "prompt_cache_options":
 			if seen&promptCacheOptionsField == 0 {
 				view.HasPromptCacheOptions = true
+				view.PromptCacheOptions = value
 				seen |= promptCacheOptionsField
 			}
 		case "input":
