@@ -276,6 +276,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		body = cappedBody
 		reasoningEffort = extractOpenAIReasoningEffortFromBody(body, policyModel, reqModel)
 	}
+	body, _, err = prepareAstraPersistent(account, policyModel, body)
+	if err != nil {
+		return nil, err
+	}
 	updatedBody, policyErr := s.applyOpenAIFastPolicyToBody(ctx, account, policyModel, body)
 	if policyErr != nil {
 		var blocked *OpenAIFastBlockedError
@@ -404,14 +408,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			return stopPaidResponsesSubmissionAfterTimeout(c, reqModel)
 		}
 		if resp.StatusCode >= 400 {
-			// Peek only to identify an invalid task. Restore the body so the existing
-			// passthrough error handling sees the same response after recovery fails.
-			probeBody := s.readUpstreamErrorBody(resp)
-			_ = resp.Body.Close()
+			probeBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
 			if imageIntent && resp.StatusCode == http.StatusRequestTimeout {
 				return stopOpenAIImageSubmissionAfterTimeout(c, resp, s.redactAgentIdentitySensitiveBody(ctx, account, probeBody))
 			}
-			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
 			if rejection := DetectUpstreamRejectionHTTP(account, resp.StatusCode, probeBody); rejection != nil {
 				result := upstreamRejectionForwardResult(resp, reqModel, actualModel, actualModel, reqStream, startTime, rejection)
 				result.UpstreamEndpoint = openAIResponsesUpstreamEndpoint
@@ -419,6 +419,11 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			}
 			if account.GetUpstreamRejectionProfile() != "" {
 				observedHTTPStatus = resp.StatusCode
+			}
+			if complete && astraCompleteHTTPRejection(resp, probeBody) {
+				if rejected := astraPersistentRejection(c, account, policyModel, body, canonicalImageIntentBody, resp.StatusCode, probeBody, true); rejected != nil {
+					return nil, rejected
+				}
 			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize passthrough rejected Responses field retry body: %w", retryErr)
@@ -435,7 +440,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				}
 				continue
 			}
-			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(probeBody)))
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, probeBody, compactModelFallbackRetried,
 			); retry && account.GetUpstreamRejectionProfile() == "" {

@@ -391,7 +391,11 @@ func TestGPT63NativeResponsesOutbound(t *testing.T) {
 				var outbound map[string]any
 				require.NoError(t, json.Unmarshal(capture.lastBody, &outbound))
 				require.Equal(t, dated, outbound["model"])
-				require.Equal(t, effort, outbound["reasoning"].(map[string]any)["effort"])
+				if effort == "disabled" {
+					assertAstraPersistentWire(t, capture.lastBody, "reasoning")
+				} else {
+					require.Equal(t, effort, outbound["reasoning"].(map[string]any)["effort"])
+				}
 				require.Equal(t, []any{"reasoning.encrypted_content"}, outbound["include"])
 				for _, key := range []string{"temperature", "top_p", "logprobs", "top_logprobs"} {
 					require.NotContains(t, outbound, key)

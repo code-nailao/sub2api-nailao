@@ -48,6 +48,12 @@ func (s *OpenAIGatewayService) forwardWithDeepSeekTools(ctx context.Context, c *
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (out *OpenAIForwardResult, forwardErr error) {
+	if c != nil && c.GetBool(astraPersistentRetryKey) {
+		model := resolveOpenAIAccountUpstreamModelForRequest(account, gjson.GetBytes(body, "model").Str, isOpenAIResponsesCompactPath(c))
+		if astraPersistentRetryMismatch(c, account, model) || s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, upstreamRoutingModel(account, body, "")) != APIProtocolResponses {
+			return nil, astraPersistentFailure(NextAccountRetry)
+		}
+	}
 	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
 	defer func() {
 		StampFixedUpstreamRequestTier(ctx, out)
@@ -879,6 +885,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		requestView = newOpenAIRequestView(body)
 		reqBody = nil
 	}
+	if prepared, changed, err := prepareAstraPersistent(account, upstreamModel, body); err != nil {
+		return nil, err
+	} else if changed {
+		body = prepared
+		requestView = newOpenAIRequestView(body)
+		reqBody = nil
+	}
 	// Run after orphan-output filtering and all request-map rebuilds so a
 	// compaction trigger cannot remain ahead of surviving history items.
 	if normalizedBody, changed, normalizeErr := normalizeCompactionTriggerInputOrderValidated(body, bodyValidated); normalizeErr != nil {
@@ -1055,6 +1068,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				wsLastFailureReason,
 				&agentTaskRecoveryTried,
 			)
+			var rejected *UpstreamFailoverError
+			if errors.As(wsErr, &rejected) && rejected.Reason == astraPersistentUnsupported {
+				if !astraStatelessInput(canonicalImageIntentBody) {
+					rejected.NextAccountAction = NextAccountStop
+				}
+				return nil, rejected
+			}
 			if wsErr == nil || cachePrewarm {
 				break
 			}
@@ -1269,15 +1289,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			return stopPaidResponsesSubmissionAfterTimeout(c, originalModel)
 		}
 		if resp.StatusCode >= 400 {
-			respBody := s.readUpstreamErrorBody(resp)
-			_ = resp.Body.Close()
+			respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
 			if imageIntent && resp.StatusCode == http.StatusRequestTimeout {
 				return stopOpenAIImageSubmissionAfterTimeout(c, resp, s.redactAgentIdentitySensitiveBody(ctx, account, respBody))
 			}
-			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-
-			upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
-			upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
+			if complete && astraCompleteHTTPRejection(resp, respBody) {
+				if rejected := astraPersistentRejection(c, account, upstreamModel, body, canonicalImageIntentBody, resp.StatusCode, respBody, !cachePrewarm); rejected != nil {
+					return nil, rejected
+				}
+			}
 			upstreamCode := extractUpstreamErrorCode(respBody)
 			if !agentTaskRecoveryTried && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 				agentTaskRecoveryTried = true

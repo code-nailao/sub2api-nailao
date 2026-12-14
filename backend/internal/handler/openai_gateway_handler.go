@@ -4387,8 +4387,8 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 		return
 	}
 	if failoverErr.Stage == service.GatewayFailureStageRequestCompatibility && failoverErr.ClientStatusCode != 0 && failoverErr.ClientMessage != "" {
-		// No upstream request was sent for this local capability mismatch. Keep
-		// the original client error without attributing it to upstream health.
+		// Local incompatibility and explicit pre-execution capability rejections
+		// are request errors and do not imply an unhealthy account.
 		h.handleStreamingAwareError(c, failoverErr.ClientStatusCode, "invalid_request_error", failoverErr.ClientMessage, streamStarted)
 		return
 	}
@@ -4918,7 +4918,12 @@ func closeOpenAIWSFailoverExhausted(c *gin.Context, conn *coderws.Conn, failover
 		if reason := strings.TrimSpace(string(failoverErr.Reason)); reason != "" {
 			errorCode = reason
 		}
-		if failoverErr.Stage == service.GatewayFailureStageAccountAuth {
+		if failoverErr.Stage == service.GatewayFailureStageRequestCompatibility && failoverErr.ClientMessage != "" {
+			intendedStatus = failoverErr.ClientStatusCode
+			errorType = "invalid_request_error"
+			message = failoverErr.ClientMessage
+			closeStatus = coderws.StatusPolicyViolation
+		} else if failoverErr.Stage == service.GatewayFailureStageAccountAuth {
 			intendedStatus = http.StatusServiceUnavailable
 			errorType = "api_error"
 			message = service.GrokCredentialUnavailableClientMessage
