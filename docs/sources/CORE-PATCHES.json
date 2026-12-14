@@ -10296,7 +10296,7 @@
         "responses_stream_terminal_id",
         "responses_ws_terminal_id"
       ],
-      "sha256": "6d9e629b0e59ba66dc74323144608d18b459af6301bff396414d53bda9e1a2af",
+      "sha256": "0749bc397f22d959a37bc7c721fa8dea801b1cb76451baff678dc806da14ef88",
       "reason": "Tracks nested lifecycle response IDs within a single HTTP stream, repairs missing canonical IDs and emits a non-resumable failure for ambiguous completions. Shares the same non-resumable error envelope with WebSocket turns. Checks completed output item identities and usage for stateless Codex clients. Uses the empty string to disable continuation or reports an incomplete protocol result on invalid output. Matches function and custom tool calls using the call ID, tool name, namespace and a digest of the input. Allow verified stateless SDK streams to finish without binding an upstream ID. Check storage intent, ordered output text and tool digests, usage, completion and conflicting IDs."
     },
     {

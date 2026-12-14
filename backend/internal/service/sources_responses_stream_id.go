@@ -103,7 +103,7 @@ func sourcesCodexCompletedOutput(item gjson.Result) (sourcesCodexOutput, bool) {
 			if part.Get("type").Str == "output_text" {
 				text := part.Get("text").Str
 				fmt.Fprintf(digest, "%d:", len(text))
-				digest.Write([]byte(text))
+				_, _ = digest.Write([]byte(text))
 			}
 		}
 		copy(key.contentDigest[:], digest.Sum(nil))
