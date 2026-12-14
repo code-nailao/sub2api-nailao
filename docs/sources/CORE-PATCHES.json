@@ -3874,10 +3874,11 @@
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "group_service_tier_pricing",
+        "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "7b3cba533c97b158ea8bad55832313c328b3f2213662e1abb2d1ddf030a22c83",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "73b196528f666b253fd856267793021cbbb1b4420ab58b1b08f34b925c7d698e",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Carries a private, per-turn billing key for completions that lack a reliable response ID."
     },
     {
       "path": "backend/internal/service/openai_gateway_upstream_errors.go",
@@ -3893,10 +3894,11 @@
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "group_service_tier_pricing",
+        "responses_ws_terminal_id",
         "upstream_022_request_speed_billing"
       ],
-      "sha256": "3653c8df88166d68046cdf54a3684b0f3c3ab45ebd9120d4a53cb7ab68e02517",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "24cec81389080560d8bd6dc699ad5d7e200dc435c42438bbbe08c1436c1d0dd2",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses a stable per-turn billing key for an invalid WebSocket completion instead of collapsing usage into one connection ID."
     },
     {
       "path": "backend/internal/service/openai_group_service_tier.go",
@@ -4045,29 +4047,32 @@
       "features": [
         "group_force_standard",
         "group_service_tier_pricing",
+        "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "2d41208355092865e03eea8f229ff027ca500ee2acd26cfa77881b8ffc214ad8",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
+      "sha256": "0232c281f690e5225f4bc6f416d3b1a32b8e0b318c9e08910191d5d8d37a9f8f",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Validates response IDs per pooled turn and discards unusable continuation history on both pooled and HTTP bridge turns."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_support.go",
       "features": [
+        "account_non_streaming_routing",
         "group_force_standard",
-        "upstream_022_request_speed_gateway",
-        "account_non_streaming_routing"
+        "responses_ws_terminal_id",
+        "upstream_022_request_speed_gateway"
       ],
-      "sha256": "662772d2ae074c00a1d9ecaccf849863b25df0c0472bbbb71ac70897988120ef",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics."
+      "sha256": "f1794ebf06737bf2ee2967cf3f1087e63d3a38769076cc523865cb5a00169f03",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Isolates WebSocket prewarm IDs and binds only a verified completion ID."
     },
     {
       "path": "backend/internal/service/openai_ws_forwarder_v2.go",
       "features": [
         "group_service_tier_pricing",
+        "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "a98be200dc76fa24a24f651f7499b88e244aba43732a80ec3c3b34b9641867b3",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling."
+      "sha256": "4fcd27fcd6f3751a6eedb8ce1b9c5737eca4b42dea90100f935bacabaf40f98a",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Validates streaming WebSocket completions before forwarding them as HTTP SSE and binding the response."
     },
     {
       "path": "backend/internal/service/openai_ws_http_bridge.go",
@@ -4075,10 +4080,11 @@
         "group_force_standard",
         "group_service_tier_pricing",
         "paid_submission_no_replay",
+        "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "b7d017e7e6a0b0f805c074e8f496b82f70cd2145d0ce35aa2e44d130cb957724",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
+      "sha256": "80feda40ebc597705c046a2fa6d245027c41a871b3a990f6dfce0495a8cd17bf",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Prevents a WebSocket image turn that receives HTTP 408 from being replayed onto a replacement account. Prevents the Responses HTTP bridge from switching accounts after a paid hosted search receives HTTP 408. Applies the hosted tool classifier to Responses WebSocket HTTP bridge timeouts. Uses the effective hosted-tool classifier for an HTTP timeout in the Responses WebSocket bridge. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Checks the response ID before committing a successful HTTP bridge completion or adding replay output."
     },
     {
       "path": "backend/internal/service/openai_ws_http_bridge_resume_test.go",
@@ -4101,10 +4107,11 @@
       "features": [
         "group_force_standard",
         "group_service_tier_pricing",
+        "responses_ws_terminal_id",
         "upstream_022_request_speed_gateway"
       ],
-      "sha256": "8ef45011995261a3030ecca4e736136ab79cdd9fe29733d34183e7bd63bffe19",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence."
+      "sha256": "652ffb33661d0678ee0f0636dbb7a10afa9046f3be03b4efb414ae62589152ab",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Enforces explicit Standard group policy through existing routing and protocol helpers; excludes known fixed accelerated credentials, preserves final outbound default for billing and keeps original request tier evidence. Installs the response ID validator on OpenAI passthrough and preserves per-turn accounting on protocol failure."
     },
     {
       "path": "backend/internal/service/opencode_go_usage.go",
@@ -10253,10 +10260,11 @@
     {
       "path": "backend/internal/service/sources_responses_stream_id.go",
       "features": [
-        "responses_stream_terminal_id"
+        "responses_stream_terminal_id",
+        "responses_ws_terminal_id"
       ],
-      "sha256": "74437abc24a232e8c852101f2da85fb7c510ef3bd99266b04524f9ae81f69df6",
-      "reason": "Tracks nested lifecycle response IDs within a single HTTP stream, repairs missing canonical IDs and emits a non-resumable failure for ambiguous completions."
+      "sha256": "d5c82a7f5923d8b42c5f383936298a7cac7f429d4e4eb6b9c5b51293c44d732f",
+      "reason": "Tracks nested lifecycle response IDs within a single HTTP stream, repairs missing canonical IDs and emits a non-resumable failure for ambiguous completions. Shares the same non-resumable error envelope with WebSocket turns."
     },
     {
       "path": "backend/internal/service/sources_responses_stream_id_test.go",
@@ -10297,6 +10305,46 @@
       ],
       "sha256": "522c3d8790d13a8b226de05a6de2ae4b9d95779774e1945af5611bc39bb4a39d",
       "reason": "Supplies valid completion IDs in passthrough header, timeout and cancellation fixtures."
+    },
+    {
+      "path": "backend/internal/service/openai_ws_forwarder_ingress_session_test.go",
+      "features": [
+        "responses_ws_terminal_id"
+      ],
+      "sha256": "97b94f091d114bc12eb6a1633da2d5b120b48ec5810689c8683dd060cf479c15",
+      "reason": "Checks that a missing completion ID yields a failure and cannot supply a parent for the next tool result."
+    },
+    {
+      "path": "backend/internal/service/openai_ws_v2/passthrough_relay.go",
+      "features": [
+        "responses_ws_terminal_id"
+      ],
+      "sha256": "6ca105cf0adf247cb213c9bf90b26308a85e186e3de437589188f91f92a4ee24",
+      "reason": "Allows a per-turn validator to reconcile client text frames and relay results without losing original usage, model or timing."
+    },
+    {
+      "path": "backend/internal/service/sources_responses_ws_id.go",
+      "features": [
+        "responses_ws_terminal_id"
+      ],
+      "sha256": "a7782687105fb9b6dffe7e3c711e11291459851a2dba47d0c71007ede0dcbaee",
+      "reason": "Validates one Responses turn at a time, separating the continuation ID from billing on protocol failures."
+    },
+    {
+      "path": "backend/internal/service/sources_responses_ws_id_test.go",
+      "features": [
+        "responses_ws_terminal_id"
+      ],
+      "sha256": "3ddd9d826f50d0175c8969c774e39c1b2b2a7b93628ecb69b536612f37ae3ee3",
+      "reason": "Exercises WebSocket completion repair, ambiguous IDs, lifecycle isolation, prewarm, continuation and per-turn usage across the streaming transports."
+    },
+    {
+      "path": "backend/internal/service/openai_ws_http_bridge_p2_test.go",
+      "features": [
+        "responses_ws_terminal_id"
+      ],
+      "sha256": "39e1ca9dddb6a19f6fa78c59a3c36d1e64bcbc55815f0dd47a2dda9213e39f0a",
+      "reason": "Verifies failed completion and unresolved-parent rejection without dispatching an orphan turn."
     }
   ],
   "scope": [

@@ -90,6 +90,7 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 	}
 	logOpenAIWSModeInfo("prewarm_write_sent account_id=%d conn_id=%s payload_bytes=%d", account.ID, connID, len(prewarmPayloadJSON))
 
+	var prewarmID sourcesResponsesStreamID
 	prewarmResponseID := ""
 	prewarmEventCount := 0
 	prewarmTerminalCount := 0
@@ -110,13 +111,16 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 			return wrapOpenAIWSFallback("prewarm_"+classifyOpenAIWSReadFallbackReason(readErr), readErr)
 		}
 
-		eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(message)
+		eventType, _, _ := parseOpenAIWSEventEnvelope(message)
 		if eventType == "" {
 			continue
 		}
 		prewarmEventCount++
-		if prewarmResponseID == "" && eventResponseID != "" {
-			prewarmResponseID = eventResponseID
+		prewarmID.observe(eventType, message)
+		if sourcesResponsesCompletion(eventType) {
+			if _, err := prewarmID.complete(message); err == nil {
+				prewarmResponseID = prewarmID.id
+			}
 		}
 		if prewarmEventCount <= openAIWSPrewarmEventLogHead || eventType == "error" || isOpenAIWSTerminalEvent(eventType) {
 			logOpenAIWSModeInfo(

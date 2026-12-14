@@ -2576,7 +2576,8 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_StoreDisabledFun
 
 	writeMessage(`{"type":"response.create","model":"gpt-5.1","stream":false,"store":false,"input":[{"type":"input_text","text":"hello"}]}`)
 	firstTurn := readMessage()
-	require.Equal(t, "response.completed", gjson.GetBytes(firstTurn, "type").String())
+	require.Equal(t, "response.failed", gjson.GetBytes(firstTurn, "type").String())
+	require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(firstTurn, "response.error.code").String())
 	require.Empty(t, gjson.GetBytes(firstTurn, "response.id").String(), "首轮响应不返回 response.id，模拟无法推导续链锚点")
 
 	writeMessage(`{"type":"response.create","model":"gpt-5.1","stream":false,"store":false,"input":[{"type":"function_call_output","call_id":"call_auto_skip_1","output":"ok"}]}`)

@@ -14,7 +14,7 @@ const sourcesInvalidResponseIDCode = "invalid_upstream_response_id"
 
 var errSourcesResponseID = errors.New("upstream response failed: missing or inconsistent response.id")
 
-// One tracker per HTTP attempt. The top-level event id and the ids of output
+// One tracker per forwarding attempt or WebSocket turn. The top-level event id and the ids of output
 // items are not response ids, even when their spelling happens to look right.
 type sourcesResponsesStreamID struct {
 	id       string
@@ -83,8 +83,11 @@ func (s *sourcesResponsesStreamID) complete(data []byte) ([]byte, error) {
 func writeSourcesResponseIDFailure(c *gin.Context, data []byte, createdAt int64) {
 	MarkResponseCommitted(c)
 	stopOpenAIUnknownUpstreamSubmission(c, errSourcesResponseID)
-	_, _ = fmt.Fprintf(c.Writer, "event: response.failed\ndata: "+
-		`{"type":"response.failed","sequence_number":%d,"response":{"object":"response","created_at":%d,"status":"failed","output":[],"error":{"code":"%s","message":"Upstream response ID missing or inconsistent."}}}`+"\n\n",
-		openAIResponsesFailedSequenceNumber(data), createdAt, sourcesInvalidResponseIDCode)
+	_, _ = fmt.Fprintf(c.Writer, "event: response.failed\ndata: %s\n\n", sourcesResponseIDFailure(data, createdAt))
 	c.Writer.Flush()
+}
+
+func sourcesResponseIDFailure(data []byte, createdAt int64) []byte {
+	return fmt.Appendf(nil, `{"type":"response.failed","sequence_number":%d,"response":{"object":"response","created_at":%d,"status":"failed","output":[],"error":{"code":"%s","message":"Upstream response ID missing or inconsistent."}}}`,
+		openAIResponsesFailedSequenceNumber(data), createdAt, sourcesInvalidResponseIDCode)
 }

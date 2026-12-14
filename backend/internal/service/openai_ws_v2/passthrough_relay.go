@@ -70,7 +70,12 @@ type RelayExit struct {
 	WroteDownstream bool
 }
 
+// NormalizeResponseEvent validates text events on the upstream reader. A nil
+// payload signals an opaque binary terminal and only resets per-turn state.
+type NormalizeResponseEvent func(eventType string, payload []byte, responseID string) (string, []byte, string)
+
 type RelayOptions struct {
+	NormalizeResponseEvent          NormalizeResponseEvent
 	WriteTimeout                    time.Duration
 	IdleTimeout                     time.Duration
 	UpstreamDrainTimeout            time.Duration
@@ -104,6 +109,7 @@ type RelayTraceEvent struct {
 }
 
 type relayState struct {
+	normalizeResponseEvent  NormalizeResponseEvent
 	usage                   Usage
 	turnUsage               Usage
 	turnWroteDownstream     atomic.Bool
@@ -130,6 +136,8 @@ type relayExitSignal struct {
 }
 
 type observedUpstreamEvent struct {
+	clientPayload       []byte
+	invalidResponseID   bool
 	terminal            bool
 	eventType           string
 	responseID          string
@@ -185,7 +193,11 @@ func Relay(
 		firstMessageType = coderws.MessageText
 	}
 	startAt := nowFn()
-	state := &relayState{requestModel: result.RequestModel, isFirstTokenEvent: options.IsFirstTokenEvent}
+	state := &relayState{
+		requestModel:           result.RequestModel,
+		isFirstTokenEvent:      options.IsFirstTokenEvent,
+		normalizeResponseEvent: options.NormalizeResponseEvent,
+	}
 	if isClientResponseCreateFrame(firstMessageType, firstClientMessage) {
 		firstTurnStartedAt := options.FirstTurnStartedAt
 		if firstTurnStartedAt.IsZero() {
@@ -605,12 +617,18 @@ func runUpstreamToClient(
 				emitTurnComplete(onTurnComplete, state, finalizePendingBareError(state, nowFn()))
 			}
 			observedEvent = observeUpstreamMessage(state, payload, startAt, nowFn, onUsageParseFailure)
+			if observedEvent.clientPayload != nil {
+				payload = observedEvent.clientPayload
+			}
 		case coderws.MessageBinary:
 			// Binary frames remain opaque for usage/result observation, but a JSON
 			// terminal still settles relay lifecycle. Otherwise the pending-turn
 			// disconnect guard would turn an already-delivered terminal into a false
 			// missing-terminal failure when the upstream closes normally.
-			if isTerminalEvent(strings.TrimSpace(gjson.GetBytes(payload, "type").String())) {
+			if typ := strings.TrimSpace(gjson.GetBytes(payload, "type").String()); isTerminalEvent(typ) {
+				if state.normalizeResponseEvent != nil {
+					state.normalizeResponseEvent(typ, nil, "")
+				}
 				state.consumePendingTurnStartedAt()
 				openAIWSRelayDiscardActiveTurnTiming(state)
 			}
@@ -784,8 +802,29 @@ func observeUpstreamMessage(
 		responseID: responseID,
 		usage:      parsedUsage,
 	}
+	// Keep usage, model and tier from the original upstream event. The client
+	// and OnTurnComplete must agree on the corrected terminal type and ID.
+	if state.normalizeResponseEvent != nil {
+		typ, wire, id := state.normalizeResponseEvent(eventType, message, responseID)
+		if isTerminalEvent(eventType) && eventType != "error" {
+			observed.clientPayload = wire
+			observed.invalidResponseID = typ != eventType && typ == "response.failed"
+			observed.eventType, observed.responseID = typ, id
+			eventType, responseID = typ, id
+		}
+	}
 	var turnTiming *relayTurnTiming
-	if responseID != "" {
+	if observed.invalidResponseID {
+		// The adapter permits only one active response.create. Discard all
+		// conflicting IDs together while retaining timing for this failed turn.
+		turnTiming = state.activeTurn
+		clear(state.turnTimingByID)
+		if turnTiming == nil {
+			turnTiming = openAIWSRelayGetOrInitTurnTiming(state, "", now)
+		} else {
+			state.turnTimingByID[""] = turnTiming
+		}
+	} else if responseID != "" {
 		turnTiming = openAIWSRelayGetOrInitTurnTiming(state, responseID, now)
 	} else {
 		// delta 等 token 事件不携带 response.id，归属当前活跃 turn。
@@ -856,7 +895,7 @@ func finalizeObservedRelayTerminal(state *relayState, observed observedUpstreamE
 	observed.usage = finalizeRelayTurnUsage(state)
 	observed.terminal = true
 	responseID := strings.TrimSpace(observed.responseID)
-	if responseID != "" {
+	if responseID != "" || observed.invalidResponseID {
 		state.lastResponseID = responseID
 		if turnTiming, ok := openAIWSRelayDeleteTurnTiming(state, responseID); ok {
 			observed.responseModel = relayTurnResponseModel(&turnTiming)
@@ -889,7 +928,7 @@ func emitTurnComplete(
 		return
 	}
 	responseID := strings.TrimSpace(observed.responseID)
-	if responseID == "" && strings.TrimSpace(observed.eventType) != "error" {
+	if responseID == "" && !observed.invalidResponseID && strings.TrimSpace(observed.eventType) != "error" {
 		return
 	}
 	requestModel := ""
