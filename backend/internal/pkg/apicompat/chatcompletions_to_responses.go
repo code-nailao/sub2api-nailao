@@ -193,6 +193,11 @@ func (ids *legacyFunctionCallIDs) claim(name string) string {
 // chatMessageToResponsesItems converts a single ChatMessage into one or more
 // ResponsesInputItem values.
 func chatMessageToResponsesItems(m ChatMessage) ([]ResponsesInputItem, error) {
+	if mayContainInputAudio(m.Content) {
+		if _, err := inspectChatAudioContent(audioJSONView(m.Content), m.Role); err != nil {
+			return nil, err
+		}
+	}
 	switch m.Role {
 	case "system", "developer":
 		return chatSystemToResponses(m)
@@ -436,7 +441,10 @@ func marshalChatInputContent(content chatMessageContent) (json.RawMessage, error
 	if content.Text != nil {
 		return json.Marshal(*content.Text)
 	}
-	parts := convertChatContentPartsToResponses(content.Parts)
+	parts, err := convertChatContentPartsToResponses(content.Parts)
+	if err != nil {
+		return nil, err
+	}
 	if len(parts) == 0 {
 		// A nil slice marshals to JSON null, which the upstream Responses API
 		// rejects ("expected an array of objects or string, but got null").
@@ -446,7 +454,7 @@ func marshalChatInputContent(content chatMessageContent) (json.RawMessage, error
 	return json.Marshal(parts)
 }
 
-func convertChatContentPartsToResponses(parts []ChatContentPart) []ResponsesContentPart {
+func convertChatContentPartsToResponses(parts []ChatContentPart) ([]ResponsesContentPart, error) {
 	var responseParts []ResponsesContentPart
 	for _, p := range parts {
 		switch p.Type {
@@ -466,6 +474,19 @@ func convertChatContentPartsToResponses(parts []ChatContentPart) []ResponsesCont
 					ImageURL:              p.ImageURL.URL,
 				})
 			}
+		case "input_audio":
+			if p.InputAudio == nil || p.InputAudio.Data == "" {
+				return nil, invalidInputAudio("Chat requires an input_audio object with data and format")
+			}
+			mediaType := chatAudioMediaType(p.InputAudio.Format)
+			if mediaType == "" {
+				return nil, invalidInputAudio("Chat format must be wav or mp3")
+			}
+			responseParts = append(responseParts, ResponsesContentPart{
+				PromptCacheBreakpoint: p.PromptCacheBreakpoint,
+				Type:                  "input_audio",
+				AudioURL:              "data:" + mediaType + ";base64," + p.InputAudio.Data,
+			})
 		case "file":
 			if p.File != nil && (p.File.FileData != "" || p.File.FileID != "") {
 				responseParts = append(responseParts, ResponsesContentPart{
@@ -478,7 +499,7 @@ func convertChatContentPartsToResponses(parts []ChatContentPart) []ResponsesCont
 			}
 		}
 	}
-	return responseParts
+	return responseParts, nil
 }
 
 func isEmptyBase64DataURI(raw string) bool {

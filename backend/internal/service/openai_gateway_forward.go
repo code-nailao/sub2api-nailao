@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
@@ -74,16 +75,17 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
 	}
+	var resolvedModel string
 	if account.IsOpenAI() {
 		requested := gjson.GetBytes(body, "model").String()
 		compact := isOpenAIResponsesCompactPath(c) && !shouldForwardOpenAIResponsesViaRawChatCompletions(account)
-		model := resolveOpenAIAccountUpstreamModelForRequest(account, requested, compact)
+		resolvedModel = resolveOpenAIAccountUpstreamModelForRequest(account, requested, compact)
 		if compact {
 			if fallback := s.resolveOpenAICompactFallbackModel(account, requested); fallback != "" {
-				model = fallback
+				resolvedModel = fallback
 			}
 		}
-		normalized, err := normalizeGPT63ResponsesRequest(body, model)
+		normalized, err := normalizeGPT63ResponsesRequest(body, resolvedModel)
 		if err != nil {
 			if StopOpenAICompactSSEKeepaliveCommitted(c) || (c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")) {
 				MarkResponseCommitted(c)
@@ -147,6 +149,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	bodyValidated := isOpenAIRequestBodyJSONValidated(c)
 	legacyIngressBody, legacyIngressChanged, legacyIngressErr := normalizeOpenAIResponsesLegacyIngressValidated(s.cfg, body, bodyValidated)
 	if legacyIngressErr != nil {
+		if errors.Is(legacyIngressErr, apicompat.ErrInvalidInputAudio) {
+			writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", legacyIngressErr.Error())
+		}
 		return nil, legacyIngressErr
 	}
 	if legacyIngressChanged {
@@ -239,6 +244,18 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	reqModel, reqStream, promptCacheKey := requestView.Model, requestView.Stream, requestView.PromptCacheKey
 	originalModel := reqModel
 
+	var nativePromptCache, cachePrewarm bool
+	if requestView.HasPromptCacheOptions && !compactPath {
+		nativePromptCache, cachePrewarm, err = s.checkResponsesCacheOptions(c, account, requestView.PromptCacheOptions, resolvedModel)
+		if err != nil {
+			return nil, err
+		}
+		if cachePrewarm {
+			ctx = context.WithValue(ctx, openAICachePrewarmKey{}, true)
+			defer func() { stopAmbiguousCachePrewarmRetry(c, forwardErr) }()
+		}
+	}
+
 	if account.Platform == PlatformGrok {
 		return s.forwardGrokResponses(ctx, c, account, body, originalModel, reqStream, startTime)
 	}
@@ -278,6 +295,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	switch s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, routingModel) {
 	case APIProtocolAnthropic:
+		if err := s.checkOpenAIAnthropicMediaCompatibility(c, body); err != nil {
+			return nil, err
+		}
+		if nativePromptCache || cachePrewarm {
+			return nil, s.rejectOpenAIRequestCompatibility(c, openAIResponsesCacheUnsupportedReason,
+				"prompt_cache_options requires a compatible Responses account")
+		}
 		// Responses 客户端 × Anthropic 上游：转成 Anthropic 请求走原生端点。不能落到
 		// raw-CC 分支——其 URL 构造会把 anthropic base 当 CC base 用。
 		// 账号映射未命中时以去除首尾空白的请求模型兜底，计费名与上游模型名一致。
@@ -286,6 +310,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return s.forwardResponsesViaRawChatCompletions(ctx, c, account, body, startTime)
 	}
 	SetActualOpenAIUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
+	if !compactPath {
+		if err := s.checkNativeResponsesAudio(c, account, resolvedModel, body); err != nil {
+			return nil, err
+		}
+	}
 	if account.IsOpenAI() && (account.IsOpenAIApiKey() || account.IsOpenAIOAuthLike()) {
 		normalizedReasoningBody, reasoningChanged, reasoningErr := normalizeOpenAIResponsesReasoningContentReplayWithInput(body, requestView.Input)
 		if reasoningErr != nil {
@@ -501,10 +530,6 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			upstreamModel = compactModel
 		}
 	}
-	instructionsEmpty := requestView.InstructionsEmpty
-	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses {
-		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
-	}
 	if billingModel != requestedModel {
 		logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Model mapping applied: %s -> %s (account: %s, isCodexCLI: %v)", requestedModel, billingModel, account.Name, isCodexCLI)
 	}
@@ -522,6 +547,23 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if requestView.ReasoningEffort == "minimal" {
 		markPatchSet("reasoning.effort", "none")
 		logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Normalized reasoning.effort: minimal -> none (account: %s)", account.Name)
+	}
+	// OAuth already needs the decoded input. Decide once, before system messages
+	// move, and carry the decision through the transform's default fallback.
+	clientDeveloperPrefix := false
+	if requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses {
+		decoded, decodeErr := ensureReqBody()
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		clientDeveloperPrefix = !isCompactRequest && (openai.GPT62ModelID(upstreamModel) != "" || openai.GPT63ModelID(upstreamModel) != "") &&
+			hasCodexDeveloperPrefix(decoded["input"])
+		if clientDeveloperPrefix {
+			decoded["instructions"] = ""
+		} else {
+			decoded["instructions"] = defaultCodexSynthInstructions(upstreamModel)
+		}
+		markDecodedModified()
 	}
 	if requestView.TextFormatType == "json_schema" || requestView.ResponseFormatType == "json_schema" {
 		decoded, decodeErr := ensureReqBody()
@@ -634,6 +676,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			codexResult = applyCodexOAuthTransformWithOptions(decoded, codexOAuthTransformOptions{
 				IsCodexCLI:                          isCodexCLI,
 				IsCompact:                           isCompactRequest,
+				SkipDefaultInstructions:             clientDeveloperPrefix,
 				OmitPromotedSystemMessagesFromInput: omitPromotedSystemMessages,
 				ResponsesLite:                       responsesLite,
 			})
@@ -743,7 +786,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if requestView.HasSafetyIdentifier {
 			markPatchDelete("safety_identifier")
 		}
-		if requestView.HasPromptCacheOptions {
+		if requestView.HasPromptCacheOptions && !nativePromptCache {
 			markPatchDelete("prompt_cache_options")
 		}
 	}
@@ -1012,7 +1055,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				wsLastFailureReason,
 				&agentTaskRecoveryTried,
 			)
-			if wsErr == nil {
+			if wsErr == nil || cachePrewarm {
 				break
 			}
 			if c != nil && c.Writer != nil && c.Writer.Written() {
@@ -1221,7 +1264,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 
 		// Handle error response
-		if resp.StatusCode == http.StatusRequestTimeout && !imageIntent && submissionMayRunHostedTools(body) {
+		if resp.StatusCode == http.StatusRequestTimeout && !imageIntent && (cachePrewarm || submissionMayRunHostedTools(body)) {
 			_ = resp.Body.Close()
 			return stopPaidResponsesSubmissionAfterTimeout(c, originalModel)
 		}

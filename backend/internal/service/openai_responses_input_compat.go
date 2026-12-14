@@ -6,6 +6,12 @@ import (
 
 const openAIResponsesInputTextMaxChars = 10000000
 
+// Native outputs may be joined to the preceding turn by the WS bridge. Ordinary
+// orphan cleanup must leave them intact until that context is available.
+func openAIResponsesOrphanCleanupCandidate(typ string) bool {
+	return isCodexToolCallOutputItemType(typ) && !isCodexOpaqueToolCallItemType(typ)
+}
+
 // sanitizeOpenAIResponsesOrphanToolOutputs removes tool-output items that have
 // no matching call or item reference anywhere in the current input. Named
 // function outputs without a call ID are standalone inputs, not orphan results.
@@ -16,6 +22,7 @@ func sanitizeOpenAIResponsesOrphanToolOutputs(reqBody map[string]any, input []an
 
 	toolCallIDs := make(map[string]struct{}, len(input))
 	referenceIDs := make(map[string]struct{}, len(input))
+	var nativeIDs map[string]struct{}
 	for _, rawItem := range input {
 		item, ok := rawItem.(map[string]any)
 		if !ok {
@@ -28,6 +35,17 @@ func sanitizeOpenAIResponsesOrphanToolOutputs(reqBody map[string]any, input []an
 			}
 			continue
 		}
+		if isCodexOpaqueToolCallItemType(itemType) {
+			for _, key := range []string{"id", "call_id"} {
+				if id := firstNonEmptyString(item[key]); id != "" {
+					if nativeIDs == nil {
+						nativeIDs = make(map[string]struct{})
+					}
+					nativeIDs[id] = struct{}{}
+				}
+			}
+			continue
+		}
 		if !isCodexToolCallContextItemType(itemType) {
 			continue
 		}
@@ -35,12 +53,15 @@ func sanitizeOpenAIResponsesOrphanToolOutputs(reqBody map[string]any, input []an
 			toolCallIDs[id] = struct{}{}
 		}
 	}
+	for id := range nativeIDs {
+		delete(referenceIDs, id)
+	}
 
 	modified := false
 	normalized := make([]any, 0, len(input))
 	for _, rawItem := range input {
 		item, ok := rawItem.(map[string]any)
-		if !ok || !isCodexToolCallOutputItemType(strings.TrimSpace(firstNonEmptyString(item["type"]))) {
+		if !ok || !openAIResponsesOrphanCleanupCandidate(firstNonEmptyString(item["type"])) {
 			normalized = append(normalized, rawItem)
 			continue
 		}

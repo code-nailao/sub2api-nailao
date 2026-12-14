@@ -399,6 +399,12 @@ type ResponsesInputItem struct {
 	outputRaw json.RawMessage
 }
 
+// StructuredOutput returns the read-only wire value for a non-string output.
+// A string that happens to contain JSON still has no structured output.
+func (i ResponsesInputItem) StructuredOutput() json.RawMessage {
+	return i.outputRaw
+}
+
 func (i *ResponsesInputItem) UnmarshalJSON(data []byte) error {
 	type alias ResponsesInputItem
 	var wire struct {
@@ -427,7 +433,7 @@ func (i *ResponsesInputItem) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	i.outputRaw = append(i.outputRaw[:0], output...)
+	i.outputRaw = output
 	i.Output = string(output)
 	return nil
 }
@@ -445,11 +451,12 @@ type ResponsesAnnotation struct {
 // ResponsesContentPart is a typed content part in a Responses message.
 type ResponsesContentPart struct {
 	PromptCacheBreakpoint json.RawMessage       `json:"prompt_cache_breakpoint,omitempty"`
-	Type                  string                `json:"type"` // "input_text" | "output_text" | "refusal" | "input_image" | "input_file"
+	Type                  string                `json:"type"` // "input_text" | "output_text" | "refusal" | "input_image" | "input_audio" | "input_file"
 	Text                  string                `json:"text,omitempty"`
 	Refusal               string                `json:"refusal,omitempty"`   // type=refusal
 	ImageURL              string                `json:"image_url,omitempty"` // data URI for input_image
 	Annotations           []ResponsesAnnotation `json:"annotations,omitempty"`
+	AudioURL              string                `json:"audio_url,omitempty"` // base64 data URL for input_audio
 
 	// input_file fields.
 	Filename string `json:"filename,omitempty"`
@@ -734,10 +741,11 @@ func (u *ResponsesUsage) UnmarshalJSON(data []byte) error {
 
 // ResponsesInputTokensDetails breaks down input token usage.
 type ResponsesInputTokensDetails struct {
-	CachedTokens        int `json:"cached_tokens,omitempty"`
-	AudioTokens         int `json:"audio_tokens,omitempty"`
-	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
-	CacheWriteTokens    int `json:"cache_write_tokens,omitempty"`
+	CacheWriteTokensDetails json.RawMessage `json:"cache_write_tokens_details,omitempty"`
+	CachedTokens            int             `json:"cached_tokens,omitempty"`
+	AudioTokens             int             `json:"audio_tokens,omitempty"`
+	CacheCreationTokens     int             `json:"cache_creation_tokens,omitempty"`
+	CacheWriteTokens        int             `json:"cache_write_tokens,omitempty"`
 }
 
 // ResponsesOutputTokensDetails breaks down output token usage.
@@ -871,10 +879,17 @@ type ChatMessage struct {
 // ChatContentPart is a typed content part in a multi-modal message.
 type ChatContentPart struct {
 	PromptCacheBreakpoint json.RawMessage `json:"prompt_cache_breakpoint,omitempty"`
-	Type                  string          `json:"type"` // "text" | "image_url" | "file"
+	Type                  string          `json:"type"` // "text" | "image_url" | "input_audio" | "file"
 	Text                  string          `json:"text,omitempty"`
 	ImageURL              *ChatImageURL   `json:"image_url,omitempty"`
+	InputAudio            *ChatInputAudio `json:"input_audio,omitempty"`
 	File                  *ChatFile       `json:"file,omitempty"`
+}
+
+// ChatInputAudio is the inline audio payload of a Chat user content part.
+type ChatInputAudio struct {
+	Data   string `json:"data"`   // standard base64
+	Format string `json:"format"` // "wav" or "mp3"
 }
 
 // ChatImageURL contains the URL for an image content part.
@@ -966,13 +981,14 @@ type ChatUsage struct {
 //   - completion_tokens_details: reasoning_tokens, audio_tokens,
 //     accepted_prediction_tokens, rejected_prediction_tokens
 type ChatTokenDetails struct {
-	CachedTokens             int `json:"cached_tokens,omitempty"`
-	AudioTokens              int `json:"audio_tokens,omitempty"`
-	CacheCreationTokens      int `json:"cache_creation_tokens,omitempty"`
-	CacheWriteTokens         int `json:"cache_write_tokens,omitempty"`
-	ReasoningTokens          int `json:"reasoning_tokens,omitempty"`
-	AcceptedPredictionTokens int `json:"accepted_prediction_tokens,omitempty"`
-	RejectedPredictionTokens int `json:"rejected_prediction_tokens,omitempty"`
+	CacheWriteTokensDetails  json.RawMessage `json:"cache_write_tokens_details,omitempty"`
+	CachedTokens             int             `json:"cached_tokens,omitempty"`
+	AudioTokens              int             `json:"audio_tokens,omitempty"`
+	CacheCreationTokens      int             `json:"cache_creation_tokens,omitempty"`
+	CacheWriteTokens         int             `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens          int             `json:"reasoning_tokens,omitempty"`
+	AcceptedPredictionTokens int             `json:"accepted_prediction_tokens,omitempty"`
+	RejectedPredictionTokens int             `json:"rejected_prediction_tokens,omitempty"`
 	cacheWriteTokensPresent  bool
 }
 

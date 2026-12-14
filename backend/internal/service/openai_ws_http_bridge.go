@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const (
@@ -255,49 +256,78 @@ func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte) ([]byte, er
 }
 
 type openAIWSToolCallReplayCollector struct {
-	items    []json.RawMessage
-	seen     map[string]struct{}
-	all      openAIWSReplayOutput
-	reserve  func(int) bool
-	disabled bool
-	overflow bool
+	items      []json.RawMessage
+	seen       map[string]struct{}
+	all        openAIWSReplayOutput
+	reserve    func(int) bool
+	disabled   bool
+	overflow   bool
+	fullReplay bool
 }
 
 func (c *openAIWSToolCallReplayCollector) AddEvent(eventType string, message []byte) {
 	if c.disabled || c.overflow {
 		return
 	}
-	forEachOpenAIWSReplayOutputItem(eventType, message, func(item gjson.Result) bool {
-		c.all.addItem(item)
-		if !c.all.overflow {
-			c.addItem(item)
-		}
-		c.overflow = c.overflow || c.all.overflow
-		if c.overflow {
-			c.all = openAIWSReplayOutput{}
-			c.items, c.seen = nil, nil
-		}
-		return !c.overflow
-	})
-}
-
-func forEachOpenAIWSReplayOutputItem(eventType string, message []byte, add func(gjson.Result) bool) {
-	body := openAIWSPayloadStringView(message)
-	switch strings.TrimSpace(eventType) {
+	eventType = strings.TrimSpace(eventType)
+	envelope := parseRawJSONView(message)
+	switch eventType {
 	case "response.output_item.done":
-		add(gjson.Get(body, "item"))
-	case "response.completed", "response.done":
-		output := gjson.Get(body, "response.output")
-		if output.IsArray() {
+		item := envelope.Get("item")
+		c.fullReplay = c.fullReplay || isCodexCompleteReplayItemType(item.Get("type").String())
+		position := -1
+		if item.Get("id").String() == "" {
+			if index, err := strconv.Atoi(envelope.Get("output_index").Raw); err == nil {
+				position = index
+			}
+		}
+		c.collect(item, false, position)
+	case "response.completed", "response.done", "response.incomplete":
+		output := envelope.Get("response.output")
+		if !output.IsArray() {
+			return
+		}
+		if !c.fullReplay {
 			output.ForEach(func(_, item gjson.Result) bool {
-				return add(item)
+				c.fullReplay = isCodexCompleteReplayItemType(item.Get("type").String())
+				return !c.fullReplay
 			})
 		}
+		if !c.fullReplay && eventType == "response.incomplete" {
+			return
+		}
+		output.ForEach(func(index, item gjson.Result) bool {
+			if c.fullReplay {
+				c.collect(item, true, int(index.Int()))
+			} else {
+				c.collect(item, false, -1)
+			}
+			return !c.overflow
+		})
+		if c.fullReplay && !c.overflow {
+			c.all.orderByTerminalOutput(output)
+		}
+		c.all.idlessPositions = nil
+	}
+}
+
+func (c *openAIWSToolCallReplayCollector) collect(item gjson.Result, canonical bool, position int) {
+	c.all.addItem(item, canonical, position)
+	if !c.fullReplay && !c.all.overflow {
+		c.addItem(item)
+	}
+	c.overflow = c.overflow || c.all.overflow
+	if c.overflow {
+		c.all = openAIWSReplayOutput{}
+		c.items, c.seen = nil, nil
 	}
 }
 
 // Items and AllItems return independent slice headers with immutable item bytes.
 func (c *openAIWSToolCallReplayCollector) Items() []json.RawMessage {
+	if c.fullReplay {
+		return c.AllItems()
+	}
 	return slices.Clone(c.items)
 }
 
@@ -308,42 +338,147 @@ func (c *openAIWSToolCallReplayCollector) AllItems() []json.RawMessage {
 // openAIWSReplayOutput collects completed output items once, even when both
 // output_item.done and the terminal response carry the same item.
 type openAIWSReplayOutput struct {
-	items    []json.RawMessage
-	seen     map[string]struct{}
-	overflow bool
-	reserve  func(int) bool
+	items           []json.RawMessage
+	seen            map[string]int
+	idlessPositions map[int]int
+	overflow        bool
+	reserve         func(int) bool
 }
 
-func (c *openAIWSReplayOutput) addItem(item gjson.Result) {
-	if c.overflow || !item.Exists() || item.Type != gjson.JSON {
+func openAIWSReplayKey(item gjson.Result) string {
+	typ := strings.TrimSpace(item.Get("type").String())
+	id, callID := item.Get("id").String(), item.Get("call_id").String()
+	if isCodexCompleteReplayItemType(typ) {
+		// A native call and output can share call_id, and either item can
+		// omit id. Neither ID is interchangeable with the other.
+		switch {
+		case id != "":
+			return typ + "\x00id\x00" + id
+		case callID != "":
+			return typ + "\x00call_id\x00" + callID
+		}
+	}
+	return firstNonEmptyString(id, callID, item.Raw)
+}
+
+func normalizeOpenAIWSReplayVideoRead(item gjson.Result) gjson.Result {
+	if item.Get("type").String() != "video_read_call" || item.Get("execution").Type != gjson.Null {
+		return item
+	}
+	var execution string
+	videoID, fileID := item.Get("video_id").String(), item.Get("file_id").String()
+	switch {
+	case videoID != "" && fileID == "":
+		execution = "client"
+	case fileID != "" && videoID == "":
+		execution = "server"
+	default:
+		return item
+	}
+	// An output may omit execution, but its replay as input requires it.
+	// Keep the event sent to the client unchanged.
+	if raw, err := sjson.Set(item.Raw, "execution", execution); err == nil {
+		return gjson.Parse(raw)
+	}
+	return item
+}
+
+func (c *openAIWSReplayOutput) addItem(item gjson.Result, canonical bool, position int) {
+	if c.overflow || !item.IsObject() || strings.TrimSpace(item.Get("type").String()) == "" {
 		return
 	}
-	raw := strings.TrimSpace(item.Raw)
-	if raw == "" || !strings.HasPrefix(raw, "{") || strings.TrimSpace(item.Get("type").String()) == "" {
-		return
+	item = normalizeOpenAIWSReplayVideoRead(item)
+	key, raw := openAIWSReplayKey(item), item.Raw
+	index, exists := c.seen[key]
+	oldKey := key
+	if !exists && canonical {
+		index, oldKey, exists = c.findEarlierCopy(item, position)
 	}
-	key := strings.TrimSpace(item.Get("id").String())
-	if key == "" {
-		key = strings.TrimSpace(item.Get("call_id").String())
+	trackPosition := !exists && position >= 0 && !canonical && item.Get("id").String() == ""
+	size := len(raw) + responsesWSBridgeHistoryItemOverhead + len(key)
+	if trackPosition {
+		size += 16 // Two integers in the index for events without item IDs.
 	}
-	if key == "" {
-		key = raw
+	if exists {
+		if !canonical || openAIWSPayloadStringView(c.items[index]) == raw {
+			return
+		}
+		// The terminal copy can include fields missing from the event, such
+		// as encrypted_content. Reserve any growth before replacing it.
+		size = len(raw) - len(c.items[index]) + len(key) - len(oldKey)
 	}
-	if _, ok := c.seen[key]; ok {
-		return
-	}
-	if c.reserve != nil && !c.reserve(len(raw)+responsesWSBridgeHistoryItemOverhead+len(key)) {
+	if size > 0 && c.reserve != nil && !c.reserve(size) {
 		c.overflow = true
-		c.items = nil
-		c.seen = nil
+		return
+	}
+	if exists {
+		if oldKey != key {
+			delete(c.seen, oldKey)
+			c.seen[strings.Clone(key)] = index
+		}
+		c.items[index] = json.RawMessage(raw)
 		return
 	}
 	if c.seen == nil {
-		c.seen = make(map[string]struct{})
+		c.seen = make(map[string]int)
 	}
 	// Event buffers can be reused by streaming writers. Own the item and key.
-	c.seen[strings.Clone(key)] = struct{}{}
+	if trackPosition {
+		if c.idlessPositions == nil {
+			c.idlessPositions = make(map[int]int)
+		}
+		c.idlessPositions[position] = len(c.items)
+	}
+	c.seen[strings.Clone(key)] = len(c.items)
 	c.items = append(c.items, json.RawMessage(raw))
+}
+
+func (c *openAIWSReplayOutput) findEarlierCopy(item gjson.Result, position int) (int, string, bool) {
+	if item.Get("id").String() == "" {
+		return 0, "", false
+	}
+	typ, callID := item.Get("type").String(), item.Get("call_id").String()
+	if index, ok := c.idlessPositions[position]; ok {
+		prior := parseRawJSONView(c.items[index])
+		if prior.Get("id").String() == "" && prior.Get("type").String() == typ && prior.Get("call_id").String() == callID {
+			return index, openAIWSReplayKey(prior), true
+		}
+	}
+	// Some events omit output_index. A native call or output that previously
+	// had no item ID can still be identified by its exact type and call_id.
+	if callID != "" && isCodexOpaqueToolCallItemType(typ) {
+		key := strings.TrimSpace(typ) + "\x00call_id\x00" + callID
+		if index, ok := c.seen[key]; ok {
+			return index, key, true
+		}
+	}
+	return 0, "", false
+}
+
+func (c *openAIWSReplayOutput) orderByTerminalOutput(output gjson.Result) {
+	// Parallel output items can finish out of order. A complete terminal
+	// array is authoritative; a partial one must not lose event-only items.
+	if !output.IsArray() || len(c.items) < 2 || output.Get("#").Int() != int64(len(c.items)) {
+		return
+	}
+	pos := 0
+	output.ForEach(func(_, item gjson.Result) bool {
+		key := openAIWSReplayKey(item)
+		index, ok := c.seen[key]
+		if !ok {
+			key = openAIWSReplayKey(normalizeOpenAIWSReplayVideoRead(item))
+			index, ok = c.seen[key]
+		}
+		if ok && index >= pos {
+			if index != pos {
+				c.items[pos], c.items[index] = c.items[index], c.items[pos]
+				c.seen[strings.Clone(key)] = pos
+				c.seen[strings.Clone(openAIWSReplayKey(parseRawJSONView(c.items[index])))] = index
+			}
+			pos++
+		}
+		return true
+	})
 }
 
 func (c *openAIWSToolCallReplayCollector) addItem(item gjson.Result) {

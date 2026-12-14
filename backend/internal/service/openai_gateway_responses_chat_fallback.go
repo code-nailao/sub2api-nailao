@@ -71,23 +71,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
-	if openai.RequiresResponsesForToolCalls(upstreamModel) && len(effectiveTools) > 0 {
-		err := fmt.Errorf("%s requires Responses for tool calls; this account only supports Chat Completions", normalizeKnownOpenAICodexModel(upstreamModel))
-		// A managed gateway can select another account. Do not commit an error or
-		// attempt a lossy Chat conversion before the existing failover loop runs.
-		// Direct/single-account callers have no selector and keep their JSON 400.
-		if s.accountRepo != nil {
-			return nil, &UpstreamFailoverError{
-				StatusCode:        http.StatusBadRequest,
-				Stage:             GatewayFailureStageRequestCompatibility,
-				Scope:             GatewayFailureScopeRequest,
-				Reason:            OpenAIResponsesToolsUnsupportedReason,
-				NextAccountAction: NextAccountRetry,
-				ClientStatusCode:  http.StatusBadRequest,
-				ClientMessage:     err.Error(),
-			}
-		}
-		writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+	if err := s.checkOpenAIResponsesChatCompatibility(c, account, body, effectiveTools, upstreamModel); err != nil {
 		return nil, err
 	}
 	customTools := apicompat.CustomToolNames(effectiveTools)
@@ -103,8 +87,14 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		ReasoningContentByID: s.reasoningContentByID,
 	})
 	if err != nil {
+		if errors.Is(err, apicompat.ErrInputAudioRequiresResponses) {
+			return nil, s.rejectOpenAIResponsesChatFeature(c, "input_audio")
+		}
 		writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
+	}
+	if convertedChatRequestHasAudio(chatReq.Messages) && openAIChatUpstreamRejectsAudio(account, upstreamModel) {
+		return nil, s.rejectOpenAIResponsesChatFeature(c, "input_audio")
 	}
 
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)

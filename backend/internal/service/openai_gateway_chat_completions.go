@@ -173,6 +173,12 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// 按模型分流与 adaptive 账号按请求体形状处理 Responses 形状入站；其余账号
 	// 维持原样把请求体交给所选路径。
 	convertResponsesShape := isResponsesShape && (account.routesByModel() || account.IsAdaptiveAPIProtocol())
+	prewarm := gjson.GetBytes(body, "prompt_cache_options.prewarm")
+	if account.IsOpenAI() && prewarm.Exists() && prewarm.Type != gjson.True && prewarm.Type != gjson.False {
+		err := errors.New("prompt_cache_options.prewarm must be a boolean")
+		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, err
+	}
 
 	// 上游协议统一由 resolveUpstreamProtocol 判定（按模型分流时带上游模型目录）。Anthropic 分流必须先于
 	// ShouldUseResponsesAPI：Anthropic 协议账号经 probe 落标
@@ -193,20 +199,20 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	}
 	switch upstreamProtocol {
 	case APIProtocolAnthropic:
+		if err := s.checkOpenAIAnthropicMediaCompatibility(c, body); err != nil {
+			return nil, err
+		}
+		if prewarm.Type == gjson.True {
+			return nil, s.rejectOpenAIRequestCompatibility(c, openAIResponsesCacheUnsupportedReason,
+				"prompt_cache_options.prewarm requires a compatible Responses account")
+		}
 		if convertResponsesShape {
 			return s.forwardResponsesViaNativeAnthropic(ctx, c, account, body, "")
 		}
 		// CC 入站经 CC→Responses→Anthropic 转换链直通供应商原生 Anthropic 端点。
 		return s.forwardChatCompletionsViaNativeAnthropic(ctx, c, account, body, defaultMappedModel)
 	case APIProtocolChatCompletions:
-		if convertResponsesShape {
-			chatBody, err := s.convertResponsesShapedChatBody(body)
-			if err != nil {
-				return nil, err
-			}
-			body = chatBody
-		}
-		return s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, inbound, time.Now())
+		return s.forwardChatOnChatUpstream(ctx, c, account, body, defaultMappedModel, inbound, convertResponsesShape, time.Now())
 	}
 	// 上游为 Responses（含 adaptive 下 Responses 形状入站且供应商有原生
 	// Responses 端点）：走下方 Chat Completions ↔ Responses 转换链。
@@ -214,10 +220,20 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 
 	startTime := time.Now()
 
+	// Chat cannot express a native video or clock callback loop. Don't let
+	// the typed Chat bridge silently convert such a request to text only.
+	if !isResponsesShape && account.IsOpenAI() {
+		if feature := openAIChatRequiresNativeInput(body); feature != "" {
+			err := fmt.Errorf("%s requires /v1/responses", feature)
+			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return nil, err
+		}
+	}
+
 	// 1. Parse Chat Completions request
 	var chatReq apicompat.ChatCompletionsRequest
 	if err := parseChatRequestForBridge(body, account.Platform, &chatReq); err != nil {
-		if account.Platform == PlatformKimi {
+		if account.IsOpenAI() || account.Platform == PlatformKimi {
 			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		}
 		return nil, fmt.Errorf("parse chat completions request: %w", err)
@@ -232,6 +248,14 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	if err := validateGPT61CompatRequest(body, upstreamModel); err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
+	}
+
+	if prewarm.Type == gjson.True {
+		if !account.IsOpenAI() || (!isOpenAIGPT56Model(upstreamModel) && !isOpenAIGPT6Model(upstreamModel)) {
+			return nil, s.rejectOpenAIRequestCompatibility(c, openAIResponsesCacheUnsupportedReason,
+				"Cache prewarm requires a compatible Responses model")
+		}
+		defer func() { stopAmbiguousCachePrewarmRetry(c, forwardErr) }()
 	}
 
 	promptCacheKey = strings.TrimSpace(promptCacheKey)
@@ -297,6 +321,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		chatReq.Model = upstreamModel
 		responsesReq, err = chatCompletionsToResponses(s.cfg, &chatReq)
 		if err != nil {
+			if account.IsOpenAI() {
+				writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			}
 			return nil, fmt.Errorf("convert chat completions to responses: %w", err)
 		}
 		responsesReq.Model = upstreamModel
@@ -308,6 +335,12 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		// responsesReq lives until billing after the stream; only its scalar
 		// fields are read from here on, so drop the body-sized input.
 		responsesReq.Input = nil
+	}
+
+	if isResponsesShape || account.Extra[UpstreamModelMetadataExtraKey] != nil {
+		if err := s.checkNativeResponsesAudio(c, account, upstreamModel, responsesBody); err != nil {
+			return nil, err
+		}
 	}
 
 	logFields := []zap.Field{
@@ -455,6 +488,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		_ = resp.Body.Close()
 	}()
 
+	if resp.StatusCode == http.StatusRequestTimeout && prewarm.Type == gjson.True {
+		return nil, writeHostedToolTimeout(c, responsesBody, APIProtocolChatCompletions)
+	}
 	if err := stopHostedToolTimeout(c, resp.StatusCode, responsesBody, APIProtocolChatCompletions); err != nil {
 		return nil, err
 	}
@@ -478,7 +514,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 				zap.Int("upstream_status", resp.StatusCode),
 				zap.String("upstream_message", upstreamMsg),
 			)
-			return s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, inbound, startTime)
+			return s.forwardChatOnChatUpstream(ctx, c, account, body, defaultMappedModel, inbound, false, startTime)
 		}
 		responsesMode, _ := account.Extra[openai_compat.ExtraKeyResponsesMode].(string)
 		if account.IsOpenAIApiKey() &&
@@ -495,7 +531,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 				zap.Int64("account_id", account.ID),
 				zap.Int("upstream_status", resp.StatusCode),
 			)
-			return s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, inbound, startTime)
+			return s.forwardChatOnChatUpstream(ctx, c, account, body, defaultMappedModel, inbound, false, startTime)
 		}
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
@@ -549,6 +585,60 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	}
 
 	return result, handleErr
+}
+
+// Apply the same compatibility checks whether the Chat upstream was selected
+// directly or discovered after an explicit Responses endpoint rejection.
+func (s *OpenAIGatewayService) forwardChatOnChatUpstream(
+	ctx context.Context, c *gin.Context, account *Account, body []byte, defaultMappedModel, inbound string,
+	convertResponsesShape bool, startTime time.Time,
+) (*OpenAIForwardResult, error) {
+	if inbound == APIProtocolResponses {
+		upstreamModel := resolveMappedUpstreamModel(account, body, defaultMappedModel)
+		if feature := openAIResponsesChatIncompatibleFeature(body, upstreamModel, account.IsOpenAI()); feature != "" {
+			return nil, s.rejectOpenAIResponsesChatFeature(c, feature)
+		}
+		audio, err := apicompat.InspectResponsesInputAudio(body)
+		if err != nil {
+			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return nil, err
+		}
+		if audio.RequiresResponses || audio.HasAudio && openAIChatUpstreamRejectsAudio(account, upstreamModel) {
+			return nil, s.rejectOpenAIResponsesChatFeature(c, "input_audio")
+		}
+		convertResponsesShape = convertResponsesShape || audio.HasAudio
+	} else {
+		if gjson.GetBytes(body, "prompt_cache_options.prewarm").Type == gjson.True {
+			return nil, s.rejectOpenAIResponsesChatFeature(c, "prompt_cache_options.prewarm")
+		}
+		// Custom endpoints may accept formats outside the OpenAI schema. If
+		// metadata is present, identify typed audio without rejecting its format.
+		standard := isOpenAIStandardAudioEndpoint(account)
+		if standard || account.Extra[UpstreamModelMetadataExtraKey] != nil {
+			hasAudio, err := apicompat.InspectChatInputAudio(body)
+			if standard && err != nil {
+				writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+				return nil, err
+			}
+			if hasAudio && openAIChatUpstreamRejectsAudio(account, resolveMappedUpstreamModel(account, body, defaultMappedModel)) {
+				return nil, s.rejectOpenAIResponsesChatFeature(c, "input_audio")
+			}
+		}
+	}
+	if convertResponsesShape {
+		chatBody, err := s.convertResponsesShapedChatBody(body)
+		if err != nil {
+			if errors.Is(err, apicompat.ErrInputAudioRequiresResponses) {
+				return nil, s.rejectOpenAIResponsesChatFeature(c, "input_audio")
+			}
+			if account.IsOpenAI() {
+				writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			}
+			return nil, err
+		}
+		body = chatBody
+	}
+	return s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, inbound, startTime)
 }
 
 var responsesInputStringValidationError = regexp.MustCompile(`^['"]loc['"]\s*:\s*\(\s*['"]body['"]\s*,\s*['"]input['"]\s*,\s*['"]str['"]\s*\)$`)

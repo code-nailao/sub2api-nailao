@@ -331,6 +331,15 @@ func responsesInputToChatMessagesWithOptions(instructions string, inputRaw json.
 		return messages, nil
 	}
 
+	if mayContainInputAudio(inputRaw) {
+		audio, err := inspectResponsesInputAudio(audioJSONView(inputRaw))
+		if err != nil {
+			return nil, err
+		}
+		if audio.RequiresResponses {
+			return nil, ErrInputAudioRequiresResponses
+		}
+	}
 	var rawItems []json.RawMessage
 	if err := json.Unmarshal(inputRaw, &rawItems); err != nil {
 		return nil, fmt.Errorf("parse responses input: %w", err)
@@ -595,13 +604,7 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 			pendingReasoning = ""
 			lastTurnReasoning = ""
 			continue
-		case "input_text", "text":
-			content, _ := json.Marshal(rawString(item["text"]))
-			messages = append(messages, ChatMessage{Role: "user", Content: content})
-			pendingReasoning = ""
-			lastTurnReasoning = ""
-			continue
-		case "input_image":
+		case "input_text", "text", "input_image", "input_audio":
 			content, err := chatContentFromSingleResponsesPart(itemType, item)
 			if err != nil {
 				return nil, nil, err
@@ -1063,7 +1066,7 @@ func responsesContentToChatContent(raw json.RawMessage, role string) (json.RawMe
 func responsesContentPartsToChatContent(rawParts []json.RawMessage, role string) (json.RawMessage, error) {
 	var textParts []string
 	var chatParts []ChatContentPart
-	hasNonText := false
+	hasStructuredContent := false
 
 	for _, rawPart := range rawParts {
 		var part map[string]json.RawMessage
@@ -1071,14 +1074,18 @@ func responsesContentPartsToChatContent(rawParts []json.RawMessage, role string)
 			continue
 		}
 		partType := rawString(part["type"])
+		breakpoint := part["prompt_cache_breakpoint"]
 		switch partType {
 		case "input_text", "output_text", "text", "":
 			text := rawString(part["text"])
-			if text == "" {
+			if text == "" && len(breakpoint) == 0 {
 				continue
 			}
-			textParts = append(textParts, text)
-			chatParts = append(chatParts, ChatContentPart{Type: "text", Text: text})
+			if text != "" {
+				textParts = append(textParts, text)
+			}
+			hasStructuredContent = hasStructuredContent || len(breakpoint) > 0
+			chatParts = append(chatParts, ChatContentPart{Type: "text", Text: text, PromptCacheBreakpoint: breakpoint})
 		case "input_image", "image_url":
 			imageURL := rawString(part["image_url"])
 			if imageURL == "" {
@@ -1087,19 +1094,19 @@ func responsesContentPartsToChatContent(rawParts []json.RawMessage, role string)
 			if imageURL == "" {
 				continue
 			}
-			hasNonText = true
+			hasStructuredContent = true
 			chatParts = append(chatParts, ChatContentPart{
-				Type:     "image_url",
-				ImageURL: &ChatImageURL{URL: imageURL},
+				Type:                  "image_url",
+				ImageURL:              &ChatImageURL{URL: imageURL},
+				PromptCacheBreakpoint: breakpoint,
 			})
+		case "input_audio":
+			hasStructuredContent = true
+			chatParts = append(chatParts, chatAudioPartFromResponses(part))
 		}
 	}
 
-	if !hasNonText {
-		joined, _ := json.Marshal(strings.Join(textParts, "\n\n"))
-		return joined, nil
-	}
-	if role != "user" {
+	if !hasStructuredContent || role != "user" {
 		joined, _ := json.Marshal(strings.Join(textParts, "\n\n"))
 		return joined, nil
 	}
@@ -1118,11 +1125,29 @@ func chatContentFromSingleResponsesPart(partType string, part map[string]json.Ra
 			imageURL = rawNestedString(part["image_url"], "url")
 		}
 		return json.Marshal([]ChatContentPart{{
-			Type:     "image_url",
-			ImageURL: &ChatImageURL{URL: imageURL},
+			Type:                  "image_url",
+			ImageURL:              &ChatImageURL{URL: imageURL},
+			PromptCacheBreakpoint: part["prompt_cache_breakpoint"],
 		}})
+	case "input_audio":
+		return json.Marshal([]ChatContentPart{chatAudioPartFromResponses(part)})
 	default:
-		return json.Marshal(rawString(part["text"]))
+		text := rawString(part["text"])
+		if breakpoint := part["prompt_cache_breakpoint"]; len(breakpoint) > 0 {
+			return json.Marshal([]ChatContentPart{{Type: "text", Text: text, PromptCacheBreakpoint: breakpoint}})
+		}
+		return json.Marshal(text)
+	}
+}
+
+func chatAudioPartFromResponses(part map[string]json.RawMessage) ChatContentPart {
+	// The input was validated before conversion, including the MIME header
+	// and base64 payload. Keep the payload byte for byte.
+	mediaType, data := splitInlineAudioURL(rawString(part["audio_url"]))
+	return ChatContentPart{
+		Type:                  "input_audio",
+		InputAudio:            &ChatInputAudio{Data: data, Format: responsesAudioChatFormat(mediaType)},
+		PromptCacheBreakpoint: part["prompt_cache_breakpoint"],
 	}
 }
 
@@ -1584,11 +1609,14 @@ func ChatUsageToResponsesUsage(usage *ChatUsage) *ResponsesUsage {
 		out.TotalTokens = out.InputTokens + out.OutputTokens
 	}
 	if usage.PromptTokensDetails != nil && (usage.PromptTokensDetails.CachedTokens > 0 ||
-		usage.PromptTokensDetails.CacheCreationTokens > 0 || usage.PromptTokensDetails.CacheWriteTokens > 0) {
+		usage.PromptTokensDetails.AudioTokens > 0 || usage.PromptTokensDetails.CacheCreationTokens > 0 ||
+		usage.PromptTokensDetails.CacheWriteTokens > 0 || len(usage.PromptTokensDetails.CacheWriteTokensDetails) > 0) {
 		out.InputTokensDetails = &ResponsesInputTokensDetails{
-			CachedTokens:        usage.PromptTokensDetails.CachedTokens,
-			CacheCreationTokens: usage.PromptTokensDetails.CacheCreationTokens,
-			CacheWriteTokens:    usage.PromptTokensDetails.CacheWriteTokens,
+			CachedTokens:            usage.PromptTokensDetails.CachedTokens,
+			AudioTokens:             usage.PromptTokensDetails.AudioTokens,
+			CacheWriteTokensDetails: usage.PromptTokensDetails.CacheWriteTokensDetails,
+			CacheCreationTokens:     usage.PromptTokensDetails.CacheCreationTokens,
+			CacheWriteTokens:        usage.PromptTokensDetails.CacheWriteTokens,
 		}
 		if out.CacheCreationInputTokens == 0 {
 			out.InputTokensDetails.CacheCreationTokens = 0

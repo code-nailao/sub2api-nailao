@@ -25,6 +25,15 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### Responses 音视频、时钟与显式缓存
+
+标签：`responses_native_replay`、`responses_audio_compat`、`responses_prompt_cache`。
+
+- 视频回放参考原版待合并补丁 #9386（Mika-Maki，`a7cb0e86f`）。在本仓库的连接级历史预算内处理回放，保留普通函数、视频元数据、视频读取与时钟各自的配对语义。客户端已回送的完整历史不重复追加。
+- 兼容转换只处理能保真的内联音频。不能表达的媒体在发送前交回已有账号选择器，耗尽时保留协议错误。计数预估不把结构化媒体编码当普通文字。
+- 原生请求保留支持的缓存配置，保护仅预热语义、空输出及出站重试边界。桥接后的缓存计费复用原版时长分桶校验，缺失明细不从请求推算。详见[兼容范围和验证](RESPONSES-MEDIA-CACHE.md)。
+- 参考[原版 #9447](https://github.com/Wei-Shaw/sub2api/pull/9447)，GPT-6.2、6.3 的 Codex OAuth 转发在补默认指令前识别客户端已有的开发者前缀。早期补值和后续转换共用同一判断，保留用户消息开头时的默认模板位置，不凭续轮 ID 推断已有前缀。
+
 ### 网关并发拒绝日志聚合
 
 标签：`gateway_capacity_reject_aggregation`。
