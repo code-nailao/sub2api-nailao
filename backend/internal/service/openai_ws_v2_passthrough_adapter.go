@@ -986,6 +986,8 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	completedTurns := atomic.Int32{}
 	turnLifecycle := newOpenAIWSPassthroughTurnLifecycle(true)
 	var acceptedTurnStartedAt atomic.Pointer[time.Time]
+	var statelessCodex atomic.Bool
+	statelessCodex.Store(sourcesStatelessCodex(c, originalFirstClientMessage))
 	clientFrameConn := &openAIWSClientFrameConn{
 		conn:                 clientConn,
 		controlCtx:           ctx,
@@ -1026,6 +1028,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			isResponseCreate := eventType == "response.create"
 			responseCreateAt := time.Time{}
 			acceptedTurn := false
+			stateless := isResponseCreate && sourcesStatelessCodex(c, payload)
 			if isResponseCreate {
 				responseCreateAt = time.Now()
 				if !turnLifecycle.beginResponseCreate(clientFrameConn.markTurnStarted) {
@@ -1181,6 +1184,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				_, actualModel := usageMeta.turnModels(requestModelForThisFrame)
 				SetOpsUpstreamModel(c, actualModel)
 				responseCreateAtCopy := responseCreateAt
+				statelessCodex.Store(stateless)
 				acceptedTurnStartedAt.Store(&responseCreateAtCopy)
 				acceptedTurn = true
 			}
@@ -1236,7 +1240,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	var turnID sourcesResponsesWSID
 	var normalizeEvent openaiwsv2.NormalizeResponseEvent
 	if account.IsOpenAI() {
-		normalizeEvent = turnID.normalize
+		normalizeEvent = func(typ string, data []byte, id string) (string, []byte, string) {
+			turnID.stream.statelessCodex = statelessCodex.Load()
+			return turnID.normalize(typ, data, id)
+		}
 	}
 	relayResult, relayExit := openaiwsv2.RunEntry(openaiwsv2.EntryInput{
 		Ctx:                ctx,
@@ -1277,8 +1284,8 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				}
 				turnRequestModel, turnUpstreamModel := usageMeta.turnModels(turn.RequestModel)
 				turnResult := &OpenAIForwardResult{
-					RequestID:                  turn.RequestID,
-					wsInvalidResponseBillingID: turnID.billingID(),
+					RequestID:           turn.RequestID,
+					wsFallbackBillingID: turnID.billingID(),
 					Usage: OpenAIUsage{
 						InputTokens:              turn.Usage.InputTokens,
 						ImageInputTokens:         turn.Usage.ImageInputTokens,

@@ -231,6 +231,11 @@ func normalizeOpenAIWSTerminalEvent(eventType string) string {
 // failover/recovery decision and a successful downstream write.
 func markOpenAIWSClientVisibleFailure(c *gin.Context, eventType string, payload []byte) {
 	eventType = strings.TrimSpace(eventType)
+	// Keep the protocol failure visible to ops even though stateless Codex
+	// receives a non-retryable incomplete event.
+	if eventType == "response.incomplete" && gjson.GetBytes(payload, "response.error.code").Str == sourcesInvalidResponseIDCode {
+		eventType = "response.failed"
+	}
 	if eventType != "error" && eventType != "response.failed" {
 		return
 	}

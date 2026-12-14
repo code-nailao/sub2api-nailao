@@ -112,6 +112,8 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 			defer cancel()
 			staged := newStagedPassthroughConn()
 			capture := &openAIWSCaptureConn{}
+			call, toolEnd := codexIDEvents(codexIDTool)
+			message, textEnd := codexIDEvents(codexIDMessage)
 			turns := [][]string{
 				{wsIDStart, wsIDEnd},
 				{strings.Replace(wsIDEnd, `"sequence_number"`, `"id":"resp_fake","response_id":"resp_fake","sequence_number"`, 1)},
@@ -121,6 +123,11 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 				{strings.Replace(wsIDStart, "resp_real", "resp_next", 1), wsIDEnd},
 				{strings.Replace(wsIDStart, "resp_real", "resp_failed", 1), `{"type":"response.failed","response":{"id":"resp_failed","error":{"code":"invalid_request_error"}}}`},
 				{wsIDEnd},
+				{call, toolEnd},
+				{message, textEnd},
+				{message, strings.Replace(textEnd, "msg_done", "msg_other", 1)},
+				{message, textEnd},
+				{wsIDStart, textEnd},
 			}
 			svc, account := sourcesIDPoolService(capture)
 			if passthrough {
@@ -134,16 +141,20 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 				}
 			}
 			results := make(chan *OpenAIForwardResult, len(turns)+1)
-			server, finished := startPassthroughLifecycleServerWithHooks(t, ctx, svc, account, func(*gin.Context) *OpenAIWSIngressHooks {
+			server, finished := startPassthroughLifecycleServerWithHooks(t, ctx, svc, account, func(c *gin.Context) *OpenAIWSIngressHooks {
+				c.Request.Header.Set("User-Agent", codexIDUA)
 				return &OpenAIWSIngressHooks{AfterTurn: func(_ int, r *OpenAIForwardResult, _ error) { results <- r }}
 			})
 			defer server.Close()
 			conn := dialPassthroughLifecycleClientWithPayload(t, server, wsIDInput)
 			defer func() { _ = conn.CloseNow() }()
-			var failed []*OpenAIForwardResult
+			var unbound []*OpenAIForwardResult
 			for i, turn := range turns {
 				if i > 0 {
 					input := wsIDInput
+					if i >= 8 && i != 11 {
+						input = strings.Replace(input, `"input"`, `"store":false,"input"`, 1)
+					}
 					if i == 1 {
 						input = strings.Replace(input, `"input"`, `"previous_response_id":"resp_real","input"`, 1)
 					}
@@ -164,16 +175,31 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 				select {
 				case r := <-results:
 					require.NotNil(t, r)
-					if i == 2 || i == 6 {
+					if i >= 8 && i <= 10 {
+						require.Empty(t, r.RequestID)
+						require.Equal(t, 11, r.Usage.InputTokens)
+						require.Equal(t, 2, r.Usage.OutputTokens)
+						require.Equal(t, "gpt-5.1", r.UpstreamResponseModel)
+						require.Equal(t, i != 10, r.SucceededForScheduling())
+						require.Equal(t, r.UpstreamTerminalEvent, gjson.GetBytes(last, "type").Str)
+						if i == 10 {
+							require.Equal(t, "response.incomplete", r.UpstreamTerminalEvent)
+							require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(last, "response.incomplete_details.reason").Str)
+						} else {
+							require.Equal(t, "response.completed", r.UpstreamTerminalEvent)
+							require.Equal(t, `""`, gjson.GetBytes(last, "response.id").Raw)
+						}
+						unbound = append(unbound, r)
+					} else if i == 2 || i == 6 {
 						require.JSONEq(t, turn[len(turn)-1], string(last))
 						require.Equal(t, gjson.GetBytes(last, "type").String(), r.UpstreamTerminalEvent)
-						require.Empty(t, r.wsInvalidResponseBillingID)
+						require.Empty(t, r.wsFallbackBillingID)
 					} else {
-						id := map[int]string{0: "resp_real", 5: "resp_next"}[i]
+						id := map[int]string{0: "resp_real", 5: "resp_next", 12: "resp_real"}[i]
 						requireSourcesWSTerminal(t, last, r, id)
 						if id == "" {
-							require.NotEmpty(t, r.wsInvalidResponseBillingID)
-							failed = append(failed, r)
+							require.NotEmpty(t, r.wsFallbackBillingID)
+							unbound = append(unbound, r)
 						}
 					}
 				case <-time.After(2 * time.Second):
@@ -188,7 +214,8 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			require.Empty(t, results)
-			requireSourcesWSBillingKeys(t, failed)
+			require.Len(t, unbound, 8)
+			requireSourcesWSBillingKeys(t, unbound)
 			if passthrough {
 				require.Empty(t, staged.writes)
 			} else {
@@ -198,17 +225,17 @@ func TestSourcesResponsesWSIDMultipleTurns(t *testing.T) {
 	}
 }
 
-func requireSourcesWSBillingKeys(t *testing.T, failed []*OpenAIForwardResult) {
+func requireSourcesWSBillingKeys(t *testing.T, unbound []*OpenAIForwardResult) {
 	t.Helper()
 	usage := &openAIRecordUsageLogRepoStub{}
 	billing := &openAIRecordUsageBillingRepoStub{result: &UsageBillingApplyResult{Applied: true}}
 	svc := newOpenAIRecordUsageServiceWithBillingRepoForTest(usage, billing, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
 	ctx := context.WithValue(t.Context(), ctxkey.ClientRequestID, "shared-socket")
 	seen := map[string]bool{}
-	require.Len(t, failed, 4)
-	for _, turn := range failed {
-		require.False(t, seen[turn.wsInvalidResponseBillingID])
-		seen[turn.wsInvalidResponseBillingID] = true
+	for _, turn := range unbound {
+		require.NotEmpty(t, turn.wsFallbackBillingID)
+		require.False(t, seen[turn.wsFallbackBillingID])
+		seen[turn.wsFallbackBillingID] = true
 		// Recording the same result again must use the exact same dedup key.
 		for range 2 {
 			err := svc.RecordUsage(ctx, &OpenAIRecordUsageInput{
@@ -216,7 +243,7 @@ func requireSourcesWSBillingKeys(t *testing.T, failed []*OpenAIForwardResult) {
 			})
 			require.NoError(t, err)
 			require.NotNil(t, billing.lastCmd)
-			require.Equal(t, turn.wsInvalidResponseBillingID, billing.lastCmd.RequestID)
+			require.Equal(t, turn.wsFallbackBillingID, billing.lastCmd.RequestID)
 			require.Equal(t, billing.lastCmd.RequestID, usage.lastLog.RequestID)
 			require.Empty(t, turn.RequestID)
 			require.Empty(t, turn.ResponseID)
@@ -262,4 +289,80 @@ func TestSourcesResponsesWSIDTurnBoundaries(t *testing.T) {
 	_, unchanged, id := tracker.normalize("response.completed", raw, "evt_wrong")
 	require.Equal(t, raw, unchanged)
 	require.Equal(t, "resp_next", id)
+}
+
+func TestSourcesResponsesCodexBridgePrewarm(t *testing.T) {
+	const prewarm = `{"type":"response.create","model":"gpt-5.1","generate":false,"store":false,"input":[]}`
+	c, _ := newOpenAIImageGenerationControlTestContext(true, codexIDUA)
+	for _, payload := range []string{
+		strings.Replace(prewarm, "[]", `["hello"]`, 1),
+		strings.Replace(prewarm, `"store":false`, `"store":true`, 1),
+		strings.Replace(prewarm, `"generate":false`, `"generate":true`, 1),
+		strings.Replace(prewarm, `"input"`, `"previous_response_id":"resp_parent","input"`, 1),
+		strings.Replace(prewarm, `"input"`, `"conversation":"conv_parent","input"`, 1),
+		strings.Replace(prewarm, `"input"`, `"prompt_cache_options":{},"input"`, 1),
+	} {
+		require.False(t, sourcesCodexBridgePrewarm(c, []byte(payload)))
+	}
+	c.Request.Header.Set("User-Agent", "test-client/1.0")
+	require.False(t, sourcesCodexBridgePrewarm(c, []byte(prewarm)))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	svc := newPassthroughLifecycleService(passthroughLifecycleConfig(), nil)
+	a := passthroughLifecycleAccount()
+	a.Extra["openai_apikey_responses_websockets_v2_mode"] = OpenAIWSIngressModeHTTPBridge
+	done, end := codexIDEvents(codexIDMessage)
+	up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + done + "\n\ndata: " + end + "\n\n"))}}
+	svc.httpUpstream = up
+	results := make(chan *OpenAIForwardResult, 3)
+	server, finished := startPassthroughLifecycleServerWithHooks(t, ctx, svc, a, func(c *gin.Context) *OpenAIWSIngressHooks {
+		c.Request.Header.Set("User-Agent", codexIDUA)
+		return &OpenAIWSIngressHooks{AfterTurn: func(_ int, r *OpenAIForwardResult, _ error) { results <- r }}
+	})
+	defer server.Close()
+	conn := dialPassthroughLifecycleClientWithPayload(t, server, prewarm)
+	defer func() { _ = conn.CloseNow() }()
+	ready, err := readPassthroughLifecycleFrame(t, conn, 2*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "response.completed", gjson.GetBytes(ready, "type").Str)
+	require.Equal(t, `""`, gjson.GetBytes(ready, "response.id").Raw)
+	require.False(t, gjson.GetBytes(ready, "response.usage").Exists())
+	require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","store":false,"input":"test"}`)))
+	_, err = readPassthroughLifecycleFrame(t, conn, 2*time.Second)
+	require.NoError(t, err)
+	last, err := readPassthroughLifecycleFrame(t, conn, 2*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "response.completed", gjson.GetBytes(last, "type").Str)
+	require.Equal(t, `""`, gjson.GetBytes(last, "response.id").Raw)
+	_ = conn.Close(coderws.StatusNormalClosure, "done")
+	select {
+	case err := <-finished:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.Len(t, up.requests, 1)
+	require.Contains(t, string(up.lastBody), "test")
+	require.Len(t, results, 2)
+	require.Nil(t, <-results)
+	result := <-results
+	require.NotNil(t, result)
+	require.NotEmpty(t, result.wsFallbackBillingID)
+	require.Equal(t, 2, result.Usage.OutputTokens)
+}
+
+func TestSourcesResponsesCodexIncompleteOps(t *testing.T) {
+	c, _ := gin.CreateTestContext(nil)
+	markOpenAIWSClientVisibleFailure(c, "response.incomplete", []byte(`{"response":{"incomplete_details":{"reason":"max_output_tokens"}}}`))
+	_, marked := GetOpsStreamError(c)
+	require.False(t, marked)
+
+	turn := sourcesResponsesWSID{stream: sourcesResponsesStreamID{statelessCodex: true}}
+	typ, wire, _ := turn.normalize("response.completed", []byte(wsIDEnd), "")
+	require.Equal(t, "response.incomplete", typ)
+	markOpenAIWSClientVisibleFailure(c, typ, wire)
+	failure, marked := GetOpsStreamError(c)
+	require.True(t, marked)
+	require.Equal(t, sourcesInvalidResponseIDCode, failure.Code)
 }

@@ -187,7 +187,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	imageCounter := newOpenAIImageOutputCounter()
 	responseID := ""
 	checkResponseID := account != nil && account.IsOpenAI()
-	var streamID sourcesResponsesStreamID
+	streamID := newSourcesResponsesStreamID(ctx)
 	var firstOutputScanGuard atomic.Bool
 	firstOutputScanGuard.Store(stageFirstOutput)
 	scanner := bufio.NewScanner(resp.Body)
@@ -792,7 +792,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, sourcesInvalidResponseIDCode, nil, idErr.Error())
 					flushPending("Client disconnected before response ID failure")
 					if !clientDisconnected {
-						writeSourcesResponseIDFailure(c, dataBytes, createdAtStamper.Value())
+						streamID.writeFailure(c, dataBytes, createdAtStamper.Value())
 					}
 					return
 				}
