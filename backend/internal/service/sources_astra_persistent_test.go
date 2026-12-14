@@ -82,14 +82,17 @@ func TestSourcesAstraPersistent(t *testing.T) {
 }
 
 func TestSourcesAstraPersistentSafety(t *testing.T) {
+	c, _ := newOpenAIImageGenerationControlTestContext(true, "codex_cli_rs/0.166.0")
 	a := rawChatCompletionsTestAccount()
 	wire := []byte(astraPersistentCreate)
 	for _, v := range []string{astraPersistentCreate, astraPersistentUpdate} {
-		denied := astraPersistentRejection(a, astraPersistentModel, []byte(v), []byte(v), 400, []byte(astraDisabledErr), true)
+		denied := astraPersistentRejection(c, a, astraPersistentModel, []byte(v), []byte(v), 400, []byte(astraDisabledErr), true)
 		require.NotNil(t, denied)
 		require.True(t, denied.ShouldRetryNextAccount())
 		require.False(t, denied.ShouldReportAccountScheduleFailure())
 		require.False(t, denied.RetryableOnSameAccount)
+		require.True(t, astraPersistentRetryMismatch(c, a, "gpt-6.2-astra"))
+		require.False(t, astraPersistentRetryMismatch(c, a, astraPersistentModel))
 	}
 	for _, v := range []string{
 		`{"previous_response_id":"resp_parent","input":"test"}`,
@@ -100,21 +103,21 @@ func TestSourcesAstraPersistentSafety(t *testing.T) {
 		`{"input":"test","tools":[{"type":"file_search"}]}`,
 		`{"input":"test","prompt_cache_options":{"prewarm":true}}`,
 	} {
-		denied := astraPersistentRejection(a, astraPersistentModel, wire, []byte(v), 400, []byte(astraDisabledErr), true)
+		denied := astraPersistentRejection(c, a, astraPersistentModel, wire, []byte(v), 400, []byte(astraDisabledErr), true)
 		require.NotNil(t, denied)
 		require.False(t, denied.ShouldRetryNextAccount())
 	}
-	require.False(t, astraPersistentRejection(a, astraPersistentModel, wire, wire, 400, []byte(astraDisabledErr), false).ShouldRetryNextAccount())
+	require.False(t, astraPersistentRejection(c, a, astraPersistentModel, wire, wire, 400, []byte(astraDisabledErr), false).ShouldRetryNextAccount())
 	for _, v := range []string{
 		astraClockErr,
 		strings.Replace(astraDisabledErr, `"message"`, `"code":"content_policy_violation","message"`, 1),
 		strings.Replace(astraDisabledErr, "invalid requested", "example: invalid requested", 1), strings.Replace(astraDisabledErr, `"status"`, `"usage":{},"status"`, 1), strings.Replace(astraDisabledErr, "invalid_request_error", "server_error", 1)} {
-		require.Nil(t, astraPersistentRejection(a, astraPersistentModel, wire, wire, 400, []byte(v), true))
+		require.Nil(t, astraPersistentRejection(c, a, astraPersistentModel, wire, wire, 400, []byte(v), true))
 	}
 	superseded := []byte(strings.Replace(astraPersistentUpdate, `{"role":"user"`, `{"type":"configuration_update","reasoning":{"effort":"low"}},{"role":"user"`, 1))
-	require.Nil(t, astraPersistentRejection(a, astraPersistentModel, superseded, superseded, 400, []byte(astraDisabledErr), true))
-	require.Nil(t, astraPersistentRejection(a, astraPersistentModel, wire, wire, 408, []byte(astraDisabledErr), true))
-	require.Nil(t, astraPersistentRejection(a, "gpt-6.2-astra", wire, wire, 400, []byte(astraDisabledErr), true))
+	require.Nil(t, astraPersistentRejection(c, a, astraPersistentModel, superseded, superseded, 400, []byte(astraDisabledErr), true))
+	require.Nil(t, astraPersistentRejection(c, a, astraPersistentModel, wire, wire, 408, []byte(astraDisabledErr), true))
+	require.Nil(t, astraPersistentRejection(c, a, "gpt-6.2-astra", wire, wire, 400, []byte(astraDisabledErr), true))
 }
 
 func TestSourcesAstraPersistentWS(t *testing.T) {

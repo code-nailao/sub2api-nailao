@@ -448,6 +448,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			normalized = next
 		}
+		if turn == 1 && astraPersistentRetryMismatch(c, account, upstreamModel) {
+			return openAIWSClientPayload{}, astraPersistentFailure(NextAccountRetry)
+		}
 		if next, policyErr := prepareAstraWSRequest(account, upstreamModel, normalized, hooks); policyErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 		} else {
@@ -1273,7 +1276,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				errCodeRaw, errTypeRaw, errMsgRaw := parseOpenAIWSErrorEventFields(upstreamMessage)
 				statusCode := openAIWSRejectedFieldRetryHTTPStatus(upstreamMessage)
 				if !wroteDownstream && !clientDisconnected && eventCount == 1 {
-					if rejected := astraPersistentRejection(account, mappedModel, payload, firstClientMessage, statusCode, upstreamMessage, turn == 1 && !initialTurnBound && astraUnboundRequest(c)); rejected != nil {
+					if rejected := astraPersistentRejection(c, account, mappedModel, payload, firstClientMessage, statusCode, upstreamMessage, turn == 1 && !initialTurnBound); rejected != nil {
 						return nil, rejected
 					}
 				}

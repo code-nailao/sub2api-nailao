@@ -695,7 +695,7 @@ readLoop:
 		if eventType == "error" {
 			if !clientDisconnected && !wroteDownstream && eventCount == 1 && openAIWSRejectedFieldRetryHTTPStatus(message) == http.StatusBadRequest {
 				wire := payloadAsJSONBytes(payload)
-				if rejected := astraPersistentRejection(account, mappedModel, wire, wire, http.StatusBadRequest, message, attempt == 1 && turnState == "" && astraUnboundRequest(c)); rejected != nil {
+				if rejected := astraPersistentRejection(c, account, mappedModel, wire, wire, http.StatusBadRequest, message, attempt == 1 && turnState == ""); rejected != nil {
 					lease.MarkBroken()
 					return nil, rejected
 				}

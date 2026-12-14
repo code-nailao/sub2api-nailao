@@ -103,3 +103,34 @@ func TestSourcesAstraPersistentIncompleteOrBound(t *testing.T) {
 		})
 	}
 }
+
+func TestSourcesAstraPersistentRetryRequiresCompatibleModel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	template := `{"model":"public-alias","input":"test","reasoning":{"effort":"disabled"}}`
+	const clock = `{"error":{"type":"invalid_request_error","message":"Unsupported tool type: clock"}}`
+	for _, pass := range []bool{false, true} {
+		accounts := astraChatCompatibilityAccounts(true, true, true)
+		model := "public-alias"
+		if pass {
+			model = "gpt-6.3-astra"
+		}
+		body := strings.Replace(template, "public-alias", model, 1)
+		for i := range accounts {
+			accounts[i].Credentials["model_mapping"] = map[string]any{model: "gpt-6.3-astra"}
+			accounts[i].Extra["openai_passthrough"] = pass && i != 1
+		}
+		accounts[1].Credentials["model_mapping"] = map[string]any{model: "gpt-6.2-astra"}
+		up := newAstraProCapturedUpstream(&http.Response{StatusCode: 400, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(clock))}, astra200())
+		h, _ := newSolToolsFailoverHandler(t, accounts, up)
+		h.maxAccountSwitches = 3
+		c, rec := newAstraProFailoverContext(t, body)
+		h.Responses(c)
+		_, ids, bodies := up.snapshot()
+		require.Equal(t, []int64{1, 3}, ids, "passthrough=%v, status=%v", pass, rec.Code)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		for _, wire := range bodies {
+			require.Equal(t, "24h", gjson.GetBytes(wire, "reasoning.experimental.persistent.deadline").Str)
+			require.Equal(t, "gpt-6.3-astra", gjson.GetBytes(wire, "model").Str)
+		}
+	}
+}

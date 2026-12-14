@@ -43,7 +43,7 @@ func prepareAstraPersistent(account *Account, model string, body []byte) ([]byte
 		changed = true
 	}
 	if input := req.Get("input"); input.IsArray() && (strings.Contains(input.Raw, responsesConfigurationUpdate) || JSONMayEscapePlainASCII(body)) {
-		var updates bytes.Buffer
+		var updates []byte
 		offset := 0
 		var updateErr error
 		input.ForEach(func(_, item gjson.Result) bool {
@@ -64,8 +64,8 @@ func prepareAstraPersistent(account *Account, model string, body []byte) ([]byte
 				updateErr = fmt.Errorf("invalid configuration_update reasoning offset")
 				return false
 			}
-			updates.WriteString(input.Raw[offset:pos])
-			updates.Write(converted)
+			updates = append(updates, input.Raw[offset:pos]...)
+			updates = append(updates, converted...)
 			offset = pos + len(r.Raw)
 			return true
 		})
@@ -73,9 +73,9 @@ func prepareAstraPersistent(account *Account, model string, body []byte) ([]byte
 			return body, false, updateErr
 		}
 		if offset > 0 {
-			updates.WriteString(input.Raw[offset:])
+			updates = append(updates, input.Raw[offset:]...)
 			var err error
-			out, err = sjson.SetRawBytes(out, "input", updates.Bytes())
+			out, err = sjson.SetRawBytes(out, "input", updates)
 			if err != nil {
 				return body, false, err
 			}
@@ -129,7 +129,7 @@ func astraCompleteHTTPRejection(resp *http.Response, payload []byte) bool {
 
 // Only a structured, pre-execution parameter rejection can move a request.
 // Match the exact outgoing feature and diagnostic, not arbitrary user text.
-func astraPersistentRejection(account *Account, model string, wire, original []byte, status int, payload []byte, canSwitch bool) *UpstreamFailoverError {
+func astraPersistentRejection(c *gin.Context, account *Account, model string, wire, original []byte, status int, payload []byte, canSwitch bool) *UpstreamFailoverError {
 	if status != http.StatusBadRequest || account == nil || !account.IsOpenAI() || openai.GPT63ModelID(model) == "" || !gjson.ValidBytes(payload) {
 		return nil
 	}
@@ -166,16 +166,29 @@ func astraPersistentRejection(account *Account, model string, wire, original []b
 		return nil
 	}
 	action := NextAccountStop
-	if canSwitch && !account.IsOpenAIAgentIdentity() && account.GetUpstreamRejectionProfile() == "" && astraStatelessInput(original) && astraStatelessInput(wire) {
+	if canSwitch && astraUnboundRequest(c) && !account.IsOpenAIAgentIdentity() && account.GetUpstreamRejectionProfile() == "" && astraStatelessInput(original) && astraStatelessInput(wire) {
 		action = NextAccountRetry
+		c.Set(astraPersistentRetryKey, true)
 	}
+	return astraPersistentFailure(action)
+}
+
+// The same public alias can resolve to a different model on the next
+// account. Require Astra on every fallback, even after another account fails.
+const astraPersistentRetryKey = "sources_astra_persistent_retry"
+
+func astraPersistentRetryMismatch(c *gin.Context, account *Account, model string) bool {
+	return c != nil && c.GetBool(astraPersistentRetryKey) && (!account.IsOpenAI() || openai.GPT63ModelID(model) == "")
+}
+
+func astraPersistentFailure(action NextAccountAction) *UpstreamFailoverError {
 	return &UpstreamFailoverError{
-		StatusCode:        status,
+		StatusCode:        http.StatusBadRequest,
 		Stage:             GatewayFailureStageRequestCompatibility,
 		Scope:             GatewayFailureScopeRequest,
 		Reason:            astraPersistentUnsupported,
 		NextAccountAction: action,
-		ClientStatusCode:  status,
+		ClientStatusCode:  http.StatusBadRequest,
 		ClientMessage:     "GPT-6.3 Astra persistent mode is unsupported on this route. Select a compatible route or a fixed effort.",
 	}
 }

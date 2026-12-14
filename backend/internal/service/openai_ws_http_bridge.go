@@ -783,7 +783,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			)
 		}
 		if bodyErr == nil && len(respBody) < openAIWSHTTPBridgeErrorBodyLimitBytes && astraCompleteHTTPRejection(resp, respBody) {
-			if rejected := astraPersistentRejection(account, actualModel, body, payload, resp.StatusCode, respBody, turn == 1 && astraUnboundRequest(c)); rejected != nil {
+			if rejected := astraPersistentRejection(c, account, actualModel, body, payload, resp.StatusCode, respBody, turn == 1); rejected != nil {
 				return nil, rejected
 			}
 		}

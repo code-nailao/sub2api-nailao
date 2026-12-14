@@ -48,6 +48,12 @@ func (s *OpenAIGatewayService) forwardWithDeepSeekTools(ctx context.Context, c *
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (out *OpenAIForwardResult, forwardErr error) {
+	if c != nil && c.GetBool(astraPersistentRetryKey) {
+		model := resolveOpenAIAccountUpstreamModelForRequest(account, gjson.GetBytes(body, "model").Str, isOpenAIResponsesCompactPath(c))
+		if astraPersistentRetryMismatch(c, account, model) || s.resolveUpstreamProtocolFor(ctx, account, APIProtocolResponses, upstreamRoutingModel(account, body, "")) != APIProtocolResponses {
+			return nil, astraPersistentFailure(NextAccountRetry)
+		}
+	}
 	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
 	defer func() {
 		StampFixedUpstreamRequestTier(ctx, out)
@@ -1288,7 +1294,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				return stopOpenAIImageSubmissionAfterTimeout(c, resp, s.redactAgentIdentitySensitiveBody(ctx, account, respBody))
 			}
 			if complete && astraCompleteHTTPRejection(resp, respBody) {
-				if rejected := astraPersistentRejection(account, upstreamModel, body, canonicalImageIntentBody, resp.StatusCode, respBody, !cachePrewarm && astraUnboundRequest(c)); rejected != nil {
+				if rejected := astraPersistentRejection(c, account, upstreamModel, body, canonicalImageIntentBody, resp.StatusCode, respBody, !cachePrewarm); rejected != nil {
 					return nil, rejected
 				}
 			}

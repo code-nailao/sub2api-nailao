@@ -421,7 +421,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				observedHTTPStatus = resp.StatusCode
 			}
 			if complete && astraCompleteHTTPRejection(resp, probeBody) {
-				if rejected := astraPersistentRejection(account, policyModel, body, canonicalImageIntentBody, resp.StatusCode, probeBody, astraUnboundRequest(c)); rejected != nil {
+				if rejected := astraPersistentRejection(c, account, policyModel, body, canonicalImageIntentBody, resp.StatusCode, probeBody, true); rejected != nil {
 					return nil, rejected
 				}
 			}

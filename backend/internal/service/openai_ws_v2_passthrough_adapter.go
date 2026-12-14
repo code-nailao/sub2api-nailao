@@ -762,7 +762,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if capturedSessionModel != "" && capturedSessionModel != strings.TrimSpace(gjson.GetBytes(firstClientMessage, "model").String()) {
 		firstClientMessage = s.ReplaceModelInBody(firstClientMessage, capturedSessionModel)
 	}
-	if next, policyErr := prepareAstraWSRequest(account, firstNonEmpty(capturedSessionModel, initialRequestModel), firstClientMessage, hooks); policyErr != nil {
+	firstModel := firstNonEmpty(capturedSessionModel, initialRequestModel)
+	if astraPersistentRetryMismatch(c, account, firstModel) {
+		return astraPersistentFailure(NextAccountRetry)
+	}
+	if next, policyErr := prepareAstraWSRequest(account, firstModel, firstClientMessage, hooks); policyErr != nil {
 		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 	} else {
 		firstClientMessage = next
@@ -1360,7 +1364,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				}
 				errCodeRaw, errTypeRaw, errMsgRaw := parseOpenAIWSErrorEventFields(payload)
 				if eventType == "error" && !wroteDownstream && completedTurns.Load() == 0 {
-					if rejected := astraPersistentRejection(account, capturedSessionModel, firstClientMessage, originalFirstClientMessage, openAIWSRejectedFieldRetryHTTPStatus(payload), payload, turnState == "" && astraUnboundRequest(c)); rejected != nil {
+					if rejected := astraPersistentRejection(c, account, capturedSessionModel, firstClientMessage, originalFirstClientMessage, openAIWSRejectedFieldRetryHTTPStatus(payload), payload, turnState == ""); rejected != nil {
 						return rejected
 					}
 				}
