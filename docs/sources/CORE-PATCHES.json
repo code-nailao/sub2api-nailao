@@ -3679,6 +3679,22 @@
       "reason": "Checks that uncertain HTTP 408 search results do not signal replay or billing on either OpenAI search path."
     },
     {
+      "path": "backend/internal/service/openai_first_output_timeout.go",
+      "sha256": "3f439b7e1e928ccb844d24d1d405f9ab43df564d8d8406d211b7a83f32f3a167",
+      "features": [
+        "responses_first_output_buffer"
+      ],
+      "reason": "Keeps up to 512 KiB of native HTTP Responses data in memory before attempting to spill to a temporary file. Releases the backing buffer on spill or close and preserves the 8 MiB staging limit."
+    },
+    {
+      "path": "backend/internal/service/openai_first_output_timeout_test.go",
+      "sha256": "131d2dccf927977d7c7d934ec5f64682c3615ccacd3d4e1ab85a755e0b07a9a5",
+      "features": [
+        "responses_first_output_buffer"
+      ],
+      "reason": "Tests the 512 KiB boundary, buffer release and byte-preserving spill. Exercises bounded fallback, cleanup and timeout handling with data above the new threshold."
+    },
+    {
       "path": "backend/internal/service/openai_gateway_cc_pipeline.go",
       "features": [
         "deepseek_chat_tool_pairing",

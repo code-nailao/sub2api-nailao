@@ -225,8 +225,8 @@ func TestOpenAIFirstOutputDynamicScannerLimitsOnlyWhileGuardIsActive(t *testing.
 }
 
 func TestOpenAIFirstOutputStageOverflowIsAtomicAndCleanupRemovesSpool(t *testing.T) {
-	stage := newOpenAIFirstOutputStage(70 * 1024)
-	payload := bytes.Repeat([]byte("x"), 68*1024)
+	stage := newOpenAIFirstOutputStage(openAIFirstOutputStageMemoryLimit + 6*1024)
+	payload := bytes.Repeat([]byte("x"), openAIFirstOutputStageMemoryLimit+4*1024)
 	n, err := stage.Write(payload)
 	require.NoError(t, err)
 	require.Equal(t, len(payload), n)
@@ -259,9 +259,16 @@ func TestOpenAIFirstOutputStageOverflowIsAtomicAndCleanupRemovesSpool(t *testing
 }
 
 func TestOpenAIFirstOutputStageCommitCopiesSpoolAndRemovesTemp(t *testing.T) {
-	stage := newOpenAIFirstOutputStage(80 * 1024)
-	payload := bytes.Repeat([]byte("z"), 68*1024)
+	stage := newDefaultOpenAIFirstOutputStage()
+	t.Cleanup(func() { require.NoError(t, stage.Close()) })
+	require.Zero(t, stage.memory.Cap())
+	payload := bytes.Repeat([]byte("z"), 512*1024)
 	_, err := stage.Write(payload)
+	require.NoError(t, err)
+	require.Nil(t, stage.tempFile)
+	require.Equal(t, len(payload), stage.memory.Len())
+
+	_, err = stage.WriteString("!")
 	require.NoError(t, err)
 	path := stage.tempPath
 	if runtime.GOOS == "windows" {
@@ -270,14 +277,16 @@ func TestOpenAIFirstOutputStageCommitCopiesSpoolAndRemovesTemp(t *testing.T) {
 	} else {
 		require.NotEmpty(t, path)
 		require.NotNil(t, stage.tempFile)
+		require.Zero(t, stage.memory.Cap())
 		_, statErr := os.Stat(path)
 		require.ErrorIs(t, statErr, os.ErrNotExist)
 	}
 
 	var downstream bytes.Buffer
 	require.NoError(t, stage.CommitTo(&downstream))
-	require.Equal(t, payload, downstream.Bytes())
+	require.Equal(t, append(payload, '!'), downstream.Bytes())
 	require.Zero(t, stage.Buffered())
+	require.Zero(t, stage.memory.Cap())
 	if path != "" {
 		_, err = os.Stat(path)
 		require.ErrorIs(t, err, os.ErrNotExist)
@@ -288,7 +297,7 @@ func TestOpenAIFirstOutputStageCommitCopiesSpoolAndRemovesTemp(t *testing.T) {
 func TestOpenAIFirstOutputStageCreateFailurePreservesBoundedBuffer(t *testing.T) {
 	for _, useWriteString := range []bool{false, true} {
 		t.Run(fmt.Sprintf("write_string_%t", useWriteString), func(t *testing.T) {
-			stage := newOpenAIFirstOutputStage(70 * 1024)
+			stage := newOpenAIFirstOutputStage(openAIFirstOutputStageMemoryLimit + 6*1024)
 			stage.memoryOnly = false
 			t.Cleanup(func() { require.NoError(t, stage.Close()) })
 			createCalls := 0
@@ -308,7 +317,7 @@ func TestOpenAIFirstOutputStageCreateFailurePreservesBoundedBuffer(t *testing.T)
 			}
 
 			payload := ""
-			for _, chunk := range []string{strings.Repeat("a", 32*1024), strings.Repeat("b", 36*1024), strings.Repeat("c", 2*1024)} {
+			for _, chunk := range []string{strings.Repeat("a", openAIFirstOutputStageMemoryLimit), strings.Repeat("b", 4*1024), strings.Repeat("c", 2*1024)} {
 				n, err := write(chunk)
 				require.NoError(t, err)
 				require.Equal(t, len(chunk), n)
@@ -325,6 +334,7 @@ func TestOpenAIFirstOutputStageCreateFailurePreservesBoundedBuffer(t *testing.T)
 			require.NoError(t, stage.CommitTo(&downstream))
 			require.Equal(t, payload, downstream.String())
 			require.Zero(t, stage.Buffered())
+			require.Zero(t, stage.memory.Cap())
 		})
 	}
 }
@@ -340,7 +350,7 @@ func TestOpenAINativeFirstOutputWithUnavailableTempDir(t *testing.T) {
 	}}
 	svc := &OpenAIGatewayService{cfg: cfg, responseHeaderFilter: compileResponseHeaderFilter(cfg)}
 	// Cross the disk-spill threshold before any semantic output is available.
-	preamble := `data: {"type":"response.created","response":{"id":"resp_no_temp","created_at":1700000000,"padding":"` + strings.Repeat("x", 68*1024) + `"}}` + "\n\n"
+	preamble := `data: {"type":"response.created","response":{"id":"resp_no_temp","created_at":1700000000,"padding":"` + strings.Repeat("x", openAIFirstOutputStageMemoryLimit) + `"}}` + "\n\n"
 	delta := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n"
 	payload := preamble + delta +
 		"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_no_temp\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}}\n\n"
@@ -384,7 +394,7 @@ func TestOpenAIFirstOutputStageUnlinkFailurePermanentlyFallsBackToMemoryAndRetri
 		return os.Remove(path)
 	}
 
-	payload := bytes.Repeat([]byte("m"), 68*1024)
+	payload := bytes.Repeat([]byte("m"), openAIFirstOutputStageMemoryLimit+1)
 	_, err := stage.Write(payload)
 	require.NoError(t, err)
 	require.True(t, stage.memoryOnly)
@@ -450,7 +460,7 @@ func TestOpenAINativeFirstOutputTimeoutWaitsForCompleteSemanticEvent(t *testing.
 }
 
 func TestOpenAINativeFirstOutputTimeoutDoesNotLeakLargePreambleEvent(t *testing.T) {
-	const lineSize = 68106
+	const lineSize = openAIFirstOutputStageMemoryLimit + 1
 	prefix := `data: {"type":"response.created","response":{"id":"resp_partial","padding":"`
 	suffix := `"}}`
 	line := prefix + strings.Repeat("x", lineSize-len(prefix)-len(suffix)) + suffix

@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	openAIFirstOutputStageMemoryLimit        = 64 * 1024
+	openAIFirstOutputStageMemoryLimit        = 512 * 1024
 	openAIFirstOutputStageMaxBytes           = 8 * 1024 * 1024
 	openAIFirstOutputScannerFramingAllowance = 64
 	openAIFirstOutputGuardQueueSize          = 1
@@ -177,7 +177,8 @@ func (s *openAIFirstOutputStage) prepareWrite(incoming int) error {
 	}
 	s.tempFile = file
 	s.tempPath = path
-	s.memory.Reset()
+	// The stage lives until the stream ends, but its backing array can go now.
+	s.memory = bytes.Buffer{}
 	return nil
 }
 
@@ -214,7 +215,7 @@ func (s *openAIFirstOutputStage) Close() error {
 	}
 	s.closed = true
 	s.size = 0
-	s.memory.Reset()
+	s.memory = bytes.Buffer{}
 	closeErr := s.cleanupErr
 	s.cleanupErr = nil
 	if s.tempFile != nil {
