@@ -7,7 +7,14 @@
       <LoadingSpinner />
     </div>
     <div v-else-if="trendData.length > 0 && chartData" :class="embedded ? 'relative h-full' : 'relative min-h-[12.5rem] flex-1'">
-      <Line :data="chartData" :options="lineOptions" :aria-label="series?.label ?? t('admin.dashboard.tokenUsageTrend')" />
+      <!-- Let the panel shrink when a neighboring distribution switches from stacked to horizontal. -->
+      <Line
+        class="absolute inset-0"
+        :data="chartData"
+        :options="lineOptions"
+        dataset-id-key="id"
+        :aria-label="series?.label ?? t('admin.dashboard.tokenUsageTrend')"
+      />
     </div>
     <div
       v-else
@@ -19,14 +26,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { usePreferredReducedMotion } from '@vueuse/core'
-import { formatDashboardSpend } from '@/features/sources/console/dashboard/spending'
-import { useAppearance } from '@/features/sources/useAppearance'
-import { cacheHitPercent } from '@/features/sources/usage/cacheHitRate'
+import { computed, unref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
+  type ChartOptions,
   CategoryScale,
   LinearScale,
   PointElement,
@@ -38,7 +42,12 @@ import {
 } from 'chart.js'
 import { Line } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import { formatDashboardSpend } from '@/features/sources/console/dashboard/spending'
+import { tokenParts } from '@/features/sources/console/dashboard/tokens'
+import { cacheHitPercent } from '@/features/sources/usage/cacheHitRate'
 import type { TrendDataPoint } from '@/types'
+import { useChartTheme } from '@/utils/chartTheme'
+import { formatCost, useChartNumbers } from './chartFormat'
 
 ChartJS.register(
   CategoryScale,
@@ -51,7 +60,7 @@ ChartJS.register(
   Filler
 )
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const props = defineProps<{
   trendData: TrendDataPoint[]
@@ -60,77 +69,50 @@ const props = defineProps<{
   series?: { key: 'total_tokens' | 'requests' | 'actual_cost'; label: string; color: string }
 }>()
 
-const { isDark: isDarkMode, color } = useAppearance()
-const reducedMotion = usePreferredReducedMotion()
+const theme = useChartTheme()
+const { formatTokens, formatNumber } = useChartNumbers(locale)
 
-const chartColors = computed(() => ({
-  text: color.value === 'ink' ? (isDarkMode.value ? '#ccc' : '#555') : isDarkMode.value ? '#c5ccd6' : '#404957',
-  grid: color.value === 'ink' ? (isDarkMode.value ? '#292929' : '#ebebeb') : isDarkMode.value ? '#282d35' : '#e1e5eb',
-  input: '#3b82f6',
-  output: '#10b981',
-  cacheCreation: '#f59e0b',
-  cacheRead: '#06b6d4',
-  cacheHitRate: '#8b5cf6'
-}))
+// Keep the original labels if a locale bundle has not loaded yet.
+const fallbackLabels = {
+  input_tokens: 'Input',
+  output_tokens: 'Output',
+  cache_creation_tokens: 'Cache Creation',
+  cache_read_tokens: 'Cache Read'
+}
+function chartLabel(key: string, fallback: string) {
+  const translated = t(key)
+  return translated === key ? fallback : translated
+}
 
 const chartData = computed(() => {
   if (!props.trendData?.length) return null
 
-  const labels = props.trendData.map((d) => d.date)
+  const labels = props.trendData.map(d => d.date)
   const series = props.series
-  if (series) {
-    return {
-      labels,
-      datasets: [{
-        label: series.label,
-        data: props.trendData.map(d => d[series.key]),
-        borderColor: series.color,
-        backgroundColor: `${series.color}20`,
-        fill: true,
-        tension: 0.3
-      }]
-    }
-  }
+  const areas = series ? [series] : tokenParts.map(({ key, color, label }) => ({
+    key, color, label: chartLabel(label, fallbackLabels[key])
+  }))
+  const datasets = areas.map(({ key, label, color }) => ({
+    id: key,
+    label,
+    data: props.trendData.map(d => d[key]),
+    borderColor: color,
+    backgroundColor: `${color}20`,
+    fill: true,
+    tension: 0.3
+  }))
+  if (series) return { labels, datasets }
+
   return {
     labels,
     datasets: [
+      ...datasets,
       {
-        label: 'Input',
-        data: props.trendData.map((d) => d.input_tokens),
-        borderColor: chartColors.value.input,
-        backgroundColor: `${chartColors.value.input}20`,
-        fill: true,
-        tension: 0.3
-      },
-      {
-        label: 'Output',
-        data: props.trendData.map((d) => d.output_tokens),
-        borderColor: chartColors.value.output,
-        backgroundColor: `${chartColors.value.output}20`,
-        fill: true,
-        tension: 0.3
-      },
-      {
-        label: 'Cache Creation',
-        data: props.trendData.map((d) => d.cache_creation_tokens),
-        borderColor: chartColors.value.cacheCreation,
-        backgroundColor: `${chartColors.value.cacheCreation}20`,
-        fill: true,
-        tension: 0.3
-      },
-      {
-        label: 'Cache Read',
-        data: props.trendData.map((d) => d.cache_read_tokens),
-        borderColor: chartColors.value.cacheRead,
-        backgroundColor: `${chartColors.value.cacheRead}20`,
-        fill: true,
-        tension: 0.3
-      },
-      {
-        label: 'Cache Hit Rate',
+        id: 'cache_hit_rate',
+        label: chartLabel('usage.cacheHitRate', 'Cache Hit Rate'),
         data: props.trendData.map(d => cacheHitPercent(d) ?? (props.embedded ? null : 0)),
-        borderColor: chartColors.value.cacheHitRate,
-        backgroundColor: `${chartColors.value.cacheHitRate}20`,
+        borderColor: '#8b5cf6',
+        backgroundColor: '#8b5cf620',
         borderDash: [5, 5],
         fill: false,
         tension: 0.3,
@@ -140,22 +122,21 @@ const chartData = computed(() => {
   }
 })
 
-const lineOptions = computed(() => ({
-  // Draw the dashboard at its final coordinates. Keeping animation enabled for
-  // active elements preserves the native hover and tooltip transitions.
-  ...(reducedMotion.value === 'reduce' ? { animation: false as const } : props.embedded ? { animation: { duration: 0 } } : {}),
+const lineOptions = computed<ChartOptions<'line'>>(() => ({
+  locale: unref(locale),
+  animation: theme.value.animation,
   responsive: true,
   maintainAspectRatio: false,
   interaction: {
     intersect: false,
-    mode: 'index' as const
+    mode: 'index'
   },
   plugins: {
     legend: {
       display: !props.series,
-      position: 'top' as const,
+      position: 'top',
       labels: {
-        color: chartColors.value.text,
+        color: theme.value.text,
         usePointStyle: true,
         pointStyle: 'circle',
         padding: 15,
@@ -165,24 +146,27 @@ const lineOptions = computed(() => ({
       }
     },
     tooltip: {
+      ...theme.value.tooltip,
       callbacks: {
-        label: (context: any) => {
-          if (context.raw == null) return ''
+        label: (context) => {
+          if (typeof context.raw !== 'number') return ''
           if (props.series?.key === 'actual_cost') return `${context.dataset.label}: ${formatDashboardSpend(context.raw)}`
-          if (props.series?.key === 'requests') return `${context.dataset.label}: ${context.raw.toLocaleString()}`
+          if (props.series?.key === 'requests') return `${context.dataset.label}: ${formatNumber(context.raw)}`
           if (context.dataset.yAxisID === 'yPercent') {
             return `${context.dataset.label}: ${context.raw.toFixed(1)}%`
           }
           return `${context.dataset.label}: ${formatTokens(context.raw)}`
         },
-        footer: (tooltipItems: any) => {
+        footer: (tooltipItems) => {
           const dataIndex = tooltipItems[0]?.dataIndex
           if (dataIndex !== undefined && props.trendData[dataIndex]) {
             const data = props.trendData[dataIndex]
-            if (props.series?.key === 'total_tokens') return `${t('dashboard.requests')}: ${data.requests.toLocaleString()}`
+            if (props.series?.key === 'total_tokens') return `${t('dashboard.requests')}: ${formatNumber(data.requests)}`
             if (props.series?.key === 'requests') return `${t('usage.totalTokens')}: ${formatTokens(data.total_tokens)}`
             if (props.series?.key === 'actual_cost') return `${t('dashboard.standard')}: ${formatDashboardSpend(data.cost)}`
-            return `Actual: $${formatCost(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
+            const actual = `${chartLabel('dashboard.actual', 'Actual')}: $${formatCost(data.actual_cost)}`
+            const standard = `${chartLabel('dashboard.standard', 'Standard')}: $${formatCost(data.cost)}`
+            return `${actual} | ${standard}`
           }
           return ''
         }
@@ -191,11 +175,10 @@ const lineOptions = computed(() => ({
   },
   scales: {
     x: {
-      grid: {
-        color: chartColors.value.grid
-      },
+      border: { color: theme.value.grid },
+      grid: { color: theme.value.grid },
       ticks: {
-        color: chartColors.value.text,
+        color: theme.value.text,
         font: {
           size: 10
         },
@@ -203,12 +186,11 @@ const lineOptions = computed(() => ({
       }
     },
     y: {
-      grid: {
-        color: chartColors.value.grid
-      },
+      border: { color: theme.value.grid },
+      grid: { color: theme.value.grid },
       ticks: {
         precision: props.series?.key === 'requests' ? 0 : props.series?.key === 'actual_cost' ? 2 : undefined,
-        color: chartColors.value.text,
+        color: theme.value.text,
         font: {
           size: 10
         },
@@ -219,14 +201,13 @@ const lineOptions = computed(() => ({
     },
     yPercent: {
       display: !props.series,
-      position: 'right' as const,
+      position: 'right',
       min: 0,
       max: 100,
-      grid: {
-        drawOnChartArea: false
-      },
+      border: { color: theme.value.grid },
+      grid: { color: theme.value.grid, drawOnChartArea: false },
       ticks: {
-        color: chartColors.value.cacheHitRate,
+        color: theme.value.isDark ? '#c4b5fd' : '#6d28d9',
         font: {
           size: 10
         },
@@ -235,26 +216,4 @@ const lineOptions = computed(() => ({
     }
   }
 }))
-
-const formatTokens = (value: number): string => {
-  if (value >= 1_000_000_000) {
-    return `${(value / 1_000_000_000).toFixed(2)}B`
-  } else if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2)}M`
-  } else if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(2)}K`
-  }
-  return value.toLocaleString()
-}
-
-const formatCost = (value: number): string => {
-  if (value >= 1000) {
-    return (value / 1000).toFixed(2) + 'K'
-  } else if (value >= 1) {
-    return value.toFixed(2)
-  } else if (value >= 0.01) {
-    return value.toFixed(3)
-  }
-  return value.toFixed(4)
-}
 </script>

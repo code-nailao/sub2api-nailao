@@ -3,10 +3,10 @@
     <section
       v-for="section in sections"
       :key="section.platform"
-      class="overflow-hidden rounded-2xl border bg-white shadow-card dark:bg-dark-800/50"
+      class="su-card min-w-0 overflow-hidden border bg-default shadow-card"
       :class="platformBorderStrongClass(section.platform)"
     >
-      <header class="flex flex-wrap items-center gap-2 border-b border-gray-100 px-5 py-3 dark:border-dark-700/60">
+      <header class="flex flex-wrap items-center gap-2 border-b border-default px-4 py-3 md:px-5">
         <PlazaPlatformIcon
           v-if="section.platform !== CN_SEGMENT"
           :platform="section.platform"
@@ -20,11 +20,11 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
           </svg>
         </span>
-        <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ section.label }}</h2>
-        <span v-if="section.rows.length > 0" class="text-xs text-gray-400 dark:text-dark-500">
+        <h2 class="min-w-0 text-base font-semibold text-highlighted">{{ section.label }}</h2>
+        <span v-if="section.rows.length > 0" class="text-xs text-muted">
           {{ t('modelPlaza.section.models', { count: section.rows.length }) }}
         </span>
-        <span v-if="section.note" class="text-xs text-emerald-600 dark:text-emerald-400">
+        <span v-if="section.note" class="min-w-0 text-xs text-emerald-700 dark:text-emerald-400">
           {{ section.note }}
         </span>
       </header>

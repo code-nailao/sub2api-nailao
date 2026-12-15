@@ -332,7 +332,7 @@
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
-        <template #empty><EmptyState :message="t('usage.noRecords')" /></template>
+        <template #empty><EmptyState :title="t('usage.noRecords')" class="max-sm:p-0" /></template>
       </DataTable>
     </div>
   </div>

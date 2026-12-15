@@ -19,7 +19,11 @@ vi.mock('@/stores', () => ({
   useAppStore: () => ({ cachedPublicSettings: state.settings, showError: vi.fn(), showSuccess: vi.fn() }),
   useAuthStore: () => state.auth,
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('vue-router', async original => ({
+  ...await original<typeof import('vue-router')>(),
+  useRoute: () => ({ path: '/orders', query: {} }),
+  useRouter: () => ({ push: vi.fn() }),
+}))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key, locale: 'en' })
@@ -132,6 +136,10 @@ describe('orders workspace', () => {
     await flushPromises()
     expect(api.cancelOrder).toHaveBeenCalledWith(1)
     await paid.get('button').trigger('click')
+    expect(wrapper.get('[role=dialog] .btn-primary').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('label[for="order-refund-reason"]').text()).toBe('payment.refundReason')
+    expect(wrapper.get('textarea').attributes('id')).toBe('order-refund-reason')
+    await wrapper.get('textarea').setValue('   ')
     expect(wrapper.get('[role=dialog] .btn-primary').attributes('disabled')).toBeDefined()
     await wrapper.get('textarea').setValue(' example ')
     await wrapper.get('[role=dialog] .btn-primary').trigger('click')

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import UApp from '@nuxt/ui/components/App.vue'
+import en from '@nuxt/ui/runtime/locale/en.js'
+import zh from '@nuxt/ui/runtime/locale/zh_cn.js'
+import { i18n } from '@/i18n'
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import Toast from '@/components/common/Toast.vue'
@@ -10,6 +14,7 @@ import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, 
 import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import { usePendingAdminPage } from '@/features/sources/console/usePendingAdminPage'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
 const router = useRouter()
@@ -20,6 +25,10 @@ const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminComplianceStore = useAdminComplianceStore()
 const adminSettingsStore = useAdminSettingsStore()
+const pendingAdminPage = usePendingAdminPage(
+  () => route.meta.requiresAdmin ? route.name ?? route.path : undefined,
+  () => authStore.isAuthenticated && authStore.isAdmin && adminComplianceStore.shouldShow
+)
 
 function updateDocumentTitle() {
   const customMenuItems = [
@@ -162,9 +171,12 @@ onMounted(async () => {
 </script>
 
 <template>
-  <NavigationProgress />
-  <RouterView />
-  <Toast />
-  <AnnouncementPopup />
-  <AdminComplianceDialog />
+  <UApp :locale="i18n.global.locale.value === 'zh' ? zh : en" :toaster="null">
+    <NavigationProgress />
+    <div v-if="pendingAdminPage" class="min-h-dvh bg-muted" aria-hidden="true" />
+    <RouterView v-else />
+    <Toast />
+    <AnnouncementPopup />
+    <AdminComplianceDialog />
+  </UApp>
 </template>

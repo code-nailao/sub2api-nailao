@@ -1,74 +1,88 @@
 <template>
   <div class="relative" ref="containerRef">
-    <button
+    <UButton
       type="button"
+      color="neutral"
+      variant="outline"
+      :aria-expanded="isOpen"
+      :aria-controls="isOpen ? panelId : undefined"
+      :class="['date-picker-trigger min-h-[var(--su-control-height)] gap-2', isOpen && 'date-picker-trigger-open ring-primary']"
       @click="toggle"
-      :class="['date-picker-trigger', isOpen && 'date-picker-trigger-open']"
     >
-      <span class="date-picker-icon">
-        <Icon name="calendar" size="sm" />
-      </span>
-      <span class="date-picker-value">
-        {{ displayValue }}
-      </span>
-      <span class="date-picker-chevron">
-        <Icon
-          name="chevronDown"
-          size="sm"
-          :class="['transition-transform duration-200', isOpen && 'rotate-180']"
-        />
-      </span>
-    </button>
+      <Icon name="calendar" size="sm" class="date-picker-icon text-muted" aria-hidden="true" />
+      <span class="date-picker-value">{{ displayValue }}</span>
+      <Icon
+        name="chevronDown"
+        size="sm"
+        aria-hidden="true"
+        :class="['date-picker-chevron text-muted transition-transform motion-reduce:transition-none', isOpen && 'rotate-180']"
+      />
+    </UButton>
 
     <Transition name="date-picker-dropdown">
-      <div v-if="isOpen" class="date-picker-dropdown" :style="dropdownStyle">
-        <!-- Quick presets -->
-        <div class="date-picker-presets">
-          <button
+      <div
+        v-if="isOpen"
+        :id="panelId"
+        class="date-picker-dropdown absolute z-[100] mt-2 overflow-hidden rounded-[var(--su-panel-radius)] border border-default bg-default shadow-lg"
+        :style="dropdownStyle"
+      >
+        <div class="date-picker-presets grid grid-cols-2 gap-1 p-2">
+          <UButton
             v-for="preset in presets"
             :key="preset.value"
-            @click="selectPreset(preset)"
+            type="button"
+            size="sm"
+            :color="isPresetActive(preset) ? 'primary' : 'neutral'"
+            :variant="isPresetActive(preset) ? 'solid' : 'ghost'"
+            :aria-pressed="isPresetActive(preset)"
             :class="['date-picker-preset', isPresetActive(preset) && 'date-picker-preset-active']"
+            @click="selectPreset(preset)"
           >
             {{ t(preset.labelKey) }}
-          </button>
+          </UButton>
         </div>
 
-        <div class="date-picker-divider"></div>
+        <div class="date-picker-divider border-t border-default"></div>
 
-        <!-- Custom date range inputs -->
-        <div class="date-picker-custom">
-          <div class="date-picker-field">
-            <label class="date-picker-label">{{ t('dates.startDate') }}</label>
-            <input
-              type="date"
+        <div class="date-picker-custom flex items-end gap-2 p-3">
+          <div class="date-picker-field min-w-0 flex-1">
+            <label :for="`${panelId}-start`" class="date-picker-label mb-1 block text-xs font-medium text-muted">
+              {{ t('dates.startDate') }}
+            </label>
+            <UInput
+              :id="`${panelId}-start`"
               v-model="localStartDate"
+              type="date"
               :max="localEndDate || tomorrow()"
-              class="date-picker-input"
+              class="w-full"
+              :ui="{ base: 'date-picker-input min-w-0 px-2 text-sm' }"
               @change="onDateChange"
             />
           </div>
-          <div class="date-picker-separator">
-            <Icon name="arrowRight" size="sm" class="text-gray-400" />
+          <div class="date-picker-separator flex items-center justify-center pb-1">
+            <Icon name="arrowRight" size="sm" class="text-muted" aria-hidden="true" />
           </div>
-          <div class="date-picker-field">
-            <label class="date-picker-label">{{ t('dates.endDate') }}</label>
-            <input
-              type="date"
+          <div class="date-picker-field min-w-0 flex-1">
+            <label :for="`${panelId}-end`" class="date-picker-label mb-1 block text-xs font-medium text-muted">
+              {{ t('dates.endDate') }}
+            </label>
+            <UInput
+              :id="`${panelId}-end`"
               v-model="localEndDate"
+              type="date"
               :min="localStartDate"
               :max="tomorrow()"
-              class="date-picker-input"
+              class="w-full"
+              :ui="{ base: 'date-picker-input min-w-0 px-2 text-sm' }"
               @change="onDateChange"
             />
           </div>
         </div>
 
-        <!-- Apply button -->
-        <div class="date-picker-actions">
-          <button @click="apply" class="date-picker-apply">
+        <div class="date-picker-actions flex justify-end p-2 pt-0">
+          <UButton type="button" size="sm" class="date-picker-apply px-4" @click="apply">
             {{ t('dates.apply') }}
-          </button>
+          </UButton>
         </div>
       </div>
     </Transition>
@@ -76,7 +90,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, useId } from 'vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UInput from '@nuxt/ui/components/Input.vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 
@@ -102,6 +118,7 @@ const emit = defineEmits<Emits>()
 
 const { t, locale } = useI18n()
 
+const panelId = useId()
 const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
 const dropdownStyle = ref({ left: '0px', width: '320px' })
@@ -299,8 +316,10 @@ const handleClickOutside = (event: MouseEvent) => {
 }
 
 const handleEscape = (event: KeyboardEvent) => {
-  if (event.key === 'Escape' && isOpen.value) {
+  if (event.key === 'Escape' && isOpen.value && !event.isComposing && !event.defaultPrevented) {
+    event.preventDefault()
     isOpen.value = false
+    containerRef.value?.querySelector<HTMLButtonElement>('.date-picker-trigger')?.focus()
   }
 }
 
@@ -344,128 +363,37 @@ watch(
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
-  document.addEventListener('keydown', handleEscape)
+  document.addEventListener('keydown', handleEscape, true)
   // Initialize active preset detection
   onDateChange()
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', handleClickOutside)
-  document.removeEventListener('keydown', handleEscape)
+  document.removeEventListener('keydown', handleEscape, true)
 })
 </script>
 
 <style scoped>
-.date-picker-trigger {
-  @apply flex items-center gap-2;
-  @apply rounded-lg px-3 py-2 text-sm;
-  @apply bg-white dark:bg-dark-800;
-  @apply border border-gray-200 dark:border-dark-600;
-  @apply text-gray-700 dark:text-gray-300;
-  @apply transition-all duration-200;
-  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
-  @apply hover:border-gray-300 dark:hover:border-dark-500;
-  @apply cursor-pointer;
+.date-picker-field :deep(.date-picker-input::-webkit-calendar-picker-indicator) {
+  cursor: pointer;
+  opacity: .7;
 }
 
-.date-picker-trigger-open {
-  @apply border-primary-500 ring-2 ring-primary-500/30;
+.date-picker-field :deep(.date-picker-input::-webkit-calendar-picker-indicator:hover) {
+  opacity: 1;
 }
 
-.date-picker-icon {
-  @apply text-gray-400 dark:text-dark-400;
-}
+@media (prefers-reduced-motion: no-preference) {
+  .date-picker-dropdown-enter-active,
+  .date-picker-dropdown-leave-active {
+    transition: opacity var(--su-transition), transform var(--su-transition);
+  }
 
-.date-picker-value {
-  @apply font-medium;
-}
-
-.date-picker-chevron {
-  @apply text-gray-400 dark:text-dark-400;
-}
-
-.date-picker-dropdown {
-  @apply absolute z-[100] mt-2;
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-xl;
-  @apply border border-gray-200 dark:border-dark-700;
-  @apply shadow-lg shadow-black/10 dark:shadow-black/30;
-  @apply overflow-hidden;
-}
-
-.date-picker-presets {
-  @apply grid grid-cols-2 gap-1 p-2;
-}
-
-.date-picker-preset {
-  @apply rounded-md px-3 py-1.5 text-xs font-medium;
-  @apply text-gray-600 dark:text-gray-400;
-  @apply hover:bg-gray-100 dark:hover:bg-dark-700;
-  @apply transition-colors duration-150;
-}
-
-.date-picker-preset-active {
-  @apply bg-primary-100 dark:bg-primary-900/30;
-  @apply text-primary-700 dark:text-primary-300;
-}
-
-.date-picker-divider {
-  @apply border-t border-gray-100 dark:border-dark-700;
-}
-
-.date-picker-custom {
-  @apply flex items-end gap-2 p-3;
-}
-
-.date-picker-field {
-  @apply min-w-0 flex-1;
-}
-
-.date-picker-label {
-  @apply mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400;
-}
-
-.date-picker-input {
-  @apply w-full rounded-md px-2 py-1.5 text-sm;
-  @apply bg-gray-50 dark:bg-dark-700;
-  @apply border border-gray-200 dark:border-dark-600;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
-}
-
-.date-picker-input::-webkit-calendar-picker-indicator {
-  @apply cursor-pointer opacity-60 hover:opacity-100;
-  filter: invert(0.5);
-}
-
-.dark .date-picker-input::-webkit-calendar-picker-indicator {
-  filter: none;
-}
-
-.date-picker-separator {
-  @apply flex items-center justify-center pb-1;
-}
-
-.date-picker-actions {
-  @apply flex justify-end p-2 pt-0;
-}
-
-.date-picker-apply {
-  @apply rounded-lg px-4 py-1.5 text-sm font-medium;
-  @apply bg-primary-600 text-white;
-  @apply hover:bg-primary-700;
-  @apply transition-colors duration-150;
-}
-
-/* Dropdown animation */
-.date-picker-dropdown-enter-active,
-.date-picker-dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.date-picker-dropdown-enter-from,
-.date-picker-dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
+  .date-picker-dropdown-enter-from,
+  .date-picker-dropdown-leave-to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 </style>

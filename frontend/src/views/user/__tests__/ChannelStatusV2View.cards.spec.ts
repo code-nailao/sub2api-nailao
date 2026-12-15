@@ -38,6 +38,21 @@ function render() {
   return wrapper
 }
 describe('V2 card view integration', () => {
+  it('keeps backfill progress inside the existing header and removes it at completion', async () => {
+    mocks.snapshot.mockResolvedValueOnce({
+      ...snapshot(), coverage: { ...coverage, bootstrap: { active: true, progress_percent: 36.8 } }
+    })
+    const wrapper = render()
+    const controls = wrapper.get('.monitor-toolbar').element
+    await flushPromises()
+    expect(wrapper.get('header [role="progressbar"]').attributes('aria-valuenow')).toBe('37')
+    expect(wrapper.get('header [role="status"]').text()).toContain('channelMonitorV2.bootstrap.progress')
+    await wrapper.get('button[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
+    expect(wrapper.get('.monitor-toolbar').element).toBe(controls)
+  })
+
   it('defaults to cards and requests group rows despite a persisted matrix-only dimension', async () => {
     const wrapper = render()
     await flushPromises()
@@ -68,6 +83,7 @@ describe('V2 card view integration', () => {
     await flushPromises()
     expect(wrapper.findComponent(ChannelCardBoard).exists()).toBe(true)
     expect(wrapper.getComponent(ChannelCardBoard).props('hasDimensionFilter')).toBe(false)
+    expect(wrapper.get('[aria-label="channelMonitorV2.timeRange"] [aria-pressed="true"]').text()).toBe('channelMonitorV2.ranges.7d')
     expect(wrapper.find('.metric-grid').exists()).toBe(false)
     expect(wrapper.find('#monitor-admin-diagnostics').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('channelMonitorV2.cards.adminDiagnostics')
@@ -100,6 +116,7 @@ describe('V2 card view integration', () => {
     await wrapper.findAll('button').find(b => b.text() === 'channelMonitorV2.trendView.pulse')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('relay-pulse-matrix-stub').exists()).toBe(true)
+    expect(wrapper.get('[aria-label="channelMonitorV2.trendView.label"] [aria-pressed="true"]').text()).toBe('channelMonitorV2.trendView.pulse')
     expect(wrapper.findAll('.metric-grid .metric-cell')).toHaveLength(5)
     expect(mocks.models).toHaveBeenCalled()
     await wrapper.get('button[aria-controls="monitor-admin-diagnostics"]').trigger('click')

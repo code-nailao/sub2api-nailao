@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, nextTick, ref } from 'vue'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { Line } from 'vue-chartjs'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
@@ -53,7 +54,10 @@ function deferred() {
 
 function render() {
   return mount(DashboardView, {
-    global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, RouterLink: RouterLinkStub, DashboardActivity: true } },
+    global: {
+      provide: { [routeLocationKey]: START_LOCATION },
+      stubs: { AppLayout: { template: '<main><slot /></main>' }, RouterLink: RouterLinkStub, DashboardActivity: true },
+    },
   })
 }
 
@@ -385,6 +389,7 @@ describe('用户仪表盘', () => {
     await view.get(refresh).trigger('click')
     await flushPromises()
     expect(view.get(refresh).attributes('disabled')).toBeDefined()
+    expect(view.get(refresh).attributes('aria-busy')).toBe('true')
     expect(view.findAll('[role="status"]')).toHaveLength(0)
     expect(view.getComponent(UserDashboardStats).text()).toContain('12')
     expect(view.get('ol li').text()).toContain('alpha')
@@ -401,6 +406,7 @@ describe('用户仪表盘', () => {
     }
     await flushPromises()
     expect(view.find('[role="alert"]').exists()).toBe(false)
+    expect(view.get(refresh).attributes('aria-busy')).toBe('false')
     for (const read of [api.getDashboardStats, api.getDashboardSnapshotV2, api.query, quotas]) {
       expect(read).toHaveBeenCalledTimes(3)
     }

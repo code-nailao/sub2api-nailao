@@ -2,44 +2,33 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
-            <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.announcements.searchAnnouncements')"
-              class="input"
-              @input="handleSearch"
-            />
-          </div>
+        <SourcesAdminListToolbar
+          v-model:search="searchQuery"
+          :search-placeholder="t('admin.announcements.searchAnnouncements')"
+          :loading="loading"
+          @search="handleFilterChange"
+          @refresh="loadAnnouncements"
+        >
           <Select
             v-model="filters.status"
             :options="statusFilterOptions"
-            class="w-40"
-            @change="handleStatusChange"
+            :aria-label="t('common.status')"
+            class="w-full sm:w-40"
+            @change="handleFilterChange"
           />
-
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadAnnouncements"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
+          <template #actions>
             <button @click="openCreateDialog" class="btn btn-primary">
               <Icon name="plus" size="md" class="mr-1" />
               {{ t('admin.announcements.createAnnouncement') }}
             </button>
-          </div>
-        </div>
+          </template>
+        </SourcesAdminListToolbar>
       </template>
 
       <template #table>
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.announcements.failedToLoad')" @retry="loadAnnouncements" />
         <DataTable
+          v-show="!loadFailed"
           :columns="columns"
           :data="announcements"
           :loading="loading"
@@ -146,7 +135,8 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <SourcesAdminListEmpty
+              :filtered="Boolean(searchQuery || filters.status)"
               :title="t('empty.noData')"
               :description="t('admin.announcements.createFirstAnnouncement')"
               :action-text="t('admin.announcements.createAnnouncement')"
@@ -158,7 +148,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!loadFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -257,7 +247,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
@@ -266,6 +256,10 @@ import { formatDateTime, formatDateTimeLocalInput, parseDateTimeLocalInput } fro
 import type { AdminGroup, Announcement, AnnouncementTargeting } from '@/types'
 import type { Column } from '@/components/common/types'
 
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -273,7 +267,6 @@ import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 import AnnouncementTargetingEditor from '@/components/admin/announcements/AnnouncementTargetingEditor.vue'
@@ -284,7 +277,6 @@ const { t } = useI18n()
 const appStore = useAppStore()
 
 const announcements = ref<Announcement[]>([])
-const loading = ref(false)
 
 const filters = reactive({
   status: '',
@@ -345,48 +337,25 @@ const targetingSummary = (targeting: AnnouncementTargeting) => {
 }
 
 // ===== CRUD / list =====
-let currentController: AbortController | null = null
-
-async function loadAnnouncements() {
-  currentController?.abort()
-  const requestController = new AbortController()
-  currentController = requestController
-  const { signal } = requestController
-
-  try {
-    loading.value = true
-    const res = await adminAPI.announcements.list(pagination.page, pagination.page_size, {
-      status: filters.status || undefined,
-      search: searchQuery.value || undefined,
-      sort_by: sortState.sort_by,
-      sort_order: sortState.sort_order
-    }, { signal })
-
-    if (signal.aborted || currentController !== requestController) return
-
+const { loading, failed: loadFailed, load: loadAnnouncements } = useSourcesAdminList({
+  request: signal => adminAPI.announcements.list(pagination.page, pagination.page_size, {
+    status: filters.status || undefined,
+    search: searchQuery.value || undefined,
+    sort_by: sortState.sort_by,
+    sort_order: sortState.sort_order
+  }, { signal }),
+  apply(res) {
     announcements.value = res.items
     pagination.total = res.total
     pagination.pages = res.pages
     pagination.page = res.page
     pagination.page_size = res.page_size
-  } catch (error: any) {
-    if (
-      signal.aborted ||
-      currentController !== requestController ||
-      error?.name === 'AbortError' ||
-      error?.code === 'ERR_CANCELED'
-    ) {
-      return
-    }
-    console.error('Error loading announcements:', error)
-    appStore.showError(error.response?.data?.detail || t('admin.announcements.failedToLoad'))
-  } finally {
-    if (currentController === requestController) {
-      loading.value = false
-      currentController = null
-    }
+  },
+  onError(error) {
+    const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+    appStore.showError(detail || t('admin.announcements.failedToLoad'))
   }
-}
+})
 
 function handlePageChange(page: number) {
   pagination.page = page
@@ -399,7 +368,7 @@ function handlePageSizeChange(pageSize: number) {
   loadAnnouncements()
 }
 
-function handleStatusChange() {
+function handleFilterChange() {
   pagination.page = 1
   loadAnnouncements()
 }
@@ -409,15 +378,6 @@ function handleSort(key: string, order: 'asc' | 'desc') {
   sortState.sort_order = order
   pagination.page = 1
   loadAnnouncements()
-}
-
-let searchDebounceTimer: number | null = null
-function handleSearch() {
-  if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
-  searchDebounceTimer = window.setTimeout(() => {
-    pagination.page = 1
-    loadAnnouncements()
-  }, 300)
 }
 
 // ===== Create/Edit dialog =====
@@ -616,10 +576,5 @@ function openReadStatus(row: Announcement) {
 onMounted(async () => {
   await loadSubscriptionGroups()
   await loadAnnouncements()
-})
-
-onUnmounted(() => {
-  if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
-  currentController?.abort()
 })
 </script>

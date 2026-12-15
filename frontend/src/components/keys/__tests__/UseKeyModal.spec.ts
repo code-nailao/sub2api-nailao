@@ -1204,4 +1204,108 @@ describe('UseKeyModal', () => {
     expect(routedConfig).not.toContain('windows_wsl_setup_acknowledged')
     expect(routedConfig).not.toMatch(/^network_access = "enabled"$/m)
   })
+
+  function mountGuide() {
+    return mount(UseKeyModal, {
+      attachTo: document.body,
+      props: {
+        show: true,
+        apiKey: 'YOUR_API_KEY',
+        baseUrl: 'https://example.test/v1',
+        platform: 'openai',
+        allowMessagesDispatch: true,
+      },
+      global: {
+        stubs: {
+          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+          Icon: { template: '<span />' },
+        },
+      },
+    })
+  }
+
+  it('does not treat IME candidate navigation as client or mode selection', async () => {
+    const wrapper = mountGuide()
+    try {
+      const client = wrapper.get('nav[aria-label="Client"] button')
+      client.element.focus()
+      const next = new KeyboardEvent('keydown', {
+        key: 'ArrowRight', keyCode: 229, bubbles: true, cancelable: true,
+      })
+      client.element.dispatchEvent(next)
+      await nextTick()
+      expect(next.defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(client.element)
+      expect(client.attributes('aria-pressed')).toBe('true')
+      const mode = wrapper.get('[data-testid="codex-auth-mode-api-key"]')
+      await mode.trigger('keydown', { key: 'ArrowLeft', isComposing: true })
+      expect(mode.attributes('aria-checked')).toBe('true')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('moves focus with the keyboard, clears old copy feedback and honors updated client access', async () => {
+    const wrapper = mountGuide()
+    try {
+      const clients = wrapper.get('nav[aria-label="Client"]').findAll('button')
+      const authMode = wrapper.get('[data-testid="codex-auth-mode-api-key"]')
+      await authMode.trigger('keydown', { key: 'ArrowLeft' })
+      const legacy = wrapper.get('[data-testid="codex-auth-mode-legacy"]')
+      expect(legacy.attributes('aria-checked')).toBe('true')
+      expect(document.activeElement).toBe(legacy.element)
+      expect(wrapper.findAll('pre code')).toHaveLength(2)
+
+      await wrapper.get('button[aria-label^="keys.useKeyModal.copy"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('keys.useKeyModal.copied')
+      await clients[0].trigger('keydown', { key: 'ArrowRight' })
+      expect(document.activeElement).toBe(clients[1].element)
+      expect(clients[1].attributes('aria-pressed')).toBe('true')
+      expect(wrapper.text()).not.toContain('keys.useKeyModal.copied')
+      expect(wrapper.get('pre code').text()).toContain('supports_websockets = true')
+      await wrapper.get('nav[aria-label="Tabs"] button').trigger('keydown', { key: 'End' })
+      expect(wrapper.text()).toContain('%userprofile%')
+
+      await clients[1].trigger('keydown', { key: 'ArrowRight' })
+      expect(wrapper.get('pre code').text()).toContain('ANTHROPIC_BASE_URL')
+      await wrapper.setProps({ allowMessagesDispatch: false })
+      expect(wrapper.get('nav[aria-label="Client"]').text()).not.toContain('keys.useKeyModal.cliTabs.claudeCode')
+      expect(wrapper.get('pre code').text()).toContain('model_provider = "OpenAI"')
+      expect(clients[0].attributes('aria-pressed')).toBe('true')
+      await wrapper.setProps({ platform: null })
+      expect(wrapper.find('pre').exists()).toBe(false)
+      expect(wrapper.text()).toContain('keys.useKeyModal.noGroupTitle')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('cancels catalogs on key changes and unmount, even if the old transport resolves later', async () => {
+    let finish!: (response: Response) => void
+    const fetchCatalog = vi.fn()
+      .mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ slug: 'new-model' }] })))
+      .mockReturnValueOnce(new Promise(() => {}))
+    vi.stubGlobal('fetch', fetchCatalog)
+    const wrapper = mountGuide()
+    const load = () => wrapper.get('[data-testid="codex-model-catalog-fetch"]').trigger('click')
+    await load()
+    const firstSignal = fetchCatalog.mock.calls[0][1].signal
+    await wrapper.setProps({ apiKey: 'OTHER_SAMPLE' })
+    expect(firstSignal.aborted).toBe(true)
+    await load()
+    await flushPromises()
+    finish(new Response(JSON.stringify({ models: [{ slug: 'old-model' }] })))
+    await flushPromises()
+    expect(wrapper.get('pre code').text()).toContain('model = "new-model"')
+    expect(wrapper.get('pre code').text()).not.toContain('old-model')
+
+    await wrapper.setProps({ baseUrl: 'https://other.example.test/v1' })
+    expect(wrapper.get('pre code').text()).not.toContain('new-model')
+    await load()
+    const lastSignal = fetchCatalog.mock.calls[2][1].signal
+    wrapper.unmount()
+    expect(lastSignal.aborted).toBe(true)
+  })
 })

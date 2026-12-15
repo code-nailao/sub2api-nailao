@@ -197,9 +197,12 @@ describe('ProfileInfoCard', () => {
     expect(grid.props()).toMatchObject({ columns: 3, compact: true })
     const values = () => grid.findAllComponents(MetricCell).map(cell => cell.props('value'))
     expect(values()).toEqual(['—', '—', '—'])
+    const overview = wrapper.get('[data-testid="profile-overview-hero"]')
+    expect(overview.text()).not.toContain('common.disabled')
 
     const user = createUser()
     await wrapper.setProps({ user })
+    expect(overview.text()).toContain('common.active')
     const joined = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short' })
       .format(new Date(user.created_at))
     expect(grid.get('[data-testid="profile-overview-metric-balance"]').text()).toContain(`$${user.balance.toFixed(2)}`)

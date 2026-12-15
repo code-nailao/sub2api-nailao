@@ -2,26 +2,49 @@
   <AppLayout>
     <div class="space-y-4">
       <!-- Filters -->
-      <div class="card p-4">
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex-1 sm:max-w-64">
-            <input v-model="orderSearch" type="text" :placeholder="t('payment.admin.searchOrders')" class="input" @input="debounceLoadOrders" />
-          </div>
-          <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-36" @change="handleFilterChange" />
-          <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" :aria-label="t('payment.orders.paymentMethod')" searchable class="w-48" @change="handleFilterChange" />
-          <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-36" @change="handleFilterChange" />
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button @click="loadOrders" :disabled="ordersLoading" class="btn btn-secondary" :title="t('common.refresh')">
-              <Icon name="refresh" size="md" :class="ordersLoading ? 'animate-spin' : ''" />
-            </button>
-          </div>
-        </div>
-      </div>
+      <SourcesAdminListToolbar class="card p-4" :loading="ordersLoading" @refresh="loadOrders">
+        <input
+          v-model="orderSearch"
+          type="text"
+          :aria-label="t('payment.admin.searchOrders')"
+          :placeholder="t('payment.admin.searchOrders')"
+          class="input min-w-0 sm:w-64"
+          @input="debounceLoadOrders"
+        />
+        <Select
+          v-model="orderFilters.status"
+          :options="statusFilterOptions"
+          :aria-label="t('common.status')"
+          class="min-w-0 w-full sm:w-36"
+          @change="handleFilterChange"
+        />
+        <Select
+          v-model="orderFilters.payment_type"
+          :options="paymentTypeFilterOptions"
+          :aria-label="t('payment.orders.paymentMethod')"
+          searchable
+          class="min-w-0 w-full sm:w-48"
+          @change="handleFilterChange"
+        />
+        <Select
+          v-model="orderFilters.order_type"
+          :options="orderTypeFilterOptions"
+          :aria-label="t('payment.admin.orderType')"
+          class="min-w-0 flex-1 sm:w-36 sm:flex-none"
+          @change="handleFilterChange"
+        />
+      </SourcesAdminListToolbar>
 
       <!-- Table -->
-      <OrderTable :orders="orders" :loading="ordersLoading" show-user>
+      <SourcesAdminLoadError
+        v-if="ordersLoadFailed"
+        class="card"
+        :message="t('admin.dashboard.sectionLoadFailed', { section: t('payment.admin.orders') })"
+        @retry="loadOrders"
+      />
+      <OrderTable v-else :orders="orders" :loading="ordersLoading" show-user>
         <template #actions="{ row }">
-          <div class="flex items-center gap-1">
+          <div class="flex min-w-0 flex-wrap items-center gap-1">
             <button @click="showOrderDetail(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-600">
               <Icon name="eye" size="sm" />
               {{ t('common.view') }}
@@ -59,7 +82,7 @@
           </div>
         </template>
       </OrderTable>
-      <Pagination v-if="orderPagination.total > 0" :page="orderPagination.page" :total="orderPagination.total" :page-size="orderPagination.page_size" @update:page="handleOrderPageChange" @update:pageSize="handleOrderPageSizeChange" />
+      <Pagination v-if="!ordersLoadFailed && orderPagination.total > 0" :page="orderPagination.page" :total="orderPagination.total" :page-size="orderPagination.page_size" @update:page="handleOrderPageChange" @update:pageSize="handleOrderPageSizeChange" />
     </div>
 
     <!-- Order Detail Dialog -->
@@ -126,6 +149,8 @@ import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { formatOrderDateTime } from '@/components/payment/orderUtils'
 import type { PaymentOrder } from '@/types/payment'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -148,6 +173,7 @@ const { t } = useI18n()
 const appStore = useAppStore()
 
 const ordersLoading = ref(false)
+const ordersLoadFailed = ref(false)
 const orders = ref<PaymentOrder[]>([])
 const orderSearch = ref('')
 const orderFilters = reactive({ status: '', payment_type: '', order_type: '' })
@@ -176,6 +202,7 @@ function debounceLoadOrders() {
 async function loadOrders() {
   const requestID = ++ordersRequestID
   ordersLoading.value = true
+  ordersLoadFailed.value = false
   try {
     const res = await adminPaymentAPI.getOrders({
       page: orderPagination.page, page_size: orderPagination.page_size,
@@ -187,6 +214,7 @@ async function loadOrders() {
     orderPagination.total = res.data.total || 0
   } catch (err: unknown) {
     if (requestID === ordersRequestID) {
+      ordersLoadFailed.value = true
       appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
     }
   } finally {

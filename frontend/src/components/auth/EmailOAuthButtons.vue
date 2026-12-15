@@ -9,23 +9,28 @@
     </div>
 
     <div :class="providerGridClass">
-      <button
+      <UButton
         v-for="provider in visibleProviders"
         :key="provider"
         type="button"
         :disabled="disabled"
-        class="btn btn-secondary h-12 w-full justify-center gap-2"
+        block
+        size="lg"
+        color="neutral"
+        variant="outline"
+        class="min-h-11 whitespace-normal [overflow-wrap:anywhere]"
         @click="startLogin(provider)"
       >
-        <GitHubMark v-if="provider === 'github'" class="h-5 w-5 text-gray-800 dark:text-gray-100" />
-        <GoogleMark v-else class="h-5 w-5" />
+        <GitHubMark v-if="provider === 'github'" aria-hidden="true" class="size-5 shrink-0 text-gray-800 dark:text-gray-100" />
+        <GoogleMark v-else aria-hidden="true" class="size-5 shrink-0" />
         <span class="font-medium">{{ providerLabel(provider) }}</span>
-      </button>
+      </UButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import UButton from '@nuxt/ui/components/Button.vue'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'

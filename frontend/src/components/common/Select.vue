@@ -1,32 +1,35 @@
 <template>
   <div class="relative" ref="containerRef">
-    <button
-      ref="triggerRef"
+    <UButton
+      color="neutral"
+      variant="outline"
       type="button"
       @click="toggle"
       :disabled="disabled"
       :aria-expanded="isOpen"
-      :aria-haspopup="true"
+      aria-haspopup="listbox"
+      :aria-controls="isOpen ? instanceId : undefined"
+      :aria-invalid="error || undefined"
       :id="id"
       :aria-label="ariaLabel ?? 'Select option'"
       :aria-describedby="ariaDescribedby"
       :class="[
-        'select-trigger',
+        'select-trigger w-full justify-between gap-2 border border-default bg-default min-h-[var(--su-control-height)] px-3 py-1.5 text-sm font-normal text-highlighted ring-0 hover:border-accented hover:bg-default focus-visible:ring-primary',
         isOpen && 'select-trigger-open',
-        error && 'select-trigger-error',
+        error && 'select-trigger-error border-error!',
         disabled && 'select-trigger-disabled'
       ]"
       @keydown.down.prevent="onTriggerKeyDown"
       @keydown.up.prevent="onTriggerKeyDown"
     >
-      <span class="select-value">
+      <span class="select-value min-w-0 flex-1 truncate text-left">
         <slot name="selected" :option="selectedOption">
           {{ selectedLabel }}
         </slot>
       </span>
       <span
         v-if="clearable && hasValue && !disabled"
-        class="select-clear"
+        class="select-clear flex shrink-0 items-center justify-center rounded text-dimmed transition-colors hover:text-default"
         role="button"
         tabindex="-1"
         aria-label="Clear selection"
@@ -36,22 +39,24 @@
       >
         <Icon name="x" size="sm" />
       </span>
-      <span class="select-icon">
+      <span class="select-icon shrink-0 text-dimmed">
         <Icon
           name="chevronDown"
           size="md"
           :class="['transition-transform duration-200', isOpen && 'rotate-180']"
         />
       </span>
-    </button>
+    </UButton>
 
     <!-- Teleport dropdown to body to escape stacking context -->
     <Teleport to="body">
       <Transition name="select-dropdown">
         <div
           v-if="isOpen"
+          :id="instanceId"
           ref="dropdownRef"
-          class="select-dropdown-portal"
+          :aria-activedescendant="!isSearchable ? activeOptionId : undefined"
+          class="select-dropdown-portal w-max overflow-hidden rounded-[var(--su-panel-radius)] border border-default bg-default shadow-lg"
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
@@ -61,34 +66,41 @@
           @keydown="onDropdownKeyDown"
         >
           <!-- Search input -->
-          <div v-if="isSearchable" class="select-search">
-            <Icon name="search" size="sm" class="text-gray-400" />
-            <input
-              ref="searchInputRef"
-              v-model="searchQuery"
-              type="text"
-              :placeholder="searchPlaceholderText"
-              :aria-label="searchPlaceholderText"
-              class="select-search-input"
-              @click.stop
-            />
-          </div>
+          <UInput
+            v-if="isSearchable"
+            ref="searchInputRef"
+            :model-value="searchDisplayValue"
+            :placeholder="searchPlaceholderText"
+            :aria-label="searchPlaceholderText"
+            :aria-controls="instanceId"
+            :aria-activedescendant="activeOptionId"
+            role="combobox"
+            aria-expanded="true"
+            variant="none"
+            class="select-search flex w-full min-w-0 border-b border-default"
+            :ui="{ base: 'select-search-input min-w-0 px-3 py-2 ps-9 text-sm placeholder:text-muted', leading: 'pointer-events-none ps-3 text-dimmed' }"
+            v-bind="searchInputEvents"
+            @click.stop
+          >
+            <template #leading><Icon name="search" size="sm" aria-hidden="true" /></template>
+          </UInput>
 
           <!-- Options list -->
-          <div class="select-options" ref="optionsListRef">
+          <div class="select-options max-h-80 overflow-y-auto py-1 outline-none" ref="optionsListRef">
             <div
               v-for="(option, index) in filteredOptions"
               :key="`${typeof getOptionValue(option)}:${String(getOptionValue(option) ?? '')}`"
+              :id="`${instanceId}-option-${index}`"
               role="option"
               :aria-selected="isSelected(option)"
               :aria-disabled="isOptionDisabled(option)"
               @click.stop="!isOptionDisabled(option) && selectOption(option)"
               @mouseenter="handleOptionMouseEnter(option, index)"
               :class="[
-                'select-option',
+                'select-option flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-sm text-default transition-colors hover:bg-elevated',
                 isGroupHeaderOption(option) && 'select-option-group',
                 isSelected(option) && 'select-option-selected',
-                isOptionDisabled(option) && !isGroupHeaderOption(option) && 'select-option-disabled',
+                isOptionDisabled(option) && !isGroupHeaderOption(option) && 'select-option-disabled cursor-not-allowed opacity-40',
                 focusedIndex === index && !isGroupHeaderOption(option) && 'select-option-focused'
               ]"
             >
@@ -99,19 +111,19 @@
                   size="sm"
                   class="flex-shrink-0 text-gray-400"
                 />
-                <span class="select-option-label" :class="option._creatable && 'italic text-gray-500 dark:text-dark-300'">{{ getOptionLabel(option) }}</span>
+                <span class="select-option-label min-w-0 flex-1 truncate text-left" :class="option._creatable && 'italic text-gray-500 dark:text-dark-300'">{{ getOptionLabel(option) }}</span>
                 <Icon
                   v-if="isSelected(option)"
                   name="check"
                   size="sm"
-                  class="text-primary-500"
+                  class="shrink-0 text-primary-600 dark:text-primary-300"
                   :stroke-width="2"
                 />
               </slot>
             </div>
 
             <!-- Empty state -->
-            <div v-if="filteredOptions.length === 0" class="select-empty">
+            <div v-if="filteredOptions.length === 0" class="select-empty px-4 py-8 text-center text-sm text-muted">
               {{ props.loading ? t('common.loading') : emptyTextDisplay }}
             </div>
           </div>
@@ -123,6 +135,9 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UInput from '@nuxt/ui/components/Input.vue'
+import { useSearchInputEvents } from './useSearchInputEvents'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 
@@ -186,8 +201,17 @@ const isOpen = ref(false)
 const searchQuery = ref('')
 const focusedIndex = ref(-1)
 const containerRef = ref<HTMLElement | null>(null)
-const triggerRef = ref<HTMLButtonElement | null>(null)
-const searchInputRef = ref<HTMLInputElement | null>(null)
+const {
+  searchInputRef,
+  displayValue: searchDisplayValue,
+  inputEvents: searchInputEvents,
+  isComposing
+} = useSearchInputEvents(
+  () => searchQuery.value,
+  (value) => { searchQuery.value = value }
+)
+const activeOptionId = computed(() => focusedIndex.value < 0 ? undefined : `${instanceId}-option-${focusedIndex.value}`)
+const focusTrigger = () => containerRef.value?.querySelector<HTMLButtonElement>('.select-trigger')?.focus()
 const dropdownRef = ref<HTMLElement | null>(null)
 const optionsListRef = ref<HTMLElement | null>(null)
 const dropdownPosition = ref<'bottom' | 'top'>('bottom')
@@ -394,7 +418,7 @@ watch(isOpen, (open) => {
     }
 
     if (isSearchable.value) {
-      nextTick(() => searchInputRef.value?.focus())
+      nextTick(() => searchInputRef.value?.inputRef?.focus())
     } else {
       nextTick(() => dropdownRef.value?.focus())
     }
@@ -429,7 +453,7 @@ const selectOption = (option: any) => {
   emit('update:modelValue', value)
   emit('change', value, option)
   isOpen.value = false
-  triggerRef.value?.focus()
+  focusTrigger()
 }
 
 const clearSelection = () => {
@@ -446,7 +470,8 @@ const onTriggerKeyDown = () => {
 }
 
 const onDropdownKeyDown = (e: KeyboardEvent) => {
-  if (e.isComposing) return
+  // IMEs may send Enter with keyCode 229 just after compositionend.
+  if (e.isComposing || e.keyCode === 229 || isComposing()) return
   switch (e.key) {
     case 'ArrowDown':
       e.preventDefault()
@@ -467,8 +492,9 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
       break
     case 'Escape':
       e.preventDefault()
+      e.stopPropagation()
       isOpen.value = false
-      triggerRef.value?.focus()
+      focusTrigger()
       break
     case 'Tab':
       isOpen.value = false
@@ -519,116 +545,50 @@ onUnmounted(() => {
 
 <style scoped>
 .select-trigger {
-  @apply flex w-full items-center justify-between gap-2;
-  @apply rounded-xl px-4 py-2.5 text-sm;
-  @apply bg-white dark:bg-dark-800;
-  @apply border border-gray-200 dark:border-dark-600;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply transition-all duration-200;
-  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
-  @apply hover:border-gray-300 dark:hover:border-dark-500;
-  @apply cursor-pointer;
+  border-radius: var(--su-control-radius);
 }
 
-.select-trigger-open {
-  @apply border-primary-500 ring-2 ring-primary-500/30;
-}
-
-.select-trigger-error {
-  @apply border-red-500 focus:border-red-500 focus:ring-red-500/30;
+.select-trigger-open,
+.select-trigger:focus-visible {
+  border-color: var(--ui-primary);
 }
 
 .select-trigger-disabled {
-  @apply cursor-not-allowed bg-gray-100 opacity-60 dark:bg-dark-900;
+  background-color: var(--ui-bg-muted);
+  opacity: .6;
 }
 
-.select-value {
-  @apply flex-1 truncate text-left;
-}
-
-.select-icon {
-  @apply flex-shrink-0 text-gray-400 dark:text-dark-400;
-}
-
-.select-clear {
-  @apply flex flex-shrink-0 cursor-pointer items-center justify-center;
-  @apply rounded text-gray-400 transition-colors;
-  @apply hover:text-gray-600 dark:hover:text-gray-200;
-}
-</style>
-
-<style>
-.select-dropdown-portal {
-  @apply w-max min-w-[200px];
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-xl;
-  @apply border border-gray-200 dark:border-dark-700;
-  @apply shadow-lg shadow-black/10 dark:shadow-black/30;
-  @apply overflow-hidden;
+.select-dropdown-portal,
+.select-option {
   pointer-events: auto !important;
 }
 
-.select-dropdown-portal .select-search {
-  @apply flex items-center gap-2 px-3 py-2;
-  @apply border-b border-gray-100 dark:border-dark-700;
+.select-option-selected {
+  background-color: var(--console-selected, var(--ui-bg-muted));
+  color: var(--ui-text-highlighted);
+  font-weight: 500;
 }
 
-.select-dropdown-portal .select-search-input {
-  @apply flex-1 bg-transparent text-sm;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply placeholder:text-gray-400 dark:placeholder:text-dark-400;
-  @apply focus:outline-none;
+.select-option-focused {
+  background-color: var(--console-hover, var(--ui-bg-elevated));
 }
 
-.select-dropdown-portal .select-options {
-  @apply max-h-80 overflow-y-auto py-1 outline-none;
+.select-option-group {
+  cursor: default;
+  user-select: none;
+  background-color: var(--console-soft, var(--ui-bg-muted));
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
 }
 
-.select-dropdown-portal .select-option {
-  @apply flex items-center justify-between gap-2;
-  @apply px-4 py-2.5 text-sm;
-  @apply text-gray-700 dark:text-gray-300;
-  @apply cursor-pointer transition-colors duration-150;
-  @apply hover:bg-gray-50 dark:hover:bg-dark-700;
-  pointer-events: auto !important;
-}
-
-.select-dropdown-portal .select-option-selected {
-  @apply bg-primary-50 dark:bg-primary-900/20;
-  @apply text-primary-700 dark:text-primary-300;
-}
-
-.select-dropdown-portal .select-option-focused {
-  @apply bg-gray-100 dark:bg-dark-700;
-}
-
-.select-dropdown-portal .select-option-disabled {
-  @apply cursor-not-allowed opacity-40;
-}
-
-.select-dropdown-portal .select-option-group {
-  @apply cursor-default select-none;
-  @apply bg-gray-50 dark:bg-dark-900;
-  @apply text-[11px] font-bold uppercase tracking-wider;
-  @apply text-gray-500 dark:text-gray-400;
-}
-
-.select-dropdown-portal .select-option-group:hover {
-  @apply bg-gray-50 dark:bg-dark-900;
-}
-
-.select-dropdown-portal .select-option-label {
-  @apply flex-1 min-w-0 truncate text-left;
-}
-
-.select-dropdown-portal .select-empty {
-  @apply px-4 py-8 text-center text-sm;
-  @apply text-gray-500 dark:text-dark-400;
-}
-
-.select-dropdown-enter-active,
-.select-dropdown-leave-active {
-  transition: all 0.2s ease;
+@media (prefers-reduced-motion: no-preference) {
+  .select-dropdown-enter-active,
+  .select-dropdown-leave-active {
+    transition: opacity var(--su-transition), transform var(--su-transition);
+  }
 }
 
 .select-dropdown-enter-from,

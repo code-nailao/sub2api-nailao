@@ -146,7 +146,7 @@ function revealSelection() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (leaving.value || event.isComposing || !results.value.length) return
+  if (leaving.value || event.isComposing || event.keyCode === 229 || !results.value.length) return
   if (event.key === 'Enter') {
     event.preventDefault()
     void dismiss(results.value[selected.value].result)
@@ -159,7 +159,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 useEventListener(window, 'keydown', event => {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey ||
       !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
   const visible = dialog.value?.open
   if (!visible && document.querySelector('[aria-modal="true"], dialog[open]')) return
@@ -225,13 +225,13 @@ useEventListener(window, 'keydown', event => {
 <style scoped>
 .console-search, .search-field, .search-results button, .search-keys { display: flex; align-items: center; gap: 12px; }
 .console-search {
-  width: 100%; height: 36px; padding: 0 10px; font-size: 14px; font-weight: 500; line-height: 20px;
+  width: 100%; height: var(--su-control-height); padding: 0 10px; font-size: 14px; font-weight: 500; line-height: 20px;
   border: 1px solid var(--console-line); border-radius: var(--console-radius-control); color: var(--console-text);
 }
 .console-search:hover, .search-close:hover { background: var(--console-hover); }
 .console-search.compact { height: 40px; justify-content: center; border-color: transparent; }
 kbd {
-  min-width: 20px; padding: 0 4px; line-height: 18px; font-family: inherit; font-size: 11px; text-align: center;
+  min-width: 20px; padding: 0 4px; line-height: 18px; font-family: inherit; font-size: 12px; text-align: center;
   color: var(--console-muted); border: 1px solid color-mix(in srgb, var(--console-line) 90%, currentColor); border-radius: var(--console-radius-inner);
 }
 :global(html:has(.nav-search[open])) { scroll-behavior: auto; }

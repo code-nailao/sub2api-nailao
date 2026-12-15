@@ -1,18 +1,22 @@
 <template>
-  <form class="space-y-3" @submit.prevent="handleSubmit">
+  <form class="space-y-3" :aria-busy="isSubmitting" @submit.prevent="handleSubmit">
     <input
       v-model="email"
+      :aria-label="t('auth.emailLabel')"
+      autocomplete="email"
       :data-testid="`${testIdPrefix}-create-account-email`"
       type="email"
-      class="input w-full"
+      class="input w-full text-base sm:text-sm"
       :placeholder="t('auth.emailPlaceholder')"
       :disabled="isSubmitting || isSendingCode"
     />
     <input
       v-model="password"
+      :aria-label="t('auth.passwordLabel')"
+      autocomplete="new-password"
       :data-testid="`${testIdPrefix}-create-account-password`"
       type="password"
-      class="input w-full"
+      class="input w-full text-base sm:text-sm"
       :placeholder="t('auth.passwordPlaceholder')"
       :disabled="isSubmitting"
     />
@@ -39,21 +43,25 @@
       全局 email_verify_enabled 开关，防止把他人邮箱绑进新账号），发码端点同样不看该开关。
       因此这里不能按全局开关隐藏发码入口，否则关闭邮箱验证后用户无法完成建号。
     -->
-    <div class="flex gap-3">
+    <div class="flex flex-col gap-2 sm:flex-row">
       <input
         v-model="verifyCode"
+        :aria-label="t('auth.verificationCode')"
+        autocomplete="one-time-code"
         :data-testid="`${testIdPrefix}-create-account-verify-code`"
         type="text"
         inputmode="numeric"
         maxlength="6"
-        class="input min-w-0 flex-1"
+        class="input min-w-0 text-base tabular-nums tracking-widest sm:flex-1 sm:text-sm"
+        :aria-describedby="codeHintId"
         placeholder="123456"
         :disabled="isSubmitting"
       />
       <button
         :data-testid="`${testIdPrefix}-create-account-send-code`"
         type="button"
-        class="btn btn-secondary shrink-0"
+        class="btn btn-secondary min-h-10 shrink-0 whitespace-normal sm:max-w-[60%]"
+        :aria-busy="isSendingCode"
         :disabled="isSubmitting || isSendingCode || countdown > 0 || !email.trim() || (turnstileEnabled && !turnstileToken)"
         @click="handleSendCode"
       >
@@ -66,25 +74,28 @@
         }}
       </button>
     </div>
-    <p v-if="sendCodeSuccess" class="text-sm text-green-600 dark:text-green-400">
-      {{ t('auth.codeSentSuccess') }}
-    </p>
-    <p v-else class="text-xs text-gray-500 dark:text-dark-400">
-      {{ t('auth.verificationCodeHint') }}
+    <p
+      :id="codeHintId"
+      role="status"
+      class="text-sm"
+      :class="sendCodeSuccess ? 'text-green-600 dark:text-green-400' : 'text-muted'"
+    >
+      {{ sendCodeSuccess ? t('auth.codeSentSuccess') : t('auth.verificationCodeHint') }}
     </p>
     <input
       v-if="invitationCodeEnabled"
       v-model="invitationCode"
+      :aria-label="t('auth.invitationCodeLabel')"
       :data-testid="`${testIdPrefix}-create-account-invitation-code`"
       type="text"
-      class="input w-full"
+      class="input w-full text-base sm:text-sm"
       :placeholder="t('auth.invitationCodePlaceholder')"
       :disabled="isSubmitting"
     />
     <button
       :data-testid="`${testIdPrefix}-create-account-submit`"
       type="button"
-      class="btn btn-primary w-full"
+      class="btn btn-primary min-h-11 w-full whitespace-normal"
       :disabled="isSubmitting || !email.trim() || password.length < 6 || (invitationCodeEnabled && !invitationCode.trim()) || (turnstileEnabled && !turnstileToken)"
       @click="handleSubmit"
     >
@@ -92,7 +103,7 @@
     </button>
     <button
       type="button"
-      class="btn btn-secondary w-full"
+      class="btn btn-secondary min-h-11 w-full whitespace-normal"
       :disabled="isSubmitting"
       @click="emitSwitchToBind"
     >
@@ -102,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { getPublicSettings, sendPendingOAuthVerifyCode } from '@/api/auth'
@@ -131,6 +142,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const codeHintId = useId()
 const appStore = useAppStore()
 
 const email = ref('')
@@ -381,16 +393,3 @@ onUnmounted(() => {
   clearCountdown()
 })
 </script>
-
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-</style>

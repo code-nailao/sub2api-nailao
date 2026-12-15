@@ -40,15 +40,19 @@ function render() {
 // Closed panels linger in the DOM until their leave transition ends (two rAF frames in jsdom),
 // so close any open panel first, wait it out, and expect exactly one portal afterwards.
 async function openDropdown(wrapper: VueWrapper, id: string) {
-  for (const trigger of wrapper.findAll('button[aria-haspopup="true"]')) {
+  for (const trigger of wrapper.findAll('button[aria-haspopup="listbox"]')) {
     if (trigger.attributes('aria-expanded') === 'true') await trigger.trigger('click')
   }
   await nextTick()
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await vi.waitFor(() => {
+    expect(document.body.querySelector('.select-dropdown-portal')).toBeNull()
+  })
   await wrapper.get(`#${id}`).trigger('click')
   await nextTick()
   const portals = document.body.querySelectorAll<HTMLElement>('.select-dropdown-portal')
   expect(portals.length, `expected exactly one open dropdown portal for #${id}, got ${portals.length}`).toBe(1)
+  expect(portals[0].getAttribute('role')).toBe('listbox')
+  expect(wrapper.get('#' + id).attributes('aria-controls')).toBe(portals[0].id)
   return portals[0]
 }
 
@@ -97,6 +101,8 @@ describe('MCP OAuth consent', () => {
   it('renders the scope and permission pickers as themed custom dropdown panels', async () => {
     const wrapper = render()
     await flushPromises()
+    expect(wrapper.get('#mcp-consent-scope').attributes('aria-label')).toBe('mcp.scope')
+    expect(wrapper.get('#mcp-consent-permissions').attributes('aria-label')).toBe('mcp.permissions')
     const permissionsLabels = [...(await openDropdown(wrapper, 'mcp-consent-permissions')).querySelectorAll('.select-option-label')].map((el) => el.textContent?.trim())
     expect(permissionsLabels).toEqual(['mcp.readOnly', 'mcp.readWrite'])
     const scopeLabels = [...(await openDropdown(wrapper, 'mcp-consent-scope')).querySelectorAll('.select-option-label')].map((el) => el.textContent?.trim())

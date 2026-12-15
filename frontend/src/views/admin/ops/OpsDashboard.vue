@@ -1,12 +1,7 @@
 <template>
   <component :is="isFullscreen ? 'div' : AppLayout" :class="isFullscreen ? 'sources-console admin-shell flex min-h-screen flex-col justify-center' : ''">
     <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'space-y-6 pb-12']">
-      <div
-        v-if="errorMessage"
-        class="rounded-2xl bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
-      >
-        {{ errorMessage }}
-      </div>
+      <SourcesAdminLoadError v-if="opsEnabled && errorMessage" class="card" :message="errorMessage" @retry="fetchData" />
 
       <OpsDashboardSkeleton v-if="loading && !hasLoadedOnce" :fullscreen="isFullscreen" />
 
@@ -147,6 +142,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import OpsGatewayCapacityCard from '@/features/sources/ops/OpsGatewayCapacityCard.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -592,6 +588,7 @@ async function refreshOverviewWithCancel(fetchSeq: number, signal: AbortSignal) 
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     overview.value = null
+    if (!isOpsDisabledError(err)) errorMessage.value = t('admin.ops.failedToLoadOverview')
     appStore.showError(err?.message || t('admin.ops.failedToLoadOverview'))
   }
 }
@@ -760,7 +757,7 @@ async function fetchData() {
     // Defer non-core visual panels to reduce initial blocking.
     void refreshDeferredPanels(fetchSeq, dashboardFetchController.signal)
   } catch (err) {
-    if (!isOpsDisabledError(err)) {
+    if (fetchSeq === dashboardFetchSeq && !isOpsDisabledError(err)) {
       console.error('[ops] failed to fetch dashboard data', err)
       errorMessage.value = t('admin.ops.failedToLoadData')
     }

@@ -245,7 +245,7 @@ function changeGroup(event: Event, group: SidebarDraft[number], index: number) {
 }
 .item-list[data-empty]::before {
   content: attr(data-empty);
-  @apply block rounded-lg border border-dashed border-gray-300 p-2 text-center text-xs text-gray-500 dark:border-dark-600 dark:text-gray-400;
+  @apply block rounded-lg border border-dashed border-accented p-2 text-center text-xs text-muted;
 }
 .sortable-ghost {
   @apply opacity-40;

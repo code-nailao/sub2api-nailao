@@ -52,7 +52,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const customMenuItems = ref<CustomMenuItem[]>([])
   const adminSidebarOrder = ref<SidebarOrder>({})
 
-  async function fetch(force = false): Promise<void> {
+  async function fetch(force = false, readSettings = adminAPI.settings.getSettings): Promise<void> {
     if (loaded.value && !force) return
     if (loading.value) return
 
@@ -60,7 +60,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     const orderAtStart = adminSidebarOrder.value
     try {
       const [settings, paymentConfigResp] = await Promise.all([
-        adminAPI.settings.getSettings(),
+        readSettings(),
         adminAPI.payment.getConfig()
       ])
       opsMonitoringEnabled.value = settings.ops_monitoring_enabled ?? true

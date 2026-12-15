@@ -115,7 +115,7 @@ html[data-theme-color="ink"] .sources-console :is(.input, .select-trigger, .btn-
     background: var(--console-rail);
   }
 }
-/* Standard form controls are taller than navigation and inline actions. */
+/* Compact controls and toolbar filters share a baseline. */
 .sources-console :is(.btn, .input, button.select-trigger):where(:not(.rounded-full)) {
   border-radius: var(--console-radius-action);
   box-shadow: none;
@@ -124,7 +124,7 @@ html[data-theme-color="ink"] .sources-console :is(.input, .select-trigger, .btn-
 .sources-console .page-size-select .select-trigger { border-radius: var(--console-radius-control); }
 .sources-console .console-toolbar .date-picker-trigger,
 .sources-console :is(.layout-section-fixed, .console-toolbar) .btn:where(:not(.btn-sm, .btn-icon, .btn-md, .h-8, .h-9, .rounded-full)),
-.sources-console select.input:where(:not(.h-8, .h-9)) { min-height: 2.625rem; }
+.sources-console select.input:where(:not(.h-8, .h-9)) { min-height: var(--su-control-height); }
 @media (max-width: 767px) {
   .sources-console .sidebar-nav .sidebar-link { height: 44px; }
   .sources-console .group\/endpoint > code { overflow-wrap: anywhere; }
@@ -195,7 +195,9 @@ html:not(.dark) .sources-console [data-testid="profile-shell"] :is(.bg-white\/85
 .dark .sources-console .table-wrapper table tbody td.sticky-col { background-color: var(--console-surface); }
 .dark .sources-console .table-wrapper table tbody tr:hover td.sticky-col { background-color: var(--console-soft); }
 .dark .sources-console .table-wrapper tbody tr:has(input[type="checkbox"]:checked) .sticky-col { background-color: var(--console-selected); }
-.dark .sources-console .table-wrapper .sticky-col-right button.text-gray-500 { color: var(--console-muted); }
+.dark .sources-console :is(.table-card-actions, .table-wrapper .sticky-col-right) button.text-gray-500:not(:hover, :focus-visible) {
+  color: var(--console-muted);
+}
 .sources-console .sidebar-nav .sidebar-link-collapsed { justify-content: center; padding: 0; gap: 0; }
 .sources-console .sidebar-nav:has(.sidebar-link-collapsed) .console-section + .console-section {
   border-top: 1px solid var(--console-line);

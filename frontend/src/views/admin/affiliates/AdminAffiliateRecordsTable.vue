@@ -2,30 +2,46 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="relative w-full md:w-80">
-            <Icon name="search" size="md" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input v-model="filters.search" type="text" class="input pl-10" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
-          </div>
-          <input v-model="filters.start_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" />
-          <input v-model="filters.end_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
-          <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
-          <button
-            v-if="props.type === 'transfers'"
-            type="button"
-            class="btn btn-primary ml-auto"
-            data-test="affiliate-withdraw-open"
-            @click="withdrawDialog = true"
-          >
-            {{ t('admin.affiliates.withdraw.button') }}
-          </button>
-        </div>
+        <SourcesAdminListToolbar
+          v-model:search="filters.search"
+          :search-placeholder="t('admin.affiliates.records.searchPlaceholder')"
+          :loading="loading"
+          @search="reloadFromFirstPage"
+          @refresh="loadRecords"
+        >
+          <input
+            v-model="filters.start_at"
+            type="date"
+            class="input w-full min-w-0 sm:w-44"
+            :aria-label="t('admin.affiliates.records.startAt')"
+            :title="t('admin.affiliates.records.startAt')"
+            @change="reloadFromFirstPage"
+          />
+          <input
+            v-model="filters.end_at"
+            type="date"
+            class="input min-w-0 flex-1 sm:w-44 sm:flex-none"
+            :aria-label="t('admin.affiliates.records.endAt')"
+            :title="t('admin.affiliates.records.endAt')"
+            @change="reloadFromFirstPage"
+          />
+          <template v-if="props.type === 'transfers'" #actions>
+            <button
+              type="button"
+              class="btn btn-primary"
+              data-test="affiliate-withdraw-open"
+              @click="withdrawDialog = true"
+            >
+              {{ t('admin.affiliates.withdraw.button') }}
+            </button>
+          </template>
+        </SourcesAdminListToolbar>
       </template>
 
       <template #table>
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.affiliates.errors.loadFailed')" @retry="loadRecords" />
         <DataTable
+          v-show="!loadFailed"
           :columns="columns"
           :data="records"
           :loading="loading"
@@ -123,7 +139,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!loadFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -171,12 +187,14 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
+import { useSourcesAdminList } from '../useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import AffiliateOfflineWithdrawDialog from './AffiliateOfflineWithdrawDialog.vue'
 import type { Column } from '@/components/common/types'
@@ -195,7 +213,6 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
-const loading = ref(false)
 const records = ref<AffiliateRecord[]>([])
 const filters = reactive({ search: '', start_at: '', end_at: '' })
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
@@ -203,7 +220,6 @@ const overviewDialog = ref(false)
 const overviewLoading = ref(false)
 const selectedOverview = ref<AffiliateUserOverview | null>(null)
 const withdrawDialog = ref(false)
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 const columns = computed<Column[]>(() => {
   if (props.type === 'invites') {
@@ -292,23 +308,14 @@ async function fetchRecords(params: ListAffiliateRecordsParams): Promise<Paginat
   return affiliatesAPI.listTransferRecords(params)
 }
 
-async function loadRecords() {
-  loading.value = true
-  try {
-    const res = await fetchRecords(buildParams())
+const { loading, failed: loadFailed, load: loadRecords } = useSourcesAdminList({
+  request: () => fetchRecords(buildParams()),
+  apply(res) {
     records.value = res.items || []
     pagination.total = res.total || 0
-  } catch (error) {
-    appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
-  } finally {
-    loading.value = false
-  }
-}
-
-function debounceLoad() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => reloadFromFirstPage(), 300)
-}
+  },
+  onError: error => appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
+})
 
 function reloadFromFirstPage() {
   pagination.page = 1

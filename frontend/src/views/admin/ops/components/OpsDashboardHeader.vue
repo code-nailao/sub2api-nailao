@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import SourcesAdminRefreshButton from '@/components/admin/SourcesAdminRefreshButton.vue'
 import Select from '@/components/common/Select.vue'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
@@ -851,12 +852,12 @@ function handleToolbarRefresh() {
 </script>
 
 <template>
-  <div :class="['flex flex-col gap-4 rounded-3xl bg-white shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700', props.fullscreen ? 'p-8' : 'p-6']">
+  <div :class="['card flex min-w-0 flex-col gap-4', props.fullscreen ? 'p-4 sm:p-8' : 'p-4 sm:p-6']">
     <!-- Top Toolbar -->
-    <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 pb-4 dark:border-dark-700">
+    <div class="console-toolbar flex min-w-0 flex-wrap items-center justify-between gap-4 border-b border-gray-100 pb-4 dark:border-dark-700">
       <div>
         <h1 class="flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
-          <svg class="h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg class="h-6 w-6 text-[var(--console-active-icon)]" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path
               stroke-linecap="round"
               stroke-linejoin="round"
@@ -867,7 +868,7 @@ function handleToolbarRefresh() {
           {{ t('admin.ops.title') }}
         </h1>
 
-        <div v-if="!props.fullscreen" class="mt-1 flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+        <div v-if="!props.fullscreen" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--console-muted)]">
           <span class="flex items-center gap-1.5" :title="props.loading ? t('admin.ops.loadingText') : t('admin.ops.ready')">
             <span class="relative flex h-2 w-2">
               <span class="relative inline-flex h-2 w-2 rounded-full" :class="props.loading ? 'bg-gray-400' : 'bg-green-500'"></span>
@@ -885,13 +886,13 @@ function handleToolbarRefresh() {
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <template v-if="!props.fullscreen">
           <Select
             :model-value="platform"
             :options="platformOptions"
             :aria-label="t('admin.ops.errorLog.platform')"
-            class="w-full sm:w-[160px]"
+            class="min-w-0 flex-1 sm:w-40 sm:flex-none"
             @update:model-value="handlePlatformChange"
           />
 
@@ -899,7 +900,7 @@ function handleToolbarRefresh() {
             :model-value="groupId"
             :options="groupOptions"
             :aria-label="t('admin.ops.errorLog.group')"
-            class="w-full sm:w-[160px]"
+            class="min-w-0 flex-1 sm:w-40 sm:flex-none"
             @update:model-value="handleGroupChange"
           />
 
@@ -908,6 +909,7 @@ function handleToolbarRefresh() {
           <Select
             :model-value="timeRange"
             :options="timeRangeOptions"
+            :aria-label="t('admin.dashboard.timeRange')"
             class="relative w-full sm:w-[150px]"
             @update:model-value="handleTimeRangeChange"
           />
@@ -921,23 +923,7 @@ function handleToolbarRefresh() {
           @update:model-value="handleQueryModeChange"
         />
 
-        <button
-          v-if="!props.fullscreen"
-          type="button"
-          class="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-400 dark:hover:bg-dark-600"
-          :disabled="loading"
-          :title="t('common.refresh')"
-          @click="handleToolbarRefresh"
-        >
-          <svg class="h-4 w-4" :class="{ 'animate-spin': loading }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-        </button>
+        <SourcesAdminRefreshButton v-if="!props.fullscreen" :loading="loading" @refresh="handleToolbarRefresh" />
 
         <div v-if="!props.fullscreen" class="mx-1 hidden h-4 w-[1px] bg-gray-200 dark:bg-dark-700 sm:block"></div>
 
@@ -945,7 +931,8 @@ function handleToolbarRefresh() {
         <button
           v-if="!props.fullscreen"
           type="button"
-          class="flex h-8 items-center gap-1.5 rounded-lg bg-blue-100 px-3 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:hover:bg-blue-900/50"
+          class="btn btn-secondary px-2 sm:px-3"
+          :aria-label="t('admin.ops.alertRules.title')"
           :title="t('admin.ops.alertRules.title')"
           @click="emit('openAlertRules')"
         >
@@ -959,7 +946,8 @@ function handleToolbarRefresh() {
         <button
           v-if="!props.fullscreen"
           type="button"
-          class="flex h-8 items-center gap-1.5 rounded-lg bg-gray-100 px-3 text-xs font-bold text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600"
+          class="btn btn-secondary px-2 sm:px-3"
+          :aria-label="t('admin.ops.settings.title')"
           :title="t('admin.ops.settings.title')"
           @click="emit('openSettings')"
         >
@@ -974,7 +962,8 @@ function handleToolbarRefresh() {
         <button
           v-if="!props.fullscreen"
           type="button"
-          class="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600"
+          class="btn btn-secondary size-[var(--su-control-height)] p-0"
+          :aria-label="t('admin.ops.fullscreen.enter')"
           :title="t('admin.ops.fullscreen.enter')"
           @click="emit('enterFullscreen')"
         >

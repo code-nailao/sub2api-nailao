@@ -64,6 +64,39 @@ describe.each(charts)('$name distribution', ({ component, props }) => {
     expect(wrapper.getComponent(Doughnut).props('data').datasets[0].data).toEqual([stats.actual_cost])
   })
 
+  it('keeps long labels, exact small costs and percentages readable until the plot is replaced', async () => {
+    const wrapper = mount(component, { props: { ...props, metric: 'actual_cost', showAccountCost: false } })
+    const plot = wrapper.getComponent(Doughnut)
+    const { plugins, cutout, maintainAspectRatio } = plot.props('options')
+    const dataset = plot.props('data').datasets[0]
+    expect(cutout).toBe('62%')
+    expect(maintainAspectRatio).toBe(false)
+    expect(plugins.legend.display).toBe(false)
+    expect(plot.attributes('aria-label')).toBe(wrapper.get('h3').text())
+    expect(wrapper.get('.distribution-swatch').attributes('aria-hidden')).toBe('true')
+    const color = document.createElement('span').style
+    color.backgroundColor = dataset.backgroundColor[0]
+    expect(wrapper.get<HTMLElement>('.distribution-swatch').element.style.backgroundColor).toBe(color.backgroundColor)
+
+    const { callbacks, external } = plugins.tooltip
+    const text = callbacks.label({ label: longName, raw: stats.actual_cost, dataset })
+    expect(text).toBe(`${longName}: $0.0023 (100.0%)`)
+    expect(callbacks.label({ label: longName, raw: 0, dataset: { data: [0] } }))
+      .toBe(`${longName}: $0.0000 (0.0%)`)
+    external({ tooltip: { opacity: 1, body: [{ lines: [text] }] } })
+    await flushPromises()
+    expect(wrapper.get('[role="tooltip"]').text()).toBe(text)
+    external({ tooltip: { opacity: 0 } })
+    await flushPromises()
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    external({ tooltip: { opacity: 1, body: [{ lines: [text] }] } })
+    await wrapper.setProps({ loading: true })
+    expect(wrapper.find('.distribution-placeholder').exists()).toBe(true)
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps the admin cost between actual and standard and expands across all six columns', async () => {
     getUserBreakdown.mockResolvedValueOnce({ users: [] })
     const wrapper = mount(component, { props: { ...props, showAccountCost: true } })

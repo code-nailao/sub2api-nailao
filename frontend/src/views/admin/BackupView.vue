@@ -176,8 +176,8 @@
       </div>
 
       <!-- Backup Operations -->
-      <div class="card p-6">
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="card min-w-0 p-4 sm:p-6">
+        <div class="console-toolbar mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 class="text-base font-semibold text-gray-900 dark:text-white">
               {{ t('admin.backup.operations.title') }}
@@ -188,8 +188,8 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <div class="flex items-center gap-1">
-              <label class="text-xs text-gray-600 dark:text-gray-400">{{ t('admin.backup.operations.expireDays') }}</label>
-              <input v-model.number="manualExpireDays" type="number" min="0" class="input w-20 text-xs" />
+              <label for="backup-expiry" class="text-xs text-gray-600 dark:text-gray-400">{{ t('admin.backup.operations.expireDays') }}</label>
+              <input id="backup-expiry" v-model.number="manualExpireDays" type="number" min="0" class="input w-20 text-xs" />
             </div>
             <button type="button" class="btn btn-primary btn-sm" :disabled="creatingBackup" @click="createBackup">
               {{ creatingBackup ? t('admin.backup.operations.backing') : t('admin.backup.operations.createBackup') }}
@@ -200,8 +200,13 @@
           </div>
         </div>
 
-        <div class="overflow-x-auto">
-          <table class="w-full min-w-[800px] text-sm">
+        <SourcesAdminLoadError
+          v-if="backupsFailed"
+          :message="t('admin.dashboard.sectionLoadFailed', { section: t('admin.backup.operations.title') })"
+          @retry="loadBackups"
+        />
+        <div v-if="!backupsFailed || backups.length" class="overflow-x-auto">
+          <table class="w-full min-w-[800px] text-sm" :aria-busy="loadingBackups">
             <thead>
               <tr class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-dark-700 dark:text-gray-400">
                 <th class="py-2 pr-4">ID</th>
@@ -276,7 +281,7 @@
               </tr>
               <tr v-if="backups.length === 0">
                 <td colspan="9" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                  {{ t('admin.backup.empty') }}
+                  {{ loadingBackups ? t('common.loading') : t('admin.backup.empty') }}
                 </td>
               </tr>
             </tbody>
@@ -428,6 +433,8 @@ import type {
 } from '@/api/admin/backup'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import BackupArchiveSettings from '@/components/admin/BackupArchiveSettings.vue'
 
 const { t } = useI18n()
@@ -526,7 +533,6 @@ const retentionPreview = computed(() => {
 
 // Backups
 const backups = ref<BackupRecord[]>([])
-const loadingBackups = ref(false)
 const creatingBackup = ref(false)
 const restoringId = ref('')
 const manualExpireDays = ref(14)
@@ -788,17 +794,13 @@ async function saveSchedule() {
   }
 }
 
-async function loadBackups() {
-  loadingBackups.value = true
-  try {
-    const result = await adminAPI.backup.listBackups()
+const { loading: loadingBackups, failed: backupsFailed, load: loadBackups } = useSourcesAdminList({
+  request: () => adminAPI.backup.listBackups(),
+  apply(result) {
     backups.value = result.items || []
-  } catch (error) {
-    appStore.showError((error as { message?: string })?.message || t('errors.networkError'))
-  } finally {
-    loadingBackups.value = false
-  }
-}
+  },
+  onError: error => appStore.showError((error as { message?: string })?.message || t('errors.networkError'))
+})
 
 async function createBackup() {
   creatingBackup.value = true

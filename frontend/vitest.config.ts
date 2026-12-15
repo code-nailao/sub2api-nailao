@@ -1,9 +1,11 @@
+import ui from '@nuxt/ui/vite'
+import { sourcesStyleReferences, sourcesUiOptions } from '../extensions/sources-ui/build.mjs'
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
 import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), sourcesStyleReferences(), ui(sourcesUiOptions(true))],
   resolve: {
     dedupe: ['vue'],
     alias: {

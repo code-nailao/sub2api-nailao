@@ -149,8 +149,9 @@ const usageLog = {
   native_compaction_v2: false,
 }
 
-function mountUsageView() {
+function mountUsageView(attachTo?: HTMLElement) {
   return mount(UsageView, {
+    attachTo,
     global: {
       stubs: {
         AppLayout: simpleStub,
@@ -303,6 +304,8 @@ describe('user UsageView', () => {
     ])
     expect(wrapper.findAll('.grid.lg\\:grid-cols-2')).toHaveLength(2)
     expect(wrapper.findAllComponents(Select).every(control => control.isVisible())).toBe(true)
+    const filters = wrapper.findAllComponents(Select).filter(control => control.props('modelValue') === undefined)
+    expect(filters.map(control => control.props('placeholder'))).toEqual(['All API Keys', 'All models', 'All groups', 'All types'])
     expect(wrapper.get('.tab-active').text()).toBe('Usage records')
     expect(listMyErrorRequests).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -391,6 +394,29 @@ describe('user UsageView', () => {
     }
   })
 
+  it('keeps column choices on screen and returns focus to the trigger on Escape', async () => {
+    const wrapper = mountUsageView(document.body)
+    try {
+      await flushPromises()
+      const settings = wrapper.get('[data-testid="usage-column-settings"]')
+      vi.spyOn(settings.element.parentElement!, 'getBoundingClientRect')
+        .mockReturnValue(new DOMRect(4, window.innerHeight - 60, 42, 42))
+      await settings.trigger('click')
+      const panel = wrapper.get<HTMLElement>('[role="group"][aria-label="Columns"]')
+      expect(panel.element.style.bottom).not.toBe('')
+      expect(parseFloat(panel.element.style.left)).toBeGreaterThanOrEqual(0)
+      const choice = panel.get<HTMLButtonElement>('[data-testid="usage-column-toggle-model"]')
+      expect(choice.attributes('aria-pressed')).toBe('true')
+      choice.element.focus()
+      await choice.trigger('keydown', { key: 'Escape' })
+      expect(settings.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(settings.element)
+      expect(query).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('honors saved column preferences independently for usage and error records', async () => {
     const usageKey = 'user-usage-hidden-columns'
     const errorKey = 'user-usage-error-hidden-columns'
@@ -405,7 +431,10 @@ describe('user UsageView', () => {
       expect(columns().slice(-2)).toEqual(['created_at', 'user_agent'])
       const settings = wrapper.get('[data-testid="usage-column-settings"]')
       await settings.trigger('click')
-      await wrapper.get('[data-testid="usage-column-toggle-cache_hit_rate"]').trigger('click')
+      const cacheColumn = wrapper.get('[data-testid="usage-column-toggle-cache_hit_rate"]')
+      expect(cacheColumn.attributes('aria-pressed')).toBe('false')
+      await cacheColumn.trigger('click')
+      expect(cacheColumn.attributes('aria-pressed')).toBe('true')
       expect(columns().slice(-4)).toEqual(['latency', 'cache_hit_rate', 'created_at', 'user_agent'])
       expect(localStorage.getItem(usageKey)).toBe(JSON.stringify(['endpoint']))
       await wrapper.findAll('.tab')[1].trigger('click')

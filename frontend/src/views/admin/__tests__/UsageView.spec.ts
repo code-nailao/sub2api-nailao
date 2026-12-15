@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import UsageView from '../UsageView.vue'
 
 const { list, exportList, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite } = vi.hoisted(() => {
@@ -375,6 +376,28 @@ describe('admin UsageView charts', () => {
     vi.useRealTimers()
   })
 
+  it('keeps existing stats on a refresh failure and retries only the failed summary', async () => {
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    const summary = wrapper.getComponent({ name: 'UsageStatsCards' })
+    const previous = summary.props('stats')
+    getStats.mockRejectedValueOnce(new Error('summary unavailable'))
+    wrapper.vm.refreshData()
+    await flushPromises()
+    expect(summary.props('stats')).toBe(previous)
+    expect(wrapper.get('[role="alert"]').text()).toBe('admin.dashboard.sectionRefreshFailed')
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    await flushPromises()
+    expect(getStats).toHaveBeenCalledTimes(3)
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ nocache: 1 }))
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+    expect(getModelStats).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows loading throughout the initial delay and only shows empty charts after the snapshot arrives', async () => {
     const wrapper = mountRouteFilteredUsageView()
     const groups = wrapper.getComponent({ name: 'GroupDistributionChart' })
@@ -745,6 +768,42 @@ describe('admin UsageView errors tab filter forwarding', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('retries only the visible failed list and ignores stale errors after a filter change', async () => {
+    list.mockRejectedValueOnce(new Error('temporarily unavailable'))
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('admin.usage.failedToLoad')
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(getStats).toHaveBeenCalledTimes(1)
+    expect(listErrorLogs).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    let reject!: (reason: Error) => void
+    listErrorLogs.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    const tabs = wrapper.findAll('[data-testid="usage-detail-tab"]')
+    await tabs[1].trigger('click')
+    await tabs[0].trigger('click')
+    wrapper.getComponent(UsageFiltersStub).vm.$emit('change')
+    await flushPromises()
+    reject(new Error('obsolete'))
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    listErrorLogs.mockRejectedValueOnce(new Error('unavailable'))
+    await tabs[1].trigger('click')
+    await flushPromises()
+    expect(tabs[1].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[role="alert"]').text()).toBe('usage.errors.failedToLoad')
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    await flushPromises()
+    expect(listErrorLogs).toHaveBeenCalledTimes(3)
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {

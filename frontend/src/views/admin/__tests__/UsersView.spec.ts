@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+import { routeLocationKey, START_LOCATION } from 'vue-router'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import type { AdminUser } from '@/types'
 import UsersView from '../UsersView.vue'
 
@@ -8,6 +10,7 @@ const {
   listUsers,
   toggleStatus,
   deleteUser,
+  batchUpdateLimits,
   showError,
   showSuccess,
   getAllGroups,
@@ -18,6 +21,7 @@ const {
   listUsers: vi.fn(),
   toggleStatus: vi.fn(),
   deleteUser: vi.fn(),
+  batchUpdateLimits: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
   getAllGroups: vi.fn(),
@@ -31,7 +35,8 @@ vi.mock('@/api/admin', () => ({
     users: {
       list: listUsers,
       toggleStatus,
-      delete: deleteUser
+      delete: deleteUser,
+      batchUpdateLimits
     },
     groups: {
       getAll: getAllGroups
@@ -131,7 +136,9 @@ const BulkEditUserModalStub = {
 }
 
 const mountBulkDeleteView = () => mount(UsersView, {
+  attachTo: document.body,
   global: {
+    provide: { [routeLocationKey]: START_LOCATION },
     stubs: {
       AppLayout: { template: '<div><slot /></div>' },
       TablePageLayout: {
@@ -155,7 +162,10 @@ const mountBulkDeleteView = () => mount(UsersView, {
       UserConcurrencyCell: true,
       UserCreateModal: true,
       UserEditModal: true,
-      BulkEditUserModal: true,
+      BaseDialog: {
+        props: ['show'],
+        template: '<div v-if="show"><slot /><slot name="footer" /></div>'
+      },
       UserPlatformQuotaModal: true,
       UserApiKeysModal: true,
       UserAllowedGroupsModal: true,
@@ -185,6 +195,7 @@ describe('admin UsersView', () => {
     listUsers.mockReset()
     toggleStatus.mockReset()
     deleteUser.mockReset()
+    batchUpdateLimits.mockReset().mockResolvedValue({ affected: 1 })
     showError.mockReset()
     showSuccess.mockReset()
     getAllGroups.mockReset()
@@ -224,6 +235,159 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-test="bulk-delete-users"]').exists()).toBe(false)
     expect(deleteUser).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  describe('bulk actions when a user search fails', () => {
+    let wrapper: ReturnType<typeof mountBulkDeleteView>
+    const search = () => wrapper.get<HTMLInputElement>('input[placeholder="admin.users.searchUsers"]')
+    const retry = () => wrapper.getComponent(SourcesAdminLoadError).get<HTMLButtonElement>('button')
+    const remove = () => wrapper.get<HTMLButtonElement>('[data-test="bulk-delete-users"]')
+    const edit = () => wrapper.get<HTMLButtonElement>('[data-test="bulk-edit-limits"]')
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      wrapper = mountBulkDeleteView()
+      await flushPromises()
+      await wrapper.get('[data-test="select-42"]').trigger('click')
+      listUsers.mockRejectedValueOnce(new Error('unavailable'))
+    })
+
+    afterEach(() => {
+      wrapper.unmount()
+      vi.restoreAllMocks()
+    })
+
+    async function finishFailedSearch() {
+      await vi.advanceTimersByTimeAsync(300)
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toBe('admin.users.failedToLoad')
+      expect(wrapper.get('[data-test="select-42"]').isVisible()).toBe(false)
+    }
+
+    it('blocks clicks and keyboard focus through retry, then restores the selection', async () => {
+      await search().setValue('changed')
+      await finishFailedSearch()
+      const retryButton = retry().element
+      retryButton.focus()
+      for (const button of [remove().element, edit().element]) {
+        expect(button.disabled).toBe(true)
+        button.focus()
+        expect(document.activeElement).toBe(retryButton)
+        // Also cover a queued activation delivered after the button was disabled.
+        button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+      }
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-test="delete-dialog"]').exists()).toBe(false)
+      expect(wrapper.find('#bulk-edit-user-limits-form').exists()).toBe(false)
+      expect(deleteUser).not.toHaveBeenCalled()
+      expect(batchUpdateLimits).not.toHaveBeenCalled()
+
+      let finish!: () => void
+      listUsers.mockReturnValueOnce(new Promise(resolve => {
+        finish = () => resolve({
+          items: [createAdminUser(), createAdminUser({ id: 43, role: 'admin' })], total: 2, pages: 1
+        })
+      }))
+      await retry().trigger('click')
+      expect(listUsers.mock.lastCall?.[2].search).toBe('changed')
+      expect(remove().element.disabled).toBe(true)
+      expect(edit().element.disabled).toBe(true)
+      finish()
+      await flushPromises()
+      expect(wrapper.get('[data-test="select-42"]').isVisible()).toBe(true)
+      expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('42')
+      expect(wrapper.get('[data-test="actions-43"]').text()).not.toContain('admin.users.disable')
+      expect(remove().element.disabled).toBe(false)
+      expect(edit().element.disabled).toBe(false)
+      await remove().trigger('click')
+      expect(wrapper.get('[data-test="delete-dialog"]').text()).toContain('admin.users.bulkDelete.confirm:1')
+      expect(deleteUser).not.toHaveBeenCalled()
+    })
+
+    it('invalidates an open delete confirmation and keeps clear and retry accessible', async () => {
+      await search().setValue('changed')
+      await remove().trigger('click')
+      const pendingConfirm = wrapper.get('[data-test="confirm-delete"]')
+      await finishFailedSearch()
+      expect(wrapper.find('[data-test="delete-dialog"]').exists()).toBe(false)
+      await pendingConfirm.trigger('click')
+      await flushPromises()
+      expect(deleteUser).not.toHaveBeenCalled()
+      expect(listUsers).toHaveBeenCalledTimes(2)
+      await wrapper.get('[data-test="clear-user-selection"]').trigger('click')
+      expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
+      expect(wrapper.find('[data-test="bulk-delete-users"]').exists()).toBe(false)
+      await retry().trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
+      expect(wrapper.find('[data-test="delete-dialog"]').exists()).toBe(false)
+    })
+
+    it('prevents a pending limits form submission and does not reopen the form on retry', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+      await search().setValue('changed')
+      await edit().trigger('click')
+      const form = wrapper.get('#bulk-edit-user-limits-form')
+      await form.get('[data-test="enable-concurrency"]').trigger('click')
+      await form.get('[data-test="concurrency-input"]').setValue('3')
+      expect(wrapper.get('[data-test="submit"]').attributes('disabled')).toBeUndefined()
+      await finishFailedSearch()
+      await form.trigger('submit')
+      expect(batchUpdateLimits).not.toHaveBeenCalled()
+      expect(confirm).not.toHaveBeenCalled()
+      expect(wrapper.find('#bulk-edit-user-limits-form').exists()).toBe(false)
+      await retry().trigger('click')
+      await flushPromises()
+      expect(wrapper.find('#bulk-edit-user-limits-form').exists()).toBe(false)
+      expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('42')
+    })
+
+    it('does not unlock the selection on stale or canceled retry responses', async () => {
+      await search().setValue('first')
+      await finishFailedSearch()
+      let finish!: () => void
+      listUsers.mockReturnValueOnce(new Promise(resolve => {
+        finish = () => resolve({ items: [createAdminUser()], total: 1, pages: 1 })
+      }))
+      await retry().trigger('click')
+      const signal = listUsers.mock.lastCall?.[3].signal
+      listUsers.mockRejectedValueOnce(new Error('still unavailable'))
+      await search().setValue('second')
+      await finishFailedSearch()
+      expect(signal.aborted).toBe(true)
+      finish()
+      await flushPromises()
+      expect(remove().element.disabled).toBe(true)
+      listUsers.mockRejectedValueOnce({ code: 'ERR_CANCELED' })
+      await retry().trigger('click')
+      await flushPromises()
+      expect(retry().element.disabled).toBe(false)
+      expect(remove().element.disabled).toBe(true)
+      expect(edit().element.disabled).toBe(true)
+      expect(showError).toHaveBeenCalledTimes(2)
+    })
+
+    it('searches only committed IME text and does not treat candidate confirmation as an action', async () => {
+      const input = search().element
+      input.focus()
+      input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      input.value = 'xin'
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+      await vi.advanceTimersByTimeAsync(350)
+      expect(listUsers).toHaveBeenCalledTimes(1)
+      input.value = '新'
+      input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }))
+      input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+      await finishFailedSearch()
+      expect(document.activeElement).toBe(input)
+      expect(listUsers).toHaveBeenCalledTimes(2)
+      expect(listUsers.mock.lastCall?.[2].search).toBe('新')
+      expect(remove().element.disabled).toBe(true)
+      expect(edit().element.disabled).toBe(true)
+      expect(deleteUser).not.toHaveBeenCalled()
+      expect(batchUpdateLimits).not.toHaveBeenCalled()
+    })
   })
 
   it('cancels bulk deletion without deleting or clearing selected users', async () => {

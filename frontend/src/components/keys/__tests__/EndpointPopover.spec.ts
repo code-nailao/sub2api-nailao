@@ -66,4 +66,49 @@ describe('EndpointPopover', () => {
     expect(wrapper.text()).toContain('已复制到剪贴板')
     expect(wrapper.find('button[aria-label="已复制到剪贴板"]').exists()).toBe(true)
   })
+
+  it.each([
+    { key: 'Enter', keyCode: 13, isComposing: true },
+    { key: 'Enter', keyCode: 229, isComposing: false },
+    { key: ' ', keyCode: 229, isComposing: false },
+  ])('leaves IME keys to the input method without copying ($key, $keyCode)', async init => {
+    const wrapper = mount(EndpointPopover, {
+      props: { apiBaseUrl: 'https://example.test/v1', customEndpoints: [] },
+    })
+    try {
+      const url = wrapper.get('[role="button"]')
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })
+      url.element.dispatchEvent(event)
+      expect(copyToClipboard).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(false)
+      await url.trigger('keydown', { key: init.key })
+      expect(copyToClipboard).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps keyboard copy feedback on the most recent endpoint if a prior copy completes late', async () => {
+    let finish!: (success: boolean) => void
+    copyToClipboard.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve }))
+    const wrapper = mount(EndpointPopover, {
+      props: {
+        apiBaseUrl: 'https://example.test/v1',
+        customEndpoints: [{ name: '备用', endpoint: 'https://other.example.test', description: '说明' }],
+      },
+    })
+    const urls = wrapper.findAll('[role="button"]')
+    await urls[0].trigger('keydown', { key: 'Enter' })
+    await urls[1].trigger('keydown', { key: ' ' })
+    await flushPromises()
+    finish(true)
+    await flushPromises()
+    expect(copyToClipboard).toHaveBeenNthCalledWith(1, 'https://example.test/v1', '已复制')
+    expect(copyToClipboard).toHaveBeenNthCalledWith(2, 'https://other.example.test', '已复制')
+    const hints = wrapper.findAll('[role="tooltip"]')
+    expect(hints[0].text()).toContain('点击可复制此端点')
+    expect(hints[1].text()).toContain('已复制到剪贴板')
+    expect(urls[1].attributes('aria-describedby')).toBe(hints[1].attributes('id'))
+    wrapper.unmount()
+  })
 })

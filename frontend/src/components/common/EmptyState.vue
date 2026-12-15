@@ -1,60 +1,45 @@
 <template>
-  <div class="empty-state">
-    <!-- Icon -->
-    <div
-      class="mb-5 flex h-20 w-20 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
-    >
-      <slot name="icon">
-        <component v-if="icon" :is="icon" class="empty-state-icon h-10 w-10" aria-hidden="true" />
-        <svg
-          v-else
-          class="empty-state-icon h-10 w-10"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          stroke-width="1.5"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"
-          />
-        </svg>
-      </slot>
-    </div>
-
-    <!-- Title -->
-    <h3 class="empty-state-title">
-      {{ displayTitle }}
-    </h3>
-
-    <!-- Description -->
-    <p class="empty-state-description">
-      {{ description }}
-    </p>
-
-    <!-- Action -->
-    <div v-if="actionText || $slots.action" class="mt-6">
+  <UEmpty
+    :as="{ title: 'h3' }"
+    :title="displayTitle"
+    :description="description"
+    variant="naked"
+    class="empty-state gap-6 px-4 py-12 sm:px-4 sm:py-12 lg:px-4 lg:py-12"
+    :ui="{
+      header: 'gap-0',
+      title: 'empty-state-title text-lg',
+      description: 'empty-state-description'
+    }"
+  >
+    <template #leading>
+      <div class="mb-5 flex size-20 items-center justify-center rounded-[var(--su-panel-radius)] bg-elevated">
+        <slot name="icon">
+          <component v-if="icon" :is="icon" class="empty-state-icon mb-0 size-10 text-muted" aria-hidden="true" />
+          <Icon v-else name="inbox" size="xl" class="empty-state-icon mb-0 size-10 text-muted" aria-hidden="true" />
+        </slot>
+      </div>
+    </template>
+    <template v-if="actionText || $slots.action" #actions>
       <slot name="action">
-        <component
-          :is="actionTo ? 'RouterLink' : 'button'"
+        <UButton
           v-if="actionText"
+          type="button"
           :to="actionTo"
           @click="!actionTo && $emit('action')"
-          class="btn btn-primary"
         >
-          <Icon v-if="actionIcon" name="plus" size="md" class="mr-2" />
+          <Icon v-if="actionIcon" name="plus" size="md" aria-hidden="true" />
           {{ actionText }}
-        </component>
+        </UButton>
       </slot>
-    </div>
-  </div>
+    </template>
+  </UEmpty>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { Component } from 'vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UEmpty from '@nuxt/ui/components/Empty.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()

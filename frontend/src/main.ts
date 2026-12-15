@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { installSourcesUi } from './features/sources/ui'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
@@ -51,6 +52,7 @@ async function bootstrap() {
 
   app.use(router)
   app.use(i18n)
+  installSourcesUi(app)
 
   // 等待路由器完成初始导航后再挂载，避免竞态条件导致的空白渲染
   await router.isReady()

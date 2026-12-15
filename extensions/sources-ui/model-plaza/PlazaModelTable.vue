@@ -1,5 +1,5 @@
 <template>
-  <div class="model-table">
+  <div class="model-table" role="region" :aria-label="t('modelPlaza.table.paidPrice')" tabindex="0">
     <table class="block w-full table-auto border-collapse text-sm tabular-nums md:table md:min-w-[980px]">
       <colgroup class="hidden md:table-column-group">
         <col class="w-[24%]" />
@@ -11,41 +11,42 @@
         <col v-if="showGroups" class="w-[14%]" />
       </colgroup>
       <thead class="hidden md:table-header-group">
-        <tr class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-dark-400">
-          <th rowspan="2" class="border-r border-gray-100 py-2.5 pl-5 pr-4 text-left align-middle dark:border-dark-700/60">
+        <tr class="text-xs font-semibold uppercase tracking-wider text-muted">
+          <th scope="col" rowspan="2" class="border-r border-default py-2.5 pl-5 pr-4 text-left align-middle">
             {{ t('modelPlaza.table.model') }}
           </th>
-          <th colspan="4" class="pt-2 text-center">
-            <div class="border-b border-gray-200 pb-2 dark:border-dark-700">
+          <th scope="colgroup" colspan="4" class="pt-2 text-center">
+            <div class="border-b border-default pb-2">
               {{ t('modelPlaza.table.paidPrice') }}
-              <span class="ml-1 font-normal normal-case text-gray-400 dark:text-dark-500">{{ tableUnit }}</span>
+              <span class="ml-1 font-normal normal-case text-muted">{{ tableUnit }}</span>
             </div>
           </th>
-          <th rowspan="2" class="border-l border-gray-100 py-2.5 text-center align-middle dark:border-dark-700/60">
+          <th scope="col" rowspan="2" class="border-l border-default py-2.5 text-center align-middle">
             {{ t('modelPlaza.table.rate') }}
           </th>
-          <th v-if="showGroups" rowspan="2" class="border-l border-gray-100 py-2.5 pl-4 pr-5 text-left align-middle dark:border-dark-700/60">
+          <th v-if="showGroups" rowspan="2" class="border-l border-default py-2.5 pl-4 pr-5 text-left align-middle">
             {{ t('modelPlaza.table.groups') }}
           </th>
         </tr>
-        <tr class="border-b border-gray-200 text-center text-[11px] font-medium leading-4 tracking-wide text-gray-400 dark:border-dark-700 dark:text-dark-500">
-          <th v-for="column in tokenColumns" :key="column.priceKey" class="px-3 py-2 font-medium">{{ t(column.labelKey) }}</th>
+        <tr class="border-b border-default text-center text-[11px] font-medium leading-4 tracking-wide text-muted">
+          <th v-for="column in tokenColumns" scope="col" :key="column.priceKey" class="px-3 py-2 font-medium">{{ t(column.labelKey) }}</th>
         </tr>
       </thead>
       <tbody class="block md:table-row-group">
         <tr
           v-for="row in sortedRows"
           :key="row.key"
-          class="model-row border-b border-gray-100 align-top transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
+          class="model-row border-b border-default align-top transition-colors last:border-b-0 hover:bg-muted"
         >
           <!-- 模型名与徽章 -->
-          <td class="col-span-full border-r border-gray-100 py-3 pl-5 pr-4 dark:border-dark-700/60">
+          <td class="col-span-full border-r border-default py-3 pl-5 pr-4">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="inline-flex min-w-0 items-center gap-1 max-md:w-full max-md:justify-between">
-                <span class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ row.name }}</span>
+                <span class="min-w-0 break-words font-medium text-highlighted">{{ row.name }}</span>
                 <button
                   type="button"
-                  class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-700 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:bg-primary-500/10 dark:text-primary-300 dark:hover:bg-dark-700 dark:hover:text-primary-400 md:h-6 md:w-6 md:rounded md:bg-transparent md:text-gray-400 md:dark:bg-transparent md:dark:text-dark-500"
+                  data-copy-model
+                  class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-700 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:bg-primary-500/10 dark:text-primary-300 dark:hover:bg-dark-700 dark:hover:text-primary-400 md:h-8 md:w-8 md:rounded-md md:bg-transparent md:text-muted md:dark:bg-transparent"
                   :title="t('modelPlaza.table.copyModelId', { model: row.name })"
                   :aria-label="t('modelPlaza.table.copyModelId', { model: row.name })"
                   @click="emit('copy-model', row.name)"
@@ -55,7 +56,7 @@
                   </svg>
                 </button>
               </span>
-              <span v-if="isGroupMode" class="text-xs text-gray-500 dark:text-dark-400 md:hidden">{{ row.primary.group.name }}</span>
+              <span v-if="isGroupMode" class="text-xs text-muted md:hidden">{{ row.primary.group.name }}</span>
               <span
                 v-if="billingMode(row.primary.model) !== BILLING_MODE_TOKEN"
                 class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500 dark:bg-dark-700/70 dark:text-dark-300"
@@ -91,7 +92,7 @@
           <!-- token 计价：输入 / 输出 / 缓存写 / 缓存读，多档时每档一组 -->
           <template v-if="billingMode(row.primary.model) === BILLING_MODE_TOKEN">
             <td v-for="column in tokenColumns" :key="column.priceKey" class="px-3 py-3">
-              <span class="block text-xs text-gray-500 dark:text-dark-400 md:hidden">
+              <span class="block text-xs text-muted md:hidden">
                 <template v-if="column.priceKey.startsWith('cache_')">{{ t('modelPlaza.table.cache') }} </template>{{ t(column.labelKey) }}
               </span>
               <div
@@ -103,20 +104,20 @@
                   <span
                     v-if="line.label"
                     :class="{ 'md:hidden': column.priceKey !== 'input_price' }"
-                    class="mr-1 font-sans text-[11px] font-normal text-gray-400 dark:text-dark-500"
+                    class="mr-1 font-sans text-[11px] font-normal text-muted"
                   >{{ line.label }}</span>
-                  <span class="font-mono font-semibold text-gray-900 dark:text-gray-50">{{ line.paid }}</span>
+                  <span class="font-mono font-semibold text-highlighted">{{ line.paid }}</span>
                 </div>
                 <div
                   v-if="line.extra"
-                  class="whitespace-nowrap font-mono text-[10px] leading-4 text-gray-400 dark:text-dark-500"
+                  class="whitespace-nowrap font-mono text-[11px] leading-4 text-muted"
                 >
                   {{ line.extra }}
                 </div>
                 <div
                   v-if="line.official || line.officialExtra"
                   :title="officialHint(row)"
-                  class="whitespace-nowrap font-mono text-[10px] leading-4 text-gray-400 dark:text-dark-500"
+                  class="whitespace-nowrap font-mono text-[11px] leading-4 text-muted"
                 >
                   {{ t('modelPlaza.table.officialShort') }} {{ line.official }}
                   <span v-if="line.officialExtra" class="ml-1">{{ line.officialExtra }}</span>
@@ -128,13 +129,13 @@
           <!-- 按次 / 按张计费：价格合并到实付分区 -->
           <td v-else colspan="4" class="col-span-full px-3 py-3">
             <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span class="font-mono font-semibold text-gray-900 dark:text-gray-50">
+              <span class="font-mono font-semibold text-highlighted">
                 {{ paidRequestPrice(row.primary.model.pricing?.per_request_price ?? row.primary.model.pricing?.image_input_price, row.primary) }}
               </span>
-              <span class="text-xs text-gray-400 dark:text-dark-500">{{ perUnitSuffix(row.primary.model) }}</span>
+              <span class="text-xs text-muted">{{ perUnitSuffix(row.primary.model) }}</span>
               <span
                 v-if="showOfficial && row.official?.input_price != null"
-                class="font-mono text-[10px] text-gray-400 dark:text-dark-500"
+                class="font-mono text-[10px] text-muted"
               >
                 {{ t('modelPlaza.table.officialShort') }} {{ officialPrice(row.official.input_price, officialCurrency(row.official)) }}
                 <span class="font-sans">{{ t('modelPlaza.table.unitPerMillionNeutral') }}</span>
@@ -144,48 +145,49 @@
 
           <!-- 倍率（悬停给出「单价 × 倍率 = 实付」的算式） -->
           <td
-            class="col-span-full row-start-2 border-l border-gray-100 px-2 py-3 text-center align-top font-mono text-xs dark:border-dark-700/60 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-1"
+            class="col-span-full row-start-2 border-l border-default px-2 py-3 text-center align-top font-mono text-xs max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-1"
             :title="rateFormula(row)"
           >
-            <span class="mr-auto font-sans text-gray-500 dark:text-dark-400 md:hidden">
+            <span class="mr-auto font-sans text-muted md:hidden">
               {{ t('modelPlaza.table.paidPrice') }}
               <template v-if="billingMode(row.primary.model) === BILLING_MODE_TOKEN">{{ tableUnit }}</template>
             </span>
-            <span class="font-sans text-gray-500 dark:text-dark-400 md:hidden">{{ t('modelPlaza.table.rate') }}</span>
-            <div v-if="row.primary.personal" class="text-gray-400 line-through dark:text-dark-500">
+            <span class="font-sans text-muted md:hidden">{{ t('modelPlaza.table.rate') }}</span>
+            <div v-if="row.primary.personal" class="text-muted line-through">
               {{ row.primary.group.rate_multiplier }}x
             </div>
             <div class="font-bold text-primary-600 dark:text-primary-400">{{ offeringRate(row.primary) }}x</div>
-            <div v-if="!isGroupMode && row.offerings.length > 1 && hasComparableOfferings(row)" class="mt-0.5 font-sans text-[10px] font-normal text-gray-400 dark:text-dark-500">
+            <div v-if="!isGroupMode && row.offerings.length > 1 && hasComparableOfferings(row)" class="mt-0.5 font-sans text-[10px] font-normal text-muted">
               {{ t('modelPlaza.table.lowest') }}
             </div>
           </td>
 
           <!-- 可用分组：列出提供该模型的全部可见分组及各自倍率 -->
-          <td v-if="showGroups" class="col-span-full border-l border-gray-100 py-3 pl-4 pr-5 align-top dark:border-dark-700/60">
-            <details class="group relative">
-              <summary class="inline-flex cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-gray-500 transition-colors hover:text-primary-600 dark:text-dark-400 dark:hover:text-primary-400 max-md:min-h-11 max-md:w-full [&::-webkit-details-marker]:hidden">
-                <span class="shrink-0 md:hidden">{{ t('modelPlaza.table.groups') }}</span>
+          <td v-if="showGroups" class="col-span-full border-l border-default py-3 pl-4 pr-5 align-top">
+            <PlazaMenu inline-mobile>
+              <template #trigger>
+                <span class="sr-only">{{ row.name }}</span>
+                <span class="shrink-0 md:sr-only">{{ t('modelPlaza.table.groups') }}</span>
                 <span class="mr-auto min-w-0 text-primary-700 dark:text-primary-300 md:hidden">{{ row.primary.group.name }}</span>
                 <span class="shrink-0">{{ t('modelPlaza.table.groupCount', { count: row.offerings.length }) }}</span>
                 <svg class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" focusable="false" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
                 </svg>
-              </summary>
-              <div class="mt-1 rounded-xl border border-gray-200 bg-white p-2 dark:border-dark-700 dark:bg-dark-800 md:absolute md:right-0 md:z-20 md:w-64 md:shadow-lg">
+              </template>
+              <template #default="{ close }">
                 <button
                   v-for="offering in row.offerings"
                   :key="offering.group.id"
                   type="button"
-                  class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-gray-50 dark:hover:bg-dark-700/60 max-md:min-h-11"
+                  class="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs"
                   :title="t('modelPlaza.table.jumpToGroup', { group: offering.group.name })"
-                  @click="selectGroup($event, offering.group.id)"
+                  @click="close(false); selectGroup($event, offering.group.id)"
                 >
-                  <span class="min-w-0 text-gray-700 dark:text-dark-200 md:truncate">{{ offering.group.name }}</span>
+                  <span class="min-w-0">{{ offering.group.name }}</span>
                   <span class="shrink-0 font-mono font-semibold text-primary-600 dark:text-primary-400">{{ offeringRate(offering) }}x</span>
                 </button>
-              </div>
-            </details>
+              </template>
+            </PlazaMenu>
           </td>
         </tr>
       </tbody>
@@ -194,7 +196,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
+import PlazaMenu from './PlazaMenu.vue'
 import { translatePlazaTable, type PlazaTranslate } from './tableMessages'
 import {
   BILLING_MODE_IMAGE,
@@ -242,11 +245,11 @@ function t(key: string, values?: Record<string, string | number>): string {
   return (props.translate ?? translatePlazaTable)(key, values)
 }
 
-/** 选中分组后收起浮层。 */
 function selectGroup(event: MouseEvent, id: number) {
+  // The group column disappears after selection. Keep keyboard focus in the same row.
+  const row = (event.currentTarget as HTMLElement).closest('tr')
   emit('select-group', id)
-  const details = (event.currentTarget as HTMLElement)?.closest('details')
-  if (details) details.open = false
+  if (event.detail === 0) void nextTick(() => row?.querySelector<HTMLButtonElement>('[data-copy-model]')?.focus())
 }
 
 type PriceKey = 'input_price' | 'output_price' | 'cache_write_price' | 'cache_read_price'
@@ -393,6 +396,9 @@ function rateFormula(row: PlazaRow): string {
 </script>
 
 <style scoped>
+.model-table:focus-visible { outline-offset: -2px; }
+.model-row > td { overflow-wrap: anywhere; }
+.model-row:focus-within { background: var(--console-page); }
 @media (min-width: 768px) {
   .model-table { overflow-x: auto; }
 }

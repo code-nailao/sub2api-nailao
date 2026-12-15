@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 
 import KeyUsageView from '../KeyUsageView.vue'
 
@@ -12,6 +13,11 @@ const { showInfo, showSuccess, showError, fetchPublicSettings } = vi.hoisted(() 
 }))
 
 const messages: Record<string, string> = {
+  'keys.apiKey': 'API Key',
+  'keys.status.active': 'Active',
+  'common.view': 'View',
+  'dates.startDate': 'Start Date',
+  'dates.endDate': 'End Date',
   'keyUsage.title': 'API Key Usage',
   'keyUsage.subtitle': 'Usage status',
   'keyUsage.placeholder': 'sk-test',
@@ -176,6 +182,7 @@ describe('KeyUsageView daily detail', () => {
   it('renders daily usage detail rows after a successful query', async () => {
     const wrapper = mount(KeyUsageView, {
       global: {
+        provide: { [routeLocationKey]: START_LOCATION },
         stubs: {
           RouterLink: { template: '<a><slot /></a>' },
           LocaleSwitcher: true,
@@ -214,12 +221,74 @@ describe('KeyUsageView daily detail', () => {
     wrapper.unmount()
   })
 
+  it('shows the final quota percentage immediately when motion is reduced', async () => {
+    vi.mocked(window.matchMedia).mockImplementation(query => ({
+      matches: query === '(prefers-reduced-motion: reduce)'
+    } as MediaQueryList))
+    const wrapper = mount(KeyUsageView, {
+      global: {
+        provide: { [routeLocationKey]: START_LOCATION },
+        stubs: { RouterLink: { template: '<a><slot /></a>' }, LocaleSwitcher: true, Icon: true }
+      }
+    })
+    await wrapper.get('#usage-key').setValue('test-input')
+    await wrapper.get('#usage-key').trigger('keydown.enter')
+    await flushPromises()
+    expect(wrapper.text()).toContain('10%')
+    wrapper.unmount()
+  })
+
+  it('keeps visibility independent from queries and exposes the active date ranges', async () => {
+    const wrapper = mount(KeyUsageView, {
+      global: {
+        provide: { [routeLocationKey]: START_LOCATION },
+        stubs: { RouterLink: { template: '<a><slot /></a>' }, LocaleSwitcher: true, Icon: true }
+      }
+    })
+    const key = wrapper.get('#usage-key')
+    const toggle = wrapper.get('button[aria-controls="usage-key"]')
+    expect(key.attributes('type')).toBe('password')
+    expect(key.attributes('aria-label')).toBe('API Key')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    await key.setValue('test-input')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(key.attributes('type')).toBe('text')
+    expect(fetch).not.toHaveBeenCalled()
+    await wrapper.get('main button[aria-busy]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('main [role="status"]').text()).toContain('Active')
+    const dateRanges = wrapper.get('[aria-labelledby="usage-date-range"]')
+    expect(dateRanges.get('[aria-pressed="true"]').text()).toBe('Today')
+    await dateRanges.findAll('button')[3].trigger('click')
+    expect(dateRanges.get('[aria-pressed="true"]').text()).toBe('Custom')
+    expect(fetch).toHaveBeenCalledOnce()
+    const dateFields = wrapper.findAll('label')
+    expect(dateFields.map(label => label.text())).toEqual(['Start Date', 'End Date'])
+    await dateFields[0].get('input').setValue('2026-01-01')
+    await dateFields[1].get('input').setValue('2026-01-02')
+    await wrapper.findAll('button').find(button => button.text() === 'Apply')!.trigger('click')
+    await flushPromises()
+    expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain('start_date=2026-01-01&end_date=2026-01-02')
+    const detail = wrapper.get('[role="region"][aria-label="Daily Detail"]')
+    expect(detail.attributes('tabindex')).toBe('0')
+    expect(detail.findAll('th[scope="col"]')).toHaveLength(7)
+    const days = wrapper.get('[role="group"][aria-label="Daily Detail"]')
+    expect(days.get('[aria-pressed="true"]').text()).toBe('30 Days')
+    await days.findAll('button')[2].trigger('click')
+    await flushPromises()
+    expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain('days=90')
+    expect(wrapper.get('[role="group"][aria-label="Daily Detail"] [aria-pressed="true"]').text()).toBe('90 Days')
+    wrapper.unmount()
+  })
+
   it('queries the current local calendar date near midnight', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 6, 13, 0, 30))
 
     const wrapper = mount(KeyUsageView, {
       global: {
+        provide: { [routeLocationKey]: START_LOCATION },
         stubs: {
           RouterLink: { template: '<a><slot /></a>' },
           LocaleSwitcher: true,
@@ -274,6 +343,7 @@ describe('KeyUsageView subscription feature flag', () => {
   async function mountAndQuery() {
     const wrapper = mount(KeyUsageView, {
       global: {
+        provide: { [routeLocationKey]: START_LOCATION },
         stubs: {
           RouterLink: { template: '<a><slot /></a>' },
           LocaleSwitcher: true,

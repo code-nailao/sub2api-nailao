@@ -55,7 +55,8 @@
       class="distribution-layout"
     >
       <div class="distribution-plot">
-        <Doughnut :data="chartData" :options="doughnutOptions" />
+        <Doughnut ref="chartRef" :data="chartData" :options="doughnutOptions" :aria-label="title || t('usage.endpointDistribution')" />
+        <div v-if="tooltip" class="distribution-tooltip" role="tooltip">{{ tooltip }}</div>
       </div>
       <div class="distribution-results">
         <table class="w-full text-xs">
@@ -70,14 +71,15 @@
             </tr>
           </thead>
           <tbody>
-            <template v-for="item in displayEndpointStats" :key="item.endpoint">
+            <template v-for="(item, index) in displayEndpointStats" :key="item.endpoint">
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
                 @click="enableBreakdown && toggleBreakdown(item.endpoint)"
               >
-                <td class="py-1.5 font-medium" :class="enableBreakdown ? 'text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300' : 'text-gray-900 dark:text-white'" :title="item.endpoint">
+                <td class="py-1.5 font-medium" :class="enableBreakdown ? 'distribution-link' : 'text-gray-900 dark:text-white'" :title="item.endpoint">
                   <span class="flex min-w-0 items-center gap-1">
+                    <span class="distribution-swatch" :style="{ backgroundColor: chartData.datasets[0].backgroundColor[index] }" aria-hidden="true" />
                     <svg v-if="enableBreakdown && expandedKey === item.endpoint" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                     <svg v-else-if="enableBreakdown" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                     <span class="truncate">{{ item.endpoint }}</span>
@@ -89,10 +91,10 @@
                 <td :data-label="t('admin.dashboard.tokens')" class="py-1.5 text-right text-gray-600 dark:text-gray-400">
                   {{ formatTokens(item.total_tokens) }}
                 </td>
-                <td :data-label="t('admin.dashboard.actual')" class="py-1.5 text-right text-green-600 dark:text-green-400">
+                <td :data-label="t('admin.dashboard.actual')" class="py-1.5 text-right text-green-700 dark:text-green-400">
                   ${{ formatCost(item.actual_cost) }}
                 </td>
-                <td v-if="showAccountCost" :data-label="t('admin.dashboard.accountCost')" class="py-1.5 text-right text-orange-500 dark:text-orange-400">
+                <td v-if="showAccountCost" :data-label="t('admin.dashboard.accountCost')" class="py-1.5 text-right text-orange-700 dark:text-orange-400">
                   ${{ formatCost(item.account_cost ?? 0) }}
                 </td>
                 <td :data-label="t('admin.dashboard.standard')" class="py-1.5 text-right text-gray-500 dark:text-gray-400">
@@ -122,17 +124,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { distributionColors } from '@/features/sources/usage/distributionColors'
-import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
+import { distributionData, useDistributionChart } from './useDistributionChart'
+import { formatCost } from './chartFormat'
 import { Doughnut } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
 import type { EndpointStat, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
 
-ChartJS.register(ArcElement, Tooltip, Legend)
-
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
@@ -213,72 +213,18 @@ const displayEndpointStats = computed(() => {
   return [...sourceStats].sort((a, b) => b[metricKey] - a[metricKey])
 })
 
+const { chartRef, doughnutOptions, tooltip, formatNumber, formatTokens } = useDistributionChart(
+  locale, () => props.metric === 'actual_cost'
+)
+
 const chartData = computed(() => {
-  if (!displayEndpointStats.value?.length) return null
+  if (!displayEndpointStats.value.length) return null
 
-  return {
-    labels: displayEndpointStats.value.map((item) => item.endpoint),
-    datasets: [
-      {
-        data: displayEndpointStats.value.map((item) =>
-          props.metric === 'actual_cost' ? item.actual_cost : item.total_tokens
-        ),
-        backgroundColor: distributionColors.slice(0, displayEndpointStats.value.length),
-        borderWidth: 0
-      }
-    ]
-  }
+  return distributionData(
+    displayEndpointStats.value.map(item => item.endpoint),
+    displayEndpointStats.value.map(item => props.metric === 'actual_cost' ? item.actual_cost : item.total_tokens)
+  )
 })
-
-const doughnutOptions = computed(() => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  cutout: '62%',
-  plugins: {
-    legend: {
-      display: false
-    },
-    tooltip: {
-      callbacks: {
-        label: (context: any) => {
-          const value = context.raw as number
-          const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
-          const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
-          const formattedValue = props.metric === 'actual_cost'
-            ? `$${formatCost(value)}`
-            : formatTokens(value)
-          return `${context.label}: ${formattedValue} (${percentage}%)`
-        }
-      }
-    }
-  }
-}))
-
-const formatTokens = (value: number): string => {
-  if (value >= 1_000_000_000) {
-    return `${(value / 1_000_000_000).toFixed(2)}B`
-  } else if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2)}M`
-  } else if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(2)}K`
-  }
-  return value.toLocaleString()
-}
-
-const formatNumber = (value: number): string => {
-  return value.toLocaleString()
-}
-
-const formatCost = (value: number): string => {
-  if (value >= 1000) {
-    return (value / 1000).toFixed(2) + 'K'
-  } else if (value >= 1) {
-    return value.toFixed(2)
-  } else if (value >= 0.01) {
-    return value.toFixed(3)
-  }
-  return value.toFixed(4)
-}
 </script>
 
 <style scoped src="./distribution-chart.css"></style>

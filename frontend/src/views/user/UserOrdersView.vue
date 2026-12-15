@@ -2,31 +2,31 @@
   <AppLayout>
     <div class="orders-workspace mx-auto max-w-4xl">
       <OrdersSummary />
-      <div class="mt-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-gray-200 dark:border-dark-700">
-        <div class="flex gap-5">
+      <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-default pb-3">
+        <div class="tabs max-w-full rounded-[var(--su-panel-radius)]" role="group" :aria-label="t('payment.orders.title')">
           <button v-for="key in historyTabs" :key="key" type="button" :aria-pressed="tab === key"
-            class="border-b-2 py-3 text-sm font-medium" :class="tab === key ? 'border-primary-500 text-gray-900 dark:text-dark-50' : 'border-transparent text-gray-500 dark:text-dark-400'"
+            class="tab rounded-[var(--su-control-radius)] px-2 sm:px-3 sm:py-1" :class="{ 'tab-active': tab === key }"
             @click="tab = key">{{ t(`payment.orders.${key}`) }}</button>
         </div>
-        <div class="mb-2 ml-auto flex items-center gap-2 sm:mb-0">
-          <Select v-if="tab === 'payments'" v-model="currentFilter" :options="statusFilters" class="w-36" :aria-label="t('payment.orders.status')" @change="handlePageChange(1)" />
-          <button type="button" @click="refreshHistory" :disabled="tab === 'payments' && loading" class="btn btn-secondary h-[42px] w-[42px] p-0" :title="t('common.refresh')">
-            <Icon name="refresh" size="sm" :class="loading && tab === 'payments' ? 'animate-spin' : ''" />
+        <div class="console-toolbar ml-auto flex items-center gap-2" :class="{ 'w-full sm:w-auto': tab === 'payments' }">
+          <Select v-if="tab === 'payments'" v-model="currentFilter" :options="statusFilters" class="min-w-0 flex-1 sm:w-44 sm:flex-none" :aria-label="t('payment.orders.status')" @change="handlePageChange(1)" />
+          <button type="button" @click="refreshHistory" :disabled="tab === 'payments' && loading" class="btn btn-secondary size-[var(--su-control-height)] shrink-0 p-0" :aria-label="t('common.refresh')" :title="t('common.refresh')">
+            <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': loading && tab === 'payments' }" aria-hidden="true" />
           </button>
         </div>
       </div>
-      <section v-show="tab === 'payments'" class="orders-panel">
+      <section v-show="tab === 'payments'" class="orders-panel" :aria-label="t('payment.orders.payments')">
         <PaymentRecords :orders="orders" :loading="loading" :failed="failed">
           <template #actions="{ row }">
             <div class="flex items-center gap-2 empty:hidden">
-              <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
-                <Icon name="x" size="sm" />
+              <UButton v-if="row.status === 'PENDING'" color="warning" variant="ghost" size="sm" class="text-amber-800 dark:text-amber-300" @click="handleCancel(row.id)">
+                <Icon name="x" size="sm" aria-hidden="true" />
                 <span>{{ t('payment.orders.cancel') }}</span>
-              </button>
-              <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
-                <Icon name="dollar" size="sm" />
+              </UButton>
+              <UButton v-if="canRequestRefund(row)" color="neutral" variant="ghost" size="sm" @click="openRefundDialog(row)">
+                <Icon name="dollar" size="sm" aria-hidden="true" />
                 <span>{{ t('payment.orders.requestRefund') }}</span>
-              </button>
+              </UButton>
             </div>
           </template>
         </PaymentRecords>
@@ -69,8 +69,8 @@
           </div>
         </div>
         <div>
-          <label class="input-label">{{ t('payment.refundReason') }}</label>
-          <textarea v-model="refundReason" rows="3" class="input mt-1 w-full" :placeholder="t('payment.refundReasonPlaceholder')" />
+          <label for="order-refund-reason" class="input-label">{{ t('payment.refundReason') }}</label>
+          <UTextarea id="order-refund-reason" v-model="refundReason" :rows="3" class="w-full" :placeholder="t('payment.refundReasonPlaceholder')" />
         </div>
       </div>
       <template #footer>
@@ -86,6 +86,8 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UTextarea from '@nuxt/ui/components/Textarea.vue'
 import { useAppStore } from '@/stores'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'

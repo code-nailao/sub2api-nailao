@@ -2,10 +2,10 @@
   <div
     v-if="group"
     data-plaza-group-summary
-    class="rounded-xl bg-gray-50 px-4 py-3 text-xs text-gray-600 dark:bg-dark-800/70 dark:text-dark-300"
+    class="su-card bg-muted px-4 py-3 text-xs leading-5 text-default"
   >
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span class="min-w-0 break-words font-semibold text-gray-900 dark:text-white">{{ group.name }}</span>
+      <span class="min-w-0 font-semibold text-highlighted">{{ group.name }}</span>
       <span class="rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
         ×{{ effectiveRate(group) }}
       </span>
@@ -30,11 +30,11 @@
       <span v-if="group.video_rate_independent">
         {{ t('modelPlaza.toolbar.videoRate', { rate: group.video_rate_multiplier }) }}
       </span>
-      <span v-if="group.long_context_pricing_enabled === false" class="text-gray-500 dark:text-dark-400">
+      <span v-if="group.long_context_pricing_enabled === false" class="text-muted">
         {{ t('modelPlaza.detail.longContextDisabledNote') }}
       </span>
     </div>
-    <p v-if="group.description" class="mt-1.5 break-words text-gray-500 dark:text-dark-400">{{ group.description }}</p>
+    <p v-if="group.description" class="mt-1.5 whitespace-pre-line text-muted">{{ group.description }}</p>
   </div>
 </template>
 

@@ -85,6 +85,7 @@ describe('PlazaToolbar measured group rows', () => {
   async function mountToolbar(count: number, width = 300) {
     containerWidth = width
     wrapper = mount(PlazaToolbar, {
+      attachTo: document.body,
       props: {
         platforms: [], groups: groups(count), platform: 'all', groupId: 'all', search: '',
         modelCount: 0, totalModels: 0, group: null, cnGroupIds: [], showOfficial: true,
@@ -115,6 +116,43 @@ describe('PlazaToolbar measured group rows', () => {
     await toolbar.get('[data-row-toggle]').trigger('click')
     expect(toolbar.findAll('[data-group-choice]')).toHaveLength(10)
     expect(toolbar.get('[data-row-toggle]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('moves focus to newly revealed groups, then collapses on Escape without selecting one', async () => {
+    const toolbar = await mountToolbar(10)
+    const toggle = toolbar.get<HTMLButtonElement>('[data-row-toggle]')
+    toggle.element.focus()
+    toggle.element.click()
+    await nextTick()
+    await nextTick()
+    const firstNew = toolbar.get('[data-group-choice="6"]')
+    expect(document.activeElement).toBe(firstNew.element)
+    await firstNew.trigger('keydown', { key: 'ArrowRight' })
+    const next = toolbar.get('[data-group-choice="7"]')
+    expect(document.activeElement).toBe(next.element)
+    await next.trigger('keydown', { key: 'Escape' })
+    await nextTick()
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(toggle.element)
+    expect(toolbar.emitted('update:groupId')).toBeUndefined()
+  })
+
+  it('preserves the selected group during remeasurement and restores focus when the toggle disappears', async () => {
+    const toolbar = await mountToolbar(10)
+    toolbar.get('[data-row-toggle]').element.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
+    await nextTick()
+    const selected = toolbar.get<HTMLButtonElement>('[data-group-choice="10"]')
+    selected.element.focus()
+    await toolbar.setProps({ groupId: 10, platform: 'openai' })
+    expect(toolbar.get('[data-group-choice="10"]').attributes('aria-pressed')).toBe('true')
+    await flushMeasurements()
+    expect(toolbar.get('[data-group-choice="10"]').element).toBe(selected.element)
+    expect(document.activeElement).toBe(selected.element)
+    toolbar.get<HTMLButtonElement>('[data-row-toggle]').element.focus()
+    containerWidth = 600
+    resizeCallbacks.forEach(callback => callback())
+    await flushMeasurements()
+    expect(document.activeElement).toBe(toolbar.get('[data-group-all]').element)
   })
 
   it('removes the toggle when resizing makes the complete list fit', async () => {

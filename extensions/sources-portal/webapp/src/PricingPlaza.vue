@@ -2,10 +2,10 @@
 <template>
   <div>
     <!-- loading -->
-    <div v-if="state === 'loading'" class="plaza-skeleton card p-6">
-      <div class="h-5 w-40 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
+    <div v-if="state === 'loading'" class="plaza-skeleton card border-default bg-default p-6" role="status" aria-label="正在加载模型价格">
+      <div class="h-5 w-40 animate-pulse rounded bg-accented"></div>
       <div class="mt-4 space-y-3">
-        <div v-for="i in 4" :key="i" class="h-10 animate-pulse rounded-lg bg-gray-100 dark:bg-dark-800"></div>
+        <div v-for="i in 4" :key="i" class="h-10 animate-pulse rounded-lg bg-elevated"></div>
       </div>
     </div>
 
@@ -14,7 +14,7 @@
 
     <!-- ready -->
     <div v-else>
-      <p v-if="copyStatus" role="status" aria-live="polite" class="mb-3 text-sm text-gray-600 dark:text-dark-300">{{ copyStatus }}</p>
+      <p v-if="copyStatus" role="status" aria-live="polite" class="mb-3 text-sm text-muted">{{ copyStatus }}</p>
       <ModelPlaza
         :response="data"
         :public-settings="publicSettings"

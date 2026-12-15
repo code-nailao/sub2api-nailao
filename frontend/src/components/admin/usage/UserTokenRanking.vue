@@ -4,18 +4,23 @@
     <!-- Toolbar -->
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700/50 sm:px-6">
       <p class="text-xs text-gray-400 dark:text-gray-500">{{ t('admin.usage.tokenRanking.subtitle') }}</p>
-      <div class="flex items-center gap-3">
-        <span v-if="!loading && items.length > 0" class="text-xs text-gray-400 dark:text-gray-500">
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
+        <span v-if="!loading && !failed && items.length > 0" class="text-xs text-gray-400 dark:text-gray-500">
           {{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}
         </span>
         <div class="w-28">
-          <Select v-model="limit" :options="limitOptions" @change="load" />
+          <Select v-model="limit" :options="limitOptions" :aria-label="t('usage.tabs.ranking')" @change="load" />
         </div>
       </div>
     </div>
 
     <!-- Table -->
-    <div class="overflow-x-auto">
+    <SourcesAdminLoadError
+      v-if="failed"
+      :message="t('admin.dashboard.sectionLoadFailed', { section: t('usage.tabs.ranking') })"
+      @retry="load"
+    />
+    <div v-else class="overflow-x-auto">
       <table class="w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
         <thead class="bg-gray-50 dark:bg-dark-800">
           <tr>
@@ -28,10 +33,12 @@
               :key="col.key"
               class="cursor-pointer select-none whitespace-nowrap px-4 py-3 text-right text-xs font-medium uppercase tracking-wider transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
               :class="sortBy === col.key ? 'text-primary-600 dark:text-primary-400' : 'text-gray-500 dark:text-dark-400'"
-              @click="setSort(col.key)"
+              :aria-sort="sortBy === col.key ? 'descending' : 'none'"
             >
-              {{ t(col.label) }}
-              <span v-if="sortBy === col.key" aria-hidden="true">↓</span>
+              <button type="button" class="inline-flex min-h-8 items-center gap-1 uppercase" @click="setSort(col.key)">
+                {{ t(col.label) }}
+                <span v-if="sortBy === col.key" aria-hidden="true">↓</span>
+              </button>
             </th>
           </tr>
         </thead>
@@ -63,8 +70,14 @@
               <span v-else class="inline-block w-6 text-center text-sm tabular-nums text-gray-400">{{ index + 1 }}</span>
             </td>
             <td class="max-w-[260px] truncate px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-200" :title="item.email">
-              {{ item.email || `User #${item.user_id}` }}
-              <span class="ml-1 font-normal text-gray-400 dark:text-gray-500">#{{ item.user_id }}</span>
+              <button
+                type="button"
+                class="block max-w-full truncate text-left hover:text-[var(--console-active-icon)]"
+                @click.stop="$emit('select-user', item.user_id, item.email)"
+              >
+                {{ item.email || `User #${item.user_id}` }}
+                <span class="ml-1 font-normal text-gray-400 dark:text-gray-500">#{{ item.user_id }}</span>
+              </button>
             </td>
             <td class="whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ item.requests.toLocaleString() }}</td>
             <td class="whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ fmtTokens(item.input_tokens) }}</td>
@@ -86,6 +99,7 @@ import { getUserBreakdown, type UserBreakdownParams } from '@/api/admin/dashboar
 import { formatCompactNumber, formatCostFixed } from '@/utils/format'
 import type { UserBreakdownItem } from '@/types'
 import Select from '@/components/common/Select.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 
 const props = defineProps<{
@@ -125,6 +139,7 @@ const RANK_BADGE_CLASSES = [
 
 const items = ref<UserBreakdownItem[]>([])
 const loading = ref(false)
+const failed = ref(false)
 const sortBy = ref<SortKey>('total_tokens')
 const limit = ref(50)
 let reqSeq = 0
@@ -141,6 +156,7 @@ const setSort = (key: SortKey) => {
 const load = async () => {
   const seq = ++reqSeq
   loading.value = true
+  failed.value = false
   try {
     const params: UserBreakdownParams = {
       ...props.filters,
@@ -155,7 +171,7 @@ const load = async () => {
     items.value = res.users || []
   } catch {
     if (seq !== reqSeq) return
-    items.value = []
+    failed.value = true
   } finally {
     if (seq === reqSeq) loading.value = false
   }

@@ -3,6 +3,7 @@
     <Transition name="modal">
       <div
         v-if="show"
+        ref="dialogRef"
         class="modal-overlay"
         :class="{ 'sources-drawer-overlay': placement === 'right' }"
         :style="zIndexStyle"
@@ -11,33 +12,43 @@
         aria-modal="true"
         @click.self="handleClose"
       >
-        <!-- Modal panel -->
-        <div ref="dialogRef" :class="['modal-content', placement === 'right' ? 'sources-drawer-panel' : widthClasses]" @click.stop @keydown="handleDrawerTab">
-          <!-- Header -->
-          <div class="modal-header">
-            <h3 :id="dialogId" class="modal-title">
+        <UCard
+          :class="[
+            'modal-content overflow-visible rounded-[var(--su-panel-radius)] border-default ring-0',
+            placement === 'right' ? 'sources-drawer-panel' : widthClasses
+          ]"
+          :ui="{
+            header: 'modal-header border-default px-4 py-3 sm:px-6 sm:py-4',
+            body: ['modal-body min-h-0 px-4 py-3 sm:px-6 sm:py-4', bodyClass],
+            footer: 'modal-footer border-t-0 border-default px-4 py-3 sm:px-6 sm:py-4'
+          }"
+          @click.stop
+          @keydown="handleDrawerTab"
+        >
+          <template #header>
+            <h3 :id="dialogId" class="modal-title min-w-0 text-highlighted [overflow-wrap:anywhere]">
               {{ title }}
             </h3>
-            <button
+            <UButton
               v-if="showCloseButton"
-              @click="emit('close')"
-              class="-mr-2 rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-2 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-dark-300 dark:focus-visible:ring-offset-dark-900"
+              type="button"
+              color="neutral"
+              variant="ghost"
+              square
+              class="-mr-2 shrink-0 p-2 text-muted hover:text-highlighted"
               aria-label="Close modal"
+              @click="emit('close')"
             >
-              <Icon name="x" size="md" />
-            </button>
-          </div>
+              <Icon name="x" size="md" aria-hidden="true" />
+            </UButton>
+          </template>
 
-          <!-- Body -->
-          <div ref="modalBodyRef" class="modal-body" :class="bodyClass">
-            <slot></slot>
-          </div>
+          <slot />
 
-          <!-- Footer -->
-          <div v-if="$slots.footer" class="modal-footer">
-            <slot name="footer"></slot>
-          </div>
-        </div>
+          <template v-if="$slots.footer" #footer>
+            <slot name="footer" />
+          </template>
+        </UCard>
       </div>
     </Transition>
   </Teleport>
@@ -50,6 +61,8 @@ const openDialogs = new Set<string>()
 
 <script setup lang="ts">
 import { computed, watch, onMounted, onUnmounted, ref, nextTick } from 'vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UCard from '@nuxt/ui/components/Card.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 // 生成唯一ID以避免多个对话框时ID冲突
@@ -57,7 +70,6 @@ const dialogId = `modal-title-${++dialogIdCounter}`
 
 // 焦点管理
 const dialogRef = ref<HTMLElement | null>(null)
-const modalBodyRef = ref<HTMLElement | null>(null)
 let previousActiveElement: HTMLElement | null = null
 
 type DialogWidth = 'narrow' | 'normal' | 'wide' | 'extra-wide' | 'full'
@@ -115,6 +127,7 @@ const handleClose = () => {
 }
 
 const handleEscape = (event: KeyboardEvent) => {
+  if (event.defaultPrevented || event.isComposing) return
   if (props.show && props.closeOnEscape && event.key === 'Escape' && [...openDialogs].pop() === dialogId) {
     emit('close')
   }
@@ -147,10 +160,9 @@ watch(
 
       // 等待DOM更新后设置焦点到对话框
       await nextTick()
-      if (modalBodyRef.value) {
-        modalBodyRef.value.scrollTop = 0
-      }
       if (dialogRef.value) {
+        const body = dialogRef.value.querySelector<HTMLElement>('.modal-body')
+        if (body) body.scrollTop = 0
         const firstFocusable = dialogRef.value.querySelector<HTMLElement>(
           'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
         )

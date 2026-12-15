@@ -7,6 +7,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { isColorMode, type ColorMode } from '../../../../../extensions/sources-brand/appearance'
 import { DEFAULT_THEME_COLOR, palettes, resolvePalette, variablesFor, type ThemeColor } from '../../../../../extensions/sources-brand/tokens.mjs'
 import { neutralKeys, resolveNeutral, type ThemeNeutral } from '../../../../../extensions/sources-brand/neutrals'
+import { presets } from '../../../../../extensions/sources-brand/presets'
 import { appearanceModes } from '../useAppearance'
 import ConsoleCornerRadius from './ConsoleCornerRadius.vue'
 import { DEFAULT_CONSOLE_CORNER_RADIUS, consoleCornerSizes } from './cornerRadius'
@@ -17,15 +18,6 @@ const mode = defineModel<ColorMode>('mode', { default: 'system' })
 const customizable = defineModel<boolean>('customizable', { default: true })
 const radius = defineModel<number>('radius', { default: DEFAULT_CONSOLE_CORNER_RADIUS })
 
-// Presets are shortcuts for two existing form values. Their identity can never
-// go stale after a manual edit, a reload or a save by another administrator.
-const presets = [
-  { key: 'sources', color: 'tide-blue', neutral: 'auto' },
-  { key: 'vercel', color: 'ink', neutral: 'neutral' },
-  { key: 'openrouter', color: 'tide-blue', neutral: 'cool' },
-  { key: 'graphite', color: 'slate', neutral: 'graphite' },
-  { key: 'warm', color: 'warm-natural', neutral: 'warm' },
-] as const satisfies readonly { key: string; color: ThemeColor; neutral: ThemeNeutral }[]
 const activePreset = computed(() => presets.find(p => p.color === color.value && p.neutral === neutral.value))
 function selectPreset(preset: typeof presets[number]) {
   color.value = preset.color

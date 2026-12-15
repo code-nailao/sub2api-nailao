@@ -8,7 +8,7 @@ if (location.pathname === "/admin/home") skeleton?.remove();
 else skeleton?.removeAttribute("hidden");
 
 // Vite 会并行预载动态入口的 JS、CSS，任一失败都可以在当前页面重试。
-void import("./main").then(
+void import("./main").then(({ mounted }) => mounted).then(
   () => failure?.remove(),
   () => {
     skeleton?.remove();

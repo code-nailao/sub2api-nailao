@@ -2,50 +2,30 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Left: Search + Filters -->
-          <div class="relative w-full sm:w-64">
-            <Icon
-              name="search"
-              size="md"
-              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-            />
-            <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.proxies.searchProxies')"
-              class="input pl-10"
-              @input="handleSearch"
-            />
-          </div>
-
-          <div class="w-full sm:w-40">
-            <Select
-              v-model="filters.protocol"
-              :options="protocolOptions"
-              :placeholder="t('admin.proxies.allProtocols')"
-              @change="handleFilterChange"
-            />
-          </div>
-          <div class="w-full sm:w-36">
-            <Select
-              v-model="filters.status"
-              :options="statusOptions"
-              :placeholder="t('admin.proxies.allStatus')"
-              @change="handleFilterChange"
-            />
-          </div>
-
-          <!-- Right: All action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadProxies"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
+        <SourcesAdminListToolbar
+          v-model:search="searchQuery"
+          :search-placeholder="t('admin.proxies.searchProxies')"
+          :loading="loading"
+          @search="handleFilterChange"
+          @refresh="loadProxies"
+        >
+          <Select
+            v-model="filters.protocol"
+            :options="protocolOptions"
+            :placeholder="t('admin.proxies.allProtocols')"
+            :aria-label="t('admin.proxies.allProtocols')"
+            class="min-w-0 flex-1 sm:w-40 sm:flex-none"
+            @change="handleFilterChange"
+          />
+          <Select
+            v-model="filters.status"
+            :options="statusOptions"
+            :placeholder="t('admin.proxies.allStatus')"
+            :aria-label="t('common.status')"
+            class="min-w-0 flex-1 sm:w-36 sm:flex-none"
+            @change="handleFilterChange"
+          />
+          <template #actions>
             <button
               @click="handleBatchTest"
               :disabled="batchTesting || loading"
@@ -83,12 +63,13 @@
               <Icon name="plus" size="md" class="mr-2" />
               {{ t('admin.proxies.createProxy') }}
             </button>
-          </div>
-        </div>
+          </template>
+        </SourcesAdminListToolbar>
       </template>
 
       <template #table>
-        <div ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.proxies.failedToLoad')" @retry="loadProxies" />
+        <div v-show="!loadFailed" ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <DataTable
           :columns="columns"
           :data="proxies"
@@ -353,7 +334,8 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <SourcesAdminListEmpty
+              :filtered="Boolean(searchQuery.trim() || filters.protocol || filters.status)"
               :title="t('admin.proxies.noProxiesYet')"
               :description="t('admin.proxies.createFirstProxy')"
               :action-text="t('admin.proxies.createProxy')"
@@ -366,7 +348,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!loadFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -980,13 +962,16 @@ import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
 import type { Column } from '@/components/common/types'
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import ImportDataModal from '@/components/admin/proxy/ImportDataModal.vue'
 import Select from '@/components/common/Select.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
@@ -996,6 +981,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import { useSwipeSelect } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
 
@@ -1050,7 +1036,6 @@ const editStatusOptions = computed(() => [
 const proxies = ref<Proxy[]>([])
 const visiblePasswordIds = reactive(new Set<number>())
 const copyMenuProxyId = ref<number | null>(null)
-const loading = ref(false)
 const searchQuery = ref('')
 const filters = reactive({
   protocol: '',
@@ -1160,20 +1145,19 @@ const editForm = reactive({
 
 const allProxiesForBackup = ref<Proxy[]>([])
 const loadBackupProxyOptions = async () => {
-  allProxiesForBackup.value = await adminAPI.proxies.getAllWithCount()
+  try {
+    allProxiesForBackup.value = await adminAPI.proxies.getAllWithCount()
+  } catch (error) {
+    // The API client already requested the compliance dialog for this exact response.
+    const failure = error as { status?: number, code?: string } | null
+    if (failure?.status === 423 && failure.code === 'ADMIN_COMPLIANCE_ACK_REQUIRED') return
+    appStore.showError(extractApiErrorMessage(error, t('admin.proxies.failedToLoad')))
+  }
 }
 const backupProxyOptions = (excludeId?: number) =>
   allProxiesForBackup.value
     .filter(p => p.id !== excludeId)
     .map(p => ({ label: `${p.name} (${p.host}:${p.port})`, value: p.id }))
-
-let abortController: AbortController | null = null
-
-const isAbortError = (error: unknown) => {
-  if (!error || typeof error !== 'object') return false
-  const maybeError = error as { name?: string; code?: string }
-  return maybeError.name === 'AbortError' || maybeError.code === 'ERR_CANCELED'
-}
 
 const toggleSelectRow = (id: number, event: Event) => {
   const target = event.target as HTMLInputElement
@@ -1197,52 +1181,21 @@ const buildProxyQueryFilters = () => ({
   sort_order: sortState.sort_order
 })
 
-const loadProxies = async () => {
-  if (abortController) {
-    abortController.abort()
-  }
-  const currentAbortController = new AbortController()
-  abortController = currentAbortController
-  loading.value = true
-  try {
-    const response = await adminAPI.proxies.list(
-      pagination.page,
-      pagination.page_size,
-      buildProxyQueryFilters(),
-      { signal: currentAbortController.signal }
-    )
-    if (currentAbortController.signal.aborted || abortController !== currentAbortController) {
-      return
-    }
+const { loading, failed: loadFailed, load: loadProxies } = useSourcesAdminList({
+  request: signal => adminAPI.proxies.list(
+    pagination.page, pagination.page_size, buildProxyQueryFilters(), { signal }
+  ),
+  apply(response) {
     proxies.value = response.items
     pagination.total = response.total
     pagination.pages = response.pages
-  } catch (error) {
-    if (isAbortError(error)) {
-      return
-    }
-    appStore.showError(t('admin.proxies.failedToLoad'))
-    console.error('Error loading proxies:', error)
-  } finally {
-    if (abortController === currentAbortController) {
-      loading.value = false
-      abortController = null
-    }
-  }
-}
+  },
+  onError: () => appStore.showError(t('admin.proxies.failedToLoad'))
+})
 
 const handleFilterChange = () => {
   pagination.page = 1
   loadProxies()
-}
-
-let searchTimeout: ReturnType<typeof setTimeout>
-const handleSearch = () => {
-  clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadProxies()
-  }, 300)
 }
 
 const handlePageChange = (page: number) => {
@@ -2086,8 +2039,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  clearTimeout(searchTimeout)
-  abortController?.abort()
   document.removeEventListener('click', closeCopyMenu)
 })
 </script>

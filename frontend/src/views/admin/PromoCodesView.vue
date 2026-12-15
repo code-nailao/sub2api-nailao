@@ -2,44 +2,33 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
-            <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.promo.searchCodes')"
-              class="input"
-              @input="handleSearch"
-            />
-          </div>
+        <SourcesAdminListToolbar
+          v-model:search="searchQuery"
+          :search-placeholder="t('admin.promo.searchCodes')"
+          :loading="loading"
+          @search="handleFilterChange"
+          @refresh="loadCodes"
+        >
           <Select
             v-model="filters.status"
             :options="filterStatusOptions"
-            class="w-36"
-            @change="loadCodes"
+            :aria-label="t('common.status')"
+            class="w-full sm:w-36"
+            @change="handleFilterChange"
           />
-
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadCodes"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
+          <template #actions>
             <button @click="showCreateDialog = true" class="btn btn-primary">
               <Icon name="plus" size="md" class="mr-1" />
               {{ t('admin.promo.createCode') }}
             </button>
-          </div>
-        </div>
+          </template>
+        </SourcesAdminListToolbar>
       </template>
 
       <template #table>
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.promo.failedToLoad')" @retry="loadCodes" />
         <DataTable
+          v-show="!loadFailed"
           :columns="columns"
           :data="codes"
           :loading="loading"
@@ -141,12 +130,21 @@
               </button>
             </div>
           </template>
+          <template #empty>
+            <SourcesAdminListEmpty
+              :filtered="Boolean(searchQuery || filters.status)"
+              :title="t('admin.promo.noCodesYet')"
+              :description="t('admin.promo.createFirstCode')"
+              :action-text="t('admin.promo.createCode')"
+              @action="showCreateDialog = true"
+            />
+          </template>
         </DataTable>
       </template>
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!loadFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -386,7 +384,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
@@ -395,6 +393,10 @@ import { adminAPI } from '@/api/admin'
 import { formatDateTime, formatDateTimeLocalInput } from '@/utils/format'
 import type { PromoCode, PromoCodeUsage } from '@/types'
 import type { Column } from '@/components/common/types'
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -410,7 +412,6 @@ const { copyToClipboard: clipboardCopy } = useClipboard()
 
 // State
 const codes = ref<PromoCode[]>([])
-const loading = ref(false)
 const creating = ref(false)
 const updating = ref(false)
 const searchQuery = ref('')
@@ -509,58 +510,23 @@ const getStatusLabel = (status: string, row: PromoCode) => {
 }
 
 // API calls
-let abortController: AbortController | null = null
-
-const loadCodes = async () => {
-  if (abortController) {
-    abortController.abort()
-  }
-  const currentController = new AbortController()
-  abortController = currentController
-  loading.value = true
-
-  try {
-    const response = await adminAPI.promo.list(
-      pagination.page,
-      pagination.page_size,
-      {
-        status: filters.status || undefined,
-        search: searchQuery.value || undefined,
-        sort_by: sortState.sort_by,
-        sort_order: sortState.sort_order
-      },
-      { signal: currentController.signal }
-    )
-    if (currentController.signal.aborted || abortController !== currentController) return
-
+const { loading, failed: loadFailed, load: loadCodes } = useSourcesAdminList({
+  request: signal => adminAPI.promo.list(pagination.page, pagination.page_size, {
+    status: filters.status || undefined,
+    search: searchQuery.value || undefined,
+    sort_by: sortState.sort_by,
+    sort_order: sortState.sort_order
+  }, { signal }),
+  apply(response) {
     codes.value = response.items
     pagination.total = response.total
-  } catch (error: any) {
-    if (
-      currentController.signal.aborted ||
-      abortController !== currentController ||
-      error?.name === 'AbortError' ||
-      error?.code === 'ERR_CANCELED'
-    ) {
-      return
-    }
-    appStore.showError(t('admin.promo.failedToLoad'))
-    console.error('Error loading promo codes:', error)
-  } finally {
-    if (abortController === currentController) {
-      loading.value = false
-      abortController = null
-    }
-  }
-}
+  },
+  onError: () => appStore.showError(t('admin.promo.failedToLoad'))
+})
 
-let searchTimeout: ReturnType<typeof setTimeout>
-const handleSearch = () => {
-  clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadCodes()
-  }, 300)
+const handleFilterChange = () => {
+  pagination.page = 1
+  loadCodes()
 }
 
 const handlePageChange = (page: number) => {
@@ -738,10 +704,5 @@ const handleUsagesPageChange = (page: number) => {
 
 onMounted(() => {
   loadCodes()
-})
-
-onUnmounted(() => {
-  clearTimeout(searchTimeout)
-  abortController?.abort()
 })
 </script>

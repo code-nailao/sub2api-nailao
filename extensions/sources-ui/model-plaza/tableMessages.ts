@@ -7,6 +7,7 @@ export const tableMessages: Record<string, string> = {
   'keys.groupScope.aria': '分组范围',
   'modelPlaza.empty': '暂无可展示的分组',
   'modelPlaza.noSearchResult': '没有匹配的模型或工具',
+  'modelPlaza.filters.platformLabel': '平台',
   'modelPlaza.filters.groupLabel': '分组',
   'modelPlaza.filters.searchPlaceholder': '搜索模型或工具',
   'modelPlaza.filters.all': '全部',

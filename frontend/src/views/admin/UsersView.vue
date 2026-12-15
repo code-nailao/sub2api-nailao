@@ -3,24 +3,16 @@
     <TablePageLayout>
       <!-- Single Row: Search, Filters, and Actions -->
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="console-toolbar flex min-w-0 flex-wrap items-center gap-3">
           <!-- Left: Search + Active Filters -->
           <div class="flex min-w-0 basis-full flex-wrap items-center gap-3 md:basis-auto md:flex-1">
             <!-- Search Box -->
-            <div class="relative w-full md:w-64">
-              <Icon
-                name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-              />
-              <input
-                v-model="searchQuery"
-                type="text"
-                :placeholder="t('admin.users.searchUsers')"
-                class="input pl-10"
-                @input="handleSearch"
-              />
-            </div>
+            <SearchInput
+              v-model="searchQuery"
+              :placeholder="t('admin.users.searchUsers')"
+              class="min-w-0 md:w-64"
+              @search="handleSearch"
+            />
 
             <!-- Role Filter (visible when enabled) -->
             <div v-if="visibleFilters.has('role')" class="w-full sm:w-32">
@@ -127,15 +119,7 @@
           <div class="relative flex w-full flex-wrap items-center justify-start gap-2 md:w-auto md:justify-end">
             <!-- Mobile: Secondary buttons (icon only) -->
             <div class="flex items-center gap-2 md:contents" :class="{ invisible: selectedCount }" :inert="selectedCount > 0 || undefined">
-              <!-- Refresh Button -->
-              <button
-                @click="loadUsers"
-                :disabled="loading"
-                class="btn btn-secondary px-2 md:px-3"
-                :title="t('common.refresh')"
-              >
-                <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-              </button>
+              <SourcesAdminRefreshButton :loading="loading" @refresh="loadUsers" />
               <!-- Filter Settings Dropdown -->
               <div class="relative" ref="filterDropdownRef">
                 <button
@@ -143,6 +127,7 @@
                   :aria-expanded="showFilterDropdown"
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.users.filterSettings')"
+                  :aria-label="t('admin.users.filterSettings')"
                 >
                   <Icon name="filter" size="sm" class="md:mr-1.5" />
                   <span class="hidden md:inline">{{ t('admin.users.filterSettings') }}</span>
@@ -199,6 +184,7 @@
                   :aria-expanded="showColumnDropdown"
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.users.columnSettings')"
+                  :aria-label="t('admin.users.columnSettings')"
                 >
                   <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
@@ -240,6 +226,7 @@
                 @click="showAttributesModal = true"
                 class="btn btn-secondary px-2 md:px-3"
                 :title="t('admin.users.attributes.configButton')"
+                :aria-label="t('admin.users.attributes.configButton')"
               >
                 <Icon name="cog" size="sm" class="md:mr-1.5" />
                 <span class="hidden md:inline">{{ t('admin.users.attributes.configButton') }}</span>
@@ -259,12 +246,12 @@
                 <Icon name="x" size="sm" /><span class="ml-1.5 hidden md:inline">{{ t('admin.accounts.bulkActions.clear') }}</span>
               </button>
               <button type="button" class="btn btn-secondary flex-1 px-2 md:flex-initial md:px-3" data-test="bulk-edit-limits"
-                @click="showBulkEditModal = true">
+                :disabled="!canWriteSelection" @click="openBulkEdit">
                 <Icon name="users" size="sm" class="mr-1.5 hidden md:inline" />
                 {{ t('admin.users.bulkLimits.action', { count: selectedCount }) }}
               </button>
-              <button type="button" class="btn btn-danger px-3" data-test="bulk-delete-users" :disabled="bulkDeleting"
-                :aria-label="t('admin.users.bulkDelete.action', { count: selectedCount })" @click="bulkDeleteIds = [...selectedIds]">
+              <button type="button" class="btn btn-danger px-3" data-test="bulk-delete-users" :disabled="!canWriteSelection || bulkDeleting"
+                :aria-label="t('admin.users.bulkDelete.action', { count: selectedCount })" @click="openBulkDelete">
                 <Icon name="trash" size="sm" class="mr-1.5 hidden md:inline" />{{ t('common.delete') }}
               </button>
             </div>
@@ -274,7 +261,9 @@
 
       <!-- Users Table -->
       <template #table>
+        <SourcesAdminLoadError v-if="showLoadError" :message="t('admin.users.failedToLoad')" @retry="loadUsers" />
         <DataTable
+          v-show="!showLoadError"
           :columns="columns"
           :data="users"
           :loading="loading"
@@ -650,7 +639,8 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <SourcesAdminListEmpty
+              :filtered="hasUserFilters"
               :title="t('admin.users.noUsersYet')"
               :description="t('admin.users.createFirstUser')"
               :action-text="t('admin.users.createUser')"
@@ -663,7 +653,7 @@
       <!-- Pagination -->
       <template #pagination>
       <Pagination
-        v-if="pagination.total > 0"
+        v-if="!loadFailed && pagination.total > 0"
         :page="pagination.page"
         :total="pagination.total"
         :page-size="pagination.page_size"
@@ -772,7 +762,7 @@
     <UserEditModal :show="showEditModal" :user="editingUser" @close="closeEditModal" @success="loadUsers" />
     <BulkEditUserModal
       :show="showBulkEditModal"
-      :selected-ids="selectedIds"
+      :selected-ids="showBulkEditModal && canWriteSelection ? selectedIds : []"
       @close="showBulkEditModal = false"
       @success="handleBulkLimitsSuccess"
     />
@@ -808,12 +798,15 @@ import type { BatchUserUsageStats } from '@/api/admin/dashboard'
 import type { PlatformQuotaItem } from '@/api/admin/users'
 import type { Column } from '@/components/common/types'
 import type { SelectOption } from '@/components/common/Select.vue'
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
+import SourcesAdminRefreshButton from '@/components/admin/SourcesAdminRefreshButton.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import Select from '@/components/common/Select.vue'
 import { buildApiKeyGroupFilterOptions } from './apiKeyGroupFilterOptions'
@@ -1035,6 +1028,8 @@ const columns = computed<Column[]>(() =>
 
 const users = ref<AdminUser[]>([])
 const loading = ref(false)
+const loadFailed = ref(false)
+const showLoadError = computed(() => loadFailed.value && !loading.value)
 const searchQuery = ref('')
 const USER_SORT_STORAGE_KEY = 'admin-users-table-sort'
 const loadInitialSortState = (): { sort_by: string; sort_order: 'asc' | 'desc' } => {
@@ -1305,6 +1300,7 @@ const showBulkEditModal = ref(false)
 const showDeleteDialog = ref(false)
 const bulkDeleteIds = ref<number[]>([])
 const bulkDeleting = ref(false)
+const canWriteSelection = computed(() => selectedCount.value > 0 && !loading.value && !loadFailed.value)
 const showApiKeysModal = ref(false)
 const showAttributesModal = ref(false)
 const showPlatformQuotaModal = ref(false)
@@ -1534,6 +1530,11 @@ const handleAttributesModalClose = async () => {
   loadUsers()
 }
 
+const hasUserFilters = computed(() => Boolean(
+  searchQuery.value || filters.role || filters.status || filters.group || filters.apiKeyGroup ||
+  Object.values(activeAttributeFilters).some(Boolean)
+))
+
 const loadUsers = async () => {
   abortController?.abort()
   const currentAbortController = new AbortController()
@@ -1569,6 +1570,7 @@ const loadUsers = async () => {
     if (signal.aborted) {
       return
     }
+    loadFailed.value = false
     users.value = response.items
     pagination.total = response.total
     pagination.pages = response.pages
@@ -1587,10 +1589,14 @@ const loadUsers = async () => {
     }
   } catch (error: any) {
     const errorInfo = error as { name?: string; code?: string }
-    if (errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
+    if (signal.aborted || errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
       return
     }
-    const message = error.response?.data?.detail || error.message || t('admin.users.failedToLoad')
+    loadFailed.value = true
+    // Keep cross-page selection, but discard pending actions on rows we can no longer show.
+    bulkDeleteIds.value = []
+    showBulkEditModal.value = false
+    const message = error?.response?.data?.detail || error?.message || t('admin.users.failedToLoad')
     appStore.showError(message)
     console.error('Error loading users:', error)
   } finally {
@@ -1600,18 +1606,18 @@ const loadUsers = async () => {
   }
 }
 
+const openBulkEdit = () => {
+  if (canWriteSelection.value) showBulkEditModal.value = true
+}
+
 const handleBulkLimitsSuccess = async () => {
   clearSelection()
   await loadUsers()
 }
 
-let searchTimeout: ReturnType<typeof setTimeout>
 const handleSearch = () => {
-  clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadUsers()
-  }, 300)
+  pagination.page = 1
+  loadUsers()
 }
 
 const handlePageChange = (page: number) => {
@@ -1681,7 +1687,7 @@ const updateAttributeFilter = (attrId: number, value: string) => {
 // Apply filter and save to localStorage
 const applyFilter = () => {
   saveFiltersToStorage()
-  loadUsers()
+  handleSearch()
 }
 
 const handleEdit = (user: AdminUser) => {
@@ -1770,9 +1776,15 @@ const confirmDelete = async () => {
   }
 }
 
+const openBulkDelete = () => {
+  if (!canWriteSelection.value || bulkDeleting.value) return
+  bulkDeleteIds.value = [...selectedIds.value]
+}
+
 const confirmBulkDelete = async () => {
   const ids = bulkDeleteIds.value
   bulkDeleteIds.value = []
+  if (!canWriteSelection.value || bulkDeleting.value || !ids.length) return
   bulkDeleting.value = true
   const deletedIds: number[] = []
   for (const id of ids) {
@@ -1858,7 +1870,6 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('scroll', handleScroll, true)
-  clearTimeout(searchTimeout)
   abortController?.abort()
 })
 </script>

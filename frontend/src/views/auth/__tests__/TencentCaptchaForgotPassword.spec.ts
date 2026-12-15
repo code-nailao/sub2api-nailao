@@ -1,4 +1,5 @@
 import { defineComponent, h } from 'vue'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ForgotPasswordView from '@/views/auth/ForgotPasswordView.vue'
@@ -46,6 +47,7 @@ const CaptchaChallengeStub = defineComponent({
 function mountForgotPassword() {
   return mount(ForgotPasswordView, {
     global: {
+      provide: { [routeLocationKey]: START_LOCATION },
       stubs: {
         AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
         Icon: true,

@@ -3,12 +3,12 @@
     <TablePageLayout>
       <!-- Filters -->
       <template #filters>
-        <div class="card p-4 sm:p-6">
-          <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="card console-toolbar min-w-0 p-4 sm:p-5">
+          <div class="flex min-w-0 flex-wrap items-end gap-4">
             <!-- Left: filter fields -->
-            <div class="flex flex-1 flex-wrap items-end gap-4">
-              <div class="w-full sm:w-auto sm:min-w-[240px]">
-                <label class="input-label">{{ t('admin.audit.filters.q') }}</label>
+            <div class="grid min-w-0 flex-auto grid-cols-2 items-end gap-3 sm:grid-cols-4 xl:basis-[44rem]">
+              <div class="col-span-2 min-w-0 sm:col-span-1">
+                <label for="audit-q" class="input-label">{{ t('admin.audit.filters.q') }}</label>
                 <div class="relative">
                   <Icon
                     name="search"
@@ -16,6 +16,7 @@
                     class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
                   />
                   <input
+                    id="audit-q"
                     v-model.trim="filters.q"
                     type="text"
                     class="input pl-10"
@@ -25,39 +26,41 @@
                 </div>
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[200px]">
-                <label class="input-label">{{ t('admin.audit.filters.actorEmail') }}</label>
-                <input v-model.trim="filters.actor_email" type="text" class="input" @keyup.enter="search" />
+              <div class="col-span-2 min-w-0 sm:col-span-1">
+                <label for="audit-actorEmail" class="input-label">{{ t('admin.audit.filters.actorEmail') }}</label>
+                <input id="audit-actorEmail" v-model.trim="filters.actor_email" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[180px]">
-                <label class="input-label">{{ t('admin.audit.filters.action') }}</label>
-                <input v-model.trim="filters.action" type="text" class="input" @keyup.enter="search" />
+              <div class="min-w-0">
+                <label for="audit-action" class="input-label">{{ t('admin.audit.filters.action') }}</label>
+                <input id="audit-action" v-model.trim="filters.action" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[160px]">
-                <label class="input-label">{{ t('admin.audit.filters.clientIp') }}</label>
-                <input v-model.trim="filters.client_ip" type="text" class="input" @keyup.enter="search" />
+              <div class="min-w-0">
+                <label for="audit-clientIp" class="input-label">{{ t('admin.audit.filters.clientIp') }}</label>
+                <input id="audit-clientIp" v-model.trim="filters.client_ip" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[140px]">
-                <label class="input-label">{{ t('admin.audit.filters.method') }}</label>
-                <Select v-model="filters.method" :options="methodOptions" @change="search" />
+              <div class="min-w-0">
+                <label for="audit-method" class="input-label">{{ t('admin.audit.filters.method') }}</label>
+                <Select id="audit-method" v-model="filters.method" :aria-label="t('admin.audit.filters.method')" :options="methodOptions" @change="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[170px]">
-                <label class="input-label">{{ t('admin.audit.filters.authMethod') }}</label>
-                <Select v-model="filters.auth_method" :options="authMethodOptions" @change="search" />
+              <div class="min-w-0">
+                <label for="audit-authMethod" class="input-label">{{ t('admin.audit.filters.authMethod') }}</label>
+                <Select id="audit-authMethod" v-model="filters.auth_method" :aria-label="t('admin.audit.filters.authMethod')" :options="authMethodOptions" @change="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[140px]">
-                <label class="input-label">{{ t('admin.audit.filters.result') }}</label>
-                <Select v-model="filters.success" :options="resultOptions" @change="search" />
+              <div class="min-w-0">
+                <label for="audit-result" class="input-label">{{ t('admin.audit.filters.result') }}</label>
+                <Select id="audit-result" v-model="filters.success" :aria-label="t('admin.audit.filters.result')" :options="resultOptions" @change="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[170px]">
-                <label class="input-label">{{ t('admin.dashboard.timeRange') }}</label>
+              <div class="min-w-0">
+                <label for="audit-timeRange" class="input-label">{{ t('admin.dashboard.timeRange') }}</label>
                 <Select
+                  id="audit-timeRange"
+                  :aria-label="t('admin.dashboard.timeRange')"
                   :model-value="timeRange"
                   :options="timeRangeOptions"
                   @update:model-value="handleTimeRangeChange"
@@ -66,14 +69,14 @@
             </div>
 
             <!-- Right: actions -->
-            <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+            <div class="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
               <button type="button" class="btn btn-primary" :disabled="loading" @click="search">
                 {{ t('common.search') }}
               </button>
               <button type="button" class="btn btn-secondary" :disabled="loading" @click="resetFilters">
                 {{ t('common.reset') }}
               </button>
-              <button type="button" class="btn btn-danger" @click="openClearDialog">
+              <button type="button" class="btn btn-danger ml-auto sm:ml-2" @click="openClearDialog">
                 <Icon name="trash" size="sm" class="mr-1.5" />
                 {{ t('admin.audit.clearAll') }}
               </button>
@@ -84,7 +87,8 @@
 
       <!-- Table -->
       <template #table>
-        <DataTable :columns="columns" :data="logs" :loading="loading" row-key="id">
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.audit.loadFailed')" @retry="fetchLogs" />
+        <DataTable v-show="!loadFailed" :columns="columns" :data="logs" :loading="loading" row-key="id">
           <template #cell-created_at="{ value }">
             <span class="whitespace-nowrap text-gray-600 dark:text-gray-300">{{ formatTime(value) }}</span>
           </template>
@@ -138,10 +142,11 @@
           </template>
 
           <template #empty>
-            <div class="flex flex-col items-center py-8">
-              <Icon name="shield" size="xl" class="mb-4 h-12 w-12 text-gray-300 dark:text-dark-600" />
-              <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ t('admin.audit.empty') }}</p>
-            </div>
+            <EmptyState :title="t('admin.audit.empty')" class="max-sm:p-0">
+              <template #icon>
+                <Icon name="shield" size="xl" class="text-gray-400 dark:text-dark-500" aria-hidden="true" />
+              </template>
+            </EmptyState>
           </template>
         </DataTable>
       </template>
@@ -149,7 +154,7 @@
       <!-- Pagination -->
       <template #pagination>
         <Pagination
-          v-if="total > 0"
+          v-if="!loadFailed && total > 0"
           :total="total"
           :page="page"
           :page-size="pageSize"
@@ -356,8 +361,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI, type AuditLog } from '@/api/admin'
 import { totpAPI } from '@/api'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import type { Column } from '@/components/common/types'
 import Pagination from '@/components/common/Pagination.vue'
@@ -370,7 +378,6 @@ import { useAppStore } from '@/stores'
 const { t } = useI18n()
 const appStore = useAppStore()
 
-const loading = ref(false)
 const logs = ref<AuditLog[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -534,18 +541,14 @@ function buildQuery() {
   }
 }
 
-async function fetchLogs() {
-  loading.value = true
-  try {
-    const res = await adminAPI.audit.list(buildQuery())
+const { loading, failed: loadFailed, load: fetchLogs } = useSourcesAdminList({
+  request: () => adminAPI.audit.list(buildQuery()),
+  apply(res) {
     logs.value = res.items
     total.value = res.total
-  } catch (err: any) {
-    appStore.showError(err?.message || t('admin.audit.loadFailed'))
-  } finally {
-    loading.value = false
-  }
-}
+  },
+  onError: error => appStore.showError((error as { message?: string })?.message || t('admin.audit.loadFailed'))
+})
 
 function search() {
   page.value = 1

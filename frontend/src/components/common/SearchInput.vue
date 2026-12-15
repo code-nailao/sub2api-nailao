@@ -1,21 +1,30 @@
 <template>
   <div class="relative w-full">
-    <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-      <Icon name="search" size="md" class="text-gray-400" />
-    </div>
-    <input
-      v-model="searchValue"
-      type="text"
-      class="input pl-10"
+    <UInput
+      ref="searchInputRef"
+      :model-value="displayValue"
       :placeholder="placeholder"
-    />
+      :aria-label="placeholder"
+      variant="none"
+      class="flex w-full"
+      :ui="{
+        base: 'input min-w-0 border bg-default h-[var(--su-control-height)] px-3 py-1.5 ps-10 text-sm placeholder:text-muted',
+        leading: 'pointer-events-none ps-3 text-dimmed'
+      }"
+      v-bind="inputEvents"
+    >
+      <template #leading>
+        <Icon name="search" size="md" aria-hidden="true" />
+      </template>
+    </UInput>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import UInput from '@nuxt/ui/components/Input.vue'
 import { useDebounceFn } from '@vueuse/core'
 import Icon from '@/components/icons/Icon.vue'
+import { useSearchInputEvents } from './useSearchInputEvents'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -35,11 +44,11 @@ const debouncedEmitSearch = useDebounceFn((value: string) => {
   emit('search', value)
 }, props.debounceMs)
 
-const searchValue = computed({
-  get: () => props.modelValue,
-  set: (value: string) => {
+const { searchInputRef, displayValue, inputEvents } = useSearchInputEvents(
+  () => props.modelValue,
+  (value) => {
     emit('update:modelValue', value)
     debouncedEmitSearch(value)
   }
-})
+)
 </script>

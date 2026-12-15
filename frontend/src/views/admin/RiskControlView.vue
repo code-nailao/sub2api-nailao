@@ -1,7 +1,8 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div v-if="loading" class="flex items-center justify-center py-16">
+      <div v-if="loading" role="status" class="flex items-center justify-center py-16">
+        <span class="sr-only">{{ t('common.loading') }}</span>
         <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
       </div>
 
@@ -216,8 +217,8 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="flex flex-col gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+        <div class="card min-w-0">
+          <div class="console-toolbar flex min-w-0 flex-col gap-4 border-b border-gray-100 p-4 dark:border-dark-700 sm:px-6">
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.records') }}</h2>
@@ -277,17 +278,18 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
-              <Select v-model="filters.result" :options="resultOptions" @change="reloadLogsFromFirstPage" />
-              <Select v-model="filters.group_id" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
-              <Select v-model="filters.endpoint" :options="endpointOptions" @change="reloadLogsFromFirstPage" />
-              <input v-model.trim="filters.search" type="search" class="input" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" />
-              <input v-model="filters.from" type="datetime-local" class="input" :title="t('admin.riskControl.filters.from')" @change="reloadLogsFromFirstPage" />
-              <input v-model="filters.to" type="datetime-local" class="input" :title="t('admin.riskControl.filters.to')" @change="reloadLogsFromFirstPage" />
+            <div class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+              <Select v-model="filters.result" :aria-label="t('admin.riskControl.table.result')" :options="resultOptions" @change="reloadLogsFromFirstPage" />
+              <Select v-model="filters.group_id" :aria-label="t('admin.riskControl.table.group')" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
+              <Select v-model="filters.endpoint" :aria-label="t('admin.riskControl.table.endpoint')" :options="endpointOptions" @change="reloadLogsFromFirstPage" />
+              <input v-model.trim="filters.search" type="search" class="input min-w-0" :aria-label="t('admin.riskControl.filters.search')" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" />
+              <input v-model="filters.from" type="datetime-local" class="input min-w-0" :aria-label="t('admin.riskControl.filters.from')" :title="t('admin.riskControl.filters.from')" @change="reloadLogsFromFirstPage" />
+              <input v-model="filters.to" type="datetime-local" class="input min-w-0" :aria-label="t('admin.riskControl.filters.to')" :title="t('admin.riskControl.filters.to')" @change="reloadLogsFromFirstPage" />
             </div>
           </div>
 
-          <div class="overflow-x-auto">
+          <SourcesAdminLoadError v-if="logsFailed" :message="t('admin.riskControl.logsFailed')" @retry="loadLogs" />
+          <div v-else class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-dark-700">
               <thead class="bg-gray-50 dark:bg-dark-800">
                 <tr>
@@ -376,7 +378,7 @@
           </div>
 
           <Pagination
-            v-if="pagination.total > 0"
+            v-if="!logsFailed && pagination.total > 0"
             :page="pagination.page"
             :total="pagination.total"
             :page-size="pagination.page_size"
@@ -1162,6 +1164,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
@@ -1247,7 +1251,6 @@ const defaultBlockMessage = () => t('admin.riskControl.defaultBlockMessage')
 
 const loading = ref(true)
 const saving = ref(false)
-const logsLoading = ref(false)
 const statusLoading = ref(false)
 const apiKeyTesting = ref(false)
 const hashActionLoading = ref(false)
@@ -1970,9 +1973,8 @@ async function saveConfig() {
   }
 }
 
-async function loadLogs() {
-  logsLoading.value = true
-  try {
+const { loading: logsLoading, failed: logsFailed, load: loadLogs } = useSourcesAdminList({
+  request() {
     const params = {
       page: pagination.page,
       page_size: pagination.page_size,
@@ -1983,18 +1985,17 @@ async function loadLogs() {
       from: normalizeDateTimeLocal(filters.from),
       to: normalizeDateTimeLocal(filters.to),
     }
-    const result = await adminAPI.riskControl.listLogs(params)
+    return adminAPI.riskControl.listLogs(params)
+  },
+  apply(result) {
     logs.value = result.items
     pagination.total = result.total
     pagination.page = result.page
     pagination.page_size = result.page_size
     pagination.pages = result.pages
-  } catch (err: unknown) {
-    appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.logsFailed')))
-  } finally {
-    logsLoading.value = false
-  }
-}
+  },
+  onError: err => appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.logsFailed')))
+})
 
 function canUnbanRow(row: ContentModerationLog): boolean {
   return Boolean(row.auto_banned && row.user_id && row.user_status === 'disabled')

@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PlazaExportMenu from '../PlazaExportMenu.vue'
+import { plazaRouter } from './plazaRouter'
 import { buildPlazaRows } from '../plazaDisplay'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
 
@@ -24,6 +25,35 @@ function group(id: number): ModelPlazaGroup {
 }
 
 describe('PlazaExportMenu', () => {
+  it('supports keyboard navigation, restores focus on dismissal, and closes on outside interaction', async () => {
+    const wrapper = mount(PlazaExportMenu, {
+      attachTo: document.body,
+      props: { rows: [], allRows: [], filenameScope: 'view' },
+      global: { plugins: [plazaRouter()], stubs: { Icon: true } }
+    })
+    const details = wrapper.get<HTMLDetailsElement>('details')
+    const summary = wrapper.get('summary')
+    const actions = wrapper.findAll('button')
+    await summary.trigger('keydown', { key: 'ArrowDown' })
+    await details.trigger('toggle')
+    expect(details.element.open).toBe(true)
+    expect(document.activeElement).toBe(actions[0].element)
+    await actions[0].trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(actions[4].element)
+    await actions[4].trigger('keydown', { key: 'Escape' })
+    expect(details.element.open).toBe(false)
+    expect(document.activeElement).toBe(summary.element)
+    await summary.trigger('keydown', { key: 'ArrowDown' })
+    await details.trigger('toggle')
+    document.body.click()
+    expect(details.element.open).toBe(false)
+    await summary.trigger('keydown', { key: 'ArrowDown' })
+    await actions[0].trigger('click')
+    expect(details.element.open).toBe(false)
+    expect(document.activeElement).toBe(summary.element)
+    wrapper.unmount()
+  })
+
   it('keeps current CSV filtered while full CSV, Markdown and JSON include every authorized group', async () => {
     downloads.csv.mockClear()
     downloads.text.mockClear()
@@ -32,7 +62,7 @@ describe('PlazaExportMenu', () => {
     const wrapper = mount(PlazaExportMenu, {
       props: { rows: buildPlazaRows(groups.slice(0, 1), 'all'), allRows: buildPlazaRows(groups, 'all'), response,
         filenameScope: 'one/group', toolRows: [], allToolRows: [] },
-      global: { stubs: { Icon: true } }
+      global: { plugins: [plazaRouter()], stubs: { Icon: true } }
     })
     const buttons = wrapper.findAll('button')
     await buttons[0].trigger('click')

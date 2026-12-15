@@ -1,3 +1,5 @@
+import ui from '@nuxt/ui/vite'
+import { sourcesStyleReferences, sourcesUiOptions } from '../extensions/sources-ui/build.mjs'
 import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
@@ -79,6 +81,7 @@ function injectPublicSettings(backendUrl: string): Plugin {
 
 export default defineConfig(({ mode }) => {
   // 加载环境变量
+  const gallery = mode === 'ui-lab'
   const env = loadEnv(mode, process.cwd(), '')
   const backendUrl = env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080'
   const devPort = Number(env.VITE_DEV_PORT || 3000)
@@ -86,10 +89,12 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      sourcesStyleReferences(),
+      ui(sourcesUiOptions(true)),
       checker({
         vueTsc: true
       }),
-      injectPublicSettings(backendUrl)
+      !gallery && injectPublicSettings(backendUrl)
     ],
   resolve: {
     dedupe: ['vue'],
@@ -101,9 +106,10 @@ export default defineConfig(({ mode }) => {
     }
   },
   build: {
-    outDir: '../backend/internal/web/dist',
+    outDir: gallery ? 'node_modules/.sources-preview' : '../backend/internal/web/dist',
     emptyOutDir: true,
     rollupOptions: {
+      input: gallery ? resolve(__dirname, 'ui-lab/index.html') : undefined,
       output: {
         /**
          * 手动分包配置
@@ -122,7 +128,9 @@ export default defineConfig(({ mode }) => {
             }
 
             // UI 工具库（较大，单独分离）
-            if (id.includes('/@vueuse/') || id.includes('/xlsx/')) {
+            // Export is opt-in; do not preload a spreadsheet parser with every form.
+            if (id.includes('/xlsx/')) return 'vendor-export'
+            if (id.includes('/@vueuse/')) {
               return 'vendor-ui'
             }
 
@@ -146,8 +154,13 @@ export default defineConfig(({ mode }) => {
               return 'vendor-checkout'
             }
 
-            // 其他小型第三方库合并
-            return 'vendor-misc'
+            // Only the always-used HTTP client and HTML sanitizer belong here.
+            if (id.includes('/axios/') || id.includes('/dompurify/')) return 'vendor-misc'
+
+            // Let Rollup keep optional UI, editor and provider modules next to
+            // their routes. A blanket vendor chunk pulls them into the login page
+            // and creates import cycles with the generated Nuxt UI theme.
+            return undefined
           }
 
           // 应用代码：按入口点自动分包，不手动干预

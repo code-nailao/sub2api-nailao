@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import ProxiesView from '../ProxiesView.vue'
 
 const { listProxies, getAllWithCount } = vi.hoisted(() => ({
@@ -16,9 +17,11 @@ vi.mock('vue-i18n', async () => ({
   useI18n: () => ({ t: (key: string) => key })
 }))
 
-const mountView = () => shallowMount(ProxiesView, {
+const mountView = () => mount(ProxiesView, {
   global: {
+    provide: { [routeLocationKey]: START_LOCATION },
     stubs: {
+      BaseDialog: true, ConfirmDialog: true, Icon: true, ImportDataModal: true,
       AppLayout: { template: '<div><slot /></div>' },
       TablePageLayout: {
         template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import AdminOrdersView from '../AdminOrdersView.vue'
 import Select from '@/components/common/Select.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -23,6 +25,7 @@ async function openOrders() {
   const wrapper = mount(AdminOrdersView, {
     global: {
       plugins: [createPinia()],
+      provide: { [routeLocationKey]: START_LOCATION },
       stubs: {
         AppLayout: { template: '<main><slot /></main>' },
         OrderTable: true, BaseDialog: true, Icon: true, Pagination: true,
@@ -37,6 +40,19 @@ async function openOrders() {
 }
 
 describe('admin order payment filters', () => {
+  it('retries the order list on the same page after a failed refresh', async () => {
+    const wrapper = await openOrders()
+    api.getOrders.mockRejectedValueOnce(new Error('unavailable'))
+    await wrapper.get('[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(OrderTable).exists()).toBe(false)
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    await flushPromises()
+    expect(api.getOrders).toHaveBeenLastCalledWith(expect.objectContaining({ page: 4 }))
+    expect(wrapper.getComponent(Pagination).props('page')).toBe(4)
+    expect(wrapper.findComponent(SourcesAdminLoadError).exists()).toBe(false)
+  })
+
   it('offers all USDT networks and loads the first page when selected', async () => {
     const wrapper = await openOrders()
     const select = wrapper.findAllComponents(Select)[1]!

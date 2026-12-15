@@ -1,74 +1,64 @@
 <template>
   <Teleport to="body">
     <div
-      class="pointer-events-none fixed right-4 top-4 z-[9999] space-y-3"
+      class="pointer-events-none fixed right-4 top-4 z-[9999] max-w-[calc(100vw-2rem)] space-y-3"
       aria-live="polite"
       aria-atomic="true"
     >
       <TransitionGroup
-        enter-active-class="transition ease-out duration-300"
+        enter-active-class="transition ease-out duration-300 motion-reduce:transition-none"
         enter-from-class="opacity-0 translate-x-full"
         enter-to-class="opacity-100 translate-x-0"
-        leave-active-class="transition ease-in duration-200"
+        leave-active-class="transition ease-in duration-200 motion-reduce:transition-none"
         leave-from-class="opacity-100 translate-x-0"
         leave-to-class="opacity-0 translate-x-full"
       >
         <div
-          v-for="toast in toasts"
+          v-for="toast in appStore.toasts"
           :key="toast.id"
-          :class="[
-            'pointer-events-auto min-w-[320px] max-w-md overflow-hidden rounded-lg shadow-lg',
-            'bg-white dark:bg-dark-800',
-            'border-l-4',
-            getBorderColor(toast.type)
-          ]"
+          class="pointer-events-auto min-w-[min(320px,100vw-2rem)] max-w-md overflow-hidden rounded-[var(--su-panel-radius)] border-l-4 bg-default shadow-lg ring ring-default"
+          :class="appearance[toast.type].border"
         >
-          <div class="p-4">
-            <div class="flex items-start gap-3">
-              <!-- Icon -->
-              <div class="mt-0.5 flex-shrink-0">
-                <Icon
-                  :name="getToastIconName(toast.type)"
-                  size="md"
-                  :class="getIconColor(toast.type)"
-                  aria-hidden="true"
-                />
-              </div>
-
-              <!-- Content -->
-              <div class="min-w-0 flex-1">
-                <p v-if="toast.title" class="text-sm font-semibold text-gray-900 dark:text-white">
-                  {{ toast.title }}
-                </p>
-                <p
-                  :class="[
-                    'text-sm leading-relaxed',
-                    toast.title
-                      ? 'mt-1 text-gray-600 dark:text-gray-300'
-                      : 'text-gray-900 dark:text-white'
-                  ]"
-                >
-                  {{ toast.message }}
-                </p>
-              </div>
-
-              <!-- Close button -->
-              <button
-                @click="removeToast(toast.id)"
-                class="-m-1 flex-shrink-0 rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300"
+          <UAlert
+            color="neutral"
+            variant="outline"
+            :title="toast.title"
+            :description="toast.message"
+            close
+            class="rounded-none ring-0 [overflow-wrap:anywhere]"
+            :ui="{ title: 'font-semibold', description: 'leading-relaxed', actions: 'mt-0' }"
+          >
+            <template #leading>
+              <Icon
+                :name="appearance[toast.type].icon"
+                size="md"
+                class="mt-0.5 shrink-0"
+                :class="appearance[toast.type].text"
+                aria-hidden="true"
+              />
+            </template>
+            <template #close>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                square
+                class="-m-1 min-h-0 p-1 text-muted hover:text-highlighted"
                 aria-label="Close notification"
+                @click="appStore.hideToast(toast.id)"
               >
-                <Icon name="x" size="sm" />
-              </button>
-            </div>
-          </div>
+                <Icon name="x" size="sm" aria-hidden="true" />
+              </UButton>
+            </template>
+          </UAlert>
 
-          <!-- Progress bar -->
-          <div v-if="toast.duration" class="h-1 bg-gray-100 dark:bg-dark-700">
+          <div v-if="toast.duration" class="h-1 bg-elevated" aria-hidden="true">
             <div
-              :class="['h-full toast-progress', getProgressBarColor(toast.type)]"
+              class="toast-progress h-full"
+              :class="appearance[toast.type].progress"
               :style="{ animationDuration: `${toast.duration}ms` }"
-            ></div>
+            />
           </div>
         </div>
       </TransitionGroup>
@@ -77,77 +67,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import UAlert from '@nuxt/ui/components/Alert.vue'
+import UButton from '@nuxt/ui/components/Button.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 
+// Pinia remains the sole owner of notification order and dismissal timers.
 const appStore = useAppStore()
-
-const toasts = computed(() => appStore.toasts)
-
-const getToastIconName = (type: string): 'checkCircle' | 'xCircle' | 'exclamationTriangle' | 'infoCircle' => {
-  switch (type) {
-    case 'success':
-      return 'checkCircle'
-    case 'error':
-      return 'xCircle'
-    case 'warning':
-      return 'exclamationTriangle'
-    case 'info':
-    default:
-      return 'infoCircle'
-  }
-}
-
-const getIconColor = (type: string): string => {
-  const colors: Record<string, string> = {
-    success: 'text-green-500',
-    error: 'text-red-500',
-    warning: 'text-yellow-500',
-    info: 'text-blue-500'
-  }
-  return colors[type] || colors.info
-}
-
-const getBorderColor = (type: string): string => {
-  const colors: Record<string, string> = {
-    success: 'border-green-500',
-    error: 'border-red-500',
-    warning: 'border-yellow-500',
-    info: 'border-blue-500'
-  }
-  return colors[type] || colors.info
-}
-
-const getProgressBarColor = (type: string): string => {
-  const colors: Record<string, string> = {
-    success: 'bg-green-500',
-    error: 'bg-red-500',
-    warning: 'bg-yellow-500',
-    info: 'bg-blue-500'
-  }
-  return colors[type] || colors.info
-}
-
-const removeToast = (id: string) => {
-  appStore.hideToast(id)
-}
+const appearance = {
+  success: { icon: 'checkCircle', text: 'text-success', border: 'border-success', progress: 'bg-success' },
+  error: { icon: 'xCircle', text: 'text-error', border: 'border-error', progress: 'bg-error' },
+  warning: { icon: 'exclamationTriangle', text: 'text-warning', border: 'border-warning', progress: 'bg-warning' },
+  info: { icon: 'infoCircle', text: 'text-info', border: 'border-info', progress: 'bg-info' }
+} as const
 </script>
 
 <style scoped>
 .toast-progress {
-  width: 100%;
-  animation-name: toast-progress-shrink;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
+  transform-origin: left;
+  animation: toast-progress-shrink linear forwards;
 }
 
 @keyframes toast-progress-shrink {
-  from {
-    width: 100%;
-  }
-  to {
-    width: 0%;
-  }
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-progress { animation: none; }
 }
 </style>

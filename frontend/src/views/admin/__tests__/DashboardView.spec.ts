@@ -22,7 +22,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: { dashboard: { getSiteActivity, getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } }
 }))
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin/dashboard' }) }))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')

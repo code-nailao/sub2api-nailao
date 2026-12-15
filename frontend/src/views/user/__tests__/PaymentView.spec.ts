@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
@@ -342,7 +342,7 @@ async function mountSubscriptionPlanList(planCount: number) {
   return wrapper
 }
 
-describe('PaymentView help text', () => {
+describe('PaymentView help and renewal dialogs', () => {
   beforeEach(() => {
     vi.useRealTimers()
     routeState.path = '/purchase'
@@ -351,20 +351,42 @@ describe('PaymentView help text', () => {
     window.localStorage.clear()
   })
 
-  async function mountHelp(help_text: string, help_image_url = '') {
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ help_text, help_image_url }))
-    const wrapper = shallowMount(PaymentView, {
+  async function mountWithDialogs(checkout: Partial<CheckoutInfoResponse>) {
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture(checkout))
+    const wrapper = mount(PaymentView, {
+      attachTo: document.body,
       global: {
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
+          AmountInput: true,
+          PaymentMethodSelector: true,
+          SubscriptionPlanCard: true,
           Teleport: true,
-          Transition: false,
         },
       },
     })
     await flushPromises()
     return wrapper
   }
+
+  function mountHelp(help_text: string, help_image_url = '') {
+    return mountWithDialogs({ help_text, help_image_url })
+  }
+
+  it('shows only plans for the requested renewal group and waits for explicit checkout', async () => {
+    const plan = checkoutInfoWithPlansFixture().data.plans[0]
+    const alternative = { ...plan, id: plan.id + 1, name: 'Alternative' }
+    const otherGroup = { ...plan, id: plan.id + 2, group_id: plan.group_id + 1 }
+    routeState.query = { tab: 'subscription', group: String(plan.group_id) }
+    const wrapper = await mountWithDialogs({ plans: [plan, otherGroup, alternative] })
+    const choices = wrapper.get('[role="dialog"]').findAllComponents(SubscriptionPlanCard)
+    expect(choices.map(card => card.props('plan').id)).toEqual([plan.id, alternative.id])
+    choices[1].vm.$emit('select', alternative)
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.get('h3').text()).toBe(alternative.name)
+    expect(createOrder).not.toHaveBeenCalled()
+  })
 
   it('renders headings, emphasis, links, and lists in payment help without starting checkout', async () => {
     const wrapper = await mountHelp('## Recharge help\n\n**Read first**\n\n- [Contact support](https://example.com/help)')
@@ -393,9 +415,18 @@ describe('PaymentView help text', () => {
     const help = wrapper.get('.markdown-body')
     expect(help.get('p').text()).toBe('First line\nSecond line')
     expect(help.find('br').exists()).toBe(false)
+    const trigger = wrapper.get<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+    trigger.element.focus()
     await wrapper.get('img').trigger('click')
+    await flushPromises()
     expect(wrapper.findAll('img')).toHaveLength(2)
     expect(wrapper.findAll('img')[1].attributes('src')).toBe('https://example.com/help.png')
+    expect(wrapper.get('[role="dialog"]').element.contains(document.activeElement)).toBe(true)
+    await wrapper.get('[role="dialog"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    expect(createOrder).not.toHaveBeenCalled()
   })
 
   it('keeps image-only help without an empty Markdown container', async () => {
@@ -993,6 +1024,11 @@ describe('PaymentView subscription feature flag', () => {
 
     expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabSubscribe'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(2)
+    const tabs = wrapper.findAll('[role="group"][aria-label="payment.title"] button')
+    expect(tabs.map(tab => tab.attributes('aria-pressed'))).toEqual(['false', 'true'])
+    await tabs[0].trigger('click')
+    expect(tabs.map(tab => tab.attributes('aria-pressed'))).toEqual(['true', 'false'])
+    expect(createOrder).not.toHaveBeenCalled()
   })
 
   it('drops the subscribe tab, hides the switcher and ignores ?tab=subscription when subscriptions are disabled', async () => {

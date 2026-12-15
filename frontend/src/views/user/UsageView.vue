@@ -5,8 +5,8 @@
 
       <div class="space-y-4">
         <div class="card console-toolbar p-4">
-          <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex min-w-0 flex-wrap items-center gap-2" role="group" :aria-label="t('admin.dashboard.timeRange')">
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
               <DateRangePicker
                 v-model:start-date="startDate"
@@ -14,10 +14,10 @@
                 @change="onDateRangeChange"
               />
             </div>
-            <div class="ml-auto flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
+            <div class="flex items-center gap-2">
+              <label for="usage-granularity" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</label>
               <div class="w-28">
-                <Select v-model="granularity" :aria-label="t('admin.dashboard.granularity')" :options="granularityOptions" @change="loadChartData" />
+                <Select id="usage-granularity" v-model="granularity" :aria-label="t('admin.dashboard.granularity')" :options="granularityOptions" @change="loadChartData" />
               </div>
             </div>
           </div>
@@ -69,16 +69,17 @@
 
       <PendingChargesNotice />
 
-      <div class="card p-6">
-        <div class="flex flex-wrap items-end justify-between gap-4">
-          <div v-if="activeTab === 'errors'" class="flex flex-1 flex-wrap items-end gap-4">
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.errors.keyName') }}</label>
-              <Select :aria-label="t('usage.errors.keyName')" v-model="errorFilter.api_key_id" :options="errorKeyOptions" @change="applyErrorFilters" />
+      <div class="card @container p-4 sm:p-5" role="group" :aria-label="t('common.filter')">
+        <div class="usage-filters" :class="{ 'error-filters': activeTab === 'errors' }">
+          <template v-if="activeTab === 'errors'">
+            <div>
+              <label for="usage-error-key" class="input-label">{{ t('usage.errors.keyName') }}</label>
+              <Select id="usage-error-key" :aria-label="t('usage.errors.keyName')" v-model="errorFilter.api_key_id" :options="errorKeyOptions" @change="applyErrorFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.errors.model') }}</label>
+            <div>
+              <label for="usage-error-model" class="input-label">{{ t('usage.errors.model') }}</label>
               <Select
+                id="usage-error-model"
                 :aria-label="t('usage.errors.model')"
                 v-model="errorFilter.model"
                 :options="errorModelOptions"
@@ -89,59 +90,64 @@
                 @change="applyErrorFilters"
               />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('usage.errors.category') }}</label>
-              <Select :aria-label="t('usage.errors.category')" v-model="errorFilter.category" :options="errorCategoryOptions" @change="applyErrorFilters" />
+            <div>
+              <label for="usage-error-category" class="input-label">{{ t('usage.errors.category') }}</label>
+              <Select id="usage-error-category" :aria-label="t('usage.errors.category')" v-model="errorFilter.category" :options="errorCategoryOptions" @change="applyErrorFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[180px]">
-              <label class="input-label">{{ t('usage.errors.status') }}</label>
-              <Select :aria-label="t('usage.errors.status')" v-model="errorFilter.status_code" :options="errorStatusOptions" @change="applyErrorFilters" />
+            <div>
+              <label for="usage-error-status" class="input-label">{{ t('usage.errors.status') }}</label>
+              <Select id="usage-error-status" :aria-label="t('usage.errors.status')" v-model="errorFilter.status_code" :options="errorStatusOptions" @change="applyErrorFilters" />
             </div>
-          </div>
-          <div v-else class="flex flex-1 flex-wrap items-end gap-4">
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
-              <Select :aria-label="t('usage.apiKeyFilter')" v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
+          </template>
+          <template v-else>
+            <div>
+              <label for="usage-key" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
+              <Select id="usage-key" :aria-label="t('usage.apiKeyFilter')" :placeholder="t('usage.allApiKeys')"
+                v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.model') }}</label>
-              <Select :aria-label="t('usage.model')" v-model="filters.model" :options="modelOptions" searchable @change="applyFilters" />
+            <div>
+              <label for="usage-model" class="input-label">{{ t('usage.model') }}</label>
+              <Select id="usage-model" :aria-label="t('usage.model')" :placeholder="t('admin.usage.allModels')"
+                v-model="filters.model" :options="modelOptions" searchable @change="applyFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('admin.usage.group') }}</label>
-              <Select :aria-label="t('admin.usage.group')" v-model="filters.group_id" :options="groupOptions" searchable @change="applyFilters" />
+            <div>
+              <label for="usage-group" class="input-label">{{ t('admin.usage.group') }}</label>
+              <Select id="usage-group" :aria-label="t('admin.usage.group')" :placeholder="t('admin.usage.allGroups')"
+                v-model="filters.group_id" :options="groupOptions" searchable @change="applyFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[180px]">
-              <label class="input-label">{{ t('usage.type') }}</label>
-              <Select :aria-label="t('usage.type')" v-model="filters.request_type" :options="requestTypeOptions" @change="applyFilters" />
+            <div>
+              <label for="usage-type" class="input-label">{{ t('usage.type') }}</label>
+              <Select id="usage-type" :aria-label="t('usage.type')" :placeholder="t('admin.usage.allTypes')"
+                v-model="filters.request_type" :options="requestTypeOptions" @change="applyFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[180px]">
-              <label class="input-label">{{ t('usage.compactionFilter') }}</label>
-              <Select :aria-label="t('usage.compactionFilter')" v-model="filters.native_compaction_v2" :options="compactionOptions" @change="applyFilters" />
+            <div>
+              <label for="usage-compaction" class="input-label">{{ t('usage.compactionFilter') }}</label>
+              <Select id="usage-compaction" :aria-label="t('usage.compactionFilter')" v-model="filters.native_compaction_v2" :options="compactionOptions" @change="applyFilters" />
             </div>
-            <div v-if="subscriptionFeatureEnabled" class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('admin.usage.billingType') }}</label>
-              <Select :aria-label="t('admin.usage.billingType')" v-model="filters.billing_type" :options="billingTypeOptions" @change="applyFilters" />
+            <div v-if="subscriptionFeatureEnabled">
+              <label for="usage-billing-type" class="input-label">{{ t('admin.usage.billingType') }}</label>
+              <Select id="usage-billing-type" :aria-label="t('admin.usage.billingType')" v-model="filters.billing_type" :options="billingTypeOptions" @change="applyFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('admin.usage.billingMode') }}</label>
-              <Select :aria-label="t('admin.usage.billingMode')" v-model="filters.billing_mode" :options="billingModeOptions" @change="applyFilters" />
+            <div>
+              <label for="usage-billing-mode" class="input-label">{{ t('admin.usage.billingMode') }}</label>
+              <Select id="usage-billing-mode" :aria-label="t('admin.usage.billingMode')" v-model="filters.billing_mode" :options="billingModeOptions" @change="applyFilters" />
             </div>
-          </div>
+          </template>
 
-          <div class="console-toolbar flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-            <button type="button" @click="refreshData" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary">
+          <div class="console-toolbar ml-auto grid w-full grid-cols-[1fr_1fr_auto] items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+            <button type="button" @click="refreshData" :disabled="recordsLoading" :aria-busy="recordsLoading" class="btn btn-secondary">
+              <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': recordsLoading }" aria-hidden="true" />
               {{ t('common.refresh') }}
             </button>
             <button type="button" @click="resetFilters" class="btn btn-secondary">
               {{ t('common.reset') }}
             </button>
-            <div class="relative" ref="columnDropdownRef" @keydown.esc="showColumnDropdown = false">
+            <div class="relative" ref="columnDropdownRef">
               <button
                 type="button"
                 data-testid="usage-column-settings"
                 @click="showColumnDropdown = !showColumnDropdown"
-                class="btn btn-secondary px-2 md:px-3"
+                class="btn btn-secondary min-w-[var(--su-control-height)] px-2 md:px-3"
                 :aria-label="t('admin.users.columnSettings')"
                 :aria-expanded="showColumnDropdown"
                 :title="t('admin.users.columnSettings')"
@@ -151,29 +157,34 @@
               </button>
               <div
                 v-if="showColumnDropdown"
-                class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
+                :style="columnMenuStyle"
+                role="group"
+                :aria-label="t('admin.users.columnSettings')"
+                class="absolute z-50 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
               >
                 <button
                   v-for="col in currentToggleableColumns"
                   :key="col.key"
                   type="button"
                   :data-testid="`usage-column-toggle-${col.key}`"
+                  :aria-pressed="isCurrentColumnVisible(col.key)"
                   @click="toggleCurrentColumn(col.key)"
-                  class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                  class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
                 >
                   <span>{{ col.label }}</span>
-                  <Icon v-if="isCurrentColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
+                  <Icon v-if="isCurrentColumnVisible(col.key)" name="check" size="sm" class="shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                 </button>
               </div>
             </div>
-            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" class="btn btn-primary">
+            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" :aria-busy="exporting" class="btn btn-primary col-span-full">
+              <Icon name="download" size="sm" aria-hidden="true" />
               {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
             </button>
           </div>
         </div>
       </div>
 
-      <div v-if="errorViewEnabled" class="flex gap-2 border-b border-gray-200 dark:border-dark-700" role="group" :aria-label="t('usage.title')">
+      <div v-if="errorViewEnabled" class="tabs w-fit max-w-full rounded-[var(--su-panel-radius)] [&>.tab]:rounded-[var(--su-control-radius)]" role="group" :aria-label="t('usage.title')">
         <button type="button" class="tab" :class="{ 'tab-active': activeTab === 'usage' }" :aria-pressed="activeTab === 'usage'" @click="activeTab = 'usage'">
           {{ t('usage.tabs.usage') }}
         </button>
@@ -243,6 +254,7 @@ import EndpointDistributionChart from '@/components/charts/EndpointDistributionC
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import Icon from '@/components/icons/Icon.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
+import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
@@ -364,6 +376,7 @@ const groupDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionSource = ref<EndpointSource>('inbound')
 const activeTab = ref<'usage' | 'errors'>('usage')
+const recordsLoading = computed(() => activeTab.value === 'errors' ? errorLoading.value : loading.value)
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 
 const filters = ref<UsageQueryParams>({
@@ -841,14 +854,8 @@ const toggleCurrentColumn = (key: string) => {
   else toggleColumn(key)
 }
 
-const showColumnDropdown = ref(false)
+const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyle } = useToolbarMenu(208)
 watch(activeTab, () => { showColumnDropdown.value = false })
-const columnDropdownRef = ref<HTMLElement | null>(null)
-const handleColumnClickOutside = (event: MouseEvent) => {
-  if (columnDropdownRef.value && !columnDropdownRef.value.contains(event.target as HTMLElement)) {
-    showColumnDropdown.value = false
-  }
-}
 
 const loadApiKeys = async () => {
   const firstPage = await keysAPI.list(1, 100)
@@ -942,7 +949,6 @@ const switchToErrors = () => {
 onMounted(() => {
   loadSavedColumns()
   loadSavedErrColumns()
-  document.addEventListener('click', handleColumnClickOutside)
   void loadFilterOptions()
   refreshData()
 })
@@ -953,10 +959,25 @@ onUnmounted(() => {
   ++modelStatsReqSeq
   ++errorReqSeq
   abortController?.abort()
-  document.removeEventListener('click', handleColumnClickOutside)
 })
 
 watch(endpointDistributionSource, () => {
   // Endpoint source switching is handled by the chart component using already loaded stats.
 })
 </script>
+
+<style scoped>
+.usage-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  align-items: end;
+  gap: .75rem 1rem;
+}
+.usage-filters .console-toolbar { grid-column: 1 / -1; }
+/* Five filter columns fit here. Leave three tracks for the longest action labels. */
+@container (min-width: 59rem) {
+  .usage-filters .console-toolbar { grid-column: span 3 / -1; }
+  .error-filters { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+  .error-filters .console-toolbar { grid-column: auto; }
+}
+</style>

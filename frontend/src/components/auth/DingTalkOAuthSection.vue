@@ -1,14 +1,22 @@
 <template>
   <div class="space-y-4">
-    <button type="button" :disabled="disabled" class="btn btn-secondary w-full" @click="startLogin">
+    <UButton
+      type="button"
+      block
+      size="lg"
+      color="neutral"
+      variant="outline"
+      :disabled="disabled"
+      class="min-h-11 whitespace-normal [overflow-wrap:anywhere]"
+      @click="startLogin"
+    >
       <svg
-        class="icon mr-2"
+        class="icon shrink-0"
         viewBox="0 0 24 24"
         xmlns="http://www.w3.org/2000/svg"
         width="20"
         height="20"
         aria-hidden="true"
-        style="flex-shrink: 0"
       >
         <circle cx="12" cy="12" r="12" fill="#1677FF" />
         <text
@@ -22,7 +30,7 @@
         >D</text>
       </svg>
       {{ t('auth.dingtalk.signIn') }}
-    </button>
+    </UButton>
 
     <div v-if="showDivider" class="flex items-center gap-3">
       <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
@@ -35,6 +43,7 @@
 </template>
 
 <script setup lang="ts">
+import UButton from '@nuxt/ui/components/Button.vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { OAuthLoginStart } from '@/api/auth'

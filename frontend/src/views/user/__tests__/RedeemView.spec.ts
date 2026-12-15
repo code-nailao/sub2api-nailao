@@ -87,6 +87,7 @@ describe('RedeemView refresh after redemption', () => {
       expect(showWarning).toHaveBeenCalledWith('redeem.userRefreshFailed')
       expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
       expect(wrapper.text()).toContain('Code applied')
+      expect(wrapper.get('[role="status"]').text()).toContain('redeem.redeemSuccess')
       expect(wrapper.text()).not.toContain('redeem.failedToRedeem')
       expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe('')
       expect((wrapper.get('input#code').element as HTMLInputElement).disabled).toBe(false)
@@ -246,6 +247,9 @@ describe('RedeemView refresh after redemption', () => {
 
     expect(showError).toHaveBeenCalledWith('redeem.redeemFailed')
     expect(wrapper.text()).toContain('Invalid code')
+    expect(wrapper.get('[role="alert"]').text()).toContain('Invalid code')
+    expect(wrapper.get('input#code').attributes('aria-describedby')).toBe('redeem-code-hint')
+    expect(wrapper.get('#redeem-code-hint').text()).toBe('redeem.redeemCodeHint')
     expect(wrapper.text()).not.toContain('Code applied')
     expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe(' REDEEM-CODE ')
     expect(refreshUser).not.toHaveBeenCalled()

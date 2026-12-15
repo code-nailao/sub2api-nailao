@@ -1,6 +1,6 @@
 /* One set of surfaces for the console, its overlays, embedded tools and the
    isolated settings samples. The first paint uses these same variables. */
-body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample {
   --console-page: #f6f7f9;
   --console-rail: #f2f4f7;
@@ -14,7 +14,7 @@ body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
   --console-text: #404957;
   --console-summary: var(--console-surface);
 }
-html[data-theme-neutral="neutral"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html[data-theme-neutral="neutral"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-neutral="neutral"] {
   --console-page: #fafafa;
   --console-rail: #fafafa;
@@ -26,7 +26,7 @@ html[data-theme-neutral="neutral"] body:is(:has(.sources-console), .console-embe
   --console-strong: #171717;
   --console-text: #404040;
 }
-html[data-theme-neutral="cool"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html[data-theme-neutral="cool"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-neutral="cool"] {
   --console-page: #f3f6fc;
   --console-rail: #edf2fa;
@@ -38,7 +38,7 @@ html[data-theme-neutral="cool"] body:is(:has(.sources-console), .console-embed, 
   --console-strong: #17243d;
   --console-text: #364966;
 }
-html[data-theme-neutral="graphite"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html[data-theme-neutral="graphite"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-neutral="graphite"] {
   --console-page: #f1f2f4;
   --console-rail: #e9eaed;
@@ -51,7 +51,7 @@ html[data-theme-neutral="graphite"] body:is(:has(.sources-console), .console-emb
   --console-strong: #191a21;
   --console-text: #393d46;
 }
-html[data-theme-neutral="warm"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html[data-theme-neutral="warm"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-neutral="warm"] {
   --console-page: #f7f5f1;
   --console-rail: #f2efe9;
@@ -66,7 +66,7 @@ html[data-theme-neutral="warm"] body:is(:has(.sources-console), .console-embed, 
 }
 
 /* Keep dark utility classes and semantic surfaces on the same scale. */
-html.dark body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html.dark body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-mode="dark"] {
   --console-neutral-950: 9 11 14;
   --console-neutral-900: 17 20 24;
@@ -90,7 +90,7 @@ html.dark body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
   --console-muted: rgb(var(--console-neutral-400));
   --console-strong: rgb(var(--console-neutral-100));
 }
-html.dark[data-theme-neutral="neutral"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html.dark[data-theme-neutral="neutral"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-mode="dark"][data-neutral="neutral"] {
   --console-neutral-950: 0 0 0;
   --console-neutral-900: 10 10 10;
@@ -107,7 +107,7 @@ html.dark[data-theme-neutral="neutral"] body:is(:has(.sources-console), .console
   --console-hover: #1f1f1f;
   --console-selected: #272727;
 }
-html.dark[data-theme-neutral="cool"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html.dark[data-theme-neutral="cool"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-mode="dark"][data-neutral="cool"] {
   --console-neutral-950: 8 13 23;
   --console-neutral-900: 15 22 36;
@@ -124,7 +124,7 @@ html.dark[data-theme-neutral="cool"] body:is(:has(.sources-console), .console-em
   --console-hover: #172133;
   --console-selected: #202e46;
 }
-html.dark[data-theme-neutral="graphite"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html.dark[data-theme-neutral="graphite"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-mode="dark"][data-neutral="graphite"] {
   --console-neutral-950: 17 18 21;
   --console-neutral-900: 25 26 31;
@@ -141,7 +141,7 @@ html.dark[data-theme-neutral="graphite"] body:is(:has(.sources-console), .consol
   --console-hover: #212228;
   --console-selected: #2c2e36;
 }
-html.dark[data-theme-neutral="warm"] body:is(:has(.sources-console), .console-embed, :has(> #app:empty)),
+html.dark[data-theme-neutral="warm"] body:is(.sources-ui, :has(.sources-console), .console-embed, :has(> #app:empty)),
 .console-sample[data-mode="dark"][data-neutral="warm"] {
   --console-neutral-950: 17 15 13;
   --console-neutral-900: 26 23 20;
@@ -161,14 +161,14 @@ html.dark[data-theme-neutral="warm"] body:is(:has(.sources-console), .console-em
 
 /* Retain the sand accent on warm dark surfaces without changing the legacy
    palette or its automatic appearance on other installations. */
-html.dark[data-theme-neutral="warm"][data-theme-color="warm-natural"] body:is(:has(.sources-console), .console-embed) {
+html.dark[data-theme-neutral="warm"][data-theme-color="warm-natural"] body:is(.sources-ui, :has(.sources-console), .console-embed) {
   --color-primary-400: var(--color-primary-500);
   --color-primary-400-rgb: var(--color-primary-500-rgb);
   --color-primary-400-contrast: var(--color-primary-500-contrast);
 }
 
 /* Ink actions remain legible on any neutral background. */
-html.dark[data-theme-color="ink"] body:is(:has(.sources-console), .console-embed) {
+html.dark[data-theme-color="ink"] body:is(.sources-ui, :has(.sources-console), .console-embed) {
   --sources-button-from: #ededed;
   --sources-button-foreground: #171717;
   --sources-button-hover-from: #ccc;

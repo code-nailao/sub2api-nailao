@@ -1,0 +1,238 @@
+/* Shared by both entry points. Keep the v3 neutral ramp and the old radius
+   scale for utility-only content (notably the public home page). Component
+   radii are semantic and follow the site's setting independently. */
+@theme {
+  --color-gray-50: #f9fafb;
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e5e7eb;
+  --color-gray-300: #d1d5db;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;
+  --color-gray-800: #1f2937;
+  --color-gray-900: #111827;
+  --color-gray-950: #030712;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+  /* Keep existing status badges and chart legends out of the more saturated
+     v4 ramp. These are not brand colours or the active site's accent. */
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-emerald-700: #047857;
+  --color-green-400: #4ade80;
+  --color-green-500: #22c55e;
+  --color-green-600: #16a34a;
+  --color-green-700: #15803d;
+  --color-red-400: #f87171;
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;
+  --color-red-700: #b91c1c;
+  --color-amber-400: #fbbf24;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-blue-400: #60a5fa;
+  --color-blue-500: #3b82f6;
+  --color-blue-600: #2563eb;
+  --color-blue-700: #1d4ed8;
+  --radius-sm: .125rem;
+  --radius-md: .375rem;
+  --radius-lg: .5rem;
+  --radius-xl: .75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / .05);
+}
+
+@layer base {
+  *, ::before, ::after, ::backdrop, ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+  :disabled { cursor: not-allowed; }
+  :where(input, textarea)::placeholder { color: var(--color-gray-400); }
+  input:where([type="date"], [type="time"], [type="datetime-local"]) { min-width: 0; }
+  input:where([type="search"])::-webkit-search-cancel-button { appearance: auto; }
+  /* Keep mobile WebKit and keyboard-only operation consistent with v3. */
+  :where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--ui-primary); }
+  ::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+  ::-webkit-date-and-time-value { min-height: 1.5em; text-align: inherit; }
+  :where(select, textarea, input):not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]) {
+    background-color: var(--console-surface, #fff);
+  }
+}
+
+/* Set the mapping on the owner of the semantic variables, not only :root.
+   This includes teleported overlays and isolated appearance previews. */
+body.sources-ui, body.console-embed, .console-sample {
+  --ui-primary: var(--color-primary-700);
+  --ui-success: #047857;
+  --ui-error: #b91c1c;
+  --ui-info: #0369a1;
+  --ui-warning: #92400e;
+  --ui-color-primary-50: var(--color-primary-50);
+  --ui-color-primary-100: var(--color-primary-100);
+  --ui-color-primary-200: var(--color-primary-200);
+  --ui-color-primary-300: var(--color-primary-300);
+  --ui-color-primary-400: var(--color-primary-400);
+  --ui-color-primary-500: var(--color-primary-500);
+  --ui-color-primary-600: var(--color-primary-600);
+  --ui-color-primary-700: var(--color-primary-700);
+  --ui-color-primary-800: var(--color-primary-800);
+  --ui-color-primary-900: var(--color-primary-900);
+  --ui-color-primary-950: var(--color-primary-950);
+  --ui-bg: var(--console-surface);
+  --ui-bg-muted: var(--console-page);
+  --ui-bg-elevated: var(--console-soft);
+  --ui-bg-accented: var(--console-selected);
+  --ui-bg-inverted: var(--console-strong);
+  --ui-text: var(--console-text);
+  --ui-text-muted: var(--console-muted);
+  --ui-text-highlighted: var(--console-strong);
+  --ui-text-toned: var(--console-text);
+  --ui-text-inverted: var(--console-surface);
+  --ui-border: var(--console-line);
+  --ui-border-muted: var(--console-soft);
+  --ui-border-accented: color-mix(in srgb, var(--console-line) 76%, var(--console-muted));
+  --su-control-height: 36px;
+  --su-control-radius: var(--console-radius-control, 6px);
+  --su-panel-radius: var(--console-radius-card, 8px);
+  --su-transition: 160ms cubic-bezier(.2, .65, .3, 1);
+}
+
+/* The same primitives back both the public pages and the console. These
+   selectors also support native form elements with existing slots/events. */
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium;
+    @apply disabled:cursor-not-allowed disabled:opacity-50;
+    border-radius: var(--su-control-radius);
+    transition: color var(--su-transition), background-color var(--su-transition), border-color var(--su-transition);
+  }
+  .btn:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+  .btn-primary { background-color: var(--sources-button-from); color: var(--sources-button-foreground); }
+  .btn-secondary { @apply border border-default bg-default text-default px-3 py-[7px] hover:bg-muted; }
+  .btn-ghost { @apply bg-transparent text-muted hover:bg-elevated hover:text-highlighted; }
+  .btn-danger { @apply bg-red-600 text-white hover:bg-red-700; }
+  .btn-success { @apply bg-emerald-700 text-white hover:bg-emerald-800; }
+  .btn-sm { @apply px-2.5 py-1.5 text-[13px]/5; }
+  .btn-md { @apply px-3 py-2 text-sm; }
+  .btn-lg { @apply px-5 py-2.5 text-base; }
+  .btn-icon { @apply p-2; }
+
+  .input {
+    @apply w-full px-3 py-[7px] text-sm border border-default bg-default text-highlighted;
+    @apply placeholder:text-muted focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20;
+    @apply disabled:cursor-not-allowed disabled:bg-muted;
+    border-radius: var(--su-control-radius);
+    transition: border-color var(--su-transition), box-shadow var(--su-transition);
+  }
+  .input-error { @apply border-red-500 focus:border-red-500 focus:ring-red-500/30; }
+  .input-label { @apply mb-1.5 block text-sm font-medium text-default; }
+  .input-hint { @apply mt-1 text-xs text-muted; }
+
+  .card, .stat-card {
+    @apply bg-default border border-default;
+    border-radius: var(--su-panel-radius);
+    box-shadow: 0 1px 2px rgb(0 0 0 / .025);
+    transition: border-color var(--su-transition), box-shadow var(--su-transition);
+  }
+  .card-hover:hover { @apply border-accented shadow-sm; }
+  .card-header { @apply border-b border-default px-4 py-4 sm:px-6; }
+  .card-body { @apply p-4 sm:p-6; }
+  .card-footer { @apply border-t border-default px-4 py-4 sm:px-6; }
+
+  .table-container { @apply overflow-x-auto border border-default; border-radius: var(--su-panel-radius); }
+  .table { @apply w-full text-sm; }
+  .table th { @apply px-4 py-3 text-left font-medium text-default bg-elevated border-b border-default; }
+  .table td { @apply px-4 py-3 text-default border-b border-default; }
+  .table tr:last-child td { @apply border-b-0; }
+  .table tbody tr { @apply transition-colors duration-150 hover:bg-muted; }
+
+  .badge {
+    @apply inline-flex items-center gap-1;
+    @apply rounded-md px-2 py-0.5 text-xs font-medium;
+  }
+
+  .badge-primary {
+    @apply bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400;
+  }
+
+  .badge-success {
+    @apply bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400;
+  }
+
+  .badge-warning {
+    @apply bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400;
+  }
+
+  .badge-danger {
+    @apply bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400;
+  }
+
+  .badge-gray {
+    @apply bg-elevated text-default;
+  }
+
+  .badge-purple {
+    @apply bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn, .input, .card, .stat-card, .table tbody tr { transition: none; }
+  }
+}
+
+@layer components {
+  .su-button, .su-field {
+    border-radius: var(--su-control-radius);
+    transition: color var(--su-transition), background-color var(--su-transition),
+      box-shadow var(--su-transition), border-color var(--su-transition);
+  }
+  .su-card { border-radius: var(--su-panel-radius); }
+  .su-badge { border-radius: var(--console-radius-inner, 4px); }
+  .su-tooltip { font-size: 12px; line-height: 1rem; max-width: min(24rem, calc(100vw - 1rem)); }
+  :is(.su-button,.su-field):focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    .su-button, .su-field { transition: none; }
+    .su-skeleton { animation: none; }
+  }
+}
+
+/* A primary colour is not necessarily dark. Use the precomputed accessible
+   foreground for each palette instead of inverting the whole neutral ramp. */
+.su-button-solid {
+  color: var(--sources-button-foreground);
+  background-color: var(--sources-button-from);
+}
+.su-button-solid:not(:disabled, [aria-disabled="true"]):hover {
+  color: var(--sources-button-hover-foreground);
+  background-color: var(--sources-button-hover-from);
+}
+
+/* Iconify preserves upstream paths. Adjust only Lucide strokes; do not
+   recolor uploaded artwork, the wallet banknote, or provider marks. */
+.iconify--lucide [stroke-width="2"] { stroke-width: 1.75; }
+.su-nav-icon [stroke-width="2"] { stroke-width: 1.6; }
+.su-nav-icon { flex-shrink: 0; }
+
+.dark :is(body.sources-ui, body.console-embed), .console-sample[data-mode="dark"] {
+  --ui-primary: var(--color-primary-400);
+  --ui-success: #34d399;
+  --ui-error: #fca5a5;
+  --ui-info: #7dd3fc;
+  --ui-warning: #fcd34d;
+}
+html.dark[data-theme-color="ink"] :is(body.sources-ui, body.console-embed) { --ui-primary: var(--console-strong); }
+html[data-theme-color="yellow"]:not(.dark) :is(body.sources-ui, body.console-embed) { --ui-primary: var(--color-primary-800); }

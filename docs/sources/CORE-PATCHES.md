@@ -125,6 +125,10 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 `admin_list_toolbar` 关联列表菜单和批量工具栏。`useToolbarMenu.ts` 复用 `getFloatingPanelPosition`，处理视口边距、外部点击和 Escape。`AccountBulkActionsBar.vue` 保留勾选与筛选两套既有事件，`BulkEditAccountModal.vue` 按目标类型显示范围。`UsersView.vue` 在原工具栏区域切换批量操作。`TablePageLayout.vue` 在窄屏按卡片内容确定高度。
 
+### Sources UI 2.0
+
+标签：`sources_ui_v2`。主站的构建、样式及测试接入共用的 Nuxt UI Vue 配置和 Tailwind CSS 4。既有组件适配旧的表单、表格、消息和弹窗契约；路由与 API 仍由主站负责。设置、账号、分组和密钥入口负责组装领域组件，保留原有权限、字段和数据来源。页面级挂载推迟到原有合规确认不再阻塞之后。独立的组件实验室不是生产路由。逐文件登记记录实际受影响页面和测试，详见 [UI 架构与验证](UI-V2.md)。
+
 ### 控制台布局与统计区
 
 标签：`user_console_navigation_and_keys`、`admin_console_navigation`、`console_metric_layout`、`user_dashboard_overview`。

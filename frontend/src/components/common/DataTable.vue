@@ -1,39 +1,40 @@
 <template>
-  <div v-if="!isDesktopViewport" class="space-y-3">
+  <div v-if="!isDesktopViewport" class="space-y-3" :aria-busy="loading">
     <template v-if="loading">
-      <div v-for="i in 5" :key="i" class="console-skeleton rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900" aria-hidden="true">
+      <UCard
+        v-for="i in 5"
+        :key="i"
+        class="console-skeleton rounded-[var(--su-panel-radius)]"
+        :ui="{ body: 'p-4 sm:p-4' }"
+        aria-hidden="true"
+      >
         <div class="space-y-3">
           <div v-for="column in dataColumns" :key="column.key" class="flex justify-between">
-            <div class="h-4 w-20 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
-            <div class="h-4 w-32 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
+            <USkeleton class="h-4 w-20" />
+            <USkeleton class="h-4 w-32" />
           </div>
-          <div v-if="hasActionsColumn" class="border-t border-gray-200 pt-3 dark:border-dark-700">
-            <div class="h-8 w-full animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
+          <div v-if="hasActionsColumn" class="table-card-actions border-t border-default pt-3">
+            <USkeleton class="h-8 w-full" />
           </div>
         </div>
-      </div>
+      </UCard>
     </template>
 
     <template v-else-if="!data || data.length === 0">
-      <div class="rounded-lg border border-gray-200 bg-white p-12 text-center dark:border-dark-700 dark:bg-dark-900">
+      <UCard class="rounded-[var(--su-panel-radius)]" :ui="{ body: 'p-12 text-center sm:p-12' }">
         <slot name="empty">
-          <div class="flex flex-col items-center">
-            <Icon
-              name="inbox"
-              size="xl"
-              class="mb-4 h-12 w-12 text-gray-400 dark:text-dark-500"
-            />
-            <p class="text-lg font-medium text-gray-900 dark:text-gray-100">
-              {{ t('empty.noData') }}
-            </p>
-          </div>
+          <UEmpty :title="t('empty.noData')" variant="naked" class="p-0 sm:p-0 lg:p-0" :ui="{ title: 'text-lg' }">
+            <template #leading>
+              <Icon name="inbox" size="xl" class="mb-2 h-12 w-12 text-dimmed" aria-hidden="true" />
+            </template>
+          </UEmpty>
         </slot>
-      </div>
+      </UCard>
     </template>
 
     <template v-else>
       <div v-if="selectable" class="flex items-center justify-end gap-2 px-1">
-        <label class="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300">
+        <label class="flex items-center gap-2 text-sm font-medium text-toned">
           <input
             type="checkbox"
             class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
@@ -45,13 +46,14 @@
           <span>{{ t('common.selectAll') }}</span>
         </label>
       </div>
-      <div
+      <UCard
         v-for="(row, index) in sortedData"
         :key="resolveRowKey(row, index)"
-        class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900"
+        class="overflow-visible rounded-[var(--su-panel-radius)]"
+        :ui="{ body: 'p-4 sm:p-4' }"
         :class="{
           'cursor-pointer': clickableRows,
-          'border-primary-300 bg-primary-50/40 dark:border-primary-700 dark:bg-primary-900/10': selectable && isRowSelected(row, index)
+          'ring-primary bg-[var(--console-selected)]': selectable && isRowSelected(row, index)
         }"
         @click="clickableRows && emit('rowClick', row)"
       >
@@ -74,20 +76,20 @@
             :data-field="column.key"
             class="flex min-w-0 items-start justify-between gap-4"
           >
-            <span class="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
+            <span class="text-xs font-medium uppercase tracking-wider text-muted">
               {{ column.label }}
             </span>
-            <div class="min-w-0 max-w-full [overflow-wrap:anywhere] text-right text-sm text-gray-900 dark:text-gray-100">
+            <div class="min-w-0 max-w-full [overflow-wrap:anywhere] text-right text-sm text-highlighted">
               <slot :name="`cell-${column.key}`" :row="row" :value="row[column.key]" :expanded="actionsExpanded">
                 {{ column.formatter ? column.formatter(row[column.key], row) : row[column.key] }}
               </slot>
             </div>
           </div>
-          <div v-if="hasActionsColumn" class="border-t border-gray-200 pt-3 dark:border-dark-700">
+          <div v-if="hasActionsColumn" class="table-card-actions border-t border-default pt-3">
             <slot name="cell-actions" :row="row" :value="row['actions']" :expanded="actionsExpanded"></slot>
           </div>
         </div>
-      </div>
+      </UCard>
     </template>
   </div>
 
@@ -100,8 +102,8 @@
       'is-scrollable': isScrollable
     }"
   >
-    <table class="w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
-      <thead class="table-header bg-gray-50 dark:bg-dark-800">
+    <table class="w-full min-w-max divide-y divide-default" :aria-busy="loading">
+      <thead class="table-header">
         <tr>
           <th
             v-if="selectable"
@@ -124,13 +126,16 @@
             scope="col"
             :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
             :class="[
-              'sticky-header-cell py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400',
+              'sticky-header-cell py-3 text-left text-xs font-medium uppercase tracking-wider text-muted',
               getAdaptivePaddingClass(),
-              { 'cursor-pointer hover:bg-gray-100 dark:hover:bg-dark-700': column.sortable },
+              { 'cursor-pointer hover:bg-[var(--console-hover)]': column.sortable },
               getStickyColumnClass(column, index),
               column.class
             ]"
+            :tabindex="column.sortable ? 0 : undefined"
             @click="column.sortable && handleSort(column.key)"
+            @keydown.enter.self.prevent="column.sortable && handleSort(column.key)"
+            @keydown.space.self.prevent="column.sortable && handleSort(column.key)"
           >
             <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
               <slot
@@ -167,16 +172,14 @@
           </th>
         </tr>
       </thead>
-      <tbody class="table-body divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-900">
+      <tbody class="table-body divide-y divide-default bg-default">
         <!-- Loading skeleton -->
         <tr v-if="loading" v-for="i in 5" :key="i" class="console-skeleton" aria-hidden="true">
           <td v-if="selectable" class="w-11 min-w-11 px-3 py-4">
-            <div class="mx-auto h-4 w-4 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
+            <USkeleton class="mx-auto h-4 w-4" />
           </td>
           <td v-for="column in columns" :key="column.key" :class="['whitespace-nowrap py-4', getAdaptivePaddingClass()]">
-            <div class="animate-pulse">
-              <div class="h-4 w-3/4 rounded bg-gray-200 dark:bg-dark-700"></div>
-            </div>
+            <USkeleton class="h-4 w-3/4" />
           </td>
         </tr>
 
@@ -184,19 +187,14 @@
         <tr v-else-if="!data || data.length === 0">
           <td
             :colspan="tableColumnCount"
-            :class="['py-12 text-center text-gray-500 dark:text-dark-400', getAdaptivePaddingClass()]"
+            :class="['py-12 text-center text-muted', getAdaptivePaddingClass()]"
           >
             <slot name="empty">
-              <div class="flex flex-col items-center">
-                <Icon
-                  name="inbox"
-                  size="xl"
-                  class="mb-4 h-12 w-12 text-gray-400 dark:text-dark-500"
-                />
-                <p class="text-lg font-medium text-gray-900 dark:text-gray-100">
-                  {{ t('empty.noData') }}
-                </p>
-              </div>
+              <UEmpty :title="t('empty.noData')" variant="naked" class="p-0 sm:p-0 lg:p-0" :ui="{ title: 'text-lg' }">
+                <template #leading>
+                  <Icon name="inbox" size="xl" class="mb-2 h-12 w-12 text-dimmed" aria-hidden="true" />
+                </template>
+              </UEmpty>
             </slot>
           </td>
         </tr>
@@ -214,10 +212,10 @@
               :data-row-id="resolveRowKey(item.row, item.index)"
               :data-index="item.index"
               :ref="item.measure ? measureElement : undefined"
-              class="hover:bg-gray-50 dark:hover:bg-dark-800"
+              class="hover:bg-[var(--console-hover)]"
               :class="{
                 'cursor-pointer': clickableRows,
-                'bg-primary-50/40 dark:bg-primary-900/10': selectable && isRowSelected(item.row, item.index)
+                'bg-[var(--console-selected)]': selectable && isRowSelected(item.row, item.index)
               }"
               @click="clickableRows && emit('rowClick', item.row)"
             >
@@ -237,7 +235,7 @@
                 :key="column.key"
                 :rowspan="rowspan > 1 ? rowspan : undefined"
                 :class="[
-                  'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
+                  'whitespace-nowrap py-4 text-sm text-highlighted',
                   getAdaptivePaddingClass(),
                   getStickyColumnClass(column, colIndex),
                   column.class
@@ -268,6 +266,9 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick, useSlots } from 'vue'
 import { useVirtualizer, observeElementRect as observeElementRectDefault } from '@tanstack/vue-virtual'
+import UCard from '@nuxt/ui/components/Card.vue'
+import UEmpty from '@nuxt/ui/components/Empty.vue'
+import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { useI18n } from 'vue-i18n'
 import type { Column } from './types'
 import Icon from '@/components/icons/Icon.vue'
@@ -991,11 +992,7 @@ defineExpose({
   position: sticky;
   top: 0;
   z-index: 200;
-  background-color: rgb(249 250 251);
-}
-
-.dark .table-wrapper .table-header {
-  background-color: rgb(31 41 55);
+  background-color: var(--console-soft);
 }
 
 /* 表体保持在表头下方 */
@@ -1009,11 +1006,7 @@ defineExpose({
   position: sticky;
   top: 0;
   z-index: 210; /* 必须高于所有表体内容 */
-  background-color: rgb(249 250 251);
-}
-
-.dark .sticky-header-cell {
-  background-color: rgb(31 41 55);
+  background-color: var(--console-soft);
 }
 
 /* Sticky 列基础样式 */
@@ -1049,20 +1042,12 @@ defineExpose({
 
 /* 表体 sticky 列背景 */
 tbody .sticky-col {
-  background-color: white;
-}
-
-.dark tbody .sticky-col {
-  background-color: rgb(17 24 39);
+  background-color: var(--console-surface);
 }
 
 /* hover 状态保持 */
 tbody tr:hover .sticky-col {
-  background-color: rgb(249 250 251);
-}
-
-.dark tbody tr:hover .sticky-col {
-  background-color: rgb(31 41 55);
+  background-color: var(--console-hover);
 }
 
 /* 阴影只在可滚动时显示 */

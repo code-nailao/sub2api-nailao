@@ -28,9 +28,13 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('clearFilters')
     expect(src).toContain('healthModeOptions')
     expect(src).toContain("'cache'")
-    // Ops elevation: rounded-3xl + ring surfaces
-    expect(src).toContain('rounded-3xl')
-    expect(src).toContain('ring-1 ring-gray-900/5')
+    // Panel and toolbar icon follow the site's separate panel/control radii.
+    expect(src).toContain('class="card sticky top-0 z-20"')
+    expect(src).toContain('rounded-[var(--su-control-radius)] bg-elevated text-highlighted')
+    expect(src).not.toContain('rounded-3xl')
+    const surfaces = read('features/sources/console/console.css')
+    expect(surfaces).toMatch(/main :is\(\.card,[^{]+\{[^}]*border-radius: var\(--console-radius-card\)/)
+    expect(surfaces).toContain('border-color: var(--console-line)')
     // Overview-first KPI strip before primary viz
     expect(src.indexOf('summaryAria')).toBeLessThan(src.indexOf('MonitorTrendChart'))
     // No page-level fixed min-width that forces viewport horizontal scroll

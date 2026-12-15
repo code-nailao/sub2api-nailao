@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import type { ApiKey, RequestSpeedTier } from '@/types'
 import { keysAPI } from '@/api'
@@ -224,13 +225,20 @@ const IconStub = {
   template: '<span data-test="icon">{{ name }}</span>',
 }
 
-const mountView = async () => {
+const mountView = async ({ realTable = false } = {}) => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/keys', component: KeysView }],
+  })
+  await router.push('/keys')
   const wrapper = mount(KeysView, {
+    attachTo: realTable ? document.body : undefined,
     global: {
+      plugins: [router],
       stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
-        DataTable: DataTableStub,
+        DataTable: realTable ? false : DataTableStub,
         Pagination: PaginationStub,
         BaseDialog: {
           props: ['show', 'title'],
@@ -247,7 +255,7 @@ const mountView = async () => {
         EndpointPopover: true,
         GroupBadge: true,
         GroupOptionItem: true,
-        Teleport: true,
+        Teleport: !realTable,
       },
     },
   })
@@ -277,6 +285,8 @@ describe('user KeysView column settings', () => {
     listKeys.mockReset()
     updateKey.mockReset()
     vi.mocked(keysAPI.create).mockReset()
+    vi.mocked(keysAPI.delete).mockReset()
+    vi.mocked(keysAPI.toggleStatus).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
     getAvailableGroups.mockReset()
@@ -1180,11 +1190,14 @@ describe('user KeysView column settings', () => {
       await disclosure(wrapper).trigger('click')
       await wrapper.get('[role="switch"][aria-labelledby="key-form-custom-key-label"]').trigger('click')
       const input = wrapper.get<HTMLInputElement>('input[aria-labelledby="key-form-custom-key-label"]')
+      const scroll = vi.fn()
+      Object.defineProperty(input.element, 'scrollIntoView', { value: scroll })
       await input.setValue('too-short')
       await disclosure(wrapper).trigger('click')
       await submit(wrapper)
       expect(disclosure(wrapper).attributes('aria-expanded')).toBe('true')
       expect(input.element.value).toBe('too-short')
+      expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }))
       expect(input.attributes('aria-invalid')).toBe('true')
       expect(wrapper.get('#key-form-custom-key-description').text()).toBe('keys.customKeyTooShort')
       expect(keysAPI.create).not.toHaveBeenCalled()
@@ -1445,6 +1458,426 @@ describe('user KeysView column settings', () => {
       await flushPromises()
       expect(usage()).not.toContain('$')
       consoleError.mockRestore()
+    })
+  })
+
+  describe('table, keyboard and mobile interactions', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('uses the shared mobile cards for selection, copying, editing and group search', async () => {
+      const media = window.matchMedia('(min-width: 1024px)')
+      vi.stubGlobal('matchMedia', () => ({ ...media, matches: false }))
+      vi.stubGlobal('innerWidth', 320)
+      vi.stubGlobal('innerHeight', 500)
+      getAvailableGroups.mockResolvedValue([
+        { id: 7, name: 'Study', platform: 'anthropic', description: null },
+        { id: 8, name: 'Work', platform: 'gemini', description: 'Second option' },
+      ])
+      getPublicSettings.mockResolvedValue({ key_recommended_group_ids: [7] })
+      const wrapper = await mountView({ realTable: true })
+      try {
+        expect(wrapper.get('[data-field="key"]').text()).not.toContain(createApiKey().key)
+        await wrapper.get('[data-test="select-row"]').setValue(true)
+        await wrapper.get('[data-test="bulk-edit-keys"]').trigger('click')
+        expect(wrapper.getComponent({ name: 'BulkEditKeysModal' }).props('selectedKeys')).toHaveLength(1)
+        wrapper.getComponent({ name: 'BulkEditKeysModal' }).vm.$emit('close')
+        await wrapper.get('button[title="keys.copyToClipboard"]').trigger('click')
+        expect(copyToClipboard).toHaveBeenCalledWith(createApiKey().key, 'keys.copied')
+
+        const trigger = wrapper.get<HTMLButtonElement>('button[title="keys.clickToChangeGroup"]')
+        vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue({
+          top: 430, bottom: 465, left: 240, right: 310,
+        } as DOMRect)
+        await trigger.trigger('keydown', { key: 'ArrowDown' })
+        await nextTick()
+        const panel = document.getElementById(trigger.attributes('aria-controls'))!
+        const search = panel.querySelector('input')!
+        expect(document.activeElement).toBe(search)
+        expect(parseInt(panel.style.left) + parseInt(panel.style.width)).toBeLessThanOrEqual(312)
+        expect(panel.style.bottom).toBe('74px')
+        expect(panel.querySelectorAll('[role="option"]')).toHaveLength(2)
+        search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await nextTick()
+        expect(trigger.attributes('aria-expanded')).toBe('false')
+        expect(document.activeElement).toBe(trigger.element)
+        expect(updateKey).not.toHaveBeenCalled()
+
+        await trigger.trigger('click')
+        await nextTick()
+        const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!
+        input.value = '  SECOND '
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        await nextTick()
+        expect(document.querySelectorAll('[role="option"]')).toHaveLength(1)
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }))
+        expect(updateKey).not.toHaveBeenCalled()
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        await flushPromises()
+        expect(updateKey).toHaveBeenCalledOnce()
+        expect(updateKey).toHaveBeenCalledWith(1, { group_id: 8 })
+        await getButtonByText(wrapper, 'common.edit').trigger('click')
+        expect(wrapper.get<HTMLInputElement>('#key-form-name').element.value).toBe(createApiKey().name)
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it.each([false, true])('keeps IME confirmation in group search (wait for DOM update: %s)', async waitForRender => {
+      const key = { ...createApiKey(), group_id: 7 }
+      listKeys.mockResolvedValue({ items: [key], total: 1 })
+      getAvailableGroups.mockResolvedValue([
+        { id: 7, name: '甲组', platform: 'anthropic' },
+        { id: 8, name: '新甲组', platform: 'anthropic' },
+        { id: 9, name: '新乙组', platform: 'anthropic' },
+      ])
+      let finish!: () => void
+      updateKey.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+      const wrapper = await mountView({ realTable: true })
+      try {
+        const trigger = wrapper.get<HTMLButtonElement>('button[title="keys.clickToChangeGroup"]')
+        await trigger.trigger('click')
+        await nextTick()
+        const panel = document.getElementById(trigger.attributes('aria-controls'))!
+        const input = panel.querySelector('input')!
+        input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+        input.value = 'xin'
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+        await nextTick()
+        expect(panel.querySelectorAll('[role="option"]')).toHaveLength(3)
+
+        input.value = '新'
+        input.dispatchEvent(new CompositionEvent('compositionend', { data: '新', bubbles: true }))
+        if (waitForRender) await nextTick()
+        const confirmCandidate = new KeyboardEvent('keydown', {
+          key: 'Enter', keyCode: 229, isComposing: false, bubbles: true, cancelable: true,
+        })
+        input.dispatchEvent(confirmCandidate)
+        await flushPromises()
+        expect(updateKey).not.toHaveBeenCalled()
+        expect(listKeys).toHaveBeenCalledOnce()
+        expect(confirmCandidate.defaultPrevented).toBe(false)
+        expect(trigger.attributes('aria-expanded')).toBe('true')
+        expect(document.activeElement).toBe(input)
+        expect(input.value).toBe('新')
+        expect(panel.querySelectorAll('[role="option"]')).toHaveLength(2)
+
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }))
+        await nextTick()
+        expect(updateKey).toHaveBeenCalledOnce()
+        expect(updateKey).toHaveBeenCalledWith(key.id, { group_id: 8 })
+        expect(trigger.attributes('aria-expanded')).toBe('false')
+        expect(trigger.element.disabled).toBe(true)
+        expect(listKeys).toHaveBeenCalledOnce()
+        finish()
+        await flushPromises()
+        expect(listKeys).toHaveBeenCalledTimes(2)
+        const refreshed = wrapper.get<HTMLButtonElement>('button[title="keys.clickToChangeGroup"]')
+        expect(refreshed.element.disabled).toBe(false)
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('keeps an unflagged Enter inside an active IME session and accepts the next Enter after change', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { id: 7, name: '甲组', platform: 'anthropic' },
+        { id: 8, name: '新组', platform: 'anthropic' },
+      ])
+      const wrapper = await mountView({ realTable: true })
+      try {
+        const trigger = wrapper.get('button[title="keys.clickToChangeGroup"]')
+        await trigger.trigger('click')
+        await nextTick()
+        const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!
+        input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+        input.value = 'xin'
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }))
+        await nextTick()
+        expect(updateKey).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(input)
+        expect(trigger.attributes('aria-expanded')).toBe('true')
+
+        input.value = '新'
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        await nextTick()
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }))
+        await flushPromises()
+        expect(updateKey).toHaveBeenCalledOnce()
+        expect(updateKey).toHaveBeenCalledWith(1, { group_id: 8 })
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('ignores IME navigation on the group trigger and in the open picker', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { id: 7, name: 'First', platform: 'anthropic' },
+        { id: 8, name: 'Second', platform: 'anthropic' },
+      ])
+      const wrapper = await mountView({ realTable: true })
+      try {
+        const trigger = wrapper.get<HTMLButtonElement>('button[title="keys.clickToChangeGroup"]')
+        await trigger.trigger('keydown', { key: 'ArrowDown', isComposing: true })
+        expect(trigger.attributes('aria-expanded')).toBe('false')
+        await trigger.trigger('keydown', { key: 'ArrowDown' })
+        await nextTick()
+        const panel = document.getElementById(trigger.attributes('aria-controls'))!
+        const input = panel.querySelector('input')!
+        const first = panel.querySelector('[role="option"]')!
+        for (const key of ['ArrowDown', 'Escape', 'Tab']) {
+          const event = new KeyboardEvent('keydown', { key, keyCode: 229, bubbles: true, cancelable: true })
+          input.dispatchEvent(event)
+          await nextTick()
+          expect(event.defaultPrevented).toBe(false)
+          expect(document.activeElement).toBe(input)
+          expect(trigger.attributes('aria-expanded')).toBe('true')
+          expect(input.getAttribute('aria-activedescendant')).toBe(first.id)
+        }
+
+        // Dismissing a composing input must not leave its next instance locked.
+        input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+        document.body.click()
+        await nextTick()
+        expect(trigger.attributes('aria-expanded')).toBe('false')
+        await trigger.trigger('click')
+        await nextTick()
+        const reopened = document.querySelector<HTMLInputElement>('input[role="combobox"]')!
+        expect(reopened).not.toBe(input)
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        await nextTick()
+        expect(document.activeElement).toBe(reopened)
+        reopened.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await nextTick()
+        expect(trigger.attributes('aria-expanded')).toBe('false')
+        expect(document.activeElement).toBe(trigger.element)
+        expect(updateKey).not.toHaveBeenCalled()
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('routes a keyboard move to a tiered group through the editor before updating', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { id: 7, name: 'Current', platform: 'anthropic' },
+        {
+          id: 9, name: 'Target', platform: 'openai', request_speed_selection_enabled: true,
+          default_request_speed_tier: 'fast', available_request_speed_tiers: ['fast', 'ultrafast'],
+        },
+      ])
+      listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), group_id: 7 }], total: 1 })
+      const wrapper = await mountView({ realTable: true })
+      try {
+        await wrapper.get('button[title="keys.clickToChangeGroup"]').trigger('click')
+        await nextTick()
+        const search = document.querySelector<HTMLInputElement>('input[role="combobox"]')!
+        search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+        await nextTick()
+        expect(search.getAttribute('aria-activedescendant')).toBe(document.querySelectorAll('[role="option"]')[1].id)
+        search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }))
+        await nextTick()
+        expect(wrapper.find('#key-form').exists()).toBe(false)
+        expect(document.activeElement).toBe(search)
+        expect(updateKey).not.toHaveBeenCalled()
+        search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        await nextTick()
+        expect(updateKey).not.toHaveBeenCalled()
+        expect(wrapper.getComponent('#key-form-group').props('modelValue')).toBe(9)
+        expect(wrapper.get<HTMLInputElement>('input[name="request-speed"][value="fast"]').element.checked).toBe(true)
+        await wrapper.get('#key-form').trigger('submit')
+        await flushPromises()
+        expect(updateKey).toHaveBeenCalledOnce()
+        expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ group_id: 9, request_speed_tier: 'fast' }))
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('restores column menu focus on Escape and keeps zero as the ungrouped filter', async () => {
+      const wrapper = await mountView({ realTable: true })
+      try {
+        const trigger = wrapper.get<HTMLButtonElement>('button[title="Column Settings"]')
+        await trigger.trigger('click')
+        const option = getButtonByText(wrapper, 'Last Used IP')
+        expect(option.attributes('aria-pressed')).toBe('false')
+        option.element.focus()
+        await option.trigger('click')
+        expect(option.attributes('aria-pressed')).toBe('true')
+        await option.trigger('keydown', { key: 'Escape' })
+        expect(trigger.attributes('aria-expanded')).toBe('false')
+        expect(document.activeElement).toBe(trigger.element)
+        await wrapper.get('[data-test="page-2"]').trigger('click')
+        wrapper.findAllComponents({ name: 'Select' })[0].vm.$emit('update:modelValue', 0)
+        await flushPromises()
+        expect(listKeys).toHaveBeenLastCalledWith(
+          1, expect.any(Number), expect.objectContaining({ group_id: 0 }), expect.any(Object)
+        )
+      } finally {
+        wrapper.unmount()
+      }
+    })
+  })
+
+  describe('key mutations and stale responses', () => {
+    it('guards toggles and delete confirmation while each write is pending and keeps API errors visible', async () => {
+      let finishToggle!: (key: ApiKey) => void
+      const key = createApiKey()
+      vi.mocked(keysAPI.toggleStatus).mockReturnValueOnce(new Promise(resolve => { finishToggle = resolve }))
+      vi.mocked(keysAPI.delete).mockRejectedValueOnce(new Error('Delete unavailable')).mockResolvedValueOnce({ message: 'ok' })
+      const wrapper = await mountView()
+      try {
+        const toggle = getButtonByText(wrapper, 'keys.disable')
+        await toggle.trigger('click')
+        await toggle.trigger('click')
+        expect(keysAPI.toggleStatus).toHaveBeenCalledOnce()
+        expect(keysAPI.toggleStatus).toHaveBeenCalledWith(key.id, 'inactive')
+        expect((toggle.element as HTMLButtonElement).disabled).toBe(true)
+        listKeys.mockResolvedValueOnce({ items: [{ ...key, status: 'inactive' }], total: 1 })
+        finishToggle({ ...key, status: 'inactive' })
+        await flushPromises()
+        expect(getButtonByText(wrapper, 'keys.enable').exists()).toBe(true)
+
+        await getButtonByText(wrapper, 'common.delete').trigger('click')
+        const confirm = wrapper.getComponent({ name: 'ConfirmDialog' })
+        expect(confirm.props('show')).toBe(true)
+        confirm.vm.$emit('cancel')
+        await nextTick()
+        expect(keysAPI.delete).not.toHaveBeenCalled()
+        await getButtonByText(wrapper, 'common.delete').trigger('click')
+        confirm.vm.$emit('confirm')
+        confirm.vm.$emit('confirm')
+        await flushPromises()
+        expect(keysAPI.delete).toHaveBeenCalledOnce()
+        expect(keysAPI.delete).toHaveBeenCalledWith(key.id)
+        expect(showError).toHaveBeenCalledWith('Delete unavailable')
+        expect(confirm.props('show')).toBe(true)
+        listKeys.mockResolvedValueOnce({ items: [], total: 0 })
+        confirm.vm.$emit('confirm')
+        await flushPromises()
+        expect(confirm.props('show')).toBe(false)
+        expect(wrapper.getComponent({ name: 'DataTable' }).props('data')).toEqual([])
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('ignores superseded pages, usage and group metadata, and aborts on unmount', async () => {
+      let resolveList!: (value: unknown) => void
+      let resolveGroups!: (value: unknown) => void
+      let resolveStats!: (value: unknown) => void
+      listKeys.mockReturnValueOnce(new Promise(resolve => { resolveList = resolve }))
+      getAvailableGroups.mockReturnValueOnce(new Promise(resolve => { resolveGroups = resolve }))
+      getDashboardApiKeysUsage.mockReturnValueOnce(new Promise(resolve => { resolveStats = resolve }))
+      const wrapper = await mountView()
+      const firstSignal = listKeys.mock.calls[0][3].signal
+      wrapper.getComponent({ name: 'SearchInput' }).vm.$emit('search')
+      await flushPromises()
+      expect(firstSignal.aborted).toBe(true)
+      const statsSignal = getDashboardApiKeysUsage.mock.calls[0][1].signal
+      getAvailableGroups.mockResolvedValueOnce([{ id: 3, name: 'Recent', platform: 'gemini' }])
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: { 1: { today_actual_cost: 0, total_actual_cost: 2 } } })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(statsSignal.aborted).toBe(true)
+      resolveList({ items: [], total: 0 })
+      resolveGroups([{ id: 4, name: 'Older' }])
+      resolveStats({ stats: { 1: { today_actual_cost: 1, total_actual_cost: 9 } } })
+      await flushPromises()
+      expect(wrapper.get('[data-test="usage"]').text()).toContain('$2.0000')
+      expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toContainEqual({ value: 3, label: 'Recent' })
+      expect(showError).not.toHaveBeenCalled()
+      const lastSignal = getDashboardApiKeysUsage.mock.calls.at(-1)![1].signal
+      wrapper.unmount()
+      expect(lastSignal.aborted).toBe(true)
+    })
+
+    it('submits creation once with custom text, normalized IP lists, quota, all windows and whole days', async () => {
+      getAvailableGroups.mockResolvedValue([{ id: 1, name: 'Sample', platform: 'anthropic' }])
+      let finish!: (key: ApiKey) => void
+      vi.mocked(keysAPI.create).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const wrapper = await mountView()
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      await wrapper.get('#key-form-name').setValue('Example')
+      wrapper.getComponent('#key-form-group').vm.$emit('update:modelValue', 1)
+      await wrapper.get('[data-test="key-more-settings-toggle"]').trigger('click')
+      for (const label of ['key-form-custom-key-label', 'key-ip-label', 'key-rate-label', 'key-expiry-label']) {
+        await wrapper.get(`[role="switch"][aria-labelledby="${label}"]`).trigger('click')
+      }
+      await wrapper.get('input[aria-labelledby="key-form-custom-key-label"]').setValue('SAMPLE_CUSTOM_VALUE')
+      await wrapper.get('#ip_whitelist').setValue(' 192.0.2.1 \n\n 192.0.2.2')
+      await wrapper.get('#ip_blacklist').setValue(' 192.0.2.3 ')
+      await wrapper.get('#key-quota').setValue('9')
+      await wrapper.get('#rate_limit_5h').setValue('1')
+      await wrapper.get('#rate_limit_1d').setValue('2')
+      await wrapper.get('#rate_limit_7d').setValue('3')
+      const tomorrow = new Date(Date.now() + 36 * 3_600_000)
+      const date = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+      await wrapper.get('#key-expiration-date').setValue(date)
+      await wrapper.get('#key-form').trigger('submit')
+      await wrapper.get('#key-form').trigger('submit')
+      await wrapper.get('[data-test="close-dialog"]').trigger('click')
+      expect(wrapper.get<HTMLButtonElement>('[data-tour="key-form-submit"]').element.disabled).toBe(true)
+      expect(keysAPI.create).toHaveBeenCalledOnce()
+      expect(keysAPI.create).toHaveBeenCalledWith(
+        'Example', 1, 'SAMPLE_CUSTOM_VALUE', ['192.0.2.1', '192.0.2.2'], ['192.0.2.3'], 9, 2,
+        { rate_limit_5h: 1, rate_limit_1d: 2, rate_limit_7d: 3 }, undefined, undefined, 'inherit'
+      )
+      finish(createApiKey())
+      await flushPromises()
+      expect(wrapper.find('#key-form').exists()).toBe(false)
+      expect(showSuccess).toHaveBeenCalledOnce()
+      wrapper.unmount()
+    })
+
+    it.each(['expired', 'quota_exhausted'] as const)('preserves %s while editing limits and clearing restrictions', async status => {
+      listKeys.mockResolvedValueOnce({ items: [{
+        ...createApiKey(), status, group_id: 1, ip_whitelist: ['192.0.2.1'], ip_blacklist: ['192.0.2.2'],
+        rate_limit_5h: 1, rate_limit_1d: 2, rate_limit_7d: 3, quota: 4, expires_at: '2030-01-02T00:00:00Z',
+      }], total: 1 })
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      expect(wrapper.get<HTMLTextAreaElement>('#ip_whitelist').element.value).toBe('192.0.2.1')
+      expect(wrapper.get<HTMLInputElement>('#rate_limit_7d').element.value).toBe('3')
+      await wrapper.get('[role="switch"][aria-labelledby="key-ip-label"]').trigger('click')
+      await wrapper.get('[role="switch"][aria-labelledby="key-rate-label"]').trigger('click')
+      await wrapper.get('#key-quota').setValue('')
+      const date = '2031-02-03T04:05'
+      await wrapper.get('#key-expiration-date').setValue(date)
+      if (status === 'quota_exhausted') await wrapper.get('[role="switch"][aria-labelledby="key-expiry-label"]').trigger('click')
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(updateKey).toHaveBeenCalledOnce()
+      expect(updateKey).toHaveBeenCalledWith(1, {
+        name: createApiKey().name, group_id: 1, quota: 0, ip_whitelist: [], ip_blacklist: [],
+        rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0,
+        expires_at: status === 'expired' ? new Date(date).toISOString() : '',
+      })
+      wrapper.unmount()
+    })
+
+    it('keeps a different draft open when a rate reset finishes after closing its editor', async () => {
+      const first = { ...createApiKey(), rate_limit_5h: 4, usage_5h: 1, group_id: 1 }
+      const second = { ...createApiKey(), name: 'Another', id: 2, group_id: 1 }
+      listKeys.mockResolvedValue({ items: [first, second], total: 2 })
+      let finish!: () => void
+      updateKey.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+      const wrapper = await mountView()
+      const edits = wrapper.findAll('button').filter(button => button.text().includes('common.edit'))
+      await edits[0].trigger('click')
+      await getButtonByText(wrapper, 'keys.resetRateLimitUsage').trigger('click')
+      wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+      await nextTick()
+      expect(updateKey).toHaveBeenCalledWith(1, { reset_rate_limit_usage: true })
+      await wrapper.get('[data-test="close-dialog"]').trigger('click')
+      await edits[1].trigger('click')
+      await wrapper.get('#key-form-name').setValue('Other draft')
+      finish()
+      await flushPromises()
+      expect(wrapper.get<HTMLInputElement>('#key-form-name').element.value).toBe('Other draft')
+      await wrapper.get('#key-form').trigger('submit')
+      expect(updateKey).toHaveBeenLastCalledWith(2, expect.objectContaining({ name: 'Other draft' }))
+      expect(showError).not.toHaveBeenCalled()
+      wrapper.unmount()
     })
   })
 })

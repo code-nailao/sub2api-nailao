@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
+import { routeLocationKey, START_LOCATION } from 'vue-router'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import UserTokenRanking from '../UserTokenRanking.vue'
 
 const getUserBreakdown = vi.fn()
@@ -38,7 +40,7 @@ const mountRanking = (props: Record<string, unknown> = {}) =>
       filters: {},
       ...props,
     },
-    global: { stubs: { Select: true, LoadingSpinner: true } },
+    global: { provide: { [routeLocationKey]: START_LOCATION }, stubs: { Select: true, LoadingSpinner: true } },
   })
 
 describe('UserTokenRanking', () => {
@@ -65,6 +67,23 @@ describe('UserTokenRanking', () => {
 
     await rows[0].trigger('click')
     expect(wrapper.emitted('select-user')![0]).toEqual([1, 'u1@test.com'])
+  })
+
+  it('retries a failed sort with the same filters and supports a keyboard-accessible drill-down', async () => {
+    const wrapper = mountRanking({ filters: { group_id: 3 } })
+    await flushPromises()
+    getUserBreakdown.mockRejectedValueOnce(new Error('temporarily unavailable'))
+    await wrapper.get('thead button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('admin.dashboard.sectionLoadFailed')
+    expect(wrapper.text()).not.toContain('admin.dashboard.noDataAvailable')
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    await flushPromises()
+    expect(getUserBreakdown).toHaveBeenLastCalledWith(expect.objectContaining({ sort_by: 'requests', group_id: 3 }))
+    expect(wrapper.get('th[aria-sort="descending"]').text()).toContain('admin.usage.tokenRanking.columns.requests')
+    await wrapper.get('tbody button').trigger('click')
+    expect(wrapper.emitted('select-user')).toEqual([[1, item(1, 100).email]])
+    wrapper.unmount()
   })
 
   it('reloads when shared filters change', async () => {

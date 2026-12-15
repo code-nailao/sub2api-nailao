@@ -12,7 +12,7 @@
 | --- | --- |
 | Go、模块依赖 | [backend/go.mod](backend/go.mod)（当前 Go 1.27.5）；Portal、媒体引擎和价格服务与 Main 使用同一工具链，升级时同步核对扩展的 `go.mod`、CI 与构建镜像 |
 | ORM / HTTP | Ent + Gin；改 schema 或 interface 时同步生成代码和测试替身 |
-| 前端 | Vue 3 + TypeScript + Vite；以 [package.json](frontend/package.json) 和 `pnpm-lock.yaml` 为准，固定 pnpm 9.15.9，不混用 npm/yarn 锁文件 |
+| 前端 | Vue 3 + TypeScript + Vite、Nuxt UI（Vue 模式）、Tailwind CSS 4；以 [package.json](frontend/package.json) 和 `pnpm-lock.yaml` 为准，固定 pnpm 9.15.9，不混用 npm/yarn 锁文件 |
 | PostgreSQL / Redis | 使用独立的本地或测试实例，不连接任何生产库、Redis 或凭据 |
 | 原版基线 | [.upstream-sub2api](.upstream-sub2api)，不从旧分支或 README 推断版本 |
 
@@ -83,6 +83,7 @@ CI 中的后端单元测试使用 `scripts/sources_validation/unit.sh`：它把�
 (cd extensions/sources-portal && go build ./...)
 node extensions/sources-portal/webapp/src/plaza.test.mjs
 pnpm --dir extensions/sources-portal/webapp install --frozen-lockfile
+pnpm --dir extensions/sources-portal/webapp test:ui
 pnpm --dir extensions/sources-portal/webapp build
 ```
 
