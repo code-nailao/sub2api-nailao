@@ -566,7 +566,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			accountReleaseFunc()
 		}
 		if delegated {
-			fallback := err != nil && !(delegatedResult != nil && service.IsOpenAIResponseTooLarge(err))
+			fallback := err != nil && (delegatedResult == nil || !service.IsOpenAIResponseTooLarge(err))
 			h.recordDelegatedCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, fallback, body, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
 		}
 

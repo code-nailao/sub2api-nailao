@@ -86,7 +86,7 @@ func openAIFirstOutputDynamicScanLines(guardActive *atomic.Bool) bufio.SplitFunc
 		}
 		// The delimiter may arrive in a later read. Allow exactly the token
 		// budget and an optional CR while waiting for LF.
-		if len(data) > limit && !(len(data) == limit+1 && data[limit] == '\r') {
+		if len(data) > limit && (len(data) != limit+1 || data[limit] != '\r') {
 			return 0, nil, errOpenAIFirstOutputScannerLimit
 		}
 		return advance, token, nil

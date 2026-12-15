@@ -1083,7 +1083,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if service.GetOpsCyberPolicy(c) != nil {
-			fallback := shouldRecordCyberFallbackUsage(err, result, rejectionAttempt != nil) && !(result != nil && service.IsOpenAIResponseTooLarge(err))
+			fallback := shouldRecordCyberFallbackUsage(err, result, rejectionAttempt != nil) && (result == nil || !service.IsOpenAIResponseTooLarge(err))
 			h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, fallback, sessionHashBody, clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, ""), getRequestPayloadHash())
 		}
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
