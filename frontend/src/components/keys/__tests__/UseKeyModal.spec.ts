@@ -1,3 +1,4 @@
+import { posix, win32 } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
@@ -24,6 +25,10 @@ vi.mock('file-saver', () => ({
 }))
 
 import UseKeyModal from '../UseKeyModal.vue'
+
+// TOML uses the portable path even when the displayed destination is Windows.
+const catalogFilename = 'codex-models.json'
+const catalogSetting = `model_catalog_json = "${posix.join('~', '.codex', catalogFilename)}"`
 
 function readBlobAsText(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -935,7 +940,7 @@ describe('UseKeyModal', () => {
     expect(loadedUnixConfig).toContain('model = "claude-opus-4-8"')
     expect(loadedUnixConfig).toContain('review_model = "claude-opus-4-8"')
     expect(loadedUnixConfig).not.toContain('model = "gpt-5.5"')
-    expect(loadedUnixConfig).toContain('model_catalog_json = "~/.codex/codex-models.json"')
+    expect(loadedUnixConfig).toContain(catalogSetting)
     expect(loadedUnixConfig).not.toContain('model_catalog_url')
 
     const downloadButton = wrapper.findAll('button').find((button) =>
@@ -943,7 +948,7 @@ describe('UseKeyModal', () => {
     )
     expect(downloadButton).toBeDefined()
     await downloadButton!.trigger('click')
-    expect(saveAsMock).toHaveBeenCalledWith(expect.any(Blob), 'codex-models.json')
+    expect(saveAsMock).toHaveBeenCalledWith(expect.any(Blob), catalogFilename)
     const downloadedBlob = saveAsMock.mock.calls[0]?.[0] as Blob
     expect(JSON.parse(await readBlobAsText(downloadedBlob))).toEqual(manifest)
 
@@ -956,10 +961,10 @@ describe('UseKeyModal', () => {
       .map((code) => code.text())
       .find((content) => content.includes('[model_providers.sub2api]'))
     // Codex does not expand %userprofile% in config.toml; it only expands ~/.
-    expect(windowsConfig).toContain('model_catalog_json = "~/.codex/codex-models.json"')
+    expect(windowsConfig).toContain(catalogSetting)
     expect(windowsConfig).not.toContain('%userprofile%')
     expect(wrapper.get('[data-testid="codex-model-catalog"]').text())
-      .toContain('%userprofile%\\.codex\\codex-models.json')
+      .toContain(win32.join('%userprofile%', '.codex', catalogFilename))
   })
 
   it.each(['anthropic', 'gemini', 'antigravity', 'grok', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go'] as const)(
@@ -1089,7 +1094,7 @@ describe('UseKeyModal', () => {
         const fileConfig = wrapper.findAll('pre code')
           .map((code) => code.text())
           .find((content) => content.includes('model_provider = "OpenAI"'))!
-        expect(fileConfig).toContain('model_catalog_json = "~/.codex/codex-models.json"')
+        expect(fileConfig).toContain(catalogSetting)
         expect(fileConfig).not.toContain('model_catalog_url')
         expect(fileConfig.indexOf('model_catalog_json')).toBeLessThan(fileConfig.indexOf('[model_providers.OpenAI]'))
         await wrapper.get('[data-testid="codex-model-catalog-mode"]').setValue('remote')
@@ -1134,7 +1139,7 @@ describe('UseKeyModal', () => {
       const config = wrapper.findAll('pre code').map((code) => code.text())
         .find((content) => content.includes('model_provider = "OpenAI"'))!
       if (oversized) {
-        expect(config).toContain('model_catalog_json = "~/.codex/codex-models.json"')
+        expect(config).toContain(catalogSetting)
         expect(config).not.toContain('model_catalog_url')
         expect(wrapper.text()).toContain('keys.useKeyModal.codexModelCatalog.oversized')
         await wrapper.findAll('button').find((button) =>

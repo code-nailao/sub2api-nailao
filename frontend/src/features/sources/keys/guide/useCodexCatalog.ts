@@ -3,6 +3,7 @@ import { saveAs } from 'file-saver'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, type CodexModelsManifestResult } from '@/api/codex'
 import type { GroupPlatform } from '@/types'
 import { parseCodexCatalogModels } from '@/utils/codexCatalogConfig'
+import { catalogFilePath, catalogFilename } from './codexFiles'
 
 export function useCodexCatalog(
   props: { apiKey: string; baseUrl: string; platform: GroupPlatform | null },
@@ -16,7 +17,7 @@ export function useCodexCatalog(
   const models = computed(() => parseCodexCatalogModels(manifest.value?.content))
   const location = computed(() => {
     if (mode.value === 'remote') return buildCodexModelCatalogUrl(props.baseUrl)
-    return shell.value === 'windows' ? '%userprofile%\\.codex\\codex-models.json' : '~/.codex/codex-models.json'
+    return catalogFilePath(shell.value === 'windows')
   })
   let controller: AbortController | undefined
 
@@ -53,7 +54,7 @@ export function useCodexCatalog(
     if (!manifest.value?.content) return
     saveAs(
       new Blob([manifest.value.content], { type: 'application/json;charset=utf-8' }),
-      'codex-models.json'
+      catalogFilename
     )
   }
 

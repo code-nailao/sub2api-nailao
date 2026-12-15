@@ -37,6 +37,16 @@ const labels: Record<GroupPlatform, string> = {
   composite: 'Composite'
 }
 
+export const catalogFilename = 'codex-models.json'
+
+function codexDirectory(windows: boolean): string {
+  return windows ? '%userprofile%\\.codex' : '~/.codex'
+}
+
+export function catalogFilePath(windows: boolean): string {
+  return joinConfigPath(codexDirectory(windows), catalogFilename, windows)
+}
+
 function joinConfigPath(dir: string, file: string, windows: boolean): string {
   if (!windows) return `${dir}/${file}`
   return `${dir}\\${file}`
@@ -52,9 +62,9 @@ export function codexFiles(settings: GuideSettings, baseUrl: string): GuideFile[
   const selectedModel = models.find(entry => entry.slug === preferred) ?? models[0]
   const model = selectedModel?.slug || preferred
   const isWindows = shell === 'windows' || shell === 'cmd' || shell === 'powershell'
-  const configDir = isWindows ? '%userprofile%\\.codex' : '~/.codex'
+  const configDir = codexDirectory(isWindows)
   // Codex expands ~/ on every OS. %userprofile% is only for the displayed path.
-  const localCatalog = catalogMode === 'file' ? 'model_catalog_json = "~/.codex/codex-models.json"\n' : ''
+  const localCatalog = catalogMode === 'file' ? `model_catalog_json = "${catalogFilePath(false)}"\n` : ''
   const remoteCatalog = catalogMode === 'remote'
     ? `model_catalog_url = "${escapeTomlBasicString(buildCodexModelCatalogUrl(baseUrl))}"\n`
     : ''
