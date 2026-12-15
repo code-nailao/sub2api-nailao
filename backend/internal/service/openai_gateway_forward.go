@@ -1427,6 +1427,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 				maxLineSize = s.cfg.Gateway.MaxLineSize
 			}
+			if reqStream && account.Platform == PlatformOpenAI {
+				maxLineSize = openAIHTTPStreamLineLimit(maxLineSize)
+			}
 			resp.Body = newResponsesClientToolStreamBody(resp.Body, mapping, maxLineSize, s.cfg)
 		}
 
@@ -1444,7 +1447,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		var imageOutputSizes []string
 		if reqStream {
 			streamResult, err := s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
-			if errors.Is(err, errSourcesResponseID) {
+			tooLarge := err != nil && IsOpenAIResponseTooLarge(err)
+			if tooLarge && (streamResult == nil || (!openAIUsageHasTokens(streamResult.usage) && streamResult.imageCount == 0)) {
+				return nil, err
+			}
+			if errors.Is(err, errSourcesResponseID) || tooLarge {
 				// Preserve confirmed usage on this non-replayable protocol failure.
 				terminalErr, err = err, nil
 			}

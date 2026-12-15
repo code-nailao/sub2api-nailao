@@ -144,6 +144,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 		maxLineSize = s.cfg.Gateway.MaxLineSize
 	}
+	if stageFirstOutput {
+		maxLineSize = openAIHTTPStreamLineLimit(maxLineSize)
+	}
 	var firstTokenMs *int
 	ttftMode := s.openAITTFTMode(ctx)
 	firstOutputProgressObserved := false
@@ -157,17 +160,21 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 		}()
 	}
+	var pendingEvent openAIHTTPPendingEvent
 	writePendingString := func(value string) (int, error) {
-		if firstOutputStage != nil && !firstOutputStage.closed {
+		if firstOutputStage == nil {
+			return bufferedWriter.WriteString(value)
+		}
+		if !firstOutputStage.closed {
 			return firstOutputStage.WriteString(value)
 		}
-		return bufferedWriter.WriteString(value)
+		return pendingEvent.writeString(value)
 	}
 	pendingBytes := func() int64 {
 		if firstOutputStage != nil && !firstOutputStage.closed {
 			return firstOutputStage.Buffered()
 		}
-		return int64(bufferedWriter.Buffered())
+		return int64(bufferedWriter.Buffered() + pendingEvent.size)
 	}
 	flushBuffered := func() error {
 		if firstOutputStage != nil && !firstOutputStage.closed {
@@ -175,6 +182,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				return err
 			}
 		} else {
+			if err := pendingEvent.flushTo(bufferedWriter); err != nil {
+				return err
+			}
 			if err := bufferedWriter.Flush(); err != nil {
 				return err
 			}
@@ -192,10 +202,14 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	firstOutputScanGuard.Store(stageFirstOutput)
 	scanner := bufio.NewScanner(resp.Body)
 	scanBuf := getSSEScannerBuf64K()
-	scanner.Buffer(scanBuf[:0], maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
 	if stageFirstOutput {
-		scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, openAIFirstOutputDynamicScanLines(&firstOutputScanGuard)))
+		// Scanner uses the larger of cap(buf) and max. Honor even a configured
+		// line limit smaller than the shared scratch buffer.
+		scanner.Buffer(scanBuf[:0:min(len(scanBuf), maxLineSize)], maxLineSize)
+		scanner.Split(openAIHTTPStreamSplit(s.cfg, maxLineSize, &firstOutputScanGuard))
+	} else {
+		scanner.Buffer(scanBuf[:0], maxLineSize)
+		scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
 	}
 	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
 
@@ -296,15 +310,47 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	eventStartsClientOutput := false
 	eventStartsTTFTOutput := false
 	eventShouldFlush := false
+	var createdAtStamper responsesCreatedAtStamper
+	responseTooLarge := func(reason string) error {
+		err := &OpenAIResponseTooLargeError{Reason: reason}
+		stopOpenAIUnknownUpstreamSubmission(c, err)
+		_ = resp.Body.Close()
+		// A partial response is not a valid continuation target. If only
+		// heartbeats were written, the handler still owns the error envelope.
+		id := responseID
+		responseID = ""
+		if failureDelivered || errorEventSent || clientDisconnected {
+			MarkResponseCommitted(c)
+			return err
+		}
+		if !clientOutputStarted {
+			return err
+		}
+		MarkResponseCommitted(c)
+		MarkOpsStreamFailure(c, "upstream_error", OpenAIResponseTooLargeCode, err.Error(), http.StatusBadGateway)
+		// The current event may be incomplete. Only previously completed
+		// events in bufferedWriter may precede the terminal failure.
+		source := []byte(`{"error":{"type":"upstream_error","code":"` + OpenAIResponseTooLargeCode + `"}}`)
+		frame := buildOpenAIResponseFailedSSE(id, originalModel, createdAtStamper.Value(), source, err.Error())
+		if _, writeErr := bufferedWriter.WriteString(frame); writeErr == nil && bufferedWriter.Flush() == nil {
+			flusher.Flush()
+		}
+		return err
+	}
 	handlePendingWriteError := func(err error) {
+		if stageFirstOutput && errors.Is(err, errSSETransportLimit) {
+			streamEarlyErr = responseTooLarge("sse_event")
+			return
+		}
 		if firstOutputStage != nil && !firstOutputStage.closed {
-			message := "OpenAI first-output staging failed"
 			if errors.Is(err, errOpenAIFirstOutputStageLimit) {
-				message = "OpenAI first-output staging limit exceeded"
+				streamEarlyErr = responseTooLarge("first_output_stage")
+				return
 			}
+			message := "OpenAI first-output staging failed"
 			logger.LegacyPrintf("service.openai_gateway", "%s: account=%d model=%s error=%v", message, account.ID, originalModel, err)
 			failoverErr := s.newOpenAIStreamFailoverError(c, account, false, upstreamRequestID, nil, message)
-			failoverErr.SafeToFailoverAfterWrite = true
+			stopOpenAIUnknownUpstreamSubmission(c, failoverErr)
 			streamEarlyErr = failoverErr
 			_ = resp.Body.Close()
 			return
@@ -329,6 +375,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					clientOutputStarted = true
 					lastDownstreamWriteAt = time.Now()
 				}
+			} else if err := pendingEvent.flushTo(bufferedWriter); err != nil {
+				clientDisconnected = true
 			}
 		}
 		if completedProgressEvent && !firstOutputProgressObserved {
@@ -371,7 +419,6 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	}
 
 	needModelReplace := originalModel != mappedModel
-	var createdAtStamper responsesCreatedAtStamper
 	streamOutputAccumulator := apicompat.NewBufferedResponseAccumulator()
 	streamOutputAccumulator.XAIServerSideSearch = account != nil && account.IsGrok()
 	streamDoneItems := newResponsesStreamOutputItems()
@@ -428,6 +475,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			applyAttemptResponseHeaders()
 			if _, err := writePendingString(buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtStamper.Value(), bareErrorPayload, failedMessage)); err != nil {
 				handlePendingWriteError(err)
+				if streamEarlyErr != nil {
+					return resultWithUsage(), streamEarlyErr
+				}
 			} else {
 				failureDelivered = true
 			}
@@ -467,32 +517,23 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if evidence := rejectionObserver.Evidence(); evidence != nil {
 			return resultWithUsage(), &UpstreamRejectionError{Evidence: evidence}, true
 		}
-		if errors.Is(scanErr, errOpenAIFirstOutputScannerLimit) && !firstOutputProgressObserved {
-			logger.LegacyPrintf("service.openai_gateway", "SSE token exceeded guarded first-output limit: account=%d limit=%d error=%v", account.ID, openAIFirstOutputStageMaxBytes+openAIFirstOutputScannerFramingAllowance, scanErr)
-			failoverErr := s.newOpenAIStreamFailoverError(
-				c, account, false, upstreamRequestID, nil,
-				"OpenAI SSE line exceeds guarded first-output limit",
-			)
-			failoverErr.SafeToFailoverAfterWrite = true
-			return resultWithUsage(), failoverErr, true
-		}
-		if errors.Is(scanErr, errSSETransportLimit) && stageFirstOutput && !firstOutputProgressObserved {
-			logger.LegacyPrintf("service.openai_gateway", "SSE event exceeded transport limit before first output: account=%d error=%v", account.ID, scanErr)
-			failoverErr := s.newOpenAIStreamFailoverError(
-				c, account, false, upstreamRequestID, nil,
-				"OpenAI SSE event exceeds first-output transport limit: "+scanErr.Error(),
-			)
-			failoverErr.SafeToFailoverAfterWrite = true
-			return resultWithUsage(), failoverErr, true
-		}
-		if errors.Is(scanErr, bufio.ErrTooLong) && stageFirstOutput && !firstOutputProgressObserved {
-			logger.LegacyPrintf("service.openai_gateway", "SSE line too long before first output: account=%d max_size=%d error=%v", account.ID, maxLineSize, scanErr)
-			failoverErr := s.newOpenAIStreamFailoverError(
-				c, account, false, upstreamRequestID, nil,
-				"OpenAI SSE line exceeds guarded first-output limit",
-			)
-			failoverErr.SafeToFailoverAfterWrite = true
-			return resultWithUsage(), failoverErr, true
+		if stageFirstOutput {
+			reason := ""
+			switch {
+			case errors.Is(scanErr, errSSETransportLimit):
+				reason = "sse_event"
+			case errors.Is(scanErr, errOpenAIFirstOutputScannerLimit):
+				reason = "first_output_line"
+			case errors.Is(scanErr, bufio.ErrTooLong):
+				reason = "stream_line"
+				if !firstOutputProgressObserved {
+					reason = "first_output_line"
+				}
+			}
+			if reason != "" {
+				err := responseTooLarge(reason)
+				return resultWithUsage(), err, true
+			}
 		}
 		if sawTerminalEvent {
 			if !sawFailedEvent {
@@ -542,7 +583,19 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	// comment keepalive does: Codex resets its stream idle timer only on parsed
 	// SSE events, while the attempt's lifecycle events and account headers stay
 	// private until semantic output. The bytes do not count as client output.
-	keepaliveEventDirect := false
+	// Keep these lines separate from the private preamble. Do not commit
+	// a keepalive header if a later field in the same event is oversized.
+	var keepaliveLines []string
+	keepaliveBytes := 0
+	bufferKeepaliveLine := func(line string) {
+		if len(line)+2 > openAIHTTPFirstOutputStageMaxBytes-keepaliveBytes {
+			streamEarlyErr = responseTooLarge("sse_event")
+			return
+		}
+		keepaliveLines = append(keepaliveLines, line)
+		keepaliveBytes += len(line) + 1
+		eventInProgress = true
+	}
 	forwardsKeepaliveDirect := func(eventType string) bool {
 		return eventType == "keepalive" && stageFirstOutput && !firstOutputStage.closed && !failureDelivered && !suppressCurrentEvent
 	}
@@ -562,6 +615,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if streamEarlyErr != nil {
 			return
 		}
+		if len(keepaliveLines) != 0 && line != "" {
+			bufferKeepaliveLine(line)
+			return
+		}
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
@@ -572,9 +629,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				return
 			}
 			if forwardsKeepaliveDirect(eventType) {
-				keepaliveEventDirect = true
-				eventInProgress = true
-				writeKeepaliveDirect(line + "\n")
+				bufferKeepaliveLine(line)
 				return
 			}
 		}
@@ -584,10 +639,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
-			if keepaliveEventDirect || forwardsKeepaliveDirect(eventType) {
-				keepaliveEventDirect = true
-				eventInProgress = true
-				writeKeepaliveDirect(line + "\n")
+			if forwardsKeepaliveDirect(eventType) {
+				bufferKeepaliveLine(line)
 				return
 			}
 			if codexFailureTerminal && sawBareError && !sawResponseFailed &&
@@ -813,9 +866,6 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if stageFirstOutput {
 				eventStartsClientOutput = eventStartsClientOutput || startsClientOutput
 				eventStartsTTFTOutput = eventStartsTTFTOutput || startsTTFTOutput
-				if startsClientOutput {
-					firstOutputScanGuard.Store(false)
-				}
 			}
 			if startsClientOutput && !openAIStreamEventTypeIsTerminal(eventType) {
 				responsesSemanticOutputSeen = true
@@ -872,9 +922,14 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if stageFirstOutput && line == "" {
 			streamID.header = ""
 			pendingSSEEventType = ""
-			if keepaliveEventDirect {
-				keepaliveEventDirect = false
+			if len(keepaliveLines) != 0 {
 				eventInProgress = false
+				for _, field := range keepaliveLines {
+					writeKeepaliveDirect(field + "\n")
+				}
+				clear(keepaliveLines)
+				keepaliveLines = keepaliveLines[:0]
+				keepaliveBytes = 0
 				writeKeepaliveDirect("\n")
 				if !clientDisconnected {
 					flusher.Flush()
@@ -883,6 +938,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				return
 			}
 			if suppressCurrentEvent {
+				pendingEvent.reset()
 				suppressCurrentEvent = false
 				terminalFailurePending = false
 				eventInProgress = false
@@ -982,9 +1038,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		processed chan struct{}
 	}
 	// 独立 goroutine 读取上游，避免读取阻塞影响 keepalive/超时处理
-	// Guard mode permits one queued token plus the token being processed. With
-	// the guarded scanner cap this bounds scanner/channel retention near 16 MiB;
-	// the timeout-disabled path preserves the legacy depth of 16.
+	// Before the first complete semantic event the reader waits for each
+	// line to be processed, regardless of timeout policy. Only the consumer
+	// disarms the guard, at the blank line that commits that event.
 	events := make(chan scanEvent, openAIFirstOutputEventQueueSize(guardFirstOutput))
 	done := make(chan struct{})
 	queueBudget := newSSEQueueBudget(s.cfg)
@@ -1060,7 +1116,15 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				markEventProcessed(ev)
 				return result, err
 			}
-			processSSELine(ev.line, len(events) == 0)
+			queueDrained := len(events) == 0
+			if ev.processed != nil && ev.line == "" && eventStartsClientOutput && !suppressCurrentEvent {
+				// The complete first event is here. Allow bounded read-ahead
+				// while the downstream flush is blocked, not during a partial event.
+				firstOutputScanGuard.Store(false)
+				markEventProcessed(ev)
+				ev.processed = nil
+			}
+			processSSELine(ev.line, queueDrained)
 			markEventProcessed(ev)
 			if streamEarlyErr != nil {
 				return resultWithUsage(), streamEarlyErr

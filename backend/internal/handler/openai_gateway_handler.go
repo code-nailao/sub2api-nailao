@@ -1083,7 +1083,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if service.GetOpsCyberPolicy(c) != nil {
-			h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, shouldRecordCyberFallbackUsage(err, result, rejectionAttempt != nil), sessionHashBody, clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, ""), getRequestPayloadHash())
+			fallback := shouldRecordCyberFallbackUsage(err, result, rejectionAttempt != nil) && (result == nil || !service.IsOpenAIResponseTooLarge(err))
+			h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, fallback, sessionHashBody, clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, ""), getRequestPayloadHash())
 		}
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
 		upstreamLatencyMs, _ := getContextInt64(c, service.OpsUpstreamLatencyMsKey)
@@ -1146,6 +1147,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					).Error("openai.record_usage_failed", zap.Error(err))
 				}
 			})
+		}
+		// A local size limit cannot be fixed by resubmitting an accepted request.
+		if err != nil && handleResponsesSizeLimit(c, err, streamStarted) {
+			submitResponsesUsage(result)
+			return
 		}
 		// A supplier-chargeable refusal is a terminal request, never an account failure.
 		// Record even HTTP errors / zero-token responses once before returning.
@@ -4663,6 +4669,27 @@ func (h *OpenAIGatewayHandler) handleStreamingAwareErrorWithCode(
 	c.JSON(status, gin.H{"error": gin.H{
 		"type": errType, "code": code, "message": message,
 	}})
+}
+
+func handleResponsesSizeLimit(c *gin.Context, err error, streamStarted bool) bool {
+	var limit *service.OpenAIResponseTooLargeError
+	if !errors.As(err, &limit) {
+		return false
+	}
+	if service.IsResponseCommitted(c) || failoverClientGone(c) {
+		return true
+	}
+	streamStarted = service.StopOpenAICompactSSEKeepaliveCommitted(c) || streamStarted || c.Writer.Written()
+	const code = service.OpenAIResponseTooLargeCode
+	if streamStarted {
+		service.MarkOpsStreamFailure(c, "upstream_error", code, limit.Error(), http.StatusBadGateway)
+		writeResponsesFailedSSE(c, "upstream_error", code, limit.Error())
+	} else {
+		c.Header("X-Should-Retry", "false")
+		c.Header("Content-Type", "application/json")
+		c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"type": "upstream_error", "code": code, "message": limit.Error()}})
+	}
+	return true
 }
 
 func (h *OpenAIGatewayHandler) ensureOpenAIStreamReadErrorResponse(c *gin.Context, err error, streamStarted bool) bool {
