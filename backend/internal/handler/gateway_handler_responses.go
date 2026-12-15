@@ -566,7 +566,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			accountReleaseFunc()
 		}
 		if delegated {
-			h.recordDelegatedCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil, body, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+			fallback := err != nil && !(delegatedResult != nil && service.IsOpenAIResponseTooLarge(err))
+			h.recordDelegatedCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, fallback, body, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
 		}
 
 		// 池委派 OpenAI 网关链的结果按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
@@ -633,6 +634,12 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		}
 
 		if err != nil {
+			if delegated && handleResponsesSizeLimit(c, err, streamStarted) {
+				if delegatedResult != nil {
+					submitDelegatedUsage()
+				}
+				return
+			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				// Can't failover if streaming content already sent

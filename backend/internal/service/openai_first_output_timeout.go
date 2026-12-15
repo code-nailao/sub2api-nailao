@@ -21,7 +21,10 @@ import (
 
 const (
 	openAIFirstOutputStageMemoryLimit        = 512 * 1024
-	openAIFirstOutputStageMaxBytes           = 8 * 1024 * 1024
+	openAIFirstOutputStageMaxBytes           = 8 * 1024 * 1024 // WS-to-HTTP bridge (memory only)
+	openAIHTTPFirstOutputStageMaxBytes       = 16 << 20
+	openAIHTTPFirstOutputLineMaxBytes        = 15 << 20
+	openAIHTTPStreamLineMaxBytes             = 128 << 20
 	openAIFirstOutputScannerFramingAllowance = 64
 	openAIFirstOutputGuardQueueSize          = 1
 	openAIDefaultStreamQueueSize             = 16
@@ -58,7 +61,7 @@ func newOpenAIFirstOutputStage(limit int64) *openAIFirstOutputStage {
 }
 
 func newDefaultOpenAIFirstOutputStage() *openAIFirstOutputStage {
-	return newOpenAIFirstOutputStage(openAIFirstOutputStageMaxBytes)
+	return newOpenAIFirstOutputStage(openAIHTTPFirstOutputStageMaxBytes)
 }
 
 func openAIFirstOutputEventQueueSize(guardFirstOutput bool) int {
@@ -74,16 +77,16 @@ func openAIFirstOutputDynamicScanLines(guardActive *atomic.Bool) bufio.SplitFunc
 		if err != nil || guardActive == nil || !guardActive.Load() {
 			return advance, token, err
 		}
-		limit := openAIFirstOutputStageMaxBytes + openAIFirstOutputScannerFramingAllowance
+		limit := openAIHTTPFirstOutputLineMaxBytes + openAIFirstOutputScannerFramingAllowance
 		if token != nil {
 			if len(token) > limit {
 				return 0, nil, errOpenAIFirstOutputScannerLimit
 			}
 			return advance, token, nil
 		}
-		// At the limit with no delimiter, another byte would necessarily exceed
-		// the guarded token budget. Fail before Scanner grows toward MaxLineSize.
-		if len(data) >= limit {
+		// The delimiter may arrive in a later read. Allow exactly the token
+		// budget and an optional CR while waiting for LF.
+		if len(data) > limit && !(len(data) == limit+1 && data[limit] == '\r') {
 			return 0, nil, errOpenAIFirstOutputScannerLimit
 		}
 		return advance, token, nil

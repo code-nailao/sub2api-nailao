@@ -197,8 +197,9 @@ func TestOpenAIFirstOutputStageDefaultLimitIsIndependentFromScannerLimit(t *test
 	stage := newDefaultOpenAIFirstOutputStage()
 	defer func() { require.NoError(t, stage.Close()) }()
 
-	require.EqualValues(t, 8*1024*1024, stage.limit)
-	require.Greater(t, stage.limit, int64(68106))
+	require.EqualValues(t, 16<<20, stage.limit)
+	require.Equal(t, 8<<20, openAIFirstOutputStageMaxBytes, "the WebSocket bridge keeps its independent budget")
+	require.Greater(t, stage.limit, int64(openAIHTTPFirstOutputLineMaxBytes))
 	require.Less(t, stage.limit, int64(defaultMaxLineSize))
 }
 
@@ -211,14 +212,37 @@ func TestOpenAIFirstOutputDynamicScannerLimitsOnlyWhileGuardIsActive(t *testing.
 	var guardActive atomic.Bool
 	guardActive.Store(true)
 	split := openAIFirstOutputDynamicScanLines(&guardActive)
-	guardLimit := openAIFirstOutputStageMaxBytes + openAIFirstOutputScannerFramingAllowance
-	undelimited := bytes.Repeat([]byte("x"), guardLimit)
+	const guardLimit = (15 << 20) + 64
+	wire := bytes.Repeat([]byte("x"), guardLimit+2)
+	// Scanner can receive the delimiter in the next read, including a split CRLF.
+	advance, token, err := split(wire[:guardLimit], false)
+	require.NoError(t, err)
+	require.Zero(t, advance)
+	require.Nil(t, token)
+	wire[guardLimit] = '\n'
+	advance, token, err = split(wire[:guardLimit+1], false)
+	require.NoError(t, err)
+	require.Equal(t, guardLimit+1, advance)
+	require.Len(t, token, guardLimit)
 
-	_, _, err := split(undelimited, false)
+	wire[guardLimit], wire[guardLimit+1] = '\r', '\n'
+	advance, token, err = split(wire[:guardLimit+1], false)
+	require.NoError(t, err)
+	require.Zero(t, advance)
+	require.Nil(t, token)
+	advance, token, err = split(wire, false)
+	require.NoError(t, err)
+	require.Equal(t, guardLimit+2, advance)
+	require.Len(t, token, guardLimit)
+
+	wire[guardLimit] = 'x'
+	_, _, err = split(wire[:guardLimit+1], false)
+	require.ErrorIs(t, err, errOpenAIFirstOutputScannerLimit)
+	_, _, err = split(wire, false)
 	require.ErrorIs(t, err, errOpenAIFirstOutputScannerLimit)
 
 	guardActive.Store(false)
-	advance, token, err := split(undelimited, false)
+	advance, token, err = split(wire[:guardLimit+1], false)
 	require.NoError(t, err)
 	require.Zero(t, advance)
 	require.Nil(t, token)
@@ -564,7 +588,16 @@ func TestOpenAINativeFirstOutputEOFDispatchesTerminalEventWithoutBlankLine(t *te
 	require.Equal(t, "17", rec.Result().Header.Get("X-Ratelimit-Remaining-Requests"))
 }
 
-func TestOpenAINativeFirstOutputStageOverflowFailsOverWithoutAttemptBytes(t *testing.T) {
+func requireResponseSizeStop(t *testing.T, err error, reason string) {
+	t.Helper()
+	var tooLarge *OpenAIResponseTooLargeError
+	require.ErrorAs(t, err, &tooLarge)
+	require.Equal(t, reason, tooLarge.Reason)
+	var retry *UpstreamFailoverError
+	require.False(t, errors.As(err, &retry), "local response size limits must never replay upstream work")
+}
+
+func TestOpenAINativeFirstOutputStageOverflowStopsWithoutAttemptBytes(t *testing.T) {
 	cfg := &config.Config{Gateway: config.GatewayConfig{
 		OpenAIFirstOutputTimeoutSeconds: 30,
 		MaxLineSize:                     2 * 1024 * 1024,
@@ -576,7 +609,7 @@ func TestOpenAINativeFirstOutputStageOverflowFailsOverWithoutAttemptBytes(t *tes
 	prefix := `data: {"type":"response.in_progress","response":{"id":"resp_staged","padding":"`
 	suffix := `"}}`
 	line := prefix + strings.Repeat("x", lineSize-len(prefix)-len(suffix)) + suffix
-	body := strings.Repeat(line+"\n\n", 9)
+	body := strings.Repeat(line+"\n\n", 17)
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
@@ -591,17 +624,14 @@ func TestOpenAINativeFirstOutputStageOverflowFailsOverWithoutAttemptBytes(t *tes
 
 	_, err := svc.handleStreamingResponse(c.Request.Context(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI}, time.Now(), "model", "model")
 
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-	require.True(t, failoverErr.SafeToFailoverAfterWrite)
-	require.Contains(t, string(failoverErr.ResponseBody), "staging limit exceeded")
+	requireResponseSizeStop(t, err, "first_output_stage")
+	require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
 	require.Empty(t, rec.Body.String())
 	require.Empty(t, rec.Header().Values("X-Request-Id"))
 	require.Empty(t, rec.Header().Values("X-Ratelimit-Remaining-Requests"))
 }
 
-func TestOpenAINativeFirstOutputEventLimitFailsOverWithoutAttemptBytes(t *testing.T) {
+func TestOpenAINativeFirstOutputEventLimitStopsWithoutAttemptBytes(t *testing.T) {
 	for _, explicitLimit := range []int64{0, 1024} {
 		t.Run(fmt.Sprintf("event_limit_%d", explicitLimit), func(t *testing.T) {
 			cfg := &config.Config{Gateway: config.GatewayConfig{
@@ -612,7 +642,7 @@ func TestOpenAINativeFirstOutputEventLimitFailsOverWithoutAttemptBytes(t *testin
 			svc := &OpenAIGatewayService{cfg: cfg, responseHeaderFilter: compileResponseHeaderFilter(cfg)}
 			line := `data: {"type":"response.output_text.delta","delta":"` + strings.Repeat("x", 700) + `"}`
 			// No blank line: several individually legal lines form one oversized
-			// event, which must fail before the independent 8 MiB stage limit.
+			// event, which must fail before the independent 16 MiB stage limit.
 			body := strings.Repeat(line+"\n", 4)
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
@@ -628,11 +658,8 @@ func TestOpenAINativeFirstOutputEventLimitFailsOverWithoutAttemptBytes(t *testin
 
 			_, err := svc.handleStreamingResponse(c.Request.Context(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI}, time.Now(), "model", "model")
 
-			var failoverErr *UpstreamFailoverError
-			require.ErrorAs(t, err, &failoverErr)
-			require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-			require.True(t, failoverErr.SafeToFailoverAfterWrite)
-			require.Contains(t, string(failoverErr.ResponseBody), "event exceeds first-output transport limit")
+			requireResponseSizeStop(t, err, "sse_event")
+			require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
 			require.Empty(t, rec.Body.String())
 			require.Empty(t, rec.Header().Values("X-Request-Id"))
 			require.Empty(t, rec.Header().Values("X-Ratelimit-Remaining-Requests"))
@@ -646,7 +673,7 @@ func TestOpenAINativeFirstOutputScannerRejectsOversizedLineWithoutLeak(t *testin
 		MaxLineSize:                     defaultMaxLineSize,
 	}}
 	svc := &OpenAIGatewayService{cfg: cfg, responseHeaderFilter: compileResponseHeaderFilter(cfg)}
-	oversizedLine := "data: " + strings.Repeat("x", openAIFirstOutputStageMaxBytes+openAIFirstOutputScannerFramingAllowance+1024)
+	oversizedLine := "data: " + strings.Repeat("x", openAIHTTPFirstOutputLineMaxBytes+openAIFirstOutputScannerFramingAllowance+1024)
 	body := "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_private\"}}\n\n" + oversizedLine + "\n"
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
@@ -662,14 +689,29 @@ func TestOpenAINativeFirstOutputScannerRejectsOversizedLineWithoutLeak(t *testin
 
 	_, err := svc.handleStreamingResponse(c.Request.Context(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI}, time.Now(), "model", "model")
 
-	var failoverErr *UpstreamFailoverError
-	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
-	require.True(t, failoverErr.SafeToFailoverAfterWrite)
-	require.Contains(t, string(failoverErr.ResponseBody), "line exceeds guarded first-output limit")
+	requireResponseSizeStop(t, err, "first_output_line")
+	require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
 	require.Empty(t, rec.Body.String())
 	require.Empty(t, rec.Header().Values("X-Request-Id"))
 	require.Empty(t, rec.Header().Values("X-Ratelimit-Remaining-Requests"))
+}
+
+func TestOpenAINativeFirstOutputOversizedKeepaliveLeavesOnlyCompleteEvents(t *testing.T) {
+	svc := newKeepaliveForwardService(30)
+	svc.cfg.Gateway.MaxLineSize = 1024
+	svc.cfg.Gateway.SSEEventMaxBytes = 8192
+	c, rec := newKeepaliveForwardContext()
+	oversized := "event: keepalive\n" + `data: {"type":"keepalive","padding":"` + strings.Repeat("x", 2048) + `"}` + "\n\n"
+	resp := stalledKeepaliveResponse(upstreamKeepaliveEvent, oversized)
+	defer func() { _ = resp.Body.Close() }()
+
+	_, err := svc.handleStreamingResponse(c.Request.Context(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI}, time.Now(), "model", "model")
+
+	requireResponseSizeStop(t, err, "first_output_line")
+	require.Equal(t, upstreamKeepaliveEvent, rec.Body.String())
+	require.Empty(t, rec.Result().Header.Values("X-Request-Id"))
+	require.Equal(t, -1, OpenAICompactKeepaliveAdjustedWrittenSize(c))
+	require.False(t, IsResponseCommitted(c), "the handler must still emit the terminal failure")
 }
 
 func TestOpenAINativeFirstOutputScannerAllowsLargeEventAfterSemanticBoundary(t *testing.T) {
@@ -678,7 +720,7 @@ func TestOpenAINativeFirstOutputScannerAllowsLargeEventAfterSemanticBoundary(t *
 		MaxLineSize:                     defaultMaxLineSize,
 	}}
 	svc := &OpenAIGatewayService{cfg: cfg, responseHeaderFilter: compileResponseHeaderFilter(cfg)}
-	largeDelta := strings.Repeat("i", openAIFirstOutputStageMaxBytes+openAIFirstOutputScannerFramingAllowance+1024)
+	largeDelta := strings.Repeat("i", openAIHTTPFirstOutputLineMaxBytes+openAIFirstOutputScannerFramingAllowance+1024)
 	body := strings.Join([]string{
 		`data: {"type":"response.output_text.delta","delta":"ready"}`,
 		"",
