@@ -38,7 +38,7 @@ func (h *Handler) recent(ctx context.Context, userID int64) ([]adjustment, error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]adjustment, 0)
 	for rows.Next() {

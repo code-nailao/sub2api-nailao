@@ -13628,7 +13628,7 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "46a39ff9d3f4be29c7d647e8d16108d3b30471c7dda4161eb0e19bb064663e30",
+      "sha256": "e23d0361baa28527791801a355415265a17742db70ad0cd1f34d8ca600223937",
       "reason": "Test invoice and refund serialization against a PostgreSQL transaction."
     },
     {
@@ -13668,7 +13668,7 @@
       "features": [
         "sources_credits"
       ],
-      "sha256": "9e8e0f70fde8fdcb35a2b718ad6ffbe795c5d8e96dde82f2bdc784aa6ea86958",
+      "sha256": "55a32f8ec924c01c37a325a1a4fc8d1ceecd6a83e840b2c5e2bbdcaeb3ff8221",
       "reason": "Console credits: lock the matched adjustment and validate the recorded bonus and receipt once."
     },
     {

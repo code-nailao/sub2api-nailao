@@ -52,7 +52,7 @@ func TestInvoiceRefundPostgres(t *testing.T) {
 				if err != nil {
 					return false
 				}
-				defer rows.Close()
+				defer func() { _ = rows.Close() }()
 				waiting, err := entsql.ScanBool(rows)
 				return err == nil && waiting
 			}, 5*time.Second, 10*time.Millisecond)
