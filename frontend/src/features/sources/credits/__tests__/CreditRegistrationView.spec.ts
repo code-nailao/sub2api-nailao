@@ -99,14 +99,14 @@ describe('registering existing administrator credits', () => {
     expect(view.find(selected).exists()).toBe(false)
   })
 
-  it('prepares a note, separates CNY from USD and requires a matching, unregistered adjustment', async () => {
+  it('prepares a note, distinguishes payment from credited principal and requires a matching, unregistered adjustment', async () => {
     const view = render()
     await enterDetails(view)
     await view.get('[name=principal]').trigger('blur')
     expect(view.get<HTMLInputElement>('[name=principal]').element.value).toBe('1.50')
     await view.get('button.btn-sm').trigger('click')
     const memo = copy.mock.calls[0][0]
-    for (const text of ['TEST-NEW', 'CNY 4.05', 'USD 1.50', 'USD 0.02', 'USD 1.52', '仅入账一次']) {
+    for (const text of ['TEST-NEW', 'CNY 4.05', 'CNY 1.50', 'CNY 0.02', 'CNY 1.52', '仅入账一次']) {
       expect(memo).toContain(text)
     }
     expect(view.get(confirm).attributes('disabled')).toBeDefined()
@@ -135,9 +135,11 @@ describe('registering existing administrator credits', () => {
     await view.get(selected).setValue()
     await enterDetails(view)
     await view.get('[value="u"]').setValue()
-    expect(view.text()).toContain('No self-service invoicing for U')
+    expect(view.text()).not.toContain('USD')
+    expect(view.get('dl div:last-child dd').text()).toBe('—')
     expect(view.get<HTMLInputElement>('[name=paid]').element.value).toBe('')
     await enterDetails(view)
+    expect(view.get('dl div:last-child dd').text()).toBe('CNY 1.50')
     await view.get('[name=paid]').setValue('1.111')
     expect(view.get(confirm).attributes('disabled')).toBeDefined()
     await view.get('[name=paid]').setValue('4.05')
@@ -186,7 +188,7 @@ describe('registering existing administrator credits', () => {
     await view.get('[value="gift"]').setValue()
     expect(view.get('[name=principal]').attributes('disabled')).toBeDefined()
     expect(view.text()).toContain('赠送不可开票')
-    expect(view.text()).toContain('赠送金额 USD 1.52')
+    expect(view.text()).toContain('赠送金额 CNY 1.52')
     await view.get(confirm).trigger('click')
     await flushPromises()
     expect(post).toHaveBeenCalledWith(endpoint, {

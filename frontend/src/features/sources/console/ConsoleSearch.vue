@@ -32,7 +32,7 @@ const aliases: Record<string, string> = {
   '/keys': '密钥 api key apikey',
   '/orders': '账单 订单 支付记录 billing history',
   '/invoices': '我的发票 申请开票 开票记录 发票抬头 invoice billing profile',
-  '/admin/orders/invoices': '发票管理 开票审核 登记充值 充值登记 invoice register credit',
+  '/admin/orders/invoices': '发票管理 开票审核 历史入账补录 登记充值 充值登记 invoice register credit',
   '/tickets': '我的工单 新建工单 客服 支持 support help',
   '/admin/tickets': '工单收件箱 工单管理 客服 支持 support inbox',
   '/purchase': '充值 余额 topup recharge',

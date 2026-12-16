@@ -164,25 +164,45 @@ export async function deleteUser(id: number): Promise<{ message: string }> {
   return data
 }
 
-/**
- * Update user balance
- * @param id - User ID
- * @param balance - New balance
- * @param operation - Operation type ('set', 'add', 'subtract')
- * @param notes - Optional notes for the balance adjustment
- * @returns Updated user
- */
+export interface BalanceCredit {
+  bonus_cents: number
+  credit_ref: string
+}
+
+// Parse the entered digits before converting the total to the legacy numeric balance.
+export function balanceCents(input: string): number | null {
+  // DECIMAL(20,8) permits twelve digits before the decimal point.
+  const match = /^0*(\d{1,12})(?:\.(\d{1,2}))?$/.exec(input.trim())
+  if (!match) return null
+  return Number(match[1] + (match[2] ?? '').padEnd(2, '0'))
+}
+
 export async function updateBalance(
   id: number,
   balance: number,
   operation: 'set' | 'add' | 'subtract' = 'set',
-  notes?: string
+  notes?: string,
+  credit?: BalanceCredit
 ): Promise<AdminUser> {
-  const { data } = await apiClient.post<AdminUser>(`/admin/users/${id}/balance`, {
-    balance,
-    operation,
-    notes: notes || ''
-  })
+  const path = `/admin/users/${id}/balance`
+  const body = { balance, operation, notes: notes || '' }
+  if (!credit) {
+    const { data } = await apiClient.post<AdminUser>(path, body)
+    return data
+  }
+
+  const total = balanceCents(String(balance))
+  const { bonus_cents, credit_ref } = credit
+  if (operation !== 'add' || !total || !Number.isSafeInteger(bonus_cents) ||
+      bonus_cents < 0 || bonus_cents > total || !credit_ref) {
+    throw new RangeError('Invalid balance credit')
+  }
+  // The shared client normally replays a request after refreshing on 401.
+  // Only an explicit retry may send this credit again.
+  const config = { headers: { 'Idempotency-Key': credit_ref }, _retry: true }
+  const { data } = await apiClient.post<AdminUser>(path, { ...body, bonus_cents, credit_ref }, config)
+  // A proxy can return a non-API response with a successful HTTP status.
+  if (data?.id !== id || !Number.isFinite(data.balance)) throw new Error('Unconfirmed balance credit')
   return data
 }
 

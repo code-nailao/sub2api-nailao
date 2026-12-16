@@ -30,8 +30,8 @@ const tabs = [
     <div class="invoice-workspace">
       <div v-if="admin" class="mb-4 flex items-center justify-between gap-2">
         <h2 class="text-base font-semibold text-highlighted">{{ copyText('admin') }}</h2>
-        <RouterLink class="btn btn-secondary" to="/admin/orders/invoices/credit">
-          <Icon name="plus" size="sm" aria-hidden="true" />{{ copyText('credit') }}
+        <RouterLink class="btn btn-ghost text-muted" to="/admin/orders/invoices/credit">
+          {{ copyText('credit') }}
         </RouterLink>
       </div>
       <div v-else class="iv-nav">
@@ -46,7 +46,7 @@ const tabs = [
           <Icon name="infoCircle" size="md" aria-hidden="true" /><span>{{ copyText('help') }}</span>
         </button>
       </div>
-      <InvoiceHeaders v-if="headers" :key="path" :create="path === '/invoices/headers/new'"
+      <InvoiceHeaders v-if="headers" :create="path === '/invoices/headers/new'"
         :edit-id="editId ? Number(editId) : undefined" />
       <InvoiceRecords v-else-if="admin || path === '/invoices/records'" :key="path" :admin="admin" />
       <InvoiceOrders v-else />

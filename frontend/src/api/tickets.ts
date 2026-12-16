@@ -6,7 +6,7 @@ export const scopes = ['all', 'unassigned', 'mine'] as const
 
 export type TicketCategory = typeof categories[number]
 export type TicketStatus = typeof statuses[number]
-export type TicketScope = typeof scopes[number]
+export type TicketScope = typeof scopes[number] | 'unread' | 'open'
 
 export interface Ticket {
   id: number
@@ -42,9 +42,17 @@ export interface TicketQuery {
   scope: TicketScope
 }
 
+export interface TicketQuota {
+  limit: number
+  used: number
+  resets_at: string
+}
+
 export interface TicketPage {
   items: Ticket[]
   total: number
+  counts?: Record<'all' | 'unread' | 'open' | 'closed', number>
+  quota?: TicketQuota
 }
 
 export type TicketChange = { status: TicketStatus } | { assignee_id: number }

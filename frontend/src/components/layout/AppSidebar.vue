@@ -96,7 +96,7 @@
                 :class="{ 'sidebar-link-active': isNavigationActive(route.path, child.path) }"
                 @click="handleMenuItemClick(child.path)"
               >
-                <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
+                <component :is="child.icon" class="size-4! flex-shrink-0" />
                 <span class="truncate">{{ child.label }}</span>
               </router-link>
             </div>
@@ -174,8 +174,8 @@ import AdminSidebarMetrics from '@/features/sources/console/AdminSidebarMetrics.
 import type { CustomMenuItem } from '@/types'
 import {
   BatchImageIcon, BellIcon, CanvasIcon, ChannelIcon, ChevronDoubleLeftIcon, ChevronDoubleRightIcon,
-  ChevronDownIcon, FolderIcon, OrderIcon, OrderListIcon, PlazaTagIcon, RechargeSubscriptionIcon,
-  SignalIcon, StudioIcon, TicketIcon, UsersIcon, consoleIcon,
+  ChevronDownIcon, FolderIcon, IntelligenceIcon, OrderIcon, OrderListIcon, PlazaTagIcon, RechargeSubscriptionIcon,
+  SignalIcon, StudioIcon, TicketIcon, UsersIcon, VoucherShopIcon, WelfareIcon, consoleIcon,
 } from '@/features/sources/console/sidebarIcons'
 import { adminSections, customMenuDestination, isNavigationActive, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
 import VersionBadge from '@/components/common/VersionBadge.vue'
@@ -257,8 +257,7 @@ const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRela
 const siteVersion = computed(() => appStore.siteVersion)
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
 
-// Keep distinct alternatives for administrative links that would otherwise
-// repeat an icon already used by a personal destination in the same rail.
+// Use local Lucide icons for new destinations without existing console artwork.
 function navIcon(name: string) {
   return { render: () => h(UIcon, { name, 'aria-hidden': 'true', class: 'su-nav-icon' }) }
 }
@@ -274,7 +273,6 @@ const ServerIcon = consoleIcon('server')
 const PluginIcon = consoleIcon('cube')
 const CogIcon = consoleIcon('cog')
 const ShieldIcon = consoleIcon('shield')
-const PriceTagIcon = navIcon('i-lucide-tags')
 const InvoiceIcon = navIcon('i-lucide-receipt-text')
 const SupportIcon = navIcon('i-lucide-messages-square')
 const InvoiceManagementIcon = navIcon('i-lucide-file-check-2')
@@ -286,9 +284,10 @@ const MCPIcon = {
 const customIcons = {
   studio: StudioIcon,
   canvas: CanvasIcon,
-  intelligence: consoleIcon('brain'),
-  welfare: consoleIcon('trophy'),
-  vouchers: navIcon('i-lucide-store'),
+  intelligence: IntelligenceIcon,
+  homeEditor: consoleIcon('home'),
+  welfare: WelfareIcon,
+  vouchers: VoucherShopIcon,
   other: null,
 }
 
@@ -376,7 +375,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
     { path: '/admin/ops', label: t('nav.ops'), icon: { render: () => h(Icon, { name: 'bolt' }) }, featureFlag: flagOpsMonitoring },
     { path: '/admin/image-tasks', label: t('nav.imageTaskReview'), icon: BatchImageIcon },
-    { path: '/admin/users', label: t('nav.users'), icon: consoleIcon('users'), hideInSimpleMode: true },
+    { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
     {
       path: '/admin/channels',
@@ -385,12 +384,12 @@ const adminNavItems = computed((): NavItem[] => {
       hideInSimpleMode: true,
       expandOnly: true,
       children: [
-        { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
-        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: navIcon('i-lucide-chart-spline'), featureFlag: flagChannelMonitor },
+        { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PlazaTagIcon },
+        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       ],
     },
     // 「仅充值」站点连管理端的「订阅管理」入口也一并收起（路由本身不拦截）。
-    { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: navIcon('i-lucide-badge-check'), hideInSimpleMode: true, featureFlag: flagSubscription },
+    { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
     { path: '/admin/upstream-balances', label: t('nav.upstreamBalances'), icon: { render: () => h(Icon, { name: 'dollar' }) } },
     { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
@@ -408,7 +407,7 @@ const adminNavItems = computed((): NavItem[] => {
       ],
     },
     { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
-    { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: navIcon('i-lucide-badge-percent'), hideInSimpleMode: true },
+    { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, hideInSimpleMode: true },
     {
       path: '/admin/affiliates',
       label: t('nav.affiliateManagement'),
@@ -417,9 +416,9 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       featureFlag: flagAffiliate,
       children: [
-        { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: navIcon('i-lucide-tickets') },
-        { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: navIcon('i-lucide-hand-coins') },
-        { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: navIcon('i-lucide-arrow-left-right') },
+        { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon },
+        { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon },
+        { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
       ],
     },
     {
@@ -430,14 +429,14 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       featureFlag: flagAdminPayment,
       children: [
-        { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: navIcon('i-lucide-file-chart-column') },
-        { path: '/admin/orders', label: t('nav.orderManagement'), icon: navIcon('i-lucide-list-ordered') },
+        { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: ChartIcon },
+        { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderIcon },
         { path: '/admin/orders/invoices', label: t('nav.invoiceManagement'), icon: InvoiceManagementIcon },
-        { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: navIcon('i-lucide-package-open') },
+        { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: CreditCardIcon },
       ],
     },
     { path: '/admin/tickets', label: t('nav.ticketInbox'), icon: TicketInboxIcon },
-    { path: '/admin/usage', label: t('nav.usage'), icon: consoleIcon('chartBar') },
+    { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: { render: () => h(Icon, { name: 'document' }) }, hideInSimpleMode: true }
   ]
 
