@@ -7,11 +7,11 @@
     :title="!enabled ? t('admin.settings.payment.typeDisabled') + ' — ' + t('admin.settings.payment.enableTypesFirst') : undefined"
   >
     <div :class="[
-      'flex items-center justify-between px-4 py-2.5',
+      'flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:px-4',
       !enabled && 'pointer-events-none',
     ]">
       <!-- Left: icon + name + key badge + type badges -->
-      <div class="flex items-center gap-3">
+      <div class="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 [overflow-wrap:anywhere]">
         <div :class="[
           'rounded-md p-1.5',
           provider.enabled && enabled ? 'bg-green-100 dark:bg-green-900/30' : 'bg-gray-100 dark:bg-dark-700',
@@ -25,8 +25,8 @@
         <span class="text-sm font-medium text-gray-900 dark:text-white">{{ provider.name }}</span>
         <span class="text-xs text-gray-400 dark:text-gray-500">{{ keyLabel }}</span>
         <span v-if="provider.payment_mode" class="text-xs text-gray-400 dark:text-gray-500">· {{ modeLabel }}</span>
-        <span v-if="enabled && availableTypes.length" class="text-xs text-gray-300 dark:text-gray-600">|</span>
-        <div v-if="enabled" class="flex items-center gap-1">
+        <span v-if="enabled && availableTypes.length" class="hidden text-xs text-gray-300 dark:text-gray-600 xl:inline">|</span>
+        <div v-if="enabled" class="flex min-w-0 flex-wrap items-center gap-1">
           <button
             v-for="pt in availableTypes"
             :key="pt.value"
@@ -43,11 +43,11 @@
       </div>
 
       <!-- Right: toggles + actions -->
-      <div class="flex items-center gap-4">
+      <div class="flex min-w-0 max-w-full flex-wrap items-center gap-3 sm:gap-4">
         <ToggleSwitch :label="t('admin.settings.payment.acceptNewPayments')" :checked="provider.enabled" @toggle="emit('toggleField', 'enabled')" />
         <ToggleSwitch :label="t('admin.settings.payment.refundEnabled')" :checked="provider.refund_enabled" @toggle="emit('toggleField', 'refund_enabled')" />
         <ToggleSwitch v-if="provider.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="provider.allow_user_refund" @toggle="emit('toggleField', 'allow_user_refund')" />
-        <div class="flex items-center gap-2 border-l border-gray-200 pl-3 dark:border-dark-600">
+        <div class="ml-auto flex items-center gap-2 border-gray-200 sm:border-l sm:pl-3 dark:border-dark-600">
           <button type="button" @click="emit('edit')" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400">
             <Icon name="edit" size="sm" />
             <span class="text-xs">{{ t('common.edit') }}</span>

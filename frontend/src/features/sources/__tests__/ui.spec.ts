@@ -29,7 +29,11 @@ describe('shared UI integration', () => {
     app.mount(root)
     try {
       await nextTick()
-      for (const icon of ['layout-dashboard', 'chart-no-axes-column', 'user-round-plus', 'file-clock']) {
+      // The rest of the rail uses Sources' built-in SVG paths.
+      for (const icon of [
+        'tags', 'store', 'chart-spline', 'badge-check', 'badge-percent', 'tickets',
+        'hand-coins', 'arrow-left-right', 'file-chart-column', 'list-ordered', 'package-open',
+      ]) {
         expect(iconLoaded('lucide:' + icon), icon).toBe(true)
       }
       const button = root.querySelector('button')!

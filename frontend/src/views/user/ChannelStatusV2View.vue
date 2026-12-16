@@ -1,23 +1,23 @@
 <template>
   <AppLayout>
     <div class="space-y-6 pb-12">
-      <section class="card sticky top-0 z-20">
+      <section class="card sticky top-0 z-20 border-0!">
         <header class="page-header relative mb-0 flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-dark-700 sm:px-6">
           <div class="min-w-0 flex-1">
-            <h1 class="page-title flex items-center gap-2 text-xl font-semibold text-highlighted">
-              <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--su-control-radius)] bg-elevated text-highlighted">
+            <h1 class="page-title flex items-center gap-2 text-xl font-bold text-highlighted">
+              <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--su-control-radius)] bg-teal-50 text-teal-600 dark:bg-teal-900/30 dark:text-teal-300">
                 <Icon name="chart" size="sm" />
               </span>
               {{ t('channelMonitorV2.title') }}
             </h1>
-            <div class="page-description mt-1.5 flex min-h-5 items-center gap-2 text-xs text-muted">
+            <div class="page-description mt-1.5 flex h-4 items-center gap-2 text-xs text-muted">
               <span v-if="!loadError || displayedCoverage?.data_through" class="relative flex h-2 w-2 shrink-0">
                 <span
                   class="relative inline-flex h-2 w-2 rounded-full"
                   :class="loadError ? 'bg-gray-400' : displayedCoverage?.data_through ? 'bg-emerald-500' : 'bg-gray-400'"
                 ></span>
               </span>
-              <span v-if="refreshing" class="inline-flex items-center gap-1 text-default">
+              <span v-if="refreshing" class="inline-flex items-center gap-1 text-teal-600 dark:text-teal-300">
                 <LoadingSpinner size="sm" />
                 {{ t('channelMonitorV2.updating') }}
               </span>
@@ -45,7 +45,7 @@
             </div>
           </div>
           <button
-            class="btn btn-secondary size-[var(--su-control-height)] shrink-0 p-0"
+            class="btn btn-secondary btn-icon size-8 shrink-0 p-0 text-gray-500 dark:text-gray-400"
             type="button"
             :title="t('common.refresh')"
             :aria-label="t('common.refresh')"
@@ -81,7 +81,7 @@
               v-for="option in ranges"
               :key="option.value"
               type="button"
-              class="tab px-2 py-1 text-[13px] leading-5 sm:px-2.5"
+              class="tab rounded-[var(--su-control-radius)] px-2 py-1 text-xs leading-4 sm:px-2.5"
               :aria-pressed="filter.range === option.value"
               :class="filter.range === option.value ? 'tab-active' : ''"
               @click="setRange(option.value)"
@@ -95,7 +95,7 @@
           <button
             v-if="isAdmin"
             type="button"
-            class="btn btn-ghost btn-sm sm:ml-auto"
+            class="btn btn-ghost btn-sm py-1.5 text-xs leading-4 sm:ml-auto"
             :aria-expanded="diagnosticsExpanded"
             aria-controls="monitor-admin-diagnostics"
             @click="toggleDiagnostics"
@@ -159,7 +159,7 @@
           >
             <button
               type="button"
-              class="tab px-2 py-1 text-[13px] leading-5"
+              class="tab rounded-[var(--su-control-radius)] px-2 py-1 text-xs leading-4"
               :aria-pressed="trendView === 'cards'"
               :class="trendView === 'cards' ? 'tab-active' : ''"
               @click="trendView = 'cards'"
@@ -168,7 +168,7 @@
             </button>
             <button
               type="button"
-              class="tab px-2 py-1 text-[13px] leading-5"
+              class="tab rounded-[var(--su-control-radius)] px-2 py-1 text-xs leading-4"
               :aria-pressed="trendView === 'pulse'"
               :class="trendView === 'pulse' ? 'tab-active' : ''"
               @click="trendView = 'pulse'"
@@ -177,7 +177,7 @@
             </button>
             <button
               type="button"
-              class="tab px-2 py-1 text-[13px] leading-5"
+              class="tab rounded-[var(--su-control-radius)] px-2 py-1 text-xs leading-4"
               :aria-pressed="trendView === 'line'"
               :class="trendView === 'line' ? 'tab-active' : ''"
               @click="trendView = 'line'"
@@ -196,7 +196,7 @@
               v-for="option in healthModeOptions"
               :key="option.value"
               type="button"
-              class="tab px-2 py-1 text-[13px] leading-5"
+              class="tab rounded-[var(--su-control-radius)] px-2 py-1 text-xs leading-4"
               :aria-pressed="healthMode === option.value"
               :class="healthMode === option.value ? 'tab-active' : ''"
               @click="healthMode = option.value"

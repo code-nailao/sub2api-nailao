@@ -29,8 +29,11 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('healthModeOptions')
     expect(src).toContain("'cache'")
     // Panel and toolbar icon follow the site's separate panel/control radii.
-    expect(src).toContain('class="card sticky top-0 z-20"')
-    expect(src).toContain('rounded-[var(--su-control-radius)] bg-elevated text-highlighted')
+    expect(src).toContain('class="card sticky top-0 z-20 border-0!"')
+    expect(src).toContain('rounded-[var(--su-control-radius)] bg-teal-50 text-teal-600')
+    expect(src).toContain('dark:text-teal-300')
+    expect(src).toContain('btn-icon size-8')
+    expect(src).toContain('page-description mt-1.5 flex h-4')
     expect(src).not.toContain('rounded-3xl')
     const surfaces = read('features/sources/console/console.css')
     expect(surfaces).toMatch(/main :is\(\.card,[^{]+\{[^}]*border-radius: var\(--console-radius-card\)/)

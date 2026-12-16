@@ -962,6 +962,59 @@ describe("admin SettingsView payment visible method controls", () => {
       verifyTotp.mockClear();
     });
 
+    it.each([
+      ["general", "users", "UsersTab", "site_name", "Draft"],
+      ["users", "gateway", "GatewayTab", "default_concurrency", 7],
+    ] as const)("keeps %s in place while %s loads without submitting the previous draft", async (from, to, module, field, value) => {
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      const path = `../settings/${module}.vue`;
+      vi.doMock(path, async (importOriginal) => {
+        await pending;
+        return importOriginal();
+      });
+      const wrapper = mountView();
+      try {
+        await flushPromises();
+        await openTab(wrapper, from);
+        const vm = wrapper.vm as unknown as { form: Record<string, unknown> };
+        vm.form[field] = value;
+        const host = wrapper.get('[role="tabpanel"]');
+        const card = host.get(".card").element;
+        const dock = wrapper.get(".settings-save-dock");
+
+        await wrapper.get(`#settings-tab-${to}`).trigger("click");
+        await flushPromises();
+        expect(host.attributes("aria-busy")).toBe("true");
+        expect(host.attributes("inert")).toBeDefined();
+        expect(host.get(".card").element).toBe(card);
+        expect(host.find('[role="status"]').exists()).toBe(false);
+        expect(wrapper.get('.settings-tabs-shell [role="status"]').classes()).toContain("console-placeholder");
+        expect(dock.isVisible()).toBe(true);
+        expect(dock.get("button").attributes("disabled")).toBeDefined();
+        expect(vm.form).toBeUndefined();
+        await submit(wrapper);
+        expect(updateSettings).not.toHaveBeenCalled();
+
+        release();
+        await vi.dynamicImportSettled();
+        await flushPromises();
+        expect(host.attributes("aria-busy")).toBe("false");
+        expect(wrapper.find('.settings-tabs-shell [role="status"]').exists()).toBe(false);
+        expect(host.attributes("inert")).toBeUndefined();
+        expect(host.get(".card").element).not.toBe(card);
+        expect(dock.get("button").attributes("disabled")).toBeUndefined();
+        await openTab(wrapper, from);
+        expect(vm.form[field]).toBe(value);
+        await submit(wrapper);
+        expect(updateSettings).toHaveBeenCalledWith({ [field]: value });
+      } finally {
+        release();
+        vi.doUnmock(path);
+        wrapper.unmount();
+      }
+    });
+
     it("ignores a tab that finishes importing after navigating back to general", async () => {
       // Hold the actual module until after navigation, even with a warm Vite cache.
       let begin!: () => void;
@@ -1401,6 +1454,36 @@ describe("admin SettingsView payment visible method controls", () => {
       expect(getWebSearchEmulationConfig).toHaveBeenCalledTimes(1);
       wrapper.unmount();
     });
+  });
+
+  it("does not move a fitting strip or oscillate when a narrow strip leaves little room for the edge buttons", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const nav = wrapper.get<HTMLElement>('[role="tablist"]').element;
+    const users = wrapper.get("#settings-tab-users");
+    const scroll = vi.fn();
+    let offset = 0;
+    let width = 900;
+    Object.defineProperties(nav, {
+      clientWidth: { get: () => width },
+      scrollWidth: { value: 900 },
+      scrollLeft: { get: () => offset, set: (n: number) => { offset = n; scroll(n); } },
+    });
+    nav.style.scrollPaddingLeft = "48px";
+    Object.defineProperties(users.element, {
+      offsetLeft: { value: 350 },
+      offsetWidth: { value: 280 },
+    });
+    await openTab(wrapper, "users");
+    await wrapper.get("#settings-tab-general").trigger("click");
+    expect(scroll).not.toHaveBeenCalled();
+
+    width = 320;
+    await users.trigger("click");
+    expect(offset).toBe(330);
+    await users.trigger("click");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
   });
 
   it("scrolls the tab strip without changing settings and keeps keyboard selection in view", async () => {

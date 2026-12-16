@@ -5685,8 +5685,8 @@
         "admin_sidebar_metrics",
         "sources_ui_v2"
       ],
-      "sha256": "2d67a3642c2e17ad9c5ac1fba5ffe10be1e8a0d3b74791605f563c0cb9c373ca",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Use locally bundled Lucide navigation glyphs while retaining brand icons and custom artwork, and share a pending settings read with its parent."
+      "sha256": "02afacb72548c861df24a02ca04e54711022b0b3a3a0f7c977514e265e479f99",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Prefer existing Sources glyphs and explicitly configured artwork in navigation and search, with separate fallbacks for known workspace destinations. Share the pending settings read with the parent."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -5695,10 +5695,11 @@
         "user_console_navigation_and_keys",
         "admin_console_navigation",
         "console_sidebar_order",
-        "admin_sidebar_metrics"
+        "admin_sidebar_metrics",
+        "sources_ui_v2"
       ],
-      "sha256": "3fab0d0819449aaf53b70822e870e1af0b979127a3f0e4740ed761ec6f0607e4",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances."
+      "sha256": "0e139db62b1577395c6d06d9e621d2c61dd85d022575b3f7ea55dd256c759854",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances. Verify familiar menu icons, distinct workspace defaults, search consistency and custom artwork precedence."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -5752,10 +5753,11 @@
       "path": "frontend/src/components/payment/PaymentProviderList.vue",
       "features": [
         "payment_method_display_names",
-        "payment_usdt_network_checkout_pause"
+        "payment_usdt_network_checkout_pause",
+        "sources_ui_v2"
       ],
-      "sha256": "ecc2071e6b2d83294ea680dda83252a678f808788bb2213a223d2f465ed3cb84",
-      "reason": "Enables the native USDT provider card for editing when a supported network is globally enabled. Keeps native USDT provider instances editable when their networks stop taking new orders."
+      "sha256": "57aa4862a2c4785988658a5f5c6f87bc544814e1a08767ae42f4888c998736da",
+      "reason": "Enables the native USDT provider card for editing when a supported network is globally enabled. Keeps native USDT provider instances editable when their networks stop taking new orders. Wrap the provider list heading and actions within narrow settings panels."
     },
     {
       "path": "frontend/src/components/payment/PaymentStatusPanel.vue",
@@ -5791,10 +5793,11 @@
       "features": [
         "payment_method_display_names",
         "payment_ethereum_option",
-        "payment_usdt_network_checkout_pause"
+        "payment_usdt_network_checkout_pause",
+        "sources_ui_v2"
       ],
-      "sha256": "05057de7e627d9a29f606e5727cf0bdd2004bfdd6cae2897c0c7041987538033",
-      "reason": "Exercises native USDT card editability and forwarding of the edit action when a supported network is enabled. Allows native provider editing when Ethereum is an enabled supported network. Checks that native USDT provider editing is independent of the legacy enabled types list."
+      "sha256": "12985ae671e8e4775513f178621324b7fe11264bbf352905ce85f4dcbeba36a4",
+      "reason": "Exercises native USDT card editability and forwarding of the edit action when a supported network is enabled. Allows native provider editing when Ethereum is an enabled supported network. Checks that native USDT provider editing is independent of the legacy enabled types list. Exercise the wrapping groups and payment-type event on a populated provider card."
     },
     {
       "path": "frontend/src/components/payment/__tests__/PaymentStatusPanel.spec.ts",
@@ -6985,8 +6988,8 @@
         "console_theme_presets",
         "sources_ui_v2"
       ],
-      "sha256": "13aaa25d790438dd68f0dafc4b5bea7acd9b22078ae078be8a268e04689db747",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Fits the save dock to the button radius and padding while preserving a square configuration. Groups theme preview, role-specific menu ordering and custom links in a dedicated tab and submits only edited presentation fields through existing settings verification. Loads and submits only changed neutral and accent values in the existing appearance tab. Loads the selected settings tab on demand, retains visited drafts and keeps the themed tab strip and save dock keyboard accessible."
+      "sha256": "8cdb9533a9173aac42f584ac8900d43eb870772ba44ccfd8f1285da1488bd4ee",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Fits the save dock to the button radius and padding while preserving a square configuration. Groups theme preview, role-specific menu ordering and custom links in a dedicated tab and submits only edited presentation fields through existing settings verification. Loads and submits only changed neutral and accent values in the existing appearance tab. Loads the selected settings tab on demand, retains visited drafts and keeps the themed tab strip and save dock keyboard accessible. Keep the previous settings panel visible but inert until the selected tab loads, stabilize the save dock and avoid overflow-induced tab movement."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -7051,8 +7054,8 @@
         "console_theme_presets",
         "sources_ui_v2"
       ],
-      "sha256": "55edf2c4bdfffa90f7e5a00a3002cf03dc55da47db7a82e4c60afecd649a60c5",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings. Checks isolated theme and custom menu changes, saving an explicit disabled policy and reopening the unified order editor with legacy compatibility. Covers legacy fallback, scoped preset saves, preview isolation and editing the neutral by itself. Exercises field-level saves, cached drafts, incomplete TTFT responses, hidden SMTP values, and both save orders with the real payment provider dialog."
+      "sha256": "bb37fca0b47ebab1c17e1de93f5fb9e959039ee41c05d2737868a210dc123fac",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings. Checks isolated theme and custom menu changes, saving an explicit disabled policy and reopening the unified order editor with legacy compatibility. Covers legacy fallback, scoped preset saves, preview isolation and editing the neutral by itself. Exercises field-level saves, cached drafts, incomplete TTFT responses, hidden SMTP values, and both save orders with the real payment provider dialog. Exercise delayed tab changes, draft restoration, save guards and horizontal strip stability."
     },
     {
       "path": "frontend/src/views/admin/ops/OpsDashboard.vue",
@@ -7091,8 +7094,8 @@
         "console_metric_layout",
         "sources_ui_v2"
       ],
-      "sha256": "7498d7336c1eb1b783b3d77c135228b90dddeddade5d47695089d62adb92907c",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Recovers monitor polling after initial failures, refreshes on visibility return and preserves displayed coverage timestamps and explicit load failures. Omits the additional delay badge and stale-color indicator without changing aggregation or polling. Uses the same grid and placeholder count for administrator diagnostics with or without throughput, outside the public card view. Distinguishes initial loading, failure and missing coverage, and passes active dimensions and refresh errors to the card view. Adapt channel status controls to narrow screens and expose selected ranges and diagnostic views to assistive technology. Show backfill progress in the existing header without moving the filter toolbar."
+      "sha256": "4c721d4ce8c3df67cb64502d12ab6459dbf9a4a8cea946cff8eb833dccbafca8",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Recovers monitor polling after initial failures, refreshes on visibility return and preserves displayed coverage timestamps and explicit load failures. Omits the additional delay badge and stale-color indicator without changing aggregation or polling. Uses the same grid and placeholder count for administrator diagnostics with or without throughput, outside the public card view. Distinguishes initial loading, failure and missing coverage, and passes active dimensions and refresh errors to the card view. Adapt channel status controls to narrow screens and expose selected ranges and diagnostic views to assistive technology. Show backfill progress in the existing header without moving the filter toolbar. Restore the compact time selector, refresh button and teal header without displacing cards during backfill."
     },
     {
       "path": "frontend/src/views/user/CustomPageView.vue",
@@ -8136,11 +8139,12 @@
     },
     {
       "path": "frontend/src/components/payment/ProviderCard.vue",
-      "sha256": "ceb439a02ab72401a3a80318fd32cf6467c9d08328df17b7f3a7d56ab52f4b78",
+      "sha256": "cfb1e2804e2b5883644f7ee83729b97d1b502c8c15c4b8f0186f2627369c7114",
       "features": [
-        "payment_instance_checkout_pause"
+        "payment_instance_checkout_pause",
+        "sources_ui_v2"
       ],
-      "reason": "Labels the instance toggle as accepting new payments."
+      "reason": "Labels the instance toggle as accepting new payments. Allow long provider names, payment types, switches and actions to wrap without expanding the viewport."
     },
     {
       "path": "frontend/src/views/user/StripePaymentView.vue",
@@ -9747,8 +9751,8 @@
         "channel_monitor_v2_cards",
         "sources_ui_v2"
       ],
-      "sha256": "58b2e09f1c0925c7e79e1ba0d3ba341012d333ce56277369f66dfa804f9d3c39",
-      "reason": "Checks diagnostic cell composition and monitor grid integration alongside existing health styles. Require the shared card and control corner contract instead of a fixed large monitoring panel radius."
+      "sha256": "a08163ed8a2c9812003f7361b3e72000cfbd3edcccab0884ec8e08ae44c2797a",
+      "reason": "Checks diagnostic cell composition and monitor grid integration alongside existing health styles. Require the shared card and control corner contract instead of a fixed large monitoring panel radius. Check compact monitor controls and teal icon while keeping the configured radii."
     },
     {
       "path": "frontend/src/components/admin/payment/OrderStatsCards.vue",
@@ -11332,8 +11336,8 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "34a023a65578ffd301b9d55880d8ea4d4cf5df2a08bfe61820bdc23bdc23f73c",
-      "reason": "Check presets, locally bundled icons and the actual Nuxt UI button recipe with a single toast owner."
+      "sha256": "9b20b23e64e07fb1e8ba42fe10da519a93ef762b3bde9971c9168b27f1ab9437",
+      "reason": "Check presets, locally bundled icons and the actual Nuxt UI button recipe with a single toast owner. Verify all remaining Lucide sidebar alternatives are bundled after restoring native icons."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountDialogHost.vue",
@@ -11462,6 +11466,16 @@
       ],
       "sha256": "fd60816ffb395c676262ac4f66d8122def6a43e33143656d415bd1c051d1d492",
       "reason": "Scope concurrent administrator settings reads to the current page and its sidebar without a persistent settings cache."
+    },
+    {
+      "path": "frontend/src/features/sources/console/sidebarIcons.ts",
+      "features": [
+        "sources_ui_v2",
+        "user_console_navigation_and_keys",
+        "admin_console_navigation"
+      ],
+      "sha256": "0dcff45fcd1e90c40b762c919eea2ae3cf1e9a9319ae71473e024cedaabdd9d2",
+      "reason": "Provide the established Sources SVG shapes and local workspace fallbacks shared by both sidebars and search."
     },
     {
       "path": "frontend/src/features/sources/console/usePendingAdminPage.spec.ts",

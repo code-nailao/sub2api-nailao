@@ -170,7 +170,13 @@ import { settingsReaderKey } from '@/features/sources/console/settingsRead'
 import ConsoleSearch from '@/features/sources/console/ConsoleSearch.vue'
 import SidebarBalance from '@/features/sources/console/SidebarBalance.vue'
 import AdminSidebarMetrics from '@/features/sources/console/AdminSidebarMetrics.vue'
-import { adminSections, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
+import type { CustomMenuItem } from '@/types'
+import {
+  BatchImageIcon, BellIcon, CanvasIcon, ChannelIcon, ChevronDoubleLeftIcon, ChevronDoubleRightIcon,
+  ChevronDownIcon, FolderIcon, OrderIcon, OrderListIcon, PlazaTagIcon, RechargeSubscriptionIcon,
+  SignalIcon, StudioIcon, TicketIcon, UsersIcon, consoleIcon,
+} from '@/features/sources/console/sidebarIcons'
+import { adminSections, customMenuDestination, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
@@ -248,40 +254,45 @@ const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRela
 const siteVersion = computed(() => appStore.siteVersion)
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
 
-// Literal names are picked up by the local icon scanner, including the
-// collapsed menu and search results. Uploaded SVGs keep their own artwork.
+// Keep distinct alternatives for administrative links that would otherwise
+// repeat an icon already used by a personal destination in the same rail.
 function navIcon(name: string) {
   return { render: () => h(UIcon, { name, 'aria-hidden': 'true', class: 'su-nav-icon' }) }
 }
 
-const DashboardIcon = navIcon('i-lucide-layout-dashboard')
-const KeyIcon = navIcon('i-lucide-key-round')
-const BatchImageIcon = navIcon('i-lucide-image')
-const ChartIcon = navIcon('i-lucide-chart-no-axes-column')
-const GiftIcon = navIcon('i-lucide-gift')
-const UserIcon = navIcon('i-lucide-user-round')
-const UsersIcon = navIcon('i-lucide-users-round')
-const FolderIcon = navIcon('i-lucide-folder')
-const PlazaTagIcon = navIcon('i-lucide-boxes')
-const ChannelIcon = navIcon('i-lucide-waypoints')
-const CreditCardIcon = navIcon('i-lucide-credit-card')
-const RechargeSubscriptionIcon = navIcon('i-lucide-wallet')
-const GlobeIcon = navIcon('i-lucide-globe')
-const ServerIcon = navIcon('i-lucide-server')
-const PluginIcon = navIcon('i-lucide-blocks')
-const BellIcon = navIcon('i-lucide-bell')
-const TicketIcon = navIcon('i-lucide-ticket')
-const CogIcon = navIcon('i-lucide-settings-2')
-const ChevronDoubleLeftIcon = navIcon('i-lucide-chevrons-left')
-const OrderIcon = navIcon('i-lucide-receipt')
-const OrderListIcon = navIcon('i-lucide-scroll-text')
-const ChevronDoubleRightIcon = navIcon('i-lucide-chevrons-right')
-const SignalIcon = navIcon('i-lucide-activity')
-const ShieldIcon = navIcon('i-lucide-shield-check')
+const DashboardIcon = consoleIcon('grid')
+const KeyIcon = consoleIcon('key')
+const ChartIcon = consoleIcon('chart')
+const GiftIcon = consoleIcon('gift')
+const UserIcon = consoleIcon('user')
+const CreditCardIcon = consoleIcon('creditCard')
+const GlobeIcon = consoleIcon('globe')
+const ServerIcon = consoleIcon('server')
+const PluginIcon = consoleIcon('cube')
+const CogIcon = consoleIcon('cog')
+const ShieldIcon = consoleIcon('shield')
 const PriceTagIcon = navIcon('i-lucide-tags')
-const ChevronDownIcon = navIcon('i-lucide-chevron-down')
 const MCPIcon = {
   render: () => h(Icon, { name: 'mcp' })
+}
+
+const customIcons = {
+  studio: StudioIcon,
+  canvas: CanvasIcon,
+  intelligence: consoleIcon('brain'),
+  welfare: consoleIcon('trophy'),
+  vouchers: navIcon('i-lucide-store'),
+  other: null,
+}
+
+function customLink(item: CustomMenuItem): NavItem {
+  const iconSvg = item.icon_svg?.trim()
+  return {
+    path: `/custom/${item.id}`,
+    label: item.label,
+    iconSvg,
+    icon: iconSvg ? null : customIcons[customMenuDestination(item, window.location.origin)],
+  }
 }
 
 // Public-settings flags go through the registry in utils/featureFlags.ts,
@@ -325,15 +336,10 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
-    { path: '/affiliate', label: t('nav.affiliate'), icon: navIcon('i-lucide-user-round-plus'), hideInSimpleMode: true, featureFlag: flagAffiliate },
+    { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
-    ...customMenuItemsForUser.value.map((item): NavItem => ({
-      path: `/custom/${item.id}`,
-      label: item.label,
-      icon: null,
-      iconSvg: item.icon_svg,
-    })),
+    ...customMenuItemsForUser.value.map(customLink),
   )
   return items
 }
@@ -361,7 +367,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
     { path: '/admin/ops', label: t('nav.ops'), icon: { render: () => h(Icon, { name: 'bolt' }) }, featureFlag: flagOpsMonitoring },
     { path: '/admin/image-tasks', label: t('nav.imageTaskReview'), icon: BatchImageIcon },
-    { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
+    { path: '/admin/users', label: t('nav.users'), icon: consoleIcon('users'), hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
     {
       path: '/admin/channels',
@@ -420,7 +426,7 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: navIcon('i-lucide-package-open') },
       ],
     },
-    { path: '/admin/usage', label: t('nav.usage'), icon: navIcon('i-lucide-file-clock') },
+    { path: '/admin/usage', label: t('nav.usage'), icon: consoleIcon('chartBar') },
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: { render: () => h(Icon, { name: 'document' }) }, hideInSimpleMode: true }
   ]
 
@@ -433,14 +439,14 @@ const adminNavItems = computed((): NavItem[] => {
     if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
     filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
     for (const cm of customMenuItemsForAdmin.value) {
-      filtered.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
+      filtered.push(customLink(cm))
     }
     return filtered
   }
 
   visible.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
   for (const cm of customMenuItemsForAdmin.value) {
-    visible.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
+    visible.push(customLink(cm))
   }
   return visible
 })

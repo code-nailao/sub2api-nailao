@@ -61,6 +61,7 @@ async function openSearch() {
 }
 
 beforeEach(() => {
+  state.app.cachedPublicSettings.custom_menu_items = customMenuItems
   state.app.sidebarScrollTop = 0
   state.app.cachedPublicSettings.risk_control_enabled = false
   state.app.cachedPublicSettings.model_plaza_enabled = false
@@ -280,6 +281,45 @@ describe('user navigation destinations', () => {
     await wrapper.get('[role=combobox]').setValue('batchImage')
     expect(wrapper.get('[role=status]').text()).toBe('nav.noMatches')
     expect(wrapper.get('.sidebar-nav').text()).toContain('nav.apiKeys')
+  })
+})
+
+describe('sidebar artwork', () => {
+  it.each([true, false])('keeps the familiar personal icons and uses the same artwork in search (admin=%s)', async admin => {
+    state.auth.isAdmin = admin
+    state.auth.isSimpleMode = false
+    state.app.cachedPublicSettings.model_plaza_enabled = true
+    state.app.cachedPublicSettings.custom_menu_items = [
+      ...customMenuItems,
+      { id: 'canvas', label: 'Canvas', url: window.location.origin + '/canvas', visibility: 'user', icon_svg: ' ', sort_order: 1 },
+    ]
+    render()
+    const link = (path: string) => wrapper.findAllComponents(RouterLinkStub).find(item => item.props('to') === path)!
+    expect(link('/keys').get('icon-stub').attributes('name')).toBe('key')
+    expect(link('/usage').get('icon-stub').attributes('name')).toBe('chart')
+    expect(link('/model-plaza?embedded=1').get('path').attributes('d')).toMatch(/^M9\.568 3H5\.25/)
+    expect(link('/monitor').get('path').attributes('d')).toMatch(/^M9\.348 14\.651/)
+    const studio = link('/custom/studio').get('path').attributes('d')
+    const canvas = link('/custom/canvas').get('path').attributes('d')
+    expect(studio).not.toBe(canvas)
+    state.app.sidebarCollapsed = true
+    await nextTick()
+    expect(link('/custom/studio').get('path').attributes('d')).toBe(studio)
+    await openSearch()
+    await wrapper.get('[role=combobox]').setValue('Canvas')
+    expect(wrapper.get('[role=listbox] svg path').attributes('d')).toBe(canvas)
+  })
+
+  it('gives the configured icon priority and keeps the link fallback for unrelated sites', () => {
+    state.auth.isAdmin = false
+    state.auth.isSimpleMode = false
+    state.app.cachedPublicSettings.custom_menu_items = [
+      { ...customMenuItems[0], icon_svg: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>' },
+      { ...customMenuItems[0], id: 'other', label: 'Other', url: 'https://example.org/studio' },
+    ]
+    render()
+    expect(wrapper.get('[aria-label="Studio"] .sidebar-svg-icon circle').attributes('r')).toBe('9')
+    expect(wrapper.get('[aria-label="Other"] icon-stub').attributes('name')).toBe('link')
   })
 })
 

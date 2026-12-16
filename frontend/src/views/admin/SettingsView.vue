@@ -1,15 +1,15 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-6xl space-y-6">
+    <div class="settings-page mx-auto max-w-6xl space-y-6">
       <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
+      <div v-if="loading" class="console-placeholder flex items-center justify-center py-12">
         <div
           class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"
         ></div>
       </div>
       <SettingsLoadError v-else-if="!snapshot" @retry="loadSettings" />
       <!-- Settings Form -->
-      <form v-else @submit.self.prevent="saveSettings" class="space-y-6" novalidate>
+      <form v-else @submit.self.prevent="saveSettings" class="settings-form flex flex-col gap-6" novalidate>
         <!-- Tab Navigation -->
         <div class="settings-tabs-shell">
           <nav
@@ -57,21 +57,26 @@
           >
             <Icon :name="side === 'left' ? 'chevronLeft' : 'chevronRight'" size="sm" />
           </button>
+          <p
+            v-if="panelLoading"
+            class="console-placeholder pointer-events-none absolute left-1/2 top-full -translate-x-1/2 rounded-md bg-[var(--console-surface)] px-2 text-xs leading-6 text-muted"
+            role="status"
+          >
+            {{ t("common.loading") }}
+          </p>
         </div>
 
         <div
           :id="`settings-panel-${activeTab}`"
           role="tabpanel"
-          class="space-y-6"
+          class="grow space-y-6"
+          :aria-busy="panelLoading"
           :aria-labelledby="`settings-tab-${activeTab}`"
-          :inert="savingTab === activeTab"
+          :inert="panelLoading || savingTab === activeTab || undefined"
         >
           <SettingsLoadError v-if="failedPanel === activeTab" @retry="loadPanel(activeTab)" />
-          <p v-else-if="!panels[activeTab]" class="py-12 text-center text-sm text-muted" role="status">
-            {{ t("common.loading") }}
-          </p>
           <KeepAlive>
-            <component v-if="panels[activeTab]" :is="panels[activeTab]" :key="activeTab" ref="panel" />
+            <component v-if="displayedTab" :is="panels[displayedTab]" :key="displayedTab" ref="panel" />
           </KeepAlive>
         </div>
 
@@ -79,7 +84,7 @@
           <UButton
             type="submit"
             class="px-4"
-            :disabled="saving || !panel?.save"
+            :disabled="saving || !activePanel?.save"
           >
             <span v-if="saving" class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
             {{ saving ? t("admin.settings.saving") : t("admin.settings.saveSettings") }}
@@ -129,6 +134,15 @@ const pending = new Set<SettingsTab>();
 const activeTab = ref<SettingsTab>(
   new URLSearchParams(window.location.search).get("tab") === "appearance" ? "appearance" : "general",
 );
+
+// Keep the last mounted editor in place, inert, until the selected module is
+// ready. A late import only warms its own cache and cannot change the selection.
+const displayedTab = computed<SettingsTab | undefined>((previous) => {
+  if (failedPanel.value === activeTab.value) return undefined;
+  return panels[activeTab.value] ? activeTab.value : previous;
+});
+const panelLoading = computed(() => !panels[activeTab.value] && failedPanel.value !== activeTab.value);
+const activePanel = computed(() => panels[activeTab.value] ? panel.value : undefined);
 
 // Resolve the module first. A cached async wrapper can still mount its child
 // after deactivation and start requests for a tab the user already left.
@@ -191,11 +205,18 @@ function revealSettingsTab(focus = false): void {
   if (!nav || !tab) return;
   // Move only the horizontal strip, leaving the sticky header and page in place.
   if (focus) tab.focus({ preventScroll: true });
-  const inset = parseFloat(getComputedStyle(nav).scrollPaddingLeft) || 0;
-  const left = tab.offsetLeft - inset;
-  const right = tab.offsetLeft + tab.offsetWidth + inset - nav.clientWidth;
-  if (left < nav.scrollLeft) nav.scrollLeft = Math.max(0, left);
-  else if (right > nav.scrollLeft) nav.scrollLeft = Math.min(nav.scrollWidth - nav.clientWidth, right);
+  const maxScroll = nav.scrollWidth - nav.clientWidth;
+  if (maxScroll > 1) {
+    // Limit the inset so a wide label cannot alternate between the two edges.
+    const inset = Math.min(
+      parseFloat(getComputedStyle(nav).scrollPaddingLeft) || 0,
+      (nav.clientWidth - tab.offsetWidth) / 2,
+    );
+    const left = Math.max(0, tab.offsetLeft - inset);
+    const right = Math.min(maxScroll, tab.offsetLeft + tab.offsetWidth + inset - nav.clientWidth);
+    if (left < nav.scrollLeft - 1) nav.scrollLeft = left;
+    else if (right > nav.scrollLeft + 1) nav.scrollLeft = right;
+  }
   updateTabEdges();
 }
 
@@ -237,12 +258,12 @@ function handleSettingsTabKeydown(event: KeyboardEvent, tab: SettingsTab): void 
 }
 
 async function saveSettings() {
-  if (activeTab.value === "backup" || !panels[activeTab.value] || !panel.value) return;
-  await savePanel(activeTab.value, panel.value);
+  if (activeTab.value === "backup" || !activePanel.value) return;
+  await savePanel(activeTab.value, activePanel.value);
 }
 
 // Keep programmatic edits and form submission on the same active draft.
-defineExpose({ activeTab, form: computed(() => panel.value?.form), saveSettings });
+defineExpose({ activeTab, form: computed(() => activePanel.value?.form), saveSettings });
 onMounted(loadSettings);
 </script>
 
@@ -250,6 +271,17 @@ onMounted(loadSettings);
 /* Allow upload and remove actions to wrap beside the preview. */
 :deep(.settings-upload .flex-1 > .flex) {
   flex-wrap: wrap;
+}
+
+/* Reserve the document scrollbar only while this view is mounted. */
+:global(html:has(.settings-page)) {
+  scrollbar-gutter: stable;
+}
+
+.settings-form {
+  /* Keep the dock at the viewport edge even for short panels and errors. */
+  min-height: calc(100dvh - 4.75rem - 0.75rem);
+  overflow-anchor: none;
 }
 
 /* ============ 系统设置 Tab 导航 ============ */
