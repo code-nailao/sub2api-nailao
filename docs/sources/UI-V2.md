@@ -4,7 +4,7 @@ Main 与 Portal 仍是两套独立构建、同源部署的 Vue 应用。升级�
 
 ## 构建与展示边界
 
-- 保留 Vue Router 4.6、Pinia、TypeScript 和 Vite 5。两端使用 Vue 3.5.44、Nuxt UI 4.12 的 Vue 插件及 Tailwind CSS 4.3.3，分别使用自身的依赖和锁文件。构建环境与 CI 一致，使用 Node 24 和 pnpm 9.15.9。
+- 保留 Vue Router 4.6、Pinia 和 TypeScript。主站与 Portal 的应用构建固定使用 Vite 6.4.6，满足共享 UI 依赖的版本要求。Vitest 2 的测试依赖仍包含 Vite 5。两端使用 Vue 3.5.44、Nuxt UI 4.12 的 Vue 插件及 Tailwind CSS 4.3.3，分别使用自身的依赖和锁文件。构建环境与 CI 一致，使用 Node 24 和 pnpm 9.15.9。
 - [共享构建选项](../../extensions/sources-ui/build.mjs)定义组件变体、图标扫描、按需检测和独立样式块引用。Main 的 Vite、Vitest 共用配置，Portal 不加载 Vue Router。应用保留原有路由、国际化和账户状态；组件显式导入。图标在本地打包，未命中不访问外部 API。品牌、模型、管理员上传的 SVG 和原版纸币图标不由图标库替换。
 - [共享基础层](../../extensions/sources-ui/base.css)将 Nuxt UI 语义颜色映射到品牌与中性色变量。保留既有色板、暗色选择器、边框、圆角及表单兼容规则。组件通过独立的面板与控件半径适配站点设置。键盘焦点、错误和成功颜色不依赖品牌色。
 - 使用 Nuxt UI 的 Vite 集成处理样式，不再额外加载旧 Tailwind PostCSS 插件。局部样式中的 `@apply` 仅引用宿主入口，不能重复导入整份 CSS。含伪元素的暗色规则使用显式选择器。旧组件保留的原生 HTML 通过同一套按钮、输入框、表格、卡片与徽标类接入。
