@@ -1,10 +1,15 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div class="relative">
+      <div
+        class="relative"
+        :class="{ 'rounded-[var(--console-radius-card)] bg-[var(--console-surface)] ring-1 ring-inset ring-[var(--console-line)]': summary.failed && !summary.data }"
+      >
         <DashboardLoadError
           v-if="summary.failed"
-          :class="summary.data ? 'mb-2' : 'absolute inset-0 z-10 justify-center'"
+          class="absolute inset-x-0 z-10"
+          :class="summary.data ? 'top-full' : 'inset-y-0 m-auto h-fit w-fit max-w-full justify-center'"
+          :compact="!!summary.data"
           :message="t('dashboard.summaryFailed')"
           :retained="!!summary.data"
           @retry="summary.load"

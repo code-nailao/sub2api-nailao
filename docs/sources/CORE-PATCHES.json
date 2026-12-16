@@ -9625,10 +9625,11 @@
       "features": [
         "user_dashboard_overview",
         "local_theme_preferences",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "7d41c9fb0d41674677c783010c32f24541cfc8762178c289538846d83af40daa",
-      "reason": "Shares the token total, token detail, request and spending selector with the ranking and calendar. Embeds the original trend component, preserves chart and ranking height and keeps period controls and retries independent. Keeps the trend area and model ranking in place with static, data-free placeholders and one loading announcement. Uses theme-aware segmented controls. Defers the trend and ranking placeholders without delaying actual chart data. Align metric and time controls with the console theme and keep four metric choices readable on phones."
+      "sha256": "fd2f9ad0aa434452a4894fc213e3dca0d07c58b9be0536ccf46dd8d504040ecb",
+      "reason": "Shares the token total, token detail, request and spending selector with the ranking and calendar. Embeds the original trend component, preserves chart and ranking height and keeps period controls and retries independent. Keeps the trend area and model ranking in place with static, data-free placeholders and one loading announcement. Uses theme-aware segmented controls. Defers the trend and ranking placeholders without delaying actual chart data. Align metric and time controls with the console theme and keep four metric choices readable on phones. Places a refresh warning on the chart divider without covering the retained chart heading."
     },
     {
       "path": "frontend/src/components/user/dashboard/UserDashboardQuickActions.vue",
@@ -9642,10 +9643,11 @@
       "path": "frontend/src/components/user/dashboard/UserDashboardRecentUsage.vue",
       "features": [
         "user_dashboard_overview",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "e14d0d9fc6758c447831874ad225fb0f5a4c5775325301675024f5390a48e639",
-      "reason": "Shows recent calls for the selected range with cache-inclusive token totals and a breakdown above actual and standard costs, error recovery and an optional usage link. Retains five rows of space after sparse lists load to avoid displacing subsequent sections. Delays the first loading indicator inside the existing reserved area. Keep recent model names, timestamps, token totals and cost pairs readable at narrow widths."
+      "sha256": "a6edf4c223979363cd16121505f2fe9a2b9a5bb3ed49bb64e346159a4241031a",
+      "reason": "Shows recent calls for the selected range with cache-inclusive token totals and a breakdown above actual and standard costs, error recovery and an optional usage link. Retains five rows of space after sparse lists load to avoid displacing subsequent sections. Delays the first loading indicator inside the existing reserved area. Keep recent model names, timestamps, token totals and cost pairs readable at narrow widths. Keeps the recent list height on initial failure and positions retry outside retained rows."
     },
     {
       "path": "frontend/src/components/user/dashboard/UserDashboardStats.vue",
@@ -9684,18 +9686,20 @@
     {
       "path": "frontend/src/features/sources/console/dashboard/DashboardLoadError.vue",
       "features": [
-        "user_dashboard_overview"
+        "user_dashboard_overview",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "7a811443720a3b0a4099a12b152bfc406e5000ece58f5bccff0f082abd89a601",
-      "reason": "Reuses one localized retry notice across dashboard sections and indicates when previous results remain visible."
+      "sha256": "5e86aa3397f383d9bdc6e78363c9f61c33c37afc970879d7e968797ad880a7ea",
+      "reason": "Reuses one localized retry notice across dashboard sections and indicates when previous results remain visible. Offers a single-line retry action with a full accessible explanation at limited widths."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/PlatformBreakdown.vue",
       "features": [
-        "user_dashboard_overview"
+        "user_dashboard_overview",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "785a9616abdf6607f28871504a6870341d061d6157df0831a8d1ee248f51894d",
-      "reason": "Moves existing platform usage, quota windows, disabled limits and reconciliation of unassigned usage into an accessible disclosure below the dashboard. Reserves the collapsed platform row during initial loading and disables expansion until the summary is ready."
+      "sha256": "2efa89fb189d129a3a33ddb0216a2504aee32f614127ec59d2dea8117865d20e",
+      "reason": "Moves existing platform usage, quota windows, disabled limits and reconciliation of unassigned usage into an accessible disclosure below the dashboard. Reserves the collapsed platform row during initial loading and disables expansion until the summary is ready. Keeps quota errors out of the card layout so existing platform values stay in place."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/useDashboardSection.ts",
@@ -9720,10 +9724,11 @@
       "features": [
         "user_dashboard_overview",
         "console_metric_layout",
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "c2ff0671e06adc5e06f038962cb76c7b12a372975a221e0e5fcae263ff947884",
-      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions. Mounts the activity section per user with the active metric, manual refresh and stable chart and summary space. Delegates overview geometry and loading status to the shared grid and keeps retry controls outside the hidden placeholder. Mounts the platform disclosure from the first render in standard mode to preserve page height. Reads current profile and overview in parallel and checks account continuity before showing figures. Restores the overview within a scoped session, cancels obsolete profile reads and keeps prior results visible on refresh failure."
+      "sha256": "c0e7f43e4142fd6ac6f5471f836b61f3ecc127b94d93e17d77217558e4986843",
+      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions. Mounts the activity section per user with the active metric, manual refresh and stable chart and summary space. Delegates overview geometry and loading status to the shared grid and keeps retry controls outside the hidden placeholder. Mounts the platform disclosure from the first render in standard mode to preserve page height. Reads current profile and overview in parallel and checks account continuity before showing figures. Restores the overview within a scoped session, cancels obsolete profile reads and keeps prior results visible on refresh failure. Keeps the overview footprint stable on initial errors and uses the existing gap for retained-data warnings."
     },
     {
       "path": "frontend/src/views/user/__tests__/DashboardView.spec.ts",
@@ -9731,10 +9736,11 @@
         "user_dashboard_overview",
         "console_metric_layout",
         "sources_ui_v2",
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "abbc8355d5f34a2702a56ece89a0ef97a91f38582077c270eb739fd168ef9d6c",
-      "reason": "Tests the shared metric selector, native chart options and tooltip callbacks, spending tick precision, ranking shares, theme changes, gaps and independent retries. Covers date changes, stale responses, lazy quotas and simple mode. Exercises the shared summary grid on initial load, retry and simple accounts. Checks stable labels and disclosure, data-free chart placeholders and zero-duration embedded plots with interactive tooltips. Verifies parallel reads, withheld results during account changes and shared chart placeholders. Verify dashboard refresh feedback with the shared date picker and router context. Tests overview reuse, cancellation, account changes and partial failure recovery."
+      "sha256": "01beb8e77289149c166bcf4c9836bd867b92fe87360ab963ad8fbb27f8467fdf",
+      "reason": "Tests the shared metric selector, native chart options and tooltip callbacks, spending tick precision, ranking shares, theme changes, gaps and independent retries. Covers date changes, stale responses, lazy quotas and simple mode. Exercises the shared summary grid on initial load, retry and simple accounts. Checks stable labels and disclosure, data-free chart placeholders and zero-duration embedded plots with interactive tooltips. Verifies parallel reads, withheld results during account changes and shared chart placeholders. Verify dashboard refresh feedback with the shared date picker and router context. Tests overview reuse, cancellation, account changes and partial failure recovery. Checks retained warnings and the reserved height on initial recent-call failure."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/tokens.ts",
@@ -9804,20 +9810,22 @@
         "user_dashboard_overview",
         "local_theme_preferences",
         "admin_dashboard_activity",
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "b7e5aedc0a0c9ceaa298e96142259da335262fb4991884b9ccdc8aec643b7cf6",
-      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing. Uses the shared delayed placeholder for activity totals while retaining their line height. Defers the administrator calendar until its independent aggregate read, keeps the panel height stable and switches metrics locally. Restores the personal calendar and revalidates only when visible without changing site activity requests."
+      "sha256": "057ee78c3c86e7e003bf445afe120e53ead06599e0f38eed3c72a97c42593eba",
+      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing. Uses the shared delayed placeholder for activity totals while retaining their line height. Defers the administrator calendar until its independent aggregate read, keeps the panel height stable and switches metrics locally. Restores the personal calendar and revalidates only when visible without changing site activity requests. Keeps the calendar in place using a header retry action and an in-place initial error."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.spec.ts",
       "features": [
         "user_dashboard_overview",
         "admin_dashboard_activity",
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "f52d7a9992ebc17e56c5c52d3369a14a0c77f26dafccfa2d1ebe462f65271cb5",
-      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels. Checks that only pending activity figures carry the delayed placeholder. Tests the administrator source, deferred rendering, site dates, missing days, reported zeros, empty data, isolation and cancellation. Checks activity visibility, expiry, user and zone isolation, cancellation and retry."
+      "sha256": "61af1ef6aa4ecf64c304fe56362fe867605cfe0c0337292b7ed63d1bdc712dbd",
+      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels. Checks that only pending activity figures carry the delayed placeholder. Tests the administrator source, deferred rendering, site dates, missing days, reported zeros, empty data, isolation and cancellation. Checks activity visibility, expiry, user and zone isolation, cancellation and retry. Checks the fixed placeholder and the accessible retry control in the activity heading."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/spending.ts",
@@ -13461,10 +13469,11 @@
     {
       "path": "frontend/src/i18n/locales/en/metrics.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "960631fd1b5168262c3462d92a9b847547f84803b0ddbc58bb98c8605c5726ca",
-      "reason": "Organize English messages for metrics so routes load their required strings and complete dictionary consumers keep existing keys."
+      "sha256": "c17511b5d4ab8d7b81a598782447e7c22c2eb2c959c5dc24e3756b88e836bf6a",
+      "reason": "Organize English messages for metrics so routes load their required strings and complete dictionary consumers keep existing keys. Adds an English retained-data label for narrow dashboard notices."
     },
     {
       "path": "frontend/src/i18n/locales/en/monitor.ts",
@@ -13653,10 +13662,11 @@
     {
       "path": "frontend/src/i18n/locales/zh/metrics.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "user_dashboard_stable_errors"
       ],
-      "sha256": "5fbcbbb29106a0a16e3e27bd743bc37b6a1000475130aa420d0ca0898f3e9c88",
-      "reason": "Organize Chinese messages for metrics so routes load their required strings and complete dictionary consumers keep existing keys."
+      "sha256": "11f47f88d93dbc3dcde36d67142bf43c7a4c336d946a168db806d05bc169fa9d",
+      "reason": "Organize Chinese messages for metrics so routes load their required strings and complete dictionary consumers keep existing keys. Adds a Chinese retained-data label for narrow dashboard notices."
     },
     {
       "path": "frontend/src/i18n/locales/zh/monitor.ts",

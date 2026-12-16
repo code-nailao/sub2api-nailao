@@ -16,10 +16,23 @@
         <button v-for="(label, key) in metrics" :key="key" type="button" :aria-pressed="metric === key"
           @click="emit('update:metric', key)">{{ t(label) }}</button>
       </div>
+      <DashboardLoadError
+        v-else-if="activity.failed && activity.data"
+        class="flex-1 justify-end"
+        compact retained
+        :message="t('dashboard.activityFailed')"
+        @retry="activity.load"
+      />
       <span v-else class="flex-1 text-right text-xs text-gray-500 dark:text-dark-400">{{ t(metrics[metric]) }}</span>
     </div>
     <div class="relative">
-      <DashboardLoadError v-if="activity.failed" :class="activity.data && !site ? 'mb-2' : 'activity-error'" :message="t('dashboard.activityFailed')" :retained="!!activity.data" @retry="activity.load" />
+      <DashboardLoadError
+        v-if="activity.failed && (site || !activity.data)"
+        :class="site ? 'activity-error' : 'absolute inset-0 z-10 m-auto h-fit w-fit max-w-full justify-center'"
+        :message="t('dashboard.activityFailed')"
+        :retained="!!activity.data"
+        @retry="activity.load"
+      />
       <p v-if="site && !activity.failed && activity.data?.points.length === 0" role="status" class="activity-empty">
         {{ t('admin.dashboard.siteActivityEmpty') }}
       </p>

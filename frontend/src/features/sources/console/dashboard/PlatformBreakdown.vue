@@ -1,5 +1,5 @@
 <template>
-  <section class="card">
+  <section class="card relative">
     <h2>
       <button
         type="button"
@@ -20,13 +20,15 @@
       </button>
     </h2>
     <div id="dashboard-platforms" :hidden="!expanded" :aria-busy="loading">
+      <DashboardLoadError
+        v-if="expanded && failed"
+        class="absolute inset-x-2 top-0 z-10 -translate-y-1/2"
+        compact
+        :message="t('dashboard.quotasFailed')"
+        :retained="!!platformQuotas"
+        @retry="$emit('retry')"
+      />
       <div v-if="expanded" class="space-y-3 px-4 pb-4">
-        <DashboardLoadError
-          v-if="failed"
-          :message="t('dashboard.quotasFailed')"
-          :retained="!!platformQuotas"
-          @retry="$emit('retry')"
-        />
         <div v-if="platformCards.length" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div
             v-for="item in platformCards"
