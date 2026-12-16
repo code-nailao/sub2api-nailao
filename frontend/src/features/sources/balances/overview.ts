@@ -31,6 +31,17 @@ export interface WalletOverviewMember {
   schedulable: boolean
 }
 
+export interface WalletRateDiagnostic {
+  reason: string
+  break_reason?: string
+  window_hours: number
+  sample_count: number
+  required_samples: number
+  sample_hours: number
+  required_hours: number
+  auto_window_hours?: number
+}
+
 export interface WalletOverviewRow {
   key: string
   name: string
@@ -55,6 +66,7 @@ export interface WalletOverviewRow {
   rate_source: WalletOverviewRateSource
   rate_window?: string
   sample_hours?: number
+  rate_diagnostic?: WalletRateDiagnostic
   hours_remaining?: number
   alert_threshold?: string
   alert_unit?: string
@@ -280,6 +292,13 @@ export function memberHosts(row: WalletOverviewRow): string[] {
     if (member.base_host) hosts.add(member.base_host)
   }
   return [...hosts]
+}
+
+// Older servers also flag confirmed wallets whenever all addresses are IPs.
+export function isIPCandidate(row: WalletOverviewRow): boolean {
+  const host = row.members[0]?.base_host
+  return row.kind === 'candidate' && row.ip_only && row.members.length > 1 && !!host &&
+    row.members.every(member => member.base_host === host)
 }
 
 export function memberGroupIDs(member: WalletOverviewMember): number[] {
