@@ -3,6 +3,9 @@ package handler
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
+	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
+	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 )
 
 // AdminHandlers contains all admin-related HTTP handlers
@@ -47,6 +50,9 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Tickets           *sourcestickets.Handler
+	Invoices          *sourcesinvoices.Handler
+	InvoiceCredits    *sourcescredits.Handler
 	Auth              *AuthHandler
 	User              *UserHandler
 	MCPOAuth          *MCPOAuthHandler

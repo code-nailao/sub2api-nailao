@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
 import { appearanceModes, useAppearance } from '../useAppearance'
+import { isNavigationActive } from './navigation'
 
 type Page = { path: string; label: string; parentLabel?: string; icon: unknown; iconSvg?: string }
 type Result = { label: string; page: Page } | { label: string; appearance: typeof appearanceModes[number] }
@@ -30,6 +31,10 @@ const aliases: Record<string, string> = {
   '/usage': '用量 消费 日志 logs cost',
   '/keys': '密钥 api key apikey',
   '/orders': '账单 订单 支付记录 billing history',
+  '/invoices': '我的发票 申请开票 开票记录 发票抬头 invoice billing profile',
+  '/admin/orders/invoices': '发票管理 开票审核 登记充值 充值登记 invoice register credit',
+  '/tickets': '我的工单 新建工单 客服 支持 support help',
+  '/admin/tickets': '工单收件箱 工单管理 客服 支持 support inbox',
   '/purchase': '充值 余额 topup recharge',
   '/model-plaza': '模型 价格 models pricing',
   '/profile': '设置 个人资料 settings account',
@@ -208,7 +213,7 @@ useEventListener(window, 'keydown', event => {
             </template>
             <Icon v-else :name="result.appearance.icon" />
             <span class="truncate">{{ result.label }}</span>
-            <span v-if="'page' in result && result.page.path.split('?')[0] === route.path" class="current">{{ t('nav.currentPage') }}</span>
+            <span v-if="'page' in result && isNavigationActive(route.path, result.page.path)" class="current">{{ t('nav.currentPage') }}</span>
             <span v-else-if="'appearance' in result && result.appearance.key === mode" class="current">{{ t('nav.currentMode') }}</span>
             <span v-if="selected === index" class="ml-auto" aria-hidden="true">↵</span>
           </button>

@@ -1732,16 +1732,19 @@ describe("admin SettingsView payment visible method controls", () => {
     await openTab(wrapper, "appearance");
     await wrapper.get('[data-test="sidebar-order-user"]').trigger("click");
     const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-sort-section="billing"] [data-sort-item]'));
-    expect(rows()[0].dataset.sortItem).toBe("/orders");
-    rows()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    await flushPromises();
+    expect(rows().slice(0, 3).map(row => row.dataset.sortItem)).toEqual(["/orders", "/invoices", "/purchase"]);
+    const purchase = rows()[2];
+    for (let i = 0; i < 2; i++) {
+      purchase.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await flushPromises();
+    }
     document.querySelector<HTMLButtonElement>('[data-test="sidebar-order-apply"]')!.click();
     await flushPromises();
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     const saved = updateSettings.mock.calls[0][0];
     expect(saved.billing_menu_order).toEqual(["purchase", "orders", "redeem", "vouchers"]);
-    expect(saved.user_sidebar_order.items.billing.slice(0, 2)).toEqual(["/purchase", "/orders"]);
+    expect(saved.user_sidebar_order.items.billing.slice(0, 3)).toEqual(["/purchase", "/orders", "/invoices"]);
     expect(saved).not.toHaveProperty("admin_sidebar_order");
     wrapper.unmount();
     getSettings.mockResolvedValue({ ...baseSettingsResponse, ...saved });

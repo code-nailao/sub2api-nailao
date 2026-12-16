@@ -1,0 +1,157 @@
+package sourcesinvoices
+
+import (
+	"database/sql"
+	"encoding/json"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
+)
+
+type application struct {
+	HeaderID int64   `json:"header_id"`
+	OrderIDs []int64 `json:"order_ids"`
+	Email    string  `json:"email"`
+	Note     string  `json:"note"`
+}
+
+func (h *Handler) apply(c *gin.Context, uid int64) (any, error) {
+	var a application
+	if !decode(c, &a) || a.HeaderID <= 0 {
+		return nil, errInput
+	}
+	a.Note = strings.TrimSpace(a.Note)
+	a.Email = strings.TrimSpace(a.Email)
+	if !validEmail(a.Email) || !validNote(a.Note) {
+		return nil, errInput
+	}
+	b, err := splitOrders(a.OrderIDs)
+	if err != nil {
+		return nil, err
+	}
+	ctx := c.Request.Context()
+	return nil, h.write(ctx, func(tx *sql.Tx) error {
+		var buyer header
+		if err := buyer.scan(tx.QueryRowContext(ctx, headerSelect+` AND id=$2 FOR SHARE`, uid, a.HeaderID)); err != nil {
+			return err
+		}
+		snapshot, err := json.Marshal(buyer)
+		if err != nil {
+			return err
+		}
+		items, err := b.validate(ctx, tx, uid, 0)
+		if err != nil {
+			return err
+		}
+		var invoiceID int64
+		if err = tx.QueryRowContext(ctx, `INSERT INTO sources_invoices
+            (user_id,header,amount_cents,email,note) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+			uid, string(snapshot), items.total, a.Email, a.Note).Scan(&invoiceID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO sources_invoice_orders (invoice_id,order_id,order_no,paid_cents)
+            SELECT $1,* FROM unnest($2::bigint[],$3::text[],$4::bigint[])`,
+			invoiceID, pq.Array(items.ids), pq.Array(items.numbers), pq.Array(items.cents))
+		return err
+	})
+}
+
+const invoicePage = `WITH matches AS (
+    SELECT i.id FROM sources_invoices i
+    WHERE ($1::bigint=0 OR i.user_id=$1) AND ($2='' OR i.status=$2)
+        AND ($3='' OR strpos(lower(i.header->>'name'),lower($3))>0
+            OR strpos(lower(i.number),lower($3))>0 OR strpos(lower(i.email),lower($3))>0
+            OR i.id::text=$3 OR EXISTS (
+                SELECT 1 FROM sources_invoice_orders l WHERE l.invoice_id=i.id
+                    AND strpos(lower(l.order_no),lower($3))>0))
+), page AS (
+    SELECT i.id,i.header,i.amount_cents,
+        ARRAY(SELECT order_id FROM sources_invoice_orders WHERE invoice_id=i.id ORDER BY order_id) AS order_ids,
+        i.status,i.email,i.note,i.reason,i.number,i.created_at
+    FROM (SELECT id FROM matches ORDER BY id DESC LIMIT $4 OFFSET $5) m
+    JOIN sources_invoices i ON i.id=m.id
+)
+SELECT json_build_object('items',COALESCE(json_agg(page ORDER BY id DESC),'[]'),
+    'total',(SELECT count(*) FROM matches)) FROM page`
+
+func (h *Handler) list(c *gin.Context, owner int64) (any, error) {
+	status := c.Query("status")
+	switch status {
+	case "", "pending", "issued", "rejected":
+		return h.page(c, invoicePage, owner, status)
+	default:
+		return nil, errInput
+	}
+}
+
+type decision struct {
+	Status string `json:"status"`
+	Number string `json:"number"`
+	Reason string `json:"reason"`
+}
+
+func (h *Handler) review(c *gin.Context, adminID int64) (any, error) {
+	id, err := pathID(c)
+	if err != nil {
+		return nil, err
+	}
+	var d decision
+	if !decode(c, &d) {
+		return nil, errInput
+	}
+	d.Number = strings.TrimSpace(d.Number)
+	d.Reason = strings.TrimSpace(d.Reason)
+	switch d.Status {
+	case "issued":
+		if d.Number == "" || !cleanText(d.Number, 64) || d.Reason != "" {
+			return nil, errInput
+		}
+	case "rejected":
+		if d.Reason == "" || !validNote(d.Reason) || d.Number != "" {
+			return nil, errInput
+		}
+	default:
+		return nil, errInput
+	}
+	ctx := c.Request.Context()
+	return nil, h.write(ctx, func(tx *sql.Tx) error {
+		var uid, total int64
+		var status string
+		if err := tx.QueryRowContext(ctx, `SELECT user_id,amount_cents,status FROM sources_invoices
+            WHERE id=$1 FOR UPDATE`, id).Scan(&uid, &total, &status); err != nil {
+			return err
+		}
+		if status != "pending" {
+			return errReviewed
+		}
+		if d.Status == "issued" {
+			var ids pq.Int64Array
+			if err := tx.QueryRowContext(ctx, `SELECT array_agg(order_id) FROM sources_invoice_orders
+                WHERE invoice_id=$1`, id).Scan(&ids); err != nil {
+				return err
+			}
+			b, err := splitOrders(ids)
+			if err != nil {
+				return errUnavailable
+			}
+			items, err := b.validate(ctx, tx, uid, id)
+			if err != nil {
+				return err
+			}
+			if items.total != total {
+				return errUnavailable
+			}
+		} else {
+			// A refund or changed source must never prevent releasing a pending claim.
+			if _, err := tx.ExecContext(ctx, `UPDATE sources_invoice_orders SET released_at=now()
+                WHERE invoice_id=$1 AND released_at IS NULL`, id); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE sources_invoices
+            SET status=$2,number=$3,reason=$4,reviewed_at=now(),reviewed_by=$5 WHERE id=$1`,
+			id, d.Status, d.Number, d.Reason, adminID)
+		return err
+	})
+}

@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { i18n } from '@/i18n'
-import { ensureRouteLocale as loadRouteLocale } from '@/i18n/scopes'
+import { ensureRouteLocale as loadRouteLocale, routeScopes } from '@/i18n/scopes'
 import type { PublicSettings } from '@/types'
 import { applyDocumentTitle } from '../documentTitle'
 import { installNavigationGuards } from '../guards'
@@ -86,6 +86,55 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   sessionStorage.removeItem('chunk_reload_attempted')
+})
+
+describe('工单和发票导航', () => {
+  it.each([
+    ['/tickets', 'Tickets'],
+    ['/tickets/new', 'NewTicket'],
+    ['/tickets/7', 'TicketDetail'],
+    ['/admin/tickets', 'AdminTickets'],
+    ['/admin/tickets/7', 'AdminTicketDetail'],
+    ['/invoices', 'Invoices'],
+    ['/invoices/records', 'InvoiceRecords'],
+    ['/invoices/headers', 'InvoiceHeaders'],
+    ['/invoices/headers/new', 'NewInvoiceHeader'],
+    ['/invoices/headers/7/edit', 'EditInvoiceHeader'],
+    ['/admin/orders/invoices', 'AdminInvoices'],
+    ['/admin/orders/invoices/credit', 'AdminCreditRegistration'],
+  ])('%s 沿用控制台、角色和支付守卫', async (path, name) => {
+    const { router, loadView } = createTestRouter()
+    const admin = path.startsWith('/admin/')
+    const invoice = path.includes('/invoices')
+    const target = router.resolve(path)
+    expect(target.name).toBe(name)
+    expect(target.meta.requiresAuth).toBe(true)
+    expect(target.meta.requiresAdmin).toBe(admin)
+    expect(!!target.meta.requiresPayment).toBe(invoice)
+    expect(routeScopes(path + '/?tab=active')).toContain('console')
+    expect(routeScopes(path).includes('admin/shared')).toBe(admin)
+    auth.isAuthenticated = false
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query.redirect).toBe(path)
+    auth.isAuthenticated = true
+    if (admin) {
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe('/dashboard')
+      expect(loadView).not.toHaveBeenCalledWith(target.matched[0].path)
+      auth.isAdmin = true
+    }
+    app.cachedPublicSettings = { payment_enabled: false }
+    await router.push(path)
+    if (invoice) {
+      expect(router.currentRoute.value.path).toBe(admin ? '/admin/dashboard' : '/dashboard')
+      expect(loadView).not.toHaveBeenCalledWith(target.matched[0].path)
+      app.cachedPublicSettings.payment_enabled = true
+      await router.push(path)
+    }
+    expect(router.currentRoute.value.name).toBe(name)
+    expect(document.title).not.toContain('nav.')
+  })
 })
 
 describe('路由导航与页面语言', () => {

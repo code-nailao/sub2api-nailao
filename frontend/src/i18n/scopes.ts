@@ -12,6 +12,7 @@ const pages: Record<string, readonly LocaleScope[]> = {
   '/redeem': ['personal'],
   '/affiliate': ['personal'],
   '/profile': ['personal'],
+  '/tickets': [],
   '/batch-image': ['batchImage'],
   '/docs/batch-image': ['batchImage'],
   '/model-plaza': ['catalog', 'pricing'],
@@ -22,6 +23,10 @@ const pages: Record<string, readonly LocaleScope[]> = {
   '/subscriptions': ['billing'],
   '/purchase': ['billing'],
   '/orders': ['billing', 'personal'],
+  '/invoices': [],
+  '/invoices/records': [],
+  '/invoices/headers': [],
+  '/invoices/headers/new': [],
   '/payment/qrcode': ['billing'],
   '/payment/stripe': ['billing'],
   '/payment/airwallex': ['billing'],
@@ -38,6 +43,7 @@ const pages: Record<string, readonly LocaleScope[]> = {
   '/admin/image-tasks': [],
   '/admin/plugins': ['admin/plugins'],
   '/admin/announcements': ['admin/business'],
+  '/admin/tickets': [],
   '/admin/proxies': ['admin/connections'],
   '/admin/redeem': ['admin/business'],
   '/admin/promo-codes': ['admin/business', 'metrics'],
@@ -50,6 +56,8 @@ const pages: Record<string, readonly LocaleScope[]> = {
   '/admin/affiliates/transfers': affiliateScopes,
   '/admin/orders': orderScopes,
   '/admin/orders/dashboard': orderScopes,
+  '/admin/orders/invoices': [],
+  '/admin/orders/invoices/credit': [],
   '/admin/orders/plans': orderScopes
 }
 
@@ -59,7 +67,11 @@ export function routeScopes(path: string): LocaleScope[] {
   if (page === '/payment/result' || page === '/payment/stripe-popup') return ['core', 'billing']
   if (page.startsWith('/custom/')) return ['core', 'console']
 
-  const scopes = pages[page]
+  // Detail and form views use local messages and the same shell as their list.
+  const scopePath = page
+    .replace(/^(\/(?:admin\/)?tickets)\/[^/]+$/, '$1')
+    .replace(/^\/invoices\/headers\/[^/]+\/edit$/, '/invoices/headers')
+  const scopes = pages[scopePath]
   if (!scopes) return ['core']
   return page.startsWith('/admin/')
     ? ['core', 'console', 'admin/shared', ...scopes]

@@ -56,7 +56,7 @@ var (
 	adminSidebarSections = []string{"adminCore", "adminResources", "adminBusiness", "adminSystem", "adminMore"}
 	customSidebarPath    = regexp.MustCompile(`^/custom/[a-zA-Z0-9_-]{1,32}$`)
 	// Only user menu paths can be published. Keep labels, grouping and ordering in the frontend.
-	userSidebarPath  = regexp.MustCompile(`^/(dashboard|keys|usage|settings/mcp|model-plaza|monitor|subscriptions|purchase|orders|redeem|affiliate|profile)$`)
+	userSidebarPath  = regexp.MustCompile(`^/(dashboard|keys|usage|settings/mcp|model-plaza|monitor|subscriptions|purchase|orders|invoices|redeem|affiliate|profile|tickets)$`)
 	adminSidebarPath = regexp.MustCompile(`^/admin/[a-z][a-z0-9-]{0,62}$`)
 	adminParentPath  = regexp.MustCompile(`^/admin/(channels|orders|affiliates|security-audit)$`)
 	adminChildPath   = regexp.MustCompile(`^/admin/[a-z][a-z0-9-]{0,62}/[a-z][a-z0-9-]{0,62}$`)

@@ -1,5 +1,10 @@
 import type { RouteRecordRaw } from 'vue-router'
 
+const ticketsView = () => import('@/features/sources/tickets/TicketsView.vue')
+const invoicesView = () => import('@/features/sources/invoices/InvoicesView.vue')
+const invoiceAccess = { requiresAuth: true, requiresAdmin: false, requiresPayment: true }
+const adminInvoiceAccess = { ...invoiceAccess, requiresAdmin: true }
+
 export const routes: RouteRecordRaw[] = [
   // ==================== Setup Routes ====================
   {
@@ -279,6 +284,24 @@ export const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/tickets',
+    name: 'Tickets',
+    component: ticketsView,
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'My Tickets', titleKey: 'nav.myTickets' }
+  },
+  {
+    path: '/tickets/new',
+    name: 'NewTicket',
+    component: ticketsView,
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'New Ticket', titleKey: 'nav.newTicket' }
+  },
+  {
+    path: '/tickets/:id',
+    name: 'TicketDetail',
+    component: ticketsView,
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Ticket Details', titleKey: 'nav.ticketDetail' }
+  },
+  {
     path: '/profile',
     name: 'Profile',
     component: () => import('@/views/user/ProfileView.vue'),
@@ -327,6 +350,36 @@ export const routes: RouteRecordRaw[] = [
       titleKey: 'nav.myOrders',
       requiresPayment: true
     }
+  },
+  {
+    path: '/invoices',
+    name: 'Invoices',
+    component: invoicesView,
+    meta: { ...invoiceAccess, title: 'My Invoices', titleKey: 'nav.myInvoices' }
+  },
+  {
+    path: '/invoices/records',
+    name: 'InvoiceRecords',
+    component: invoicesView,
+    meta: { ...invoiceAccess, title: 'Invoice History', titleKey: 'nav.invoiceRecords' }
+  },
+  {
+    path: '/invoices/headers',
+    name: 'InvoiceHeaders',
+    component: invoicesView,
+    meta: { ...invoiceAccess, title: 'Billing Profiles', titleKey: 'nav.invoiceHeaders' }
+  },
+  {
+    path: '/invoices/headers/new',
+    name: 'NewInvoiceHeader',
+    component: invoicesView,
+    meta: { ...invoiceAccess, title: 'New Billing Profile', titleKey: 'nav.newInvoiceHeader' }
+  },
+  {
+    path: '/invoices/headers/:id/edit',
+    name: 'EditInvoiceHeader',
+    component: invoicesView,
+    meta: { ...invoiceAccess, title: 'Edit Billing Profile', titleKey: 'nav.editInvoiceHeader' }
   },
   {
     path: '/payment/qrcode',
@@ -587,6 +640,18 @@ export const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/tickets',
+    name: 'AdminTickets',
+    component: ticketsView,
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Ticket Inbox', titleKey: 'nav.ticketInbox' }
+  },
+  {
+    path: '/admin/tickets/:id',
+    name: 'AdminTicketDetail',
+    component: ticketsView,
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Ticket Details', titleKey: 'nav.ticketDetail' }
+  },
+  {
     path: '/admin/redeem',
     name: 'AdminRedeem',
     component: () => import('@/views/admin/RedeemView.vue'),
@@ -726,6 +791,18 @@ export const routes: RouteRecordRaw[] = [
       titleKey: 'nav.orderManagement',
       requiresPayment: true
     }
+  },
+  {
+    path: '/admin/orders/invoices',
+    name: 'AdminInvoices',
+    component: invoicesView,
+    meta: { ...adminInvoiceAccess, title: 'Invoice Management', titleKey: 'nav.invoiceManagement' }
+  },
+  {
+    path: '/admin/orders/invoices/credit',
+    name: 'AdminCreditRegistration',
+    component: () => import('@/features/sources/credits/CreditRegistrationView.vue'),
+    meta: { ...adminInvoiceAccess, title: 'Register Credit', titleKey: 'nav.creditRegistration' }
   },
   {
     path: '/admin/orders/plans',

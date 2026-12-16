@@ -1,0 +1,122 @@
+// Package sourcestickets provides the support ticket API for authenticated groups.
+package sourcestickets
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/gin-gonic/gin"
+)
+
+type Handler struct {
+	db *sql.DB
+}
+
+func New(db *sql.DB) *Handler { return &Handler{db: db} }
+
+// Register accepts the authenticated roots, which may be wired separately.
+func (h *Handler) Register(user, admin *gin.RouterGroup) {
+	if user != nil {
+		h.register(user, false)
+	}
+	if admin != nil {
+		h.register(admin, true)
+	}
+}
+
+func (h *Handler) register(root *gin.RouterGroup, staff bool) {
+	group := root.Group("/tickets")
+	group.GET("", endpoint(staff, h.list))
+	group.GET("/:id", endpoint(staff, h.detail))
+	group.POST("/:id/read", endpoint(staff, h.read))
+	group.POST("/:id/messages", endpoint(staff, h.reply))
+	group.PATCH("/:id", endpoint(staff, h.patch))
+	if !staff {
+		group.POST("", endpoint(false, h.create))
+	}
+}
+
+type actor struct {
+	id    int64
+	staff bool
+}
+
+var (
+	errInvalid   = errors.New("请检查工单参数")
+	errForbidden = errors.New("无权执行此操作")
+	errClosed    = errors.New("工单已关闭，请先重新打开")
+)
+
+func endpoint(staff bool, handle func(*gin.Context, actor, int64) (any, error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		subject, ok := middleware.GetAuthSubjectFromContext(c)
+		if !ok || subject.UserID <= 0 {
+			response.Unauthorized(c, "请先登录")
+			return
+		}
+		if role, _ := middleware.GetUserRoleFromContext(c); staff && role != domain.RoleAdmin {
+			response.Forbidden(c, errForbidden.Error())
+			return
+		}
+		var id int64
+		if raw, found := c.Params.Get("id"); found {
+			n, err := strconv.ParseUint(raw, 10, 63)
+			if err != nil || n == 0 {
+				response.BadRequest(c, "工单编号无效")
+				return
+			}
+			id = int64(n)
+		}
+		data, err := handle(c, actor{id: subject.UserID, staff: staff}, id)
+		switch err {
+		case nil:
+			response.Success(c, data)
+		case errInvalid:
+			response.BadRequest(c, err.Error())
+		case errForbidden:
+			response.Forbidden(c, err.Error())
+		case errClosed:
+			response.Error(c, http.StatusConflict, err.Error())
+		case sql.ErrNoRows:
+			response.NotFound(c, "工单不存在")
+		default:
+			response.InternalError(c, "工单操作失败，请稍后再试")
+		}
+	}
+}
+
+func decode(c *gin.Context, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF
+}
+
+func validText(s string, max int) bool {
+	return s != "" && !strings.ContainsRune(s, 0) && utf8.ValidString(s) && utf8.RuneCountInString(s) <= max
+}
+
+func validCategory(category string) bool {
+	switch category {
+	case "api", "billing", "usage", "account", "feedback", "other":
+		return true
+	}
+	return false
+}
+
+func validStatus(status string) bool {
+	switch status {
+	case "open", "active", "waiting", "resolved", "closed":
+		return true
+	}
+	return false
+}

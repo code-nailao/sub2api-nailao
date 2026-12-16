@@ -93,7 +93,7 @@
                 :key="child.path"
                 :to="child.path"
                 class="sidebar-link mb-0.5 py-1.5 text-sm"
-                :class="{ 'sidebar-link-active': route.path === child.path.split('?')[0] }"
+                :class="{ 'sidebar-link-active': isNavigationActive(route.path, child.path) }"
                 @click="handleMenuItemClick(child.path)"
               >
                 <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
@@ -108,7 +108,7 @@
             :aria-label="item.label"
             :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
             class="sidebar-link mb-1"
-            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
+            :class="{ 'sidebar-link-active': isNavigationActive(route.path, item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
             :id="
               item.path === '/admin/accounts'
@@ -177,7 +177,7 @@ import {
   ChevronDownIcon, FolderIcon, OrderIcon, OrderListIcon, PlazaTagIcon, RechargeSubscriptionIcon,
   SignalIcon, StudioIcon, TicketIcon, UsersIcon, consoleIcon,
 } from '@/features/sources/console/sidebarIcons'
-import { adminSections, customMenuDestination, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
+import { adminSections, customMenuDestination, isNavigationActive, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
@@ -275,6 +275,10 @@ const PluginIcon = consoleIcon('cube')
 const CogIcon = consoleIcon('cog')
 const ShieldIcon = consoleIcon('shield')
 const PriceTagIcon = navIcon('i-lucide-tags')
+const InvoiceIcon = navIcon('i-lucide-receipt-text')
+const SupportIcon = navIcon('i-lucide-messages-square')
+const InvoiceManagementIcon = navIcon('i-lucide-file-check-2')
+const TicketInboxIcon = navIcon('i-lucide-inbox')
 const MCPIcon = {
   render: () => h(Icon, { name: 'mcp' })
 }
@@ -338,9 +342,11 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
+    { path: '/invoices', label: t('nav.myInvoices'), icon: InvoiceIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
+    { path: '/tickets', label: t('nav.myTickets'), icon: SupportIcon },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     ...customMenuItemsForUser.value.map(customLink),
   )
@@ -426,9 +432,11 @@ const adminNavItems = computed((): NavItem[] => {
       children: [
         { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: navIcon('i-lucide-file-chart-column') },
         { path: '/admin/orders', label: t('nav.orderManagement'), icon: navIcon('i-lucide-list-ordered') },
+        { path: '/admin/orders/invoices', label: t('nav.invoiceManagement'), icon: InvoiceManagementIcon },
         { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: navIcon('i-lucide-package-open') },
       ],
     },
+    { path: '/admin/tickets', label: t('nav.ticketInbox'), icon: TicketInboxIcon },
     { path: '/admin/usage', label: t('nav.usage'), icon: consoleIcon('chartBar') },
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: { render: () => h(Icon, { name: 'document' }) }, hideInSimpleMode: true }
   ]
@@ -507,14 +515,9 @@ function handleMenuItemClick(itemPath: string) {
   }
 }
 
-function isActive(path: string): boolean {
-  const target = path.split('?')[0]
-  return route.path === target || route.path.startsWith(target + '/')
-}
-
 function isGroupActive(item: NavItem): boolean {
   if (!item.children) return false
-  return item.children.some(child => route.path === child.path.split('?')[0])
+  return item.children.some(child => isNavigationActive(route.path, child.path))
 }
 
 function isGroupExpanded(item: NavItem): boolean {

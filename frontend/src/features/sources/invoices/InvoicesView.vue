@@ -1,0 +1,61 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import Icon from '@/components/icons/Icon.vue'
+import InvoiceOrders from './InvoiceOrders.vue'
+import InvoiceRecords from './InvoiceRecords.vue'
+import InvoiceHeaders from './InvoiceHeaders.vue'
+import { useInvoiceI18n } from './messages'
+import './invoices.css'
+
+const { t: copyText } = useInvoiceI18n()
+const route = useRoute()
+const path = computed(() => route.path.replace(/\/$/, ''))
+const admin = computed(() => path.value === '/admin/orders/invoices')
+const headers = computed(() => path.value.startsWith('/invoices/headers'))
+const editId = computed(() => path.value.match(/^\/invoices\/headers\/(\d+)\/edit$/)?.[1])
+const help = ref(false)
+watch(path, () => { help.value = false })
+const tabs = [
+  { key: 'orders', to: '/invoices' },
+  { key: 'records', to: '/invoices/records' },
+  { key: 'headers', to: '/invoices/headers' }
+]
+</script>
+
+<template>
+  <AppLayout>
+    <div class="invoice-workspace">
+      <div v-if="admin" class="mb-4 flex items-center justify-between gap-2">
+        <h2 class="text-base font-semibold text-highlighted">{{ copyText('admin') }}</h2>
+        <RouterLink class="btn btn-secondary" to="/admin/orders/invoices/credit">
+          <Icon name="plus" size="sm" aria-hidden="true" />{{ copyText('credit') }}
+        </RouterLink>
+      </div>
+      <div v-else class="iv-nav">
+        <nav class="flex min-w-0 gap-4 sm:gap-6" :aria-label="copyText('admin')">
+          <RouterLink v-for="tab in tabs" :key="tab.key" :to="tab.to"
+            :class="{ active: path === tab.to || (tab.key === 'headers' && headers) }">
+            {{ copyText(tab.key) }}
+          </RouterLink>
+        </nav>
+        <button class="flex shrink-0 items-center gap-1 text-muted hover:text-highlighted"
+          :aria-label="copyText('help')" :title="copyText('help')" @click="help = true">
+          <Icon name="infoCircle" size="md" aria-hidden="true" /><span>{{ copyText('help') }}</span>
+        </button>
+      </div>
+      <InvoiceHeaders v-if="headers" :key="path" :create="path === '/invoices/headers/new'"
+        :edit-id="editId ? Number(editId) : undefined" />
+      <InvoiceRecords v-else-if="admin || path === '/invoices/records'" :key="path" :admin="admin" />
+      <InvoiceOrders v-else />
+    </div>
+    <BaseDialog :show="help" :title="copyText('help')" body-class="invoice-dialog" close-on-click-outside @close="help = false">
+      <section v-for="topic in ['eligibility', 'combine', 'progress']" :key="topic" class="mb-4 last:mb-0">
+        <h4 class="mb-1 font-medium text-highlighted">{{ copyText(topic) }}</h4>
+        <p class="text-sm leading-6 text-muted">{{ copyText(topic + 'Text') }}</p>
+      </section>
+    </BaseDialog>
+  </AppLayout>
+</template>

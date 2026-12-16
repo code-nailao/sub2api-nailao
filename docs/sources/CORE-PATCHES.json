@@ -132,10 +132,11 @@
         "media_engine_native_boundary",
         "native_process_lifecycle",
         "openai_manual_oauth_rotation",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "sources_support"
       ],
-      "sha256": "62458970191a9f5055b610df4d1f46ecbf5d61e764defe0cd0d376113b02aa7c",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction."
+      "sha256": "6d64f7d99d7359f3815310869b8a6fb755a5f3512797cf2dc95af497479a40e7",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Pass the existing database connection to the console handlers."
     },
     {
       "path": "backend/cmd/server/wire_gen_test.go",
@@ -972,10 +973,11 @@
     {
       "path": "backend/internal/handler/handler.go",
       "features": [
-        "grok_content_rejection_billing"
+        "grok_content_rejection_billing",
+        "sources_support"
       ],
-      "sha256": "6f2983b1e142f06865331354b346b30806d69bc70c6eeb7bada5b0666e5f6e05",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks."
+      "sha256": "58647ecd399adb17042fd3f787562690373ed3334691c3df9833f6f37155583a",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Expose console support handlers in the application container."
     },
     {
       "path": "backend/internal/handler/image_task_handler.go",
@@ -1224,10 +1226,11 @@
         "account_wallet_refresh",
         "grok_content_rejection_billing",
         "media_engine_native_boundary",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "sources_support"
       ],
-      "sha256": "9b7cb29f749797ea836741f63663460dda8298e5a3e03db6cfdb96ecda18c10c",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "ca6f159e32be459259a57ac5af43ca80a4ac0c308825db11508c9831bf9f0f84",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Construct ticket, invoice and credit registration handlers with the existing database."
     },
     {
       "path": "backend/internal/payment/acceptance/native_postgres_test.go",
@@ -2428,10 +2431,11 @@
         "media_engine_native_boundary",
         "model_plaza_reference_prices",
         "monitor_v1_ordering",
-        "admin_dashboard_activity"
+        "admin_dashboard_activity",
+        "sources_support"
       ],
-      "sha256": "e368b535f49f55dd6d795a5c53c2a3d6f0b7c685f06f79b76f570127eaa841ed",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group."
+      "sha256": "68254c258556925c5af3ac59b12870fc6207660331d1342ab1ee041b854d54f3",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -2498,10 +2502,11 @@
       "features": [
         "grok_content_rejection_billing",
         "studio_conditional_key_name",
-        "console_appearance_preferences"
+        "console_appearance_preferences",
+        "sources_support"
       ],
-      "sha256": "aefc9b38a48bea08ec495092806fd9ce2da5eb2707bfb91965c17e3ad9465818",
-      "reason": "Adds an owner-scoped endpoint that renames an API key only if its current name still matches, so the embedded Studio can label keys without racing other edits; credentials, group, quota and usage are untouched. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Registers appearance reads and updates under the existing authenticated user group."
+      "sha256": "6c7cf12f1e943f2c3dddfba5307b8d3c16804c821ce11efa9cd4b168c0a1df85",
+      "reason": "Adds an owner-scoped endpoint that renames an API key only if its current name still matches, so the embedded Studio can label keys without racing other edits; credentials, group, quota and usage are untouched. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Registers appearance reads and updates under the existing authenticated user group. Mount self-service records in the existing authenticated panel."
     },
     {
       "path": "backend/internal/service/account.go",
@@ -5688,10 +5693,11 @@
         "user_console_order_history",
         "console_sidebar_order",
         "admin_sidebar_metrics",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_support"
       ],
-      "sha256": "22ce70cb2f78b8d5579c883f35d717d7f5e093a0a7a3c8186f271c692238fd9f",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Prefer existing Sources glyphs and explicitly configured artwork in navigation and search, with separate fallbacks for known workspace destinations. Share the pending settings read with the parent. Keep the rail mounted, synchronize search, active link and drawer with route changes and coalesce cold settings reads."
+      "sha256": "14278ff3654dcf08f6c26562be1145d094727a7b8859dba5a2a7a7e9fee3d082",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Prefer existing Sources glyphs and explicitly configured artwork in navigation and search, with separate fallbacks for known workspace destinations. Share the pending settings read with the parent. Keep the rail mounted, synchronize search, active link and drawer with route changes and coalesce cold settings reads. Expose role-appropriate ticket and billing destinations in the existing sidebar."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -5701,10 +5707,11 @@
         "admin_console_navigation",
         "console_sidebar_order",
         "admin_sidebar_metrics",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_support"
       ],
-      "sha256": "0e139db62b1577395c6d06d9e621d2c61dd85d022575b3f7ea55dd256c759854",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances. Verify familiar menu icons, distinct workspace defaults, search consistency and custom artwork precedence."
+      "sha256": "2ed1d359a10ec16c26bac85be885d63033190c87eaf6e778ba752c13ca4bc3c2",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances. Verify familiar menu icons, distinct workspace defaults, search consistency and custom artwork precedence. Test support links and role-appropriate active menu states."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -6449,10 +6456,11 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "console_appearance_preferences"
+        "console_appearance_preferences",
+        "sources_support"
       ],
-      "sha256": "5043318d87f637de8b96624f73fc6f6b88bf8bd3a82e8e1cb1e1fc43159f0e1c",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink. Adds English account preference reset and sync failure labels."
+      "sha256": "6dc590ea67bc1740dfce1f17a7c2d30a08e7c40ab4d9d61bf98fc6d870ccd6ab",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink. Adds English account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -6633,10 +6641,11 @@
         "media_engine_native_boundary",
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "console_appearance_preferences"
+        "console_appearance_preferences",
+        "sources_support"
       ],
-      "sha256": "6366dd45a4600b9e9d595bba7d3be7468bc03a204b2077d0a60a0dda199318c7",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink. Adds Chinese account preference reset and sync failure labels."
+      "sha256": "912c99fdeba723f4be780c465c8aecb898f9877f679b0c9401de935c58bb2c6d",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink. Adds Chinese account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -7077,10 +7086,11 @@
         "console_appearance_preferences",
         "console_sidebar_order",
         "console_theme_presets",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_support"
       ],
-      "sha256": "bb37fca0b47ebab1c17e1de93f5fb9e959039ee41c05d2737868a210dc123fac",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings. Checks isolated theme and custom menu changes, saving an explicit disabled policy and reopening the unified order editor with legacy compatibility. Covers legacy fallback, scoped preset saves, preview isolation and editing the neutral by itself. Exercises field-level saves, cached drafts, incomplete TTFT responses, hidden SMTP values, and both save orders with the real payment provider dialog. Exercise delayed tab changes, draft restoration, save guards and horizontal strip stability."
+      "sha256": "57ef1b923b53626db2168f61db24dbf116cfb536f355ae88ca28c9be44612541",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings. Checks isolated theme and custom menu changes, saving an explicit disabled policy and reopening the unified order editor with legacy compatibility. Covers legacy fallback, scoped preset saves, preview isolation and editing the neutral by itself. Exercises field-level saves, cached drafts, incomplete TTFT responses, hidden SMTP values, and both save orders with the real payment provider dialog. Exercise delayed tab changes, draft restoration, save guards and horizontal strip stability. Include the new destinations when testing the settings menu editor."
     },
     {
       "path": "frontend/src/views/admin/ops/OpsDashboard.vue",
@@ -8035,18 +8045,20 @@
     },
     {
       "path": "backend/internal/server/middleware/audit_log.go",
-      "sha256": "8c70f3fb0c8162c791a175b9bfe5ef3ef29f7ac00822b1d47057faf07c5f651d",
-      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction.",
+      "sha256": "29aee0f7e5a5b6411a0f3a3419f887cb44c69ff4830916b1f4694e9b86fa3b1d",
+      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Omit private billing and ticket message payloads from the request audit stream.",
       "features": [
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "sources_support"
       ]
     },
     {
       "path": "backend/internal/server/middleware/audit_log_test.go",
-      "sha256": "582ba08842dedf3464d8c8d555935029fe7b3b1279dfbc3e3ffa2a126eca2192",
-      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction.",
+      "sha256": "588531ba6ec0c9e99757f912220acf8ec7784cf402553444b69b35dc784ff177",
+      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Verify the privacy boundary on personal and administrative console routes.",
       "features": [
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "sources_support"
       ]
     },
     {
@@ -9255,20 +9267,22 @@
         "user_console_navigation_and_keys",
         "user_console_order_history",
         "admin_console_navigation",
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "sources_support"
       ],
-      "sha256": "f6b58f099fc31127c3832b6c52067dec04101fb1c85ddce725af1f5065397e4f",
-      "reason": "Combines workspace destinations, orders authorized billing links and matches user-visible voucher stores for the sidebar and orders summary. Shares the balance formatter. Places operations after the admin dashboard, keeps audit under system and security, and separates unmatched admin destinations from personal tools. Reorders existing authorized links and nested children by stable path, appending new entries without introducing destinations."
+      "sha256": "0b65086ccafa09076dbfcfca0e2636014cc6de8aaaa4bf2b3278e7bf91a130a4",
+      "reason": "Combines workspace destinations, orders authorized billing links and matches user-visible voucher stores for the sidebar and orders summary. Shares the balance formatter. Places operations after the admin dashboard, keeps audit under system and security, and separates unmatched admin destinations from personal tools. Reorders existing authorized links and nested children by stable path, appending new entries without introducing destinations. Assign billing and support entries to the right sections and active routes."
     },
     {
       "path": "frontend/src/features/sources/console/navigation.spec.ts",
       "features": [
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "sources_support"
       ],
-      "sha256": "da1fb629fad131e544a15a4dfbec3460b26ca74066b0280dfaa8352e3bb41652",
-      "reason": "Tests merged workspace ordering, tool and billing destinations, retained custom links, feature filtering and empty sections. Verifies that grouped administrator links retain new and custom pages without exposing missing destinations. Checks admin dashboard and operations ordering, image review, audit sections and separate unclassified admin destinations. Checks ordering after filtering, cross-group and child moves, fallback for new destinations and compatibility with legacy billing slots."
+      "sha256": "c926d751f8bddca6e53406889ae5c2138d697c4d4bf947958037fdc44cf5bf85",
+      "reason": "Tests merged workspace ordering, tool and billing destinations, retained custom links, feature filtering and empty sections. Verifies that grouped administrator links retain new and custom pages without exposing missing destinations. Checks admin dashboard and operations ordering, image review, audit sections and separate unclassified admin destinations. Checks ordering after filtering, cross-group and child moves, fallback for new destinations and compatibility with legacy billing slots. Test routing to user and admin support pages."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarBalance.vue",
@@ -9411,10 +9425,11 @@
         "admin_console_navigation",
         "console_corner_radius",
         "console_appearance_preferences",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_support"
       ],
-      "sha256": "4faa8c960d0b740875e3efd262dd4f02177f4443f92505c3ddf811be8133b37d",
-      "reason": "Opens a keyboard-accessible picker for customer and administrator pages. Reserves the current scrollbar width during modal display, restores background scroll, scrolls only results and ignores delayed close events after reopening. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance. Uses the same theme accent as the sidebar for the selected native or custom search result. Matches parent titles for authorized child destinations without exposing the non-navigable group. Applies the shared corner scale to the search trigger, command dialog, keyboard hints and list items. Fades and translates the native search dialog without scaling text, holding focus and scroll position through exit and respecting reduced motion. Filters appearance commands from search when the site disables personalization. Use the shared control height and prevent composition confirmation from activating search results or shortcuts."
+      "sha256": "b9444d303ca281ae0bd6b593d55641f62447c5d76b553bb05b44165ee8333d47",
+      "reason": "Opens a keyboard-accessible picker for customer and administrator pages. Reserves the current scrollbar width during modal display, restores background scroll, scrolls only results and ignores delayed close events after reopening. Matches permitted labels, routes and aliases locally, reuses existing icons and lets the user change appearance. Uses the same theme accent as the sidebar for the selected native or custom search result. Matches parent titles for authorized child destinations without exposing the non-navigable group. Applies the shared corner scale to the search trigger, command dialog, keyboard hints and list items. Fades and translates the native search dialog without scaling text, holding focus and scroll position through exit and respecting reduced motion. Filters appearance commands from search when the site disables personalization. Use the shared control height and prevent composition confirmation from activating search results or shortcuts. Make support and invoice destinations discoverable via the command menu."
     },
     {
       "path": "frontend/src/features/sources/console/ConsoleSearch.spec.ts",
@@ -10245,10 +10260,11 @@
       "features": [
         "console_appearance_preferences",
         "console_sidebar_order",
-        "console_theme_presets"
+        "console_theme_presets",
+        "sources_support"
       ],
-      "sha256": "750be1c98ce32d3dd30934b3c4b37153b963eb2330c8aa48cb8e7e5d437ebe50",
-      "reason": "Covers theme defaults, menu ordering and legacy data, public filtering, validation and cache invalidation after successful writes. Checks the neutral allowlist, initialization, legacy fallback, validation and public reads."
+      "sha256": "ca3479246902abd4df3aa14b4446ce37a4a25191f0eacde65bd4ab38e302eddb",
+      "reason": "Covers theme defaults, menu ordering and legacy data, public filtering, validation and cache invalidation after successful writes. Checks the neutral allowlist, initialization, legacy fallback, validation and public reads. Check administrator and personal menu ordering for support pages."
     },
     {
       "path": "backend/internal/service/sources_console_theme.go",
@@ -10304,10 +10320,11 @@
     {
       "path": "backend/internal/service/sources_sidebar_order.go",
       "features": [
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "sources_support"
       ],
-      "sha256": "60f1261eb68890a0e2b437ac132eea793a64762e2ef0277cd79b518d9452b245",
-      "reason": "Validates bounded section and path lists, keeps child menus under their parents and removes private or unresolved custom links from public ordering."
+      "sha256": "f6fcb7c00eb724ad305f31757a8dd39cb5d8ad42f9c63aa62d78376c9ced8c98",
+      "reason": "Validates bounded section and path lists, keeps child menus under their parents and removes private or unresolved custom links from public ordering. Allow support links in stored navigation preferences."
     },
     {
       "path": "backend/migrations/279_sources_user_appearance.sql",
@@ -10364,10 +10381,11 @@
     {
       "path": "frontend/src/features/sources/console/SidebarOrderEditor.spec.ts",
       "features": [
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "sources_support"
       ],
-      "sha256": "522daf89bbc03d7055d64950f3b813425ac16c5b453a8987e9ed1ad6cecdcdae",
-      "reason": "Tests drag and keyboard ordering, moving entries across groups, child constraints, cancellation and resets, including legacy billing projection."
+      "sha256": "4643df09bac454fff8313388b6e304bbf7de9306e33f0d21a71f71dec803fc26",
+      "reason": "Tests drag and keyboard ordering, moving entries across groups, child constraints, cancellation and resets, including legacy billing projection. Verify order editing with support destinations."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarOrderEditor.vue",
@@ -10389,10 +10407,11 @@
     {
       "path": "frontend/src/features/sources/console/sidebarOrder.ts",
       "features": [
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "sources_support"
       ],
-      "sha256": "36dce45560d85547fcb6b6ce809e677f7f8e61a7749e9324519570f0743fd333",
-      "reason": "Builds role-specific editor drafts, serializes stable section and child positions and projects user edits into the previous billing order format."
+      "sha256": "09b2aa4f4a0028e6dcc9215c60d9b17e151a4eba1463d0478b5311ebe24b3882",
+      "reason": "Builds role-specific editor drafts, serializes stable section and child positions and projects user edits into the previous billing order format. Include support destinations in the configurable menu."
     },
     {
       "path": "frontend/src/stores/adminSettings.ts",
@@ -12836,10 +12855,11 @@
     {
       "path": "frontend/src/i18n/scopes.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_support"
       ],
-      "sha256": "6c1828b6d19b623699df4c2122412727eb434bdc3faaf279954a7a1b036c441c",
-      "reason": "Map public, personal and administrative routes to required translation domains with a separate speculative loader."
+      "sha256": "9e813bdd28c60240eb70c7f211d866c4801e9df4c387660b4d52495cd16afbb5",
+      "reason": "Map public, personal and administrative routes to required translation domains with a separate speculative loader. Resolve shared dictionary scopes for direct navigation into the new panels."
     },
     {
       "path": "frontend/src/i18n/__tests__/localeLoading.spec.ts",
@@ -12892,10 +12912,11 @@
     {
       "path": "frontend/src/router/records.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_support"
       ],
-      "sha256": "d74271d667fc60f56e52953bdc881328ab1503a8900c8d0f599ab01833b10e37",
-      "reason": "Declare lazy route records, aliases, permission metadata and redirects separately from access checks."
+      "sha256": "790e37945cee36844919223ffa7ee3aa1649f625f5beeef83dbc4a5359106612",
+      "reason": "Declare lazy route records, aliases, permission metadata and redirects separately from access checks. Lazy load authenticated support and billing panels with role checks."
     },
     {
       "path": "frontend/src/router/title.ts",
@@ -12916,10 +12937,11 @@
     {
       "path": "frontend/src/router/__tests__/navigation.spec.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_support"
       ],
-      "sha256": "7f9a0b951e4a81837a8cf08d49e513b9a354f4aecc73d7565198309074263bd2",
-      "reason": "Exercise initial loading, racing navigations and translation failures using the routing modules."
+      "sha256": "139a83280ffbf58b584f890d8837a0e3e8c0049b43ac33da1c86d1a6336c07f0",
+      "reason": "Exercise initial loading, racing navigations and translation failures using the routing modules. Test routing to user and admin support pages."
     },
     {
       "path": "frontend/src/stores/adminCompliance.ts",
@@ -13568,6 +13590,398 @@
       ],
       "sha256": "74c6f3414a926278e304081e57df05b80dfcf3cb77240187c693796d903005fe",
       "reason": "Test keyboard switching, selective saves, lazy group reads and legacy defaults."
+    },
+    {
+      "path": "backend/internal/service/payment_refund.go",
+      "features": [
+        "sources_support"
+      ],
+      "sha256": "a8b781607608ccceab67f945ce8698948ff7a234df82bcde12ce4a7c528a59c5",
+      "reason": "Coordinate refund requests and admin execution with ongoing and issued invoice claims."
+    },
+    {
+      "path": "backend/internal/server/routes/sources_support.go",
+      "features": [
+        "sources_support"
+      ],
+      "sha256": "7b6f4a437a90cfb7ab8f430c977bba54a5a1fcdf363550fc6b99ec3116bd714c",
+      "reason": "Restrict support endpoints to console sessions and disallow caching."
+    },
+    {
+      "path": "backend/internal/server/routes/sources_support_test.go",
+      "features": [
+        "sources_support"
+      ],
+      "sha256": "8379bce034698417527b4dc423d5d98c7fd72b9e00619d68c6b69b9533f0f727",
+      "reason": "Verify route mounting and console-only access for both roles."
+    },
+    {
+      "path": "backend/internal/service/sources_invoice_refund.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "6027a2a7a8bd5a780b4797a0cf04a1f91cbffbc5104203e405d77869f4755951",
+      "reason": "Lock the order before checking invoice ownership and transition to the refund state atomically."
+    },
+    {
+      "path": "backend/internal/service/sources_invoice_refund_postgres_test.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "46a39ff9d3f4be29c7d647e8d16108d3b30471c7dda4161eb0e19bb064663e30",
+      "reason": "Test invoice and refund serialization against a PostgreSQL transaction."
+    },
+    {
+      "path": "backend/internal/service/sources_invoice_refund_test.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "6ad139fee895edf013427b725a2c492f74698940439a955a210b12152380727f",
+      "reason": "Exercise refund handling while invoice lines are held or released."
+    },
+    {
+      "path": "backend/internal/sourcescredits/handler.go",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "d49bea9fae6549f86b3a2a18a64451b965ce82ad9067c7de38922c4893404102",
+      "reason": "Console credits: authenticate, validate inputs and bind console routes."
+    },
+    {
+      "path": "backend/internal/sourcescredits/handler_test.go",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "1f5f7f269aef32c11a66075476337ca0d9126acf45469365afd4029ddfd34bca",
+      "reason": "Console credits: test validation, access and response contracts."
+    },
+    {
+      "path": "backend/internal/sourcescredits/postgres_integration_test.go",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "67de31cda3e402c4bf60d4c55c743993bbb47a67f26ec638653c9c93b3aaef52",
+      "reason": "Console credits: verify concurrent updates and transaction rollback in an isolated database."
+    },
+    {
+      "path": "backend/internal/sourcescredits/store.go",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "9e8e0f70fde8fdcb35a2b718ad6ffbe795c5d8e96dde82f2bdc784aa6ea86958",
+      "reason": "Console credits: lock the matched adjustment and validate the recorded bonus and receipt once."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/handler.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "93b78cf75137a50f8864ad5dcac542ceaa490401fa704b4d6c56691fd78531f8",
+      "reason": "Console invoices: authenticate, validate inputs and bind console routes."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/handler_test.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "026333443b14f7ac9726419995568fc01a44238d657929a0724d1a6b8646faf3",
+      "reason": "Console invoices: test validation, access and response contracts."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/headers.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "5e06225833ea8a061d86d6ca7bd2910444675b7d1092ac999f94ef0e5a106206",
+      "reason": "Console invoices: manage reusable invoice headers and their default for each user."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/invoices.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "0fdf5ecac35d27b50d085a6e95132e6e92893ec36d00170c0a55da62ff15a788",
+      "reason": "Console invoices: reserve eligible orders and record offline review decisions atomically."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/orders.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "7923d7a993a2f74af3c62749c23e7d0de40824e4d33d6a65dbac27c39eb839f9",
+      "reason": "Console invoices: derive eligibility from payment evidence and verified manual credit sources."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/postgres_test.go",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "ac02748b062eb4f60061d3aa0fa33d2bd2c2cbce1063a643572b3df25e13d07a",
+      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots."
+    },
+    {
+      "path": "backend/internal/sourcestickets/handler.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "00b1f9a4ca4c208be03c10bca4c5276ce6ed1a9d70d7fa58d5bf93ae3db1549f",
+      "reason": "Console tickets: authenticate, validate inputs and bind console routes."
+    },
+    {
+      "path": "backend/internal/sourcestickets/handler_test.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "a1a11a0be90ab9714fc6320e486ee835a6b1fe0c738d88f5dcba92dd6260f361",
+      "reason": "Console tickets: test validation, access and response contracts."
+    },
+    {
+      "path": "backend/internal/sourcestickets/postgres_integration_test.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "f90ad93c0f95bfe8ab75438ef8a7c6f92f76f4878d3e38f7cb5deba8962f2efe",
+      "reason": "Console tickets: verify concurrent updates and transaction rollback in an isolated database."
+    },
+    {
+      "path": "backend/internal/sourcestickets/query.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "36f40922923e247f3b0658b17755a8c53d4398e01a978fefa8a49be4a5945e74",
+      "reason": "Console tickets: scope reads, search and unread state to the authenticated participant."
+    },
+    {
+      "path": "backend/internal/sourcestickets/write.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "91f8b9c76e809df55ef40ed350685c421fbb6a51c00f79fb5546392be7692402",
+      "reason": "Console tickets: coordinate replies, assignment and lifecycle changes under row locks."
+    },
+    {
+      "path": "backend/migrations/280_sources_tickets.sql",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "2382d07ee21942d67184c12b36908ef5ff46b1fc4f7495f5420b061833a83162",
+      "reason": "Persist tickets, public and private messages and per-admin acknowledgement state."
+    },
+    {
+      "path": "backend/migrations/281_sources_invoices.sql",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "2cd9b83466a709941e8a50fe340c2419f2880703c0b2f24b5c12b46ffb083313",
+      "reason": "Store reusable billing headers, immutable application snapshots and active source claims."
+    },
+    {
+      "path": "backend/migrations/282_sources_invoice_credits.sql",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "6a0ff9438866e73dfec1ab8f0088763d7f9531c02dabae95770dd6c49427689b",
+      "reason": "Record the split between received funds and promotional credit on existing adjustments."
+    },
+    {
+      "path": "frontend/src/api/invoiceCredits.ts",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "bdf2f090c2a86ba9409f38664a8bcf85f0eae98aa6f8db43d7a01b1173954f52",
+      "reason": "Console credits: provide typed requests and response models."
+    },
+    {
+      "path": "frontend/src/api/invoices.ts",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "9d902ab44ab13c1e85d2ec9f9bc97e42fc1091497888bef753cfc8d18ebd9d54",
+      "reason": "Console invoices: provide typed requests and response models."
+    },
+    {
+      "path": "frontend/src/api/tickets.ts",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "bf49c7dc8e0f087be314630c8665e20ce7c00ce427ee261e6074adb47100a58e",
+      "reason": "Console tickets: provide typed requests and response models."
+    },
+    {
+      "path": "frontend/src/features/sources/credits/CreditPicker.vue",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "a589157a8562fd16fc7b7ea91a7df83dce401e507dcb9ff56020c2bdeb0fc444",
+      "reason": "Console credits: select an eligible existing balance adjustment."
+    },
+    {
+      "path": "frontend/src/features/sources/credits/CreditRegistrationView.vue",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "b4db65e6284262f0f73b2f048eb2437bac9269ddedd059fc6f28ef52c76f9b35",
+      "reason": "Console credits: register the receipt without triggering another credit."
+    },
+    {
+      "path": "frontend/src/features/sources/credits/__tests__/CreditRegistrationView.spec.ts",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "1d54e4f3beca4771f9e2285671bc3276989180fbf16ded5305bfed48ce15811a",
+      "reason": "Console credits: cover the interactive screen and API contract."
+    },
+    {
+      "path": "frontend/src/features/sources/credits/creditAmounts.ts",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "647558bb4a59a6d33773aa2146174eb0f50730212a282077fbbb039fd05355d4",
+      "reason": "Console credits: compute the rounded incentive independently of invoiceable principal."
+    },
+    {
+      "path": "frontend/src/features/sources/credits/messages.ts",
+      "features": [
+        "sources_credits"
+      ],
+      "sha256": "cdd14f1ffa045f4ac74219cf582cc0137630bc963d75af55b601926f340fa057",
+      "reason": "Console credits: share localized interface labels, validation messages and actions."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/HeaderForm.vue",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "83510633fe1fb8b4a8c05a2d07ada3275db2782fcdd07e5d5e4c039c0780c654",
+      "reason": "Console invoices: edit company and personal invoice headers on a dedicated page."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceHeaders.vue",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "bd1ec357f17065852e0a34eeadf350f3ff9863629b7cd85ca0dfd6f0a69ec5f1",
+      "reason": "Console invoices: list, select and manage saved headers."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceOrders.vue",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "0fe5b2aacf616b153182e9a157caec104c6cc363eddfc9df8e6f6dafa71bfdff",
+      "reason": "Console invoices: select eligible orders across pages without shifting table columns."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoicePreview.vue",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "1c2aa2e83af8516bc781d26f443f5c345e0c3e466778fa247978c6eb009aebcd",
+      "reason": "Console invoices: review selected principal and reusable buyer details before submitting."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceRecords.vue",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "820ed1c5fc8361bd83e2495d77f86311a516d3c42b3bdbef89c7be3545bf0a20",
+      "reason": "Console invoices: review application history and record administrative decisions."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoicesView.spec.ts",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "a8a473e8ec1fc9dde09ca8f8f74dbfa22f92528681d9a313601bf2f8f398e22c",
+      "reason": "Console invoices: cover the interactive screen and API contract."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoicesView.vue",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "3ae257e66454a4d693847953754a65818f68e997dad817b52b3ca45670699cbf",
+      "reason": "Console invoices: share the billing shell across account and admin routes."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/invoices.css",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "2ea780d25f057e56ba21d450a011c66215ba3c21ab3aa2efb6def145662bfc19",
+      "reason": "Console invoices: keep selection totals, tables and mobile controls stable."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/messages.ts",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "f726e3341fc08fb4227266ddff59a30f9a667e2eea1e4a80fbd301988a3d36b7",
+      "reason": "Console invoices: share localized interface labels, validation messages and actions."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/useInvoicePage.ts",
+      "features": [
+        "sources_invoices"
+      ],
+      "sha256": "345fce92d4a7d5fcad611e1cb85a1ffb795a432d868ae37cf1ba58e4c5ef4b6a",
+      "reason": "Console invoices: coordinate paginated reads, filters and stale response cancellation."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/TicketList.vue",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "8fba1e1162f6413e0aec3a0c68fce214704bcab23f7cf1e9ac2ea6e4330ad293",
+      "reason": "Console tickets: display scoped queues, assignment and read state."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/TicketNew.vue",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "74f3f1fa7f9be5fc8d2ba4c498d359ab9656aebf2f9dda32f3b7db4d15be16b2",
+      "reason": "Console tickets: compose and validate a support request."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/TicketThread.vue",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "d01959befd9fd50d32c60c2e63c34583d111e7d875c0f479a32bcc2b52a411bb",
+      "reason": "Console tickets: separate public replies from private remarks and lifecycle actions."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/TicketsView.vue",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "61dd70bb0a8ed302cfce4d1145619b4ad1df00067acb90be48090bfc48cef7e6",
+      "reason": "Console tickets: host user and administrative conversations within the console."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/__tests__/TicketsView.spec.ts",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "544d62dcab4c510ff5d04406efdbb5503fc293b60810607c63dbf8ee07b8020f",
+      "reason": "Console tickets: cover the interactive screen and API contract."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/ticketText.ts",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "e59b0a16d4ce7869ee2af518c1def55293059f932165120a79684f02b45e6495",
+      "reason": "Console tickets: localize ticket state, categories and controls."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/tickets.css",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "b95b88aa1f9f8e8bc0d212837c09b5d6aed57692eba1c8c4ef82b67290353723",
+      "reason": "Console tickets: adapt ticket lists and threads to narrow viewports and themes."
     }
   ],
   "scope": [

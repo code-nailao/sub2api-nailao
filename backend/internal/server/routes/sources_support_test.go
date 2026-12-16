@@ -1,0 +1,54 @@
+//go:build unit
+
+package routes
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
+	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestConsoleSupportRoutes(t *testing.T) {
+	h := &handler.Handlers{Tickets: sourcestickets.New(nil), Invoices: sourcesinvoices.New(nil), InvoiceCredits: sourcescredits.New(nil)}
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
+		c.Set("auth_method", "admin_api_key")
+	})
+	registerConsoleSupport(h, r.Group("/api/v1"), false)
+	registerConsoleSupport(h, r.Group("/api/v1/admin"), true)
+	for _, path := range []string{"/tickets", "/tickets/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1"+path, nil))
+		require.Equal(t, http.StatusForbidden, w.Code, path)
+		require.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+	}
+}
+
+func TestConsoleSupportSessions(t *testing.T) {
+	for _, tc := range []struct {
+		admin  bool
+		method string
+		id     int64
+		status int
+	}{
+		{false, "", 1, 204}, {true, "jwt", 1, 204}, {true, "", 1, 403}, {true, "jwt", 0, 403}, {false, "", 0, 403}, {false, "management_mcp", 1, 403},
+	} {
+		r := gin.New()
+		r.GET("/", func(c *gin.Context) {
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: tc.id})
+			c.Set("auth_method", tc.method)
+		}, consoleSession(tc.admin), func(c *gin.Context) { c.Status(204) })
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		require.Equal(t, tc.status, w.Code)
+	}
+}

@@ -20,7 +20,7 @@ const state = reactive({
       custom_menu_items: customMenuItems, billing_menu_order: ['orders', 'redeem', 'purchase'],
       user_sidebar_order: {} as SidebarOrder,
       model_plaza_enabled: false, channel_monitor_enabled: true, plugin_management_enabled: false,
-      risk_control_enabled: false, mcp_enabled: true, affiliate_enabled: true,
+      risk_control_enabled: false, mcp_enabled: true, affiliate_enabled: true, payment_enabled: true,
     },
     toggleSidebar() { this.sidebarCollapsed = !this.sidebarCollapsed }, setMobileOpen: vi.fn(),
   },
@@ -64,6 +64,7 @@ beforeEach(() => {
   state.app.cachedPublicSettings.custom_menu_items = customMenuItems
   state.app.sidebarScrollTop = 0
   state.app.cachedPublicSettings.risk_control_enabled = false
+  state.app.cachedPublicSettings.payment_enabled = true
   state.app.cachedPublicSettings.model_plaza_enabled = false
   state.app.cachedPublicSettings.channel_monitor_enabled = true
   state.app.cachedPublicSettings.plugin_management_enabled = false
@@ -234,8 +235,8 @@ describe('personal navigation', () => {
     expect(wrapper.find(`[data-section=${workspace}] button`).exists()).toBe(false)
     expect(paths(workspace)).toEqual([...(admin ? [] : ['/dashboard']), '/keys', '/usage', '/settings/mcp', '/monitor'])
     expect(paths('tools')).toEqual(['/custom/studio'])
-    expect(paths('billing')).toEqual(['/orders', '/redeem', '/purchase', '/subscriptions'])
-    expect(paths('personal')).toEqual(['/affiliate', '/profile'])
+    expect(paths('billing')).toEqual(['/orders', '/invoices', '/redeem', '/purchase', '/subscriptions'])
+    expect(paths('personal')).toEqual(['/affiliate', '/profile', '/tickets'])
     if (admin) {
       expect(wrapper.get('[data-section=adminMore] h2').text()).toBe('nav.sections.adminMore')
       expect(paths('adminMore')).toEqual(['/custom/help'])
@@ -281,6 +282,58 @@ describe('user navigation destinations', () => {
     await wrapper.get('[role=combobox]').setValue('batchImage')
     expect(wrapper.get('[role=status]').text()).toBe('nav.noMatches')
     expect(wrapper.get('.sidebar-nav').text()).toContain('nav.apiKeys')
+  })
+})
+
+describe('invoices and tickets', () => {
+  it('keeps one current order link in the sidebar and search throughout registration', async () => {
+    state.auth.isSimpleMode = false
+    state.admin.paymentEnabled = true
+    state.route.path = '/admin/orders'
+    render()
+    const active = () => wrapper.findAll('.sidebar-link-active').map(item => item.text())
+    const group = wrapper.get('.admin-children').element
+    expect(active()).toEqual(['nav.orderManagement'])
+    for (const path of ['/admin/orders/invoices', '/admin/orders/invoices/credit/']) {
+      state.route.path = path
+      await nextTick()
+      expect(wrapper.get('.admin-children').element).toBe(group)
+      expect(active()).toEqual(['nav.invoiceManagement'])
+    }
+    await openSearch()
+    await wrapper.get('[role=combobox]').setValue('/admin/orders')
+    expect(wrapper.findAll('[role=option] .current')).toHaveLength(1)
+    await wrapper.get('[role=combobox]').setValue('登记充值')
+    expect(wrapper.get('[role=option] .truncate').text()).toBe('nav.invoiceManagement')
+    state.admin.paymentEnabled = false
+    await nextTick()
+    expect(wrapper.findAll('[role=option]')).toHaveLength(0)
+  })
+
+  it('keeps support independent of payment and restricts search to visible links', async () => {
+    state.auth.isSimpleMode = false
+    state.auth.isAdmin = false
+    state.route.path = '/invoices/headers/7/edit'
+    render()
+    expect(wrapper.get('.sidebar-link-active').text()).toBe('nav.myInvoices')
+    await openSearch()
+    const results = () => wrapper.findAll('[role=option] .truncate').map(item => item.text())
+    await wrapper.get('[role=combobox]').setValue('抬头')
+    expect(results()).toEqual(['nav.myInvoices'])
+    state.app.cachedPublicSettings.payment_enabled = false
+    await nextTick()
+    expect(paths()).not.toContain('/invoices')
+    expect(results()).toEqual([])
+    await wrapper.get('[role=combobox]').setValue('客服')
+    expect(results()).toEqual(['nav.myTickets'])
+    state.route.path = '/tickets/new'
+    await nextTick()
+    expect(wrapper.get('.sidebar-link-active').text()).toBe('nav.myTickets')
+    state.auth.isAdmin = true
+    state.route.path = '/admin/tickets/7'
+    await nextTick()
+    expect(wrapper.get('[data-section=adminBusiness] .sidebar-link-active').text()).toBe('nav.ticketInbox')
+    expect(results()).toEqual(['nav.ticketInbox', 'nav.myTickets'])
   })
 })
 
@@ -339,9 +392,9 @@ describe('configured sidebar order', () => {
     const workspace = admin ? 'adminPersonal' : 'workspace'
     expect(wrapper.findAll('[data-section]').slice(-4).map(el => el.attributes('data-section')))
       .toEqual(['personal', workspace, 'tools', 'billing'])
-    expect(paths('personal')).toEqual([...(admin ? [] : ['/dashboard']), '/custom/studio', '/orders', '/affiliate', '/profile'])
+    expect(paths('personal')).toEqual([...(admin ? [] : ['/dashboard']), '/custom/studio', '/orders', '/affiliate', '/profile', '/tickets'])
     expect(paths('tools')).toEqual(['/usage'])
-    expect(paths('billing')).toEqual(['/redeem', '/purchase', '/subscriptions'])
+    expect(paths('billing')).toEqual(['/invoices', '/redeem', '/purchase', '/subscriptions'])
     expect(paths(workspace)).toEqual(['/keys', '/settings/mcp', '/monitor'])
     await openSearch()
     await wrapper.get('[role=combobox]').setValue('/model-plaza')
@@ -370,7 +423,7 @@ describe('configured sidebar order', () => {
     }
     render()
     expect(wrapper.get('[data-section]').attributes('data-section')).toBe('adminMore')
-    expect(paths('adminMore')).toEqual(['/custom/help', '/admin/orders/plans', '/admin/orders', '/admin/orders/dashboard'])
+    expect(paths('adminMore')).toEqual(['/custom/help', '/admin/orders/plans', '/admin/orders', '/admin/orders/dashboard', '/admin/orders/invoices'])
     expect(wrapper.get('[data-section=adminMore] .sidebar-link-active').text()).toBe('nav.paymentPlans')
     await wrapper.get('button[aria-label="nav.orderManagement"]').trigger('click')
     expect(paths('adminMore')).toEqual(['/custom/help'])
@@ -381,7 +434,7 @@ describe('configured sidebar order', () => {
     expect(results()).not.toContain('nav.promptAudit')
     state.admin.adminSidebarOrder = { children: { '/admin/orders': ['/admin/orders'] } }
     await wrapper.get('[role=combobox]').setValue('nav.orderManagement')
-    expect(results()).toEqual(['nav.orderManagement', 'nav.paymentDashboard', 'nav.paymentPlans'])
+    expect(results()).toEqual(['nav.orderManagement', 'nav.paymentDashboard', 'nav.invoiceManagement', 'nav.paymentPlans'])
     state.admin.paymentEnabled = false
     await nextTick()
     expect(results()).toEqual([])
@@ -389,7 +442,7 @@ describe('configured sidebar order', () => {
 
   it('only orders permitted simple-mode keys in the admin area and hides empty sections', () => {
     state.admin.adminSidebarOrder = { items: {
-      adminSystem: ['/settings/mcp', '/keys', '/admin/users', '/custom/studio'], adminCore: ['/admin/announcements'],
+      adminSystem: ['/settings/mcp', '/keys', '/admin/users', '/custom/studio'], adminCore: ['/admin/announcements', '/admin/tickets'],
     } }
     state.app.cachedPublicSettings.user_sidebar_order = { items: { personal: ['/keys', '/settings/mcp'] } }
     render()

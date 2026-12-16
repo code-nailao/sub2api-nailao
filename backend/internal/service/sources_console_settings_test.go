@@ -109,6 +109,20 @@ func (r *publicConsoleSettingsRepo) GetMultiple(ctx context.Context, keys []stri
 	return r.settingPublicRepoStub.GetMultiple(ctx, keys)
 }
 
+func TestSidebarOrderSupportPaths(t *testing.T) {
+	user := SidebarOrder{Items: map[string][]string{"billing": {"/orders", "/invoices"}, "personal": {"/tickets"}}}
+	admin := SidebarOrder{
+		Items:    map[string][]string{"adminBusiness": {"/admin/orders", "/admin/tickets"}},
+		Children: map[string][]string{"/admin/orders": {"/admin/orders", "/admin/orders/invoices"}},
+	}
+	require.True(t, user.valid(false))
+	require.True(t, admin.valid(true))
+	for _, path := range []string{"/admin/tickets", "/admin/orders/invoices", "/tickets/new", "/invoices/headers"} {
+		require.False(t, validSidebarItem(path, false), path)
+	}
+	require.False(t, validSidebarChild("/admin/channels", "/admin/orders/invoices"))
+}
+
 func TestSettingService_PublicSidebarOrderFollowsMenuVisibility(t *testing.T) {
 	repo := &publicConsoleSettingsRepo{}
 	repo.values = map[string]string{
