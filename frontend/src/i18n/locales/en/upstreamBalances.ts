@@ -56,6 +56,8 @@ export default {
     colUsage: 'Usage window',
     capacityHint: 'Current concurrency / channel concurrency limit',
     capacityUnavailable: 'Current concurrency is unavailable. Any number shown is from the last successful read.',
+    usageLastRead: 'Last known at {time}',
+    usageTimeout: 'Today’s usage query timed out.',
     usageUnavailable: 'Today’s usage is unavailable.',
     usageWindowHint: 'Uses the account management page’s local daily window. A is account cost; U is user charges.',
     usageWindowPeriod: '{timezone}: {start} to {end}. A is local account cost; U is user charges.',

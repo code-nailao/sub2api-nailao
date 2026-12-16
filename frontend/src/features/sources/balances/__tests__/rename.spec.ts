@@ -287,6 +287,36 @@ describe('overview channel table', () => {
     expect(localStorage.getItem('sources.walletOverview.rateHours')).toBe('6')
   })
 
+  it('reports timeout and legacy failures while keeping previously read usage visible', async () => {
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    const data = fixture()
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const window = { generated_at: data.generated_at, window_start: data.generated_at, window_end: data.generated_at, timezone: 'UTC' }
+    const channel = { concurrency: 10, current_concurrency: 2 }
+    const unavailable = { ...channel, account_id: 2, usage: null, usage_error: true }
+    vi.mocked(walletChannelMetricsAPI.list).mockResolvedValueOnce({ ...window, channels: [
+      { ...channel, account_id: 1, usage: { requests: 0, tokens: 0, cost: 0, user_cost: 0 } }, unavailable
+    ] }).mockResolvedValueOnce({ ...window, window_end: '2026-01-01T01:02:03Z', channels: [
+      { ...unavailable, account_id: 1, usage_error_reason: 'timeout' },
+      { ...channel, account_id: 2, usage: { requests: 1, tokens: 0, cost: 0, user_cost: 0 } }
+    ] })
+    const view = mountOverview(true)
+    await flushPromises()
+    const rows = view.findAll('tbody tr[data-row-id]')
+    expect(rows[0].find('account-usage-stats-badges-stub').exists()).toBe(true)
+    expect(rows[1].text()).toContain('Today’s usage is unavailable.')
+    await view.findAll('button').find(button => button.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    expect(rows[0].find('account-usage-stats-badges-stub').exists()).toBe(true)
+    const tooltip = (index: number) => rows[index].get('account-usage-stats-badges-stub').element.parentElement!.title
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium', timeZone: 'UTC' })
+    const first = time.format(new Date(window.window_end))
+    expect(tooltip(0)).toContain(first)
+    expect(tooltip(1)).toContain(time.format(new Date('2026-01-01T01:02:03Z')))
+    expect(view.get('thead').findAll('span').some(node => node.attributes('title') === messages.upstreamBalances.usageWindowHint)).toBe(true)
+    expect(rows[0].text()).toContain(`Last known at ${first} · Today’s usage query timed out.`)
+  })
+
   it('shows the native page size selector even when all wallets fit on one page', async () => {
     vi.stubGlobal('__APP_CONFIG__', { table_default_page_size: 50, table_page_size_options: [10, 50] })
     vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])

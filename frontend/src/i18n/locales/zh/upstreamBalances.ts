@@ -56,6 +56,8 @@ export default {
     colUsage: '用量窗口',
     capacityHint: '当前并发 / 渠道并发上限',
     capacityUnavailable: '当前并发暂不可用；如保留数字，则为上次读数。',
+    usageLastRead: '上次读数 {time}',
+    usageTimeout: '今日用量查询超时',
     usageUnavailable: '今日用量暂不可用。',
     usageWindowHint: '沿用账号管理的本站今日窗口。A 为账号统计成本，U 为用户扣费。',
     usageWindowPeriod: '{timezone}：{start} 至 {end}。A 为本站账号统计成本，U 为用户扣费。',
