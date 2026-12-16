@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/t
 import { VueDraggable } from 'vue-draggable-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChannelMonitorView from '@/views/admin/ChannelMonitorView.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import { PROVIDERS } from '@/constants/channelMonitor'
 import AdminOfficialStatus from './AdminOfficialStatus.vue'
 import { STATUS_FEED, type AdminStatusConfig, type AdminStatusItem } from './AdminStatus'
@@ -142,6 +143,32 @@ describe('Channel monitor official tab', () => {
 })
 
 describe('Official status configuration', () => {
+  it('toggles the same dialog layers for transitions and resets drafts on every opening', async () => {
+    const wrapper = await panel()
+    const layers = () => wrapper.findAllComponents(BaseDialog)
+    const initial = layers()
+    expect(initial).toHaveLength(3)
+    expect(layers().every(layer => !layer.props('show'))).toBe(true)
+    for (const selector of [add, '[aria-label="common.edit · A"]', '[aria-label="common.delete · A"]', add]) {
+      await wrapper.get(selector).trigger('click')
+      const active = layers().filter(layer => layer.props('show'))
+      expect(active).toHaveLength(1)
+      expect(initial.some(layer => layer.props('show'))).toBe(true)
+      if (selector === add) {
+        expect(wrapper.get<HTMLInputElement>('#official-name').element.value).toBe('')
+        expect(wrapper.get('#official-name').attributes('aria-invalid')).not.toBe('true')
+        await wrapper.get(confirm).trigger('click')
+        await wrapper.get('#official-name').setValue('Unsaved')
+      } else if (selector.includes('edit')) {
+        expect(wrapper.get<HTMLInputElement>('#official-name').element.value).toBe(first.name)
+      }
+      await wrapper.get(cancel).trigger('click')
+      expect(layers().every(layer => !layer.props('show'))).toBe(true)
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    }
+    expect(api.put).not.toHaveBeenCalled()
+  })
+
   it('keeps toggles and ordering local until save, then uses the returned document and revision', async () => {
     const wrapper = await panel()
     const link = wrapper.get('[data-status-id="page_a"] a')

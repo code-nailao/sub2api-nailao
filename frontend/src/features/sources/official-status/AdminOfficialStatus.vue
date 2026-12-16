@@ -108,7 +108,7 @@ function reload() {
       </div>
       <div class="flex shrink-0 gap-2">
         <button
-          type="button" class="btn btn-secondary flex-1 whitespace-nowrap" :disabled="busy || !draft || draft.items.length >= MAX_ITEMS"
+          type="button" class="btn btn-secondary status-add flex-1 whitespace-nowrap" :disabled="busy || !draft || draft.items.length >= MAX_ITEMS"
           @click="editor = null"
         >
           <Icon name="plus" size="sm" aria-hidden="true" />{{ text.add }}
@@ -203,9 +203,9 @@ function reload() {
       </template>
     </template>
 
-    <AdminStatusDialog v-if="editor !== undefined" :item="editor" @close="editor = undefined" @apply="apply" />
+    <AdminStatusDialog :item="editor" @close="editor = undefined" @apply="apply" />
     <ConfirmDialog
-      v-if="removing" show :title="t('common.delete')" :message="text.remove(removing.name)" danger
+      :show="!!removing" :title="t('common.delete')" :message="removing ? text.remove(removing.name) : ''" danger
       :confirm-text="t('common.delete')" @confirm="remove" @cancel="removing = undefined"
     />
     <ConfirmDialog
@@ -216,6 +216,17 @@ function reload() {
 </template>
 
 <style scoped>
+.status-add:enabled:active {
+  background: var(--console-selected);
+  border-color: var(--console-active-icon);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .status-add {
+    transition: color var(--su-transition), background-color var(--su-transition),
+      border-color var(--su-transition), transform var(--su-transition);
+  }
+  .status-add:enabled:active { transform: scale(.98); transition-duration: 80ms; }
+}
 .status-row {
   display: grid;
   grid-template-columns: 2.75rem minmax(0, 1.6fr) 4.25rem minmax(0, 1fr) 6rem 3rem 9rem;

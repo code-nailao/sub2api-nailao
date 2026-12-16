@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Input from '@/components/common/Input.vue'
@@ -10,18 +10,25 @@ import { PROVIDERS } from '@/constants/channelMonitor'
 import { DOMESTIC_PROVIDERS } from '../monitor-v2-cards/display'
 import { STATUS_FEED, statusGroups, useAdminStatusText, validStatusName, validStatusUrl, type AdminStatusItem } from './AdminStatus'
 
-const props = defineProps<{ item: AdminStatusItem | null }>()
+const props = defineProps<{ item: AdminStatusItem | null | undefined }>()
 const emit = defineEmits<{ close: []; apply: [item: AdminStatusItem] }>()
 const { t } = useI18n()
 const text = useAdminStatusText()
 const { providerLabel } = useChannelMonitorFormat()
-const form = ref<AdminStatusItem>(props.item ? { ...props.item } : {
-  id: crypto.randomUUID(), name: '', group: 'global', platform: '', url: '', feed: '', enabled: true,
-})
+const form = ref<AdminStatusItem>()
 const submitted = ref(false)
+// Keep the last draft intact during leave. Each opening starts a fresh edit.
+watch(() => props.item, item => {
+  if (item === undefined) return
+  submitted.value = false
+  form.value = item ? { ...item } : {
+    id: '', name: '', group: 'global', platform: '', url: '', feed: '', enabled: true,
+  }
+}, { immediate: true })
+
 const groups = computed(() => statusGroups.map(value => ({ value, label: text.value[value] })))
 const platforms = computed(() => {
-  const codes = new Set(['', ...PROVIDERS, ...DOMESTIC_PROVIDERS, 'kiro', props.item?.platform || ''])
+  const codes = new Set(['', ...PROVIDERS, ...DOMESTIC_PROVIDERS, 'kiro', form.value?.platform || ''])
   return Array.from(codes, value => ({ value, label: value ? providerLabel(value) : text.value.none }))
 })
 const feeds = computed(() => [
@@ -30,17 +37,18 @@ const feeds = computed(() => [
 ])
 
 function apply() {
+  if (!form.value || props.item === undefined) return
   submitted.value = true
   const name = form.value.name.trim()
   const url = form.value.url.trim()
   if (!validStatusName(name) || !validStatusUrl(url)) return
-  emit('apply', { ...form.value, name, url })
+  emit('apply', { ...form.value, id: form.value.id || crypto.randomUUID(), name, url })
 }
 </script>
 
 <template>
-  <BaseDialog :show="true" :title="item ? text.edit : text.add" body-class="[scrollbar-gutter:stable]" @close="emit('close')">
-    <form id="official-page" class="grid min-w-0 gap-4" novalidate @submit.prevent="apply">
+  <BaseDialog :show="item !== undefined" :title="form?.id ? text.edit : text.add" body-class="[scrollbar-gutter:stable]" @close="emit('close')">
+    <form v-if="form" id="official-page" class="grid min-w-0 gap-4" novalidate @submit.prevent="apply">
       <Input
         id="official-name" v-model="form.name" :label="text.name" required autocomplete="off"
         :error="submitted && !validStatusName(form.name.trim()) ? text.invalidName : undefined"

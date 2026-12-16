@@ -14701,24 +14701,24 @@
       "features": [
         "sources_official_status"
       ],
-      "sha256": "b835e8c1dc2d97aeb70292a8533c587aaf0fbbbacbfd9552ca0457e75e5afc7b",
-      "reason": "Edit an official page, its platform mapping, visibility and synchronization method."
+      "sha256": "beaddae786b49ac104993623fd67db1752712bab261ca2da002bb967aefb6a13",
+      "reason": "Edit an official page, its platform mapping, visibility and synchronization method. Drive visibility through BaseDialog and reset validation and fields on each opening."
     },
     {
       "path": "frontend/src/features/sources/official-status/AdminOfficialStatus.vue",
       "features": [
         "sources_official_status"
       ],
-      "sha256": "36f9c2421f31453824c6e0df1ab0fce2f8e112565b86cc12e1aa4491797af19e",
-      "reason": "Maintain and reorder status pages with explicit save and concurrent change protection."
+      "sha256": "e44572e73d8cd55571b4d902e4ca4a6c77d05d4806b058ea5fe2f9135958fbea",
+      "reason": "Maintain and reorder status pages with explicit save and concurrent change protection. Retain the status editor and removal confirmation through shared enter and leave transitions, and add reduced-motion-aware press feedback."
     },
     {
       "path": "frontend/src/features/sources/official-status/AdminOfficialStatus.spec.ts",
       "features": [
         "sources_official_status"
       ],
-      "sha256": "06a3c39a48d6510bdb51c49974da224013355186a712bc6d7b867fddb8bdb2ea",
-      "reason": "Cover settings loading, accessibility, sorting, editing, visibility, conflict handling and serialization."
+      "sha256": "f9303d0c4cf1de43ba66175c8f82eae51511ae7ea3ed4d80fe987c977f4205a8",
+      "reason": "Cover settings loading, accessibility, sorting, editing, visibility, conflict handling and serialization. Cover persistent transition layers, draft reset and cancellation without writes."
     }
   ],
   "scope": [
