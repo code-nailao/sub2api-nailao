@@ -16,7 +16,35 @@
 
     <div v-if="loading && !rows.length" class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" aria-hidden="true"><div v-for="i in 8" :key="i" class="h-64 animate-pulse rounded-3xl bg-gray-100 dark:bg-dark-800"></div></div>
     <section v-for="section in sections" v-else :key="section.category" class="space-y-4" :aria-labelledby="`sources-monitor-${section.category}`">
-      <header class="flex items-center justify-between gap-3 pt-2"><div class="flex min-w-0 items-center gap-2.5"><span v-if="section.category === 'domestic'" class="domestic-icons" aria-hidden="true"><span v-for="provider in ['deepseek', 'kimi', 'zhipu']" :key="provider"><ProviderIcon :provider="provider" :size="18" /></span></span><span v-else class="section-provider"><Icon v-if="section.category === 'image'" name="image" size="md" /><Icon v-else-if="section.category === 'other'" name="grid" size="md" /><ProviderIcon v-else :provider="section.category" :size="22" /></span><h2 :id="`sources-monitor-${section.category}`" class="text-lg font-bold text-gray-900 dark:text-white">{{ categoryLabel(section.category) }}</h2><span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs tabular-nums text-gray-500 dark:bg-dark-700 dark:text-gray-300">{{ section.rows.length }}</span><span v-if="section.category === 'domestic'" class="hidden text-xs text-gray-400 sm:inline">DeepSeek · Kimi · GLM</span></div><button v-if="isAdmin" type="button" class="btn btn-ghost btn-sm !px-2 text-xs" :aria-label="t('channelMonitorV2.cards.sortGroup', { name: categoryLabel(section.category) })" @click="openOrder(section.category)"><Icon name="menu" size="xs" /><span>{{ t('channelMonitorV2.cards.adjustOrder') }}</span></button></header>
+      <header class="flex min-h-10 flex-wrap items-center justify-between gap-2 pt-2">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span v-if="section.providers.length" class="domestic-icons" aria-hidden="true">
+            <span v-for="provider in section.providers" :key="provider"><ProviderIcon :provider="provider" :size="18" /></span>
+          </span>
+          <span v-else class="section-provider">
+            <Icon v-if="section.category === 'image'" name="image" size="md" />
+            <Icon v-else-if="section.category === 'other' || section.category === 'domestic'" name="grid" size="md" />
+            <ProviderIcon v-else :provider="section.category" :size="22" />
+          </span>
+          <h2 :id="`sources-monitor-${section.category}`" class="text-lg font-bold text-gray-900 dark:text-white">{{ categoryLabel(section.category) }}</h2>
+          <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs tabular-nums text-gray-500 dark:bg-dark-700 dark:text-gray-300">{{ section.rows.length }}</span>
+        </div>
+        <div class="provider-status-actions">
+          <a
+            v-for="page in section.official" :key="page.id" class="provider-status-pill"
+            :data-state="page.state" :title="statusHint(page)"
+            :href="page.url" target="_blank" rel="noopener noreferrer"
+            :aria-label="statusHint(page)"
+          >
+            <span class="provider-dot" aria-hidden="true"></span>
+            <span class="truncate">{{ section.official.length > 1 ? page.name : officialName(page) }}</span>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 12 12 4M5 4h7v7" />
+            </svg>
+          </a>
+          <button v-if="isAdmin" type="button" class="btn btn-ghost btn-sm !px-2 text-xs" :aria-label="t('channelMonitorV2.cards.sortGroup', { name: categoryLabel(section.category) })" @click="openOrder(section.category)"><Icon name="menu" size="xs" /><span>{{ t('channelMonitorV2.cards.adjustOrder') }}</span></button>
+        </div>
+      </header>
       <div class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"><ChannelCard v-for="row in section.rows" :key="`${row.platform}:${row.group_id}`" :row="row" :category="section.category" :coverage="coverage" :is-admin="isAdmin" :multiplier="rates[row.group_id!]" /></div>
     </section>
     <div v-if="!loading && !loadError && !sections.length" class="empty-state rounded-3xl border border-dashed border-gray-200 py-16 dark:border-dark-700">
@@ -40,9 +68,10 @@ import Icon from '@/components/icons/Icon.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { platformPages, statusCopy, type OfficialPage } from '../official-status/officialStatus'
 import ChannelCard from './ChannelCard.vue'
 import DisplayOrderDialog from './DisplayOrderDialog.vue'
-import { cardHealth, categoryOrder, orderedGroups, rowGroup, type DisplayCategory, type DisplayGroup } from './display'
+import { cardHealth, categoryOrder, DOMESTIC_PROVIDERS, orderedGroups, rowGroup, type DisplayCategory, type DisplayGroup } from './display'
 
 const props = defineProps<{
   rows: MonitorMatrixRow[]
@@ -50,12 +79,22 @@ const props = defineProps<{
   config: MonitorConfig | null
   groups: DisplayGroup[]
   isAdmin: boolean
+  officialPages?: OfficialPage[]
+  sampled?: boolean
   loading: boolean
   hasDimensionFilter?: boolean
   loadError?: boolean
 }>()
 const emit = defineEmits<{ saved: [config: MonitorConfig] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const labels = computed(() => statusCopy[locale.value.startsWith('zh') ? 'zh' : 'en'])
+function officialName(item: OfficialPage) {
+  return item.name + ' ' + labels.value.short
+}
+function statusHint(item: OfficialPage) {
+  const when = item.checked_at ? new Date(item.checked_at).toLocaleString(locale.value) : ''
+  return [officialName(item), labels.value[item.state], when && props.sampled && labels.value.sampled, when].filter(Boolean).join(' · ')
+}
 const appStore = useAppStore()
 const selectedCategory = ref<DisplayCategory | 'all'>('all')
 const search = ref('')
@@ -85,10 +124,31 @@ function rowsFor(category: DisplayCategory) {
   const decorated = props.rows.map(row => ({ ...rowGroup(row), row }))
   return orderedGroups(decorated, category, props.config?.display_order).map(value => value.row)
 }
-const sections = computed(() => categories.value.filter(category => selectedCategory.value === 'all' || selectedCategory.value === category).map(category => ({
-  category,
-  rows: rowsFor(category).filter(row => (!search.value.trim() || (row.group_name || '').toLowerCase().includes(search.value.trim().toLowerCase())) && (!(props.isAdmin && attentionOnly.value) || ['warning', 'critical'].includes(cardHealth(row.metrics, row.health)))),
-})).filter(section => section.rows.length))
+const sections = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return categories.value.filter(category => selectedCategory.value === 'all' || selectedCategory.value === category).map(category => {
+    const rows = rowsFor(category).filter(row =>
+      (!query || (row.group_name || '').toLowerCase().includes(query)) &&
+      (!(props.isAdmin && attentionOnly.value) || ['warning', 'critical'].includes(cardHealth(row.metrics, row.health)))
+    )
+    const platforms = new Set<string>()
+    if (category === 'domestic') {
+      // Only map visible providers. A protocol alias alone does not identify a domestic vendor.
+      for (const row of rows) {
+        const code = row.platform.toLowerCase()
+        if (DOMESTIC_PROVIDERS.has(code)) platforms.add(code)
+      }
+      if (platforms.has('glm') || platforms.has('zhipu')) {
+        platforms.add('glm')
+        platforms.add('zhipu')
+      }
+    } else if (category !== 'image' && category !== 'other') {
+      platforms.add(category)
+    }
+    const providers = category === 'domestic' ? [...platforms].filter(code => code !== 'glm') : []
+    return { category, rows, providers, official: platformPages(props.officialPages ?? [], platforms) }
+  }).filter(section => section.rows.length)
+})
 
 async function loadRates() {
   const id = ++rateSequence
@@ -147,6 +207,53 @@ onBeforeUnmount(() => { rateSequence++; orderSequence++ })
 </script>
 
 <style scoped>
+.provider-status-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.provider-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(100%, 260px);
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: 999px;
+  background: var(--console-surface);
+  color: var(--console-text);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+@media (max-width: 580px) {
+  .provider-status-actions { justify-content: flex-start; margin-inline-start: 0; }
+  .provider-status-pill { gap: 5px; font-size: 12px; padding-inline: 9px; }
+}
+.provider-status-pill svg { flex: none; color: var(--console-muted); }
+.provider-status-pill:hover, .provider-status-pill:focus-visible {
+  color: var(--console-strong);
+  background: var(--console-soft);
+  border-color: var(--console-muted);
+}
+.provider-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--console-muted); }
+[data-state="operational"] .provider-dot { background: #10b981; }
+[data-state="outage"] .provider-dot { background: #f43f5e; }
+[data-state="degraded"] .provider-dot { background: #e59a12; }
+[data-state="maintenance"] .provider-dot { background: var(--ui-primary); }
+[data-state="link"] .provider-dot { background: transparent; border: 1.5px solid var(--console-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .provider-status-pill { transition: background-color 160ms, color 160ms, border-color 160ms; }
+  .provider-status-pill svg { transition: transform 160ms; }
+  .provider-status-pill:hover svg { transform: translate(1px, -1px); }
+}
+
 .category-tab {
   display: inline-flex;
   align-items: center;

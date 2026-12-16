@@ -2,6 +2,8 @@ package handler
 
 import (
 	"database/sql"
+	"os"
+	"path/filepath"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
@@ -10,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesstatus"
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 
 	"github.com/google/wire"
@@ -222,9 +225,14 @@ func ProvideHandlers(
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
+	path := os.Getenv("SOURCES_OFFICIAL_STATUS_FILE")
+	if root := os.Getenv("DATA_DIR"); path == "" && root != "" {
+		path = filepath.Join(root, "official-status.json")
+	}
 	return &Handlers{
+		OfficialStatus:    sourcesstatus.NewManaged(db, path),
 		Notifications:     sourcesnotifications.New(db),
-		Tickets:           sourcestickets.New(db),
+		Tickets:           sourcestickets.New(db, backup),
 		Invoices:          sourcesinvoices.NewWithStorage(db, backup),
 		InvoiceCredits:    sourcescredits.New(db),
 		Auth:              authHandler,

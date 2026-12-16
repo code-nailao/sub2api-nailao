@@ -15,37 +15,33 @@
               : t('channelMonitorV2.admin.descriptionV2')
           }}
         </p>
-        <div class="mt-4 border-t border-gray-100 pt-4 dark:border-dark-700">
+        <div class="@container mt-4 border-t border-gray-100 pt-4 dark:border-dark-700">
           <div
-            class="tabs inline-flex w-full max-w-xl flex-wrap rounded-[var(--su-control-radius)] sm:w-auto"
+            class="tabs inline-flex w-full max-w-full overflow-x-auto rounded-[var(--su-control-radius)] sm:w-auto"
             role="tablist"
             :aria-label="t('channelMonitorV2.admin.tabAria')"
           >
             <button
+              v-for="tab in monitorTabs"
+              :key="tab.id"
               type="button"
               role="tab"
-              class="tab min-w-0 flex-1 whitespace-normal rounded-[var(--console-radius-inner)] motion-reduce:transition-none sm:flex-none"
-              :class="adminMonitorTab === 'v2' ? 'tab-active' : ''"
-              :aria-selected="adminMonitorTab === 'v2'"
-              @click="adminMonitorTab = 'v2'"
+              class="tab flex-auto whitespace-nowrap rounded-[var(--console-radius-inner)] px-2 motion-reduce:transition-none sm:flex-none sm:px-4"
+              :class="{ 'tab-active': adminMonitorTab === tab.id }"
+              :aria-label="tab.label"
+              :title="tab.label"
+              :aria-selected="adminMonitorTab === tab.id"
+              @click="$router.replace({ query: { ...route.query, tab: tab.id }, hash: route.hash })"
             >
-              {{ t('channelMonitorV2.admin.tabV2') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="tab min-w-0 flex-1 whitespace-normal rounded-[var(--console-radius-inner)] motion-reduce:transition-none sm:flex-none"
-              :class="adminMonitorTab === 'legacy' ? 'tab-active' : ''"
-              :aria-selected="adminMonitorTab === 'legacy'"
-              @click="adminMonitorTab = 'legacy'"
-            >
-              {{ isV1Mode ? t('channelMonitorV2.admin.tabV1Active') : t('channelMonitorV2.admin.tabV1History') }}
+              <span v-if="tab.short" class="@3xl:hidden">{{ tab.short }}</span>
+              <span :class="{ 'hidden @3xl:inline': tab.short }">{{ tab.label }}</span>
             </button>
           </div>
         </div>
       </header>
 
       <MonitorSettingsPanel v-if="adminMonitorTab === 'v2'" />
+      <AdminOfficialStatus v-else-if="adminMonitorTab === 'official'" />
 
       <TablePageLayout v-else>
       <template #filters>
@@ -181,7 +177,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { statusCopy } from '@/features/sources/official-status/officialStatus'
 import MonitorOrderDialog from '@/features/sources/monitor/MonitorOrderDialog.vue'
 import { loadMonitorOrder } from '@/features/sources/monitor/order'
 import { useI18n } from 'vue-i18n'
@@ -217,10 +215,21 @@ import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 import MonitorSettingsPanel from '@/features/channel-monitor-v2/MonitorSettingsPanel.vue'
 import { isChannelMonitorV1Mode } from '@/utils/featureFlags'
 
-const { t } = useI18n()
+const AdminOfficialStatus = defineAsyncComponent(() => import('@/features/sources/official-status/AdminOfficialStatus.vue'))
+const { t, locale } = useI18n()
+const route = useRoute()
 const appStore = useAppStore()
 const isV1Mode = computed(() => isChannelMonitorV1Mode())
-const adminMonitorTab = ref<'v2' | 'legacy'>(isChannelMonitorV1Mode() ? 'legacy' : 'v2')
+const monitorTabs = computed(() => [
+  { id: 'v2', short: 'V2', label: t('channelMonitorV2.admin.tabV2') },
+  { id: 'legacy', short: 'V1', label: t(isV1Mode.value ? 'channelMonitorV2.admin.tabV1Active' : 'channelMonitorV2.admin.tabV1History') },
+  { id: 'official', label: statusCopy[locale?.value.startsWith('zh') ? 'zh' : 'en'].title },
+])
+const adminMonitorTab = computed(() => {
+  const tab = route.query.tab
+  if (tab === 'official' || tab === 'legacy' || tab === 'v2') return tab
+  return isV1Mode.value ? 'legacy' : 'v2'
+})
 const {
   providerLabel,
   providerBadgeClass,

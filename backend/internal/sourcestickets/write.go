@@ -3,27 +3,59 @@ package sourcestickets
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 )
 
+type newTicket struct {
+	ticketFieldsInput
+	Title    string `json:"title"`
+	Category string `json:"category"`
+	Body     string `json:"body"`
+	ClientID string `json:"client_id,omitempty"`
+}
+
 func (h *Handler) create(c *gin.Context, a actor, _ int64) (any, error) {
-	var req struct {
-		Title    string `json:"title"`
-		Category string `json:"category"`
-		Body     string `json:"body"`
-	}
-	if !decode(c, &req) {
-		return nil, errInvalid
+	var req newTicket
+	files, err := decodeSubmission(c, &req)
+	if err != nil {
+		return nil, err
 	}
 	req.Title, req.Body = strings.TrimSpace(req.Title), strings.TrimSpace(req.Body)
 	req.Category = canonicalCategory(req.Category)
-	if !validCategory(req.Category) || !validText(req.Title, 60) || !validText(req.Body, 2000) {
+	if !validCategory(req.Category) || !req.normalize(req.Category) || !validText(req.Title, 60) || !validText(req.Body, 10000) {
 		return nil, errInvalid
 	}
 	ctx := c.Request.Context()
+	sub, err := newSubmission(0, req.ClientID, req, files)
+	if err != nil {
+		return nil, err
+	}
+	if result, err := sub.replay(ctx, h.db, a, 0); err != nil || result != nil {
+		return result, err
+	}
+	// Reject an exhausted quota before starting any object transfers. The
+	// locked check below remains authoritative for concurrent requests.
+	if len(files) > 0 {
+		var quota ticketQuota
+		if err := quota.scan(h.db.QueryRowContext(ctx, "SELECT "+quotaFields, a.id)); err != nil {
+			return nil, err
+		}
+		if quota.Limit > 0 && quota.Used >= quota.Limit {
+			if result, err := sub.replay(ctx, h.db, a, 0); err != nil || result != nil {
+				return result, err
+			}
+			return nil, errDailyLimit
+		}
+	}
+	return h.withImages(ctx, sub, files, func() (any, error) { return h.createTicket(ctx, a, req, sub) })
+}
+
+func (h *Handler) createTicket(ctx context.Context, a actor, req newTicket, sub *submission) (any, error) {
 	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
@@ -35,6 +67,9 @@ func (h *Handler) create(c *gin.Context, a actor, _ int64) (any, error) {
 		hashtextextended('sources_tickets:' || $1::text, 0))`, a.id); err != nil {
 		return nil, err
 	}
+	if result, err := sub.replay(ctx, tx, a, 0); err != nil || result != nil {
+		return result, err
+	}
 	var quota ticketQuota
 	var createdAt time.Time
 	if err := quota.scan(tx.QueryRowContext(ctx, "SELECT statement_timestamp(), "+quotaFields, a.id), &createdAt); err != nil {
@@ -43,23 +78,36 @@ func (h *Handler) create(c *gin.Context, a actor, _ int64) (any, error) {
 	if quota.Limit > 0 && quota.Used >= quota.Limit {
 		return nil, errDailyLimit
 	}
-	var t ticket
-	err = t.scan(tx.QueryRowContext(ctx, `INSERT INTO sources_tickets (user_id, title, category, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $4) RETURNING `+ticketFields+", user_unread", a.id, req.Title, req.Category, createdAt))
+	details, err := json.Marshal(req.ticketFieldsInput)
 	if err != nil {
 		return nil, err
 	}
-	if err := addMessage(ctx, tx, t.ID, a, req.Body, false); err != nil {
+	var t ticket
+	err = t.scan(tx.QueryRowContext(ctx, `INSERT INTO sources_tickets (user_id, title, category, created_at, updated_at, details)
+		VALUES ($1, $2, $3, $4, $4, $5) RETURNING `+ticketFields+", user_unread", a.id, req.Title, req.Category, createdAt, string(details)))
+	if err != nil {
+		return nil, err
+	}
+	if err := addMessage(ctx, tx, t.ID, a, req.Body, false, sub); err != nil {
 		return nil, err
 	}
 	return t, tx.Commit()
 }
 
-func addMessage(ctx context.Context, tx *sql.Tx, id int64, a actor, body string, internal bool) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO sources_ticket_messages
-		(ticket_id, author_id, is_staff, internal, body) VALUES ($1, $2, $3, $4, $5)`,
-		id, a.id, a.staff, internal, body)
-	return err
+func addMessage(ctx context.Context, tx *sql.Tx, id int64, a actor, body string, internal bool, sub *submission) error {
+	var tail any
+	if utf8.RuneCountInString(body) > 2000 {
+		chars := []rune(body)
+		body, tail = string(chars[:2000]), string(chars[2000:])
+	}
+	var messageID int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO sources_ticket_messages
+ (ticket_id, author_id, is_staff, internal, body, body_tail) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		id, a.id, a.staff, internal, body, tail).Scan(&messageID)
+	if err != nil {
+		return err
+	}
+	return sub.publish(ctx, tx, a, messageID)
 }
 
 type update struct {
@@ -83,18 +131,39 @@ func (h *Handler) reply(c *gin.Context, a actor, id int64) (any, error) {
 	var req struct {
 		Body     string `json:"body"`
 		Internal bool   `json:"internal"`
+		ClientID string `json:"client_id,omitempty"`
 	}
-	if !decode(c, &req) {
-		return nil, errInvalid
+	files, err := decodeSubmission(c, &req)
+	if err != nil {
+		return nil, err
 	}
 	if req.Internal && !a.staff {
 		return nil, errForbidden
 	}
-	body := strings.TrimSpace(req.Body)
-	if !validText(body, 2000) {
+	req.Body = strings.TrimSpace(req.Body)
+	if !validText(req.Body, 2000) || (req.Internal && len(files) > 0) {
 		return nil, errInvalid
 	}
-	return h.mutate(c.Request.Context(), a, id, change{body: body, internal: req.Internal})
+	sub, err := newSubmission(id, req.ClientID, req, files)
+	if err != nil {
+		return nil, err
+	}
+	ctx := c.Request.Context()
+	if sub != nil {
+		var status string
+		if err := h.db.QueryRowContext(ctx, "SELECT status"+visibleTickets+" AND t.id=$3", a.id, a.staff, id).Scan(&status); err != nil {
+			return nil, err
+		}
+		if result, err := sub.replay(ctx, h.db, a, id); err != nil || result != nil {
+			return result, err
+		}
+		if status == "closed" && !req.Internal {
+			return nil, errClosed
+		}
+	}
+	return h.withImages(ctx, sub, files, func() (any, error) {
+		return h.mutate(ctx, a, id, change{body: req.Body, internal: req.Internal, sub: sub})
+	})
 }
 
 func (h *Handler) read(c *gin.Context, a actor, id int64) (any, error) {
@@ -102,6 +171,7 @@ func (h *Handler) read(c *gin.Context, a actor, id int64) (any, error) {
 }
 
 type change struct {
+	sub *submission
 	update
 	body     string
 	internal bool
@@ -169,6 +239,9 @@ func (h *Handler) mutate(ctx context.Context, a actor, id int64, ch change) (any
 	if err != nil {
 		return nil, err
 	}
+	if result, err := ch.sub.replay(ctx, tx, a, id); err != nil || result != nil {
+		return result, err
+	}
 	if !ch.read && !ch.internal {
 		next := current
 		if err := next.apply(a, ch); err != nil {
@@ -186,7 +259,7 @@ func (h *Handler) mutate(ctx context.Context, a actor, id int64, ch change) (any
 		}
 	}
 	if ch.body != "" {
-		if err := addMessage(ctx, tx, id, a, ch.body, ch.internal); err != nil {
+		if err := addMessage(ctx, tx, id, a, ch.body, ch.internal, ch.sub); err != nil {
 			return nil, err
 		}
 	}
