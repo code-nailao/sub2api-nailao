@@ -7485,8 +7485,8 @@
         "dependency_security",
         "sources_ui_v2"
       ],
-      "sha256": "133f5c79613caa2009a0e81742d3b3079f5c42f291f27ed3c4c3077c9834ae85",
-      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Use Nuxt UI in Vue mode, the local Lucide bundle, Tailwind 4 and a separate gallery build while retaining the SPA toolchain."
+      "sha256": "c39f828bc35d6346e2d6da53045940e398abbf1515ee86c8181f9fa6371a84af",
+      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Use Nuxt UI in Vue mode, the local Lucide bundle, Tailwind 4 and a separate gallery build while retaining the SPA toolchain. Constrain Rollup, Picomatch and cross-spawn to compatible patched releases for the shared UI tooling."
     },
     {
       "path": "frontend/pnpm-lock.yaml",
@@ -7494,8 +7494,8 @@
         "dependency_security",
         "sources_ui_v2"
       ],
-      "sha256": "c799fd02fcd30303e73845dc36890cd010a5e9b3c1f5cfbd9890ab0469ed6f0d",
-      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Lock the UI, Vite adapter, Tailwind compiler and offline icon dependencies for repeatable frontend builds."
+      "sha256": "fa8c053f3b2fcba76976e4ee8a628cd279233a9383f4f79f7e2dd521e4dd0030",
+      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Lock the UI, Vite adapter, Tailwind compiler and offline icon dependencies for repeatable frontend builds. Resolve pinned transitive tool versions and matching Rollup native packages."
     },
     {
       "path": "backend/internal/handler/admin/sources_payment_method_policy.go",
