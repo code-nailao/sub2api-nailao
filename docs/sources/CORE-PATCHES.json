@@ -14204,7 +14204,7 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "342ce0f8b496c68dc0f65651188bdecab4b859781b41b3cfeb4a177224de1e5f",
+      "sha256": "c4b8a996725ab16563602faef2e8f5828f1930e489e0d34c89665a55f28cd2af",
       "reason": "Validate bounded PDF, XML and OFD structures before accepting invoice originals."
     },
     {
@@ -14212,7 +14212,7 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "014ce933b64c1092485ef3289dc67b2b10a791ba0e188c39a1e5d8ed8b432c44",
+      "sha256": "473df7ef5fa39cecdb21c6440423d5b1b6c346518122745589453aa288908528",
       "reason": "Test malformed and valid invoice formats, signatures, paths and expansion limits."
     },
     {

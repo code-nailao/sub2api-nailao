@@ -136,7 +136,7 @@ func validInvoiceXML(r io.Reader, ofdFiles map[string]bool) bool {
 			depth--
 		case xml.CharData:
 			if docRoot != nil {
-				docRoot.Write(v)
+				_, _ = docRoot.Write(v)
 			}
 			if depth == 0 && len(bytes.Trim(v, " \t\r\n")) != 0 {
 				return false

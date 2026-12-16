@@ -58,7 +58,7 @@ func TestValidateInvoiceXML(t *testing.T) {
 // Build real byte offsets for a one-page document. All fixture bytes are local.
 func invoiceTestPDF(stream, incremental bool) []byte {
 	var buf bytes.Buffer
-	buf.WriteString("%PDF-1.7\r\n%\xff\xff\xff\xff\r\n")
+	_, _ = buf.WriteString("%PDF-1.7\r\n%\xff\xff\xff\xff\r\n")
 	var offsets []int
 	for i, body := range []string{
 		"<</Type/Catalog/Pages 2 0 R>>",
@@ -70,25 +70,25 @@ func invoiceTestPDF(stream, incremental bool) []byte {
 	}
 	xref := buf.Len()
 	if stream {
-		buf.WriteString("4 0 obj\n<< /Type/XRef /Root 1 0 R /Size 5 /W [1 4 2] /Length 35 >>\nstream\n")
-		buf.Write([]byte{0, 0, 0, 0, 0, 255, 255})
+		_, _ = buf.WriteString("4 0 obj\n<< /Type/XRef /Root 1 0 R /Size 5 /W [1 4 2] /Length 35 >>\nstream\n")
+		_, _ = buf.Write([]byte{0, 0, 0, 0, 0, 255, 255})
 		for _, offset := range append(offsets, xref) {
-			buf.WriteByte(1)
-			buf.Write(binary.BigEndian.AppendUint32(nil, uint32(offset)))
-			buf.Write([]byte{0, 0})
+			_ = buf.WriteByte(1)
+			_, _ = buf.Write(binary.BigEndian.AppendUint32(nil, uint32(offset)))
+			_, _ = buf.Write([]byte{0, 0})
 		}
-		buf.WriteString("\nendstream\nendobj\n")
+		_, _ = buf.WriteString("\nendstream\nendobj\n")
 	} else {
-		buf.WriteString("xref\r\n0 4\r\n0000000000 65535 f\r\n")
+		_, _ = buf.WriteString("xref\r\n0 4\r\n0000000000 65535 f\r\n")
 		for _, offset := range offsets {
 			fmt.Fprintf(&buf, "%010d 00000 n\r\n", offset)
 		}
-		buf.WriteString("trailer\r\n<< /Root 1 0 R /Size 4 >>\r\n")
+		_, _ = buf.WriteString("trailer\r\n<< /Root 1 0 R /Size 4 >>\r\n")
 	}
 	fmt.Fprintf(&buf, "startxref\r\n%d\r\n%%%%EOF\r\n", xref)
 	if incremental {
 		updated := buf.Len()
-		buf.WriteString("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>\nendobj\n")
+		_, _ = buf.WriteString("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>\nendobj\n")
 		last := buf.Len()
 		fmt.Fprintf(&buf, "xref\n3 1\n%010d 00000 n \ntrailer\n<</Size 4/Prev %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n", updated, xref, last)
 	}
@@ -110,11 +110,11 @@ func TestValidateInvoicePDFCompressedIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pdf bytes.Buffer
-	pdf.Write(header)
+	_, _ = pdf.Write(header)
 	fmt.Fprintf(&pdf, "/Filter/FlateDecode/Length %d >>\nstream\n", compressed.Len())
-	pdf.Write(compressed.Bytes())
+	_, _ = pdf.Write(compressed.Bytes())
 	last := pdf.Len() - 1
-	pdf.Write(rest[35:])
+	_, _ = pdf.Write(rest[35:])
 	checkInvoiceFile(t, "invoice.pdf", pdf.Bytes(), "pdf")
 	pdf.Bytes()[last] ^= 1
 	checkInvoiceFile(t, "invoice.pdf", pdf.Bytes(), "")
