@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import zh from '@/i18n/locales/zh/core'
 import en from '@/i18n/locales/en/core'
 import type { NotificationItem } from '@/api/notifications'
-import { invoicesAPI } from '@/api/invoices'
+import { invoicesAPI, type Invoice } from '@/api/invoices'
 import { useAnnouncementStore } from '@/stores/announcements'
 import AnnouncementBell from '../AnnouncementBell.vue'
 
@@ -21,7 +21,7 @@ vi.mock('@/api/client', () => ({ default: client }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/adminCompliance', () => ({ useAdminComplianceStore: () => compliance }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
-vi.mock('@/utils/format', () => ({ formatRelativeTime: () => 'now', formatRelativeWithDateTime: () => 'now' }))
+vi.mock('@/utils/format', () => ({ formatRelativeTime: () => 'now', formatRelativeWithDateTime: () => 'now', formatDateTimeToMinute: () => 'now', formatCurrency: (n: number) => String(n) }))
 
 const date = new Date(0).toISOString()
 const notice = {
@@ -153,10 +153,7 @@ describe('message center', () => {
   it.each([
     ['ticket_new', 'admin', '/admin/tickets/7'],
     ['ticket_reply', 'admin', '/admin/tickets/7'],
-    ['ticket_response', 'user', '/tickets/7'],
-    ['invoice_new', 'admin', '/admin/orders/invoices?invoice=7'],
-    ['invoice_ready', 'admin', '/invoices/records?invoice=7'],
-    ['invoice_rejected', 'user', '/invoices/records?invoice=7']
+    ['ticket_response', 'user', '/tickets/7']
   ] as const)('opens %s in the intended area and marks just that notification', async (kind, role, path) => {
     auth.user.role = role
     compliance.initialized = true
@@ -169,6 +166,75 @@ describe('message center', () => {
     const base = role === 'admin' ? '/admin/notifications' : '/notifications'
     expect(client.post).toHaveBeenCalledWith(`${base}/read`, { ids: ['event'] }, expect.anything())
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['invoice_new', 'admin', 'pending'],
+    ['invoice_ready', 'admin', 'issued'],
+    ['invoice_rejected', 'user', 'rejected']
+  ] as const)('keeps the same notification dialog and route for %s', async (kind, role, status) => {
+    auth.user.role = role
+    compliance.initialized = true
+    rows = [row(kind)]
+    const router = await render()
+    const detail: Invoice = {
+      id: 7, status, email: '', number: '', note: '', amount_cents: 200, order_ids: [1],
+      reason: status === 'rejected' ? '请核对抬头' : '', created_at: date,
+      header: { id: 1, name: '测试', kind: 'person', email: '', tax: '', address: '', phone: '', bank: '', account: '', is_default: true }
+    }
+    let finish!: (value: Invoice) => void
+    const read = vi.spyOn(invoicesAPI, 'record').mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    await open()
+    const dialog = wrapper.get('[role=dialog]').element
+    const target = panel().get<HTMLButtonElement>('.message-open')
+    target.element.focus()
+    await target.trigger('click')
+    await target.trigger('click')
+    expect(read).toHaveBeenCalledOnce()
+    expect(read).toHaveBeenCalledWith(7, kind === 'invoice_new', expect.anything())
+    expect(target.attributes('aria-busy')).toBe('true')
+    expect(client.post).not.toHaveBeenCalled()
+    expect(wrapper.get('[role=dialog]').element).toBe(dialog)
+    finish(detail)
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(wrapper.get('[role=dialog]').element).toBe(dialog)
+    expect(wrapper.get('.invoice-dialog dl').text()).toContain('测试')
+    expect(wrapper.find('#invoice-decision').exists()).toBe(status === 'pending')
+    expect(client.post).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    await wrapper.get('.message-back').trigger('click')
+    expect(wrapper.get('[role=dialog]').element).toBe(dialog)
+    expect(panel().get('.message-open').element).toBe(target.element)
+    expect(document.activeElement).toBe(target.element)
+    expect(client.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels a pending detail when switching tabs without reading or reloading', async () => {
+    rows = [row('invoice_rejected')]
+    const router = await render()
+    const read = vi.spyOn(invoicesAPI, 'record').mockImplementation(() => new Promise(() => {}))
+    await open()
+    await panel().get('.message-open').trigger('click')
+    await tabs()[0].trigger('click')
+    expect(read.mock.calls[0][2].aborted).toBe(true)
+    await tabs()[1].trigger('click')
+    expect(client.get).toHaveBeenCalledTimes(2)
+    expect(client.post).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('leaves the list visible and unread on a failed invoice request', async () => {
+    rows = [row('invoice_rejected')]
+    await render()
+    vi.spyOn(invoicesAPI, 'record').mockRejectedValue(new Error('offline'))
+    await open()
+    await panel().get('.message-open').trigger('click')
+    await flushPromises()
+    expect(app.showError).toHaveBeenCalledOnce()
+    expect(client.post).not.toHaveBeenCalled()
+    expect(panel().get('.message-open').attributes('aria-busy')).toBeUndefined()
+    expect(wrapper.find('.invoice-dialog').exists()).toBe(false)
   })
 
   it('downloads the personal invoice directly even for an admin without opening the record', async () => {

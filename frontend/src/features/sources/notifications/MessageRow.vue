@@ -7,12 +7,13 @@ import { formatRelativeTime, formatRelativeWithDateTime } from '@/utils/format'
 const props = defineProps<{
   title: string
   icon: 'bell' | 'chat' | 'document'
+  opening?: boolean
   target?: number
   date: string
   unread: boolean
   busy: boolean
 }>()
-defineEmits<{ open: []; read: [] }>()
+defineEmits<{ open: [origin: HTMLElement]; read: [] }>()
 const { t } = useI18n()
 const openButton = ref<HTMLButtonElement>()
 const readButton = ref<HTMLButtonElement>()
@@ -23,7 +24,7 @@ watch(() => props.unread, unread => {
 
 <template>
   <li class="message-row flex items-center gap-1 px-3 sm:px-5">
-    <button ref="openButton" type="button" class="message-open flex min-w-0 flex-1 items-center gap-3 py-3.5 text-left" @click="$emit('open')">
+    <button ref="openButton" type="button" class="message-open aria-busy:cursor-progress flex min-w-0 flex-1 items-center gap-3 py-3.5 text-left" :aria-busy="opening || undefined" @click="$emit('open', $event.currentTarget as HTMLElement)">
       <span class="relative grid size-8 shrink-0 place-items-center rounded-full bg-muted text-muted">
         <Icon :name="icon" size="sm" aria-hidden="true" />
         <span v-if="unread" class="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-default"></span>

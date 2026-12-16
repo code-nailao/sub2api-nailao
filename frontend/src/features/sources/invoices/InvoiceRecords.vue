@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useEventBus } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
-import { invoiceFileFormat, invoicesAPI, type Invoice } from '@/api/invoices'
+import { invoicesAPI, type Invoice } from '@/api/invoices'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
-import Input from '@/components/common/Input.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import InvoiceDownload from './InvoiceDownload.vue'
-import InvoiceFiles from './InvoiceFiles.vue'
+import InvoiceDetail from './InvoiceDetail.vue'
 import InvoiceListState from './InvoiceListState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
@@ -28,52 +28,14 @@ const { page, pageSize, search, find, filter, items, total, loading, failed, rea
   useInvoicePage<Invoice, Invoice['status'] | ''>(props.admin ? 'pending' : '', (query, status) =>
     invoicesAPI.records({ ...query, status }, props.admin))
 
+// An administrator can now process an application directly from the bell.
+if (props.admin) useEventBus<number>('sources-invoice-reviewed').on(() => { void refresh() })
+
 const record = shallowRef<Invoice>()
-const pending = computed(() => props.admin && record.value?.status === 'pending')
-const editable = computed(() => pending.value || (props.admin && record.value?.status === 'issued'))
-const files = shallowRef<File[]>([])
-const fileError = ref('')
-const saveError = ref('')
-const confirmed = ref(false)
-const replacements = computed(() => (record.value?.attachments ?? [])
-  .filter(current => files.value.some(file => invoiceFileFormat(file) === current.format))
-  .map(current => current.format.toUpperCase()))
-watch(files, () => { confirmed.value = false }, { flush: 'sync' })
-const reject = ref(false)
-const number = ref('')
-const reason = ref('')
-const busy = ref(false)
-const canSubmit = computed(() => {
-  if (!editable.value || busy.value || saveError.value === 'conflict') return false
-  if (reject.value) return pending.value && !!reason.value.trim()
-  return !!number.value.trim() && !fileError.value && (pending.value || files.value.length > 0)
-    && (!replacements.value.length || confirmed.value)
-})
-const submitLabel = computed(() => {
-  if (reject.value) return 'confirmReject'
-  if (busy.value && files.value.length) return 'uploading'
-  if (pending.value) return files.value.length ? 'issueWithFiles' : 'numberOnly'
-  return replacements.value.length ? 'replaceFiles' : 'addFiles'
-})
-const fields = computed(() => {
-  const r = record.value
-  if (!r) return []
-  const h = r.header
-  return [
-    ['created', formatDateTimeToMinute(r.created_at, locale.value)], ['name', h.name], ['kind', copyText(h.kind)],
-    ['tax', h.tax], ['address', h.address], ['phone', h.phone], ['bank', h.bank], ['account', h.account],
-    ['email', r.email], ['note', r.note], ['orderIds', r.order_ids.join(', ')], ['number', r.number], ['reason', r.reason]
-  ].filter(([, value]) => value)
-})
+const detail = ref<InstanceType<typeof InvoiceDetail>>()
 
 function open(row: Invoice) {
   record.value = row
-  reject.value = false
-  files.value = []
-  fileError.value = ''
-  saveError.value = ''
-  number.value = row.number || ''
-  reason.value = ''
 }
 
 // A notification can point outside the current page or active status filter.
@@ -97,45 +59,9 @@ watch(() => route.query.invoice, async (raw, _, onCleanup) => {
   }
 }, { immediate: true })
 
-function close() {
-  if (busy.value) return
+function close(reload: boolean) {
   record.value = undefined
-  files.value = []
-  if (saveError.value === 'conflict') void refresh()
-}
-
-async function decide() {
-  const row = record.value
-  if (!row || !canSubmit.value) return
-  if (!reject.value && [...number.value.trim()].length > 64) {
-    app.showError(copyText('tooLong', { count: 64 }))
-    return
-  }
-  const upload = !reject.value && files.value.length > 0
-  busy.value = true
-  saveError.value = ''
-  try {
-    if (upload) {
-      await invoicesAPI.uploadAttachments(row, number.value, files.value)
-    } else {
-      await invoicesAPI.decide(row.id, reject.value
-        ? { status: 'rejected', reason: reason.value.trim(), number: '' }
-        : { status: 'issued', number: number.value.trim(), reason: '' })
-    }
-    record.value = undefined
-    files.value = []
-    app.showSuccess(copyText(upload ? 'uploaded' : 'updated'))
-    await refresh()
-  } catch (error) {
-    const status = (error as { status?: number })?.status
-    if (status === 409) saveError.value = 'conflict'
-    else if (status === 401) saveError.value = 'sessionExpired'
-    else if (upload && (status === 400 || status === 413)) saveError.value = 'invalidFiles'
-    else if (upload && status === 503) saveError.value = 'fileUnavailable'
-    else saveError.value = upload ? 'uploadError' : 'saveError'
-  } finally {
-    busy.value = false
-  }
+  if (reload) void refresh()
 }
 </script>
 
@@ -187,59 +113,8 @@ async function decide() {
       :title="copyText('noRecords')" @retry="refresh" />
     <Pagination v-if="total && !failed" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
-  <BaseDialog :show="!!record" :title="copyText('detailTitle')" body-class="invoice-dialog" @close="close">
-    <div v-if="record" class="space-y-4 text-sm">
-      <div class="flex items-center justify-between gap-2 border-b border-default pb-3">
-        <span>#{{ record.id }}</span>
-        <span class="iv-state" :class="'iv-' + record.status">{{ copyText(record.status) }}</span>
-        <strong class="ml-auto text-lg tabular-nums text-highlighted">{{ money(record.amount_cents) }}</strong>
-      </div>
-      <InvoiceFiles v-if="!admin && record.status === 'issued'" :invoice="record" :admin="false" />
-      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2">
-        <template v-for="[key, value] in fields" :key="key">
-          <dt class="text-muted">{{ copyText(key) }}</dt>
-          <dd class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ value }}</dd>
-        </template>
-      </dl>
-      <form v-if="editable" id="invoice-decision" class="space-y-3 border-t border-default pt-4" @submit.prevent="decide">
-        <label v-if="reject" class="block">
-          <span class="input-label">{{ copyText('reason') }}</span>
-          <textarea v-model="reason" :disabled="busy" class="input block" rows="3" maxlength="160" required></textarea>
-        </label>
-        <template v-else>
-          <Input v-if="pending" v-model="number" :label="copyText('number')" :disabled="busy" required
-            autocomplete="off" @keydown.enter.prevent />
-          <InvoiceFiles v-model="files" v-model:error="fileError" :invoice="record" :admin="admin"
-            :disabled="busy || saveError === 'conflict'" />
-          <div class="iv-file-hint">
-            <p v-if="fileError" role="alert" class="flex w-full items-center justify-between gap-2 text-error">
-              {{ copyText(fileError) }}
-              <button type="button" class="iv-link shrink-0" @click="fileError = ''">{{ copyText('dismiss') }}</button>
-            </p>
-            <label v-else-if="replacements.length" class="flex cursor-pointer items-center gap-2 text-default">
-              <input v-model="confirmed" type="checkbox" :disabled="busy" />
-              {{ copyText('confirmReplace', { formats: replacements.join(' / ') }) }}
-            </label>
-            <p v-else>{{ copyText(pending ? 'offline' : 'keepFiles') }}</p>
-          </div>
-        </template>
-      </form>
-    </div>
-    <template v-if="editable" #footer>
-      <div class="w-full">
-        <p v-if="saveError" role="alert" class="mb-2 text-xs leading-5 text-error">{{ copyText(saveError) }}</p>
-        <div class="flex items-center justify-between gap-2">
-          <button v-if="pending" type="button" class="btn btn-secondary" :disabled="busy || saveError === 'conflict'"
-            @click="reject = !reject; saveError = ''">
-            {{ copyText(reject ? 'back' : 'reject') }}
-          </button>
-          <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="close">{{ copyText('cancel') }}</button>
-          <button type="submit" form="invoice-decision" class="btn iv-submit" :class="reject ? 'btn-danger' : 'btn-primary'"
-            :disabled="!canSubmit" :aria-busy="busy">
-            {{ copyText(submitLabel) }}
-          </button>
-        </div>
-      </div>
-    </template>
+  <BaseDialog :show="!!record" :title="copyText('detailTitle')" body-class="flex flex-col p-0 sm:p-0"
+    @close="detail?.close()">
+    <InvoiceDetail v-if="record" :key="record.id" ref="detail" :record="record" :admin="admin" @close="close" />
   </BaseDialog>
 </template>

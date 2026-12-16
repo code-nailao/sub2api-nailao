@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, shallowRef, useId } from 'vue'
+import { useEventBus } from '@vueuse/core'
+import { invoicesAPI, type Invoice } from '@/api/invoices'
+import type InvoiceDetail from '../invoices/InvoiceDetail.vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import DOMPurify from 'dompurify'
@@ -40,19 +43,62 @@ const content = computed(() => DOMPurify.sanitize(marked.parse(selected.value?.c
   async: false, breaks: true, gfm: true
 })))
 
+// Keep the bell dialog and the scrollable lists mounted while reading an invoice.
+const receipt = shallowRef<{ invoice: Invoice, admin: boolean, view: typeof InvoiceDetail }>()
+const detail = ref<InstanceType<typeof InvoiceDetail>>()
+const backButton = ref<HTMLButtonElement>()
+const invoiceUpdates = useEventBus<number>('sources-invoice-reviewed')
+const opening = ref('')
+let request: AbortController | undefined
+let opener: HTMLElement | null = null
+
+function cancelRequest() {
+  request?.abort()
+  request = undefined
+  opening.value = ''
+}
+onScopeDispose(cancelRequest)
+
+function close() {
+  if (detail.value?.busy) return
+  cancelRequest()
+  opener = null
+  opened.value = false
+}
+
+function backToList(refresh: boolean) {
+  if (refresh && receipt.value) {
+    invoiceUpdates.emit(receipt.value.invoice.id)
+    void load()
+  }
+  receipt.value = undefined
+  nextTick(() => {
+    const target = opener?.isConnected ? opener : document.getElementById(id + '-notifications')
+    target?.focus({ preventScroll: true })
+    opener = null
+  })
+}
+
 function open() {
+  receipt.value = undefined
   opened.value = true
   active.value = unread.value ? 'notifications' : 'announcements'
   void load()
   if (!announcements.loading && !reading.value) void announcements.fetchAnnouncements(true)
 }
 
+function selectTab(tab: Tab) {
+  if (active.value === tab) return
+  cancelRequest()
+  active.value = tab
+}
+
 function switchTab(event: KeyboardEvent) {
   const key = event.key
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
   event.preventDefault()
-  if (key === 'Home' || key === 'End') active.value = key === 'Home' ? tabs[0] : tabs[1]
-  else active.value = active.value === tabs[0] ? tabs[1] : tabs[0]
+  if (key === 'Home' || key === 'End') selectTab(key === 'Home' ? tabs[0] : tabs[1])
+  else selectTab(active.value === tabs[0] ? tabs[1] : tabs[0])
   document.getElementById(`${id}-${active.value}`)?.focus({ preventScroll: true })
 }
 
@@ -62,10 +108,47 @@ async function readNotification(item?: NotificationItem, silent = false) {
   if (result && !silent) app.showSuccess(copyText(item ? 'marked' : 'allMarked'))
 }
 
-function visit(item: NotificationItem) {
-  if (item.unread) void readNotification(item, true)
-  opened.value = false
-  void router.push(notificationPath(item))
+async function visit(item: NotificationItem, origin: HTMLElement) {
+  if (opening.value === item.id) return
+  cancelRequest()
+  const controller = new AbortController()
+  request = controller
+  opening.value = item.id
+  try {
+    if (item.kind.startsWith('invoice_')) {
+      const admin = item.kind === 'invoice_new'
+      if ((admin && props.scope !== 'admin') || app.cachedPublicSettings?.payment_enabled === false) {
+        app.showError(copyText('detailError'))
+        return
+      }
+      const [invoice, view] = await Promise.all([
+        invoicesAPI.record(item.target_id, admin, controller.signal),
+        import('../invoices/InvoiceDetail.vue')
+      ])
+      if (controller.signal.aborted) return
+      if (!invoice) {
+        app.showError(copyText('detailError'))
+        return
+      }
+      opener = origin
+      receipt.value = { invoice, admin, view: view.default }
+      nextTick(() => backButton.value?.focus({ preventScroll: true }))
+    } else {
+      // Let the router load the thread component under the current overlay.
+      const path = notificationPath(item)
+      if (router.currentRoute.value.path !== path) await router.push(path)
+      if (controller.signal.aborted || router.currentRoute.value.path !== path) return
+      opened.value = false
+    }
+    if (item.unread) void readNotification(item, true)
+  } catch {
+    if (!controller.signal.aborted) app.showError(copyText('detailError'))
+  } finally {
+    if (request === controller) {
+      request = undefined
+      opening.value = ''
+    }
+  }
 }
 
 function openAnnouncement(item: UserAnnouncement) {
@@ -107,13 +190,24 @@ async function readAnnouncement(item?: UserAnnouncement, silent = false) {
   </button>
 
   <BaseDialog :show="opened" :title="copyText('title')" :z-index="100" close-on-click-outside
-    body-class="p-0 sm:p-0" @close="opened = false">
-    <div class="message-center flex flex-col">
+    body-class="p-0 sm:p-0" @close="close">
+    <div v-if="receipt" class="message-center flex flex-col">
+      <div class="flex h-12 shrink-0 items-center border-b border-default px-4 sm:px-6">
+        <button ref="backButton" type="button" class="message-back inline-flex h-9 items-center gap-2 text-sm text-toned hover:text-highlighted"
+          :disabled="detail?.busy" @click="detail?.close()">
+          <Icon name="arrowLeft" size="sm" aria-hidden="true" />
+          {{ copyText('notifications') }}
+        </button>
+      </div>
+      <component :is="receipt.view" ref="detail" class="flex-1" :record="receipt.invoice" :admin="receipt.admin"
+        @close="backToList" />
+    </div>
+    <div v-show="!receipt" class="message-center flex flex-col">
       <div class="flex shrink-0 items-center justify-between gap-2 border-b border-default px-4 max-[380px]:px-2 sm:px-6">
         <div role="tablist" :aria-label="copyText('title')" class="flex gap-4 max-[380px]:gap-2" @keydown="switchTab">
           <button v-for="tab in tabs" :id="`${id}-${tab}`" :key="tab" type="button" role="tab"
             class="message-tab" :aria-controls="`${id}-${tab}-panel`" :aria-selected="active === tab"
-            :tabindex="active === tab ? 0 : -1" @click="active = tab">
+            :tabindex="active === tab ? 0 : -1" @click="selectTab(tab)">
             {{ copyText(tab) }}
             <span class="message-count" :aria-label="copyText('unread', { count: counts[tab] })">{{ counts[tab] > 99 ? '99+' : counts[tab] }}</span>
           </button>
@@ -132,7 +226,7 @@ async function readAnnouncement(item?: UserAnnouncement, silent = false) {
         <ul v-if="items.length">
           <MessageRow v-for="item in items" :key="item.id" :unread="item.unread" :busy="writing || loading"
             :icon="item.kind.startsWith('ticket_') ? 'chat' : 'document'" :date="item.created_at"
-            :target="item.target_id" :title="copyText(item.kind)" @open="visit(item)" @read="readNotification(item)">
+            :target="item.target_id" :title="copyText(item.kind)" :opening="opening === item.id" @open="visit(item, $event)" @read="readNotification(item)">
             <InvoiceDownload v-if="item.kind === 'invoice_ready' && item.attachment"
               :invoice="{ id: item.target_id, status: 'issued', attachments: [item.attachment] }" :admin="false"
               class="message-download" @click="item.unread && readNotification(item, true)" />
@@ -142,7 +236,7 @@ async function readAnnouncement(item?: UserAnnouncement, silent = false) {
           {{ copyText('failed') }}
           <button type="button" class="btn btn-secondary btn-sm" @click="loadMore">{{ copyText('retry') }}</button>
         </div>
-        <div v-else-if="loading && !items.length" class="message-state"><LoadingSpinner size="sm" /></div>
+        <div v-else-if="loading && !items.length" class="message-state message-loading"><LoadingSpinner size="sm" /></div>
         <div v-else-if="!items.length" class="message-state" role="status">
           <Icon name="inbox" size="lg" aria-hidden="true" />{{ copyText('empty') }}
         </div>
@@ -160,7 +254,7 @@ async function readAnnouncement(item?: UserAnnouncement, silent = false) {
             :busy="reading || announcements.loading" icon="bell" :date="item.created_at" :title="item.title"
             @open="openAnnouncement(item)" @read="readAnnouncement(item)" />
         </ul>
-        <div v-else-if="announcements.loading" class="message-state"><LoadingSpinner size="sm" /></div>
+        <div v-else-if="announcements.loading" class="message-state message-loading"><LoadingSpinner size="sm" /></div>
         <div v-else class="message-state" role="status">
           <Icon name="inbox" size="lg" aria-hidden="true" />{{ t('announcements.empty') }}
         </div>
@@ -220,6 +314,10 @@ async function readAnnouncement(item?: UserAnnouncement, silent = false) {
   color: var(--ui-text-muted);
   font-size: 13px;
 }
+/* The dialog is teleported outside the console skeleton styles.
+   Delay the spinner only, never the result. */
+.message-loading { animation: show-loading 0s 200ms backwards; }
+@keyframes show-loading { from { visibility: hidden; } }
 ul + .message-state { min-height: 108px; }
 .message-download {
   display: inline-flex;
@@ -241,7 +339,5 @@ ul + .message-state { min-height: 108px; }
 .message-center button:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {
   .message-tab { transition: border-color .16s, color .16s; }
-  .message-panel { animation: messages-in .16s ease-out; }
 }
-@keyframes messages-in { from { opacity: .65; } }
 </style>

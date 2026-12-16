@@ -13913,10 +13913,11 @@
     {
       "path": "frontend/src/features/sources/invoices/InvoiceRecords.vue",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "sources_notifications"
       ],
-      "sha256": "9850f13293b426b959b58357c51253cc1b55e6e0374d256baf980703672b1975",
-      "reason": "Console invoices: review application history and record administrative decisions. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Review and update attached originals and open the exact invoice linked by a notification."
+      "sha256": "1ac8f56dd04223b5e87da341fa030f2a4d29db293a4fa8b6ca71a94b85b57afd",
+      "reason": "Console invoices: review application history and record administrative decisions. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Review and update attached originals and open the exact invoice linked by a notification. Use the shared invoice detail and refresh an open administrative list only after a review or conflict."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicesView.spec.ts",
@@ -14147,8 +14148,8 @@
       "features": [
         "sources_notifications"
       ],
-      "sha256": "8b1a532eb69d2dfea738543ae129b9ecfd3801aa9725c76dea96fdb49feb6076",
-      "reason": "Cover read state, focus, separate tabs, role changes and notification links."
+      "sha256": "21449d140ec0132e3004c9310a099b0fd3e9396ce47acfc5524d95edd41e9fe3",
+      "reason": "Cover read state, focus, separate tabs, role changes and notification links. Verify navigation for tickets, in-place invoice reads for both roles, single requests, retained focus, cancellation and error handling."
     },
     {
       "path": "backend/internal/service/sources_invoice_storage.go",
@@ -14307,24 +14308,24 @@
       "features": [
         "sources_notifications"
       ],
-      "sha256": "5a19d9e5c527427e2233c09ab850c9c969e7a2935a948b103e4cb6f00ab37fbf",
-      "reason": "Keep site announcements first and personal messages separate in one centered dialog."
+      "sha256": "3e38f8d71898900f505d26c492253287ede3e578d60f3a1799af509714db5153",
+      "reason": "Keep site announcements first and personal messages separate in one centered dialog. Keep one dialog and scrollable message list mounted, load the exact invoice on demand and cancel pending reads on dismissal or tab changes."
     },
     {
       "path": "frontend/src/features/sources/notifications/MessageRow.vue",
       "features": [
         "sources_notifications"
       ],
-      "sha256": "13591e4b56b373c5b531621f81d246f515fb9e80ff7f314ce93cef01be2fe4ec",
-      "reason": "Display event time, type and an accessible read control without revealing private message bodies."
+      "sha256": "011281c3c0185a69730f8800ebe5d7085d1a582d1057de4f066bab1d6aeffd16",
+      "reason": "Display event time, type and an accessible read control without revealing private message bodies. Pass the opening button for focus restoration and expose busy state without changing row dimensions."
     },
     {
       "path": "frontend/src/features/sources/notifications/messages.ts",
       "features": [
         "sources_notifications"
       ],
-      "sha256": "729b60be47afaeb82373ffa931aa8f212a871e053f6e0fc33677a9cea4e802be",
-      "reason": "Localize the notification dialog and its two independent sections."
+      "sha256": "400a58aa1fd63e4c4b606619743b58f44f1eebca3daa1ff0dadd11b8efc658fe",
+      "reason": "Localize the notification dialog and its two independent sections. Localize detail load failures without replacing the notification list."
     },
     {
       "path": "frontend/src/features/sources/notifications/useNotifications.ts",
@@ -14333,6 +14334,15 @@
       ],
       "sha256": "30dcb805c8d280ad8b19507c4d5bcc97f220da69c9eddd899f5098506df09c6b",
       "reason": "Refresh unread counts only for visible tabs and ignore responses invalidated by session and read changes."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceDetail.vue",
+      "features": [
+        "sources_invoices",
+        "sources_notifications"
+      ],
+      "sha256": "322f197beeea0ad28afd960284f030702a2928c08e8160f5fafffca1f47c4dee",
+      "reason": "Share invoice details, file controls and offline review between the invoice view and the existing notification dialog."
     }
   ],
   "scope": [
