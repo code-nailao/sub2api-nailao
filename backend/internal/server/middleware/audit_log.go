@@ -198,7 +198,9 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 		// 只读取脱敏解析上限内的字节，超出部分与已读部分拼接回填，
 		// 避免大体积导入请求被完整复制进内存两次。
 		var bodyRedacted string
-		if _, omit := auditBodyOmittedRoutes[routeKey]; omit {
+		if privateConsolePayload(c.FullPath()) {
+			bodyRedacted = "<private console body omitted>"
+		} else if _, omit := auditBodyOmittedRoutes[routeKey]; omit {
 			bodyRedacted = "<credential-bearing body omitted>"
 		} else if c.Request.Body != nil && c.Request.Method != "GET" {
 			orig := c.Request.Body
@@ -293,7 +295,7 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 			}
 			extra["params"] = params
 		}
-		if q := service.RedactAuditQuery(c.Request.URL.RawQuery); q != "" {
+		if q := service.RedactAuditQuery(c.Request.URL.RawQuery); q != "" && !privateConsolePayload(c.FullPath()) {
 			extra["query"] = q
 		}
 		if len(extra) > 0 {
@@ -359,4 +361,13 @@ func deriveAuditAction(method, fullPath string) string {
 		return verb
 	}
 	return strings.Join(parts, ".") + "." + verb
+}
+
+// Audit who acted on which record, without duplicating conversations,
+// billing details or search terms in the administrative log.
+func privateConsolePayload(route string) bool {
+	route = strings.TrimPrefix(route, "/api/v1/")
+	route = strings.TrimPrefix(route, "admin/")
+	segment, _, _ := strings.Cut(route, "/")
+	return segment == "invoices" || segment == "tickets"
 }

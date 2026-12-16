@@ -35,6 +35,17 @@ describe('user console navigation', () => {
 })
 
 describe('customer billing order', () => {
+  it('places invoices after previously ranked orders until explicitly moved, without changing the saved order', () => {
+    const visible = ['/orders', '/redeem', '/invoices', '/tickets'].map(path => ({ path }))
+    const billing = ['/orders', '/redeem']
+    const ordered = (personal: string[]) => userSections(visible, [], origin, undefined, {
+      items: { billing, personal },
+    }).map(section => section.items.map(item => item.path))
+    expect(ordered([])).toEqual([['/orders', '/invoices', '/redeem'], ['/tickets']])
+    expect(ordered(['/tickets', '/invoices'])).toEqual([billing, ['/tickets', '/invoices']])
+    expect(billing).toEqual(['/orders', '/redeem'])
+  })
+
   const items = ['/orders', '/purchase', '/redeem', '/custom/vouchers'].map(path => ({ path }))
   const billing = (saved?: string[]) => userSections(items, examples, origin, saved)[0].items.map(item => item.path)
   it('uses the requested default, and accepts all four reordered slots including custom purchases', () => {

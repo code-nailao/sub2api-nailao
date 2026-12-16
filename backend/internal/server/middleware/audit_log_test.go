@@ -252,3 +252,15 @@ func TestWalletQueryCredentialBodiesAreOmittedFromAudit(t *testing.T) {
 		require.NotContains(t, entry.RequestBody, "query-key-audit-canary")
 	}
 }
+
+func TestPrivateConsolePayload(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/api/v1/invoices/headers/:id": true, "/api/v1/admin/invoices/credits": true,
+		"/api/v1/tickets": true, "/api/v1/admin/tickets/:id/messages": true,
+		"/api/v1/admin/tickets-configuration": false, "/api/v1/admin/orders": false,
+	} {
+		if privateConsolePayload(path) != want {
+			t.Errorf("unexpected audit body policy on %s", path)
+		}
+	}
+}

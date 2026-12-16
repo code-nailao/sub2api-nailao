@@ -1,10 +1,15 @@
 package handler
 
 import (
+	"database/sql"
+
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
+	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 
 	"github.com/google/wire"
 )
@@ -187,6 +192,7 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
+	db *sql.DB,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
@@ -215,6 +221,9 @@ func ProvideHandlers(
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
 	return &Handlers{
+		Tickets:           sourcestickets.New(db),
+		Invoices:          sourcesinvoices.New(db),
+		InvoiceCredits:    sourcescredits.New(db),
 		Auth:              authHandler,
 		User:              userHandler,
 		MCPOAuth:          mcpOAuthHandler,

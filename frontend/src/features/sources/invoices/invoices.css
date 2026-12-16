@@ -1,0 +1,211 @@
+/* Reserve the viewport gutter through filtering, empty states and dialog scroll locks. */
+html:has(.invoice-workspace) { scrollbar-gutter: stable; }
+.invoice-workspace {
+  container: invoices / inline-size;
+  max-width: 1120px;
+  margin-inline: auto;
+  font-size: 14px;
+  color: var(--ui-text);
+}
+.modal-content:has(.invoice-dialog) {
+  transform: none;
+  transition: none;
+  opacity: 1;
+}
+.invoice-dialog { scrollbar-gutter: stable; }
+:is(.invoice-workspace, .invoice-dialog) input:is([type="checkbox"], [type="radio"]) {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+:is(.invoice-workspace, .invoice-dialog) input:disabled { cursor: not-allowed; }
+.iv-nav, .iv-tools, .iv-header-row, .iv-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.iv-nav {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--ui-border);
+  margin-bottom: 20px;
+  white-space: nowrap;
+  color: var(--ui-text-muted);
+}
+.iv-nav nav a {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  font-weight: 500;
+}
+.iv-nav a:hover { color: var(--ui-text-highlighted); }
+.iv-nav a.active { color: var(--ui-text-highlighted); border-color: var(--ui-primary); }
+.iv-nav button, .iv-hint { font-size: 13px; }
+.iv-tools { margin-bottom: 14px; }
+.iv-tools > div:first-child { max-width: 290px; min-width: 0; }
+.iv-tools select.input { width: 138px; flex: none; height: var(--su-control-height); }
+.iv-hint { margin-left: auto; color: var(--ui-text-muted); white-space: nowrap; }
+.iv-panel {
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--su-panel-radius);
+  overflow: clip;
+}
+.iv-header-row { padding: 16px 20px; }
+.iv-header-row + .iv-header-row { border-top: 1px solid var(--ui-border); }
+.iv-choice {
+  min-width: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--su-control-radius);
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.iv-choice:has(:checked) {
+  border-color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 4%, var(--ui-bg));
+}
+.iv-tag {
+  flex: none;
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
+  border-radius: var(--su-control-radius);
+  font-size: 12px;
+  padding: 1px 6px;
+}
+.iv-link { color: var(--ui-primary); font-size: 13px; font-weight: 500; }
+.iv-link:hover { text-decoration: underline; }
+.iv-link:disabled { opacity: .55; }
+
+/* Control slots and numeric tracks never depend on selected count or formatted amount. */
+.iv-batch, .iv-selection, .iv-sum { display: grid; align-items: center; }
+.iv-batch {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 352px);
+  padding: 0 18px;
+  height: 62px;
+  border-bottom: 1px solid var(--ui-border);
+  white-space: nowrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.iv-selection { grid-template-columns: 16px 90px 44px; column-gap: 14px; }
+.iv-selection button { text-align: left; }
+.iv-sum { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; }
+.iv-sum strong {
+  font-size: 18px;
+  line-height: 24px;
+  text-align: right;
+  color: var(--ui-text-highlighted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.iv-table {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.iv-table :is(th, td) { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
+.iv-table :is(th, td):first-child { padding-left: 18px; padding-right: 4px; }
+.iv-table :is(th, td):last-child { padding-right: 18px; }
+.iv-table :is(th, td):nth-last-child(2 of .iv-right) { padding-right: 14px; }
+.iv-table th { height: 38px; font-size: 12px; font-weight: 500; background: var(--ui-bg-muted); color: var(--ui-text-muted); }
+.iv-table td { height: 62px; vertical-align: middle; border-top: 1px solid var(--ui-border); }
+.iv-table .iv-right { text-align: right; }
+.iv-table strong, .iv-table small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.iv-table strong { font-weight: 500; color: var(--ui-text-highlighted); }
+.iv-table small { margin-top: 2px; font-size: 12px; color: var(--ui-text-muted); }
+.iv-table .iv-right strong { font-size: 14px; font-weight: 600; }
+.iv-orders :is(td, th):last-child, .iv-records :is(td, th):nth-child(4) { padding-left: clamp(18px, 3cqi, 38px); }
+.iv-selectable { cursor: pointer; }
+.iv-table tbody tr:hover { background: var(--ui-bg-muted); }
+.iv-table tbody tr.iv-selected { background: color-mix(in srgb, var(--ui-primary) 6%, var(--ui-bg)); }
+.iv-state { font-size: 12px; white-space: nowrap; color: var(--ui-text-muted); }
+.iv-state::before {
+  content: "";
+  display: inline-block;
+  margin-right: 6px;
+  width: 6px;
+  height: 6px;
+  vertical-align: 2px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.iv-good::before, .iv-issued::before { background: var(--ui-success); }
+.iv-pending::before { background: var(--ui-warning); }
+.iv-rejected::before { background: var(--ui-error); }
+.iv-mobile { display: none; }
+
+@container invoices (max-width: 860px) {
+  .iv-tools { flex-wrap: wrap; }
+  .iv-tools > div:first-child { flex: 1; max-width: none; }
+  .iv-hint { width: 100%; font-size: 12px; }
+}
+@container invoices (max-width: 700px) {
+  .iv-table, .iv-table tbody { display: block; }
+  .iv-table thead, .iv-table colgroup { display: none; }
+  .iv-table tr {
+    display: grid;
+    align-items: center;
+    box-sizing: border-box;
+    gap: 4px 10px;
+    padding: 11px 14px;
+    border-top: 1px solid var(--ui-border);
+  }
+  .iv-table tbody tr:first-child { border-top-color: transparent; }
+  .iv-table tbody tr td { min-width: 0; height: auto; padding: 0; border: none; }
+  .iv-orders tr {
+    height: 96px;
+    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 40%);
+    grid-template-rows: 42px 22px;
+    grid-template-areas: "check identity amount" "check bonus state";
+  }
+  .iv-orders td:nth-child(1) { grid-area: check; }
+  .iv-orders td:nth-child(2) { grid-area: identity; }
+  .iv-orders td:nth-child(3) { grid-area: bonus; text-align: left; font-size: 12px; }
+  .iv-orders td:nth-child(4) { grid-area: amount; }
+  .iv-orders td:nth-child(5) { grid-area: state; text-align: right; }
+  .iv-mobile { display: inline; }
+  .iv-records tr {
+    height: 118px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 42px 42px;
+    grid-template-areas: "identity amount" "buyer action";
+    position: relative;
+  }
+  .iv-records td:nth-child(1) { grid-area: identity; }
+  .iv-records td:nth-child(2) { grid-area: buyer; }
+  .iv-records td:nth-child(3) { grid-area: amount; align-self: start; }
+  .iv-records td:nth-child(4) { grid-area: amount; align-self: end; text-align: right; }
+  .iv-records td:nth-child(5) { grid-area: action; }
+  .iv-batch { padding: 0 14px; grid-template-columns: minmax(0, 1fr) 300px; }
+  .iv-selection { column-gap: 10px; }
+}
+@container invoices (max-width: 540px) {
+  .iv-nav { margin-bottom: 14px; font-size: 13px; }
+  .iv-nav button span { display: none; }
+  .iv-header-row { flex-direction: column; align-items: stretch; padding: 14px; }
+  .iv-header-row > div:last-child { justify-content: flex-end; }
+  .iv-tools { gap: 8px; }
+  .iv-tools select.input { width: 112px; padding-inline: 6px; font-size: 13px; }
+  .iv-batch { height: 94px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 28px 36px; padding-block: 10px; gap: 8px; }
+  .iv-selection { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .iv-sum { gap: 8px; }
+  .iv-sum strong { font-size: 16px; }
+}
+
+@container invoices (max-width: 700px) {
+  /* The first/last-cell insets are desktop-only. The row now owns them. */
+  .iv-table.iv-orders tbody tr > td,
+  .iv-table.iv-records tbody tr > td { padding-inline: 0; }
+  .iv-orders td:first-child { overflow: visible; }
+}

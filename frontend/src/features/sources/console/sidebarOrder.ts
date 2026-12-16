@@ -23,9 +23,11 @@ const userEntries: SidebarEntry[] = [
   { path: '/purchase', label: 'nav.buySubscription', flag: 'payment' },
   { path: '/redeem', label: 'nav.redeem' },
   { path: '/orders', label: 'nav.myOrders', flag: 'payment' },
+  { path: '/invoices', label: 'nav.myInvoices', flag: 'payment' },
   { path: '/subscriptions', label: 'nav.mySubscriptions', flag: 'subscription' },
   { path: '/affiliate', label: 'nav.affiliate', flag: 'affiliate' },
   { path: '/profile', label: 'nav.profile' },
+  { path: '/tickets', label: 'nav.myTickets' },
 ]
 
 const adminEntries: SidebarEntry[] = [
@@ -48,8 +50,10 @@ const adminEntries: SidebarEntry[] = [
   { path: '/admin/orders', label: 'nav.orderManagement', flag: 'adminPayment', children: [
     { path: '/admin/orders/dashboard', label: 'nav.paymentDashboard' },
     { path: '/admin/orders', label: 'nav.orderManagement' },
+    { path: '/admin/orders/invoices', label: 'nav.invoiceManagement' },
     { path: '/admin/orders/plans', label: 'nav.paymentPlans' },
   ] },
+  { path: '/admin/tickets', label: 'nav.ticketInbox' },
   { path: '/admin/redeem', label: 'nav.redeemCodes' },
   { path: '/admin/promo-codes', label: 'nav.promoCodes' },
   { path: '/admin/subscriptions', label: 'nav.subscriptions', flag: 'subscription' },

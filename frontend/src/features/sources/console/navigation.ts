@@ -43,6 +43,13 @@ type Link = { path: string }
 type Section<T> = { name: string; items: T[] }
 const pathKey = (item: Link) => item.path.split('?')[0]
 
+export function isNavigationActive(current: string, path: string) {
+  const target = path.split('?')[0]
+  const page = current.replace(/\/+$/, '')
+  // The order list shares its path with the group, so it never owns the other children.
+  return page === target || (target !== '/admin/orders' && page.startsWith(target + '/'))
+}
+
 // Consume each matching key once. The original link (including its query, icon
 // and feature metadata) always comes from the caller, never the saved settings.
 function take<T>(available: Map<string, T>, keys: string[]): T[] {
@@ -94,13 +101,24 @@ export function userSections<T extends Link>(
   items: T[], custom: CustomMenuItem[], origin: string, savedBilling?: string[], order?: SidebarOrder, includeEmpty = false,
 ) {
   const destinations = new Map(custom.map(item => [`/custom/${item.id}`, customMenuDestination(item, origin)]))
-  const billing = billingOrder(savedBilling).map(slot => slot === 'vouchers' ? slot : `/${slot}`)
+  const billing = billingOrder(savedBilling).flatMap(slot => {
+    if (slot === 'orders') return ['/orders', '/invoices']
+    return slot === 'vouchers' ? slot : `/${slot}`
+  })
   const defaults = groupLinks(items, {
     workspace: ['/dashboard', '/keys', '/usage', '/settings/mcp', '/model-plaza', '/monitor', 'intelligence'],
     tools: ['studio', 'canvas'],
     billing: [...billing, '/subscriptions'],
-    personal: ['welfare', '/affiliate', '/profile'],
+    personal: ['welfare', '/affiliate', '/profile', '/tickets'],
   }, 'more', item => destinations.get(pathKey(item)) ?? pathKey(item))
+  // Older saved billing lists can already rank every other link. Insert the
+  // new default beside orders unless invoices have an explicit position.
+  const ranked = strings(order?.items?.billing)
+  const orders = ranked.indexOf('/orders')
+  if (orders >= 0 && !defaults.some(({ name }) => strings(order?.items?.[name]).includes('/invoices'))) {
+    ranked.splice(orders + 1, 0, '/invoices')
+    order = { ...order, items: { ...order?.items, billing: ranked } }
+  }
   return applyOrder(defaults, order, includeEmpty)
 }
 
@@ -111,7 +129,7 @@ export function formatHeaderMoney(value: number) {
 const adminOrder = {
   adminCore: ['/admin/dashboard', '/admin/ops', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/keys', '/settings/mcp', '/admin/settings'],
   adminResources: ['/admin/channels', '/admin/upstream-balances', '/admin/image-tasks', '/admin/proxies'],
-  adminBusiness: ['/admin/orders', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates', '/admin/announcements'],
+  adminBusiness: ['/admin/orders', '/admin/tickets', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates', '/admin/announcements'],
   adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/plugins'],
 }
 
