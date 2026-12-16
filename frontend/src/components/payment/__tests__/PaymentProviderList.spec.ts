@@ -23,6 +23,26 @@ const provider: ProviderInstance = {
 }
 
 describe('PaymentProviderList', () => {
+  it('lets provider details and actions wrap independently on narrow screens', async () => {
+    const wrapper = mount(ProviderCard, {
+      props: {
+        provider: { ...provider, name: 'Workspace'.repeat(10), refund_enabled: true },
+        enabled: true,
+        availableTypes: [{ label: 'Example', value: 'example' }],
+      },
+    })
+    const layout = wrapper.get('.justify-between')
+    expect(layout.classes()).toContain('flex-wrap')
+    const [details, actions] = layout.findAll('div').filter(group => group.element.parentElement === layout.element)
+    for (const group of [details, actions]) {
+      expect(group.classes()).toEqual(expect.arrayContaining(['min-w-0', 'flex-wrap']))
+    }
+    expect(actions.findAll('[role=switch]')).toHaveLength(3)
+    await details.get('button').trigger('click')
+    expect(wrapper.emitted('toggleType')).toEqual([['example']])
+    wrapper.unmount()
+  })
+
   it('keeps native USDT instances editable independently of the old provider list', async () => {
     const wrapper = mount(PaymentProviderList, {
       props: {

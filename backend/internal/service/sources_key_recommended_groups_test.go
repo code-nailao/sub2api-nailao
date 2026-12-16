@@ -76,6 +76,13 @@ func TestSettingService_GetPublicSettingsKeyRecommendedGroupsNormalizesStoredVal
 	require.Equal(t, "Starter picks", settings.KeyRecommendedLabel)
 }
 
+func TestSettingService_KeyRecommendedEnabledInitialization(t *testing.T) {
+	repo := &forwardedIPMigrationRepoStub{values: map[string]string{}}
+	svc := NewSettingService(repo, &config.Config{})
+	require.NoError(t, svc.InitializeDefaultSettings(t.Context()))
+	require.Equal(t, "true", repo.values[SettingKeyKeyRecommendedEnabled])
+}
+
 func TestSettingService_GetAllSettingsParsesKeyRecommendedGroups(t *testing.T) {
 	svc := NewSettingService(&settingGetAllRepoStub{values: map[string]string{
 		SettingKeyKeyRecommendedGroupIDs: "7,3 3",
@@ -84,6 +91,7 @@ func TestSettingService_GetAllSettingsParsesKeyRecommendedGroups(t *testing.T) {
 
 	settings, err := svc.GetAllSettings(context.Background())
 	require.NoError(t, err)
+	require.True(t, settings.KeyRecommendedEnabled)
 	require.Equal(t, []int64{7, 3}, settings.KeyRecommendedGroupIDs)
 	require.Equal(t, "Starter picks", settings.KeyRecommendedLabel)
 }

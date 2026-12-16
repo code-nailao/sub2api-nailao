@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { defineComponent, h, ref } from 'vue'
 
-import type { DashboardStats } from '@/types'
+import { dashboardAPI } from '@/api/admin/dashboard'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import AdminSidebarMetrics from '@/features/sources/console/AdminSidebarMetrics.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useAdminComplianceStore } from '@/stores/adminCompliance'
+import type { DashboardStats, User } from '@/types'
 import DashboardView from '../DashboardView.vue'
 
 const { getSiteActivity, getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
@@ -19,10 +25,13 @@ vi.mock('vue-chartjs', () => ({
 }))
 
 vi.mock('@/api/admin', () => ({
-  adminAPI: { dashboard: { getSiteActivity, getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking } }
+  adminAPI: {
+    settings: { getSettings: vi.fn() },
+    dashboard: { getSiteActivity, getSnapshotV2, getUsageTrend, getModelStats, getUserUsageTrend, getUserSpendingRanking }
+  }
 }))
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin/dashboard' }) }))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -135,6 +144,120 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('admin overview in the persistent console', () => {
+  function mountConsole(initialDashboard = true) {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const auth = useAuthStore()
+    auth.user = { id: 1, role: 'admin' } as User
+    const dashboard = ref(initialDashboard)
+    const expanded = ref(true)
+    const sidebar = defineComponent(() => () => expanded.value ? h(AdminSidebarMetrics, { userId: auth.user!.id }) : null)
+    const view = mount(AppLayout, {
+      props: { persistent: true },
+      slots: { default: () => dashboard.value ? h(DashboardView) : h(AppLayout) },
+      global: { stubs: {
+        AppSidebar: sidebar, AppHeader: true, RouterLink: RouterLinkStub, Icon: true, DateRangePicker: true,
+        Select: true, TokenUsageTrend: true, ModelDistributionChart: true, DashboardActivity: true,
+      } },
+    })
+    const readings = () => view.getComponent(AdminSidebarMetrics).findAll('dd').map(item => item.text())
+    return { view, dashboard, expanded, readings }
+  }
+
+  it('uses one snapshot on entry, manual and timed refresh, then returns polling to the same card', async () => {
+    const getStats = vi.spyOn(dashboardAPI, 'getStats').mockResolvedValue(createDashboardStats())
+    const { view, dashboard, expanded, readings } = mountConsole()
+    try {
+      await flushPromises()
+      const card = view.get('.admin-sidebar-metrics').element
+      expect(readings()).toEqual(['100', '1'])
+      expect(getSnapshotV2).toHaveBeenCalledOnce()
+      expect(getStats).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(30_000)
+      getSnapshotV2.mockResolvedValueOnce({ stats: { ...createDashboardStats(), rpm: 0 } })
+      await view.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+      await flushPromises()
+      expect(readings()).toEqual(['100', '0'])
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(getSnapshotV2).toHaveBeenCalledTimes(3)
+      expect(getUsageTrend).toHaveBeenCalledTimes(2)
+      dashboard.value = false
+      await flushPromises()
+      expect(view.get('.admin-sidebar-metrics').element).toBe(card)
+      expect(readings()).toEqual(['100', '1'])
+      expect(getStats).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(getStats).toHaveBeenCalledOnce()
+      expect(getSnapshotV2).toHaveBeenCalledTimes(3)
+      expanded.value = false
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(getStats).toHaveBeenCalledOnce()
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('ignores a late sidebar read and pauses dashboard polling for a late compliance challenge', async () => {
+    const stale = deferred<DashboardStats>()
+    const getStats = vi.spyOn(dashboardAPI, 'getStats').mockReturnValue(stale.promise)
+    const { view, dashboard, readings } = mountConsole(false)
+    try {
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledOnce()
+      dashboard.value = true
+      await flushPromises()
+      stale.resolve({ ...createDashboardStats(), rpm: 0 })
+      await flushPromises()
+      expect(readings()).toEqual(['100', '1'])
+      const compliance = useAdminComplianceStore()
+      compliance.requireAcknowledgement()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(readings()).toEqual(['—', '—'])
+      expect(getSnapshotV2).toHaveBeenCalledOnce()
+      compliance.reset()
+      await flushPromises()
+      expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+      dashboard.value = false
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledOnce()
+      expect(readings()).toEqual(['100', '1'])
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('leaves a failed first load to the dashboard and dates the retry from receipt with the drawer closed', async () => {
+    const getStats = vi.spyOn(dashboardAPI, 'getStats').mockResolvedValue(createDashboardStats())
+    getSnapshotV2.mockRejectedValueOnce(new Error('offline'))
+    const { view, expanded, readings } = mountConsole()
+    try {
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(readings()).toEqual(['—', '—'])
+      expect(getSnapshotV2).toHaveBeenCalledOnce()
+      expanded.value = false
+      await view.get(`${errorSelector('overview')} button`).trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(45_000)
+      expanded.value = true
+      await flushPromises()
+      expect(readings()).toEqual(['100', '1'])
+      expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(getSnapshotV2).toHaveBeenCalledTimes(3)
+      expect(getUsageTrend).toHaveBeenCalledOnce()
+      expect(getStats).not.toHaveBeenCalled()
+    } finally {
+      view.unmount()
+    }
+  })
 })
 
 describe('admin DashboardView', () => {

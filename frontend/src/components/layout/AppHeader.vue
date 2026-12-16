@@ -2,7 +2,7 @@
   <header class="glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
     <div class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6">
       <!-- Left: Mobile Menu Toggle + Page Title -->
-      <div class="flex shrink-0 items-center gap-2 sm:gap-4">
+      <div class="flex min-w-0 items-center gap-2 sm:gap-4">
         <button
           ref="menuTrigger"
           aria-controls="console-sidebar"
@@ -14,18 +14,18 @@
           <Icon name="menu" size="md" />
         </button>
 
-        <div :class="hidePageTitle ? 'sr-only' : 'hidden lg:block'">
-          <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+        <div :class="hidePageTitle ? 'sr-only' : 'hidden min-w-0 lg:block'">
+          <h1 :title="pageTitle" class="truncate text-lg font-semibold text-gray-900 dark:text-white">
             {{ pageTitle }}
           </h1>
-          <p v-if="pageDescription" class="text-xs text-gray-500 dark:text-dark-400">
+          <p v-if="pageDescription" :title="pageDescription" class="truncate text-xs text-gray-500 dark:text-dark-400">
             {{ pageDescription }}
           </p>
         </div>
       </div>
 
       <!-- Header actions and account menu -->
-      <div class="flex min-w-0 items-center gap-1 sm:gap-3">
+      <div class="flex min-w-0 items-center gap-1 sm:gap-3 lg:shrink-0">
         <!-- Docs Link -->
         <a
           v-if="docUrl"
@@ -246,7 +246,7 @@ const canRecharge = computed(() =>
 const menuTrigger = ref<HTMLButtonElement | null>(null)
 const accountTrigger = ref<HTMLButtonElement | null>(null)
 const dropdownOpen = ref(false)
-watch([desktop, canAccessPersonal, sidebarExpanded, () => user.value?.id], closeDropdown)
+watch([desktop, canAccessPersonal, sidebarExpanded, () => user.value?.id, () => route.fullPath], closeDropdown)
 watch(() => appStore.mobileOpen, open => {
   closeDropdown()
   if (!open && !desktop.value) menuTrigger.value?.focus({ preventScroll: true })

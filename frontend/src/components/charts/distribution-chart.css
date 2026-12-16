@@ -1,5 +1,6 @@
 /* The sidebar and the page grid can resize each card independently of the viewport. */
 .distribution-card {
+  --distribution-accent: var(--console-active-icon, var(--ui-primary));
   container-type: inline-size;
   display: flex;
   min-width: 0;
@@ -17,13 +18,15 @@
   border-bottom: 1px solid var(--console-line, #e5e7eb);
 }
 
+.distribution-header h3 { color: var(--console-strong); }
+
 .distribution-toggle {
   display: inline-flex;
   flex-wrap: wrap;
   gap: .125rem;
   padding: .125rem;
   border: 1px solid var(--console-line, #e5e7eb);
-  border-radius: var(--console-radius-control, .5rem);
+  border-radius: var(--su-control-radius, .375rem);
   background: var(--console-soft, #f3f4f6);
   color: var(--console-muted, #6b7280);
 }
@@ -36,11 +39,22 @@
   font-weight: 500;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .distribution-toggle button {
+    transition: background-color var(--su-transition), color var(--su-transition);
+  }
+}
+
 .distribution-toggle button:hover { color: var(--console-strong, #111827); }
+.distribution-toggle button:focus-visible {
+  outline: 2px solid var(--distribution-accent);
+  outline-offset: -2px;
+}
 
 .distribution-toggle button[aria-pressed='true'] {
-  color: var(--console-strong, #111827);
-  background: var(--console-selected, white);
+  color: color-mix(in srgb, var(--distribution-accent) 70%, var(--console-strong));
+  background: var(--console-surface, white);
+  box-shadow: 0 0 0 1px var(--console-line);
 }
 
 /* Reserve the same space for the ring, table and their empty/loading states. */
@@ -64,8 +78,40 @@
   height: var(--diameter);
 }
 
+.distribution-tooltip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(17rem, 100cqi);
+  padding: .375rem .5rem;
+  overflow-wrap: anywhere;
+  font-size: .75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--su-control-radius, .375rem);
+  border: 1px solid var(--distribution-accent);
+  color: var(--console-strong);
+  background: var(--console-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .1);
+}
+
+.distribution-swatch {
+  flex: none;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+}
+
+.distribution-link { color: color-mix(in srgb, var(--distribution-accent) 70%, var(--console-strong)); }
+.distribution-link:hover { color: var(--console-strong); }
+
 /* Leave room for the extra cost column before putting the ring beside the table. */
 @container (min-width: 30rem) {
+  .distribution-card:not(.has-account-cost) .distribution-tooltip { left: 0; transform: translateY(-50%); }
   .distribution-card:not(.has-account-cost) :is(.distribution-layout, .distribution-placeholder) {
     flex-direction: row;
     min-height: 12.5rem;
@@ -73,6 +119,7 @@
 }
 
 @container (min-width: 35rem) {
+  .distribution-tooltip { left: 0; transform: translateY(-50%); }
   .distribution-layout, .distribution-placeholder { flex-direction: row; min-height: 12.5rem; }
 }
 
@@ -154,6 +201,7 @@
     padding: 0;
   }
 
+  .distribution-results td[colspan] :deep(td[data-label]::before),
   .distribution-results td[data-label]::before {
     display: block;
     content: attr(data-label);

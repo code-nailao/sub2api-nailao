@@ -61,12 +61,22 @@ onBeforeUnmount(() => {
   if (panel.value) disposeDisclosure(panel.value)
 })
 
-const revealInvalidField = async (event: Event) => {
-  if (open.value || !(event.target instanceof HTMLElement)) return
-  const field = event.target
-  revealImmediately = true
-  open.value = true
+// Native constraints and custom validation must reveal the field before focusing it.
+// During an animated expansion the browser can scroll the clipped panel instead of the dialog.
+async function revealField(field: HTMLElement) {
+  if (!open.value) {
+    revealImmediately = true
+    open.value = true
+  }
   await nextTick()
-  field.focus()
+  if (!panel.value?.contains(field)) return
+  field.focus({ preventScroll: true })
+  field.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' })
 }
+
+function revealInvalidField(event: Event) {
+  if (!open.value && event.target instanceof HTMLElement) void revealField(event.target)
+}
+
+defineExpose({ revealField })
 </script>

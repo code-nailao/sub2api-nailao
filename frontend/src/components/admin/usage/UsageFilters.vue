@@ -1,13 +1,14 @@
 <template>
   <div :class="flat ? 'p-4 sm:p-6' : 'card p-6'">
     <!-- Toolbar: left filters (multi-line) + right actions -->
-    <div class="flex flex-wrap items-end justify-between gap-4">
+    <div class="console-toolbar flex min-w-0 flex-wrap items-end gap-4">
       <!-- Left: filters (allowed to wrap to multiple rows) -->
-      <div class="flex flex-1 flex-wrap items-end gap-4">
+      <div class="grid min-w-0 flex-1 basis-full grid-cols-1 items-end gap-3 min-[375px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:basis-[52rem]">
         <!-- User Search -->
-        <div ref="userSearchRef" class="usage-filter-dropdown relative w-full sm:w-auto sm:min-w-[240px]">
-          <label class="input-label">{{ t('admin.usage.userFilter') }}</label>
+        <div ref="userSearchRef" class="usage-filter-dropdown relative min-w-0 min-[375px]:col-span-2 sm:col-span-1">
+          <label for="usage-user" class="input-label">{{ t('admin.usage.userFilter') }}</label>
           <input
+            id="usage-user"
             v-model="userKeyword"
             type="text"
             class="input pr-8"
@@ -19,10 +20,10 @@
             v-if="filters.user_id"
             type="button"
             @click="clearUser"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear user filter"
+            class="absolute bottom-0 right-0 grid size-[var(--su-control-height)] place-items-center text-[var(--console-muted)] hover:text-[var(--console-text)]"
+            :aria-label="[t('common.clear'), t('admin.usage.userFilter')].join(' ')"
           >
-            ✕
+            <Icon name="x" size="sm" aria-hidden="true" />
           </button>
           <div
             v-if="showUserDropdown && (userResults.length > 0 || userKeyword)"
@@ -33,7 +34,7 @@
               :key="u.id"
               type="button"
               @click="selectUser(u)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
+              class="w-full break-all px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
             >
               <span>{{ u.email }}<span v-if="u.deleted" class="ml-1 text-xs text-gray-400">（{{ t('admin.usage.userDeletedBadge') }}）</span></span>
               <span class="ml-2 text-xs text-gray-400">#{{ u.id }}</span>
@@ -42,9 +43,10 @@
         </div>
 
         <!-- API Key Search -->
-        <div ref="apiKeySearchRef" class="usage-filter-dropdown relative w-full sm:w-auto sm:min-w-[240px]">
-          <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
+        <div ref="apiKeySearchRef" class="usage-filter-dropdown relative min-w-0 min-[375px]:col-span-2 sm:col-span-1">
+          <label for="usage-key" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
           <input
+            id="usage-key"
             v-model="apiKeyKeyword"
             type="text"
             class="input pr-8"
@@ -56,10 +58,10 @@
             v-if="filters.api_key_id"
             type="button"
             @click="onClearApiKey"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear API key filter"
+            class="absolute bottom-0 right-0 grid size-[var(--su-control-height)] place-items-center text-[var(--console-muted)] hover:text-[var(--console-text)]"
+            :aria-label="[t('common.clear'), t('usage.apiKeyFilter')].join(' ')"
           >
-            ✕
+            <Icon name="x" size="sm" aria-hidden="true" />
           </button>
           <div
             v-if="showApiKeyDropdown && apiKeyResults.length > 0"
@@ -70,7 +72,7 @@
               :key="k.id"
               type="button"
               @click="selectApiKey(k)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
+              class="w-full break-all px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
             >
               <span class="truncate">{{ k.name || `#${k.id}` }}</span>
               <span class="ml-2 text-xs text-gray-400">#{{ k.id }}</span>
@@ -79,15 +81,16 @@
         </div>
 
         <!-- Model Filter -->
-        <div class="w-full sm:w-auto sm:min-w-[220px]">
+        <div class="min-w-0">
           <label class="input-label">{{ t('usage.model') }}</label>
-          <Select v-model="filters.model" :options="modelOptions" searchable @change="emitChange" />
+          <Select v-model="filters.model" :placeholder="t('admin.usage.allModels')" :aria-label="t('usage.model')" :options="modelOptions" searchable @change="emitChange" />
         </div>
 
         <!-- Account Filter -->
-        <div ref="accountSearchRef" class="usage-filter-dropdown relative w-full sm:w-auto sm:min-w-[220px]">
-          <label class="input-label">{{ t('admin.usage.account') }}</label>
+        <div ref="accountSearchRef" class="usage-filter-dropdown relative min-w-0">
+          <label for="usage-account" class="input-label">{{ t('admin.usage.account') }}</label>
           <input
+            id="usage-account"
             v-model="accountKeyword"
             type="text"
             class="input pr-8"
@@ -99,10 +102,10 @@
             v-if="filters.account_id"
             type="button"
             @click="clearAccount"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear account filter"
+            class="absolute bottom-0 right-0 grid size-[var(--su-control-height)] place-items-center text-[var(--console-muted)] hover:text-[var(--console-text)]"
+            :aria-label="[t('common.clear'), t('admin.usage.account')].join(' ')"
           >
-            ✕
+            <Icon name="x" size="sm" aria-hidden="true" />
           </button>
           <div
             v-if="showAccountDropdown && (accountResults.length > 0 || accountKeyword)"
@@ -113,7 +116,7 @@
               :key="a.id"
               type="button"
               @click="selectAccount(a)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
+              class="w-full break-all px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
             >
               <span class="truncate">{{ a.name }}</span>
               <span class="ml-2 text-xs text-gray-400">#{{ a.id }}</span>
@@ -122,62 +125,62 @@
         </div>
 
         <!-- Request Type Filter (usage only) -->
-        <div v-if="mode !== 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
+        <div v-if="mode !== 'errors'" class="min-w-0">
           <label class="input-label">{{ t('usage.type') }}</label>
-          <Select v-model="filters.request_type" :options="requestTypeOptions" @change="emitChange" />
+          <Select v-model="filters.request_type" :placeholder="t('admin.usage.allTypes')" :aria-label="t('usage.type')" :options="requestTypeOptions" @change="emitChange" />
         </div>
 
         <!-- Native compaction is independent of the transport request type. -->
-        <div v-if="mode !== 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
+        <div v-if="mode !== 'errors'" class="min-w-0">
           <label class="input-label">{{ t('usage.compactionFilter') }}</label>
-          <Select v-model="filters.native_compaction_v2" :options="compactionOptions" @change="emitChange" />
+          <Select v-model="filters.native_compaction_v2" :placeholder="t('usage.allCompactionTypes')" :aria-label="t('usage.compactionFilter')" :options="compactionOptions" @change="emitChange" />
         </div>
 
         <!-- Billing Type Filter (usage only) -->
-        <div v-if="mode !== 'errors'" class="w-full sm:w-auto sm:min-w-[200px]">
+        <div v-if="mode !== 'errors'" class="min-w-0">
           <label class="input-label">{{ t('admin.usage.billingType') }}</label>
-          <Select v-model="filters.billing_type" :options="billingTypeOptions" @change="emitChange" />
+          <Select v-model="filters.billing_type" :placeholder="t('admin.usage.allBillingTypes')" :aria-label="t('admin.usage.billingType')" :options="billingTypeOptions" @change="emitChange" />
         </div>
 
         <!-- Billing Mode Filter (usage only；用户排行的 user-breakdown 接口不支持该维度) -->
-        <div v-if="mode === 'usage'" class="w-full sm:w-auto sm:min-w-[200px]">
+        <div v-if="mode === 'usage'" class="min-w-0">
           <label class="input-label">{{ t('admin.usage.billingMode') }}</label>
-          <Select v-model="filters.billing_mode" :options="billingModeOptions" @change="emitChange" />
+          <Select v-model="filters.billing_mode" :placeholder="t('admin.usage.allBillingModes')" :aria-label="t('admin.usage.billingMode')" :options="billingModeOptions" @change="emitChange" />
         </div>
 
-        <div v-if="mode === 'usage'" class="w-full sm:w-auto sm:min-w-[220px]">
+        <div v-if="mode === 'usage'" class="min-w-0">
           <label class="input-label">{{ t('admin.usage.upstreamModelAudit') }}</label>
-          <Select v-model="filters.upstream_model_mismatch" :options="upstreamModelMismatchOptions" @change="emitChange" />
+          <Select v-model="filters.upstream_model_mismatch" :placeholder="t('admin.usage.allUpstreamModelAudit')" :aria-label="t('admin.usage.upstreamModelAudit')" :options="upstreamModelMismatchOptions" @change="emitChange" />
         </div>
 
         <!-- Error Phase Filter (errors only) -->
-        <div v-if="mode === 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
+        <div v-if="mode === 'errors'" class="min-w-0">
           <label class="input-label">{{ t('admin.ops.errorLog.type') }}</label>
-          <Select v-model="filters.error_phase" :options="errorPhaseOptions" @change="emitChange" />
+          <Select v-model="filters.error_phase" :placeholder="t('admin.usage.allTypes')" :aria-label="t('admin.ops.errorLog.type')" :options="errorPhaseOptions" @change="emitChange" />
         </div>
 
         <!-- Error Category Filter (errors only) -->
-        <div v-if="mode === 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
+        <div v-if="mode === 'errors'" class="min-w-0">
           <label class="input-label">{{ t('usage.errors.category') }}</label>
-          <Select v-model="filters.error_category" :options="errorCategoryOptions" @change="emitChange" />
+          <Select v-model="filters.error_category" :placeholder="t('usage.errors.allCategories')" :aria-label="t('usage.errors.category')" :options="errorCategoryOptions" @change="emitChange" />
         </div>
 
         <!-- Status Code Filter (errors only) -->
-        <div v-if="mode === 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
+        <div v-if="mode === 'errors'" class="min-w-0">
           <label class="input-label">{{ t('admin.ops.errorLog.status') }}</label>
-          <Select v-model="filters.status_code" :options="statusCodeOptions" @change="emitChange" />
+          <Select v-model="filters.status_code" :placeholder="t('usage.errors.allStatuses')" :aria-label="t('admin.ops.errorLog.status')" :options="statusCodeOptions" @change="emitChange" />
         </div>
 
         <!-- Group Filter -->
-        <div class="w-full sm:w-auto sm:min-w-[200px]">
+        <div class="min-w-0">
           <label class="input-label">{{ t('admin.usage.group') }}</label>
-          <Select v-model="filters.group_id" :options="groupOptions" searchable @change="emitChange" />
+          <Select v-model="filters.group_id" :placeholder="t('admin.usage.allGroups')" :aria-label="t('admin.usage.group')" :options="groupOptions" searchable @change="emitChange" />
         </div>
 
       </div>
 
       <!-- Right: actions -->
-      <div v-if="showActions" class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+      <div v-if="showActions" class="ml-auto flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
         <button type="button" @click="$emit('refresh')" class="btn btn-secondary">
           {{ t('common.refresh') }}
         </button>
@@ -202,6 +205,7 @@
 import { ref, onMounted, onUnmounted, toRef, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
+import Icon from '@/components/icons/Icon.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
 import type { SimpleApiKey, SimpleUser } from '@/api/admin/usage'

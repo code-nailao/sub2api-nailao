@@ -1,4 +1,8 @@
 import { defineComponent } from 'vue'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
+import Pagination from '@/components/common/Pagination.vue'
+import Select from '@/components/common/Select.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -107,11 +111,11 @@ const monitor = makeMonitor()
 function mountView() {
   return mount(ChannelMonitorView, {
     global: {
+      provide: { [routeLocationKey]: START_LOCATION },
       stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
-        MonitorFiltersBar: true,
         Pagination: true,
         ConfirmDialog: true,
         EmptyState: true,
@@ -138,6 +142,23 @@ describe('ChannelMonitorView duplicate action', () => {
       pages: 1,
     })
     duplicateMonitor.mockResolvedValue(makeMonitor({ id: 43, name: 'primary (Copy)', enabled: false }))
+  })
+
+  it('keeps the current page for refresh and resets the page when filtering', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    await wrapper.get('button[aria-label="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(listMonitors.mock.lastCall?.[0].page).toBe(2)
+
+    const enabled = wrapper.findAllComponents(Select)[1]
+    enabled.vm.$emit('update:modelValue', 'false')
+    enabled.vm.$emit('change', 'false')
+    await flushPromises()
+    expect(listMonitors.mock.lastCall?.[0]).toMatchObject({ page: 1, enabled: false })
+    wrapper.unmount()
   })
 
   it('duplicates the selected monitor, reports success, and refreshes the list', async () => {
@@ -173,6 +194,11 @@ describe('ChannelMonitorView duplicate action', () => {
     expect(showSuccess).toHaveBeenCalledWith('admin.channelMonitor.duplicateSuccess')
     expect(showError).toHaveBeenCalledWith('refresh failed')
     expect(showError).not.toHaveBeenCalledWith('admin.channelMonitor.duplicateFailed')
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    await flushPromises()
+    expect(duplicateMonitor).toHaveBeenCalledOnce()
+    expect(listMonitors).toHaveBeenCalledTimes(3)
+    expect(wrapper.findComponent(SourcesAdminLoadError).exists()).toBe(false)
     wrapper.unmount()
   })
 

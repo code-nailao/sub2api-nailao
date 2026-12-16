@@ -5,6 +5,7 @@ import type { ModelPlazaGroup } from '@/api/modelPlaza'
 import SourcesModelPlazaContent from '../SourcesModelPlazaContent.vue'
 import PlazaToolbar from '../../../../../../extensions/sources-ui/model-plaza/PlazaToolbar.vue'
 import PlazaExportMenu from '../PlazaExportMenu.vue'
+import { plazaRouter } from './plazaRouter'
 import RecommendedGroupScope from '../../../../../../extensions/sources-ui/RecommendedGroupScope.vue'
 
 const { appState } = vi.hoisted(() => ({
@@ -54,7 +55,7 @@ describe('Main model plaza recommendation scope', () => {
   function mountContent() {
     wrapper = mount(SourcesModelPlazaContent, {
       props: { response: { description: '', groups: catalog }, loading: false },
-      global: { stubs: { Icon: true, PlazaResults: true } }
+      global: { plugins: [plazaRouter()], stubs: { Icon: true, PlazaResults: true } }
     })
     return wrapper
   }
@@ -111,7 +112,7 @@ describe('Main model plaza recommendation scope', () => {
     expect(toolbar.props('groups')).toEqual([catalog[0]])
     expect(toolbar.props('totalModels')).toBe(1)
     expect(exportMenu.props('allRows').map((row) => row.name).sort()).toEqual(['model-1', 'model-2'])
-    expect(exportMenu.props('response').groups).toEqual(catalog)
+    expect(exportMenu.props('response')?.groups).toEqual(catalog)
     expect(exportMenu.props('rows').map((row) => row.name)).toEqual(['model-1'])
     expect(scope.get('button[aria-pressed="true"]').text()).toBe('自用推荐')
     await scope.get('button[aria-pressed="false"]').trigger('click')

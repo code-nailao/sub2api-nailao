@@ -239,6 +239,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeySubscriptionEnabled,
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
+		SettingKeyKeyRecommendedEnabled,
 		SettingKeyKeyRecommendedGroupIDs,
 		SettingKeyKeyRecommendedLabel,
 		SettingKeyBillingMenuOrder,
@@ -307,6 +308,11 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 	var balanceLowNotifyThreshold float64
 	if v, err := strconv.ParseFloat(settings[SettingKeyBalanceLowNotifyThreshold], 64); err == nil && v >= 0 {
 		balanceLowNotifyThreshold = v
+	}
+
+	recommendedGroupIDs := []int64{}
+	if !isFalseSettingValue(settings[SettingKeyKeyRecommendedEnabled]) {
+		recommendedGroupIDs = ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs])
 	}
 
 	return &PublicSettings{
@@ -383,7 +389,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
 		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
 
-		KeyRecommendedGroupIDs: ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs]),
+		KeyRecommendedGroupIDs: recommendedGroupIDs,
 		KeyRecommendedLabel:    NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel]),
 		BillingMenuOrder:       NormalizeBillingMenuOrder(strings.Split(settings[SettingKeyBillingMenuOrder], ",")),
 		ConsoleCornerRadius:    parseConsoleCornerRadius(settings[SettingKeyConsoleCornerRadius]),

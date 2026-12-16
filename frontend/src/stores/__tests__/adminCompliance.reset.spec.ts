@@ -81,3 +81,17 @@ it('still updates compliance status during a normal fetch and acceptance', async
   expect(store.status).toEqual(status(false))
   expect(store.shouldShow).toBe(false)
 })
+
+it('shares only the current pending read and releases it after a failure', async () => {
+  const store = useAdminComplianceStore()
+  const current = deferred()
+  api.getStatus.mockReturnValueOnce(current.promise).mockResolvedValueOnce(status(true))
+  const first = store.fetchStatus()
+  const second = store.fetchStatus()
+  expect(api.getStatus).toHaveBeenCalledOnce()
+  current.reject(new Error('offline'))
+  await expect(Promise.all([first, second])).rejects.toThrow('offline')
+  await store.fetchStatus()
+  expect(api.getStatus).toHaveBeenCalledTimes(2)
+  expect(store.shouldShow).toBe(true)
+})

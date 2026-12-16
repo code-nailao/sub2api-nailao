@@ -3,6 +3,8 @@
  * 提供全局 mock 和测试工具
  */
 import { config } from '@vue/test-utils'
+import { inject, type ComponentPublicInstance } from 'vue'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import { vi } from 'vitest'
 
 function createMemoryStorage(): Storage {
@@ -89,10 +91,15 @@ class MockResizeObserver {
 
 globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver
 
-// Vue Test Utils 全局配置
-config.global.stubs = {
-  // 可以在这里添加全局 stub
-}
+// Nuxt UI links resolve the current route even for a plain button. Give
+// isolated component mounts a location without replacing an installed router
+// or a route supplied explicitly by the test.
+config.global.mixins.push({
+  provide(this: ComponentPublicInstance) {
+    if (!this.$parent && !inject(routeLocationKey, null)) return { [routeLocationKey]: START_LOCATION }
+    return {}
+  }
+})
 
 // 设置全局测试超时
 vi.setConfig({ testTimeout: 10000 })

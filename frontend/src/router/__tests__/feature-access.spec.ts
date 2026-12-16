@@ -8,6 +8,7 @@ type NavigationGuard = (
 
 const routerHarness = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
+  ensureRouteLocale: vi.fn(async (_path: string) => {}),
 }))
 
 const authStore = vi.hoisted(() => ({
@@ -37,9 +38,14 @@ vi.mock('vue-router', () => ({
     beforeEach: vi.fn((guard: NavigationGuard) => {
       routerHarness.guard = guard
     }),
+    beforeResolve: vi.fn(),
     afterEach: vi.fn(),
     onError: vi.fn(),
   })),
+}))
+
+vi.mock('@/i18n/scopes', () => ({
+  ensureRouteLocale: routerHarness.ensureRouteLocale,
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -106,12 +112,13 @@ function runGuard(meta: Record<string, unknown>, path: string) {
   return { navigation, next }
 }
 
-describe('feature route guard', () => {
-  beforeAll(async () => {
-    await import('@/router')
-  })
+beforeAll(async () => {
+  await import('@/router')
+})
 
+describe('feature route guard', () => {
   beforeEach(() => {
+    routerHarness.ensureRouteLocale.mockClear()
     authStore.isAuthenticated = true
     authStore.isAdmin = false
     authStore.isSimpleMode = false
@@ -133,9 +140,11 @@ describe('feature route guard', () => {
 
     await vi.waitFor(() => expect(appStore.fetchPublicSettings).toHaveBeenCalledTimes(1))
     expect(next).not.toHaveBeenCalled()
+    expect(routerHarness.ensureRouteLocale).not.toHaveBeenCalled()
 
     deferred.resolve({ payment_enabled: true })
     await navigation
+    expect(routerHarness.ensureRouteLocale).toHaveBeenCalledWith('/purchase')
     expect(next).toHaveBeenCalledOnce()
     expect(next).toHaveBeenCalledWith()
   })
@@ -174,6 +183,7 @@ describe('feature route guard', () => {
     await navigation
 
     expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
+    expect(routerHarness.ensureRouteLocale).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledOnce()
     expect(next).toHaveBeenCalledWith(target)
   })

@@ -2,27 +2,25 @@
   <AppLayout>
     <div class="space-y-6">
       <!-- Header with Day Switcher -->
-      <div class="flex items-center justify-end">
-        <div class="flex items-center gap-2">
-          <div class="flex rounded-lg border border-gray-200 dark:border-dark-600">
+      <div class="console-toolbar flex items-center justify-end">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          <div class="flex rounded-[var(--su-control-radius)] border border-default">
             <button
               v-for="d in DAYS_OPTIONS"
               :key="d"
               type="button"
               :aria-pressed="days === d"
               :aria-busy="pendingDays === d"
-              class="px-3 py-1.5 text-xs font-medium transition-colors first:rounded-l-lg last:rounded-r-lg"
+              class="min-h-[calc(var(--su-control-height)-2px)] px-3 text-sm font-medium transition-colors first:rounded-l-[var(--su-control-radius)] last:rounded-r-[var(--su-control-radius)]"
               :class="days === d
-                ? 'bg-primary-600 text-white'
+                ? 'bg-[var(--sources-button-from)] text-[var(--sources-button-foreground)]'
                 : 'text-gray-600 hover:bg-gray-100 aria-busy:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700 dark:aria-busy:bg-dark-700'"
               @click="selectDays(d)"
             >
               {{ d }}{{ t('payment.admin.daySuffix') }}
             </button>
           </div>
-          <button type="button" @click="pendingDays = days" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
+          <SourcesAdminRefreshButton :loading="loading" @refresh="pendingDays = days" />
         </div>
       </div>
 
@@ -60,10 +58,10 @@
             <div v-else class="space-y-2">
               <div v-for="[currency, users] in sortedTopUsers(stats.top_users)" :key="currency" class="space-y-2">
                 <p class="text-xs font-semibold text-gray-500 dark:text-gray-400">{{ currency }}</p>
-                <div v-for="(user, idx) in users" :key="user.user_id" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-gray-50 dark:hover:bg-dark-700">
-                  <div class="flex items-center gap-3">
-                    <span :class="['flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold', rankClass(idx)]">{{ idx + 1 }}</span>
-                    <span class="text-sm text-gray-700 dark:text-gray-300">{{ user.email }}</span>
+                <div v-for="(user, idx) in users" :key="user.user_id" class="flex min-w-0 items-center justify-between gap-2 rounded-lg px-3 py-2 hover:bg-gray-50 dark:hover:bg-dark-700">
+                  <div class="flex min-w-0 items-center gap-3">
+                    <span :class="['flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold', rankClass(idx)]">{{ idx + 1 }}</span>
+                    <span class="min-w-0 break-all text-sm text-gray-700 dark:text-gray-300">{{ user.email }}</span>
                   </div>
                   <span class="text-sm font-medium text-gray-900 dark:text-white">{{ formatMoney(currency, user.amount) }}</span>
                 </div>
@@ -84,7 +82,7 @@ import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { CurrencyAmounts, DashboardStats, TopUserPaymentStats } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import Icon from '@/components/icons/Icon.vue'
+import SourcesAdminRefreshButton from '@/components/admin/SourcesAdminRefreshButton.vue'
 import OrderStatsCards from '@/components/admin/payment/OrderStatsCards.vue'
 import DailyRevenueChart from '@/components/admin/payment/DailyRevenueChart.vue'
 

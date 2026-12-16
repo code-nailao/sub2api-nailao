@@ -4,6 +4,8 @@ import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import LogRetentionSelect from './LogRetentionSelect.vue'
 import { opsAPI, type OpsRuntimeLogConfig, type OpsSystemLog, type OpsSystemLogSinkHealth } from '@/api/admin/ops'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import { useSourcesAdminList } from '../../useSourcesAdminList'
 import Pagination from '@/components/common/Pagination.vue'
 import Select from '@/components/common/Select.vue'
 import { useAppStore } from '@/stores'
@@ -23,7 +25,6 @@ const props = withDefaults(defineProps<{
   refreshToken: 0
 })
 
-const loading = ref(false)
 const logs = ref<OpsSystemLog[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -208,19 +209,17 @@ const buildQuery = () => {
   return query
 }
 
-const fetchLogs = async () => {
-  loading.value = true
-  try {
-    const res = await opsAPI.listSystemLogs(buildQuery())
+const { loading, failed: logsFailed, load: fetchLogs } = useSourcesAdminList({
+  request: () => opsAPI.listSystemLogs(buildQuery()),
+  apply(res) {
     logs.value = res.items || []
     total.value = res.total || 0
-  } catch (err: any) {
-    console.error('[OpsSystemLogTable] Failed to fetch logs', err)
-    appStore.showError(err?.response?.data?.detail || t('admin.ops.systemLogs.loadFailed'))
-  } finally {
-    loading.value = false
+  },
+  onError(error) {
+    const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+    appStore.showError(detail || t('admin.ops.systemLogs.loadFailed'))
   }
-}
+})
 
 const fetchHealth = async () => {
   try {
@@ -399,7 +398,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-dark-700 dark:bg-dark-900/60">
+  <section class="card min-w-0 p-4">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 class="text-sm font-bold text-gray-900 dark:text-white">{{ t('admin.ops.systemLogs.title') }}</h3>
@@ -476,7 +475,7 @@ onMounted(async () => {
       <p v-if="health.last_error" class="mt-2 text-xs text-red-600 dark:text-red-400">{{ t('admin.ops.systemLogs.latestWriteError') }} {{ health.last_error }}</p>
     </div>
 
-    <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-5">
+    <div class="console-toolbar mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
       <label class="text-xs text-gray-600 dark:text-gray-300">
         {{ t('admin.ops.systemLogs.timeRange') }}
         <Select v-model="filters.time_range" class="mt-1" :options="timeRangeOptions" />
@@ -535,7 +534,7 @@ onMounted(async () => {
       </label>
     </div>
 
-    <div class="mb-3 flex flex-wrap gap-2">
+    <div class="console-toolbar mb-3 flex flex-wrap gap-2">
       <button type="button" class="btn btn-primary btn-sm" @click="applyFilters">{{ t('admin.ops.systemLogs.search') }}</button>
       <button type="button" class="btn btn-secondary btn-sm" @click="resetFilters">{{ t('common.reset') }}</button>
       <button type="button" class="btn btn-danger btn-sm" @click="cleanupCurrentFilter">{{ t('admin.ops.systemLogs.cleanCurrentFilters') }}</button>
@@ -543,7 +542,8 @@ onMounted(async () => {
     </div>
 
     <div class="overflow-hidden rounded-xl border border-gray-200 dark:border-dark-700">
-      <div v-if="loading" class="px-4 py-8 text-center text-sm text-gray-500">{{ t('common.loading') }}</div>
+      <div v-if="loading" role="status" class="px-4 py-8 text-center text-sm text-gray-500">{{ t('common.loading') }}</div>
+      <SourcesAdminLoadError v-else-if="logsFailed" :message="t('admin.ops.systemLogs.loadFailed')" @retry="fetchLogs" />
       <div v-else-if="!hasData" class="px-4 py-8 text-center text-sm text-gray-500">{{ t('admin.ops.systemLogs.empty') }}</div>
       <div v-else-if="!isDesktopViewport" class="divide-y divide-gray-100 dark:divide-dark-800">
         <div v-for="row in logs" :key="row.id" class="space-y-1.5 p-3">
@@ -590,6 +590,7 @@ onMounted(async () => {
         </table>
       </div>
       <Pagination
+        v-if="!logsFailed"
         :total="total"
         :page="page"
         :page-size="pageSize"

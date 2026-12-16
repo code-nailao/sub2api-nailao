@@ -1,12 +1,12 @@
 <template>
   <div
     ref="bar"
-    class="scrollbar-hide mb-4 flex min-w-0 shrink-0 items-center overflow-x-auto whitespace-nowrap rounded-lg bg-primary-50 py-3 text-xs font-medium text-primary-700 dark:bg-primary-900/20 dark:text-primary-300 [&>button]:h-7 [&>button]:shrink-0"
+    class="scrollbar-hide mb-4 flex h-13 min-w-0 shrink-0 items-center overflow-x-auto whitespace-nowrap rounded-lg bg-primary-50 text-xs font-medium text-primary-700 dark:bg-primary-900/20 dark:text-primary-300 [&>button]:h-7 [&>button]:shrink-0"
     :class="narrow ? 'gap-1 px-1.5' : 'gap-3 px-3'"
   >
     <span
       role="status"
-      class="text-primary-900 dark:text-primary-100"
+      class="tabular-nums text-primary-900 dark:text-primary-100"
       :class="{ 'text-sm': !narrow, 'sr-only': narrow && !count && canSelectAll }"
     >
       {{ summary }}
@@ -114,6 +114,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits([
+  'menu-change',
   'delete',
   'edit-selected',
   'edit-filtered',
@@ -222,4 +223,5 @@ function closeMenu() {
 
 onClickOutside(menu, () => { open.value = false }, { ignore: [trigger] })
 watch(count, () => { open.value = false })
+watch(open, visible => emit('menu-change', visible))
 </script>

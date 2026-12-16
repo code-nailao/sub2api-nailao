@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
   updateConfig: vi.fn(),
   groups: vi.fn(),
+  mode: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -24,8 +25,8 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => ({
   showSuccess: mocks.showSuccess,
 }) }))
 vi.mock('@/utils/featureFlags', () => ({
-  getChannelMonitorMode: () => 'v2',
-  isChannelMonitorV2Mode: () => true,
+  getChannelMonitorMode: mocks.mode,
+  isChannelMonitorV2Mode: () => mocks.mode() === 'v2',
 }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, te: () => false }),
@@ -51,9 +52,13 @@ function config(): MonitorConfig {
   }
 }
 
-async function panel(value = config()) {
+function mountPanel(value = config()) {
   mocks.getConfig.mockResolvedValue(value)
-  const wrapper = mount(MonitorSettingsPanel, { global: { stubs: { RouterLink: true, teleport: true } } })
+  return mount(MonitorSettingsPanel, { global: { stubs: { RouterLink: true, teleport: true } } })
+}
+
+async function panel(value = config()) {
+  const wrapper = mountPanel(value)
   await flushPromises()
   return wrapper
 }
@@ -70,8 +75,77 @@ async function add(wrapper: Awaited<ReturnType<typeof panel>>, platform: string)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.mode.mockReturnValue('v2')
   mocks.groups.mockResolvedValue([])
   mocks.updateConfig.mockImplementation(async (value) => JSON.parse(JSON.stringify(value)))
+})
+
+describe('MonitorSettingsPanel layout and controls', () => {
+  it('keeps the heading in place as the loading card gives way to the aggregation controls', async () => {
+    const wrapper = mountPanel()
+    const header = wrapper.get('header.card').element
+    expect(wrapper.attributes('aria-busy')).toBe('true')
+    expect(header.nextElementSibling).toBe(wrapper.get('.card[role="status"]').element)
+    expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
+
+    await flushPromises()
+    expect(wrapper.attributes('aria-busy')).toBe('false')
+    expect(wrapper.get('header.card').element).toBe(header)
+    expect(wrapper.find('.card[role="status"]').exists()).toBe(false)
+    const toggle = wrapper.get('[aria-label="channelMonitorV2.settings.enableTitle"]')
+    expect(toggle.element.closest('.card')).toBe(header.nextElementSibling)
+    await toggle.trigger('click')
+    const intervals = wrapper.findAll('[role="group"] button')
+    await intervals[1].trigger('click')
+    expect(intervals.map(item => item.attributes('aria-pressed'))).toEqual(['false', 'true'])
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.updateConfig).toHaveBeenCalledWith({ ...config(), enabled: false, refresh_interval_seconds: 300 })
+    wrapper.unmount()
+  })
+
+  it('keeps the mode notice and controls in place while saving V2 settings in V1 mode', async () => {
+    mocks.mode.mockReturnValue('v1')
+    let finishSave!: () => void
+    mocks.updateConfig.mockImplementationOnce((value: MonitorConfig) => new Promise(resolve => {
+      finishSave = () => resolve(JSON.parse(JSON.stringify(value)))
+    }))
+    const wrapper = await panel()
+    const notice = wrapper.get('[role="status"]')
+    expect(notice.text()).toContain('channelMonitorV2.settings.modeBanner')
+    expect(wrapper.get('header').element.nextElementSibling).toBe(notice.element)
+    const controls = wrapper.get('[role="group"]')
+    expect(controls.element.closest('.card')).toBe(notice.element.nextElementSibling)
+
+    await controls.findAll('button')[1].trigger('click')
+    await button(wrapper, 'save').trigger('click')
+    expect(wrapper.attributes('aria-busy')).toBe('true')
+    expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[role="group"]').element).toBe(controls.element)
+    finishSave()
+    await flushPromises()
+    expect(wrapper.attributes('aria-busy')).toBe('false')
+    expect(wrapper.get('[role="status"]').element).toBe(notice.element)
+    expect(mocks.showSuccess).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('keeps group and error selections in separate bounded scroll areas', async () => {
+    mocks.groups.mockResolvedValue([{ id: 42, name: 'Test group', platform: 'custom-provider' }])
+    const wrapper = await panel()
+    const lists = wrapper.findAll('.overflow-y-auto')
+    expect(lists).toHaveLength(2)
+    for (const list of lists) {
+      expect(list.classes().some(name => name.startsWith('max-h-[min(40vh,'))).toBe(true)
+      expect(list.get('.grid').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']))
+    }
+    await lists[0].get('input').setValue(false)
+    await lists[1].get('input').setValue(true)
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.updateConfig).toHaveBeenCalledWith({ ...config(), group_ids: [], ignored_error_categories: ['authentication'] })
+    wrapper.unmount()
+  })
 })
 
 describe('MonitorSettingsPanel platform configuration', () => {

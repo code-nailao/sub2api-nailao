@@ -1,3 +1,4 @@
+import { realUiControls } from '@/__tests__/uiPrimitives'
 import { enableAutoUnmount, flushPromises, RouterLinkStub, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -48,6 +49,7 @@ function mountOverview(renderTable = false) {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, ...sourcesBalance, ...messages } }, missingWarn: false })],
       renderStubDefaultSlot: true,
       stubs: {
+        ...realUiControls,
         RouterLink: RouterLinkStub,
         BaseDialog: { props: ['show', 'title'], template: '<section v-if="show" role="dialog" :aria-label="title"><slot /><slot name="footer" /></section>' },
         DataTable: renderTable ? false : { props: ['data'], template: '<div><slot v-for="row in data" name="cell-name" :row="row" /></div>' },

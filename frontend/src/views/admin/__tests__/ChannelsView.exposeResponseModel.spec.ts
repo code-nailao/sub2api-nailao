@@ -1,4 +1,5 @@
 import { defineComponent } from 'vue'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel, CreateChannelRequest, UpdateChannelRequest } from '@/api/admin/channels'
@@ -31,6 +32,7 @@ vi.mock('vue-i18n', async () => ({
 function mountView() {
   return mount(ChannelsView, {
     global: {
+      provide: { [routeLocationKey]: START_LOCATION },
       stubs: {
         AppLayout: defineComponent({ template: '<main><slot /></main>' }),
         TablePageLayout: defineComponent({
@@ -42,7 +44,7 @@ function mountView() {
         }),
         DataTable: defineComponent({
           props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
+          template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></div>'
         }),
         Pagination: true,
         ConfirmDialog: true,

@@ -145,6 +145,24 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
   })
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+async function openCreate(wrapper: ReturnType<typeof mountView>) {
+  await wrapper.get('[data-test="open-create"]').trigger('click')
+  await vi.dynamicImportSettled()
+  const modal = wrapper.getComponent({ name: 'CreateAccountModal' })
+  expect(modal.props('show')).toBe(true)
+  return modal
+}
+
+const editButton = (wrapper: ReturnType<typeof mountView>) =>
+  wrapper.findAll('button').find(button => button.text() === 'common.edit')!
+
 const listRow = {
   id: 42,
   name: 'compact row',
@@ -198,74 +216,84 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
 
     expect(getAllProxies).toHaveBeenCalledTimes(1)
-    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
-    expect(wrapper.findComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
+    const create = await openCreate(wrapper)
+    expect(create.props('proxies')).toEqual(proxies)
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
+    create.vm.$emit('close')
+    await flushPromises()
+    expect(create.props('show')).toBe(false)
+
+    await editButton(wrapper).trigger('click')
+    await flushPromises()
+    await vi.dynamicImportSettled()
+    const edit = wrapper.getComponent(EditAccountModalStub)
+    expect(edit.props('show')).toBe(true)
+    expect(edit.props('proxies')).toEqual(proxies)
+    expect(getAllProxies).toHaveBeenCalledTimes(3)
     wrapper.unmount()
   })
 
   it('reloads proxy account counts each time the create dialog opens and keeps them on failure', async () => {
     const initial = [{ id: 2, name: 'Shared proxy', account_count: 7 }]
     const refreshed = [{ id: 2, name: 'Shared proxy', account_count: 8 }]
-    getAllProxies.mockResolvedValueOnce(initial).mockResolvedValueOnce(refreshed).mockRejectedValueOnce(new Error('offline'))
+    const refresh = deferred<typeof refreshed>()
+    getAllProxies.mockResolvedValueOnce(initial).mockReturnValueOnce(refresh.promise).mockRejectedValueOnce(new Error('offline'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const wrapper = mountView()
     await flushPromises()
-    const createModal = () => wrapper.findComponent({ name: 'CreateAccountModal' })
-    expect(createModal().props('proxies')).toEqual(initial)
-
-    await wrapper.get('[data-test="open-create"]').trigger('click')
-    await flushPromises()
+    const createModal = await openCreate(wrapper)
     expect(getAllProxies).toHaveBeenCalledTimes(2)
-    expect(createModal().props('proxies')).toEqual(refreshed)
-
-    createModal().vm.$emit('close')
+    expect(createModal.props('proxies')).toEqual(initial)
+    refresh.resolve(refreshed)
     await flushPromises()
+    expect(createModal.props('proxies')).toEqual(refreshed)
+
+    createModal.vm.$emit('close')
+    await flushPromises()
+    expect(createModal.props('show')).toBe(false)
     expect(getAllProxies).toHaveBeenCalledTimes(2)
 
-    await wrapper.get('[data-test="open-create"]').trigger('click')
-    await flushPromises()
+    const reopened = await openCreate(wrapper)
+    expect(reopened.vm).toBe(createModal.vm)
     expect(getAllProxies).toHaveBeenCalledTimes(3)
-    expect(createModal().props('proxies')).toEqual(refreshed)
+    expect(reopened.props('proxies')).toEqual(refreshed)
     wrapper.unmount()
   })
 
   it('applies an older proxy response when a newer refresh fails, but never lets it overwrite a newer one', async () => {
     type ProxyList = Array<{ id: number; name: string; account_count: number }>
-    const deferred = () => {
-      let resolve!: (value: ProxyList) => void
-      let reject!: (reason: Error) => void
-      const promise = new Promise<ProxyList>((res, rej) => { resolve = res; reject = rej })
-      return { promise, resolve, reject }
-    }
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const createModal = (wrapper: ReturnType<typeof mountView>) => wrapper.findComponent({ name: 'CreateAccountModal' })
 
     // Mount request is slow; the dialog-open request fails first.
-    const mountLoad = deferred()
-    const openLoad = deferred()
+    const mountLoad = deferred<ProxyList>()
+    const openLoad = deferred<ProxyList>()
     getAllProxies.mockReturnValueOnce(mountLoad.promise).mockReturnValueOnce(openLoad.promise)
     let wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="open-create"]').trigger('click')
+    const firstModal = await openCreate(wrapper)
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
     openLoad.reject(new Error('offline'))
     await flushPromises()
+    expect(firstModal.props('proxies')).toEqual([])
     mountLoad.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
     await flushPromises()
-    expect(createModal(wrapper).props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 3 }])
+    expect(firstModal.props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 3 }])
     wrapper.unmount()
 
     // Mount request is slow; the dialog-open request succeeds first with newer counts.
-    const slowMount = deferred()
-    const fastOpen = deferred()
+    const slowMount = deferred<ProxyList>()
+    const fastOpen = deferred<ProxyList>()
     getAllProxies.mockReset().mockReturnValueOnce(slowMount.promise).mockReturnValueOnce(fastOpen.promise)
     wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="open-create"]').trigger('click')
+    const secondModal = await openCreate(wrapper)
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
     fastOpen.resolve([{ id: 1, name: 'Shared proxy', account_count: 4 }])
     await flushPromises()
+    expect(secondModal.props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 4 }])
     slowMount.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
     await flushPromises()
-    expect(createModal(wrapper).props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 4 }])
+    expect(secondModal.props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 4 }])
     wrapper.unmount()
   })
 
@@ -275,14 +303,13 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockResolvedValueOnce(before).mockResolvedValueOnce(before).mockResolvedValueOnce(after)
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="open-create"]').trigger('click')
-    await flushPromises()
-    const createModal = wrapper.findComponent({ name: 'CreateAccountModal' })
+    const createModal = await openCreate(wrapper)
     expect(createModal.props('proxies')).toEqual(before)
 
     createModal.vm.$emit('created')
     await flushPromises()
     expect(getAllProxies).toHaveBeenCalledTimes(3)
+    expect(createModal.props('show')).toBe(true)
     expect(createModal.props('proxies')).toEqual(after)
     wrapper.unmount()
   })
@@ -436,14 +463,18 @@ describe('admin AccountsView lite account list', () => {
   })
 
   it('loads the full account by id before opening edit, test, and stats actions', async () => {
+    const detail = deferred<typeof fullAccount>()
+    getById.mockReturnValueOnce(detail.promise)
     const wrapper = mountView()
     await flushPromises()
 
-    const editButton = wrapper.findAll('button').find(button => button.text().includes('common.edit'))
-    expect(editButton).toBeTruthy()
-    await editButton!.trigger('click')
+    await editButton(wrapper).trigger('click')
     await flushPromises()
     expect(getById).toHaveBeenCalledWith(42)
+    expect(wrapper.findComponent(EditAccountModalStub).exists()).toBe(false)
+    detail.resolve(fullAccount)
+    await vi.dynamicImportSettled()
+    expect(wrapper.getComponent(EditAccountModalStub).props('account')).toEqual(fullAccount)
     expect(wrapper.get('[data-test="edit-account"]').text()).toBe('compact row')
 
     const menu = wrapper.findComponent(AccountActionMenu)
@@ -483,12 +514,14 @@ describe('admin AccountsView lite account list', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const editButton = wrapper.findAll('button').find(button => button.text().includes('common.edit'))
-    await editButton!.trigger('click')
+    await editButton(wrapper).trigger('click')
     await flushPromises()
+    await vi.dynamicImportSettled()
 
+    expect(getById).toHaveBeenCalledWith(42)
     expect(showError).toHaveBeenCalledWith('detail failed')
-    expect(wrapper.get('[data-test="edit-account"]').text()).toBe('')
+    expect(wrapper.findComponent(EditAccountModalStub).exists()).toBe(false)
+    expect(editButton(wrapper).attributes('disabled')).toBeUndefined()
     consoleError.mockRestore()
     wrapper.unmount()
   })

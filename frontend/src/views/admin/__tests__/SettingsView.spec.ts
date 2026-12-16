@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
+import { routeLocationKey, START_LOCATION } from "vue-router";
 import { flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 
 import enCommon from "@/i18n/locales/en/common";
@@ -9,6 +10,11 @@ import zhSettings from "@/i18n/locales/zh/admin/settings";
 import SettingsView from "../SettingsView.vue";
 
 const {
+  getEmailTemplates,
+  getBackupSchedule,
+  listAffiliateUsers,
+  verifyTotp,
+  getOpenCodeGoUsageSettings,
   getSettings,
   updateSettings,
   getWebSearchEmulationConfig,
@@ -37,6 +43,13 @@ const {
   showError,
   showSuccess,
 } = vi.hoisted(() => ({
+  getEmailTemplates: vi.fn().mockResolvedValue({ events: [], locales: [] }),
+  getBackupSchedule: vi.fn().mockResolvedValue({ enabled: false }),
+  listAffiliateUsers: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  verifyTotp: vi.fn(),
+  getOpenCodeGoUsageSettings: vi.fn().mockResolvedValue({
+    enabled: false, interval_minutes: 15, debounce_minutes: 1,
+  }),
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
   getWebSearchEmulationConfig: vi.fn(),
@@ -82,8 +95,16 @@ const {
 const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
 
 vi.mock("@/api", () => ({
+  totpAPI: { stepUp: verifyTotp },
   adminAPI: {
+    backup: {
+      getSchedule: getBackupSchedule,
+      getS3Config: vi.fn().mockResolvedValue({}),
+      getImageStorageConfig: vi.fn().mockResolvedValue({ config: {} }),
+      listBackups: vi.fn().mockResolvedValue({ items: [] }),
+    },
     settings: {
+      getEmailTemplates,
       getSettings,
       updateSettings,
       getWebSearchEmulationConfig,
@@ -104,6 +125,7 @@ vi.mock("@/api", () => ({
       updateUpstreamBillingProbeSettings,
       getOllamaCloudUsageSettings,
       updateOllamaCloudUsageSettings,
+      getOpenCodeGoUsageSettings,
     },
     groups: {
       getAll: getGroups,
@@ -139,7 +161,7 @@ vi.mock("@/stores/adminSettings", () => ({
 }));
 
 vi.mock("@/api/admin/affiliates", () => {
-  const affiliatesAPI = { listUsers: vi.fn().mockResolvedValue({ items: [], total: 0 }) };
+  const affiliatesAPI = { listUsers: listAffiliateUsers };
   return { affiliatesAPI, default: affiliatesAPI };
 });
 
@@ -156,6 +178,7 @@ vi.mock("@/features/sources/payment-policy/RechargeMethodPolicySettings.vue", ()
 
 vi.mock("@/utils/apiError", () => ({
   extractApiErrorMessage: () => "error",
+  extractI18nErrorMessage: () => "error",
 }));
 
 vi.mock("vue-i18n", async () => {
@@ -560,10 +583,11 @@ const baseSettingsResponse = {
   },
 };
 
-function mountView(attachTo?: HTMLElement) {
+function mountView(attachTo?: HTMLElement, realProviders = false) {
   return mount(SettingsView, {
     attachTo,
     global: {
+      provide: { [routeLocationKey]: START_LOCATION },
       stubs: {
         AppLayout: AppLayoutStub,
         RouterLink: RouterLinkStub,
@@ -572,8 +596,8 @@ function mountView(attachTo?: HTMLElement) {
         Toggle: ToggleStub,
         Icon: true,
         ConfirmDialog: true,
-        PaymentProviderList: true,
-        PaymentProviderDialog: true,
+        PaymentProviderList: !realProviders,
+        PaymentProviderDialog: !realProviders,
         GroupBadge: true,
         GroupOptionItem: true,
         ProxySelector: true,
@@ -584,44 +608,29 @@ function mountView(attachTo?: HTMLElement) {
   });
 }
 
-async function openPaymentTab(wrapper: ReturnType<typeof mountView>) {
-  const paymentTabButton = wrapper
-    .findAll("button")
-    .find((node) => node.text().includes("admin.settings.tabs.payment"));
+async function setToggleByLabel(wrapper: ReturnType<typeof mountView>, text: string, enabled: boolean) {
+  const label = wrapper.findAll("label").find((item) => item.text() === text);
+  expect(label).toBeDefined();
+  const row = label!.element.closest(".flex");
+  const toggle = wrapper.findAll<HTMLInputElement>("input.toggle-stub")
+    .find((input) => row!.contains(input.element))!;
+  expect(toggle.element.checked).toBe(!enabled);
+  await toggle.setValue(enabled);
+  expect(toggle.element.checked).toBe(enabled);
+}
 
-  expect(paymentTabButton).toBeDefined();
-  await paymentTabButton?.trigger("click");
+async function submit(wrapper: ReturnType<typeof mountView>) {
+  await wrapper.get("form").trigger("submit");
   await flushPromises();
 }
 
-async function openSecurityTab(wrapper: ReturnType<typeof mountView>) {
-  const securityTabButton = wrapper
-    .findAll("button")
-    .find((node) => node.text().includes("admin.settings.tabs.security"));
-
-  expect(securityTabButton).toBeDefined();
-  await securityTabButton?.trigger("click");
+async function openTab(wrapper: ReturnType<typeof mountView>, key: string) {
+  const button = wrapper.get(`#settings-tab-${key}`);
+  expect(button.text()).toContain(`admin.settings.tabs.${key}`);
+  await button.trigger("click");
+  await vi.dynamicImportSettled();
   await flushPromises();
-}
-
-async function openGatewayTab(wrapper: ReturnType<typeof mountView>) {
-  const gatewayTabButton = wrapper
-    .findAll("button")
-    .find((node) => node.text().includes("admin.settings.tabs.gateway"));
-
-  expect(gatewayTabButton).toBeDefined();
-  await gatewayTabButton?.trigger("click");
-  await flushPromises();
-}
-
-async function openUsersTab(wrapper: ReturnType<typeof mountView>) {
-  const usersTabButton = wrapper
-    .findAll("button")
-    .find((node) => node.text().includes("admin.settings.tabs.users"));
-
-  expect(usersTabButton).toBeDefined();
-  await usersTabButton?.trigger("click");
-  await flushPromises();
+  expect(wrapper.get('[role="tabpanel"]').attributes("aria-labelledby")).toBe(`settings-tab-${key}`);
 }
 
 describe("admin SettingsView email domain quota copy", () => {
@@ -676,10 +685,12 @@ describe("admin SettingsView payment visible method controls", () => {
     localeRef.value = "zh-CN";
 
     getSettings.mockResolvedValue({ ...baseSettingsResponse });
-    updateSettings.mockImplementation(async (payload) => ({
-      ...baseSettingsResponse,
-      ...payload,
-    }));
+    // Echo the actual GET fixture plus accumulated writes, as the endpoint does.
+    let saved: Record<string, unknown> | undefined;
+    updateSettings.mockImplementation(async (payload) => {
+      saved = { ...(saved ?? await getSettings.mock.results.at(-1)?.value), ...payload };
+      return saved;
+    });
     getWebSearchEmulationConfig.mockResolvedValue({
       enabled: false,
       providers: [],
@@ -740,6 +751,741 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  describe("cached settings reconciliation", () => {
+    it("refreshes the checked groups from a different tab's response without losing an edited label", async () => {
+      getGroups.mockResolvedValue([
+        { id: 3, name: "First", platform: "openai", sort_order: 1 },
+        { id: 4, name: "Second", platform: "openai", sort_order: 2 },
+      ]);
+      let current = { ...baseSettingsResponse, key_recommended_group_ids: [3], key_recommended_label: "Initial" };
+      getSettings.mockResolvedValueOnce(current);
+      updateSettings.mockImplementation(async (patch) => {
+        current = { ...current, key_recommended_group_ids: [4], key_recommended_label: "Remote", ...patch };
+        return current;
+      });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "features");
+      const checks = () => wrapper.findAll<HTMLInputElement>('[data-test="recommended-group-picker"] input[type="checkbox"]')
+        .map((item) => item.element.checked);
+      const label = () => wrapper.get<HTMLInputElement>('[data-test="key-recommended-settings"] input[maxlength="20"]');
+      expect(checks()).toEqual([true, false]);
+      await label().setValue("Draft");
+      await openTab(wrapper, "general");
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await submit(wrapper);
+      await openTab(wrapper, "features");
+      expect(checks()).toEqual([false, true]);
+      expect(label().element.value).toBe("Draft");
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({ key_recommended_label: "Draft" });
+      expect(checks()).toEqual([false, true]);
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenCalledTimes(2);
+      wrapper.unmount();
+    });
+
+    it("never converts untouched legacy values into edits on subsequent saves", async () => {
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse, doc_url: "legacy", table_page_size_options: [50, 20, 10],
+      });
+      const wrapper = mountView();
+      await flushPromises();
+      const compact = wrapper.get('[data-testid="compact-home-toggle"]');
+      await compact.setValue(true);
+      await submit(wrapper);
+      await compact.setValue(false);
+      await submit(wrapper);
+      expect(updateSettings.mock.calls).toEqual([[{ compact_home_enabled: true }], [{ compact_home_enabled: false }]]);
+      expect(wrapper.get<HTMLInputElement>('input[placeholder="admin.settings.site.docUrlPlaceholder"]').element.value).toBe("legacy");
+      wrapper.unmount();
+    });
+
+    it("treats a matching remote edit as the new baseline when the administrator then switches back", async () => {
+      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, payment_enabled: false });
+      const wrapper = mountView();
+      await flushPromises();
+      const paymentSwitch = () => wrapper.get<HTMLInputElement>('[role="tabpanel"] input.toggle-stub');
+      await openTab(wrapper, "payment");
+      await paymentSwitch().setValue(true);
+      await openTab(wrapper, "general");
+      updateSettings.mockResolvedValueOnce({ ...baseSettingsResponse, compact_home_enabled: true, payment_enabled: true });
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await submit(wrapper);
+      await openTab(wrapper, "payment");
+      expect(paymentSwitch().element.checked).toBe(true);
+      await paymentSwitch().setValue(false);
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({ payment_enabled: false });
+      expect(paymentSwitch().element.checked).toBe(false);
+      wrapper.unmount();
+    });
+
+    it.each(["", undefined])("preserves first-token mode when PUT returns %j and writes only explicit switches", async (modeInResponse) => {
+      const initial = { ...baseSettingsResponse, openai_ttft_mode: "visible" };
+      getSettings.mockResolvedValueOnce(initial);
+      updateSettings.mockImplementation(async (patch) => ({
+        ...initial, ...patch, openai_ttft_mode: modeInResponse,
+      }));
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await submit(wrapper);
+      await openTab(wrapper, "gateway");
+      const mode = () => wrapper.get<HTMLSelectElement>('[data-testid="openai-ttft-mode"]');
+      expect(mode().element.value).toBe("visible");
+      await wrapper.get('[data-testid="grok-cross-client-model-map-toggle"]').setValue(true);
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({ grok_cross_client_model_map_enabled: true });
+      expect(mode().element.value).toBe("visible");
+      await mode().setValue("semantic");
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({ openai_ttft_mode: "semantic" });
+      expect(mode().element.value).toBe("semantic");
+      await mode().setValue("visible");
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({ openai_ttft_mode: "visible" });
+      expect(mode().element.value).toBe("visible");
+      wrapper.unmount();
+    });
+
+    it("preserves a hidden SMTP draft across notification saves and submits it only when shown again", async () => {
+      let current = { ...baseSettingsResponse, email_verify_enabled: true, smtp_host: "MAIL_HOST", smtp_from_name: "Original" };
+      getSettings.mockResolvedValueOnce(current);
+      updateSettings.mockImplementation(async (patch) => {
+        current = { ...current, ...patch };
+        return current;
+      });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "email");
+      const sender = () => wrapper.get<HTMLInputElement>('input[placeholder="admin.settings.smtp.fromNamePlaceholder"]');
+      const password = () => wrapper.get<HTMLInputElement>('input[autocomplete="new-password"]');
+      expect(sender().element.value).toBe("Original");
+      await sender().setValue("Draft");
+      await password().setValue("Edited");
+      await openTab(wrapper, "security");
+      await wrapper.get('[data-testid="email-verification-toggle"]').setValue(false);
+      await submit(wrapper);
+      await openTab(wrapper, "email");
+      expect(wrapper.find('input[placeholder="admin.settings.smtp.fromNamePlaceholder"]').exists()).toBe(false);
+      await wrapper.get('[data-testid="subscription-expiry-toggle"]').setValue(false);
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({ subscription_expiry_notify_enabled: false });
+      await openTab(wrapper, "security");
+      await wrapper.get('[data-testid="email-verification-toggle"]').setValue(true);
+      await submit(wrapper);
+      await openTab(wrapper, "email");
+      expect(sender().element.value).toBe("Draft");
+      expect(password().element.value).toBe("Edited");
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({
+        smtp_host: "MAIL_HOST", smtp_from_name: "Draft", smtp_password: "Edited",
+      });
+      expect(password().element.value).toBe("");
+      wrapper.unmount();
+    });
+
+    it("holds the real provider submit until general saving finishes and persists the payment switch once", async () => {
+      const initial = { ...baseSettingsResponse, payment_enabled: false };
+      getSettings.mockResolvedValueOnce(initial);
+      let finishGeneral!: (value: unknown) => void;
+      updateSettings.mockImplementationOnce(() => new Promise((resolve) => { finishGeneral = resolve; }));
+      const wrapper = mountView(document.body, true);
+      try {
+        await flushPromises();
+        await openTab(wrapper, "payment");
+        const paymentSwitch = () => wrapper.get<HTMLInputElement>('[role="tabpanel"] input.toggle-stub');
+        await paymentSwitch().setValue(true);
+        await flushPromises();
+        await openTab(wrapper, "general");
+        await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+        await submit(wrapper);
+        await openTab(wrapper, "payment");
+        const create = wrapper.findAll("button").find((button) => button.text() === "admin.settings.payment.createProvider");
+        await create!.trigger("click");
+        await flushPromises();
+        const dialog = document.querySelector<HTMLFormElement>("#provider-form")!;
+        const fill = (selector: string, value: string) => {
+          const field = dialog.querySelector<HTMLInputElement>(selector)!;
+          field.value = value;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        fill("input[type=text]", "Fixture");
+        fill("#payment-provider-apiBase", "EXAMPLE_URL");
+        fill("#payment-provider-apiToken", "EXAMPLE_INPUT");
+        await flushPromises();
+        const save = document.querySelector<HTMLButtonElement>('button[form="provider-form"]')!;
+        expect(save.disabled).toBe(true);
+        save.click();
+        expect(createProvider).not.toHaveBeenCalled();
+        finishGeneral({ ...initial, compact_home_enabled: true });
+        await flushPromises();
+        expect(paymentSwitch().element.checked).toBe(true);
+        expect(save.disabled).toBe(false);
+        let finishReload!: (value: unknown) => void;
+        getProviders.mockImplementationOnce(() => new Promise((resolve) => { finishReload = resolve; }));
+        updateSettings.mockImplementationOnce(async (patch) => ({ ...initial, compact_home_enabled: true, ...patch }));
+        save.click();
+        await vi.waitFor(() => expect(document.querySelector("#provider-form")).toBeNull());
+        expect(createProvider).toHaveBeenCalledTimes(1);
+        expect(getProviders).toHaveBeenCalledTimes(2);
+
+        // The modal has closed, but refreshing the list and saving the switch
+        // still belong to the same operation.
+        await openTab(wrapper, "general");
+        await wrapper.get('[data-testid="compact-home-toggle"]').setValue(false);
+        expect(wrapper.get<HTMLButtonElement>(".settings-save-dock button").element.disabled).toBe(true);
+        await submit(wrapper);
+        expect(updateSettings.mock.calls).toEqual([[{ compact_home_enabled: true }]]);
+        finishReload({ data: [] });
+        await flushPromises();
+        expect(createProvider).toHaveBeenCalledTimes(1);
+        expect(showError).not.toHaveBeenCalled();
+        expect(updateSettings.mock.calls).toEqual([[{ compact_home_enabled: true }], [{ payment_enabled: true }]]);
+        expect(wrapper.get<HTMLInputElement>('[data-testid="compact-home-toggle"]').element.checked).toBe(false);
+        await openTab(wrapper, "payment");
+        expect(paymentSwitch().element.checked).toBe(true);
+      } finally {
+        wrapper.unmount();
+      }
+    });
+  });
+
+  describe("tab lifecycle and scoped saves", () => {
+    beforeEach(() => {
+      getPanelRateLimitSettings.mockClear();
+      getEmailTemplates.mockClear();
+      getBackupSchedule.mockClear();
+      getOpenCodeGoUsageSettings.mockClear();
+      listAffiliateUsers.mockClear();
+      verifyTotp.mockClear();
+    });
+
+    it.each([
+      ["general", "users", "UsersTab", "site_name", "Draft"],
+      ["users", "gateway", "GatewayTab", "default_concurrency", 7],
+    ] as const)("keeps %s in place while %s loads without submitting the previous draft", async (from, to, module, field, value) => {
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      const path = `../settings/${module}.vue`;
+      vi.doMock(path, async (importOriginal) => {
+        await pending;
+        return importOriginal();
+      });
+      const wrapper = mountView();
+      try {
+        await flushPromises();
+        await openTab(wrapper, from);
+        const vm = wrapper.vm as unknown as { form: Record<string, unknown> };
+        vm.form[field] = value;
+        const host = wrapper.get('[role="tabpanel"]');
+        const card = host.get(".card").element;
+        const dock = wrapper.get(".settings-save-dock");
+
+        await wrapper.get(`#settings-tab-${to}`).trigger("click");
+        await flushPromises();
+        expect(host.attributes("aria-busy")).toBe("true");
+        expect(host.attributes("inert")).toBeDefined();
+        expect(host.get(".card").element).toBe(card);
+        expect(host.find('[role="status"]').exists()).toBe(false);
+        expect(wrapper.get('.settings-tabs-shell [role="status"]').classes()).toContain("console-placeholder");
+        expect(dock.isVisible()).toBe(true);
+        expect(dock.get("button").attributes("disabled")).toBeDefined();
+        expect(vm.form).toBeUndefined();
+        await submit(wrapper);
+        expect(updateSettings).not.toHaveBeenCalled();
+
+        release();
+        await vi.dynamicImportSettled();
+        await flushPromises();
+        expect(host.attributes("aria-busy")).toBe("false");
+        expect(wrapper.find('.settings-tabs-shell [role="status"]').exists()).toBe(false);
+        expect(host.attributes("inert")).toBeUndefined();
+        expect(host.get(".card").element).not.toBe(card);
+        expect(dock.get("button").attributes("disabled")).toBeUndefined();
+        await openTab(wrapper, from);
+        expect(vm.form[field]).toBe(value);
+        await submit(wrapper);
+        expect(updateSettings).toHaveBeenCalledWith({ [field]: value });
+      } finally {
+        release();
+        vi.doUnmock(path);
+        wrapper.unmount();
+      }
+    });
+
+    it("ignores a tab that finishes importing after navigating back to general", async () => {
+      // Hold the actual module until after navigation, even with a warm Vite cache.
+      let begin!: () => void;
+      let finish!: () => void;
+      const started = new Promise<void>((resolve) => { begin = resolve; });
+      const released = new Promise<void>((resolve) => { finish = resolve; });
+      vi.doMock("../settings/GatewayTab.vue", async (importOriginal) => {
+        begin();
+        await released;
+        return importOriginal();
+      });
+      const wrapper = mountView();
+      try {
+        await flushPromises();
+        await wrapper.get("#settings-tab-gateway").trigger("click");
+        await started;
+        expect(wrapper.get(".settings-save-dock button").attributes("disabled")).toBeDefined();
+        await wrapper.get("#settings-tab-general").trigger("click");
+        finish();
+        await vi.dynamicImportSettled();
+        await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+        await submit(wrapper);
+        expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ compact_home_enabled: true }));
+        expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("grok_default_text_model");
+        expect(getWebSearchEmulationConfig).not.toHaveBeenCalled();
+        await openTab(wrapper, "gateway");
+        expect(getWebSearchEmulationConfig).toHaveBeenCalledTimes(1);
+      } finally {
+        finish();
+        vi.doUnmock("../settings/GatewayTab.vue");
+        wrapper.unmount();
+      }
+    });
+
+    it("loads only the initial tab, shares group lookups and mounts each dependent editor once", async () => {
+      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: true });
+      const wrapper = mountView();
+      await flushPromises();
+      expect(getSettings).toHaveBeenCalledTimes(1);
+      expect(wrapper.find('[data-test="site-appearance"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="passkey-toggle"]').exists()).toBe(false);
+      for (const read of [getGroups, listAffiliateUsers, getEmailTemplates, getProviders, getAdminApiKey,
+        getPanelRateLimitSettings, getOverloadCooldownSettings, getRateLimit429CooldownSettings,
+        getStreamTimeoutSettings, getRectifierSettings, getBetaPolicySettings, getUpstreamBillingProbeSettings,
+        getOllamaCloudUsageSettings, getOpenCodeGoUsageSettings, getWebSearchEmulationConfig, listProxies,
+        getBackupSchedule]) {
+        expect(read).not.toHaveBeenCalled();
+      }
+
+      await openTab(wrapper, "users");
+      expect(getGroups).toHaveBeenCalledTimes(1);
+      expect(listAffiliateUsers).not.toHaveBeenCalled();
+      await openTab(wrapper, "features");
+      await openTab(wrapper, "security");
+      await openTab(wrapper, "email");
+      expect(getProviders).not.toHaveBeenCalled();
+      expect(getWebSearchEmulationConfig).not.toHaveBeenCalled();
+      await openTab(wrapper, "gateway");
+      expect(listProxies).not.toHaveBeenCalled();
+      await openTab(wrapper, "payment");
+      expect(getBackupSchedule).not.toHaveBeenCalled();
+      await openTab(wrapper, "backup");
+      await submit(wrapper);
+      expect(updateSettings).not.toHaveBeenCalled();
+      for (const key of ["features", "security", "email", "gateway", "users", "payment", "backup"]) {
+        await openTab(wrapper, key);
+      }
+      for (const read of [getSettings, getGroups, listAffiliateUsers, getEmailTemplates, getProviders,
+        getAdminApiKey, getPanelRateLimitSettings, getOverloadCooldownSettings, getRateLimit429CooldownSettings,
+        getStreamTimeoutSettings, getRectifierSettings, getBetaPolicySettings, getUpstreamBillingProbeSettings,
+        getOllamaCloudUsageSettings, getOpenCodeGoUsageSettings, getWebSearchEmulationConfig, getBackupSchedule]) {
+        expect(read).toHaveBeenCalledTimes(1);
+      }
+      expect(showError).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("preserves the appearance deep link and retries a failed initial load without saving defaults", async () => {
+      const original = location.href;
+      history.replaceState(null, "", "?tab=appearance");
+      getSettings.mockRejectedValueOnce(new Error("unavailable"));
+      const wrapper = mountView();
+      history.replaceState(null, "", original);
+      await flushPromises();
+      expect(wrapper.find("form").exists()).toBe(false);
+      await (wrapper.vm as unknown as { saveSettings(): Promise<void> }).saveSettings();
+      expect(updateSettings).not.toHaveBeenCalled();
+      await wrapper.get('[role="alert"] button').trigger("click");
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      expect(wrapper.get("#settings-tab-appearance").attributes("aria-selected")).toBe("true");
+      expect(wrapper.get('[data-test="site-appearance"]').exists()).toBe(true);
+      expect(getSettings).toHaveBeenCalledTimes(2);
+      expect(getProviders).not.toHaveBeenCalled();
+      expect(getGroups).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("keeps invalid agreement and appearance drafts through unrelated saves and validates only the active tab", async () => {
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse,
+        login_agreement_enabled: true,
+        login_agreement_documents: [
+          { id: "terms", title: "Terms", content_md: "Terms" },
+          { id: "privacy", title: "Privacy", content_md: "Privacy" },
+        ],
+      });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "agreement");
+      const routes = () => wrapper.findAll<HTMLInputElement>('input[placeholder="usage-policy"]');
+      await routes()[1].setValue("terms");
+      await submit(wrapper);
+      expect(showError).toHaveBeenCalledWith(expect.stringContaining("/legal/terms"));
+      expect(updateSettings).not.toHaveBeenCalled();
+
+      await openTab(wrapper, "appearance");
+      const radius = () => wrapper.get<HTMLInputElement>('[data-test="console-corner-radius"] input[type="range"]');
+      await radius().setValue("0");
+      await openTab(wrapper, "general");
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await submit(wrapper);
+      const general = updateSettings.mock.calls[0][0];
+      expect(general.compact_home_enabled).toBe(true);
+      for (const key of ["login_agreement_documents", "console_corner_radius", "step_up_enabled", "smtp_host",
+        "payment_enabled", "payment_balance_disabled", "affiliate_enabled", "default_balance",
+        "openai_fast_policy_settings", "channel_monitor_enabled"]) {
+        expect(general).not.toHaveProperty(key);
+      }
+      await openTab(wrapper, "agreement");
+      expect(routes()[1].element.value).toBe("terms");
+      await routes()[1].setValue("privacy-policy");
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[1][0].login_agreement_documents[1].id).toBe("privacy-policy");
+      expect(updateSettings.mock.calls[1][0]).not.toHaveProperty("site_name");
+      await openTab(wrapper, "appearance");
+      expect(radius().element.value).toBe("0");
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenLastCalledWith({ console_corner_radius: 0 });
+      expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("binds a pending save to its original tab even after switching and editing another tab", async () => {
+      let resolveSave!: (value: unknown) => void;
+      updateSettings.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }));
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await submit(wrapper);
+      await openTab(wrapper, "features");
+      const label = wrapper.get<HTMLInputElement>('[data-test="key-recommended-settings"] input[maxlength="20"]');
+      await label.setValue("Draft");
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenCalledTimes(1);
+      resolveSave({ ...baseSettingsResponse, compact_home_enabled: true, key_recommended_label: "Original" });
+      await flushPromises();
+      expect(label.element.value).toBe("Draft");
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[1][0].key_recommended_label).toBe("Draft");
+      expect(updateSettings.mock.calls[1][0]).not.toHaveProperty("compact_home_enabled");
+      expect(updateSettings.mock.calls[1][0]).not.toHaveProperty("payment_balance_disabled");
+      wrapper.unmount();
+    });
+
+    it("writes both billing mode flags only on selection and lazily loads enabled payment providers", async () => {
+      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, payment_enabled: false, subscription_enabled: false });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "payment");
+      expect(getProviders).not.toHaveBeenCalled();
+      await openTab(wrapper, "features");
+      await wrapper.get('[role="tabpanel"] select').setValue("subscription_only");
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+        subscription_enabled: true, payment_balance_disabled: true,
+      }));
+      expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("payment_enabled");
+      expect(getProviders).not.toHaveBeenCalled();
+      await openTab(wrapper, "payment");
+      await wrapper.get('[role="tabpanel"] input.toggle-stub').setValue(true);
+      await flushPromises();
+      expect(getProviders).toHaveBeenCalledTimes(1);
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[1][0].payment_enabled).toBe(true);
+      expect(updateSettings.mock.calls[1][0]).not.toHaveProperty("payment_balance_disabled");
+      wrapper.unmount();
+    });
+
+    it("saves only the payment draft when a provider dialog requests its compatibility auto-save", async () => {
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await openTab(wrapper, "payment");
+      await wrapper.get('input[placeholder="Sources"]').setValue("Draft");
+      const dialog = wrapper.getComponent({ name: "PaymentProviderDialog" });
+      dialog.vm.$emit("save", { enabled: false, name: "Example" });
+      await flushPromises();
+      expect(createProvider).toHaveBeenCalledTimes(1);
+      expect(getProviders).toHaveBeenCalledTimes(2);
+      expect(updateSettings).toHaveBeenCalledTimes(1);
+      expect(Object.keys(updateSettings.mock.calls[0][0]).every((key) => key.startsWith("payment_"))).toBe(true);
+      await openTab(wrapper, "general");
+      expect(wrapper.get<HTMLInputElement>('[data-testid="compact-home-toggle"]').element.checked).toBe(true);
+      wrapper.unmount();
+    });
+
+    it("does not use a failed group lookup to reset missing recommendations or subscriptions", async () => {
+      getGroups.mockRejectedValueOnce(new Error("offline"));
+      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, channel_monitor_enabled: true });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "features");
+      await wrapper.get('[role="tabpanel"] .toggle-stub').setValue(false);
+      await submit(wrapper);
+      const patch = updateSettings.mock.calls[0][0];
+      expect(patch).not.toHaveProperty("key_recommended_group_ids");
+      expect(patch).not.toHaveProperty("default_subscriptions");
+      await wrapper.get('[data-test="key-recommended-settings"] [role="alert"] button').trigger("click");
+      await flushPromises();
+      expect(getGroups).toHaveBeenCalledTimes(2);
+      await openTab(wrapper, "users");
+      expect(getGroups).toHaveBeenCalledTimes(2);
+      await wrapper.get('input[placeholder="1"]').setValue("2");
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[1][0]).not.toHaveProperty("auth_source_default_email_platform_quotas");
+      wrapper.unmount();
+    });
+
+    it("retries just the failed independent card and never exposes its uninitialized save action", async () => {
+      getPanelRateLimitSettings.mockRejectedValueOnce(new Error("offline"));
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "security");
+      expect(wrapper.find('[data-testid="panel-rate-limit-save"]').exists()).toBe(false);
+      await wrapper.get('[role="alert"] button').trigger("click");
+      await flushPromises();
+      expect(getPanelRateLimitSettings).toHaveBeenCalledTimes(2);
+      expect(getAdminApiKey).toHaveBeenCalledTimes(1);
+      expect(wrapper.get('[data-testid="panel-rate-limit-save"]').exists()).toBe(true);
+      expect(updateSettings).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+  });
+
+  describe("sensitive settings and step-up", () => {
+    it("shares the email switch without submitting the security draft and clears a password only on success", async () => {
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "email");
+      const password = () => wrapper.get<HTMLInputElement>('input[autocomplete="new-password"]');
+      expect(wrapper.text()).toContain("admin.settings.emailTabDisabledTitle");
+      await openTab(wrapper, "security");
+      await wrapper.get('[data-testid="email-verification-toggle"]').setValue(true);
+      await wrapper.get('[data-testid="wechat-connect-mp-app-secret"]').setValue("draft");
+      await openTab(wrapper, "email");
+      await password().setValue("edited");
+      updateSettings.mockRejectedValueOnce(new Error("failed"));
+      await submit(wrapper);
+      expect(password().element.value).toBe("edited");
+      expect(updateSettings.mock.calls[0][0].smtp_password).toBe("edited");
+      expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("email_verify_enabled");
+      expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("wechat_connect_mp_app_secret");
+      await submit(wrapper);
+      expect(password().element.value).toBe("");
+      await wrapper.get('[data-testid="subscription-expiry-toggle"]').setValue(false);
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[2][0]).not.toHaveProperty("smtp_password");
+      await openTab(wrapper, "security");
+      expect(wrapper.get<HTMLInputElement>('[data-testid="wechat-connect-mp-app-secret"]').element.value).toBe("draft");
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[3][0].email_verify_enabled).toBe(true);
+      expect(updateSettings.mock.calls[3][0]).not.toHaveProperty("smtp_host");
+      wrapper.unmount();
+    });
+
+    it("retries the same security payload once after actual TOTP dialog verification", async () => {
+      verifyTotp.mockReset().mockResolvedValue(undefined);
+      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, step_up_enabled: true });
+      updateSettings.mockRejectedValueOnce({ reason: "STEP_UP_REQUIRED" });
+      const wrapper = mountView(document.body);
+      await flushPromises();
+      await openTab(wrapper, "security");
+      await wrapper.get('[data-testid="step-up-toggle"]').setValue(false);
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenCalledTimes(1);
+      expect(fetchPublicSettings).not.toHaveBeenCalled();
+      const input = document.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]');
+      expect(input).not.toBeNull();
+      input!.value = "0".repeat(6);
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+      await flushPromises();
+      expect(verifyTotp).toHaveBeenCalledTimes(1);
+      expect(updateSettings).toHaveBeenCalledTimes(2);
+      expect(updateSettings.mock.calls[0][0].step_up_enabled).toBe(false);
+      expect(updateSettings.mock.calls[1][0]).toEqual(updateSettings.mock.calls[0][0]);
+      expect(fetchPublicSettings).toHaveBeenCalledTimes(1);
+      expect(showError).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("keeps the security draft and stays silent when the TOTP prompt is cancelled", async () => {
+      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, step_up_enabled: true });
+      updateSettings.mockRejectedValueOnce({ code: "STEP_UP_REQUIRED" });
+      const wrapper = mountView(document.body);
+      await flushPromises();
+      await openTab(wrapper, "security");
+      const toggle = wrapper.get<HTMLInputElement>('[data-testid="step-up-toggle"]');
+      await toggle.setValue(false);
+      await submit(wrapper);
+      const cancel = document.querySelector<HTMLButtonElement>('[role="dialog"] button.btn-secondary');
+      expect(cancel).not.toBeNull();
+      cancel!.click();
+      await flushPromises();
+      expect(updateSettings).toHaveBeenCalledTimes(1);
+      expect(toggle.element.checked).toBe(false);
+      expect(showError).not.toHaveBeenCalled();
+      expect(showSuccess).not.toHaveBeenCalled();
+      expect(fetchPublicSettings).not.toHaveBeenCalled();
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenCalledTimes(2);
+      wrapper.unmount();
+    });
+
+    it.each([
+      ["STEP_UP_ADMIN_API_KEY_FORBIDDEN", "stepUp.adminApiKeyForbidden"],
+      ["STEP_UP_TOTP_NOT_ENABLED", "stepUp.notEnabled"],
+      ["STEP_UP_ENABLE_REQUIRES_TOTP", "admin.settings.security.stepUpEnableRequiresTotp"],
+    ])("handles %s without retrying the write", async (reason, expected) => {
+      updateSettings.mockRejectedValueOnce({ reason });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "security");
+      await wrapper.get('[data-testid="step-up-toggle"]').setValue(true);
+      await submit(wrapper);
+      expect(showError).toHaveBeenCalledWith(expected);
+      expect(updateSettings).toHaveBeenCalledTimes(1);
+      expect(fetchPublicSettings).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+  });
+
+  describe("gateway request boundaries", () => {
+    it("preserves legacy gateway fields and does not invent an absent group-tier switch", async () => {
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse,
+        enable_model_fallback: true,
+        openai_fast_policy_settings: { rules: [{ service_tier: "all", action: "pass", scope: "all" }] },
+      });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "gateway");
+      const vm = wrapper.vm as unknown as { form: Record<string, unknown> };
+      expect(vm.form.enable_model_fallback).toBe(true);
+      await wrapper.get('button[title="admin.settings.openaiFastPolicy.removeRule"]').trigger("click");
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[0][0].openai_fast_policy_settings).toEqual({ rules: [] });
+      expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("enable_model_fallback");
+      await wrapper.get('[data-testid="group-tier-policies-enabled"]').setValue(true);
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[1][0].openai_fast_policy_settings.group_tier_policies_enabled).toBe(true);
+      await wrapper.get('[data-testid="group-tier-policies-enabled"]').setValue(false);
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[2][0].openai_fast_policy_settings.group_tier_policies_enabled).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("does not write pending, failed or unchanged search settings or an omitted Fast policy", async () => {
+      let rejectSearch!: (reason: unknown) => void;
+      getWebSearchEmulationConfig.mockImplementationOnce(() => new Promise((_, reject) => { rejectSearch = reject; }));
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "gateway");
+      const mapping = wrapper.get('[data-testid="grok-cross-client-model-map-toggle"]');
+      await mapping.setValue(true);
+      await submit(wrapper);
+      expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("openai_fast_policy_settings");
+      expect(updateSettings.mock.calls[0][0]).not.toHaveProperty("account_scheduling_thresholds");
+      expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+      rejectSearch({ status: 503 });
+      await mapping.setValue(false);
+      await flushPromises();
+      await submit(wrapper);
+      expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+      await wrapper.get('[data-testid="web-search-settings"] [role="alert"] button').trigger("click");
+      await flushPromises();
+      await mapping.setValue(true);
+      await submit(wrapper);
+      expect(updateSettings).toHaveBeenCalledTimes(3);
+      expect(getWebSearchEmulationConfig).toHaveBeenCalledTimes(2);
+      expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+      expect(listProxies).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("loads proxies on demand and validates edited search limits before either request", async () => {
+      getWebSearchEmulationConfig.mockRejectedValueOnce({ status: 404 });
+      updateWebSearchEmulationConfig.mockImplementation(async (config) => config);
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "gateway");
+      const search = wrapper.get('[data-testid="web-search-settings"]');
+      await submit(wrapper);
+      expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+      await search.get(".toggle-stub").setValue(true);
+      expect(listProxies).not.toHaveBeenCalled();
+      await search.get("button").trigger("click");
+      await flushPromises();
+      expect(listProxies).toHaveBeenCalledTimes(1);
+      const limit = search.get('input[type="number"]');
+      await wrapper.get('[data-testid="grok-cross-client-model-map-toggle"]').setValue(true);
+      await limit.setValue("-1");
+      await submit(wrapper);
+      expect(showError).toHaveBeenCalledWith("admin.settings.webSearchEmulation.quotaLimitMustBePositive");
+      expect(updateSettings).not.toHaveBeenCalled();
+      expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+
+      await limit.setValue("18");
+      await openTab(wrapper, "general");
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await submit(wrapper);
+      expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+      await openTab(wrapper, "gateway");
+      showSuccess.mockClear();
+      updateWebSearchEmulationConfig.mockRejectedValueOnce(new Error("failed"));
+      await submit(wrapper);
+      expect(showSuccess).not.toHaveBeenCalled();
+      expect(updateSettings).toHaveBeenLastCalledWith({ grok_cross_client_model_map_enabled: true });
+      expect(updateWebSearchEmulationConfig).toHaveBeenCalledWith({
+        enabled: true, providers: [expect.objectContaining({ quota_limit: 18 })],
+      });
+      await submit(wrapper);
+      expect(showSuccess).toHaveBeenCalledTimes(1);
+      await submit(wrapper);
+      expect(updateWebSearchEmulationConfig).toHaveBeenCalledTimes(2);
+      expect(updateSettings).toHaveBeenCalledTimes(2);
+      expect(getWebSearchEmulationConfig).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+  });
+
+  it("does not move a fitting strip or oscillate when a narrow strip leaves little room for the edge buttons", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const nav = wrapper.get<HTMLElement>('[role="tablist"]').element;
+    const users = wrapper.get("#settings-tab-users");
+    const scroll = vi.fn();
+    let offset = 0;
+    let width = 900;
+    Object.defineProperties(nav, {
+      clientWidth: { get: () => width },
+      scrollWidth: { value: 900 },
+      scrollLeft: { get: () => offset, set: (n: number) => { offset = n; scroll(n); } },
+    });
+    nav.style.scrollPaddingLeft = "48px";
+    Object.defineProperties(users.element, {
+      offsetLeft: { value: 350 },
+      offsetWidth: { value: 280 },
+    });
+    await openTab(wrapper, "users");
+    await wrapper.get("#settings-tab-general").trigger("click");
+    expect(scroll).not.toHaveBeenCalled();
+
+    width = 320;
+    await users.trigger("click");
+    expect(offset).toBe(330);
+    await users.trigger("click");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
   it("scrolls the tab strip without changing settings and keeps keyboard selection in view", async () => {
     const wrapper = mountView(document.body);
     await flushPromises();
@@ -790,6 +1536,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "features");
     const vm = wrapper.vm as unknown as { form: Record<string, unknown>; saveSettings: () => Promise<void> };
     expect(wrapper.find('[data-test="key-recommended-settings"]').exists()).toBe(true);
     expect(vm.form.key_recommended_group_ids).toEqual([2, 5]);
@@ -807,11 +1554,19 @@ describe("admin SettingsView payment visible method controls", () => {
   it("defaults the recommended groups to empty and saves them as an empty list", async () => {
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "features");
     const vm = wrapper.vm as unknown as { form: Record<string, unknown>; saveSettings: () => Promise<void> };
     expect(vm.form.key_recommended_group_ids).toEqual([]);
     expect(vm.form.key_recommended_label).toBe("");
     await vm.saveSettings();
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+    expect(updateSettings).not.toHaveBeenCalled();
+    vm.form.key_recommended_group_ids = [3];
+    vm.form.key_recommended_label = "Draft";
+    await vm.saveSettings();
+    vm.form.key_recommended_group_ids = [];
+    vm.form.key_recommended_label = "";
+    await vm.saveSettings();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
       key_recommended_group_ids: [],
       key_recommended_label: "",
     }));
@@ -824,6 +1579,7 @@ describe("admin SettingsView payment visible method controls", () => {
       channel_monitor_request_timeout_seconds: 60 });
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "features");
     const vm = wrapper.vm as unknown as { form: Record<string, unknown>; saveSettings: () => Promise<void> };
     expect(vm.form.channel_monitor_degraded_threshold_seconds).toBe(20);
     expect(vm.form.channel_monitor_request_timeout_seconds).toBe(60);
@@ -841,6 +1597,7 @@ describe("admin SettingsView payment visible method controls", () => {
     "rejects invalid monitor timing %s/%s before saving", async (yellow, timeout) => {
       const wrapper = mountView();
       await flushPromises();
+      await openTab(wrapper, "features");
       const vm = wrapper.vm as unknown as { form: Record<string, unknown>; saveSettings: () => Promise<void> };
       vm.form.channel_monitor_degraded_threshold_seconds = yellow;
       vm.form.channel_monitor_request_timeout_seconds = timeout;
@@ -856,6 +1613,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, console_corner_radius: 12, billing_menu_order: order });
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "appearance");
     const editor = wrapper.get('[data-test="console-corner-radius"]');
     const slider = editor.get<HTMLInputElement>('input[type="range"]');
     expect(slider.element.value).toBe("12");
@@ -885,6 +1643,7 @@ describe("admin SettingsView payment visible method controls", () => {
     updateSettings.mockRejectedValueOnce(new Error("Save failed"));
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "appearance");
     const number = wrapper.get<HTMLInputElement>('[data-test="console-corner-radius"] input[type="number"]');
     expect(number.element.value).toBe("0");
     await number.setValue("16");
@@ -902,8 +1661,10 @@ describe("admin SettingsView payment visible method controls", () => {
       getSettings.mockResolvedValue({ ...baseSettingsResponse, ...settings });
       const wrapper = mountView();
       await flushPromises();
+      await openTab(wrapper, "appearance");
       const slider = wrapper.get<HTMLInputElement>('[data-test="console-corner-radius"] input[type="range"]');
       expect(slider.element.value).toBe("8");
+      await openTab(wrapper, "general");
       await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
       await wrapper.get("form").trigger("submit");
       await flushPromises();
@@ -921,7 +1682,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, console_theme_mode: "dark", admin_sidebar_order: adminOrder });
     const wrapper = mountView();
     await flushPromises();
-    await wrapper.get("#settings-tab-appearance").trigger("click");
+    await openTab(wrapper, "appearance");
     const panel = wrapper.get('[data-test="site-appearance"]');
     expect(panel.get<HTMLInputElement>('input[value="dark"]').element.checked).toBe(true);
     await panel.get('input[value="ink"]').setValue();
@@ -943,7 +1704,7 @@ describe("admin SettingsView payment visible method controls", () => {
     updateSettings.mockImplementation(async patch => ({ ...initial, ...patch }));
     const wrapper = mountView();
     await flushPromises();
-    await wrapper.get("#settings-tab-appearance").trigger("click");
+    await openTab(wrapper, "appearance");
     const area = wrapper.get('[data-test="site-appearance"]');
     expect(area.get('[data-test="theme-neutrals"] input:checked').attributes("value")).toBe("auto");
     await area.get('[data-preview-mode="light"]').trigger("click");
@@ -968,7 +1729,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, billing_menu_order: initial });
     const wrapper = mountView();
     await flushPromises();
-    await wrapper.get("#settings-tab-appearance").trigger("click");
+    await openTab(wrapper, "appearance");
     await wrapper.get('[data-test="sidebar-order-user"]').trigger("click");
     const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-sort-section="billing"] [data-sort-item]'));
     expect(rows()[0].dataset.sortItem).toBe("/orders");
@@ -986,6 +1747,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, ...saved });
     const reopened = mountView();
     await flushPromises();
+    await openTab(reopened, "appearance");
     await reopened.get('[data-test="sidebar-order-user"]').trigger("click");
     expect(rows()[0].dataset.sortItem).toBe("/purchase");
     reopened.unmount();
@@ -1000,7 +1762,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
     await flushPromises();
 
-    await wrapper.get("#settings-tab-appearance").trigger("click");
+    await openTab(wrapper, "appearance");
     const toggles = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-hide-open-button"]');
     expect(toggles.map(toggle => toggle.element.checked)).toEqual([false, true]);
     await toggles[0].setValue(true);
@@ -1047,6 +1809,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "security");
 
     expect(getPanelRateLimitSettings).toHaveBeenCalled();
     expect(wrapper.text()).toContain("admin.settings.panelRateLimit.title");
@@ -1075,7 +1838,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
 
     expect(wrapper.text()).not.toContain("可见方式");
     expect(wrapper.text()).not.toContain("支付来源");
@@ -1085,7 +1848,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     const settings = wrapper.get('[data-testid="passkey-settings"]');
     const toggle = settings.get('[data-testid="passkey-toggle"]');
@@ -1106,7 +1869,7 @@ describe("admin SettingsView payment visible method controls", () => {
   it("人机验证切换到腾讯天御并保存四项配置", async () => {
     const wrapper = mountView();
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     const masterToggle = wrapper.get('[data-testid="captcha-enabled-toggle"]');
     await masterToggle.setValue(true);
@@ -1147,12 +1910,20 @@ describe("admin SettingsView payment visible method controls", () => {
         tencent_captcha_region: "cn",
       }),
     );
+    for (const input of inputs.slice(1, 4)) {
+      expect((input.element as HTMLInputElement).value).toBe("");
+    }
+    await wrapper.get('[data-testid="tencent-captcha-region-intl"]').trigger("click");
+    await submit(wrapper);
+    for (const field of ["tencent_captcha_app_secret_key", "tencent_captcha_cloud_secret_id", "tencent_captcha_cloud_secret_key"]) {
+      expect(updateSettings.mock.calls[1][0]).not.toHaveProperty(field);
+    }
   });
 
   it("腾讯天御切换到国际站后保存站点并更新控制台入口", async () => {
     const wrapper = mountView();
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     await wrapper.get('[data-testid="captcha-enabled-toggle"]').setValue(true);
     await wrapper.get('[data-testid="captcha-provider-tencent"]').trigger("click");
@@ -1181,7 +1952,7 @@ describe("admin SettingsView payment visible method controls", () => {
   it("人机验证切换到阿里云并保存配置", async () => {
     const wrapper = mountView();
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     const masterToggle = wrapper.get('[data-testid="captcha-enabled-toggle"]');
     await masterToggle.setValue(true);
@@ -1229,7 +2000,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     const wrapper = mountView();
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     const masterToggle = wrapper.get('[data-testid="captcha-enabled-toggle"]');
     expect((masterToggle.element as HTMLInputElement).checked).toBe(true);
@@ -1260,7 +2031,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     const settings = wrapper.get('[data-testid="passkey-settings"]');
     expect(settings.get('[data-testid="passkey-toggle"]').attributes("disabled")).toBeDefined();
@@ -1283,7 +2054,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     const card = wrapper
       .findAll(".card")
@@ -1344,7 +2115,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
 
     // 回填按阈值升序，并渲染区间预览（首段为「不赠送」）
     let rows = wrapper.findAll('[data-testid="recharge-bonus-tier-row"]');
@@ -1412,7 +2183,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
 
     await wrapper.get('[data-testid="recharge-bonus-tier-remove"]').trigger("click");
     await wrapper.get('[data-testid="recharge-bonus-tier-add"]').trigger("click");
@@ -1430,7 +2201,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
 
     const paymentLinks = wrapper
       .findAll("a")
@@ -1454,7 +2225,8 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
+    await wrapper.get('input[placeholder="Sources"]').setValue("New prefix");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -1472,7 +2244,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, payment_enabled_types: legacyEnabledTypes });
     const wrapper = mountView();
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
 
     const group = wrapper.get('[aria-label="admin.settings.payment.usdtNetworkCheckout"]');
     const bsc = group.findAll("button").find((button) => button.text() === "USDT · BSC")!;
@@ -1486,10 +2258,9 @@ describe("admin SettingsView payment visible method controls", () => {
 
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
-    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      payment_enabled_types: legacyEnabledTypes,
-      payment_paused_usdt_networks: ["usdt_bsc"],
-    }));
+    expect(updateSettings).toHaveBeenLastCalledWith({ payment_paused_usdt_networks: ["usdt_bsc"] });
+    const vm = wrapper.vm as unknown as { form: Record<string, unknown> };
+    expect(vm.form.payment_enabled_types).toEqual(legacyEnabledTypes);
     expect(bsc.attributes("aria-pressed")).toBe("false");
 
     await bsc.trigger("click");
@@ -1504,12 +2275,14 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       affiliate_enabled: true,
-      affiliate_admin_recharge_enabled: true,
+      affiliate_admin_recharge_enabled: false,
     });
 
     const wrapper = mountView();
 
     await flushPromises();
+    await openTab(wrapper, "features");
+    await setToggleByLabel(wrapper, "admin.settings.features.affiliate.adminRechargeRebate", true);
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -1524,12 +2297,14 @@ describe("admin SettingsView payment visible method controls", () => {
   it("submits Anthropic cache TTL injection gateway setting", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
-      enable_anthropic_cache_ttl_1h_injection: true,
+      enable_anthropic_cache_ttl_1h_injection: false,
     });
 
     const wrapper = mountView();
 
     await flushPromises();
+    await openTab(wrapper, "gateway");
+    await setToggleByLabel(wrapper, "admin.settings.gatewayForwarding.anthropicCacheTTL1hInjection", true);
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -1544,12 +2319,14 @@ describe("admin SettingsView payment visible method controls", () => {
   it("submits message cache_control rewrite gateway setting", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
-      rewrite_message_cache_control: true,
+      rewrite_message_cache_control: false,
     });
 
     const wrapper = mountView();
 
     await flushPromises();
+    await openTab(wrapper, "gateway");
+    await setToggleByLabel(wrapper, "admin.settings.gatewayForwarding.rewriteMessageCacheControl", true);
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -1562,16 +2339,21 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("submits Claude OAuth system prompt injection gateway settings", async () => {
-    const blocks = `[{"type":"text","text":"custom block","cache_control":true}]`;
+    const blocks = `[{"type":"text","text":"initial block","cache_control":true}]`;
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
-      enable_claude_oauth_system_prompt_injection: false,
+      enable_claude_oauth_system_prompt_injection: true,
       claude_oauth_system_prompt_blocks: blocks,
     });
 
     const wrapper = mountView();
 
     await flushPromises();
+    await openTab(wrapper, "gateway");
+    await setToggleByLabel(wrapper, "admin.settings.gatewayForwarding.claudeOAuthSystemPromptInjection", false);
+    const block = wrapper.get<HTMLTextAreaElement>('textarea[rows="6"]');
+    expect(block.element.value).toBe("initial block");
+    await block.setValue("custom block");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -1600,12 +2382,14 @@ describe("admin SettingsView payment visible method controls", () => {
   it("submits Antigravity user agent version gateway setting", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
-      antigravity_user_agent_version: "1.23.2",
+      antigravity_user_agent_version: "1.23.1",
     });
 
     const wrapper = mountView();
 
     await flushPromises();
+    await openTab(wrapper, "gateway");
+    await wrapper.get('input[placeholder="admin.settings.gatewayForwarding.antigravityUserAgentVersionPlaceholder"]').setValue("1.23.2");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -1654,6 +2438,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const wrapper = mount(SettingsView, {
       global: {
+        provide: { [routeLocationKey]: START_LOCATION },
         stubs: {
           AppLayout: AppLayoutStub,
           RouterLink: RouterLinkStub,
@@ -1674,7 +2459,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
     await wrapper.get(".provider-toggle-stub").trigger("click");
     await flushPromises();
 
@@ -1686,6 +2471,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
+    await openTab(wrapper, "gateway");
 
     expect(wrapper.text()).toContain("OpenAI 实验调度策略");
     expect(wrapper.text()).toContain(
@@ -1712,7 +2498,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openGatewayTab(wrapper);
+    await openTab(wrapper, "gateway");
 
     const summary = wrapper.get('[data-testid="openai-fast-policy-summary-0"]');
     expect(summary.text()).toContain("目标模型");
@@ -1740,7 +2526,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openGatewayTab(wrapper);
+    await openTab(wrapper, "gateway");
 
     const card = wrapper.get('[data-testid="upstream-billing-probe-settings"]');
     expect(card.isVisible()).toBe(true);
@@ -1772,7 +2558,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openGatewayTab(wrapper);
+    await openTab(wrapper, "gateway");
 
     const modelInput = wrapper.get('[data-testid="grok-default-text-model"]');
     const mappingToggle = wrapper.get(
@@ -1799,7 +2585,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openGatewayTab(wrapper);
+    await openTab(wrapper, "gateway");
 
     const modeSelect = wrapper.get('[data-testid="openai-ttft-mode"]');
     expect((modeSelect.element as HTMLSelectElement).value).toBe("visible");
@@ -1816,7 +2602,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openGatewayTab(wrapper);
+    await openTab(wrapper, "gateway");
 
     const card = wrapper.get('[data-testid="ollama-cloud-usage-global-settings"]');
     expect(card.isVisible()).toBe(true);
@@ -1848,6 +2634,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "gateway");
     const input = wrapper.get('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
     expect(input.attributes("required")).toBeUndefined();
     await input.setValue("");
@@ -1878,8 +2665,14 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, "gateway");
     const input = wrapper.get<HTMLInputElement>('[data-testid="openai-oauth-scheduling-rate-multiplier"]');
     expect(input.element.value).toBe("");
+    await submit(wrapper);
+    expect(updateSettings).not.toHaveBeenCalled();
+    await input.setValue("0");
+    await submit(wrapper);
+    await input.setValue("");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
@@ -1891,6 +2684,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
+    await openTab(wrapper, "gateway");
     expect(
       wrapper.find('[data-testid="openai-oauth-scheduling-rate-multiplier"]').exists(),
     ).toBe(false);
@@ -1951,7 +2745,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
 
     const imageUploads = wrapper.findAll(".image-upload-stub");
     expect(imageUploads.length).toBeGreaterThan(0);
@@ -2002,6 +2796,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const wrapper = mount(SettingsView, {
       global: {
+        provide: { [routeLocationKey]: START_LOCATION },
         stubs: {
           AppLayout: AppLayoutStub,
           RouterLink: RouterLinkStub,
@@ -2022,7 +2817,7 @@ describe("admin SettingsView payment visible method controls", () => {
     });
 
     await flushPromises();
-    await openPaymentTab(wrapper);
+    await openTab(wrapper, "payment");
 
     // The provider should still be in the list
     expect(receivedProviders.length).toBe(1);
@@ -2118,7 +2913,7 @@ describe("admin SettingsView wechat connect controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     expect(
       (
@@ -2163,7 +2958,7 @@ describe("admin SettingsView wechat connect controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     const link = wrapper.get('[data-testid="github-oauth-apps-guide-link"]');
     expect(link.text()).toContain("OAuth Apps");
@@ -2176,7 +2971,7 @@ describe("admin SettingsView wechat connect controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
 
     await wrapper
       .get('[data-testid="wechat-connect-mp-app-id"]')
@@ -2230,7 +3025,7 @@ describe("admin SettingsView wechat connect controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openUsersTab(wrapper);
+    await openTab(wrapper, "users");
 
     expect(
       (
@@ -2264,7 +3059,8 @@ describe("admin SettingsView wechat connect controls", () => {
     const wrapper = mountView();
 
     await flushPromises();
-    await openSecurityTab(wrapper);
+    await openTab(wrapper, "security");
+    await wrapper.get('input[placeholder="admin.settings.oidc.providerNamePlaceholder"]').setValue("New provider");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -2325,7 +3121,7 @@ describe("admin SettingsView platform quota matrix", () => {
   it("从 baseSettings 加载默认平台配额数据并在 Users tab 渲染 6 平台行", async () => {
     const wrapper = mountView();
     await flushPromises();
-    await openUsersTab(wrapper);
+    await openTab(wrapper, "users");
 
     expect(getSettings).toHaveBeenCalled();
 
@@ -2341,8 +3137,12 @@ describe("admin SettingsView platform quota matrix", () => {
   it("保存时 updateSettings payload 应包含嵌套 default_platform_quotas 对象（含全平台）", async () => {
     const wrapper = mountView();
     await flushPromises();
-    await openUsersTab(wrapper);
+    await openTab(wrapper, "users");
 
+    await submit(wrapper);
+    expect(updateSettings).not.toHaveBeenCalled();
+    const row = wrapper.findAll("tr").find((item) => item.text().includes("grok"))!;
+    await row.get('input[type="number"]').setValue("7");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
@@ -2353,6 +3153,7 @@ describe("admin SettingsView platform quota matrix", () => {
 
     // 应携带嵌套对象，而非扁平字段
     expect(payload).toHaveProperty("default_platform_quotas");
+    expect(payload.default_platform_quotas).toMatchObject({ grok: { daily: 7 } });
     const quotas = payload["default_platform_quotas"] as Record<string, unknown>;
     const platforms = ["anthropic", "openai", "gemini", "antigravity", "grok", "typesafe"];
     for (const p of platforms) {
@@ -2368,7 +3169,7 @@ describe("admin SettingsView platform quota matrix", () => {
     expect(payload).not.toHaveProperty("default_platform_quota_openai_weekly");
   });
 
-  it("预置 ollama_cloud/kimi 等新平台默认配额后不做修改直接保存，payload 仍包含（整体替换不丢行）", async () => {
+  it("未改配额不回写，编辑单个平台后保留 ollama_cloud/kimi 等新平台（整体替换不丢行）", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       default_platform_quotas: {
@@ -2384,12 +3185,17 @@ describe("admin SettingsView platform quota matrix", () => {
 
     const wrapper = mountView();
     await flushPromises();
-    await openUsersTab(wrapper);
+    await openTab(wrapper, "users");
 
+    await submit(wrapper);
+    expect(updateSettings).not.toHaveBeenCalled();
+    const row = wrapper.findAll("tr").find((item) => item.text().includes("grok"))!;
+    await row.get('input[type="number"]').setValue("7");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
     const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(payload.default_platform_quotas).toMatchObject({ grok: { daily: 7 } });
     const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
 
     // 整体替换语义下，这些平台配额行必须原样出现在提交 payload 中
@@ -2415,12 +3221,17 @@ describe("admin SettingsView platform quota matrix", () => {
 
     const wrapper = mountView();
     await flushPromises();
-    await openUsersTab(wrapper);
+    await openTab(wrapper, "users");
 
+    await submit(wrapper);
+    expect(updateSettings).not.toHaveBeenCalled();
+    const row = wrapper.findAll("tr").find((item) => item.text().includes("grok"))!;
+    await row.get('input[type="number"]').setValue("7");
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
     const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(payload.default_platform_quotas).toMatchObject({ grok: { daily: 7 } });
     const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
 
     expect(quotas["anthropic"]?.["daily"]).toBe(5);
@@ -2445,7 +3256,7 @@ describe("admin SettingsView platform quota matrix", () => {
 
     const wrapper = mountView();
     await flushPromises();
-    await openUsersTab(wrapper);
+    await openTab(wrapper, "users");
 
     // 找到 anthropic daily 输入框并清空（模拟用户删除值）
     const inputs = wrapper.findAll('input[type="number"]');

@@ -1,0 +1,608 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { i18n, loadLocaleMessages } from '@/i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import zh from '@/i18n/locales/zh'
+import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
+import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
+import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
+import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
+import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
+import Pagination from '@/components/common/Pagination.vue'
+import Select from '@/components/common/Select.vue'
+import AccountsView from '../AccountsView.vue'
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  listWithEtag: vi.fn(),
+  getById: vi.fn(),
+  getAvailableModels: vi.fn(),
+  bulkUpdate: vi.fn(),
+  batchDelete: vi.fn(),
+  batchClearError: vi.fn(),
+  batchRefresh: vi.fn(),
+  getBatchTodayStats: vi.fn(),
+  getUpstreamBillingProbeSettings: vi.fn(async () => ({ enabled: true }))
+}))
+const showError = vi.hoisted(() => vi.fn())
+const auth = vi.hoisted(() => ({ isSimpleMode: false }))
+
+vi.mock('@/api/admin', () => ({
+  adminAPI: {
+    accounts: api,
+    proxies: { getAllWithCount: async () => [] },
+    groups: { getAll: async () => [{ id: 1, name: 'Group' }] }
+  }
+}))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess: vi.fn() }) }))
+
+const first = { id: 1, name: 'Sample A', platform: 'openai', type: 'oauth', group_ids: [1], status: 'active', schedulable: true }
+const second = { ...first, id: 2, name: 'Sample B', platform: 'anthropic', type: 'apikey' }
+const third = { ...first, id: 3, name: 'Sample C' }
+const page = (items = [first, second], total = items.length) => ({
+  items, total, page: 1, page_size: 20, pages: Math.ceil(total / 20)
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { resolve, promise }
+}
+
+async function mountView(search = '') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/admin/accounts', component: AccountsView }]
+  })
+  await router.push({ path: '/admin/accounts', query: { search } })
+  await loadLocaleMessages('zh')
+  i18n.global.locale.value = 'zh'
+  const wrapper = mount(AccountsView, {
+    attachTo: document.body,
+    global: {
+      plugins: [router, i18n],
+      stubs: {
+        AppLayout: { template: '<main><slot /></main>' },
+        CreateAccountModal: true, EditAccountModal: true, SyncFromCrsModal: true,
+        ImportDataModal: true, ReAuthAccountModal: true, AccountStatsModal: true, AccountTestModal: true,
+        ScheduledTestsPanel: true, TempUnschedStatusModal: true, ErrorPassthroughRulesModal: true,
+        TLSFingerprintProfilesModal: true, WalletManagementDrawer: true, TotpStepUpDialog: true,
+        AccountUsageCell: true, AccountCapacityCell: true, AccountBalanceCell: true,
+        AccountStatusIndicator: true, AccountGroupsCell: true, UpstreamBillingRateCell: true,
+        ProxySelector: true, GroupSelector: true
+      }
+    }
+  })
+  await flushPromises()
+  return wrapper
+}
+
+let wrapper: Awaited<ReturnType<typeof mountView>>
+const row = (id: number) => wrapper.get('[data-row-id="' + id + '"]')
+const checkbox = (id: number) => row(id).get<HTMLInputElement>('input[type="checkbox"]')
+const bar = () => wrapper.getComponent(AccountBulkActionsBar)
+const modal = () => wrapper.getComponent({ name: 'BulkEditAccountModal' })
+const searchInput = () => wrapper.getComponent(AccountTableFilters).get<HTMLInputElement>('input')
+const doc = () => new DOMWrapper(document.body)
+
+async function waitForBulkEdit() {
+  await flushPromises()
+  await vi.dynamicImportSettled()
+  expect(modal().props('show')).toBe(true)
+}
+
+async function submitPriority() {
+  await doc().get('#bulk-edit-priority-enabled').setValue(true)
+  await doc().get('#bulk-edit-priority').setValue('7')
+  await doc().get('#bulk-edit-account-form').trigger('submit')
+  await flushPromises()
+}
+
+beforeEach(() => {
+  auth.isSimpleMode = false
+  localStorage.clear()
+  vi.clearAllMocks()
+  api.list.mockReset().mockResolvedValue(page())
+  api.getBatchTodayStats.mockResolvedValue({ stats: {} })
+  api.bulkUpdate.mockReset().mockResolvedValue({ success: 2, failed: 0 })
+  api.batchDelete.mockReset()
+  api.batchClearError.mockReset()
+  api.batchRefresh.mockReset()
+  api.listWithEtag.mockResolvedValue({ notModified: true, etag: null, data: null })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('AccountsView selection while a batch is pending', () => {
+  beforeEach(async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    api.list.mockResolvedValue(page([first, second, third]))
+    wrapper = await mountView()
+    await checkbox(1).setValue(true)
+  })
+
+  it.each([false, true])('drops a confirmed deletion before the next batch, even if reloading fails (%s)', async readFailed => {
+    const deletion = deferred<unknown>()
+    api.batchDelete.mockReturnValueOnce(deletion.promise).mockResolvedValueOnce({ success: 1, failed: 0 })
+    bar().vm.$emit('delete')
+    expect(api.batchDelete).toHaveBeenCalledWith([1])
+    await checkbox(2).setValue(true)
+    if (readFailed) api.list.mockRejectedValueOnce(new Error('Reload failed'))
+    else api.list.mockResolvedValueOnce(page([second, third]))
+    deletion.resolve({ success: 1, failed: 0 })
+    await flushPromises()
+    expect(bar().props('selectedIds')).toEqual([2])
+    expect(checkbox(2).element.checked).toBe(true)
+    if (readFailed) {
+      expect(showError).toHaveBeenCalledWith('Reload failed')
+      expect(checkbox(1).element.checked).toBe(false)
+    } else {
+      expect(wrapper.find('[data-row-id="1"]').exists()).toBe(false)
+    }
+    bar().vm.$emit('delete')
+    await flushPromises()
+    expect(api.batchDelete).toHaveBeenLastCalledWith([2])
+  })
+
+  it.each([
+    { action: 'delete', request: api.batchDelete, details: { failed_ids: [2] } },
+    { action: 'toggle-schedulable', request: api.bulkUpdate, details: { success_ids: [1], failed_ids: [2] } },
+    { action: 'reset-status', request: api.batchClearError, details: { success_ids: [1] } },
+    { action: 'refresh-token', request: api.batchRefresh, details: { errors: [{ account_id: 2, error: 'failed' }] } }
+  ])('keeps failed and newly selected rows for $action without resubmitting successes', async ({ action, request, details }) => {
+    const batch = deferred<unknown>()
+    request.mockReturnValueOnce(batch.promise).mockResolvedValueOnce({ success: 2, failed: 0 })
+    const submit = () => {
+      if (action === 'toggle-schedulable') bar().vm.$emit('toggle-schedulable', false)
+      else bar().vm.$emit(action)
+    }
+    await checkbox(2).setValue(true)
+    submit()
+    expect(request.mock.calls[0][0]).toEqual([1, 2])
+    await checkbox(3).setValue(true)
+    batch.resolve({ success: 1, failed: 1, ...details })
+    await flushPromises()
+    expect(bar().props('selectedIds')).toEqual([2, 3])
+    expect(checkbox(1).element.checked).toBe(false)
+    expect(checkbox(2).element.checked).toBe(true)
+    expect(checkbox(3).element.checked).toBe(true)
+    submit()
+    await flushPromises()
+    expect(request.mock.calls[1][0]).toEqual([2, 3])
+    expect(bar().props('selectedIds')).toEqual([])
+  })
+
+  it('does not restore a manually deselected failure, or remove new IDs outside the submitted batch', async () => {
+    const batch = deferred<unknown>()
+    api.bulkUpdate.mockReturnValueOnce(batch.promise)
+    await checkbox(2).setValue(true)
+    bar().vm.$emit('toggle-schedulable', false)
+    await checkbox(2).setValue(false)
+    await checkbox(3).setValue(true)
+    batch.resolve({ results: [
+      { account_id: 1, success: true }, { account_id: 2, success: false }, { account_id: 3, success: true }
+    ] })
+    await flushPromises()
+    expect(bar().props('selectedIds')).toEqual([3])
+    expect(row(1).get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(row(3).get('[role="switch"]').attributes('aria-checked')).toBe('true')
+  })
+
+  it.each([
+    { success: 1, failed: 1 },
+    { success: 1, failed: 1, failed_ids: [99] },
+    { total: 3, success: 2, failed: 0 },
+    { success: 1, failed: 0 }
+  ])('does not infer successful IDs from incomplete results %j', async result => {
+    await checkbox(2).setValue(true)
+    api.batchDelete.mockResolvedValueOnce(result)
+    bar().vm.$emit('delete')
+    await flushPromises()
+    expect(bar().props('selectedIds')).toEqual([1, 2])
+  })
+
+  it('retains the latest selection when a batch result is unknown and the follow-up read fails', async () => {
+    const batch = deferred<unknown>()
+    api.bulkUpdate.mockReturnValueOnce(batch.promise)
+    api.list.mockRejectedValueOnce(new Error('Reload failed'))
+    await checkbox(2).setValue(true)
+    bar().vm.$emit('toggle-schedulable', false)
+    await checkbox(2).setValue(false)
+    await checkbox(3).setValue(true)
+    batch.resolve({})
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith(zh.admin.accounts.bulkSchedulableResultUnknown)
+    expect(showError).toHaveBeenCalledWith('Reload failed')
+    expect(bar().props('selectedIds')).toEqual([1, 3])
+    expect(checkbox(2).element.checked).toBe(false)
+    expect(api.bulkUpdate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AccountsView pending filters', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    api.list.mockImplementation(async (number, _size, filters) => {
+      if (filters.search || filters.status) return page(number === 1 ? [third] : [], 1)
+      return page(number === 1 ? [first] : [second], 41)
+    })
+    wrapper = await mountView()
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    await checkbox(2).setValue(true)
+  })
+
+  it.each(['refresh', 'old page'])('uses page one for a new filter followed immediately by %s', async action => {
+    const pagination = wrapper.getComponent(Pagination)
+    if (action === 'refresh') {
+      await searchInput().setValue('Sample C')
+    } else {
+      const status = wrapper.getComponent(AccountTableFilters).findAllComponents(Select)[2]
+      status.vm.$emit('update:modelValue', 'active')
+      status.vm.$emit('change', 'active')
+      await flushPromises()
+    }
+    const pageBeforeRead = pagination.props('page')
+    expect(bar().props('selectedIds')).toEqual([])
+    expect(api.list).toHaveBeenCalledTimes(2)
+    if (action === 'refresh') await wrapper.get('button[aria-label="' + zh.common.refresh + '"]').trigger('click')
+    else pagination.vm.$emit('update:page', 3)
+    await vi.advanceTimersByTimeAsync(750)
+    expect(api.list.mock.calls.map(([number]) => number)).toEqual([1, 2, 1])
+    expect(pageBeforeRead).toBe(1)
+    expect(pagination.props('page')).toBe(1)
+    expect(row(3).text()).toContain('Sample C')
+    expect(api.getBatchTodayStats).toHaveBeenLastCalledWith([3])
+  })
+
+  it('only resets the page and selection when IME text is committed, then refreshes once', async () => {
+    const input = searchInput()
+    await input.trigger('compositionstart')
+    input.element.value = 'zhong'
+    input.element.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+    await vi.advanceTimersByTimeAsync(400)
+    expect(wrapper.getComponent(Pagination).props('page')).toBe(2)
+    expect(bar().props('selectedIds')).toEqual([2])
+    expect(api.list).toHaveBeenCalledTimes(2)
+    input.element.value = '中'
+    await input.trigger('compositionend')
+    await input.trigger('input')
+    await input.trigger('keydown', { key: 'Enter', keyCode: 229 })
+    await wrapper.get('button[aria-label="' + zh.common.refresh + '"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(750)
+    expect(api.list).toHaveBeenCalledTimes(3)
+    expect(api.list).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({ search: '中' }), expect.anything())
+    expect(bar().props('selectedIds')).toEqual([])
+    expect(checkbox(3).element.checked).toBe(false)
+  })
+
+  it('ignores old paging while the first filtered read is in flight and restores paging on success', async () => {
+    const filtered = deferred<ReturnType<typeof page>>()
+    api.list.mockReturnValueOnce(filtered.promise)
+    await searchInput().setValue('Sample')
+    await vi.advanceTimersByTimeAsync(301)
+    const pagination = wrapper.getComponent(Pagination)
+    pagination.vm.$emit('update:page', 3)
+    await flushPromises()
+    filtered.resolve(page([third], 21))
+    await flushPromises()
+    expect(api.list.mock.calls.map(([number]) => number)).toEqual([1, 2, 1])
+    expect(pagination.props('page')).toBe(1)
+    expect(row(3).text()).toContain('Sample C')
+    pagination.vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(api.list).toHaveBeenLastCalledWith(2, 20, expect.objectContaining({ search: 'Sample' }), expect.anything())
+  })
+})
+
+describe('AccountsView list and dialog boundaries', () => {
+  it.each([
+    ['CreateAccountModal', zh.admin.accounts.createAccount],
+    ['EditAccountModal', zh.common.edit],
+    ['BulkEditAccountModal', zh.admin.accounts.bulkActions.editSelected]
+  ])('loads %s only on demand and ignores a first load cancelled with Escape', async (name, label) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const path = `@/components/account/${name}.vue`
+    const started = deferred<void>()
+    const release = deferred<void>()
+    const load = vi.fn()
+    // Hold the module result even when the editor is already in Vite's cache.
+    vi.doMock(path, async importOriginal => {
+      load()
+      const editor = await importOriginal()
+      started.resolve()
+      await release.promise
+      return editor
+    })
+    try {
+      wrapper = await mountView()
+      await vi.dynamicImportSettled()
+      expect(load).not.toHaveBeenCalled()
+      expect(wrapper.findComponent({ name }).exists()).toBe(false)
+
+      if (name === 'EditAccountModal') api.getById.mockResolvedValue(first)
+      if (name === 'BulkEditAccountModal') await checkbox(1).setValue(true)
+      const trigger = wrapper.findAll('button').find(button => button.text() === label)!
+      trigger.element.focus()
+      await trigger.trigger('click')
+      await started.promise
+      expect(load).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(180)
+      expect(doc().get('[role="dialog"] [role="status"]').text()).toContain(zh.common.loading)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      expect(doc().find('[role="dialog"]').exists()).toBe(false)
+
+      release.resolve()
+      await vi.dynamicImportSettled()
+      expect(wrapper.findComponent({ name }).exists()).toBe(false)
+      expect(doc().find('[role="dialog"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(trigger.element)
+
+      await trigger.trigger('click')
+      await vi.dynamicImportSettled()
+      expect(wrapper.getComponent({ name }).props('show')).toBe(true)
+    } finally {
+      release.resolve()
+      vi.doUnmock(path)
+    }
+  })
+
+  it('keeps table, rows and scroll in place through check, edit, Escape and clear', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() =>
+      window.innerWidth - (document.body.classList.contains('modal-open') ? 0 : 8)
+    )
+    wrapper = await mountView()
+    const table = wrapper.get('.table-wrapper').element
+    const initialRow = row(1).element
+    const groupProps = wrapper.getComponent(AccountGroupsCell).props('groups')
+    const initialBar = bar().element
+    const header = wrapper.get<HTMLInputElement>('thead input[type="checkbox"]')
+    table.scrollTop = 58
+    table.scrollLeft = 82
+    await checkbox(1).setValue(true)
+    expect(header.element.indeterminate).toBe(true)
+    expect(bar().props('selectedIds')).toEqual([1])
+    const edit = bar().findAll('button').find(button => button.text() === zh.admin.accounts.bulkActions.editSelected)!
+    edit.element.focus()
+    await edit.trigger('click')
+    await waitForBulkEdit()
+    expect(doc().get('[role="dialog"]').find('#bulk-edit-account-form').exists()).toBe(true)
+    expect(document.body.classList.contains('modal-open')).toBe(true)
+    expect(wrapper.get('main').element.style.maxWidth).toBe('calc(100vw - 8px)')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(modal().props('show')).toBe(false)
+    expect(document.activeElement).toBe(edit.element)
+    expect(document.body.classList.contains('modal-open')).toBe(false)
+    expect(wrapper.get('main').element.style.maxWidth).toBe('')
+    await bar().get('button[aria-label="' + zh.admin.accounts.bulkActions.clear + '"]').trigger('click')
+    expect(header.element.indeterminate).toBe(false)
+    expect(checkbox(1).element.checked).toBe(false)
+    expect(row(1).element).toBe(initialRow)
+    expect(bar().element).toBe(initialBar)
+    expect(wrapper.get('.table-wrapper').element).toBe(table)
+    expect([table.scrollTop, table.scrollLeft]).toEqual([58, 82])
+    expect(wrapper.getComponent(AccountGroupsCell).props('groups')).toBe(groupProps)
+    expect(api.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reserve a gutter on overlay scrollbars and closes the tool menu on Escape', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(window.innerWidth)
+    wrapper = await mountView()
+    const toolbar = wrapper.get('button[title="' + zh.admin.accounts.moreActions + '"]')
+    await toolbar.trigger('click')
+    expect(toolbar.attributes('aria-expanded')).toBe('true')
+    expect(doc().find('.account-tools-menu-item').exists()).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(document.activeElement).toBe(toolbar.element)
+    expect(doc().find('.account-tools-menu-item').exists()).toBe(false)
+    await checkbox(1).setValue(true)
+    bar().vm.$emit('edit-selected')
+    await waitForBulkEdit()
+    expect(wrapper.get('main').element.style.maxWidth).toBe('')
+  })
+
+  it('does not dispatch pending searches after navigating away', async () => {
+    vi.useFakeTimers()
+    wrapper = await mountView()
+    await searchInput().setValue('next')
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(700)
+    expect(api.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps groups out of the simple mode column menu and dismisses tools on row selection', async () => {
+    auth.isSimpleMode = true
+    wrapper = await mountView()
+    expect(wrapper.findComponent(AccountGroupsCell).exists()).toBe(false)
+    const tools = wrapper.get('button[title="' + zh.admin.accounts.moreActions + '"]')
+    await tools.trigger('click')
+    expect(tools.attributes('aria-expanded')).toBe('true')
+    const labels = doc().findAll('button[aria-pressed]').map(button => button.text())
+    expect(labels).toContain(zh.admin.accounts.columns.priority)
+    expect(labels).not.toContain(zh.admin.accounts.columns.groups)
+    await checkbox(1).trigger('click')
+    expect(checkbox(1).element.checked).toBe(true)
+    expect(tools.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('preserves the search deep link, saved preferences, paging and one debounced filter request', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('account-filter-values', JSON.stringify({ status: 'active' }))
+    localStorage.setItem('account-table-sort', JSON.stringify({ key: 'priority', order: 'desc' }))
+    api.list.mockResolvedValue(page([first], 41))
+    wrapper = await mountView('  Sample  ')
+    expect(searchInput().element.value).toBe('Sample')
+    expect(api.list).toHaveBeenCalledWith(1, 20, expect.objectContaining({
+      search: 'Sample', status: 'active', sort_by: 'priority', sort_order: 'desc', lite: '1'
+    }), expect.anything())
+    const pagination = wrapper.getComponent(Pagination)
+    pagination.vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(api.list).toHaveBeenLastCalledWith(2, 20, expect.objectContaining({ search: 'Sample' }), expect.anything())
+    pagination.vm.$emit('update:pageSize', 50)
+    await flushPromises()
+    expect(api.list).toHaveBeenLastCalledWith(1, 50, expect.objectContaining({ search: 'Sample' }), expect.anything())
+
+    await checkbox(1).setValue(true)
+    await searchInput().setValue('Sa')
+    await searchInput().setValue('Sample A')
+    expect(bar().props('selectedIds')).toEqual([])
+    expect(wrapper.find('[aria-busy="true"][inert]').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(api.list).toHaveBeenCalledTimes(4)
+    expect(api.list).toHaveBeenLastCalledWith(1, 50, expect.objectContaining({ search: 'Sample A' }), expect.anything())
+    expect(api.getBatchTodayStats).toHaveBeenCalledTimes(4)
+    const filters = wrapper.getComponent(AccountTableFilters).findAllComponents(Select)
+    filters[3].vm.$emit('update:modelValue', '__unset__')
+    filters[3].vm.$emit('change', '__unset__')
+    await flushPromises()
+    filters[4].vm.$emit('update:modelValue', 'ungrouped')
+    filters[4].vm.$emit('change', 'ungrouped')
+    await vi.advanceTimersByTimeAsync(301)
+    expect(api.list).toHaveBeenLastCalledWith(1, 50, expect.objectContaining({
+      privacy_mode: '__unset__', group: 'ungrouped', status: 'active'
+    }), expect.anything())
+    expect(JSON.parse(localStorage.getItem('account-filter-values')!)).toEqual({ status: 'active', platform: '' })
+  })
+
+  it('submits the selected IDs and platform metadata from both pages using the opening snapshot', async () => {
+    api.list.mockResolvedValueOnce(page([first], 21)).mockResolvedValueOnce(page([second], 21))
+    wrapper = await mountView()
+    await checkbox(1).setValue(true)
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    await checkbox(2).setValue(true)
+    bar().vm.$emit('edit-selected')
+    await waitForBulkEdit()
+    expect(modal().props('target')).toEqual({
+      mode: 'selected', accountIds: [1, 2], selectedPlatforms: ['openai', 'anthropic'], selectedTypes: ['oauth', 'apikey']
+    })
+    bar().vm.$emit('clear')
+    await flushPromises()
+    expect(bar().props('selectedIds')).toEqual([])
+    await submitPriority()
+    expect(api.bulkUpdate).toHaveBeenCalledWith([1, 2], { priority: 7 })
+    expect(modal().props('show')).toBe(false)
+  })
+
+  it('submits only the previewed query for a filtered edit even with an explicit selection', async () => {
+    wrapper = await mountView('Sample')
+    await checkbox(1).setValue(true)
+    bar().vm.$emit('edit-filtered')
+    await waitForBulkEdit()
+    const filters = { platform: '', type: '', group: '', status: '', privacy_mode: '', search: 'Sample', sort_by: 'name', sort_order: 'asc' }
+    expect(api.list).toHaveBeenLastCalledWith(1, 100, filters)
+    expect(modal().props('target')).toMatchObject({ mode: 'filtered', previewCount: 2, filters })
+    expect(modal().props('accountIds')).toEqual([])
+    await submitPriority()
+    expect(api.bulkUpdate).toHaveBeenCalledWith({ filters, priority: 7 })
+    expect(bar().props('selectedIds')).toEqual([])
+  })
+
+  it('discards a slow select-all after a manual change and a stale preview after a filter change', async () => {
+    vi.useFakeTimers()
+    wrapper = await mountView()
+    const all = deferred<ReturnType<typeof page>>()
+    api.list.mockReturnValueOnce(all.promise)
+    bar().vm.$emit('select-all-results')
+    await checkbox(2).setValue(true)
+    all.resolve(page())
+    await flushPromises()
+    expect(bar().props('selectedIds')).toEqual([2])
+    expect(bar().props('selectingAll')).toBe(false)
+
+    const preview = deferred<ReturnType<typeof page>>()
+    api.list.mockReturnValueOnce(preview.promise)
+    bar().vm.$emit('edit-filtered')
+    expect(api.list).toHaveBeenLastCalledWith(1, 100, expect.objectContaining({ search: '' }))
+    await searchInput().setValue('changed')
+    preview.resolve(page())
+    await vi.advanceTimersByTimeAsync(301)
+    await vi.dynamicImportSettled()
+    expect(wrapper.findComponent({ name: 'BulkEditAccountModal' }).exists()).toBe(false)
+    expect(doc().find('[role="dialog"]').exists()).toBe(false)
+    expect(bar().props('selectedIds')).toEqual([])
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('rejects an in-flight poll when a dialog opens and resumes after closing it', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const poll = deferred<unknown>()
+    api.listWithEtag.mockReturnValueOnce(poll.promise)
+    wrapper = await mountView()
+    await checkbox(1).setValue(true)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(api.listWithEtag).toHaveBeenCalledTimes(1)
+    bar().vm.$emit('edit-selected')
+    await waitForBulkEdit()
+    poll.resolve({ notModified: false, etag: 'older', data: page([second]) })
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(api.listWithEtag).toHaveBeenCalledTimes(1)
+    expect(checkbox(1).element.checked).toBe(true)
+    expect(modal().props('show')).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(api.listWithEtag).toHaveBeenCalledTimes(2)
+    expect(api.listWithEtag).toHaveBeenLastCalledWith(1, 20, expect.anything(), expect.objectContaining({ etag: null }))
+  })
+
+  it('restores paging when a poll recovers a failed filtered read without reviving the old selection', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    api.list.mockResolvedValue(page([first], 41))
+    wrapper = await mountView()
+    await checkbox(1).setValue(true)
+    api.list.mockRejectedValueOnce(new Error('Filter read failed'))
+    await searchInput().setValue('Sample B')
+    await vi.advanceTimersByTimeAsync(301)
+    expect(showError).toHaveBeenCalledWith('Filter read failed')
+    expect(checkbox(1).element.checked).toBe(false)
+    api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([second], 21) })
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(checkbox(2).element.checked).toBe(false)
+    expect(bar().props('selectedIds')).toEqual([])
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(api.list).toHaveBeenLastCalledWith(2, 20, expect.objectContaining({ search: 'Sample B' }), expect.anything())
+  })
+
+  it('keeps the latest detail action and ignores model options from a closed schedule panel', async () => {
+    wrapper = await mountView()
+    const stale = deferred<typeof first>()
+    api.getById.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(second)
+    const menu = wrapper.getComponent(AccountActionMenu)
+    menu.vm.$emit('test', first)
+    menu.vm.$emit('stats', second)
+    await flushPromises()
+    stale.resolve(first)
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'AccountTestModal' }).props('show')).toBe(false)
+    expect(wrapper.getComponent({ name: 'AccountStatsModal' }).props('account')).toEqual(second)
+    wrapper.getComponent({ name: 'AccountStatsModal' }).vm.$emit('close')
+
+    const models = deferred<unknown[]>()
+    api.getAvailableModels.mockReturnValueOnce(models.promise).mockResolvedValueOnce([{ id: 'new' }])
+    const panel = wrapper.getComponent(ScheduledTestsPanel)
+    menu.vm.$emit('schedule', first)
+    await flushPromises()
+    panel.vm.$emit('close')
+    await flushPromises()
+    menu.vm.$emit('schedule', second)
+    await flushPromises()
+    models.resolve([{ id: 'old' }])
+    await flushPromises()
+    expect(panel.props('accountId')).toBe(2)
+    expect(panel.props('modelOptions')).toEqual([{ value: 'new', label: 'new' }])
+  })
+})

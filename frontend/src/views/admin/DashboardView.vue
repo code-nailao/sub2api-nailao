@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
+    <div class="min-w-0 space-y-6">
       <div class="relative">
         <span v-if="!stats && !overviewError" class="sr-only" role="status">{{ t('common.loading') }}</span>
         <MetricGrid :columns="4" :rows="2" :loading="!stats" :failed="!stats && overviewError">
@@ -112,9 +112,9 @@
       <!-- Charts Section -->
       <div class="space-y-6">
         <!-- Date Range Filter -->
-        <div class="card p-4">
+        <div class="card console-toolbar p-4">
           <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
                 >{{ t('admin.dashboard.timeRange') }}:</span
               >
@@ -127,13 +127,14 @@
             <button type="button" @click="refreshDashboard" :disabled="overviewLoading || chartsLoading" class="btn btn-secondary">
               {{ t('common.refresh') }}
             </button>
-            <div class="ml-auto flex items-center gap-2">
+            <div class="ml-auto flex min-w-0 flex-wrap items-center gap-2">
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
                 >{{ t('admin.dashboard.granularity') }}:</span
               >
               <div class="w-28">
                 <Select
                   v-model="granularity"
+                  :aria-label="t('admin.dashboard.granularity')"
                   :options="granularityOptions"
                   @change="queueCharts(['trend', 'users'], true)"
                 />
@@ -144,23 +145,21 @@
 
         <!-- Charts Grid -->
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div class="space-y-3">
-            <div v-if="distributionChart === 'models' && modelsError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-models-error">
-              <p role="alert" class="text-sm text-red-600 dark:text-red-400">
-                {{ t(modelStats ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.modelDistribution') }) }}
-              </p>
-              <button type="button" class="btn btn-secondary" @click="queueCharts(['models'])">
-                {{ t('admin.dashboard.retry') }}
-              </button>
-            </div>
-            <div v-if="distributionChart === 'ranking' && rankingError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-ranking-error">
-              <p role="alert" class="text-sm text-red-600 dark:text-red-400">
-                {{ t(rankingData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.spendingRankingTitle') }) }}
-              </p>
-              <button type="button" class="btn btn-secondary" @click="queueCharts(['ranking'])">
-                {{ t('admin.dashboard.retry') }}
-              </button>
-            </div>
+          <div class="min-w-0 space-y-3">
+            <SourcesAdminLoadError
+              v-if="distributionChart === 'models' && modelsError"
+              class="card"
+              data-testid="dashboard-models-error"
+              :message="t(modelStats ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.modelDistribution') })"
+              @retry="queueCharts(['models'])"
+            />
+            <SourcesAdminLoadError
+              v-if="distributionChart === 'ranking' && rankingError"
+              class="card"
+              data-testid="dashboard-ranking-error"
+              :message="t(rankingData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.spendingRankingTitle') })"
+              @retry="queueCharts(['ranking'])"
+            />
             <ModelDistributionChart
               :model-stats="modelStats ?? []"
               :enable-ranking-view="true"
@@ -188,14 +187,13 @@
             </ModelDistributionChart>
           </div>
           <div class="trend-section min-w-0 space-y-3">
-            <div v-if="trendError" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="dashboard-trend-error">
-              <p role="alert" class="text-sm text-red-600 dark:text-red-400">
-                {{ t(trendData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.tokenUsageTrend') }) }}
-              </p>
-              <button type="button" class="btn btn-secondary" @click="queueCharts(['trend'])">
-                {{ t('admin.dashboard.retry') }}
-              </button>
-            </div>
+            <SourcesAdminLoadError
+              v-if="trendError"
+              class="card"
+              data-testid="dashboard-trend-error"
+              :message="t(trendData ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.tokenUsageTrend') })"
+              @retry="queueCharts(['trend'])"
+            />
             <TokenUsageTrend v-if="!trendError || trendData" class="trend-card" :trend-data="trendData ?? []" :loading="trendLoading && !trendData" />
           </div>
         </div>
@@ -204,11 +202,12 @@
 
         <!-- User Usage Trend (Full Width) -->
         <div class="card p-4">
-          <div class="mb-4 flex items-center justify-between gap-3">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.dashboard.recentUsage') }} (Top 12)</h3>
-            <div class="flex gap-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
+            <div class="flex gap-1 rounded-[var(--su-control-radius)] bg-[var(--console-soft)] p-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
               <button v-for="metric in (['tokens', 'actual_cost'] as const)" :key="metric" type="button"
-                class="rounded px-2 py-1 text-xs" :class="userTrendMetric === metric ? 'bg-blue-600 text-white' : 'text-gray-600 dark:text-gray-300'"
+                class="min-h-8 rounded-[var(--console-radius-control)] px-3 text-xs font-medium"
+                :class="userTrendMetric === metric ? 'bg-[var(--console-surface)] text-[var(--console-active-icon)] shadow-sm' : 'text-[var(--console-muted)] hover:text-[var(--console-text)]'"
                 :aria-pressed="userTrendMetric === metric" @click="setUserTrendMetric(metric)">
                 {{ t(metric === 'tokens' ? 'admin.dashboard.tokens' : 'admin.dashboard.actualSpending') }}
               </button>
@@ -219,14 +218,13 @@
               {{ statisticsCalculatedAt(usersResponse.generated_at) }}
             </time>
           </div>
-          <div v-if="userTrendError" class="mb-4 flex flex-wrap items-center justify-between gap-3" data-testid="dashboard-users-error">
-            <p role="alert" class="text-sm text-red-600 dark:text-red-400">
-              {{ t(userTrend ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.userUsageTrend') }) }}
-            </p>
-            <button type="button" class="btn btn-secondary" @click="queueCharts(['users'])">
-              {{ t('admin.dashboard.retry') }}
-            </button>
-          </div>
+          <SourcesAdminLoadError
+            v-if="userTrendError"
+            class="mb-4"
+            data-testid="dashboard-users-error"
+            :message="t(userTrend ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('admin.dashboard.userUsageTrend') })"
+            @retry="queueCharts(['users'])"
+          />
           <div v-if="!userTrendError || userTrend" class="h-64">
             <div v-if="userTrendLoading && !userTrend" class="flex h-full items-center justify-center">
               <LoadingSpinner size="md" />
@@ -246,11 +244,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, shallowRef, provide, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { adminAPI } from '@/api/admin'
 import type { UserUsageTrendPoint, UserSpendingRankingItem } from '@/types'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -264,7 +263,7 @@ import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { formatDateTimeToMinute } from '@/utils/format'
-import { adminOverviewKey, formatDashboardCount as formatTokens } from '@/features/sources/console/adminMetrics'
+import { provideAdminOverview, formatDashboardCount as formatTokens } from '@/features/sources/console/adminMetrics'
 
 import {
   Chart as ChartJS,
@@ -637,18 +636,19 @@ const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
   queueCharts(['users'], true)
 }
 
-const loadOverview = () => {
+const loadOverview = async () => {
   if (overviewLoading.value) return
   overview.prepare(false)
-  void overview.run()
+  await overview.run()
+  if (!disposed && !overviewError.value && stats.value) publishOverview(stats.value)
 }
 
 // The sidebar can reuse this overview without loading a second dashboard snapshot.
-provide(adminOverviewKey, { stats, refresh: loadOverview })
+const publishOverview = provideAdminOverview({ stats, refresh: loadOverview })
 
 const refreshDashboard = () => {
   activityRefresh.value++
-  loadOverview()
+  void loadOverview()
   queueCharts(visibleCharts())
 }
 

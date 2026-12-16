@@ -3,7 +3,8 @@
     <div class="flex items-center justify-end gap-3 flex-wrap">
       <div
         role="tablist"
-        class="inline-flex p-0.5 rounded-xl bg-gray-100 dark:bg-dark-800 border border-gray-200/60 dark:border-dark-700/60 text-xs"
+        :aria-label="t('dashboard.timeRange')"
+        class="tabs max-w-full flex-wrap rounded-[var(--su-panel-radius)]"
       >
         <button
           v-for="opt in windowOptions"
@@ -11,10 +12,8 @@
           type="button"
           role="tab"
           :aria-selected="window === opt.value"
-          class="px-3 py-1 rounded-lg transition-colors"
-          :class="window === opt.value
-            ? 'bg-white dark:bg-dark-700 shadow-sm text-gray-900 dark:text-white font-semibold'
-            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
+          class="tab rounded-[var(--su-control-radius)] px-3 py-1 text-[13px] leading-5"
+          :class="{ 'tab-active': window === opt.value }"
           @click="emit('update:window', opt.value)"
         >
           {{ opt.label }}
@@ -35,12 +34,14 @@
 
       <button
         type="button"
-        class="h-8 w-8 rounded-lg flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-dark-700 transition-colors disabled:opacity-50"
+        class="btn btn-secondary size-[var(--su-control-height)] p-0"
         :disabled="loading"
+        :aria-label="t('common.refresh')"
+        :aria-busy="loading"
         :title="t('common.refresh')"
         @click="emit('refresh')"
       >
-        <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+        <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': loading }" aria-hidden="true" />
       </button>
 
       <AutoRefreshButton
@@ -105,10 +106,10 @@ const overallChipClass = computed(() => {
 const overallDotClass = computed(() => {
   switch (props.overallStatus) {
     case 'operational':
-      return 'bg-emerald-500 animate-pulse'
+      return 'bg-emerald-500 motion-safe:animate-pulse'
     case 'degraded':
     default:
-      return 'bg-amber-500 animate-pulse'
+      return 'bg-amber-500 motion-safe:animate-pulse'
   }
 })
 

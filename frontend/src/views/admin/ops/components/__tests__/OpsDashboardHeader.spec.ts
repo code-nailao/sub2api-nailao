@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import OpsDashboardHeader from '../OpsDashboardHeader.vue'
 import { opsAPI, type OpsDashboardOverview } from '@/api/admin/ops'
 
@@ -15,11 +16,29 @@ const overview = { tps: { avg: 242.7 } } as OpsDashboardOverview
 function mountHeader(value = overview) {
   return mount(OpsDashboardHeader, {
     props: { overview: value, platform: '', groupId: null, timeRange: '1h', queryMode: 'auto', loading: false, lastUpdated: null },
-    global: { stubs: { HelpTooltip: true, BaseDialog: true, Icon: true } }
+    global: { provide: { [routeLocationKey]: START_LOCATION }, stubs: { HelpTooltip: true, BaseDialog: true, Icon: true } }
   })
 }
 
 describe('OpsDashboardHeader filters', () => {
+  it('refreshes the overview and live counters once and hides the toolbar in fullscreen', async () => {
+    const wrapper = mountHeader()
+    await flushPromises()
+    const traffic = vi.mocked(opsAPI.getRealtimeTrafficSummary)
+    const previous = traffic.mock.calls.length
+    const refresh = wrapper.get('button[aria-label="common.refresh"]')
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('refresh')).toHaveLength(1)
+    expect(traffic).toHaveBeenCalledTimes(previous + 1)
+    await wrapper.setProps({ loading: true })
+    expect(refresh.attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ fullscreen: true })
+    expect(wrapper.find('button[aria-label="common.refresh"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="admin.ops.settings.title"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('distinguishes platform and group in both visible defaults and accessible names', async () => {
     const wrapper = mountHeader()
     await flushPromises()

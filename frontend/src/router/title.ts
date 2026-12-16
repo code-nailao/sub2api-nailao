@@ -37,7 +37,7 @@ export interface RouteMetaKeys {
   descriptionKey?: string
 }
 
-/** /purchase 路由名，与 router/index.ts 中的声明保持一致。 */
+/** /purchase 路由名，与 records.ts 中的声明保持一致。 */
 export const PURCHASE_ROUTE_NAME = 'PurchaseSubscription'
 
 /**

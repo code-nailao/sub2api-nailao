@@ -2,15 +2,19 @@
   <AppLayout>
     <div class="space-y-4">
       <!-- Actions -->
-      <div class="flex items-center justify-end gap-2">
-        <button @click="loadPlans" :disabled="plansLoading" class="btn btn-secondary" :title="t('common.refresh')">
-          <Icon name="refresh" size="md" :class="plansLoading ? 'animate-spin' : ''" />
-        </button>
+      <div class="console-toolbar flex flex-wrap items-center justify-end gap-2">
+        <SourcesAdminRefreshButton :loading="plansLoading" @refresh="loadPlans" />
         <button @click="openPlanEdit(null)" class="btn btn-primary">{{ t('payment.admin.createPlan') }}</button>
       </div>
 
       <!-- Plans Table -->
-      <DataTable :columns="planColumns" :data="plans" :loading="plansLoading">
+      <SourcesAdminLoadError
+        v-if="plansLoadFailed"
+        class="card"
+        :message="t('admin.dashboard.sectionLoadFailed', { section: t('payment.admin.tabs.plans') })"
+        @retry="loadPlans"
+      />
+      <DataTable v-else :columns="planColumns" :data="plans" :loading="plansLoading">
         <template #cell-name="{ value, row }">
           <span class="text-sm font-medium" :class="getPlanNameClass(row.group_id)">{{ value }}</span>
         </template>
@@ -40,6 +44,9 @@
         <template #cell-for_sale="{ value, row }">
           <button
             type="button"
+            role="switch"
+            :aria-checked="Boolean(value)"
+            :aria-label="t('payment.admin.forSale')"
             :class="[
               'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
               value ? 'bg-primary-500' : 'bg-gray-300 dark:bg-dark-600'
@@ -85,6 +92,8 @@ import adminAPI from '@/api/admin'
 import type { SubscriptionPlan } from '@/types/payment'
 import type { AdminGroup } from '@/types'
 import type { Column } from '@/components/common/types'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminRefreshButton from '@/components/admin/SourcesAdminRefreshButton.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -136,6 +145,7 @@ function getPlanNameClass(groupId: number): string {
 // ==================== Plans ====================
 
 const plansLoading = ref(false)
+const plansLoadFailed = ref(false)
 const plans = ref<SubscriptionPlan[]>([])
 const showPlanDialog = ref(false)
 const showDeletePlanDialog = ref(false)
@@ -155,6 +165,7 @@ const planColumns = computed((): Column[] => [
 
 async function loadPlans() {
   plansLoading.value = true
+  plansLoadFailed.value = false
   try {
     const res = await adminPaymentAPI.getPlans()
     // Backend returns features as newline-separated string; parse to array
@@ -165,7 +176,10 @@ async function loadPlans() {
         : (p.features || []),
     }))
   }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
+  catch (err: unknown) {
+    plansLoadFailed.value = true
+    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  }
   finally { plansLoading.value = false }
 }
 

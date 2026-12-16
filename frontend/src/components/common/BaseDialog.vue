@@ -1,55 +1,75 @@
 <template>
   <Teleport to="body">
-    <Transition name="modal">
+    <Transition name="modal" @before-leave="$event.setAttribute('inert', '')">
       <div
         v-if="show"
+        ref="dialogRef"
         class="modal-overlay"
         :class="{ 'sources-drawer-overlay': placement === 'right' }"
         :style="zIndexStyle"
         :aria-labelledby="dialogId"
         role="dialog"
         aria-modal="true"
+        tabindex="-1"
         @click.self="handleClose"
       >
-        <!-- Modal panel -->
-        <div ref="dialogRef" :class="['modal-content', placement === 'right' ? 'sources-drawer-panel' : widthClasses]" @click.stop @keydown="handleDrawerTab">
-          <!-- Header -->
-          <div class="modal-header">
-            <h3 :id="dialogId" class="modal-title">
+        <UCard
+          :class="[
+            'modal-content overflow-visible rounded-[var(--su-panel-radius)] border-default ring-0',
+            placement === 'right' ? 'sources-drawer-panel' : widthClasses
+          ]"
+          :ui="{
+            header: 'modal-header border-default px-4 py-3 sm:px-6 sm:py-4',
+            body: ['modal-body min-h-0 px-4 py-3 sm:px-6 sm:py-4', bodyClass],
+            footer: 'modal-footer border-t-0 border-default px-4 py-3 sm:px-6 sm:py-4'
+          }"
+          @click.stop
+        >
+          <template #header>
+            <h3 :id="dialogId" class="modal-title min-w-0 text-highlighted [overflow-wrap:anywhere]">
               {{ title }}
             </h3>
-            <button
+            <UButton
               v-if="showCloseButton"
-              @click="emit('close')"
-              class="-mr-2 rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-2 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-dark-300 dark:focus-visible:ring-offset-dark-900"
+              type="button"
+              color="neutral"
+              variant="ghost"
+              square
+              class="-mr-2 shrink-0 p-2 text-muted hover:text-highlighted"
               aria-label="Close modal"
+              @click="emit('close')"
             >
-              <Icon name="x" size="md" />
-            </button>
-          </div>
+              <Icon name="x" size="md" aria-hidden="true" />
+            </UButton>
+          </template>
 
-          <!-- Body -->
-          <div ref="modalBodyRef" class="modal-body" :class="bodyClass">
-            <slot></slot>
-          </div>
+          <slot />
 
-          <!-- Footer -->
-          <div v-if="$slots.footer" class="modal-footer">
-            <slot name="footer"></slot>
-          </div>
-        </div>
+          <template v-if="$slots.footer" #footer>
+            <slot name="footer" />
+          </template>
+        </UCard>
       </div>
     </Transition>
   </Teleport>
 </template>
 
 <script lang="ts">
+import type { Ref } from 'vue'
+
 let dialogIdCounter = 0
-const openDialogs = new Set<string>()
+interface DialogLayer {
+  root: Ref<HTMLElement | null>
+  opener: HTMLElement | null
+}
+const openDialogs: DialogLayer[] = []
+const topDialog = () => openDialogs[openDialogs.length - 1]
 </script>
 
 <script setup lang="ts">
-import { computed, watch, onMounted, onUnmounted, ref, nextTick } from 'vue'
+import { computed, watch, onBeforeUnmount, ref, nextTick } from 'vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UCard from '@nuxt/ui/components/Card.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 // 生成唯一ID以避免多个对话框时ID冲突
@@ -57,8 +77,7 @@ const dialogId = `modal-title-${++dialogIdCounter}`
 
 // 焦点管理
 const dialogRef = ref<HTMLElement | null>(null)
-const modalBodyRef = ref<HTMLElement | null>(null)
-let previousActiveElement: HTMLElement | null = null
+const layer: DialogLayer = { root: dialogRef, opener: null }
 
 type DialogWidth = 'narrow' | 'normal' | 'wide' | 'extra-wide' | 'full'
 
@@ -114,69 +133,108 @@ const handleClose = () => {
   }
 }
 
-const handleEscape = (event: KeyboardEvent) => {
-  if (props.show && props.closeOnEscape && event.key === 'Escape' && [...openDialogs].pop() === dialogId) {
-    emit('close')
+function isAvailable(element: HTMLElement) {
+  if (!element.isConnected || element.matches(':disabled, input[type="hidden"]') ||
+      element.closest('[hidden], [inert], [aria-hidden="true"]')) return false
+  // The entry transition starts at zero opacity, but the panel can already receive focus.
+  if (typeof element.checkVisibility === 'function') return element.checkVisibility({ checkVisibilityCSS: true })
+  if (getComputedStyle(element).visibility !== 'visible') return false
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === 'none') return false
+  }
+  return true
+}
+
+function tabEdges(dialog: HTMLElement) {
+  const controls = [...dialog.querySelectorAll<HTMLElement>(
+    'button, a[href], input, select, textarea, details > summary:first-of-type, [tabindex], [contenteditable="true"]'
+  )]
+  function isTabStop(element: HTMLElement) {
+    if (element.hasAttribute('tabindex') && element.tabIndex < 0) return false
+    if (!isAvailable(element)) return false
+    // Only the checked radio in a named group participates in sequential navigation.
+    if (element instanceof HTMLInputElement && element.type === 'radio' && element.name && !element.checked) {
+      return !controls.some(other => other instanceof HTMLInputElement && other.type === 'radio' &&
+        other.name === element.name && other.form === element.form && other.checked)
+    }
+    return true
+  }
+  // Check visibility from the edges only, even on long, dynamically updated forms.
+  const first = controls.find(isTabStop) ?? dialog
+  const last = controls.reverse().find(isTabStop) ?? dialog
+  return { first, last }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Tab' && event.key !== 'Escape') return
+  const dialog = dialogRef.value
+  if (!dialog || topDialog() !== layer || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+  // Leave keyboard events from separate Teleports to their popup.
+  if (event.target instanceof Element && event.target !== document.body && !dialog.contains(event.target)) return
+  if (event.key === 'Escape') {
+    // The inline proxy dropdown handles Escape on document without cancelling it.
+    if (props.closeOnEscape && !dialog.querySelector('[data-dismissable-layer], .select-dropdown')) emit('close')
+    return
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const active = document.activeElement
+  if (active !== document.body && !dialog.contains(active)) return
+
+  const { first, last } = tabEdges(dialog)
+  if (first === dialog || active === document.body || active === dialog || active === (event.shiftKey ? first : last)) {
+    event.preventDefault()
+    const target = event.shiftKey ? last : first
+    target.focus()
   }
 }
 
-const handleDrawerTab = (event: KeyboardEvent) => {
-  if (props.placement !== 'right' || event.key !== 'Tab') return
-  const controls = [...(dialogRef.value?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? [])]
-    .filter(element => !element.hidden && element.getAttribute('aria-hidden') !== 'true')
-  const first = controls[0], last = controls[controls.length - 1]
-  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
-}
+function closeLayer() {
+  const index = openDialogs.indexOf(layer)
+  if (index < 0) return
+  document.removeEventListener('keydown', handleKeydown)
+  const above = openDialogs[index + 1]
+  openDialogs.splice(index, 1)
+  document.body.classList.toggle('modal-open', openDialogs.length > 0)
 
-const updateScrollLock = (isOpen: boolean) => {
-  if (isOpen) openDialogs.add(dialogId)
-  else openDialogs.delete(dialogId)
-  document.body.classList.toggle('modal-open', openDialogs.size > 0)
+  const opener = layer.opener
+  layer.opener = null
+  if (above) {
+    // A parent or loading panel can disappear while its successor is still open.
+    if (dialogRef.value?.contains(above.opener)) above.opener = opener
+    return
+  }
+  const parent = topDialog()?.root.value
+  if (opener && (!parent || parent.contains(opener)) && isAvailable(opener)) {
+    opener.focus({ preventScroll: true })
+  } else if (parent) {
+    tabEdges(parent).first.focus({ preventScroll: true })
+  }
 }
 
 // Prevent body scroll when modal is open and manage focus
 watch(
   () => props.show,
   async (isOpen) => {
-    if (isOpen) {
-      // 保存当前焦点元素
-      previousActiveElement = document.activeElement as HTMLElement
-      // 使用CSS类而不是直接操作style,更易于管理多个对话框
-      updateScrollLock(true)
+    if (!isOpen) return closeLayer()
+    const active = document.activeElement
+    layer.opener = active instanceof HTMLElement && active !== document.body ? active : null
+    openDialogs.push(layer)
+    document.body.classList.add('modal-open')
+    document.addEventListener('keydown', handleKeydown)
 
-      // 等待DOM更新后设置焦点到对话框
-      await nextTick()
-      if (modalBodyRef.value) {
-        modalBodyRef.value.scrollTop = 0
-      }
-      if (dialogRef.value) {
-        const firstFocusable = dialogRef.value.querySelector<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        )
-        firstFocusable?.focus()
-      }
-    } else {
-      updateScrollLock(false)
-      // 恢复之前的焦点
-      if (previousActiveElement && typeof previousActiveElement.focus === 'function') {
-        previousActiveElement.focus()
-      }
-      previousActiveElement = null
+    await nextTick()
+    const dialog = dialogRef.value
+    if (!dialog) return
+    const body = dialog.querySelector<HTMLElement>('.modal-body')
+    if (body) body.scrollTop = 0
+    if (topDialog() === layer && !dialog.contains(document.activeElement)) {
+      tabEdges(dialog).first.focus({ preventScroll: true })
     }
   },
   { immediate: true }
 )
 
-onMounted(() => {
-  document.addEventListener('keydown', handleEscape)
-})
-
-onUnmounted(() => {
-  document.removeEventListener('keydown', handleEscape)
-  // 确保组件卸载时移除滚动锁定
-  updateScrollLock(false)
-})
+onBeforeUnmount(closeLayer)
 </script>
 
 <style scoped>

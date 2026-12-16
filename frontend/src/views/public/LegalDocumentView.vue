@@ -1,37 +1,35 @@
 <template>
-  <div class="min-h-screen bg-gray-50 text-gray-900 dark:bg-dark-950 dark:text-white">
-    <header class="border-b border-gray-200 bg-white/95 dark:border-dark-800 dark:bg-dark-900/95">
+  <div class="min-h-screen bg-muted text-highlighted">
+    <header class="border-b border-default bg-default">
       <div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-        <RouterLink to="/home" class="flex min-w-0 items-center gap-3">
+        <RouterLink to="/home" :aria-label="siteName" class="flex min-w-0 items-center gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           <template v-if="settings">
-            <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200 dark:bg-dark-800 dark:ring-dark-700">
-              <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+            <span class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[var(--su-panel-radius)] bg-default shadow-sm ring ring-default">
+              <img :src="siteLogo || '/logo.svg'" alt="" class="h-full w-full object-contain" />
             </span>
-            <span class="truncate text-base font-semibold text-gray-950 dark:text-white">
+            <span class="truncate text-base font-semibold text-highlighted">
               {{ siteName }}
             </span>
           </template>
           <template v-else>
-            <span class="h-10 w-10 flex-shrink-0 animate-pulse rounded-xl bg-gray-200 dark:bg-dark-700" aria-hidden="true"></span>
-            <span class="h-5 w-28 animate-pulse rounded bg-gray-200 dark:bg-dark-700" aria-hidden="true"></span>
+            <USkeleton class="size-10 shrink-0 rounded-[var(--su-panel-radius)]" aria-hidden="true" />
+            <USkeleton class="h-5 w-28" aria-hidden="true" />
           </template>
         </RouterLink>
-        <RouterLink
-          to="/login"
-          class="inline-flex flex-shrink-0 items-center justify-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-primary-600/20 transition hover:bg-primary-700"
-        >
+        <UButton to="/login" class="min-h-10 shrink-0 px-4 sm:min-h-9">
           {{ t('home.login') }}
-        </RouterLink>
+        </UButton>
       </div>
     </header>
 
-    <main class="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
+    <main class="mx-auto max-w-4xl px-4 py-5 [overflow-wrap:anywhere] sm:px-6 sm:py-8 lg:py-10" :aria-busy="loading">
       <div v-if="loading" class="flex min-h-[320px] items-center justify-center">
-        <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
+        <LoadingSpinner />
       </div>
 
       <section
         v-else-if="loadError"
+        role="alert"
         class="rounded-lg border border-red-200 bg-red-50 p-6 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200"
       >
         <h1 class="text-lg font-semibold">{{ t('legal.loadFailed') }}</h1>
@@ -40,7 +38,8 @@
 
       <section
         v-else-if="!currentDocument"
-        class="rounded-lg border border-gray-200 bg-white p-6 dark:border-dark-700 dark:bg-dark-900"
+        role="status"
+        class="card p-4 sm:p-6"
       >
         <div class="flex items-start gap-3">
           <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-600 dark:bg-dark-800 dark:text-dark-300">
@@ -55,15 +54,15 @@
         </div>
       </section>
 
-      <article v-else>
-        <div class="mb-8 border-b border-gray-200 pb-6 dark:border-dark-700">
-          <div class="flex items-start gap-4">
-            <span class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-md bg-primary-50 text-primary-700 dark:bg-primary-500/10 dark:text-primary-300">
+      <article v-else class="card p-4 sm:p-8" aria-labelledby="document-title">
+        <div class="mb-6 border-b border-default pb-5">
+          <div class="flex items-start gap-3 sm:gap-4">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-[var(--su-control-radius)] bg-muted text-primary sm:size-12">
               <Icon :name="documentIcon" size="md" />
             </span>
             <div class="min-w-0">
-              <p class="text-sm font-medium text-primary-700 dark:text-primary-300">{{ documentTypeLabel }}</p>
-              <h1 class="mt-2 break-words text-2xl font-bold tracking-normal text-gray-950 dark:text-white sm:text-3xl">
+              <p class="text-sm font-medium text-muted">{{ documentTypeLabel }}</p>
+              <h1 id="document-title" class="mt-1 text-xl font-semibold tracking-tight text-highlighted sm:text-3xl">
                 {{ currentDocument.title }}
               </h1>
               <p v-if="updatedAt" class="mt-3 text-sm text-gray-500 dark:text-dark-400">
@@ -80,7 +79,7 @@
         ></div>
         <div
           v-else
-          class="rounded-lg border border-dashed border-gray-300 bg-white px-6 py-14 text-center text-sm text-gray-500 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-400"
+          class="rounded-[var(--su-control-radius)] border border-dashed border-accented px-4 py-12 text-center text-sm text-muted"
         >
           {{ t('legal.empty') }}
         </div>
@@ -90,6 +89,9 @@
 </template>
 
 <script setup lang="ts">
+import UButton from '@nuxt/ui/components/Button.vue'
+import USkeleton from '@nuxt/ui/components/Skeleton.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { marked } from 'marked'
@@ -190,15 +192,15 @@ onMounted(async () => {
 }
 
 .legal-document-content :deep(h1) {
-  @apply mb-4 mt-8 border-b border-gray-200 pb-3 text-3xl font-bold dark:border-dark-700;
+  @apply mb-4 mt-8 border-b border-default pb-3 text-2xl font-semibold sm:text-3xl;
 }
 
 .legal-document-content :deep(h2) {
-  @apply mb-3 mt-7 text-2xl font-bold;
+  @apply mb-3 mt-7 text-xl font-semibold sm:text-2xl;
 }
 
 .legal-document-content :deep(h3) {
-  @apply mb-2 mt-6 text-xl font-semibold;
+  @apply mb-2 mt-6 text-lg font-semibold sm:text-xl;
 }
 
 .legal-document-content :deep(h4) {
@@ -206,11 +208,12 @@ onMounted(async () => {
 }
 
 .legal-document-content :deep(p) {
-  @apply mb-4 text-gray-700 dark:text-dark-200;
+  @apply mb-4 text-default;
 }
 
 .legal-document-content :deep(a) {
-  @apply text-primary-600 underline underline-offset-4 hover:text-primary-700 dark:text-primary-300 dark:hover:text-primary-200;
+  @apply rounded-sm text-primary underline underline-offset-4 hover:decoration-2;
+  @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
 }
 
 .legal-document-content :deep(ul) {
@@ -222,7 +225,7 @@ onMounted(async () => {
 }
 
 .legal-document-content :deep(li) {
-  @apply mb-1 text-gray-700 dark:text-dark-200;
+  @apply mb-1 text-default;
 }
 
 .legal-document-content :deep(blockquote) {
@@ -234,7 +237,7 @@ onMounted(async () => {
 }
 
 .legal-document-content :deep(pre) {
-  @apply my-5 overflow-x-auto rounded-lg bg-gray-950 p-4 text-gray-100;
+  @apply my-5 max-w-full overflow-x-auto rounded-lg bg-gray-950 p-4 text-gray-100;
 }
 
 .legal-document-content :deep(pre code) {
@@ -246,11 +249,11 @@ onMounted(async () => {
 }
 
 .legal-document-content :deep(th) {
-  @apply border border-gray-300 bg-gray-50 px-3 py-2 text-left font-semibold dark:border-dark-600 dark:bg-dark-800;
+  @apply border border-default bg-muted px-3 py-2 text-left font-semibold;
 }
 
 .legal-document-content :deep(td) {
-  @apply border border-gray-300 px-3 py-2 dark:border-dark-600;
+  @apply border border-default px-3 py-2;
 }
 
 .legal-document-content :deep(img) {
@@ -258,6 +261,6 @@ onMounted(async () => {
 }
 
 .legal-document-content :deep(hr) {
-  @apply my-7 border-gray-200 dark:border-dark-700;
+  @apply my-7 border-default;
 }
 </style>

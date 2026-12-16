@@ -454,8 +454,6 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyModelPlazaCNNote] = settings.ModelPlazaCNNote
 	updates[SettingKeyModelPlazaCNPrefixes] = settings.ModelPlazaCNPrefixes
 	updates[SettingKeyPluginManagementEnabled] = strconv.FormatBool(settings.PluginManagementEnabled)
-	updates[SettingKeyKeyRecommendedGroupIDs] = FormatKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs)
-	updates[SettingKeyKeyRecommendedLabel] = NormalizeKeyRecommendedLabel(settings.KeyRecommendedLabel)
 	if err := addConsoleSettingsUpdates(updates, settings); err != nil {
 		return nil, err
 	}

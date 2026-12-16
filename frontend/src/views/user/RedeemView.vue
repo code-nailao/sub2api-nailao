@@ -2,46 +2,44 @@
   <AppLayout>
     <div class="mx-auto max-w-2xl space-y-6">
       <!-- Current Balance Card -->
-      <div class="card overflow-hidden">
-        <div class="bg-gradient-to-br from-primary-500 to-primary-600 px-6 py-8 text-center">
-          <div
-            class="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-sm"
-          >
-            <Icon name="creditCard" size="xl" class="text-white" />
-          </div>
-          <p class="text-sm font-medium text-primary-100">{{ t('redeem.currentBalance') }}</p>
-          <p class="mt-2 text-4xl font-bold tabular-nums text-white">
-            {{ user?.balance == null ? '—' : `$${user.balance.toFixed(2)}` }}
-          </p>
-          <p class="mt-2 text-sm tabular-nums text-primary-100">
-            {{ t('redeem.concurrency') }}: {{ user?.concurrency ?? '—' }} {{ t('redeem.requests') }}
-          </p>
+      <section class="card px-4 py-6 text-center sm:px-6" aria-labelledby="redeem-balance">
+        <div class="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-[var(--su-panel-radius)] bg-elevated text-highlighted">
+          <Icon name="creditCard" size="xl" aria-hidden="true" />
         </div>
-      </div>
+        <h2 id="redeem-balance" class="text-sm font-medium text-muted">{{ t('redeem.currentBalance') }}</h2>
+        <p class="mt-2 text-4xl font-semibold tabular-nums tracking-tight text-highlighted [overflow-wrap:anywhere]">
+          {{ user?.balance == null ? '—' : `$${user.balance.toFixed(2)}` }}
+        </p>
+        <p class="mt-2 text-sm tabular-nums text-muted">
+          {{ t('redeem.concurrency') }}: {{ user?.concurrency ?? '—' }} {{ t('redeem.requests') }}
+        </p>
+      </section>
 
       <!-- Redeem Form -->
       <div class="card">
-        <div class="p-6">
+        <div class="card-body">
           <form @submit.prevent="handleRedeem" class="space-y-5">
             <div>
               <label for="code" class="input-label">
                 {{ t('redeem.redeemCodeLabel') }}
               </label>
-              <div class="relative mt-1">
-                <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
-                  <Icon name="gift" size="md" class="text-gray-400 dark:text-dark-500" />
-                </div>
-                <input
-                  id="code"
-                  v-model="redeemCode"
-                  type="text"
-                  required
-                  :placeholder="t('redeem.redeemCodePlaceholder')"
-                  :disabled="submitting"
-                  class="input py-3 pl-12 text-lg"
-                />
-              </div>
-              <p class="input-hint">
+              <UInput
+                id="code"
+                v-model="redeemCode"
+                class="w-full"
+                size="xl"
+                type="text"
+                autocomplete="off"
+                autocapitalize="none"
+                :spellcheck="false"
+                required
+                aria-describedby="redeem-code-hint"
+                :placeholder="t('redeem.redeemCodePlaceholder')"
+                :disabled="submitting"
+              >
+                <template #leading><Icon name="gift" size="md" class="text-muted" aria-hidden="true" /></template>
+              </UInput>
+              <p id="redeem-code-hint" class="input-hint">
                 {{ t('redeem.redeemCodeHint') }}
               </p>
             </div>
@@ -49,29 +47,11 @@
             <button
               type="submit"
               :disabled="!redeemCode || submitting"
+              :aria-busy="submitting"
               class="btn btn-primary w-full py-3"
             >
-              <svg
-                v-if="submitting"
-                class="-ml-1 mr-2 h-5 w-5 animate-spin"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  class="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="4"
-                ></circle>
-                <path
-                  class="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                ></path>
-              </svg>
-              <Icon v-else name="checkCircle" size="md" class="mr-2" />
+              <Icon v-if="submitting" name="refresh" size="md" class="motion-safe:animate-spin" aria-hidden="true" />
+              <Icon v-else name="checkCircle" size="md" aria-hidden="true" />
               {{ submitting ? t('redeem.redeeming') : t('redeem.redeemButton') }}
             </button>
           </form>
@@ -82,9 +62,10 @@
       <transition name="fade">
         <div
           v-if="redeemResult"
+          role="status"
           class="card border-emerald-200 bg-emerald-50 dark:border-emerald-800/50 dark:bg-emerald-900/20"
         >
-          <div class="p-6">
+          <div class="card-body [overflow-wrap:anywhere]">
             <div class="flex items-start gap-4">
               <div
                 class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/30"
@@ -136,9 +117,10 @@
       <transition name="fade">
         <div
           v-if="errorMessage"
+          role="alert"
           class="card border-red-200 bg-red-50 dark:border-red-800/50 dark:bg-red-900/20"
         >
-          <div class="p-6">
+          <div class="card-body [overflow-wrap:anywhere]">
             <div class="flex items-start gap-4">
               <div
                 class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-red-100 dark:bg-red-900/30"
@@ -166,7 +148,7 @@
       <div
         class="card border-primary-200 bg-primary-50 dark:border-primary-800/50 dark:bg-primary-900/20"
       >
-        <div class="p-6">
+        <div class="card-body [overflow-wrap:anywhere]">
           <div class="flex items-start gap-4">
             <div
               class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary-100 dark:bg-primary-900/30"
@@ -186,7 +168,7 @@
                   {{ t('redeem.codeRule3') }}
                   <span
                     v-if="contactInfo"
-                    class="ml-1.5 inline-flex items-center rounded-md bg-primary-200/50 px-2 py-0.5 text-xs font-medium text-primary-800 dark:bg-primary-800/40 dark:text-primary-200"
+                    class="ml-1.5 inline-flex max-w-full items-center rounded-md bg-primary-200/50 px-2 py-0.5 text-xs font-medium text-primary-800 dark:bg-primary-800/40 dark:text-primary-200"
                   >
                     {{ contactInfo }}
                   </span>
@@ -200,29 +182,15 @@
 
       <!-- Recent Activity -->
       <div class="card">
-        <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+        <div class="card-header">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
             {{ t('redeem.recentActivity') }}
           </h2>
         </div>
-        <div class="p-6">
+        <div class="card-body">
           <!-- Loading State -->
           <div v-if="loadingHistory" class="flex items-center justify-center py-8">
-            <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
+            <LoadingSpinner />
           </div>
 
           <!-- History List -->
@@ -230,12 +198,12 @@
             <div
               v-for="item in history"
               :key="item.id"
-              class="flex items-center justify-between rounded-xl bg-gray-50 p-4 dark:bg-dark-800"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--su-control-radius)] bg-muted p-3 sm:p-4"
             >
-              <div class="flex items-center gap-4">
+              <div class="flex min-w-0 flex-[1_1_12rem] items-center gap-3 [overflow-wrap:anywhere]">
                 <div
                   :class="[
-                    'flex h-10 w-10 items-center justify-center rounded-xl',
+                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--su-control-radius)]',
                     isBalanceType(item.type)
                       ? item.value >= 0
                         ? 'bg-emerald-100 dark:bg-emerald-900/30'
@@ -286,7 +254,7 @@
                   </p>
                 </div>
               </div>
-              <div class="text-right">
+              <div class="ml-auto min-w-0 max-w-full text-right tabular-nums [overflow-wrap:anywhere]">
                 <p
                   :class="[
                     'text-sm font-semibold',
@@ -335,9 +303,9 @@
               {{ t('redeem.historyWillAppear') }}
             </p>
           </div>
-          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div class="console-toolbar mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-default pt-4 text-sm tabular-nums">
             <span>{{ t('common.total') }}: {{ historyTotal }} {{ t('pagination.results') }}</span>
-            <label>
+            <label class="flex items-center gap-2">
               {{ t('pagination.perPage') }}
               <select
                 v-model="historyPageSize"
@@ -348,16 +316,26 @@
                 <option v-for="size in [20, 50, 100]" :key="size" :value="size">{{ size }}</option>
               </select>
             </label>
-            <button
-              class="btn btn-secondary"
-              :disabled="loadingHistory || submitting || historyPage <= 1"
-              @click="fetchHistory(historyPage - 1)"
-            >{{ t('pagination.previous') }}</button>
-            <button
-              class="btn btn-secondary"
-              :disabled="loadingHistory || submitting || historyPage * historyPageSize >= historyTotal"
-              @click="fetchHistory(historyPage + 1)"
-            >{{ t('pagination.next') }}</button>
+            <div class="ml-auto flex max-w-full flex-wrap gap-2">
+              <button
+                type="button"
+                class="btn btn-secondary"
+                :disabled="loadingHistory || submitting || historyPage <= 1"
+                @click="fetchHistory(historyPage - 1)"
+              >
+                <Icon name="chevronLeft" size="sm" aria-hidden="true" />
+                {{ t('pagination.previous') }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                :disabled="loadingHistory || submitting || historyPage * historyPageSize >= historyTotal"
+                @click="fetchHistory(historyPage + 1)"
+              >
+                {{ t('pagination.next') }}
+                <Icon name="chevronRight" size="sm" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -368,6 +346,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import UInput from '@nuxt/ui/components/Input.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
@@ -495,12 +475,16 @@ onMounted(async () => {
 <style scoped>
 .fade-enter-active,
 .fade-leave-active {
-  transition: all 0.3s ease;
+  transition: opacity var(--su-transition), transform var(--su-transition);
 }
 
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
   transform: translateY(-8px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-enter-active,
+  .fade-leave-active { transition: none; }
 }
 </style>

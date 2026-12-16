@@ -5,6 +5,7 @@
  */
 
 import { apiClient } from './client'
+import { readPrefetchedPlaza } from '@/features/sources/prefetch/publicPlaza'
 import type { ModelPlazaResponse } from '../../../extensions/sources-ui/model-plaza/types'
 export type {
   ModelPlazaGroup,
@@ -20,6 +21,12 @@ export type {
 
 /** 获取模型广场数据。开关未启用时后端返回 404。 */
 export async function getModelPlaza(options?: { signal?: AbortSignal }): Promise<ModelPlazaResponse> {
+  // A caller with its own cancellation signal must retain control over its request.
+  const prefetched = !options?.signal && readPrefetchedPlaza()
+  if (prefetched) {
+    const catalog = await prefetched
+    if (catalog) return catalog
+  }
   const { data } = await apiClient.get<ModelPlazaResponse>('/model-plaza', {
     signal: options?.signal
   })

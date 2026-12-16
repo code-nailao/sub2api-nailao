@@ -1,69 +1,39 @@
 <template>
-  <div class="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
-    <!-- Background -->
-    <div
-      class="absolute inset-0 bg-gradient-to-br from-gray-50 via-primary-50/30 to-gray-100 dark:from-dark-950 dark:via-dark-900 dark:to-dark-950"
-    ></div>
-
-    <!-- Decorative Elements -->
-    <div class="pointer-events-none absolute inset-0 overflow-hidden">
-      <!-- Gradient Orbs -->
-      <div
-        class="absolute -right-40 -top-40 h-80 w-80 rounded-full bg-primary-400/20 blur-3xl"
-      ></div>
-      <div
-        class="absolute -bottom-40 -left-40 h-80 w-80 rounded-full bg-primary-500/15 blur-3xl"
-      ></div>
-      <div
-        class="absolute left-1/2 top-1/2 h-96 w-96 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-300/10 blur-3xl"
-      ></div>
-
-      <!-- Grid Pattern -->
-      <div
-        class="absolute inset-0 bg-[linear-gradient(rgba(20,184,166,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(20,184,166,0.03)_1px,transparent_1px)] bg-[size:64px_64px]"
-      ></div>
-    </div>
-
-    <!-- Content Container -->
-    <div class="relative z-10 w-full max-w-md">
-      <!-- Logo/Brand -->
-      <div class="mb-8 text-center">
-        <!-- Custom Logo or Default Logo -->
+  <main class="auth-shell" :style="panelStyle">
+    <div class="auth-content">
+      <div class="auth-identity" :aria-busy="!settingsLoaded">
         <template v-if="settingsLoaded">
-          <div
-            class="mb-4 inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl shadow-lg shadow-primary-500/30"
-          >
-            <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+          <img :src="siteLogo || '/logo.svg'" alt="" width="44" height="44" class="auth-logo" />
+          <div class="min-w-0">
+            <h1 class="text-xl font-semibold tracking-tight text-highlighted">{{ siteName }}</h1>
+            <p class="mt-0.5 text-[13px] leading-5 text-muted">{{ siteSubtitle }}</p>
           </div>
-          <h1 class="text-gradient mb-2 text-3xl font-bold">
-            {{ siteName }}
-          </h1>
-          <p class="text-sm text-gray-500 dark:text-dark-400">
-            {{ siteSubtitle }}
-          </p>
+        </template>
+        <template v-else>
+          <USkeleton class="size-11 rounded-lg" />
+          <div aria-hidden="true">
+            <USkeleton class="h-5 w-24" />
+            <USkeleton class="mt-2 h-3 w-32" />
+          </div>
         </template>
       </div>
 
-      <!-- Card Container -->
-      <div class="card-glass rounded-2xl p-8 shadow-glass">
+      <UCard class="auth-card" :ui="{ body: 'px-6 py-7 sm:p-8' }">
         <slot />
-      </div>
-
-      <!-- Footer Links -->
-      <div class="mt-6 text-center text-sm">
-        <slot name="footer" />
-      </div>
-
-      <!-- Copyright -->
-      <div class="mt-8 text-center text-xs text-gray-400 dark:text-dark-500">
+      </UCard>
+      <div v-if="$slots.footer" class="mt-6 min-h-5 text-center text-sm"><slot name="footer" /></div>
+      <footer class="mt-8 text-center text-xs text-muted">
         &copy; {{ currentYear }} {{ siteName }}. All rights reserved.
-      </div>
+      </footer>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import UCard from '@nuxt/ui/components/Card.vue'
+import USkeleton from '@nuxt/ui/components/Skeleton.vue'
+import { consoleCornerSizes } from '@/features/sources/console/cornerRadius'
 import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
 
@@ -72,6 +42,10 @@ const appStore = useAppStore()
 const siteName = computed(() => appStore.siteName || 'Sub2API')
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'Subscription to API Conversion Platform')
+const panelStyle = computed(() => {
+  const { card, control } = consoleCornerSizes(appStore.cachedPublicSettings?.console_corner_radius)
+  return { '--su-panel-radius': card + 'px', '--su-control-radius': control + 'px' }
+})
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
 
 const currentYear = computed(() => new Date().getFullYear())
@@ -82,7 +56,43 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.text-gradient {
-  @apply bg-gradient-to-r from-primary-600 to-primary-500 bg-clip-text text-transparent;
+.auth-shell {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  place-items: center;
+  padding: clamp(24px, 6vh, 60px) 16px;
+  background: var(--console-page);
+  color: var(--console-text);
+}
+.auth-shell::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--console-muted) 18%, transparent) .8px, transparent 1px) center / 19px 19px;
+  mask-image: radial-gradient(ellipse at 50% 40%, #000, transparent 72%);
+}
+.auth-content { width: min(100%, 28rem); min-width: 0; overflow-wrap: anywhere; }
+.auth-identity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 50px;
+  margin-block-end: 28px;
+}
+.auth-logo { object-fit: contain; border-radius: var(--su-panel-radius); flex: none; }
+.auth-card {
+  border: 1px solid var(--console-line);
+  border-radius: var(--su-panel-radius);
+  box-shadow: 0 8px 28px rgb(0 0 0 / .035), 0 1px 3px rgb(0 0 0 / .025);
+}
+.auth-card :deep(.input) { min-height: 42px; }
+@media (max-width: 420px) {
+  .auth-shell { padding-inline: 12px; }
+  .auth-identity { margin-block-end: 20px; }
 }
 </style>

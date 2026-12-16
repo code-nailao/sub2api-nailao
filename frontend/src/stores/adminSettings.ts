@@ -6,6 +6,7 @@ import type { CustomMenuItem, SidebarOrder } from '@/types'
 export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const loaded = ref(false)
   const loading = ref(false)
+  let generation = 0
 
   const readCachedBool = (key: string, defaultValue: boolean): boolean => {
     try {
@@ -52,17 +53,40 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const customMenuItems = ref<CustomMenuItem[]>([])
   const adminSidebarOrder = ref<SidebarOrder>({})
 
-  async function fetch(force = false): Promise<void> {
+  function reset(): void {
+    // A previous session can still be awaiting either half of the first read.
+    generation++
+    loading.value = false
+    loaded.value = false
+    customMenuItems.value = []
+    adminSidebarOrder.value = {}
+    opsMonitoringEnabled.value = true
+    opsRealtimeMonitoringEnabled.value = true
+    opsQueryModeDefault.value = 'auto'
+    paymentEnabled.value = false
+    try {
+      localStorage.removeItem('ops_monitoring_enabled_cached')
+      localStorage.removeItem('ops_realtime_monitoring_enabled_cached')
+      localStorage.removeItem('ops_query_mode_default_cached')
+      localStorage.removeItem('payment_enabled_cached')
+    } catch {
+      // Storage can be unavailable even when the in-memory session is usable.
+    }
+  }
+
+  async function fetch(force = false, readSettings = adminAPI.settings.getSettings): Promise<void> {
     if (loaded.value && !force) return
     if (loading.value) return
 
+    const current = generation
     loading.value = true
     const orderAtStart = adminSidebarOrder.value
     try {
       const [settings, paymentConfigResp] = await Promise.all([
-        adminAPI.settings.getSettings(),
+        readSettings(),
         adminAPI.payment.getConfig()
       ])
+      if (current !== generation) return
       opsMonitoringEnabled.value = settings.ops_monitoring_enabled ?? true
       writeCachedBool('ops_monitoring_enabled_cached', opsMonitoringEnabled.value)
 
@@ -83,10 +107,11 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
 
       loaded.value = true
     } catch (err) {
+      if (current !== generation) return
       // Keep cached/default value: do not "flip" the UI based on a transient fetch failure.
       console.error('[adminSettings] Failed to fetch settings:', err)
     } finally {
-      loading.value = false
+      if (current === generation) loading.value = false
     }
   }
 
@@ -152,6 +177,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     customMenuItems,
     adminSidebarOrder,
     fetch,
+    reset,
     setAdminSidebarOrderLocal,
     setOpsMonitoringEnabledLocal,
     setOpsRealtimeMonitoringEnabledLocal,

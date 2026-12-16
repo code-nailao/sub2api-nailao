@@ -46,7 +46,10 @@
 }
 
 .markdown-body li::marker {
-  @apply text-blue-600 dark:text-blue-400;
+  @apply text-blue-600;
+}
+.dark .markdown-body li::marker {
+  @apply text-blue-400;
 }
 
 .markdown-body blockquote {
@@ -55,7 +58,10 @@
 
 .markdown-body blockquote::before {
   content: '"';
-  @apply absolute -left-1 top-0 font-serif text-5xl text-blue-500/20 dark:text-blue-400/20;
+  @apply absolute -left-1 top-0 font-serif text-5xl text-blue-500/20;
+}
+.dark .markdown-body blockquote::before {
+  @apply text-blue-400/20;
 }
 
 .markdown-body code {

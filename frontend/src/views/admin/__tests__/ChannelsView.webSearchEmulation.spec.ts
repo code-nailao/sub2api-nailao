@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import zhPricing from '@/i18n/locales/zh/admin/channelPricing'
+import enPricing from '@/i18n/locales/en/admin/channelPricing'
 
 /**
  * Regression guard for features_config.web_search_emulation:
@@ -10,8 +12,8 @@ import { describe, expect, it } from 'vitest'
  */
 describe('ChannelsView web_search_emulation platform whitelist', () => {
   const source = readFileSync(resolve('src/views/admin/ChannelsView.vue'), 'utf8')
-  const zh = readFileSync(resolve('src/i18n/locales/zh/admin/channels.ts'), 'utf8')
-  const en = readFileSync(resolve('src/i18n/locales/en/admin/channels.ts'), 'utf8')
+  const zh = zhPricing.channels.form.webSearchEmulationHint
+  const en = enPricing.channels.form.webSearchEmulationHint
 
   it('declares the whitelist aligned with the backend platform whitelist', () => {
     expect(source).toContain('const WEB_SEARCH_EMULATION_PLATFORMS: ReadonlySet<string> = new Set([')
@@ -35,7 +37,7 @@ describe('ChannelsView web_search_emulation platform whitelist', () => {
   it('i18n hint no longer hardcodes Anthropic as the only platform', () => {
     expect(zh).not.toContain('所有 Anthropic 分组的账号将自动拦截')
     expect(en).not.toContain("Anthropic groups will intercept")
-    expect(zh).toContain('webSearchEmulationHint')
-    expect(en).toContain('webSearchEmulationHint')
+    expect(zh).toContain('web_search')
+    expect(en).toContain('web_search')
   })
 })

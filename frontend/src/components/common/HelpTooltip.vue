@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useTemplateRef, nextTick } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useId, useTemplateRef, nextTick } from 'vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { getTooltipPosition } from '@/utils/floatingPanel'
 
 const props = withDefaults(defineProps<{
@@ -11,6 +13,7 @@ const props = withDefaults(defineProps<{
   widthClass: 'w-64',
 })
 
+const tooltipId = useId()
 const show = ref(false)
 const triggerRef = useTemplateRef<HTMLElement>('trigger')
 const tooltipRef = useTemplateRef<HTMLElement>('tooltip')
@@ -69,10 +72,9 @@ function onDocumentClick(event: MouseEvent) {
 }
 
 function onDocumentKeydown(event: KeyboardEvent) {
-  if (props.trigger !== 'click') return
-  if (event.key === 'Escape') {
-    closeTooltip()
-  }
+  if (!show.value || event.isComposing || event.key !== 'Escape') return
+  if (props.trigger === 'click') event.preventDefault()
+  closeTooltip()
 }
 
 function onViewportChange() {
@@ -99,14 +101,14 @@ function updatePosition() {
 
 onMounted(() => {
   document.addEventListener('click', onDocumentClick, true)
-  document.addEventListener('keydown', onDocumentKeydown)
+  document.addEventListener('keydown', onDocumentKeydown, true)
   window.addEventListener('resize', onViewportChange)
   window.addEventListener('scroll', onViewportChange, true)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick, true)
-  document.removeEventListener('keydown', onDocumentKeydown)
+  document.removeEventListener('keydown', onDocumentKeydown, true)
   window.removeEventListener('resize', onViewportChange)
   window.removeEventListener('scroll', onViewportChange, true)
 })
@@ -122,47 +124,53 @@ onBeforeUnmount(() => {
   >
     <!-- Trigger Icon -->
     <slot name="trigger">
-      <svg
-        class="h-4 w-4 cursor-help text-gray-400 transition-colors hover:text-primary-600 dark:text-gray-500 dark:hover:text-primary-400"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        stroke-width="2"
+      <UButton
+        type="button"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        square
+        class="size-4 min-h-0 cursor-help p-0 text-dimmed hover:bg-transparent hover:text-primary"
+        :aria-label="content || 'Help'"
+        :aria-describedby="show ? tooltipId : undefined"
+        :aria-expanded="trigger === 'click' ? show : undefined"
+        @focus="onEnter"
+        @blur="trigger === 'hover' && closeTooltip()"
       >
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-        />
-      </svg>
+        <Icon name="infoCircle" size="sm" :stroke-width="2" aria-hidden="true" />
+      </UButton>
     </slot>
 
     <!-- Teleport to body to escape modal overflow clipping -->
     <Teleport to="body">
       <!-- before: 伪元素朝触发图标延伸一段透明区域，盖住提示框与图标之间的空隙，让指针能连续移入提示框。 -->
       <div
+        :id="tooltipId"
         ref="tooltip"
         v-show="show"
         role="tooltip"
         :class="[
-          'fixed z-[99999] rounded-lg bg-gray-900 p-3 text-xs leading-relaxed text-white shadow-xl ring-1 ring-white/10 selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:bg-gray-800 dark:selection:bg-primary-200 dark:selection:text-gray-900',
+          'fixed z-[99999] max-w-[calc(100vw-1rem)] rounded-[var(--su-panel-radius)] bg-gray-900 p-3 [overflow-wrap:anywhere] text-xs leading-relaxed text-white shadow-xl ring-1 ring-white/10 selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:bg-gray-800 dark:selection:bg-primary-200 dark:selection:text-gray-900',
           placeBelow ? 'before:bottom-full' : 'before:top-full',
+          props.trigger === 'click' && 'pr-8',
           props.widthClass,
         ]"
         :style="tooltipStyle"
         @mouseleave="onTooltipLeave"
       >
-        <button
+        <UButton
           v-if="props.trigger === 'click'"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          square
           type="button"
-          class="absolute right-1.5 top-1.5 rounded p-1 text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
+          class="absolute right-1.5 top-1.5 min-h-0 rounded p-1 text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
           aria-label="Close"
           @click.stop="closeTooltip"
         >
-          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+          <Icon name="x" size="xs" :stroke-width="2" aria-hidden="true" />
+        </UButton>
         <slot>{{ content }}</slot>
         <div
           :class="['absolute h-2 w-2 -translate-x-1/2 rotate-45 bg-gray-900 dark:bg-gray-800', placeBelow ? '-top-1' : '-bottom-1']"

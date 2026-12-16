@@ -1,62 +1,50 @@
 <template>
   <div class="w-full">
-    <label v-if="label" :for="id" class="input-label mb-1.5 block">
+    <label v-if="label" :for="inputId" class="input-label mb-1.5 block">
       {{ label }}
       <span v-if="required" class="text-red-500">*</span>
     </label>
-    <div class="relative">
-      <!-- Prefix Icon Slot -->
-      <div
-        v-if="$slots.prefix"
-        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400 dark:text-dark-400"
-      >
-        <slot name="prefix"></slot>
-      </div>
-
-      <input
-        :id="id"
-        ref="inputRef"
-        :type="type"
-        :value="modelValue"
-        :disabled="disabled"
-        :required="required"
-        :placeholder="placeholderText"
-        :autocomplete="autocomplete"
-        :readonly="readonly"
-        :class="[
-          'input w-full transition-all duration-200',
-          $slots.prefix ? 'pl-11' : '',
-          $slots.suffix ? 'pr-11' : '',
-          error ? 'input-error ring-2 ring-red-500/20' : '',
-          disabled ? 'cursor-not-allowed bg-gray-100 opacity-60 dark:bg-dark-900' : ''
-        ]"
-        @input="onInput"
-        @change="$emit('change', ($event.target as HTMLInputElement).value)"
-        @blur="$emit('blur', $event)"
-        @focus="$emit('focus', $event)"
-        @keyup.enter="$emit('enter', $event)"
-      />
-
-      <!-- Suffix Slot (e.g. Password Toggle or Clear Button) -->
-      <div
-        v-if="$slots.suffix"
-        class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 dark:text-dark-400"
-      >
-        <slot name="suffix"></slot>
-      </div>
-    </div>
-    <!-- Hint / Error Text -->
-    <p v-if="error" class="input-error-text mt-1.5">
-      {{ error }}
-    </p>
-    <p v-else-if="hint" class="input-hint mt-1.5">
-      {{ hint }}
-    </p>
+    <UInput
+      :id="inputId"
+      ref="field"
+      :type="type"
+      :model-value="String(modelValue ?? '')"
+      :disabled="disabled"
+      :required="required"
+      :placeholder="placeholder || ''"
+      :autocomplete="autocomplete"
+      :readonly="readonly"
+      :aria-invalid="error ? true : undefined"
+      :aria-describedby="error || hint ? messageId : undefined"
+      variant="none"
+      class="flex w-full"
+      :ui="{
+        base: [
+          'input border bg-default h-[var(--su-control-height)] px-3 py-1.5 text-sm placeholder:text-muted disabled:opacity-60',
+          $slots.prefix && 'ps-11',
+          $slots.suffix && 'pe-11',
+          error && 'input-error border-error! ring-2 ring-error/20'
+        ],
+        leading: 'pointer-events-none ps-3.5 text-dimmed',
+        trailing: 'pe-3 text-dimmed'
+      }"
+      @input="onInput"
+      @change="$emit('change', ($event.target as HTMLInputElement).value)"
+      @blur="$emit('blur', $event)"
+      @focus="$emit('focus', $event)"
+      @keyup.enter="$emit('enter', $event)"
+    >
+      <template v-if="$slots.prefix" #leading><slot name="prefix" /></template>
+      <template v-if="$slots.suffix" #trailing><slot name="suffix" /></template>
+    </UInput>
+    <p v-if="error" :id="messageId" class="input-error-text mt-1.5 text-red-600 dark:text-red-400">{{ error }}</p>
+    <p v-else-if="hint" :id="messageId" class="input-hint mt-1.5">{{ hint }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, useId, useTemplateRef } from 'vue'
+import UInput from '@nuxt/ui/components/Input.vue'
 
 interface Props {
   modelValue: string | number | null | undefined
@@ -87,17 +75,18 @@ const emit = defineEmits<{
   (e: 'enter', event: KeyboardEvent): void
 }>()
 
-const inputRef = ref<HTMLInputElement | null>(null)
-const placeholderText = computed(() => props.placeholder || '')
+const field = useTemplateRef<{ inputRef: HTMLInputElement | null }>('field')
+const uid = useId()
+const inputId = computed(() => props.id ?? uid)
+const messageId = `${uid}-message`
 
+// Read the DOM value before UInput coerces numeric strings to numbers.
 const onInput = (event: Event) => {
-  const value = (event.target as HTMLInputElement).value
-  emit('update:modelValue', value)
+  emit('update:modelValue', (event.target as HTMLInputElement).value)
 }
 
-// Expose focus method
 defineExpose({
-  focus: () => inputRef.value?.focus(),
-  select: () => inputRef.value?.select()
+  focus: () => field.value?.inputRef?.focus(),
+  select: () => field.value?.inputRef?.select()
 })
 </script>

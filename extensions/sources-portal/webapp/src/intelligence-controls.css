@@ -1,0 +1,71 @@
+/* Keep the result palette and artwork stage independent of the UI controls. */
+.intelligence-app :is(.candy-card, .art-card, .appearance-panel, .plan-row, .order-row,
+  .group-tabs, .inline-notice, .method-modal, .order-dialog, .detail-modal[open]) {
+  border-radius: var(--su-panel-radius);
+}
+
+.intelligence-app :is(.primary-button, .secondary-button, .icon-button, .group-tabs button,
+  .preview-modes button, .mode-options button, .order-handle, .order-position-select,
+  .monitor-form input:not([type="checkbox"]), .monitor-form select, .gallery-controls select,
+  .settings-note select, .group-icon) {
+  border-radius: var(--su-control-radius);
+  transition: color var(--su-transition), background-color var(--su-transition),
+    border-color var(--su-transition), box-shadow var(--su-transition);
+}
+
+.intelligence-app :is(.primary-button, .secondary-button, .gallery-controls select, .settings-note select,
+  .monitor-form select, .monitor-form input:not([type="checkbox"])) {
+  min-height: var(--su-control-height);
+  padding-block: 7px;
+  font-size: 13px;
+}
+.intelligence-app .secondary-button { box-shadow: none; }
+.intelligence-app .primary-button { padding-inline: 14px; }
+.intelligence-app .text-button { min-height: 28px; }
+.intelligence-app .icon-button { flex: none; }
+.intelligence-app .gallery-controls .icon-button {
+  width: var(--su-control-height);
+  height: var(--su-control-height);
+}
+.intelligence-app .plan-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+.intelligence-app .plan-heading .badge { flex: none; }
+.intelligence-app .model-line { min-height: 23px; }
+.intelligence-app .history-bar[aria-disabled="true"] {
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+.intelligence-app .monitor-form :is(label, [data-slot="root"]) { min-width: 0; }
+.intelligence-app .monitor-form .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.intelligence-app .monitor-form input:not([type="checkbox"]) { box-shadow: none; }
+.intelligence-app :is(.monitor-form input, select):focus-visible {
+  outline: 2px solid var(--it-accent);
+  outline-offset: 2px;
+}
+.intelligence-app :is(.method-body, .monitor-form) h4 { font-weight: 600; }
+.intelligence-app dialog:not(.settings-drawer) { margin: auto; }
+.intelligence-app .dialog-header > div { min-width: 0; overflow-wrap: anywhere; }
+.intelligence-app .plan-row > div { align-items: center; }
+.intelligence-app :is(.badge, .admin-badge, .paused, .effort, .drawing-kind) {
+  border-radius: var(--console-radius-inner, 4px);
+}
+
+@media (max-width: 480px) {
+  .intelligence-app .gallery-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: 6px;
+  }
+  .intelligence-app .gallery-controls select { min-width: 0; padding-inline: 6px; }
+  .intelligence-app .section-actions { width: 100%; }
+  .intelligence-app .section-actions .legend { width: 100%; }
+  .intelligence-app .header-actions { gap: 8px; white-space: nowrap; }
+  .intelligence-app .appearance-panel { max-width: calc(100vw - 32px); }
+  .intelligence-app .dialog-footer > div { flex-wrap: wrap; }
+  .intelligence-app .settings-body { min-height: 0; }
+}

@@ -1,6 +1,6 @@
 <template>
   <div
-    class="sources-home min-h-screen overflow-x-hidden bg-white text-slate-950 dark:bg-dark-950 dark:text-white"
+    class="sources-home sources-console subpixel-antialiased min-h-screen overflow-x-hidden bg-white text-slate-950 dark:bg-dark-950 dark:text-white"
   >
     <header
       data-testid="home-navbar"
@@ -39,6 +39,7 @@
           <a
             :href="mainURL('/home')"
             target="_top"
+            aria-current="page"
             class="home-nav-link text-slate-950 dark:text-white"
             >{{ t("home.nav.home") }}</a
           >
@@ -268,13 +269,13 @@
                       class="absolute inset-0 flex rotate-y-back flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-2xl dark:border-dark-700 dark:bg-dark-900"
                     >
                       <span
-                        class="flex h-[30%] items-start justify-around bg-gradient-to-b from-primary-700 to-primary-600 px-6 pt-3 shadow-inner"
+                        class="flex h-[30%] items-start justify-around bg-linear-to-b from-primary-700 to-primary-600 px-6 pt-3 shadow-inner"
                       >
                         <span
-                          class="-mt-5 h-8 w-3 rounded-full border-2 border-white/60 bg-gradient-to-b from-slate-200 to-slate-300"
+                          class="-mt-5 h-8 w-3 rounded-full border-2 border-white/60 bg-linear-to-b from-slate-200 to-slate-300"
                         ></span>
                         <span
-                          class="-mt-5 h-8 w-3 rounded-full border-2 border-white/60 bg-gradient-to-b from-slate-200 to-slate-300"
+                          class="-mt-5 h-8 w-3 rounded-full border-2 border-white/60 bg-linear-to-b from-slate-200 to-slate-300"
                         ></span>
                       </span>
                       <span
@@ -346,13 +347,13 @@
                     <Icon
                       name="sparkles"
                       size="lg"
-                      class="calendar-float calendar-float-a text-primary-300 drop-shadow-sm"
+                      class="calendar-float calendar-float-a text-primary-300 drop-shadow-xs"
                       style="transform: translateZ(22px)"
                     />
                     <Icon
                       name="sparkles"
                       size="sm"
-                      class="calendar-float calendar-float-b text-primary-200 drop-shadow-sm"
+                      class="calendar-float calendar-float-b text-primary-200 drop-shadow-xs"
                       style="transform: translateZ(-10px)"
                     />
                     <span class="calendar-spark calendar-spark-a" aria-hidden="true"></span>
@@ -394,7 +395,7 @@
                   />
                 </span>
                 <span
-                  class="button-shimmer absolute top-0 -left-[100%] h-full w-1/2 skew-x-[-20deg] bg-gradient-to-r from-transparent via-white/20 to-transparent"
+                  class="button-shimmer absolute top-0 -left-[100%] h-full w-1/2 skew-x-[-20deg] bg-linear-to-r from-transparent via-white/20 to-transparent"
                 ></span>
               </a>
               <p class="mt-4 text-[13px] text-slate-400 dark:text-dark-400">
@@ -776,7 +777,6 @@ onBeforeUnmount(() => window.removeEventListener("scroll", updateNavbarState));
   color: var(--color-primary-400);
 }
 
-/* Hero 三版对比：A 精修现状 / B 编辑大字 / C 极简海报 */
 .hero-eyebrow {
   display: inline-flex;
   align-items: center;
@@ -855,7 +855,7 @@ onBeforeUnmount(() => window.removeEventListener("scroll", updateNavbarState));
 }
 
 .hero-subtitle {
-  @apply mb-7 max-w-xl text-lg font-medium leading-relaxed text-slate-600 dark:text-dark-200 sm:text-xl;
+  @apply mb-7 max-w-xl text-lg font-medium leading-relaxed text-slate-600 dark:text-dark-200 sm:text-xl/7;
 }
 
 .hero-points {

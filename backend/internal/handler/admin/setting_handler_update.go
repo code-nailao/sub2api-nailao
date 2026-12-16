@@ -398,6 +398,7 @@ type UpdateSettingsRequest struct {
 	AllowUserViewErrorRequests *bool `json:"allow_user_view_error_requests"`
 
 	// Create-key dialog recommended groups; nil keeps the stored value, an empty list or empty string clears it
+	KeyRecommendedEnabled  *bool     `json:"key_recommended_enabled"`
 	KeyRecommendedGroupIDs *[]int64  `json:"key_recommended_group_ids"`
 	KeyRecommendedLabel    *string   `json:"key_recommended_label"`
 	BillingMenuOrder       *[]string `json:"billing_menu_order"`
@@ -2021,18 +2022,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaCNPrefixes
 		}(),
-		KeyRecommendedGroupIDs: func() []int64 {
-			if req.KeyRecommendedGroupIDs != nil {
-				return service.NormalizeKeyRecommendedGroupIDs(*req.KeyRecommendedGroupIDs)
-			}
-			return service.NormalizeKeyRecommendedGroupIDs(previousSettings.KeyRecommendedGroupIDs)
-		}(),
-		KeyRecommendedLabel: func() string {
-			if req.KeyRecommendedLabel != nil {
-				return service.NormalizeKeyRecommendedLabel(*req.KeyRecommendedLabel)
-			}
-			return previousSettings.KeyRecommendedLabel
-		}(),
 		PluginManagementEnabled: func() bool {
 			if req.PluginManagementEnabled != nil {
 				return *req.PluginManagementEnabled
@@ -2486,6 +2475,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ModelPlazaDescription:   updatedSettings.ModelPlazaDescription,
 		ModelPlazaCNNote:        updatedSettings.ModelPlazaCNNote,
 		ModelPlazaCNPrefixes:    updatedSettings.ModelPlazaCNPrefixes,
+		KeyRecommendedEnabled:   updatedSettings.KeyRecommendedEnabled,
 		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(updatedSettings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:     updatedSettings.KeyRecommendedLabel,
 		BillingMenuOrder:        updatedSettings.BillingMenuOrder,

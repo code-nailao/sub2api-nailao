@@ -77,6 +77,9 @@ func addConsoleSettingsUpdates(updates map[string]string, settings *SystemSettin
 	if err := addConsoleCornerRadiusUpdate(updates, settings.ConsoleCornerRadius); err != nil {
 		return err
 	}
+	updates[SettingKeyKeyRecommendedEnabled] = strconv.FormatBool(settings.KeyRecommendedEnabled)
+	updates[SettingKeyKeyRecommendedGroupIDs] = FormatKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs)
+	updates[SettingKeyKeyRecommendedLabel] = NormalizeKeyRecommendedLabel(settings.KeyRecommendedLabel)
 	updates[SettingKeyBillingMenuOrder] = strings.Join(NormalizeBillingMenuOrder(settings.BillingMenuOrder), ",")
 	// An explicit clear is serialized as []. A zero-value Go field has no menu payload.
 	if settings.CustomMenuItems != "" {

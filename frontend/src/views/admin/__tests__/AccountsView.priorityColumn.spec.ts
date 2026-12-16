@@ -134,6 +134,11 @@ function setUpAccount() {
 const editButton = (wrapper: ReturnType<typeof mountView>) =>
   wrapper.findAll('button').find(button => button.text() === 'common.edit')!
 
+async function editDetail(wrapper: ReturnType<typeof mountView>) {
+  await vi.dynamicImportSettled()
+  return wrapper.get('[data-test="edit-detail"]').text()
+}
+
 describe('admin AccountsView scheduling column preferences', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -296,7 +301,7 @@ describe('admin AccountsView scheduling column preferences', () => {
 
       detail.resolve(saved)
       await flushPromises()
-      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('4:5')
+      expect(await editDetail(wrapper)).toBe('4:5')
       expect(priority().attributes('disabled')).toBeDefined()
       expect(loadFactor().attributes('disabled')).toBeDefined()
       await vi.advanceTimersByTimeAsync(450)
@@ -335,7 +340,7 @@ describe('admin AccountsView scheduling column preferences', () => {
       await flushPromises()
       expect(showError).toHaveBeenCalledTimes(1)
       expect(showError).toHaveBeenCalledWith('Save failed')
-      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('3:4')
+      expect(await editDetail(wrapper)).toBe('3:4')
       expect(updateAccount).toHaveBeenCalledTimes(1)
     } finally {
       wrapper.unmount()
@@ -356,7 +361,7 @@ describe('admin AccountsView scheduling column preferences', () => {
       await flushPromises()
       expect(wrapper.find(`[data-testid="account-${field}-input"]`).exists()).toBe(false)
       expect(updateAccount).not.toHaveBeenCalled()
-      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('3:4')
+      expect(await editDetail(wrapper)).toBe('3:4')
     } finally {
       wrapper.unmount()
     }
@@ -391,7 +396,7 @@ describe('admin AccountsView scheduling column preferences', () => {
       save.resolve({ ...account, ...payload })
       await flushPromises()
 
-      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe(detail)
+      expect(await editDetail(wrapper)).toBe(detail)
       await vi.advanceTimersByTimeAsync(450)
       expect(updateAccount).toHaveBeenCalledTimes(1)
     } finally {
@@ -437,7 +442,7 @@ describe('admin AccountsView scheduling column preferences', () => {
       request.resolve({ ...account, load_factor: 8 })
       await queued
       await flushPromises()
-      expect(wrapper.get('[data-test="edit-detail"]').text()).toBe('3:8')
+      expect(await editDetail(wrapper)).toBe('3:8')
       expect(updateAccount).not.toHaveBeenCalled()
     } finally {
       request.resolve(account)

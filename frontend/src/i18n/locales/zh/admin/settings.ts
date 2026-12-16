@@ -1,3 +1,7 @@
+import shared from './shared'
+import billing from '../billing'
+import accountPolicies from './accountPolicies'
+
 export default {
     settings: {
       title: '系统设置',
@@ -6,7 +10,7 @@ export default {
         general: '通用设置',
         appearance: '外观与导航',
         agreement: '登录条款',
-        features: '功能开关',
+        features: shared.settings.tabs.features,
         security: '安全与认证',
         users: '用户默认值',
         gateway: '网关服务',
@@ -81,11 +85,13 @@ export default {
           cnPrefixesHint: '逗号分隔，不区分大小写；模型名以此开头即归入「国模集合」并显示上面的说明。新增国产模型只需加前缀，无需改代码。留空使用占位符所示的内置列表。',
         },
         keyRecommendedGroups: {
-          title: '创建密钥推荐分组',
-          description: '首页价格区、模型广场和创建密钥弹窗共用这份推荐名单。首页和创建密钥默认推荐；模型广场默认全部，点击推荐后才筛选。只缩小展示范围，不授予权限；留空即关闭。',
-          groupsHint: '多选。用户无权使用的分组会被自动忽略；一个都不选则不显示切换。',
+          title: '推荐分组',
+          description: '首页价格区和创建密钥弹窗默认显示推荐分组，模型广场默认显示全部分组。推荐不会改变分组权限。',
+          enabled: '启用站长推荐',
+          enabledHint: '关闭后，三处都隐藏推荐切换，显示全部可用分组。已选分组和标签文字会保留。',
+          groupsHint: '可多选。用户只能看到有权使用的推荐分组。没有可用的推荐分组时，切换自动隐藏。',
           label: '切换标签文字',
-          labelHint: '同时显示在首页价格区、模型广场和创建密钥弹窗的推荐切换上。留空使用默认文案「站长推荐」。',
+          labelHint: '留空时显示「站长推荐」。',
           labelPlaceholder: '站长推荐'
         },
         pluginManagement: {
@@ -780,8 +786,7 @@ export default {
         visibilityAdmin: '管理员',
         add: '添加菜单项',
         remove: '删除',
-        moveUp: '上移',
-        moveDown: '下移',
+        ...shared.settings.customMenu,
       },
       payment: {
         title: '支付设置',
@@ -891,7 +896,7 @@ export default {
         manageProviders: '管理服务商',
         balancePaymentDisabled: '禁用余额充值',
         noLimit: '留空表示不限制',
-        helpImage: '帮助图片',
+        ...billing.admin.settings.payment,
         helpImagePlaceholder: '上传或输入图片链接',
         helpTextPlaceholder: '输入帮助说明文本...',
         providerEasypay: '易支付',
@@ -915,47 +920,18 @@ export default {
         validationEasyPayCustomMethodReserved: '易支付自定义支付方式不能使用内置的 alipay 或 wxpay',
         validationEasyPayCustomMethodPrefixReserved: '易支付自定义支付方式不能以 alipay 或 wxpay 开头',
         validationEasyPayCustomMethodDuplicate: '易支付自定义支付方式不能重复',
-        field_apiVersion: '接口版本',
-        field_pid: '商户 ID（PID）',
-        field_pkey: 'MD5 密钥',
-        field_merchantPrivateKey: '商户私钥',
         field_merchantPrivateKeyHint: '填写生成 RSA 密钥对时保存的商户私钥。',
-        field_platformPublicKey: '平台公钥',
         field_platformPublicKeyHint: '在支付平台的 API 信息页复制平台公钥。',
         easyPayVersionLocked: '要使用其他接口版本，请新建易支付实例。',
         easyPayV2RefundUnavailable: '本站暂不支持易支付 V2 退款',
         easyPayV2RedirectMode: '页面跳转',
         easyPayV2RedirectHint: '前往支付平台收银台完成付款。',
-        field_apiBase: 'API 基础地址',
-        field_notifyUrl: '异步通知地址',
-        field_returnUrl: '同步跳转地址',
         callbackBaseUrl: '回调基础地址',
-        field_privateKey: '私钥',
-        field_publicKey: '公钥',
-        field_mpAppId: '公众号 App ID',
-        field_mchId: '商户号',
-        field_apiV3Key: 'API v3 密钥',
-        field_publicKeyId: '公钥 ID',
-        field_certSerial: '证书序列号',
-        field_h5AppName: 'H5 应用名称',
-        field_h5AppUrl: 'H5 应用地址',
         wxpayConfigHint: '微信支付通常只需要填写 App ID。公众号 App ID、H5 应用名称、H5 应用地址仅在公众号支付或 H5 场景有特殊要求时再填写。',
         wxpayAdvancedOptions: '微信支付高级可选项',
-        field_secretKey: '密钥',
-        field_clientId: 'Client ID',
-        field_apiKey: 'API Key',
-        field_publishableKey: '公开密钥',
-        field_webhookSecret: 'Webhook 密钥',
-        field_countryCode: '国家/地区代码',
-        field_currency: '支付币种',
-        field_accountId: 'Airwallex 账户 ID',
         field_airwallexApiBaseHint: '必须和 API Key 所属环境一致：沙箱/测试密钥使用 https://api-demo.airwallex.com/api/v1，生产密钥使用 https://api.airwallex.com/api/v1。环境混用会返回 credentials_invalid / Access Denied。',
         field_paymentCurrencyHint: '默认 CNY。Stripe 和 Airwallex 可按账户支持从下拉项选择 HKD、USD 等币种；微信、支付宝、易支付仍按 CNY。',
         field_accountIdHint: '不涉及多账户、组织级密钥或连接账户收款时可以不填；单账户 Scoped API Key 会默认使用所选账户。',
-        field_cid: '支付渠道 ID',
-        field_cidAlipay: '支付宝渠道 ID',
-        field_cidWxpay: '微信渠道 ID',
-        field_refundSuccessCode: '退款成功码',
         field_refundSuccessCodeHint: '按当前网关的退款接口文档选择成功码。默认 1（如 ZPAY），仅在网关文档规定时选择 0。此设置只影响退款，下单和查单仍要求成功码为 1。',
         easypayCustomMethods: '易支付自定义支付方式',
         easypayCustomMethodsHint: '添加当前易支付服务商额外支持的支付方式。支付方式会记录到 Sub2API 订单中，上游 type 会作为易支付 type 参数提交。',
@@ -1414,135 +1390,8 @@ export default {
     },
 
     // Error Passthrough Rules
-    errorPassthrough: {
-      title: '错误透传规则',
-      description: '配置上游错误如何返回给客户端',
-      createRule: '创建规则',
-      editRule: '编辑规则',
-      deleteRule: '删除规则',
-      noRules: '暂无规则',
-      createFirstRule: '创建第一条错误透传规则',
-      allPlatforms: '所有平台',
-      passthrough: '透传',
-      custom: '自定义',
-      code: '状态码',
-      body: '消息体',
-      skipMonitoring: '跳过监控',
-
-      // Columns
-      columns: {
-        priority: '优先级',
-        name: '名称',
-        conditions: '匹配条件',
-        platforms: '平台',
-        behavior: '响应行为',
-        status: '状态',
-        actions: '操作'
-      },
-
-      // Match Mode
-      matchMode: {
-        any: '错误码 或 关键词',
-        all: '错误码 且 关键词',
-        anyHint: '状态码匹配任一错误码，或消息包含任一关键词',
-        allHint: '状态码匹配任一错误码，且消息包含任一关键词'
-      },
-
-      // Form
-      form: {
-        name: '规则名称',
-        namePlaceholder: '例如：上下文超限透传',
-        priority: '优先级',
-        priorityHint: '数值越小优先级越高，优先匹配',
-        description: '规则描述',
-        descriptionPlaceholder: '描述此规则的用途...',
-        matchConditions: '匹配条件',
-        errorCodes: '错误码',
-        errorCodesPlaceholder: '422, 400, 429',
-        errorCodesHint: '多个错误码用逗号分隔',
-        keywords: '关键词',
-        keywordsPlaceholder: '每行一个关键词\ncontext limit\nmodel not supported',
-        keywordsHint: '每行一个关键词，不区分大小写',
-        matchMode: '匹配模式',
-        platforms: '适用平台',
-        platformsHint: '不选择表示适用于所有平台',
-        responseBehavior: '响应行为',
-        passthroughCode: '透传上游状态码',
-        responseCode: '自定义状态码',
-        passthroughBody: '透传上游错误信息',
-        customMessage: '自定义错误信息',
-        customMessagePlaceholder: '返回给客户端的错误信息...',
-        skipMonitoring: '跳过运维监控记录',
-        skipMonitoringHint: '开启后，匹配此规则的错误不会被记录到运维监控中',
-        enabled: '启用此规则'
-      },
-
-      // Messages
-      nameRequired: '请输入规则名称',
-      conditionsRequired: '请至少配置一个错误码或关键词',
-      ruleCreated: '规则创建成功',
-      ruleUpdated: '规则更新成功',
-      ruleDeleted: '规则删除成功',
-      deleteConfirm: '确定要删除规则 "{name}" 吗？',
-      failedToLoad: '加载规则失败',
-      failedToSave: '保存规则失败',
-      failedToDelete: '删除规则失败',
-      failedToToggle: '切换状态失败'
-    },
+    errorPassthrough: accountPolicies.errorPassthrough,
 
     // TLS 指纹模板
-    tlsFingerprintProfiles: {
-      title: 'TLS 指纹模板',
-      description: '管理 TLS 指纹模板，用于模拟特定客户端的 TLS 握手特征',
-      createProfile: '创建模板',
-      editProfile: '编辑模板',
-      deleteProfile: '删除模板',
-      noProfiles: '暂无模板',
-      createFirstProfile: '创建你的第一个 TLS 指纹模板',
-
-      columns: {
-        name: '名称',
-        description: '描述',
-        grease: 'GREASE',
-        alpn: 'ALPN',
-        actions: '操作'
-      },
-
-      form: {
-        pasteYaml: '粘贴 YAML 配置',
-        pasteYamlPlaceholder: '将 TLS 指纹采集器复制的 YAML 粘贴到这里...',
-        pasteYamlHint: '粘贴从 TLS 指纹采集器复制的 YAML 配置，自动填充所有字段。',
-        openCollector: '打开采集器',
-        parseYaml: '解析 YAML',
-        yamlParsed: 'YAML 解析成功，字段已自动填充',
-        yamlParseFailed: 'YAML 解析失败：未找到 name 字段',
-        name: '模板名称',
-        namePlaceholder: '例如 macOS Node.js v24',
-        description: '描述',
-        descriptionPlaceholder: '可选的模板描述',
-        enableGrease: '启用 GREASE',
-        enableGreaseHint: '在 TLS ClientHello 扩展中插入 GREASE 值',
-        cipherSuites: '密码套件',
-        cipherSuitesHint: '逗号分隔的十六进制值，例如 0x1301, 0x1302, 0xc02c',
-        curves: '椭圆曲线',
-        curvesHint: '逗号分隔的曲线 ID',
-        pointFormats: '点格式',
-        signatureAlgorithms: '签名算法',
-        alpnProtocols: 'ALPN 协议',
-        alpnProtocolsHint: '逗号分隔，例如 h2, http/1.1',
-        supportedVersions: '支持的 TLS 版本',
-        keyShareGroups: '密钥共享组',
-        pskModes: 'PSK 模式',
-        extensions: '扩展'
-      },
-
-      deleteConfirm: '删除模板',
-      deleteConfirmMessage: '确定要删除模板 "{name}" 吗？使用此模板的账号将回退到内置默认值。',
-      createSuccess: '模板创建成功',
-      updateSuccess: '模板更新成功',
-      deleteSuccess: '模板删除成功',
-      loadFailed: '加载模板失败',
-      saveFailed: '保存模板失败',
-      deleteFailed: '删除模板失败'
-    }
+    tlsFingerprintProfiles: accountPolicies.tlsFingerprintProfiles
 }

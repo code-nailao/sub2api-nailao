@@ -1,16 +1,17 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-6">
+    <div class="mx-auto max-w-4xl space-y-4 sm:space-y-6">
       <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
+        <LoadingSpinner />
       </div>
       <template v-else>
         <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
-          <button v-for="tab in tabs" :key="tab.key"
+        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="tabs rounded-[var(--su-panel-radius)]" role="group" :aria-label="t('payment.title')">
+          <button v-for="tab in tabs" :key="tab.key" type="button"
             :disabled="submitting"
-            class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
-            :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
+            :aria-pressed="activeTab === tab.key"
+            class="tab flex-1 rounded-[var(--su-control-radius)]"
+            :class="{ 'tab-active': activeTab === tab.key }"
             @click="activeTab = tab.key">{{ tab.label }}</button>
         </div>
         <!-- Payment in progress (shared by recharge and subscription) -->
@@ -41,16 +42,18 @@
           <!-- Top-up Tab -->
           <template v-else-if="activeTab === 'recharge'">
             <!-- Recharge Account Card -->
-            <div class="card p-5">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 min-h-6 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium tabular-nums text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) ?? '—' }}</p>
+            <div class="card flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-4 sm:p-5">
+              <div class="min-w-0">
+                <p class="text-xs font-medium text-muted">{{ t('payment.rechargeAccount') }}</p>
+                <p class="mt-1 min-h-6 break-all text-base font-semibold text-highlighted">{{ user?.username || '' }}</p>
+              </div>
+              <p class="text-sm font-medium tabular-nums text-default">{{ t('payment.currentBalance') }}: <strong class="text-base text-highlighted">{{ user?.balance?.toFixed(2) ?? '—' }}</strong></p>
             </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
             <template v-else>
-              <fieldset v-if="!wechatRechargeResume?.wechatResumeToken" class="card min-w-0 p-6" :disabled="submitting">
+              <fieldset v-if="!wechatRechargeResume?.wechatResumeToken" class="card min-w-0 p-4 sm:p-6" :aria-label="t('payment.amountLabel')" :disabled="submitting">
                 <div
                   v-if="renderedBonusNotice && !rechargeNeedsConfirmation"
                   class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:list-decimal [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:list-disc"
@@ -68,7 +71,7 @@
                   :currency="selectedCurrency"
                 />
               </fieldset>
-              <fieldset v-if="!wechatRechargeResume?.wechatResumeToken" class="card min-w-0 p-6" :disabled="submitting">
+              <fieldset v-if="!wechatRechargeResume?.wechatResumeToken" class="card min-w-0 p-4 sm:p-6" :aria-label="t('payment.paymentMethod')" :disabled="submitting">
                 <PaymentMethodSelector
                   :methods="methodOptions"
                   :selected="selectedMethod"
@@ -81,14 +84,14 @@
                   {{ t('payment.rechargeQuote.changeSelection') }}
                 </button>
               </div>
-              <fieldset v-if="rechargeQuote || rechargeQuoteLoading || rechargeQuoteError || rechargeNeedsConfirmation" class="card min-w-0 p-6" :disabled="submitting">
-                <p v-if="rechargeNeedsConfirmation" class="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
+              <fieldset v-if="rechargeQuote || rechargeQuoteLoading || rechargeQuoteError || rechargeNeedsConfirmation" class="card min-w-0 space-y-3 p-4 tabular-nums sm:p-6" :aria-label="t('payment.paymentAmount')" :disabled="submitting">
+                <p v-if="rechargeNeedsConfirmation" class="rounded-[var(--su-control-radius)] bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-200" role="status">
                   {{ t('payment.rechargeQuote.changed') }}
                 </p>
-                <p v-if="rechargeQuoteLoading" class="mt-2 text-sm text-gray-500 dark:text-gray-400" role="status">
+                <p v-if="rechargeQuoteLoading" class="text-sm text-muted" role="status">
                   {{ t('payment.rechargeQuote.loading') }}
                 </p>
-                <div v-if="rechargeQuoteError" class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-amber-700 dark:text-amber-300">
+                <div v-if="rechargeQuoteError" class="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-700 dark:text-amber-300">
                   <p role="alert">{{ rechargeQuoteError }}</p>
                   <button type="button" class="btn btn-secondary btn-sm" @click="refreshRechargeQuote">
                     {{ t('common.refresh') }}
@@ -99,16 +102,16 @@
                     :pricing="rechargeQuote"
                     :locale="localeCode"
                     estimate
-                    class="mt-4 border-t border-gray-200 pt-4 text-sm dark:border-dark-600"
+                    class="text-sm"
                   />
                   <p v-if="rechargeQuote.balance_recharge_multiplier !== '1'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                     {{ t('payment.rechargeRatePreview', { currency: rechargeQuote.currency, usd: formatBalanceRechargeMultiplier(Number(rechargeQuote.balance_recharge_multiplier)) }) }}
                   </p>
                 </template>
               </fieldset>
-              <button type="button" :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!rechargeQuote || submitting" data-testid="submit-recharge" @click="handleSubmitRecharge">
+              <button type="button" :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!rechargeQuote || submitting" :aria-busy="submitting" data-testid="submit-recharge" @click="handleSubmitRecharge">
                 <span v-if="submitting" class="flex items-center justify-center gap-2">
-                  <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                  <Icon name="refresh" size="sm" class="motion-safe:animate-spin" aria-hidden="true" />
                   {{ t('common.processing') }}
                 </span>
                 <span v-else>{{ t(rechargeNeedsConfirmation ? 'payment.rechargeQuote.confirmUpdated' : 'payment.createOrder') }}{{ rechargePayLabel ? ` ${rechargePayLabel}` : '' }}</span>
@@ -125,10 +128,10 @@
                   <span :class="['rounded-md border px-2 py-0.5 text-xs font-medium', planBadgeClass]">
                     {{ platformLabel(selectedPlan.group_platform || '') }}
                   </span>
-                  <h3 class="text-lg font-bold text-gray-900 dark:text-white">{{ selectedPlan.name }}</h3>
+                  <h3 class="min-w-0 text-lg font-bold text-highlighted [overflow-wrap:anywhere]">{{ selectedPlan.name }}</h3>
                 </div>
                 <!-- Price -->
-                <div class="flex items-baseline gap-2">
+                <div class="flex flex-wrap items-baseline gap-2 tabular-nums">
                   <span v-if="selectedPlan.original_price" class="text-sm text-gray-400 line-through dark:text-gray-500">
                     {{ formatSelectedSubscriptionPaymentAmount(selectedPlan.original_price) }}
                   </span>
@@ -194,9 +197,9 @@
                   </div>
                 </div>
               </div>
-              <button :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
+              <button type="button" :aria-busy="submitting" :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
                 <span v-if="submitting" class="flex items-center justify-center gap-2">
-                  <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                  <Icon name="refresh" size="sm" class="motion-safe:animate-spin" aria-hidden="true" />
                   {{ t('common.processing') }}
                 </span>
                 <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
@@ -241,39 +244,25 @@
         </template>
         <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan" class="card p-4">
           <div class="flex flex-col items-center gap-3">
-            <img v-if="checkout.help_image_url" :src="checkout.help_image_url" alt=""
-              class="h-40 max-w-full cursor-pointer rounded-lg object-contain transition-opacity hover:opacity-80"
-              @click="previewImage = checkout.help_image_url" />
+            <button v-if="checkout.help_image_url" type="button" class="max-w-full cursor-zoom-in rounded-[var(--su-control-radius)]" aria-haspopup="dialog" @click="previewImage = checkout.help_image_url">
+              <img :src="checkout.help_image_url" :alt="t('admin.settings.payment.helpImage')"
+                class="h-40 max-w-full rounded-[inherit] object-contain transition-opacity hover:opacity-80" />
+            </button>
             <div v-if="checkout.help_text" class="markdown-body w-full overflow-x-auto break-words" v-html="renderedHelpText"></div>
           </div>
         </div>
       </template>
     </div>
-    <!-- Renewal Plan Selection Modal -->
-    <Teleport to="body">
-      <Transition name="modal">
-        <div v-if="showRenewalModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" @click.self="closeRenewalModal">
-          <div class="relative flex max-h-full w-full max-w-lg flex-col rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-dark-700 dark:bg-dark-900">
-            <!-- Close button -->
-            <button class="absolute right-4 top-4 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-200" @click="closeRenewalModal">
-              <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-            </button>
-            <h3 class="mb-4 shrink-0 text-lg font-semibold text-gray-900 dark:text-white">{{ t('payment.selectPlan') }}</h3>
-            <div class="min-h-0 space-y-4 overflow-y-auto">
-              <SubscriptionPlanCard v-for="plan in renewalPlans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlanFromModal" />
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
-    <!-- Image Preview Overlay -->
-    <Teleport to="body">
-      <Transition name="modal">
-        <div v-if="previewImage" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm" @click="previewImage = ''">
-          <img :src="previewImage" alt="" class="max-h-[85vh] max-w-[90vw] rounded-xl object-contain shadow-2xl" />
-        </div>
-      </Transition>
-    </Teleport>
+    <BaseDialog :show="showRenewalModal" :title="t('payment.selectPlan')" close-on-click-outside @close="closeRenewalModal">
+      <div class="space-y-4">
+        <SubscriptionPlanCard v-for="plan in renewalPlans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlanFromModal" />
+      </div>
+    </BaseDialog>
+    <BaseDialog :show="!!previewImage" :title="t('admin.settings.payment.helpImage')" width="extra-wide" :z-index="60" close-on-click-outside @close="previewImage = ''">
+      <button type="button" class="flex w-full cursor-zoom-out justify-center" :aria-label="t('common.close')" @click="previewImage = ''">
+        <img :src="previewImage" :alt="t('admin.settings.payment.helpImage')" class="max-h-[75dvh] max-w-full rounded-[var(--su-control-radius)] object-contain" />
+      </button>
+    </BaseDialog>
   </AppLayout>
 </template>
 
@@ -316,6 +305,8 @@ import {
 import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, platformTextClass, platformLabel } from '@/utils/platformColors'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import { planValiditySuffix as validitySuffixOf } from '@/components/payment/validity'

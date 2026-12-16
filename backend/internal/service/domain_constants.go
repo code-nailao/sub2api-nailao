@@ -584,8 +584,12 @@ const (
 	// prefixes that mark a model as domestic. Empty = frontend built-in list.
 	SettingKeyModelPlazaCNPrefixes = "model_plaza_cn_prefixes"
 
+	// SettingKeyKeyRecommendedEnabled controls whether public settings include the
+	// configured recommendations. Existing sites default to enabled.
+	SettingKeyKeyRecommendedEnabled = "key_recommended_enabled"
+
 	// SettingKeyKeyRecommendedGroupIDs stores the comma-separated IDs of the groups the admin
-	// recommends to individual users in the create-key dialog. Empty = feature off.
+	// recommends to individual users in the create-key dialog and model plaza.
 	SettingKeyKeyRecommendedGroupIDs = "key_recommended_group_ids"
 
 	// SettingKeyKeyRecommendedLabel is the label of the recommended-scope switch in that

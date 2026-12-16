@@ -1,3 +1,4 @@
+import { realUiControls } from '@/__tests__/uiPrimitives'
 import { enableAutoUnmount, flushPromises, RouterLinkStub, shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -210,6 +211,7 @@ it('never shows local cost as an upstream rate and labels how much of the window
         plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false })],
         renderStubDefaultSlot: true,
         stubs: {
+        ...realUiControls,
           RouterLink: RouterLinkStub,
           DataTable: {
             props: ['data'],
@@ -283,6 +285,7 @@ describe('overview coverage preference', () => {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false })],
       renderStubDefaultSlot: true,
       stubs: {
+        ...realUiControls,
         BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /></section>' },
         RouterLink: RouterLinkStub,
         Select: false
@@ -342,7 +345,7 @@ describe('overview group preferences', () => {
       global: {
         plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false })],
         renderStubDefaultSlot: true,
-        stubs: { RouterLink: RouterLinkStub, Select: false, SearchInput: false }
+        stubs: { ...realUiControls, RouterLink: RouterLinkStub, Select: false, SearchInput: false }
       }
     })
   }

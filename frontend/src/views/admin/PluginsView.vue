@@ -23,7 +23,7 @@
           </div>
         </div>
 
-        <div class="flex flex-shrink-0 items-center gap-2">
+        <div class="console-toolbar flex min-w-0 flex-shrink-0 flex-wrap items-center gap-2">
           <input
             ref="fileInput"
             class="hidden"
@@ -40,16 +40,7 @@
             <Icon name="upload" size="sm" />
             {{ uploading ? t("common.processing") : t("admin.plugins.upload") }}
           </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            :disabled="loading"
-            :title="t('common.refresh')"
-            @click="loadPlugins"
-          >
-            <Icon name="refresh" size="sm" />
-            <span class="sr-only">{{ t("common.refresh") }}</span>
-          </button>
+          <SourcesAdminRefreshButton :loading="loading" @refresh="loadPlugins" />
         </div>
       </section>
 
@@ -66,23 +57,28 @@
 
       <div
         v-if="loading"
+        role="status"
         class="flex min-h-48 items-center justify-center text-sm text-gray-500"
       >
         {{ t("common.loading") }}
       </div>
 
-      <div
+      <SourcesAdminLoadError
+        v-else-if="loadFailed"
+        class="card"
+        :message="t('admin.dashboard.sectionLoadFailed', { section: t('admin.plugins.title') })"
+        @retry="loadPlugins"
+      />
+      <EmptyState
         v-else-if="plugins.length === 0"
-        class="flex min-h-56 flex-col items-center justify-center border border-dashed border-gray-300 px-6 text-center dark:border-dark-600"
+        class="card"
+        :title="t('admin.plugins.empty')"
+        :description="t('admin.plugins.emptyHint')"
       >
-        <Icon name="cube" size="xl" class="text-gray-400" />
-        <p class="mt-3 font-medium text-gray-800 dark:text-gray-200">
-          {{ t("admin.plugins.empty") }}
-        </p>
-        <p class="mt-1 max-w-lg text-sm text-gray-500 dark:text-gray-400">
-          {{ t("admin.plugins.emptyHint") }}
-        </p>
-      </div>
+        <template #icon>
+          <Icon name="cube" size="xl" class="text-dimmed" aria-hidden="true" />
+        </template>
+      </EmptyState>
 
       <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <article
@@ -341,6 +337,10 @@ import {
   type PluginUISession,
 } from "@/api/admin";
 import { useAppStore } from "@/stores";
+import SourcesAdminRefreshButton from "@/components/admin/SourcesAdminRefreshButton.vue";
+import SourcesAdminLoadError from "@/components/admin/SourcesAdminLoadError.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
+import { useSourcesAdminList } from "./useSourcesAdminList";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import Icon from "@/components/icons/Icon.vue";
@@ -367,7 +367,6 @@ const { t } = useI18n();
 const appStore = useAppStore();
 const pluginStepUp = useStepUp();
 const plugins = ref<PluginInstallation[]>([]);
-const loading = ref(false);
 const uploading = ref(false);
 const busyID = ref<number | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -404,19 +403,16 @@ function reportSensitiveActionError(error: unknown): void {
   appStore.showError(errorMessage(error));
 }
 
-async function loadPlugins(): Promise<void> {
-  loading.value = true;
-  try {
-    plugins.value = await adminAPI.plugins.list();
-    for (const plugin of plugins.value) {
+const { loading, failed: loadFailed, load: loadPlugins } = useSourcesAdminList({
+  request: () => adminAPI.plugins.list(),
+  apply(items) {
+    plugins.value = items;
+    for (const plugin of items) {
       rolloutValues.value[plugin.id] = currentRollout(plugin);
     }
-  } catch (error: unknown) {
-    appStore.showError(errorMessage(error));
-  } finally {
-    loading.value = false;
-  }
-}
+  },
+  onError: error => appStore.showError(errorMessage(error)),
+});
 
 async function handleFileSelected(event: Event): Promise<void> {
   const target = event.target as HTMLInputElement;

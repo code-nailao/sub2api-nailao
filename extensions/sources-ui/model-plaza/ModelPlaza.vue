@@ -1,6 +1,7 @@
 <template>
-  <div class="space-y-5">
+  <div class="model-plaza min-w-0 space-y-5">
     <PlazaToolbar
+      ref="toolbar"
       :platforms="platformTabs"
       :groups="groups"
       :platform="selectedPlatform"
@@ -57,9 +58,17 @@
     </PlazaResults>
     <div
       v-else
-      class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
+      class="su-card border border-dashed border-accented px-5 py-12 text-center text-sm text-muted"
     >
-      {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
+      <p role="status">{{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}</p>
+      <button
+        v-if="searchActive"
+        type="button"
+        class="btn btn-secondary btn-sm mt-3 max-md:min-h-11"
+        @click="toolbar?.clearSearch()"
+      >
+        {{ t('modelPlaza.toolbar.clearSearch') }}
+      </button>
     </div>
   </div>
 </template>
@@ -91,6 +100,7 @@ const props = defineProps<{
 defineEmits<{ 'copy-model': [name: string] }>()
 const t: PlazaTranslate = (key, values) => (props.translate ?? translatePlazaTable)(key, values)
 
+const toolbar = ref<InstanceType<typeof PlazaToolbar> | null>(null)
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const searchQuery = ref('')
@@ -120,8 +130,10 @@ const exportRows = computed(() => buildPlazaRows(props.response?.groups ?? [], '
 const exportToolRows = computed(() => buildPlazaToolRows(props.response?.groups ?? []))
 
 /** 当前推荐范围内未按平台、搜索过滤的行：用于界面计数。 */
-const allRows = computed(() => buildPlazaRows(groups.value, 'all'))
-const allToolRows = computed(() => buildPlazaToolRows(groups.value))
+const allRows = computed(() => groups.value === props.response?.groups
+  ? exportRows.value : buildPlazaRows(groups.value, 'all'))
+const allToolRows = computed(() => groups.value === props.response?.groups
+  ? exportToolRows.value : buildPlazaToolRows(groups.value))
 const toolNames = computed<PlazaToolNames>(() => ({
   search: t('modelPlaza.tools.names.search'),
   fetch: t('modelPlaza.tools.names.fetch'),
@@ -162,7 +174,7 @@ const platformTabs = computed(() => {
 })
 
 /** 选定分组时只保留该分组的模型。 */
-const rows = computed(() => buildPlazaRows(groups.value, selectedGroupId.value))
+const rows = computed(() => isAllGroups.value ? allRows.value : buildPlazaRows(groups.value, selectedGroupId.value))
 
 const filteredRows = computed(() => {
   let list = rows.value
@@ -247,3 +259,24 @@ watch(groups, (list) => {
   }
 })
 </script>
+
+<style scoped>
+.model-plaza {
+  color: var(--console-text);
+  overflow-wrap: anywhere;
+}
+.model-plaza :deep(:is(button, summary, input, [tabindex]):focus-visible) {
+  outline: 2px solid var(--color-primary-700);
+  outline-offset: 2px;
+}
+.dark .model-plaza :deep(:is(button, summary, input, [tabindex]):focus-visible) {
+  outline-color: var(--color-primary-300);
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-plaza { --su-transition: 0s; }
+  .model-plaza :deep(*), .model-plaza :deep(*::before), .model-plaza :deep(*::after) {
+    transition: none;
+    animation: none;
+  }
+}
+</style>

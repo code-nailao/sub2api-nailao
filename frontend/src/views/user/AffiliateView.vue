@@ -33,27 +33,27 @@
       </MetricGrid>
 
       <template v-if="detail">
-        <div class="card p-6">
+        <div class="card card-body">
           <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.title') }}</h3>
           <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.description') }}</p>
 
           <div class="mt-5 grid gap-4 md:grid-cols-2">
-            <div class="space-y-2">
+            <div class="min-w-0 space-y-2">
               <p class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('affiliate.yourCode') }}</p>
-              <div class="flex flex-col items-stretch gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-dark-700 dark:bg-dark-900 sm:flex-row sm:items-center">
-                <code class="min-w-0 break-all text-sm font-semibold text-gray-900 dark:text-white sm:flex-1 sm:truncate">{{ detail.aff_code }}</code>
-                <button class="btn btn-secondary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyCode">
+              <div class="flex flex-col items-stretch gap-2 rounded-[var(--su-control-radius)] border border-default bg-muted px-3 py-2 sm:flex-row sm:items-center">
+                <code class="min-w-0 select-all break-all text-sm font-semibold text-highlighted sm:flex-1 sm:truncate" :title="detail.aff_code">{{ detail.aff_code }}</code>
+                <button type="button" class="btn btn-secondary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyCode">
                   <Icon name="copy" size="sm" />
                   <span>{{ t('affiliate.copyCode') }}</span>
                 </button>
               </div>
             </div>
 
-            <div class="space-y-2">
+            <div class="min-w-0 space-y-2">
               <p class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('affiliate.inviteLink') }}</p>
-              <div class="flex flex-col items-stretch gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-dark-700 dark:bg-dark-900 sm:flex-row sm:items-center">
-                <code class="min-w-0 break-all text-sm text-gray-700 dark:text-gray-300 sm:flex-1 sm:truncate">{{ inviteLink }}</code>
-                <button class="btn btn-secondary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyInviteLink">
+              <div class="flex flex-col items-stretch gap-2 rounded-[var(--su-control-radius)] border border-default bg-muted px-3 py-2 sm:flex-row sm:items-center">
+                <code class="min-w-0 select-all break-all text-sm text-default sm:flex-1 sm:truncate" :title="inviteLink">{{ inviteLink }}</code>
+                <button type="button" class="btn btn-secondary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyInviteLink">
                   <Icon name="copy" size="sm" />
                   <span>{{ t('affiliate.copyLink') }}</span>
                 </button>
@@ -61,63 +61,68 @@
             </div>
           </div>
 
-          <div class="mt-5 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-900/40 dark:bg-primary-900/20">
-            <p class="text-sm font-medium text-primary-800 dark:text-primary-200">{{ t('affiliate.tips.title') }}</p>
-            <ul class="mt-2 space-y-1 text-sm text-primary-700 dark:text-primary-300">
-              <li>1. {{ t('affiliate.tips.line1') }}</li>
-              <li>2. {{ t('affiliate.tips.line2', { rate: formattedRebateRate }) }}</li>
-              <li>3. {{ t('affiliate.tips.line3') }}</li>
-              <li v-if="detail.aff_frozen_quota > 0">4. {{ t('affiliate.tips.line4') }}</li>
-            </ul>
+          <div class="mt-5 border-t border-default pt-4">
+            <p class="text-sm font-medium text-highlighted">{{ t('affiliate.tips.title') }}</p>
+            <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm text-muted">
+              <li>{{ t('affiliate.tips.line1') }}</li>
+              <li>{{ t('affiliate.tips.line2', { rate: formattedRebateRate }) }}</li>
+              <li>{{ t('affiliate.tips.line3') }}</li>
+              <li v-if="detail.aff_frozen_quota > 0">{{ t('affiliate.tips.line4') }}</li>
+            </ol>
           </div>
         </div>
 
-        <div class="card p-6">
+        <div class="card card-body">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.transfer.title') }}</h3>
               <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.transfer.description') }}</p>
             </div>
             <button
-              class="btn btn-primary"
+              type="button"
+              class="btn btn-primary shrink-0"
+              :aria-busy="transferring"
               :disabled="transferring || detail.aff_quota <= 0"
               @click="transferQuota"
             >
-              <Icon v-if="transferring" name="refresh" size="sm" class="animate-spin" />
+              <Icon v-if="transferring" name="refresh" size="sm" class="motion-safe:animate-spin" />
               <Icon v-else name="dollar" size="sm" />
               <span>{{ transferring ? t('affiliate.transfer.transferring') : t('affiliate.transfer.button') }}</span>
             </button>
           </div>
-          <p v-if="detail.aff_quota <= 0" class="mt-3 text-sm text-amber-600 dark:text-amber-400">
+          <p v-if="detail.aff_quota <= 0" class="mt-3 text-sm text-amber-800 dark:text-amber-300">
             {{ t('affiliate.transfer.empty') }}
           </p>
         </div>
 
-        <div class="card p-6">
-          <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.invitees.title') }}</h3>
+        <div class="card card-body">
+          <h3 id="invitees-title" class="text-base font-semibold text-highlighted">{{ t('affiliate.invitees.title') }}</h3>
           <div v-if="detail.invitees.length === 0" class="mt-4 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-dark-400">
             {{ t('affiliate.invitees.empty') }}
           </div>
-          <div v-else class="mt-4 overflow-x-auto">
-            <table class="w-full min-w-[560px] text-left text-sm">
-              <thead>
+          <div v-else class="mt-4">
+            <table class="invitees w-full table-fixed text-left text-sm" aria-labelledby="invitees-title">
+              <thead class="sr-only sm:not-sr-only">
                 <tr class="border-b border-gray-200 text-gray-500 dark:border-dark-700 dark:text-dark-400">
-                  <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.email') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.username') }}</th>
-                  <th class="px-3 py-2 font-medium text-right">{{ t('affiliate.invitees.columns.rebate') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.joinedAt') }}</th>
+                  <th scope="col" class="w-[30%] px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.email') }}</th>
+                  <th scope="col" class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.username') }}</th>
+                  <th scope="col" class="px-3 py-2 text-right font-medium">{{ t('affiliate.invitees.columns.rebate') }}</th>
+                  <th scope="col" class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.joinedAt') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
                   v-for="item in detail.invitees"
                   :key="item.user_id"
-                  class="border-b border-gray-100 last:border-b-0 dark:border-dark-800"
+                  class="border-b border-default last:border-b-0"
                 >
-                  <td class="px-3 py-3 text-gray-900 dark:text-white">{{ item.email || '-' }}</td>
-                  <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ item.username || '-' }}</td>
-                  <td class="px-3 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400">{{ formatCurrency(item.total_rebate) }}</td>
-                  <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ formatDateTime(item.created_at) || '-' }}</td>
+                  <td class="text-highlighted">{{ item.email || '-' }}</td>
+                  <td class="text-default">{{ item.username || '-' }}</td>
+                  <td class="text-right font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
+                    <span class="block text-xs text-muted sm:hidden" aria-hidden="true">{{ t('affiliate.invitees.columns.rebate') }}</span>
+                    {{ formatCurrency(item.total_rebate) }}
+                  </td>
+                  <td class="text-muted">{{ formatDateTime(item.created_at) || '-' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -217,3 +222,22 @@ onMounted(() => {
   void loadAffiliateDetail()
 })
 </script>
+
+<style scoped>
+.invitees td {
+  padding: .75rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  .invitees, .invitees tbody { display: block; }
+  .invitees tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(45%);
+    gap: .25rem .75rem;
+    padding: .75rem 0;
+  }
+  .invitees td { padding: 0; }
+  .invitees td:nth-child(3) { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .invitees td:last-child { grid-column: 1 / -1; font-size: .75rem; }
+}
+</style>

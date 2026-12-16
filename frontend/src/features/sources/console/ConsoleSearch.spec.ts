@@ -218,6 +218,8 @@ describe('console navigation search', () => {
     expect(wrapper.emitted('navigate')).toBeUndefined()
     await input.setValue('/MODEL-PLAZA')
     await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    // WebKit can send the candidate-confirming key after compositionend.
+    await input.trigger('keydown', { key: 'Enter', isComposing: false, keyCode: 229 })
     expect(wrapper.emitted('navigate')).toBeUndefined()
     await input.trigger('keydown', { key: 'Enter' })
     expect(wrapper.emitted('navigate')).toEqual([['/model-plaza?embedded=1']])

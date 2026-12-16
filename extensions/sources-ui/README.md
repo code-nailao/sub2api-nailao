@@ -1,5 +1,7 @@
 # Shared display components and layout helpers
 
+Main and Portal consume the same [Vue UI configuration](build.mjs) and [semantic component styles](base.css), using their own dependency roots. Shared model plaza components stay independent of router, billing and identity services. See [UI build, preview and verification](../../docs/sources/UI-V2.md).
+
 `groupRows.ts` fits the measured widths of group buttons within two rows. It shows the complete list when it fits, and reserves space for the expand control only when necessary. The selected group remains visible. `observeGroupRows.ts` observes an inert, complete measurement row and recalculates on container, content, and font changes; it never measures an already collapsed list.
 
 The shared model plaza toolbar uses these layout helpers, which have no Vue, API, database, pricing or permission dependencies. The toolbar owns its rendered controls and lifecycle cleanup. The measurement row must use the same dimensions and typography as those controls, be `aria-hidden` and `inert`, and must not use `display: none`.

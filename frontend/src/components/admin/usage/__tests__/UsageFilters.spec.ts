@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import UsageFilters from '../UsageFilters.vue'
 
 // --- i18n messages (only what UsageFilters needs) ---
@@ -242,6 +243,27 @@ describe('UsageFilters — model options come from prop (no dup request)', () =>
     mockGroupsList.mockClear()
   })
   afterEach(() => { vi.useRealTimers() })
+
+  it('shows translated all-options labels for omitted criteria without filling in request fields', async () => {
+    const filters = {}
+    const wrapper = mount(UsageFilters, {
+      props: {
+        modelValue: filters, exporting: false, startDate: '2026-05-01', endDate: '2026-05-28',
+        showActions: false, modelOptions: []
+      },
+      global: { provide: { [routeLocationKey]: START_LOCATION } }
+    })
+    await flushPromises()
+    expect(wrapper.get('button[aria-label="Model"]').text()).toBe('All Models')
+    expect(wrapper.get('button[aria-label="Group"]').text()).toBe('All Groups')
+    expect(wrapper.get('button[aria-label="Type"]').text()).toBe('All Types')
+    expect(wrapper.get('button[aria-label="Billing Mode"]').text()).toBe('All Billing Modes')
+    expect(wrapper.get('button[aria-label="Billing Type"]').text()).toBe('All Billing Types')
+    expect(wrapper.get('button[aria-label="Request Kind"]').text()).toBe('All Requests')
+    expect(filters).toEqual({ start_date: '2026-05-01', end_date: '2026-05-28' })
+    expect(wrapper.emitted('change')).toBeUndefined()
+    wrapper.unmount()
+  })
 
   it('does not call dashboard.getModelStats on mount and renders model options from prop', async () => {
     const wrapper = mount(UsageFilters, {

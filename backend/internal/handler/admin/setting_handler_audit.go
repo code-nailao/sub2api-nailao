@@ -611,6 +611,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ModelPlazaCNPrefixes != after.ModelPlazaCNPrefixes {
 		changed = append(changed, "model_plaza_cn_prefixes")
 	}
+	if before.KeyRecommendedEnabled != after.KeyRecommendedEnabled {
+		changed = append(changed, service.SettingKeyKeyRecommendedEnabled)
+	}
 	if service.FormatKeyRecommendedGroupIDs(before.KeyRecommendedGroupIDs) != service.FormatKeyRecommendedGroupIDs(after.KeyRecommendedGroupIDs) {
 		changed = append(changed, "key_recommended_group_ids")
 	}

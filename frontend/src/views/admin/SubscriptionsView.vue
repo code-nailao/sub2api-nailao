@@ -2,10 +2,8 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <!-- Top Toolbar: Left (search + filters) / Right (actions) -->
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <!-- Left: Fuzzy user search + filters (wrap to multiple lines) -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
+        <SourcesAdminListToolbar :loading="loading" @refresh="loadSubscriptions">
+          <template #default>
             <!-- User Search -->
             <div
               class="relative w-full sm:w-64"
@@ -14,12 +12,13 @@
               <Icon
                 name="search"
                 size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
               />
               <input
                 v-model="filterUserKeyword"
                 type="text"
                 :placeholder="t('admin.users.searchUsers')"
+                :aria-label="t('admin.users.searchUsers')"
                 class="input pl-10 pr-8"
                 @input="debounceSearchFilterUsers"
                 @focus="showFilterUserDropdown = true"
@@ -58,7 +57,7 @@
                   @click="selectFilterUser(user)"
                   class="w-full px-4 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
                 >
-                  <span class="font-medium text-gray-900 dark:text-white">{{ user.email }}</span>
+                  <span class="break-all font-medium text-gray-900 dark:text-white">{{ user.email }}</span>
                   <span class="ml-2 text-gray-500 dark:text-gray-400">#{{ user.id }}</span>
                 </button>
               </div>
@@ -70,6 +69,7 @@
                 v-model="filters.status"
                 :options="statusOptions"
                 :placeholder="t('admin.subscriptions.allStatus')"
+                :aria-label="t('admin.subscriptions.allStatus')"
                 @change="applyFilters"
               />
             </div>
@@ -78,6 +78,7 @@
                 v-model="filters.group_id"
                 :options="groupOptions"
                 :placeholder="t('admin.subscriptions.allGroups')"
+                :aria-label="t('admin.subscriptions.allGroups')"
                 @change="applyFilters"
               />
             </div>
@@ -86,25 +87,18 @@
                 v-model="filters.platform"
                 :options="platformFilterOptions"
                 :placeholder="t('admin.subscriptions.allPlatforms')"
+                :aria-label="t('admin.subscriptions.allPlatforms')"
                 @change="applyFilters"
               />
             </div>
-          </div>
-
-          <!-- Right: Actions -->
-          <div class="ml-auto flex flex-wrap items-center justify-end gap-3">
-            <button
-              @click="loadSubscriptions"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
+          </template>
+          <template #actions>
             <!-- Column Settings Dropdown -->
             <div class="relative" ref="columnDropdownRef">
               <button
                 @click="showColumnDropdown = !showColumnDropdown"
+                :aria-expanded="showColumnDropdown"
+                :aria-label="t('admin.users.columnSettings')"
                 class="btn btn-secondary px-2 md:px-3"
                 :title="t('admin.users.columnSettings')"
               >
@@ -116,7 +110,8 @@
               <!-- Dropdown menu -->
               <div
                 v-if="showColumnDropdown"
-                class="absolute right-0 z-50 mt-2 w-48 origin-top-right rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
+                :style="columnMenuStyle"
+                class="absolute z-50 overflow-y-auto overscroll-contain rounded-[var(--su-panel-radius)] border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
               >
                 <div class="p-2">
                   <!-- User column mode selection -->
@@ -143,7 +138,8 @@
                   <button
                     v-for="col in toggleableColumns"
                     :key="col.key"
-                    @click="toggleColumn(col.key)"
+                    :aria-pressed="isColumnVisible(col.key)"
+                      @click="toggleColumn(col.key)"
                     class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
                   >
                     <span>{{ col.label }}</span>
@@ -156,6 +152,7 @@
               @click="showGuideModal = true"
               class="btn btn-secondary"
               :title="t('admin.subscriptions.guide.showGuide')"
+              :aria-label="t('admin.subscriptions.guide.showGuide')"
             >
               <Icon name="questionCircle" size="md" />
             </button>
@@ -163,8 +160,8 @@
               <Icon name="plus" size="md" class="mr-2" />
               {{ t('admin.subscriptions.assignSubscription') }}
             </button>
-          </div>
-        </div>
+          </template>
+        </SourcesAdminListToolbar>
         <div
           v-if="selectedCount > 0"
           class="mt-3 space-y-2 rounded-xl border border-primary-200 bg-primary-50 p-3 dark:border-primary-800 dark:bg-primary-900/20"
@@ -195,7 +192,9 @@
 
       <!-- Subscriptions Table -->
       <template #table>
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.subscriptions.failedToLoad')" @retry="loadSubscriptions" />
         <DataTable
+          v-show="!loadFailed"
           :columns="columns"
           :data="subscriptions"
           :loading="loading"
@@ -455,7 +454,8 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <SourcesAdminListEmpty
+              :filtered="Boolean(filters.user_id || filters.group_id || filters.platform || (filters.status && filters.status !== 'active'))"
               :title="t('admin.subscriptions.noSubscriptionsYet')"
               :description="t('admin.subscriptions.assignFirstSubscription')"
               :action-text="t('admin.subscriptions.assignSubscription')"
@@ -468,7 +468,7 @@
       <!-- Pagination -->
       <template #pagination>
       <Pagination
-        v-if="pagination.total > 0"
+        v-if="!loadFailed && pagination.total > 0"
         :page="pagination.page"
         :total="pagination.total"
         :page-size="pagination.page_size"
@@ -847,18 +847,22 @@ import { adminAPI } from '@/api/admin'
 import type { AdminUser, UserSubscription, Group, GroupPlatform, SubscriptionType } from '@/types'
 import type { SimpleUser } from '@/api/admin/usage'
 import type { SubscriptionBulkAction, SubscriptionBulkActionResult, BulkAssignSubscriptionResult } from '@/api/admin/subscriptions'
+import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { useTableSelection } from '@/composables/useTableSelection'
 import BulkSubscriptionActionDialog from '@/components/admin/subscription/BulkSubscriptionActionDialog.vue'
 import type { Column } from '@/components/common/types'
 import { formatDateTimeToMinute } from '@/utils/format'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import Select from '@/components/common/Select.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
@@ -996,8 +1000,7 @@ const columns = computed<Column[]>(() =>
 )
 
 // Column dropdown state
-const showColumnDropdown = ref(false)
-const columnDropdownRef = ref<HTMLElement | null>(null)
+const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyle } = useToolbarMenu(192)
 
 // Filter options
 const statusOptions = computed(() => [
@@ -1009,8 +1012,6 @@ const statusOptions = computed(() => [
 
 const subscriptions = ref<UserSubscription[]>([])
 const groups = ref<Group[]>([])
-const loading = ref(false)
-let abortController: AbortController | null = null
 
 const { selectedIds, selectedCount, setSelectedIds, clear: clearSelection, removeMany: removeSelectedIds } =
   useTableSelection<UserSubscription>({ rows: subscriptions, getId: (subscription) => subscription.id })
@@ -1062,7 +1063,7 @@ const batchAssignResult = ref<BulkAssignSubscriptionResult | null>(null)
 let userSearchTimeout: ReturnType<typeof setTimeout> | null = null
 
 const filters = reactive({
-  status: 'active',
+  status: 'active' as UserSubscription['status'] | '',
   group_id: '',
   platform: '',
   user_id: null as number | null
@@ -1134,50 +1135,24 @@ const applyFilters = () => {
   loadSubscriptions()
 }
 
-const loadSubscriptions = async () => {
-  if (abortController) {
-    abortController.abort()
-  }
-  const requestController = new AbortController()
-  abortController = requestController
-  const { signal } = requestController
-
-  loading.value = true
-  try {
-    const response = await adminAPI.subscriptions.list(
-      pagination.page,
-      pagination.page_size,
-      {
-        status: (filters.status as any) || undefined,
-        group_id: filters.group_id ? parseInt(filters.group_id) : undefined,
-        platform: filters.platform || undefined,
-        user_id: filters.user_id || undefined,
-        sort_by: sortState.sort_by,
-        sort_order: sortState.sort_order
-      },
-      {
-        signal
-      }
-    )
-    if (signal.aborted || abortController !== requestController) return
+const { loading, failed: loadFailed, load: loadSubscriptions } = useSourcesAdminList({
+  request: signal => adminAPI.subscriptions.list(pagination.page, pagination.page_size, {
+    status: filters.status || undefined,
+    group_id: filters.group_id ? parseInt(filters.group_id) : undefined,
+    platform: filters.platform || undefined,
+    user_id: filters.user_id || undefined,
+    sort_by: sortState.sort_by,
+    sort_order: sortState.sort_order
+  }, { signal }),
+  apply(response) {
     subscriptions.value = response.items
     const visibleIds = new Set(response.items.map((subscription) => subscription.id))
     setSelectedIds(selectedIds.value.filter((id) => visibleIds.has(id)))
     pagination.total = response.total
     pagination.pages = response.pages
-  } catch (error: any) {
-    if (signal.aborted || error?.name === 'AbortError' || error?.code === 'ERR_CANCELED') {
-      return
-    }
-    appStore.showError(t('admin.subscriptions.failedToLoad'))
-    console.error('Error loading subscriptions:', error)
-  } finally {
-    if (abortController === requestController) {
-      loading.value = false
-      abortController = null
-    }
-  }
-}
+  },
+  onError: () => appStore.showError(t('admin.subscriptions.failedToLoad'))
+})
 
 const loadGroups = async () => {
   try {
@@ -1601,9 +1576,6 @@ const handleClickOutside = (event: MouseEvent) => {
   const target = event.target as HTMLElement
   if (!target.closest('[data-assign-user-search]')) showUserDropdown.value = false
   if (!target.closest('[data-filter-user-search]')) showFilterUserDropdown.value = false
-  if (columnDropdownRef.value && !columnDropdownRef.value.contains(target)) {
-    showColumnDropdown.value = false
-  }
 }
 
 onMounted(() => {

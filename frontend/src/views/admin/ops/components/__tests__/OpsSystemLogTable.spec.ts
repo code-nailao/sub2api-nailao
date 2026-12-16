@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import OpsSystemLogTable from '../OpsSystemLogTable.vue'
 import LogRetentionSelect from '../LogRetentionSelect.vue'
 import enLocale from '@/i18n/locales/en'
@@ -99,6 +101,26 @@ describe('OpsSystemLogTable host support', () => {
     mockGetSystemLogSinkHealth.mockResolvedValue(sinkHealth)
     mockGetRuntimeLogConfig.mockResolvedValue(runtimeConfig)
     mockUpdateRuntimeLogConfig.mockImplementation(async config => config)
+  })
+
+  it('retries a failed read without running cleanup or changing the runtime settings', async () => {
+    mockListSystemLogs.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mount(OpsSystemLogTable, {
+      global: {
+        provide: { [routeLocationKey]: START_LOCATION },
+        stubs: { Select: SelectStub, Pagination: PaginationStub }
+      }
+    })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('admin.ops.systemLogs.loadFailed')
+    expect(wrapper.text()).not.toContain('admin.ops.systemLogs.empty')
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    await flushPromises()
+    expect(mockListSystemLogs).toHaveBeenCalledTimes(2)
+    expect(mockCleanupSystemLogs).not.toHaveBeenCalled()
+    expect(mockUpdateRuntimeLogConfig).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('renders the host and sends it with list and cleanup filters', async () => {

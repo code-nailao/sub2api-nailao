@@ -13,6 +13,7 @@ func onlyConsoleSettings(fields map[string]json.RawMessage) bool {
 	for key := range fields {
 		switch key {
 		case service.SettingKeyConsoleCornerRadius, service.SettingKeyBillingMenuOrder,
+			service.SettingKeyKeyRecommendedEnabled, service.SettingKeyKeyRecommendedGroupIDs, service.SettingKeyKeyRecommendedLabel,
 			service.SettingKeyConsoleThemeColor, service.SettingKeyConsoleThemeNeutral,
 			service.SettingKeyConsoleThemeMode, service.SettingKeyConsoleThemeCustomizable,
 			service.SettingKeyUserSidebarOrder, service.SettingKeyAdminSidebarOrder, service.SettingKeyCustomMenuItems:
@@ -34,6 +35,9 @@ func consoleSettingValue[T any](key string, value *T, previous T, omitted servic
 }
 
 func (req *UpdateSettingsRequest) mergeConsoleSettings(dst, previous *service.SystemSettings, omitted service.OmittedSettingKeys) {
+	dst.KeyRecommendedEnabled = consoleSettingValue(service.SettingKeyKeyRecommendedEnabled, req.KeyRecommendedEnabled, previous.KeyRecommendedEnabled, omitted)
+	dst.KeyRecommendedGroupIDs = service.NormalizeKeyRecommendedGroupIDs(consoleSettingValue(service.SettingKeyKeyRecommendedGroupIDs, req.KeyRecommendedGroupIDs, previous.KeyRecommendedGroupIDs, omitted))
+	dst.KeyRecommendedLabel = service.NormalizeKeyRecommendedLabel(consoleSettingValue(service.SettingKeyKeyRecommendedLabel, req.KeyRecommendedLabel, previous.KeyRecommendedLabel, omitted))
 	dst.ConsoleCornerRadius = consoleSettingValue(service.SettingKeyConsoleCornerRadius, req.ConsoleCornerRadius, previous.ConsoleCornerRadius, omitted)
 	dst.BillingMenuOrder = service.NormalizeBillingMenuOrder(consoleSettingValue(service.SettingKeyBillingMenuOrder, req.BillingMenuOrder, previous.BillingMenuOrder, omitted))
 	dst.ConsoleThemeColor = consoleSettingValue(service.SettingKeyConsoleThemeColor, req.ConsoleThemeColor, previous.ConsoleThemeColor, omitted)

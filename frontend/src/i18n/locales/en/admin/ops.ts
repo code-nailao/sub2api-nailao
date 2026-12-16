@@ -1,3 +1,6 @@
+import errorLogs from './errorLogs'
+import shared from './shared'
+
 export default {
     ops: {
       title: 'Ops Monitoring',
@@ -132,7 +135,7 @@ export default {
       failedToLoadLatencyHistogram: 'Failed to load request duration histogram',
       failedToLoadErrorTrend: 'Failed to load error trend',
       failedToLoadErrorDistribution: 'Failed to load error distribution',
-      failedToLoadErrorDetail: 'Failed to load error detail',
+      failedToLoadErrorDetail: errorLogs.ops.failedToLoadErrorDetail,
       retryFailed: 'Retry failed',
       tpsK: 'TPS (K)',
       top: 'Top:',
@@ -149,22 +152,8 @@ export default {
       healthyStatus: 'Healthy',
       riskyStatus: 'At Risk',
       idleStatus: 'Idle',
-      timeRange: {
-        '5m': 'Last 5 minutes',
-        '30m': 'Last 30 minutes',
-        '1h': 'Last 1 hour',
-        '1d': 'Last 1 day',
-        '15d': 'Last 15 days',
-        '6h': 'Last 6 hours',
-        '24h': 'Last 24 hours',
-        '7d': 'Last 7 days',
-        '30d': 'Last 30 days',
-        custom: 'Custom Range'
-      },
-      customTimeRange: {
-        startTime: 'Start Time',
-        endTime: 'End Time'
-      },
+      timeRange: shared.ops.timeRange,
+      customTimeRange: shared.ops.customTimeRange,
       openaiTokenStats: {
         title: 'Token Request Stats',
         viewModeTopN: 'TopN',
@@ -246,172 +235,11 @@ export default {
         healthyImpact: 'Service running stable'
       },
       // Error Log
-      errorLog: {
-        timeId: 'Time / ID',
-        commonErrors: {
-          contextDeadlineExceeded: 'context deadline exceeded',
-          connectionRefused: 'connection refused',
-          rateLimit: 'rate limit'
-        },
-        time: 'Time',
-        type: 'Type',
-        context: 'Context',
-        platform: 'Platform',
-        model: 'Model',
-        group: 'Group',
-        user: 'User',
-        userId: 'User ID',
-        apiKey: 'API Key',
-        keyDeletedBadge: 'Key Deleted',
-        account: 'Account',
-        accountId: 'Account ID',
-        status: 'Status',
-        message: 'Message',
-        ip: 'IP',
-        latency: 'Request Duration',
-        action: 'Action',
-        noErrors: 'No errors in this window.',
-        grp: 'GRP:',
-        acc: 'ACC:',
-        details: 'Details',
-        phase: 'Phase',
-        id: 'ID:',
-        typeUpstream: 'Upstream',
-        typeRequest: 'Request',
-        typeAuth: 'Auth',
-        typeAccountAuth: 'Account Auth',
-        typeRouting: 'Routing',
-        typeInternal: 'Internal',
-        endpoint: 'Endpoint',
-        requestType: 'Type',
-        requestTypeSync: 'Sync',
-        requestTypeStream: 'Stream',
-        requestTypeWs: 'WS'
-      },
+      errorLog: errorLogs.ops.errorLog,
       // Error Details Modal
-      errorDetails: {
-        upstreamErrors: 'Upstream Errors',
-        requestErrors: 'Request Errors',
-        unresolved: 'Unresolved',
-        resolved: 'Resolved',
-        viewErrors: 'Errors',
-        viewExcluded: 'Excluded',
-        statusCodeOther: 'Other',
-        owner: {
-          provider: 'Provider',
-          client: 'Client',
-          platform: 'Platform'
-        },
-        phase: {
-          request: 'Request',
-          auth: 'Auth',
-          account_auth: 'Account Auth',
-          routing: 'Routing',
-          upstream: 'Upstream',
-          network: 'Network',
-          internal: 'Internal'
-        },
-        total: 'Total:',
-        searchPlaceholder: 'Search request_id / client_request_id / message',
-      },
+      errorDetails: errorLogs.ops.errorDetails,
       // Error Detail Modal
-      errorDetail: {
-        title: 'Error Detail',
-        titleWithId: 'Error #{id}',
-        noErrorSelected: 'No error selected.',
-        backToList: 'Back to List',
-        resolution: 'Resolved:',
-        failedToUpdateResolvedStatus: 'Failed to update resolved status',
-        classificationKeys: {
-          phase: 'Phase',
-          owner: 'Owner',
-          source: 'Source',
-          resolvedAt: 'Resolved At',
-          resolvedBy: 'Resolved By'
-        },
-        source: {
-          upstream_http: 'Upstream HTTP'
-        },
-        upstreamKeys: {
-          status: 'Status',
-          message: 'Message',
-          detail: 'Detail',
-          upstreamErrors: 'Upstream Errors'
-        },
-        upstreamEvent: {
-          account: 'Account',
-          status: 'Status',
-          requestId: 'Request ID'
-        },
-        responsePreview: {
-          expand: 'Response (click to expand)',
-          collapse: 'Response (click to collapse)'
-        },
-        loading: 'Loading…',
-        requestId: 'Request ID',
-        time: 'Time',
-        phase: 'Phase',
-        status: 'Status',
-        upstreamStatus: 'Upstream Status',
-        message: 'Message',
-        rootCause: 'Root Cause',
-        diagnosticPayloads: 'Diagnostic Payloads',
-        payloads: {
-          client: 'Client Response',
-          upstream_message: 'Upstream Message',
-          upstream_detail: 'Upstream Detail',
-          upstream_events: 'Upstream Events'
-        },
-        reportedHeaders: {
-          title: 'Reported identity headers',
-          hint: 'Identity headers actually sent upstream for this request (generated by variables in the account\'s header override). Use them to cross-check with the upstream layer by layer. When an override value mixes in fixed text, the fixed text is shown as … and variables as name=value, so secrets never reach the logs.',
-          copy: 'Copy',
-          copied: 'Copied'
-        },
-        basicInfo: 'Basic Info',
-        platform: 'Platform',
-        model: 'Model',
-        group: 'Group',
-        user: 'User',
-        account: 'Account',
-        latency: 'Request Duration',
-        businessLimited: 'Business Limited',
-        requestPath: 'Request Path',
-        inboundEndpoint: 'Inbound Endpoint',
-        upstreamEndpoint: 'Upstream Endpoint',
-        requestedModel: 'Requested Model',
-        upstreamModel: 'Upstream Model',
-        requestType: 'Request Type',
-        requestTypeUnknown: 'Unknown',
-        requestTypeSync: 'Sync',
-        requestTypeStream: 'Stream',
-        requestTypeWs: 'WebSocket',
-        modelMapping: 'Model Mapping',
-        timings: 'Timings',
-        auth: 'Auth',
-        routing: 'Routing',
-        upstream: 'Upstream',
-        response: 'Response',
-        classification: 'Classification',
-        errorBody: 'Error Body',
-        trimmed: 'trimmed',
-        markResolved: 'Mark resolved',
-        markUnresolved: 'Mark unresolved',
-        tabOverview: 'Overview',
-        tabRequest: 'Request',
-        tabResponse: 'Response',
-        responseBody: 'Response',
-        compareA: 'Compare A',
-        compareB: 'Compare B',
-        suggestion: 'Suggestion',
-        suggestUpstream: 'Upstream instability: check account status or consider switching accounts',
-        suggestRequest: 'Client request error: ask customer to fix request parameters',
-        suggestAuth: 'Auth failed: verify API key/credentials',
-        suggestPlatform: 'Platform error: prioritize investigation and fix',
-        suggestGeneric: 'See details for more context',
-        apiKeyPrefix: 'Key Prefix',
-        keyDeletedBadge: 'Key Deleted'
-      },
+      errorDetail: errorLogs.ops.errorDetail,
       requestDetails: {
         title: 'Request Details',
         details: 'Details',

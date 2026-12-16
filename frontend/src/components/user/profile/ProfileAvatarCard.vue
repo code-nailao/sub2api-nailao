@@ -14,9 +14,8 @@
 
     <div :class="props.embedded ? 'space-y-3' : 'flex flex-col gap-5 px-6 py-6 sm:flex-row sm:items-start'">
       <div
-        :class="props.embedded
-          ? 'flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 text-xl font-bold text-white shadow-lg shadow-primary-500/20'
-          : 'flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 text-3xl font-bold text-white shadow-lg shadow-primary-500/20'"
+        class="flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--su-panel-radius)] bg-elevated font-semibold text-highlighted"
+        :class="props.embedded ? 'h-16 w-16 text-xl' : 'h-24 w-24 text-3xl'"
       >
         <img
           v-if="avatarPreviewUrl"
@@ -42,12 +41,12 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
-          <label class="btn btn-secondary btn-sm cursor-pointer">
+          <label class="btn btn-secondary btn-sm relative cursor-pointer focus-within:ring-2 focus-within:ring-primary-500">
             <input
               data-testid="profile-avatar-file-input"
               type="file"
               accept="image/*"
-              class="hidden"
+              class="sr-only"
               @change="handleAvatarFileChange"
             >
             {{ t('profile.avatar.uploadAction') }}

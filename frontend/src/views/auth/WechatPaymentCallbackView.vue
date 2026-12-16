@@ -1,12 +1,12 @@
 <template>
-  <div class="min-h-screen bg-gray-50 px-4 py-10 dark:bg-dark-900">
+  <main class="min-h-screen bg-muted px-4 py-6 [overflow-wrap:anywhere] sm:py-10">
     <div class="mx-auto max-w-2xl">
-      <div class="card p-6">
+      <div class="card p-4 sm:p-6">
         <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
           {{ callbackTitleText }}
         </h1>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          {{ errorMessage || callbackProcessingText }}
+        <p v-if="!errorMessage" role="status" class="mt-2 text-sm text-toned">
+          {{ callbackProcessingText }}
         </p>
 
         <div
@@ -22,11 +22,11 @@
           v-else
           class="mt-6 rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/80"
         >
-          <p class="text-sm text-gray-700 dark:text-gray-300">
+          <p role="alert" class="text-sm text-toned">
             {{ errorMessage }}
           </p>
           <button
-            class="btn btn-primary mt-4"
+            class="btn btn-primary mt-4 min-h-11 w-full sm:w-auto"
             type="button"
             @click="goBackToPayment"
           >
@@ -35,7 +35,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">

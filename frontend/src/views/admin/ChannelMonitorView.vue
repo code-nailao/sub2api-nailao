@@ -1,11 +1,9 @@
 <template>
   <AppLayout>
-    <div class="w-full min-w-0 space-y-6 pb-8">
-      <header
-        class="page-header mb-0 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700 sm:p-6"
-      >
+    <div class="flex w-full min-w-0 flex-col gap-4 pb-8 sm:gap-5">
+      <header class="card page-header mb-0 p-4 sm:p-6">
         <h1 class="page-title flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
-          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-500 dark:bg-blue-900/30 dark:text-blue-400">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-[var(--su-control-radius)] bg-[var(--console-selected)] text-[var(--console-active-icon)]">
             <Icon name="chart" size="sm" />
           </span>
           {{ t('admin.channelMonitor.title') }}
@@ -19,14 +17,14 @@
         </p>
         <div class="mt-4 border-t border-gray-100 pt-4 dark:border-dark-700">
           <div
-            class="tabs inline-flex w-full max-w-xl flex-wrap sm:w-auto"
+            class="tabs inline-flex w-full max-w-xl flex-wrap rounded-[var(--su-control-radius)] sm:w-auto"
             role="tablist"
             :aria-label="t('channelMonitorV2.admin.tabAria')"
           >
             <button
               type="button"
               role="tab"
-              class="tab flex-1 sm:flex-none"
+              class="tab min-w-0 flex-1 whitespace-normal rounded-[var(--console-radius-inner)] motion-reduce:transition-none sm:flex-none"
               :class="adminMonitorTab === 'v2' ? 'tab-active' : ''"
               :aria-selected="adminMonitorTab === 'v2'"
               @click="adminMonitorTab = 'v2'"
@@ -36,7 +34,7 @@
             <button
               type="button"
               role="tab"
-              class="tab flex-1 sm:flex-none"
+              class="tab min-w-0 flex-1 whitespace-normal rounded-[var(--console-radius-inner)] motion-reduce:transition-none sm:flex-none"
               :class="adminMonitorTab === 'legacy' ? 'tab-active' : ''"
               :aria-selected="adminMonitorTab === 'legacy'"
               @click="adminMonitorTab = 'legacy'"
@@ -57,6 +55,8 @@
           v-model:enabled="enabledFilter"
           :loading="loading"
           :sort-loading="sortLoading"
+          @update:provider="pagination.page = 1"
+          @update:enabled="pagination.page = 1"
           @sort="openSortModal"
           @reload="reload"
           @create="openCreateDialog"
@@ -66,7 +66,8 @@
       </template>
 
       <template #table>
-        <DataTable :columns="columns" :data="monitors" :loading="loading">
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.channelMonitor.loadError')" @retry="reload" />
+        <DataTable v-show="!loadFailed" :columns="columns" :data="monitors" :loading="loading">
           <template #cell-name="{ row, value }">
             <div class="flex items-center gap-1.5">
               <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
@@ -115,7 +116,8 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <SourcesAdminListEmpty
+              :filtered="Boolean(searchQuery.trim() || providerFilter || enabledFilter)"
               :title="t('admin.channelMonitor.noMonitorsYet')"
               :description="t('admin.channelMonitor.createFirstMonitor')"
               :action-text="t('admin.channelMonitor.createButton')"
@@ -127,7 +129,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!loadFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -193,12 +195,14 @@ import type {
   Provider,
 } from '@/api/admin/channelMonitor'
 import type { Column } from '@/components/common/types'
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -227,7 +231,6 @@ const {
 } = useChannelMonitorFormat()
 
 const monitors = ref<ChannelMonitor[]>([])
-const loading = ref(false)
 const runningId = ref<number | null>(null)
 const searchQuery = ref('')
 const providerFilter = ref<Provider | ''>('')
@@ -248,7 +251,6 @@ const showRunResult = ref(false)
 const runResults = ref<CheckResult[]>([])
 const duplicatingIds = reactive(new Set<number>())
 
-let abortController: AbortController | null = null
 let searchTimeout: ReturnType<typeof setTimeout> | null = null
 
 const columns = computed<Column[]>(() => [
@@ -266,12 +268,8 @@ const deleteConfirmMessage = computed(() => {
   return t('admin.channelMonitor.deleteConfirm', { name })
 })
 
-async function reload() {
-  if (abortController) abortController.abort()
-  const ctrl = new AbortController()
-  abortController = ctrl
-  loading.value = true
-  try {
+const { loading, failed: loadFailed, load: reload } = useSourcesAdminList({
+  request(signal) {
     const params: ListParams = {
       page: pagination.page,
       page_size: pagination.page_size,
@@ -281,21 +279,14 @@ async function reload() {
     if (enabledFilter.value === 'false') params.enabled = false
     if (searchQuery.value.trim()) params.search = searchQuery.value.trim()
 
-    const res = await adminAPI.channelMonitor.list(params, { signal: ctrl.signal })
-    if (ctrl.signal.aborted || abortController !== ctrl) return
+    return adminAPI.channelMonitor.list(params, { signal })
+  },
+  apply(res) {
     monitors.value = res.items || []
     pagination.total = res.total
-  } catch (err: unknown) {
-    const e = err as { name?: string; code?: string }
-    if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
-    appStore.showError(extractApiErrorMessage(err, t('admin.channelMonitor.loadError')))
-  } finally {
-    if (abortController === ctrl) {
-      loading.value = false
-      abortController = null
-    }
-  }
-}
+  },
+  onError: error => appStore.showError(extractApiErrorMessage(error, t('admin.channelMonitor.loadError')))
+})
 
 function handleSearch() {
   if (searchTimeout) clearTimeout(searchTimeout)
@@ -436,6 +427,5 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (searchTimeout) clearTimeout(searchTimeout)
-  abortController?.abort()
 })
 </script>

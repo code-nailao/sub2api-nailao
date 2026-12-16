@@ -1,27 +1,32 @@
 <template>
   <section class="card" :aria-busy="loading" :aria-label="t('dashboard.usageTrend')">
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700">
-      <div class="dashboard-segments metric-switch" role="group" :aria-label="t('dashboard.metric')">
+      <div class="tabs dashboard-segments metric-switch" role="group" :aria-label="t('dashboard.metric')">
         <button
           v-for="(label, key) in metrics"
           :key="key"
           type="button"
+          class="tab"
+          :class="{ 'tab-active': metric === key }"
           :aria-pressed="metric === key"
           @click="metric = key"
         >{{ t(label) }}</button>
       </div>
-      <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('dashboard.timeRange')">
+      <div class="flex min-w-0 flex-wrap items-center gap-2" role="group" :aria-label="t('dashboard.timeRange')">
         <DateRangePicker :start-date="startDate" :end-date="endDate" @change="applyRange" />
         <div class="flex items-center gap-2">
-          <div class="dashboard-segments" role="group" :aria-label="t('dashboard.granularity')">
-            <button v-for="unit in (['day', 'hour'] as const)" :key="unit" type="button" :aria-pressed="granularity === unit" @click="granularity = unit">
+          <div class="tabs dashboard-segments" role="group" :aria-label="t('dashboard.granularity')">
+            <button v-for="unit in (['day', 'hour'] as const)" :key="unit" type="button"
+              class="tab" :class="{ 'tab-active': granularity === unit }"
+              :aria-pressed="granularity === unit" @click="granularity = unit">
               {{ t(`dashboard.${unit}`) }}
             </button>
           </div>
           <button
             type="button"
-            class="btn btn-secondary h-9 w-9 !p-0"
+            class="btn btn-secondary size-[var(--su-control-height)] p-0"
             :disabled="refreshing"
+            :aria-busy="refreshing"
             :title="t('common.refresh')"
             :aria-label="t('common.refresh')"
             @click="$emit('refresh')"
@@ -167,12 +172,17 @@ function formatValue(value: number, exact = false) {
 </script>
 
 <style scoped>
-.dashboard-segments { @apply inline-flex shrink-0 rounded-lg p-1; background: var(--console-soft); }
-.dashboard-segments button { @apply min-h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[13px] sm:px-3 font-medium hover:text-gray-900 dark:hover:text-white; color: var(--console-muted); }
-.dashboard-segments button[aria-pressed="true"] {
-  background: var(--console-surface);
-  color: color-mix(in srgb, var(--console-active-icon) 70%, var(--console-strong));
-  box-shadow: 0 0 0 1px rgb(0 0 0 / .04), 0 1px 2px rgb(0 0 0 / .05);
+.dashboard-segments {
+  max-width: 100%;
+  min-height: var(--su-control-height);
+  border-radius: var(--su-panel-radius);
+  background: var(--console-soft);
+}
+.dashboard-segments .tab {
+  padding: .25rem .625rem;
+  font-size: .8125rem;
+  border-radius: var(--su-control-radius);
+  transition: color var(--su-transition), background-color var(--su-transition);
 }
 .trend-panel { container-type: inline-size; }
 .trend-placeholder {
@@ -182,10 +192,15 @@ function formatValue(value: number, exact = false) {
   opacity: .7;
 }
 .rank-placeholder span { border-radius: 2px; background: var(--console-soft); }
-.metric-switch { max-width: 100%; }
-@media (max-width: 399px) {
-  .metric-switch { display: grid; width: 100%; grid-template-columns: auto auto auto auto; }
-  .metric-switch button { padding-inline: .125rem; font-size: 12px; }
+@media (max-width: 26rem) {
+  .dashboard-segments .tab { padding-inline: .375rem; }
+}
+@media (max-width: 24rem) {
+  .metric-switch { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-switch .tab { min-height: var(--su-control-height); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-segments .tab { transition: none; }
 }
 
 @container (max-width: 19rem) {

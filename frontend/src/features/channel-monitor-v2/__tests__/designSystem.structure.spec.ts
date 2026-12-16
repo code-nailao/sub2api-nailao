@@ -28,9 +28,16 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('clearFilters')
     expect(src).toContain('healthModeOptions')
     expect(src).toContain("'cache'")
-    // Ops elevation: rounded-3xl + ring surfaces
-    expect(src).toContain('rounded-3xl')
-    expect(src).toContain('ring-1 ring-gray-900/5')
+    // Panel and toolbar icon follow the site's separate panel/control radii.
+    expect(src).toContain('class="card sticky top-0 z-20 border-0!"')
+    expect(src).toContain('rounded-[var(--su-control-radius)] bg-teal-50 text-teal-600')
+    expect(src).toContain('dark:text-teal-300')
+    expect(src).toContain('btn-icon size-8')
+    expect(src).toContain('page-description mt-1.5 flex h-4')
+    expect(src).not.toContain('rounded-3xl')
+    const surfaces = read('features/sources/console/console.css')
+    expect(surfaces).toMatch(/main :is\(\.card,[^{]+\{[^}]*border-radius: var\(--console-radius-card\)/)
+    expect(surfaces).toContain('border-color: var(--console-line)')
     // Overview-first KPI strip before primary viz
     expect(src.indexOf('summaryAria')).toBeLessThan(src.indexOf('MonitorTrendChart'))
     // No page-level fixed min-width that forces viewport horizontal scroll
@@ -99,5 +106,18 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('class="tabs')
     expect(src).toContain('tab-active')
     expect(src).toContain('MonitorSettingsPanel')
+  })
+
+  it('aligns the admin header and V2 cards without relying on page-header margins', () => {
+    const view = read('views/admin/ChannelMonitorView.vue')
+    const panel = read('features/channel-monitor-v2/MonitorSettingsPanel.vue')
+    for (const source of [view, panel]) {
+      const stack = source.match(/<(?:div|section) class="([^"]+)"/)?.[1] ?? ''
+      expect(stack.split(' ')).toEqual(expect.arrayContaining(['flex', 'flex-col', 'w-full', 'min-w-0', 'gap-4', 'sm:gap-5']))
+      expect(stack).not.toMatch(/max-w-|px-|space-y-/)
+      expect(source).toMatch(/<header class="card page-header [^"]*p-4 [^"]*sm:p-6"/)
+    }
+    expect(panel).not.toMatch(/rounded-(?:2|3)?xl|!border-0|dark:!bg-/)
+    expect(panel).toContain('rounded-[var(--su-panel-radius)]')
   })
 })

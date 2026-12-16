@@ -1,5 +1,5 @@
 <template>
-  <section class="card min-w-0 p-4 sm:p-5" :aria-busy="loading">
+  <section class="card min-w-0 p-4 sm:p-5" :aria-label="t('dashboard.recentCalls')" :aria-busy="loading">
     <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
       <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.recentCalls') }}</h2>
       <span class="text-xs tabular-nums text-gray-500 dark:text-dark-400">
@@ -17,11 +17,11 @@
     />
     <ul v-if="data?.length" class="min-h-[17.5rem] divide-y divide-gray-100 dark:divide-dark-700">
       <li v-for="log in data" :key="log.id" class="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 tabular-nums">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-[1_1_8rem]">
           <p class="truncate text-sm font-medium text-gray-900 dark:text-white" :title="log.model">{{ log.model }}</p>
           <time class="block text-xs text-gray-500 dark:text-dark-400" :datetime="log.created_at">{{ formatDateTime(log.created_at) }}</time>
         </div>
-        <div class="text-right">
+        <div class="ml-auto min-w-0 text-right [overflow-wrap:anywhere]">
           <p class="cursor-help text-sm font-semibold text-gray-900 dark:text-white" :title="tokenBreakdown(log, t)">
             {{ formatNumberLocaleString(totalTokens(log)) }} {{ t('dashboard.tokens') }}
           </p>

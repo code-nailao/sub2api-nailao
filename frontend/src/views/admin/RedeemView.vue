@@ -2,40 +2,28 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
-            <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.redeem.searchCodes')"
-              class="input"
-              @input="handleSearch"
-            />
-          </div>
+        <SourcesAdminListToolbar
+          v-model:search="searchQuery"
+          :search-placeholder="t('admin.redeem.searchCodes')"
+          :loading="loading"
+          @search="handleFilterChange"
+          @refresh="loadCodes"
+        >
           <Select
             v-model="filters.type"
             :options="filterTypeOptions"
-            class="w-36"
-            @change="loadCodes"
+            :aria-label="t('admin.redeem.filters.type')"
+            class="min-w-0 flex-1 sm:w-36 sm:flex-none"
+            @change="handleFilterChange"
           />
           <Select
             v-model="filters.status"
             :options="filterStatusOptions"
-            class="w-36"
-            @change="loadCodes"
+            :aria-label="t('common.status')"
+            class="min-w-0 flex-1 sm:w-36 sm:flex-none"
+            @change="handleFilterChange"
           />
-
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadCodes"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
+          <template #actions>
             <button @click="handleExportCodes" class="btn btn-secondary">
               {{ t('admin.redeem.exportCsv') }}
             </button>
@@ -51,12 +39,14 @@
             <button @click="showGenerateDialog = true" class="btn btn-primary">
               {{ t('admin.redeem.generateCodes') }}
             </button>
-          </div>
-        </div>
+          </template>
+        </SourcesAdminListToolbar>
       </template>
 
       <template #table>
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.redeem.failedToLoad')" @retry="loadCodes" />
         <DataTable
+          v-show="!loadFailed"
           :columns="columns"
           :data="codes"
           :loading="loading"
@@ -201,6 +191,15 @@
               <span v-else class="text-gray-400 dark:text-dark-500">-</span>
             </div>
           </template>
+          <template #empty>
+            <SourcesAdminListEmpty
+              :filtered="Boolean(searchQuery || filters.type || filters.status)"
+              :title="t('admin.redeem.noCodes')"
+              :description="t('admin.redeem.noCodesDescription')"
+              :action-text="t('admin.redeem.generateCodes')"
+              @action="showGenerateDialog = true"
+            />
+          </template>
         </DataTable>
       </template>
 
@@ -231,7 +230,7 @@
         </div>
 
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!loadFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -621,7 +620,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
@@ -643,6 +642,10 @@ import type {
   BatchUpdateRedeemCodeFields
 } from '@/types'
 import type { Column } from '@/components/common/types'
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -784,7 +787,6 @@ const batchExpiryModeOptions = computed(() => [
 ])
 
 const codes = ref<RedeemCode[]>([])
-const loading = ref(false)
 const generating = ref(false)
 const batchUpdating = ref(false)
 const searchQuery = ref('')
@@ -802,8 +804,6 @@ const sortState = reactive({
   sort_by: 'id',
   sort_order: 'desc' as 'asc' | 'desc'
 })
-
-let abortController: AbortController | null = null
 
 const showDeleteDialog = ref(false)
 const showDeleteUnusedDialog = ref(false)
@@ -889,53 +889,21 @@ const buildRedeemQueryFilters = () => ({
   sort_order: sortState.sort_order
 })
 
-const loadCodes = async () => {
-  if (abortController) {
-    abortController.abort()
-  }
-  const currentController = new AbortController()
-  abortController = currentController
-  loading.value = true
-  try {
-    const response = await adminAPI.redeem.list(
-      pagination.page,
-      pagination.page_size,
-      buildRedeemQueryFilters(),
-      {
-        signal: currentController.signal
-      }
-    )
-    if (currentController.signal.aborted) {
-      return
-    }
+const { loading, failed: loadFailed, load: loadCodes } = useSourcesAdminList({
+  request: signal => adminAPI.redeem.list(
+    pagination.page, pagination.page_size, buildRedeemQueryFilters(), { signal }
+  ),
+  apply(response) {
     codes.value = response.items
     pagination.total = response.total
     pagination.pages = response.pages
-  } catch (error: any) {
-    if (
-      currentController.signal.aborted ||
-      error?.name === 'AbortError' ||
-      error?.code === 'ERR_CANCELED'
-    ) {
-      return
-    }
-    appStore.showError(t('admin.redeem.failedToLoad'))
-    console.error('Error loading redeem codes:', error)
-  } finally {
-    if (abortController === currentController && !currentController.signal.aborted) {
-      loading.value = false
-      abortController = null
-    }
-  }
-}
+  },
+  onError: () => appStore.showError(t('admin.redeem.failedToLoad'))
+})
 
-let searchTimeout: ReturnType<typeof setTimeout>
-const handleSearch = () => {
-  clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadCodes()
-  }, 300)
+const handleFilterChange = () => {
+  pagination.page = 1
+  loadCodes()
 }
 
 const handlePageChange = (page: number) => {
@@ -1215,10 +1183,5 @@ const loadSubscriptionGroups = async () => {
 onMounted(() => {
   loadCodes()
   loadSubscriptionGroups()
-})
-
-onUnmounted(() => {
-  clearTimeout(searchTimeout)
-  abortController?.abort()
 })
 </script>

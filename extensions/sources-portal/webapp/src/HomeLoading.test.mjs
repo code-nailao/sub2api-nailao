@@ -57,6 +57,17 @@ test("only the public page keeps the HTML skeleton while Vue and styles load", a
   assert.ok(home.elements["home-boot-error"].classList.has("failed"));
 });
 
+test("the editor handles a failed UI chunk without stranding a blank page", async () => {
+  const context = page("/admin/home");
+  const assets = Promise.withResolvers();
+  boot(context, { mounted: assets.promise });
+  await flush();
+  assert.ok(context.elements["home-boot-error"]);
+  assets.reject(new Error("editor chunk unavailable"));
+  await flush();
+  assert.ok(context.elements["home-boot-error"].classList.has("failed"));
+});
+
 test("anonymous load retains one skeleton, exposes errors and retries in place", async (t) => {
   const context = page();
   boot(context, {});

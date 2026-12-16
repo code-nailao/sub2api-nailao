@@ -4,10 +4,10 @@
       data-testid="profile-overview-hero"
       class="card overflow-hidden"
     >
-      <div class="px-6 py-6 md:px-8">
-        <div class="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <div class="p-4 sm:p-6">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
           <div
-            class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-primary-500 to-primary-600 text-2xl font-bold text-white shadow-lg shadow-primary-500/20"
+            class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[var(--su-panel-radius)] bg-elevated text-2xl font-semibold text-highlighted"
           >
             <img
               v-if="avatarUrl"
@@ -21,25 +21,22 @@
           <div class="min-w-0 flex-1 space-y-5">
             <div class="space-y-3">
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="truncate text-2xl font-semibold text-gray-900 dark:text-white">
+                <h2 class="min-w-0 break-all text-xl font-semibold text-highlighted sm:text-2xl">
                   {{ displayName }}
                 </h2>
-                <span :class="['badge', user?.role === 'admin' ? 'badge-primary' : 'badge-gray']">
-                  {{ user?.role === 'admin' ? t('profile.administrator') : t('profile.user') }}
-                </span>
-                <span
-                  :class="['badge', user?.status === 'active' ? 'badge-success' : 'badge-danger']"
-                >
-                  {{
-                    user?.status === 'active'
-                      ? t('common.active')
-                      : t('common.disabled')
-                  }}
-                </span>
+                <template v-if="user">
+                  <UBadge variant="subtle" :color="user.role === 'admin' ? 'primary' : 'neutral'">
+                    {{ user.role === 'admin' ? t('profile.administrator') : t('profile.user') }}
+                  </UBadge>
+                  <UBadge variant="subtle" :color="user.status === 'active' ? 'success' : 'error'"
+                    :class="user.status === 'active' ? 'text-emerald-800 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'">
+                    {{ user.status === 'active' ? t('common.active') : t('common.disabled') }}
+                  </UBadge>
+                </template>
               </div>
 
               <div class="space-y-1">
-                <p class="truncate text-sm text-gray-600 dark:text-gray-300">
+                <p class="break-all text-sm text-muted">
                   {{ primaryEmailDisplay }}
                 </p>
                 <div
@@ -49,7 +46,7 @@
                   <span
                     v-for="hint in sourceHints"
                     :key="hint.key"
-                    class="inline-flex items-center gap-1 rounded-full bg-white/80 px-3 py-1 ring-1 ring-primary-100 dark:bg-dark-900/70 dark:ring-primary-900/40"
+                    class="inline-flex items-center gap-1 rounded-[var(--su-control-radius)] bg-elevated px-2 py-1 [overflow-wrap:anywhere]"
                   >
                     <Icon name="link" size="sm" />
                     {{ hint.text }}
@@ -85,7 +82,7 @@
       <div data-testid="profile-main-column" class="space-y-6">
         <section
           data-testid="profile-basics-panel"
-          class="card border border-gray-100 bg-white/90 p-6 dark:border-dark-700 dark:bg-dark-900/50"
+          class="card p-4 sm:p-6"
         >
           <div class="mb-5 flex items-start justify-between gap-4">
             <div>
@@ -98,15 +95,15 @@
             </div>
           </div>
 
-          <div class="grid gap-6 sm:grid-cols-1 md:grid-cols-2">
-            <div class="rounded-3xl border border-gray-100 bg-gray-50/80 p-5 dark:border-dark-700 dark:bg-dark-900/30">
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="min-w-0 rounded-[var(--su-panel-radius)] bg-muted p-4">
               <ProfileAvatarCard
                 :user="user"
                 embedded
               />
             </div>
 
-            <div class="rounded-3xl border border-gray-100 bg-gray-50/80 p-5 dark:border-dark-700 dark:bg-dark-900/30">
+            <div class="min-w-0 rounded-[var(--su-panel-radius)] bg-muted p-4">
               <ProfileEditForm
                 :initial-username="user?.username || ''"
                 embedded
@@ -117,7 +114,7 @@
 
         <section
           data-testid="profile-auth-bindings-panel"
-          class="card border border-gray-100 bg-white/90 p-6 dark:border-dark-700 dark:bg-dark-900/50"
+          class="card p-4 sm:p-6"
         >
           <ProfileIdentityBindingsSection
             :user="user"
@@ -137,7 +134,7 @@
       <div data-testid="profile-side-column" class="space-y-6">
         <section
           v-if="sourceHints.length"
-          class="card border border-gray-100 bg-white/90 p-6 dark:border-dark-700 dark:bg-dark-900/50"
+          class="card p-4 sm:p-6"
         >
           <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
             {{ t('profile.linkedProfileSources') }}
@@ -150,7 +147,7 @@
             <div
               v-for="hint in sourceHints"
               :key="hint.key"
-              class="flex items-start gap-3 rounded-2xl border border-gray-100 bg-gray-50/80 px-4 py-3 text-sm text-gray-600 dark:border-dark-700 dark:bg-dark-900/30 dark:text-gray-300"
+              class="flex items-start gap-3 rounded-[var(--su-control-radius)] bg-muted px-4 py-3 text-sm text-default [overflow-wrap:anywhere]"
             >
               <Icon name="link" size="sm" class="mt-0.5 text-gray-400 dark:text-gray-500" />
               <span>{{ hint.text }}</span>
@@ -163,6 +160,7 @@
 </template>
 
 <script setup lang="ts">
+import UBadge from '@nuxt/ui/components/Badge.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'

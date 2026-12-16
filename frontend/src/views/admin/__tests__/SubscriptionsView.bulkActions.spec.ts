@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey, START_LOCATION } from 'vue-router'
 import SubscriptionsView from '../SubscriptionsView.vue'
 
 const { list, bulkAction, bulkAssign, listUsers, showError } = vi.hoisted(() => ({
@@ -27,7 +28,9 @@ const rows = [
 
 function mountView() {
   return mount(SubscriptionsView, {
+    attachTo: document.body,
     global: {
+      provide: { [routeLocationKey]: START_LOCATION },
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
@@ -62,6 +65,19 @@ async function select(ids: number[]) {
 }
 
 describe('subscription bulk operations', () => {
+  it('returns focus to column settings on Escape without dropping selection', async () => {
+    await select([1])
+    const trigger = wrapper.get('button[aria-label="admin.users.columnSettings"]')
+    await trigger.trigger('click')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    const column = wrapper.get<HTMLButtonElement>('button[aria-pressed]')
+    column.element.focus()
+    await column.trigger('keydown', { key: 'Escape' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([1])
+  })
+
   it('uses eligible selected rows and retains failures and untouched selections after a partial result', async () => {
     bulkAction.mockResolvedValue({ success_count: 1, failed_count: 1, results: [
       { subscription_id: 1, success: true },

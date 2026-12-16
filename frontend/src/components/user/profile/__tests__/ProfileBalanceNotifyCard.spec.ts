@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ProfileBalanceNotifyCard from '../ProfileBalanceNotifyCard.vue'
 
-const { sendNotifyEmailCode, verifyNotifyEmail, getProfile } = vi.hoisted(() => ({
+const { sendNotifyEmailCode, verifyNotifyEmail, getProfile, updateProfile, toggleNotifyEmail } = vi.hoisted(() => ({
+  updateProfile: vi.fn(),
+  toggleNotifyEmail: vi.fn(),
   sendNotifyEmailCode: vi.fn(),
   verifyNotifyEmail: vi.fn(),
   getProfile: vi.fn()
 }))
 
 vi.mock('@/api', () => ({
-  userAPI: { sendNotifyEmailCode, verifyNotifyEmail, getProfile }
+  userAPI: { sendNotifyEmailCode, verifyNotifyEmail, getProfile, updateProfile, toggleNotifyEmail }
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: null }) }))
 vi.mock('@/stores/app', () => ({
@@ -42,6 +44,30 @@ describe('ProfileBalanceNotifyCard', () => {
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
+  })
+
+  it('keeps the global switch and individual delivery switches independent and rolls back on failure', async () => {
+    const entry = { email: 'saved@example.com', disabled: false, verified: true }
+    toggleNotifyEmail.mockResolvedValueOnce({ balance_notify_extra_emails: [{ ...entry, disabled: true }] })
+    updateProfile.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(ProfileBalanceNotifyCard, {
+      props: { enabled: true, threshold: null, extraEmails: [entry], systemDefaultThreshold: 5, userEmail: '' }
+    })
+    const globalSwitch = wrapper.get('#balance-notify-enabled[role="switch"]')
+    const recipient = wrapper.get(`[role="switch"][aria-label="${entry.email}"]`)
+    expect(recipient.attributes('aria-checked')).toBe('true')
+    await recipient.trigger('click')
+    await flushPromises()
+    expect(toggleNotifyEmail).toHaveBeenCalledWith(entry.email, true)
+    expect(recipient.attributes('aria-checked')).toBe('false')
+    expect(updateProfile).not.toHaveBeenCalled()
+
+    await globalSwitch.trigger('click')
+    await flushPromises()
+    expect(updateProfile).toHaveBeenCalledTimes(1)
+    expect(updateProfile).toHaveBeenCalledWith({ balance_notify_enabled: false })
+    expect(globalSwitch.attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[role="switch"][aria-label]').attributes('aria-checked')).toBe('false')
   })
 
   it.each(['remove', 'unmount'])('does not start a pending email timer after %s', async (action) => {

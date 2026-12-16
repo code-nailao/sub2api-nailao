@@ -2,35 +2,22 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-          <!-- Left: Search + Filters -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <div class="relative w-full sm:w-64">
-              <Icon
-                name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-              />
-              <input
-                v-model="searchQuery"
-                type="text"
-                :placeholder="t('admin.channels.searchChannels', 'Search channels...')"
-                class="input pl-10"
-                @input="handleSearch"
-              />
-            </div>
-
-            <Select
-              v-model="filters.status"
-              :options="statusFilterOptions"
-              :placeholder="t('admin.channels.allStatus', 'All Status')"
-              class="w-40"
-              @change="loadChannels"
-            />
-          </div>
-
-          <!-- Right: Actions -->
-          <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
+        <SourcesAdminListToolbar
+          v-model:search="searchQuery"
+          :search-placeholder="t('admin.channels.searchChannels', 'Search channels...')"
+          :loading="loading"
+          @search="handleFilterChange"
+          @refresh="loadChannels"
+        >
+          <Select
+            v-model="filters.status"
+            :options="statusFilterOptions"
+            :placeholder="t('admin.channels.allStatus', 'All Status')"
+            :aria-label="t('common.status')"
+            class="w-full sm:w-40"
+            @change="handleFilterChange"
+          />
+          <template #before-refresh>
             <button
               @click="applyGroupOrder"
               :disabled="loading"
@@ -41,24 +28,20 @@
               <Icon name="sort" size="md" class="mr-2" />
               {{ t('admin.channels.groupOrder', 'Group Order') }}
             </button>
-            <button
-              @click="loadChannels"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh', 'Refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
+          </template>
+          <template #actions>
             <button @click="openCreateDialog" class="btn btn-primary">
               <Icon name="plus" size="md" class="mr-2" />
               {{ t('admin.channels.createChannel', 'Create Channel') }}
             </button>
-          </div>
-        </div>
+          </template>
+        </SourcesAdminListToolbar>
       </template>
 
       <template #table>
+        <SourcesAdminLoadError v-if="loadFailed" :message="t('admin.channels.loadError')" @retry="loadChannels" />
         <DataTable
+          v-show="!loadFailed"
           ref="dataTableRef"
           :columns="columns"
           :data="channels"
@@ -77,6 +60,7 @@
           <template #cell-status="{ row }">
             <Toggle
               :modelValue="row.status === 'active'"
+              :aria-label="[row.name, t('common.status')].join(' ')"
               @update:modelValue="toggleChannelStatus(row)"
             />
           </template>
@@ -125,7 +109,8 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <SourcesAdminListEmpty
+              :filtered="Boolean(searchQuery || filters.status)"
               :title="t('admin.channels.noChannelsYet', 'No Channels Yet')"
               :description="t('admin.channels.createFirstChannel', 'Create your first channel to manage model pricing')"
               :action-text="t('admin.channels.createChannel', 'Create Channel')"
@@ -137,7 +122,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!loadFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -290,6 +275,7 @@
                 </div>
                 <Toggle
                   :modelValue="form.apply_pricing_to_account_stats"
+                  :aria-label="t('admin.channels.form.applyPricingToAccountStats')"
                   @update:modelValue="form.apply_pricing_to_account_stats = $event"
                 />
               </div>
@@ -360,7 +346,7 @@
                     {{ t('admin.channels.form.webSearchEmulationHint') }}
                   </p>
                 </div>
-                <Toggle v-model="section.web_search_emulation" />
+                <Toggle v-model="section.web_search_emulation" :aria-label="t('admin.channels.form.webSearchEmulation')" />
               </div>
             </div>
 
@@ -375,7 +361,7 @@
                     {{ t('admin.channels.form.codexImageGenerationBridgeHint') }}
                   </p>
                 </div>
-                <Toggle v-model="section.codex_image_generation_bridge" />
+                <Toggle v-model="section.codex_image_generation_bridge" :aria-label="t('admin.channels.form.codexImageGenerationBridge')" />
               </div>
             </div>
 
@@ -390,7 +376,7 @@
                     {{ t('admin.channels.form.bedrockCCCompatHint') }}
                   </p>
                 </div>
-                <Toggle v-model="section.bedrock_cc_compat" />
+                <Toggle v-model="section.bedrock_cc_compat" :aria-label="t('admin.channels.form.bedrockCCCompat')" />
               </div>
             </div>
 
@@ -665,13 +651,16 @@ import type { AdminGroup, GroupPlatform } from '@/types'
 import type { Column } from '@/components/common/types'
 import { platformTextClass, platformBadgeLightClass, platformLabel as catalogPlatformLabel } from '@/utils/platformColors'
 import { listPlatformIds, supportsPricingModelSync } from '@/constants/platformCatalog'
+import SourcesAdminListEmpty from '@/components/admin/SourcesAdminListEmpty.vue'
+import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
+import SourcesAdminListToolbar from '@/components/admin/SourcesAdminListToolbar.vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -762,7 +751,6 @@ const billingModelSourceOptions = computed(() => [
 
 // ── State ──
 const channels = ref<Channel[]>([])
-const loading = ref(false)
 const searchQuery = ref('')
 const filters = reactive({ status: '' })
 const pagination = reactive({
@@ -803,8 +791,6 @@ const form = reactive({
   platforms: [] as PlatformSection[],
   apply_pricing_to_account_stats: false,
 })
-
-let abortController: AbortController | null = null
 
 // ── Platform config ──
 // 平台清单中的全部具体平台（展示顺序）。
@@ -1320,34 +1306,19 @@ function apiToForm(channel: Channel): PlatformSection[] {
 }
 
 // ── Load data ──
-async function loadChannels() {
-  if (abortController) abortController.abort()
-  const ctrl = new AbortController()
-  abortController = ctrl
-  loading.value = true
-
-  try {
-    const response = await adminAPI.channels.list(pagination.page, pagination.page_size, {
-      status: filters.status || undefined,
-      search: searchQuery.value || undefined,
-      sort_by: sortState.sort_by,
-      sort_order: sortState.sort_order
-    }, { signal: ctrl.signal })
-
-    if (ctrl.signal.aborted || abortController !== ctrl) return
+const { loading, failed: loadFailed, load: loadChannels } = useSourcesAdminList({
+  request: signal => adminAPI.channels.list(pagination.page, pagination.page_size, {
+    status: filters.status || undefined,
+    search: searchQuery.value || undefined,
+    sort_by: sortState.sort_by,
+    sort_order: sortState.sort_order
+  }, { signal }),
+  apply(response) {
     channels.value = response.items || []
     pagination.total = response.total
-  } catch (error: unknown) {
-    const e = error as { name?: string; code?: string }
-    if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
-    appStore.showError(extractApiErrorMessage(error, t('admin.channels.loadError', 'Failed to load channels')))
-  } finally {
-    if (abortController === ctrl) {
-      loading.value = false
-      abortController = null
-    }
-  }
-}
+  },
+  onError: error => appStore.showError(extractApiErrorMessage(error, t('admin.channels.loadError', 'Failed to load channels')))
+})
 
 async function loadGroups() {
   groupsLoading.value = true
@@ -1370,13 +1341,9 @@ async function loadAllChannelsForConflict() {
   }
 }
 
-let searchTimeout: ReturnType<typeof setTimeout>
-function handleSearch() {
-  clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadChannels()
-  }, 300)
+function handleFilterChange() {
+  pagination.page = 1
+  loadChannels()
 }
 
 function handlePageChange(page: number) {
@@ -1751,8 +1718,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  clearTimeout(searchTimeout)
-  abortController?.abort()
   document.removeEventListener('click', handleRuleAccountClickOutside)
   ruleAccountSearchRunner.clearAll()
   clearAllRuleAccountSearchState()

@@ -1,5 +1,9 @@
+import shared from './shared'
+import quota from '../quota'
+
 export default {
     accounts: {
+      ...shared.accounts,
       title: 'Account Management',
       description: 'Manage AI platform accounts and credentials',
       createAccount: 'Create Account',
@@ -82,10 +86,8 @@ export default {
       notes: 'Notes',
       notesPlaceholder: 'Enter notes',
       notesHint: 'Notes are optional',
-      allPlatforms: 'All Platforms',
       allTypes: 'All Types',
       allStatus: 'All Status',
-      allGroups: 'All Groups',
       ungroupedGroup: 'Ungrouped',
       oauthType: 'OAuth',
       setupToken: 'Setup Token',
@@ -241,33 +243,10 @@ export default {
       accountSchedulingThresholdOverrideValue: 'Account threshold percent',
       accountSchedulingThresholdOverrideDisabledHint:
         'Use 1-100. The account becomes temporarily unschedulable after reaching this usage percent; 100 disables it for this account.',
-      status: {
-        active: 'Active',
-        inactive: 'Inactive',
-        expired: 'Expired',
-        error: 'Error',
-        cooldown: 'Cooldown',
-        paused: 'Paused',
-        limited: 'Limited',
-        rateLimited: 'Rate Limited',
-        overloaded: 'Overloaded',
-        tempUnschedulable: 'Temp Unschedulable',
-        quotaExceeded: 'Quota Exceeded',
-        unschedulable: 'Unschedulable',
-        rateLimitedUntil: 'Rate limited and removed from scheduling. Auto resumes at {time}',
-        rateLimitedAutoResume: 'Auto resumes in {time}',
-        modelRateLimitedUntil: '{model} rate limited until {time}',
-        modelCreditOveragesUntil: '{model} using AI Credits until {time}',
-        creditsExhausted: 'Credits Exhausted',
-        creditsExhaustedUntil: 'AI Credits exhausted, expected recovery at {time}',
-        overloadedUntil: 'Overloaded until {time}',
-        viewTempUnschedDetails: 'View temp unschedulable details',
-        tempUnschedulableUntil: 'Resumes {time}'
-      },
       columns: {
         name: 'Name',
         id: 'Account ID',
-        platformType: 'Platform/Type',
+        platformType: shared.accounts.columns.platformType,
         platform: 'Platform',
         type: 'Type',
         capacity: 'Capacity',
@@ -407,14 +386,7 @@ export default {
       },
       allPrivacyModes: 'All Privacy States',
       privacyUnset: 'Unset',
-      privacyTrainingOff: 'Training data sharing disabled',
-      privacyCfBlocked: 'Blocked by Cloudflare, training may still be on',
-      privacyFailed: 'Failed to disable training',
-      privacyAntigravitySet: 'Telemetry and marketing emails disabled',
-      privacyAntigravityFailed: 'Privacy setting failed',
       setPrivacy: 'Set Privacy',
-      subscriptionAbnormal: 'Abnormal',
-      subscriptionExpires: 'Expires',
       // Capacity status tooltips
       capacity: {
         windowCost: {
@@ -558,7 +530,7 @@ export default {
         selectAllResults: 'Select all results ({count})',
         selectingAll: 'Selecting all results...',
         selectAllFailed: 'Failed to load all accounts. The previous selection was kept.',
-        clear: 'Clear selection',
+        clear: shared.accounts.bulkActions.clear,
         edit: 'Bulk Edit',
         delete: 'Bulk Delete',
         confirmDelete: 'Delete the selected {count} account(s)? This action cannot be undone.',
@@ -888,28 +860,6 @@ export default {
       mappingExists: 'Mapping for {model} already exists',
       wildcardOnlyAtEnd: 'Wildcard * can only be at the end',
       targetNoWildcard: 'Target model cannot contain wildcard *',
-      searchModels: 'Search models...',
-      noMatchingModels: 'No matching models',
-      fillRelatedModels: 'Sync latest supported models',
-      syncUpstreamModels: 'Sync upstream supported models',
-      syncUpstreamModelsLoading: 'Syncing upstream...',
-      syncUpstreamModelsSuccess: 'Synced {count} new model(s) from upstream ({total} upstream total)',
-      syncUpstreamModelsNoChanges: 'All {count} upstream model(s) are already in the whitelist',
-      syncUpstreamModelsEmpty: 'Upstream returned no models to sync',
-      syncUpstreamModelsFailed: 'Failed to sync upstream models',
-      syncUpstreamModelsError: 'Failed to sync upstream models: {message}',
-      syncUpstreamModelsMetadataIncomplete:
-        'Model IDs were synced, but no capability metadata could be updated.',
-      syncUpstreamModelsMetadataPartial:
-        'Some model capabilities were updated; remaining models are still incomplete.',
-      clearAllModels: 'Clear all models',
-      customModelName: 'Custom model name',
-      enterCustomModelName: 'Enter custom model name',
-      addModel: 'Add',
-      modelExists: 'Model already exists',
-      modelWildcardNotSupported: 'Wildcards are not supported in the model whitelist. Enter an exact model name.',
-      modelMappingConflict: 'A mapping already exists for {from} → {to}. Modify or remove it under Model Mapping before adding this whitelist model',
-      modelCount: '{count} models',
       poolMode: 'Pool Mode',
       poolModeHint: 'Enable when upstream is an account pool; errors won\'t mark local account status',
       poolModeInfo:
@@ -997,7 +947,7 @@ export default {
         unverifiable: 'Cannot be checked item by item',
         outOfScope: 'Outside this text catalog',
         compatibilityNotice: 'Requests are not blocked',
-        configuredFallback: 'No live upstream catalog was returned. The saved configuration was kept and fallback model IDs were not added.',
+        configuredFallback: shared.accounts.grokModelDiagnostics.configuredFallback,
         savedConfigOnly: 'Diagnostics reflect the saved configuration. Save your edits, then sync again.',
         refreshFailed: 'Unable to load the latest status',
         syncSavedConfig: 'Sync the upstream catalog for the saved configuration',
@@ -1226,7 +1176,6 @@ export default {
       affinityBufferInfinite: 'Unlimited',
       expired: 'Expired',
       proxy: 'Proxy',
-      noProxy: 'No Proxy',
       concurrency: 'Concurrency',
       loadFactor: 'Load Factor',
       loadFactorHint: 'Higher load factor increases scheduling frequency',
@@ -1287,7 +1236,6 @@ export default {
       bedrockApiKeyRequired: 'Please enter Bedrock API Key',
       bedrockApiKeyLeaveEmpty: 'Leave empty to keep current key',
       apiKeyIsRequired: 'API Key is required',
-      leaveEmptyToKeep: 'Leave empty to keep current key',
       // Upstream type
       upstream: {
         baseUrl: 'Upstream Base URL',
@@ -1834,8 +1782,8 @@ export default {
         quotaRefreshFailedUnknown: 'Refresh failed. Current quota is unknown.',
         quotaObservedAt: 'Quota observed: ',
         quotaObservationUnknown: 'Unknown (cached)',
-        estimatedTotalCost: 'Est. total ${cost}',
-        estimatedTotalCostTooltip: 'Estimated total cost at 100% utilization, based on current window cost and utilization'
+        estimatedTotalCost: quota.admin.accounts.usageWindow.estimatedTotalCost,
+        estimatedTotalCostTooltip: quota.admin.accounts.usageWindow.estimatedTotalCostTooltip
       },
       openaiReferral: {
         available: 'Invites left',

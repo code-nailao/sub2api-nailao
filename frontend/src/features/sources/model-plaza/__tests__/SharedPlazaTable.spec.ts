@@ -89,6 +89,89 @@ function groupedRows() {
 }
 
 describe('shared PlazaModelTable', () => {
+  it('waits for composition to finish, then clears only search and restores focus from the empty state', async () => {
+    const wrapper = mount(ModelPlaza, {
+      attachTo: document.body,
+      props: { initialScope: 'all', response: { description: '', groups: [group()] } }
+    })
+    await wrapper.get('[data-group-choice]').trigger('click')
+    await wrapper.get('[role="switch"]').setValue(false)
+    const input = wrapper.get<HTMLInputElement>('input[type="text"]')
+    input.element.focus()
+    await input.trigger('compositionstart')
+    // setValue also dispatches change, which commits composition in Vue.
+    input.element.value = '待选'
+    await input.trigger('input')
+    await input.trigger('keydown', { key: 'Escape', isComposing: true })
+    expect(input.element.value).toBe('待选')
+    expect(wrapper.find('tbody').exists()).toBe(true)
+    await input.trigger('compositionend')
+    expect(wrapper.text()).toContain('没有匹配的模型或工具')
+    await wrapper.get('p[role="status"] + button').trigger('click')
+    expect(input.element.value).toBe('')
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.get('[data-plaza-group-summary]').text()).toContain('Primary')
+    expect(wrapper.get('tbody').text()).not.toContain('官方')
+    await input.setValue('sample')
+    await input.trigger('keydown', { key: 'Escape' })
+    expect(input.element.value).toBe('')
+    await input.setValue('sample')
+    const clear = wrapper.get<HTMLButtonElement>('button[aria-label="清空搜索"]')
+    clear.element.focus()
+    await clear.trigger('click')
+    expect(document.activeElement).toBe(input.element)
+  })
+
+  it('navigates platform and scope choices without activating them or moving focus out of the set', async () => {
+    const wrapper = mount(ModelPlaza, {
+      attachTo: document.body,
+      props: {
+        initialScope: 'all', publicSettings: { key_recommended_group_ids: [1] },
+        response: { description: '', groups: [group(), group({
+          id: 2, platform: 'gemini', models: [model({ platform: 'gemini' })]
+        })] }
+      }
+    })
+    const buttons = wrapper.get('fieldset[aria-label="平台"]').findAll('button')
+    await buttons[0].trigger('keydown', { key: 'End' })
+    expect(document.activeElement).toBe(buttons[2].element)
+    expect(buttons[0].attributes('aria-pressed')).toBe('true')
+    await buttons[2].trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(buttons[0].element)
+    const [recommended, all] = wrapper.get('[role="group"][aria-label="分组范围"]').findAll('button')
+    await all.trigger('keydown', { key: 'Home' })
+    expect(document.activeElement).toBe(recommended.element)
+    expect(all.attributes('aria-pressed')).toBe('true')
+    await recommended.trigger('click')
+    expect(wrapper.find('[data-group-choice="2"]').exists()).toBe(false)
+  })
+
+  it('supports keyboard group selection and leaves focus on the surviving model row', async () => {
+    const wrapper = mount(ModelPlaza, {
+      attachTo: document.body,
+      props: { initialScope: 'all', response: { description: '', groups: [
+        group(), group({ id: 2, name: 'Secondary', rate_multiplier: 0.25 })
+      ] } }
+    })
+    const trigger = wrapper.get('summary')
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    const choices = wrapper.findAll('details button')
+    expect(document.activeElement).toBe(choices[0].element)
+    await choices[0].trigger('keydown', { key: 'End' })
+    expect(document.activeElement).toBe(choices[1].element)
+    await choices[1].trigger('keydown', { key: 'Escape' })
+    expect(document.activeElement).toBe(trigger.element)
+    expect(wrapper.get<HTMLDetailsElement>('details').element.open).toBe(false)
+    await trigger.trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(choices[1].element)
+    choices[1].element.dispatchEvent(new MouseEvent('click', { detail: 0, bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('summary').exists()).toBe(false)
+    expect(wrapper.get('[data-plaza-group-summary]').text()).toContain('Primary')
+    expect(document.activeElement).toBe(wrapper.get('tbody button[aria-label]').element)
+    expect(wrapper.emitted('copy-model')).toBeUndefined()
+  })
+
   it('keeps copy, price units and the active offering together when searching and changing groups', async () => {
     const name = `catalog/${'long-model-id-'.repeat(6)}preview`
     const models = [model({ name, pricing_currency: 'CREDIT' }), model({ name: 'unrelated' })]
@@ -244,7 +327,7 @@ describe('shared PlazaModelTable', () => {
     expect(cells[3].text()).toContain('官方 ¥0')
     expect(cells[3].text()).toContain('1h ¥8 · 12h ¥12')
     expect(cells[4].text()).not.toContain('官方')
-    expect(cells[1].get('[title="Reference basis"]').exists()).toBe(true)
+    expect(cells[1].find('[title="Reference basis"]').exists()).toBe(true)
   })
 
   it('keeps USD references explicitly USD next to CNY paid prices', () => {
@@ -387,6 +470,23 @@ describe('shared PlazaResults', () => {
 describe('Portal model plaza integration', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('hides the recommendation switch and shows the full catalog when the public IDs are empty', async () => {
+    const groups = [group(), group({ id: 2, name: 'Secondary', models: [model({ name: 'another-model' })] })]
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => ({ data: path === '/api/v1/model-plaza'
+        ? { groups }
+        : { key_recommended_group_ids: [], key_recommended_label: 'Starter picks' } }),
+    })))
+
+    const wrapper = mount(PricingPlaza)
+    await flushPromises()
+    expect(wrapper.find('[data-recommendation-controls] [role="group"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-group-choice]').map(button => button.attributes('data-group-choice'))).toEqual(['1', '2'])
+    expect(wrapper.text()).toContain('sample-model')
+    expect(wrapper.text()).toContain('another-model')
+  })
+
   it('shows selected group details independently of search results and hides them when selection is cleared', async () => {
     const selected = group({
       name: 'Full group name shown without truncation',
@@ -495,5 +595,13 @@ describe('Portal model plaza integration', () => {
     expect(wrapper.text()).not.toContain('sample-model')
     expect(wrapper.text()).toContain('¥0.75')
     expect(wrapper.findAll('table')).toHaveLength(1)
+    const example = wrapper.get('button[aria-expanded]')
+    await example.trigger('click')
+    expect(example.attributes('aria-expanded')).toBe('true')
+    await example.trigger('keydown', { key: 'Escape' })
+    expect(example.attributes('aria-expanded')).toBe('false')
+    await wrapper.get('button[aria-label="清空搜索"]').trigger('click')
+    expect(wrapper.text()).toContain('sample-model')
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

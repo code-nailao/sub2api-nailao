@@ -154,6 +154,23 @@ describe('AffiliateView', () => {
     expect(wrapper.get('code').text()).toBe(affiliateCode)
   })
 
+  it('keeps the invitee and their own rebate together in a single responsive row', async () => {
+    const email = 'test-invitee@example.invalid'
+    const username = 'long-display-name'.repeat(4)
+    getAffiliateDetail.mockResolvedValueOnce({ ...detail, invitees: [
+      { user_id: 2, email, username, total_rebate: 0, created_at: '2026-01-01T00:00:00Z' },
+    ] })
+    const wrapper = render()
+    await flushPromises()
+    const list = wrapper.get('table[aria-labelledby="invitees-title"]')
+    expect(list.findAll('th[scope="col"]')).toHaveLength(4)
+    const cells = list.get('tbody tr').findAll('td')
+    expect(cells[0].text()).toBe(email)
+    expect(cells[1].text()).toBe(username)
+    expect(cells[2].text()).toContain(formatCurrency(0))
+    expect(cells[3].text()).not.toBe('-')
+  })
+
   it('stacks long values and copy controls on mobile while retaining desktop rows', async () => {
     const wrapper = render()
     await flushPromises()
