@@ -7867,10 +7867,11 @@
       "path": "backend/internal/service/account_wallet_overview.go",
       "features": [
         "account_wallet_overview",
-        "wallet_channel_filters"
+        "wallet_channel_filters",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "7cd15bbece7dccd5c3cd2b97ed5f3188d4d56424b863d5c011c22dcfd4e42592",
-      "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses stable full site identities for candidates, independent display aliases and exact measured rates for wallet projections. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration."
+      "sha256": "e92b4d053ae461e95c42df2b594c5b5de6148d728e09fbd3abded85d1ecd7f61",
+      "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses stable full site identities for candidates, independent display aliases and exact measured rates for wallet projections. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Limits IP association warnings to unconfirmed same-address candidates and reports measured coverage, interruptions and eligible shorter windows without changing forecasts."
     },
     {
       "path": "backend/internal/service/account_wallet_overview_test.go",
@@ -7903,39 +7904,43 @@
       "features": [
         "account_wallet_overview",
         "wallet_channel_filters",
-        "wallet_group_view"
+        "wallet_group_view",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "510c0a42a2fa11e863eedb78ac7329767a1f717eadbb79614558efa8a7e7bb10",
-      "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Provides a full-width channel table with native metrics, debounced filters, stable single-line usage, fresh balance state and currency-aware sorting; stops polling after unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration."
+      "sha256": "7e5a5e0e882e466c12e75d4c1eb3f97a3e0f1149fc1262240847c98349aae79a",
+      "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Provides a full-width channel table with native metrics, debounced filters, stable single-line usage, fresh balance state and currency-aware sorting; stops polling after unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Shows measurement progress and the explicit page-wide automatic switch, preserving the active window on failure and filtering legacy IP warnings."
     },
     {
       "path": "frontend/src/features/sources/balances/overview.ts",
       "features": [
         "account_wallet_overview",
-        "wallet_channel_filters"
+        "wallet_channel_filters",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "e95033cdb7e60df3e8be030318d3db42bcfec845f6f9c5aa92472ad89a41f970",
-      "reason": "Client types and display helpers for the wallet overview, including operator-chosen shortfall targets and per-row severity. Adds group and schedulability fields, the display-name rename call and group ordering helpers. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses exact balance and measured-rate fractions for shortfalls, validates target bounds and adapts aged snapshots for the native balance cell. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration."
+      "sha256": "eda72d984f7eddfac2e9bdba4f931460076a4f71c4d36cfe39d3e1941757e99b",
+      "reason": "Client types and display helpers for the wallet overview, including operator-chosen shortfall targets and per-row severity. Adds group and schedulability fields, the display-name rename call and group ordering helpers. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses exact balance and measured-rate fractions for shortfalls, validates target bounds and adapts aged snapshots for the native balance cell. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Types optional sampling diagnostics and checks candidate IP membership across the complete wallet."
     },
     {
       "path": "frontend/src/i18n/locales/en/upstreamBalances.ts",
       "features": [
         "account_wallet_overview",
         "wallet_channel_filters",
-        "wallet_group_view"
+        "wallet_group_view",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "c685ac0d212286e461deac9f4cbc020d08a1c97f514f99c58b02f57d709d65bc",
-      "reason": "English copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration."
+      "sha256": "26bcca956d64128dc201ef7c2b6470de90e4be006116cb80029f8867acef0fff",
+      "reason": "English copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Localizes sampling thresholds, diagnostic reasons and the explicit page-wide automatic window action."
     },
     {
       "path": "frontend/src/i18n/locales/zh/upstreamBalances.ts",
       "features": [
         "account_wallet_overview",
         "wallet_channel_filters",
-        "wallet_group_view"
+        "wallet_group_view",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "0035f615fec67e99e3d99a94cd66db821f8fa197092de456894bf1b26ebaf9a7",
-      "reason": "Chinese copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration."
+      "sha256": "7e117f8077952997db4c4304c918a5df8e1d4a8c1c53512edd78bb554428ba42",
+      "reason": "Chinese copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Localizes sampling thresholds, diagnostic reasons and the explicit page-wide automatic window action."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/overview.spec.ts",
@@ -8192,19 +8197,21 @@
     {
       "path": "backend/internal/service/account_wallet_runway_test.go",
       "features": [
-        "upstream_wallet_overview"
+        "upstream_wallet_overview",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "def9864bb8dd980e34890f2db6b088b8becaf60cbe649d0179ac5fc122a650da",
-      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation."
+      "sha256": "950425b4e5ed3264018e2c95a1eada7bcb7e2bfd4a1219621b4096491d8e10f7",
+      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation. Checks measurement diagnostics, verified IP wallets, equivalent addresses and automatic window suggestions against the existing estimator."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/rename.spec.ts",
       "features": [
         "upstream_wallet_overview",
-        "wallet_channel_filters"
+        "wallet_channel_filters",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "215c0c27bb70efa44e4bcf680211aa582eb2658281694208d766210c8a012e12",
-      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation. Covers display-name interactions and prevents polling from restarting after an early unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration."
+      "sha256": "b856d8facc14d77c5fdaccaa18200c8c47e7063c3ad50e109c2f7fb7cf96bdfe",
+      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation. Covers display-name interactions and prevents polling from restarting after an early unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Exercises the overview table with filtered IP candidates, delayed window changes, successful and failed automatic switches and interrupted history."
     },
     {
       "path": "frontend/src/components/account/AccountUsageCell.vue",
