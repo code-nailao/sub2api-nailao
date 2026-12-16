@@ -2164,7 +2164,7 @@
       "features": [
         "user_dashboard_rollups"
       ],
-      "sha256": "2dc3e51faf8f924561c39b34a0d581d8087de9203279ad964a4c47e9a2c597c6",
+      "sha256": "b678eec16c98ebb949e0fbefe34d71ce76e3b70e29f3868151cea9385adb3caf",
       "reason": "Verifies recompute invalidation, transaction rollback and incremental cleanup in isolated PostgreSQL."
     },
     {
@@ -2172,7 +2172,7 @@
       "features": [
         "user_dashboard_rollups"
       ],
-      "sha256": "876ec30d8a546a8f31c28e7d7155dffff292766520c071a0de3ec97ce3c1d3a2",
+      "sha256": "4062630930d8d2c832d3119b5981e289f50901ed2228e9171e5d0a6eba5f7658",
       "reason": "Compares raw and published statistics, daily coverage, corrections, fallback and daylight saving boundaries on an isolated PostgreSQL instance."
     },
     {
@@ -5294,7 +5294,7 @@
       "sha256": "4ad9e75c80fef0be6e986e86f27cffb6b3a4af0c0466850f7846c3544f3a9736"
     },
     {
-      "path": "backend/migrations/283_sources_user_dashboard.sql",
+      "path": "backend/migrations/286_sources_user_dashboard.sql",
       "features": [
         "user_dashboard_rollups"
       ],

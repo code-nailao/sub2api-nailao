@@ -124,7 +124,7 @@ func TestSourcesUserDashboardPostgres(t *testing.T) {
 	legacy, err := reader.GetUserDashboardStats(ctx, 1)
 	require.NoError(t, err)
 
-	migration, err := migrations.FS.ReadFile("283_sources_user_dashboard.sql")
+	migration, err := migrations.FS.ReadFile("286_sources_user_dashboard.sql")
 	require.NoError(t, err)
 	execSQL(string(migration))
 	execSQL(string(migration))

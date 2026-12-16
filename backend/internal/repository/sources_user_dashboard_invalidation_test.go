@@ -54,7 +54,7 @@ func TestSourcesDashboardRecomputeAndRetention(t *testing.T) {
 	exec("INSERT INTO usage_logs(user_id,created_at,input_tokens) VALUES(1,$1,1),(1,$2,2),(1,$3,3)", first, second, third)
 	// Existing deployments may run a recompute before the new migration.
 	require.NoError(t, writer.RecomputeRange(ctx, first, second))
-	apply("283_sources_user_dashboard.sql")
+	apply("286_sources_user_dashboard.sql")
 	for h := first; h.Before(after); h = h.Add(time.Hour) {
 		require.NoError(t, writer.rebuildSourcesUserDashboardHour(ctx, h))
 	}
