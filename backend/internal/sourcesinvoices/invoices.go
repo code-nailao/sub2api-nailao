@@ -1,8 +1,10 @@
 package sourcesinvoices
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -60,16 +62,22 @@ func (h *Handler) apply(c *gin.Context, uid int64) (any, error) {
 const invoicePage = `WITH matches AS (
     SELECT i.id FROM sources_invoices i
     WHERE ($1::bigint=0 OR i.user_id=$1) AND ($2='' OR i.status=$2)
-        AND ($3='' OR strpos(lower(i.header->>'name'),lower($3))>0
-            OR strpos(lower(i.number),lower($3))>0 OR strpos(lower(i.email),lower($3))>0
-            OR i.id::text=$3 OR EXISTS (
+        AND ($3::bigint=0 OR i.id=$3)
+        AND ($4='' OR strpos(lower(i.header->>'name'),lower($4))>0
+            OR strpos(lower(i.number),lower($4))>0 OR strpos(lower(i.email),lower($4))>0
+            OR i.id::text=$4 OR EXISTS (
                 SELECT 1 FROM sources_invoice_orders l WHERE l.invoice_id=i.id
-                    AND strpos(lower(l.order_no),lower($3))>0))
+                    AND strpos(lower(l.order_no),lower($4))>0))
 ), page AS (
     SELECT i.id,i.header,i.amount_cents,
         ARRAY(SELECT order_id FROM sources_invoice_orders WHERE invoice_id=i.id ORDER BY order_id) AS order_ids,
-        i.status,i.email,i.note,i.reason,i.number,i.created_at
-    FROM (SELECT id FROM matches ORDER BY id DESC LIMIT $4 OFFSET $5) m
+        i.status,i.email,i.note,i.reason,i.number,i.created_at,
+        COALESCE((SELECT json_agg(json_build_object(
+            'id',f.id,'format',f.format,'size',f.size_bytes,'created_at',f.published_at)
+            ORDER BY f.format DESC)
+            FROM sources_invoice_attachments f WHERE f.invoice_id=i.id AND i.status='issued'
+            AND f.published_at IS NOT NULL AND f.replaced_at IS NULL), '[]'::json) AS attachments
+    FROM (SELECT id FROM matches ORDER BY id DESC LIMIT $5 OFFSET $6) m
     JOIN sources_invoices i ON i.id=m.id
 )
 SELECT json_build_object('items',COALESCE(json_agg(page ORDER BY id DESC),'[]'),
@@ -79,7 +87,15 @@ func (h *Handler) list(c *gin.Context, owner int64) (any, error) {
 	status := c.Query("status")
 	switch status {
 	case "", "pending", "issued", "rejected":
-		return h.page(c, invoicePage, owner, status)
+		var id int64
+		if raw, ok := c.GetQuery("invoice_id"); ok {
+			var err error
+			id, err = strconv.ParseInt(raw, 10, 64)
+			if err != nil || id <= 0 {
+				return nil, errInput
+			}
+		}
+		return h.page(c, invoicePage, owner, status, id)
 	default:
 		return nil, errInput
 	}
@@ -125,33 +141,39 @@ func (h *Handler) review(c *gin.Context, adminID int64) (any, error) {
 		if status != "pending" {
 			return errReviewed
 		}
-		if d.Status == "issued" {
-			var ids pq.Int64Array
-			if err := tx.QueryRowContext(ctx, `SELECT array_agg(order_id) FROM sources_invoice_orders
-                WHERE invoice_id=$1`, id).Scan(&ids); err != nil {
-				return err
-			}
-			b, err := splitOrders(ids)
-			if err != nil {
-				return errUnavailable
-			}
-			items, err := b.validate(ctx, tx, uid, id)
-			if err != nil {
-				return err
-			}
-			if items.total != total {
-				return errUnavailable
-			}
-		} else {
-			// A refund or changed source must never prevent releasing a pending claim.
-			if _, err := tx.ExecContext(ctx, `UPDATE sources_invoice_orders SET released_at=now()
-                WHERE invoice_id=$1 AND released_at IS NULL`, id); err != nil {
-				return err
-			}
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE sources_invoices
-            SET status=$2,number=$3,reason=$4,reviewed_at=now(),reviewed_by=$5 WHERE id=$1`,
-			id, d.Status, d.Number, d.Reason, adminID)
-		return err
+		return finishReview(ctx, tx, id, uid, total, adminID, d)
 	})
+}
+
+// Both manual registration and file delivery must claim the same invoice row
+// and revalidate the original orders before issuing.
+func finishReview(ctx context.Context, tx *sql.Tx, id, uid, total, adminID int64, d decision) error {
+	if d.Status == "issued" {
+		var ids pq.Int64Array
+		if err := tx.QueryRowContext(ctx, `SELECT array_agg(order_id) FROM sources_invoice_orders
+                WHERE invoice_id=$1`, id).Scan(&ids); err != nil {
+			return err
+		}
+		b, err := splitOrders(ids)
+		if err != nil {
+			return errUnavailable
+		}
+		items, err := b.validate(ctx, tx, uid, id)
+		if err != nil {
+			return err
+		}
+		if items.total != total {
+			return errUnavailable
+		}
+	} else {
+		// A refund or changed source must never prevent releasing a pending claim.
+		if _, err := tx.ExecContext(ctx, `UPDATE sources_invoice_orders SET released_at=now()
+                WHERE invoice_id=$1 AND released_at IS NULL`, id); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE sources_invoices
+            SET status=$2,number=$3,reason=$4,reviewed_at=now(),reviewed_by=$5 WHERE id=$1`,
+		id, d.Status, d.Number, d.Reason, adminID)
+	return err
 }

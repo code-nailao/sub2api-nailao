@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { nextTick } from 'vue'
-import type { Header, Invoice, Order } from '@/api/invoices'
+import type { Header, Invoice, InvoiceAttachment, Order } from '@/api/invoices'
 import Select from '@/components/common/Select.vue'
 import InvoicesView from './InvoicesView.vue'
 import { money } from './useInvoicePage'
@@ -117,7 +117,7 @@ describe('Invoice orders', () => {
     await flushPromises()
     expect(client.post).toHaveBeenCalledWith('/invoices', {
       order_ids: [3, -3], header_id: 2, email: other.email, note: 'test'
-    })
+    }, { _retry: true })
     expect(client.get.mock.calls.filter(([path]) => path === '/invoices/orders')).toHaveLength(2)
     expect(wrapper.findAll('.iv-selected')).toHaveLength(0)
   })
@@ -184,7 +184,7 @@ describe('Invoice orders', () => {
     client.post.mockResolvedValueOnce({ data: header })
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(client.post).toHaveBeenCalledWith('/invoices/headers', { ...header, id: 0 })
+    expect(client.post).toHaveBeenCalledWith('/invoices/headers', { ...header, id: 0 }, { _retry: true })
     expect(app.showError).not.toHaveBeenCalled()
     expect(wrapper.get('#invoice-preview input[type="email"]').element).toHaveProperty('value', header.email)
     const form = wrapper.get('#invoice-preview')
@@ -217,7 +217,7 @@ describe('Invoice profiles', () => {
     await wrapper.get('#invoice-name').setValue('  测试丙  ')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(client.put).toHaveBeenCalledWith('/invoices/headers/2', { ...other, name: '测试丙' })
+    expect(client.put).toHaveBeenCalledWith('/invoices/headers/2', { ...other, name: '测试丙' }, { _retry: true })
     expect(router.currentRoute.value.path).toBe('/invoices/headers')
   })
 
@@ -225,17 +225,26 @@ describe('Invoice profiles', () => {
     await render('/invoices/headers')
     await wrapper.get('.iv-header-row .iv-link').trigger('click')
     await flushPromises()
-    expect(client.put).toHaveBeenCalledWith('/invoices/headers/2', { ...other, is_default: true })
+    expect(client.put).toHaveBeenCalledWith('/invoices/headers/2', { ...other, is_default: true }, { _retry: true })
     await wrapper.get('.iv-header-row .text-error').trigger('click')
     expect(client.delete).not.toHaveBeenCalled()
     await wrapper.get('.btn-danger').trigger('click')
     await flushPromises()
-    expect(client.delete).toHaveBeenCalledWith('/invoices/headers/1')
+    expect(client.delete).toHaveBeenCalledWith('/invoices/headers/1', { _retry: true })
     expect(client.get).toHaveBeenCalledTimes(3)
   })
 })
 
 describe('Invoice history and offline review', () => {
+  it('opens the exact invoice linked by a notification and consumes only that parameter', async () => {
+    const router = await render('/invoices/records?invoice=5&from=alerts')
+    expect(client.get).toHaveBeenCalledWith('/invoices', {
+      params: { invoice_id: 5, page_size: 1 }, signal: expect.any(AbortSignal)
+    })
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(router.currentRoute.value.query).toEqual({ from: 'alerts' })
+  })
+
   it('keeps user records read-only', async () => {
     await render('/invoices/records', 'en')
     expect(client.get).toHaveBeenCalledWith('/invoices', { params: { page: 1, page_size: 20, q: '', status: '' } })
@@ -263,7 +272,239 @@ describe('Invoice history and offline review', () => {
     await flushPromises()
     expect(client.patch).toHaveBeenCalledWith('/admin/invoices/5', {
       status, number: status === 'issued' ? 'TEST' : '', reason: status === 'rejected' ? 'reason' : ''
-    })
+    }, { _retry: true })
     expect(client.get).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Invoice files', () => {
+  const pdf = new File(['%PDF-1.7'], 'draft.PDF', { type: 'application/pdf' })
+  const xml = new File(['<Invoice/>'], 'draft.xml', { type: 'application/xml' })
+  const ofd = new File(['PK\x03\x04'], 'draft.ofd', { type: 'application/octet-stream' })
+  const attachments: InvoiceAttachment[] = [
+    { id: 10, format: 'xml', created_at: invoice.created_at, size: xml.size },
+    { id: 2, format: 'pdf', created_at: invoice.created_at, size: pdf.size }
+  ]
+  const issued: Invoice = { ...invoice, number: '001', status: 'issued', attachments }
+  const adminPath = '/admin/orders/invoices'
+  const userPath = '/invoices/records'
+  const submit = () => wrapper.get('#invoice-decision').trigger('submit')
+  const drop = (...files: File[]) => wrapper.get('.iv-drop').trigger('drop', { dataTransfer: { files } })
+  const pick = async (...files: File[]) => {
+    const input = wrapper.get('input[type=file]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: files })
+    await input.trigger('change')
+  }
+  async function review(row = invoice, locale = 'zh') {
+    client.post.mockResolvedValue({ data: { status: 'issued' } })
+    client.get.mockResolvedValueOnce(page([row]))
+    await render(adminPath, locale)
+    await wrapper.get('tbody .iv-link').trigger('click')
+  }
+
+  it('combines number and repeated files in one write, preserving the upload controls across edits', async () => {
+    await review()
+    const rows = () => wrapper.findAll('.iv-file-row, .iv-drop, .iv-submit').map(entry => entry.element)
+    const initial = rows()
+    const primary = wrapper.get('.iv-submit')
+    expect(primary.text()).toBe('仅登记号码')
+    await pick(pdf, xml)
+    expect(primary.text()).toBe('上传并确认开具')
+    await submit()
+    expect(client.post).not.toHaveBeenCalled()
+    await wrapper.get('#invoice-decision input[type=text]').setValue(' 001 ')
+    await wrapper.get('.iv-remove-file').trigger('click')
+    expect(wrapper.get('.iv-files').text()).not.toContain(pdf.name)
+    await drop(pdf, ofd)
+    expect(rows().map((el, i) => el === initial[i])).toEqual(initial.map(() => true))
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect(wrapper.findAll('.iv-remove-file')).toHaveLength(3)
+    expect(primary.attributes('disabled')).toBeUndefined()
+    let finish!: () => void
+    client.post.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ data: { status: 'issued' } }) }))
+    await Promise.all([submit(), submit()])
+    expect(rows().map((el, i) => el === initial[i])).toEqual(initial.map(() => true))
+    expect(primary.text()).toBe('上传中…')
+    expect(wrapper.get('.iv-drop').attributes('disabled')).toBeDefined()
+    expect(client.patch).not.toHaveBeenCalled()
+    expect(client.post).toHaveBeenCalledOnce()
+    const [url, data, config] = client.post.mock.calls[0]
+    expect(url).toBe('/admin/invoices/5/attachments')
+    expect(config).toMatchObject({
+      _retry: true, headers: { 'Content-Type': 'multipart/form-data' },
+      adapter: 'fetch', fetchOptions: { mode: 'same-origin', redirect: 'error' }
+    })
+    expect(data).toBeInstanceOf(FormData)
+    expect(data.get('number')).toBe('001')
+    expect(data.get('revision')).toBe('')
+    expect(data.getAll('files')).toEqual([xml, pdf, ofd])
+    finish()
+    await flushPromises()
+    expect(client.get).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  })
+
+  it('rejects invalid selections atomically and prevents accidental number-only submission', async () => {
+    await review()
+    await wrapper.get('#invoice-decision input[type=text]').setValue('001')
+    await drop(pdf, new File(['text'], 'draft.txt'))
+    expect(wrapper.get('[role=alert]').text()).toContain('仅支持')
+    expect(wrapper.find('.iv-remove-file').exists()).toBe(false)
+    await submit()
+    expect(client.patch).not.toHaveBeenCalled()
+    await pick(new File([], 'empty.xml'))
+    expect(wrapper.get('[role=alert]').text()).toContain('不能为空')
+    const limit = 10 * 1024 * 1024
+    await drop(new File([new Uint8Array(limit + 1)], 'large.pdf'))
+    expect(wrapper.get('[role=alert]').text()).toContain('10 MiB')
+    await drop(new File([new Uint8Array(limit)], 'limit.pdf'))
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    await pick(pdf)
+    expect(wrapper.get('[role=alert]').text()).toContain('每种格式')
+    expect(wrapper.text()).toContain('limit.pdf')
+    await drop(xml, ofd, pdf)
+    expect(wrapper.get('[role=alert]').text()).toContain('最多选择')
+    await wrapper.get('.iv-remove-file').trigger('click')
+    expect(wrapper.get('.iv-submit').text()).toBe('仅登记号码')
+    expect(client.post).not.toHaveBeenCalled()
+  })
+
+  it('keeps the number immutable and requires fresh confirmation for changed replacements', async () => {
+    await review(issued)
+    expect(wrapper.find('#invoice-decision input[type=text]').exists()).toBe(false)
+    expect(wrapper.get('.iv-submit').attributes('disabled')).toBeDefined()
+    await drop(ofd)
+    expect(wrapper.find('[type=checkbox]').exists()).toBe(false)
+    expect(wrapper.get('.iv-submit').attributes('disabled')).toBeUndefined()
+    await pick(pdf)
+    expect(wrapper.text()).toContain('确认替换已有的 PDF')
+    await submit()
+    expect(client.post).not.toHaveBeenCalled()
+    await wrapper.get('[type=checkbox]').setValue(true)
+    await wrapper.get('.iv-remove-file').trigger('click')
+    expect(wrapper.findAll('.iv-files .iv-download')).toHaveLength(2)
+    await pick(pdf)
+    expect(wrapper.get('[type=checkbox]').element).toHaveProperty('checked', false)
+    await wrapper.get('[type=checkbox]').setValue(true)
+    await submit()
+    await flushPromises()
+    const form: FormData = client.post.mock.calls[0][1]
+    expect(form.get('number')).toBe(issued.number)
+    expect(form.get('revision')).toBe('2,10')
+    expect(form.getAll('files')).toEqual([ofd, pdf])
+    expect(attachments.map(file => file.id)).toEqual([10, 2])
+    expect(client.patch).not.toHaveBeenCalled()
+  })
+
+  it('can add a first file to a number-only invoice without changing status', async () => {
+    await review({ ...issued, attachments: undefined }, 'en')
+    expect(wrapper.text()).toContain('No files')
+    await pick(xml)
+    await submit()
+    await flushPromises()
+    const form: FormData = client.post.mock.calls[0][1]
+    expect(form.get('number')).toBe(issued.number)
+    expect(form.get('revision')).toBe('')
+    expect(form.getAll('files')).toEqual([xml])
+    expect(client.patch).not.toHaveBeenCalled()
+  })
+
+  it('preserves the draft on failure, never replays, and blocks stale writes on conflict', async () => {
+    await review(issued)
+    client.post.mockRejectedValueOnce({ status: 0 }).mockRejectedValueOnce({ status: 409 })
+    await drop(ofd)
+    await submit()
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('上传结果')
+    expect(wrapper.text()).toContain(ofd.name)
+    expect(client.post).toHaveBeenCalledOnce()
+    await submit()
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('发票状态已变')
+    await submit()
+    expect(client.post).toHaveBeenCalledTimes(2)
+    await wrapper.get('.modal-footer .btn-secondary').trigger('click')
+    await flushPromises()
+    expect(client.get).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    [400, '文件完整'], [413, '文件完整'], [401, '登录已过期'], [503, '文件服务暂不可用']
+  ] as const)('reports upload failure %s without discarding the selection', async (status, hint) => {
+    await review(issued)
+    client.post.mockRejectedValueOnce({ status })
+    await drop(ofd)
+    await submit()
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain(hint)
+    expect(wrapper.text()).toContain(ofd.name)
+    expect(client.post).toHaveBeenCalledOnce()
+  })
+
+  it('does not upload a draft when rejecting an application', async () => {
+    await review()
+    await drop(pdf)
+    await wrapper.get('.modal-footer .btn-secondary').trigger('click')
+    await wrapper.get('textarea').setValue('reason')
+    await submit()
+    await flushPromises()
+    expect(client.post).not.toHaveBeenCalled()
+    expect(client.patch).toHaveBeenCalledWith('/admin/invoices/5', {
+      status: 'rejected', number: '', reason: 'reason'
+    }, { _retry: true })
+  })
+
+  it('explains number-only records and never exposes admin controls in user history', async () => {
+    client.get.mockResolvedValueOnce(page([{ ...issued, attachments: undefined }]))
+    await render(userPath)
+    expect(wrapper.text()).toContain('暂无附件')
+    await wrapper.get('tbody .iv-link').trigger('click')
+    expect(wrapper.text()).toContain('尚未上传原件')
+    expect(wrapper.find('.iv-download, input[type=file], #invoice-decision').exists()).toBe(false)
+  })
+
+  it('downloads PDF first from the list, then any format from read-only details', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const create = vi.fn(() => 'blob:invoice')
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = create
+      static revokeObjectURL = vi.fn()
+    })
+    try {
+      const binaryPDF = new Blob([pdf], { type: 'application/octet-stream' })
+      const binaryXML = new Blob([xml], { type: 'application/octet-stream' })
+      client.get.mockResolvedValueOnce(page([issued]))
+        .mockResolvedValueOnce({ data: binaryPDF }).mockResolvedValueOnce({ data: binaryXML })
+      await render(userPath, 'en')
+      const shortcut = wrapper.get('.iv-quick')
+      expect(shortcut.text()).toBe('PDF')
+      await Promise.all([shortcut.trigger('click'), shortcut.trigger('click')])
+      await vi.waitFor(() => expect(click).toHaveBeenCalledOnce())
+      expect(client.get).toHaveBeenLastCalledWith('/invoices/5/attachments/2', expect.objectContaining({
+        responseType: 'blob', headers: { Accept: 'application/octet-stream' },
+        adapter: 'fetch', fetchOptions: expect.objectContaining({ mode: 'same-origin', redirect: 'error' })
+      }))
+      expect(create).toHaveBeenCalledWith(binaryPDF)
+      expect(click.mock.instances[0]).toHaveProperty('download', 'invoice-5.pdf')
+      await wrapper.get('tbody .iv-link').trigger('click')
+      expect(wrapper.findAll('.iv-files .iv-download')).toHaveLength(2)
+      expect(wrapper.find('input[type=file]').exists()).toBe(false)
+      await wrapper.get('[aria-label="Download XML original"]').trigger('click')
+      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(2))
+      expect(client.get).toHaveBeenLastCalledWith('/invoices/5/attachments/10', expect.anything())
+      expect(create).toHaveBeenLastCalledWith(binaryXML)
+    } finally {
+      click.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('uses the admin download route and surfaces invalid responses as errors', async () => {
+    await review(issued)
+    client.get.mockResolvedValueOnce({ data: new Blob(['<html />'], { type: 'text/html' }) })
+    await wrapper.get('.iv-files .iv-download').trigger('click')
+    await flushPromises()
+    expect(client.get).toHaveBeenLastCalledWith('/admin/invoices/5/attachments/2', expect.objectContaining({ responseType: 'blob' }))
+    expect(app.showError).toHaveBeenCalledWith(expect.stringContaining('无法下载'))
   })
 })

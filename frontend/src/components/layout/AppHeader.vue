@@ -71,10 +71,12 @@
             <button
               ref="accountTrigger"
               type="button"
-              class="account-trigger flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
+              class="account-trigger flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-gray-100 motion-reduce:transition-none dark:hover:bg-dark-800"
               :aria-expanded="dropdownOpen"
               :title="canAccessPersonal ? displayName : undefined"
               @click="toggleDropdown"
+              @keydown.down.prevent="focusAccountAction(false)"
+              @keydown.up.prevent="focusAccountAction(true)"
               :aria-label="t('common.userMenu')"
             >
               <div class="account-avatar flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium text-white shadow-sm">
@@ -101,8 +103,8 @@
 
             <!-- Dropdown Menu -->
             <transition name="dropdown">
-              <div v-if="dropdownOpen" class="account-popover dropdown w-64 max-w-[calc(100vw-1rem)] overflow-y-auto break-words"
-                :class="canAccessPersonal ? 'bottom-full left-0 mb-2' : 'right-0 mt-2'">
+              <AccountMenu v-if="dropdownOpen" ref="accountMenu" :desktop="desktop"
+                :class="canAccessPersonal ? 'bottom-full left-0 mb-2' : 'right-0 top-full mt-2'">
                 <!-- User Info -->
                 <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
                   <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -136,68 +138,57 @@
                   </router-link>
                 </div>
 
-                <SidebarThemePicker />
-                <LocaleSwitcher inline />
-
-                <!-- Contact Support (only show if configured) -->
-                <div
-                  v-if="contactInfo"
-                  class="border-t border-gray-100 px-4 py-2.5 dark:border-dark-700"
-                >
-                  <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                    <svg
-                      class="h-3.5 w-3.5 flex-shrink-0"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      stroke-width="1.5"
-                    >
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155"
-                      />
-                    </svg>
-                    <span>{{ t('common.contactSupport') }}:</span>
-                    <span class="min-w-0 font-medium text-gray-700 dark:text-gray-300">{{
-                      contactInfo
-                    }}</span>
+                <template #footer>
+                  <div v-if="docUrl" class="border-t border-gray-100 py-1 dark:border-dark-700">
+                    <a :href="docUrl" target="_blank" rel="noopener noreferrer" class="dropdown-item" @click="closeAccountMenu">
+                      <Icon name="book" size="sm" aria-hidden="true" />
+                      {{ t('nav.docs') }}
+                    </a>
                   </div>
-                </div>
-
-                <div v-if="showOnboardingButton" class="border-t border-gray-100 py-1 dark:border-dark-700">
-                  <button @click="handleReplayGuide" class="dropdown-item w-full">
-                    <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                      <path
-                        d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 14a1 1 0 110 2 1 1 0 010-2zm1.07-7.75c0-.6-.49-1.25-1.32-1.25-.7 0-1.22.4-1.43 1.02a1 1 0 11-1.9-.62A3.41 3.41 0 0111.8 5c2.02 0 3.25 1.4 3.25 2.9 0 2-1.83 2.55-2.43 3.12-.43.4-.47.75-.47 1.23a1 1 0 01-2 0c0-1 .16-1.82 1.1-2.7.69-.64 1.82-1.05 1.82-2.06z"
-                      />
-                    </svg>
-                    {{ $t('onboarding.restartTour') }}
-                  </button>
-                </div>
-
-                <div class="border-t border-gray-100 py-1 dark:border-dark-700">
-                  <button
-                    @click="handleLogout"
-                    class="dropdown-item w-full text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                  <!-- Contact Support (only show if configured) -->
+                  <div
+                    v-if="contactInfo"
+                    class="border-t border-gray-100 px-4 py-2.5 dark:border-dark-700"
                   >
-                    <svg
-                      class="h-4 w-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      stroke-width="1.5"
+                    <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                      <Icon name="chat" size="sm" class="shrink-0" aria-hidden="true" />
+                      <span class="shrink-0">{{ t('common.contactSupport') }}</span>
+                      <span class="min-w-0 font-medium text-gray-700 dark:text-gray-300">{{
+                        contactInfo
+                      }}</span>
+                    </div>
+                  </div>
+
+                  <div v-if="showOnboardingButton" class="border-t border-gray-100 py-1 dark:border-dark-700">
+                    <button @click="handleReplayGuide" class="dropdown-item w-full">
+                      <Icon name="questionCircle" size="sm" aria-hidden="true" />
+                      {{ $t('onboarding.restartTour') }}
+                    </button>
+                  </div>
+
+                  <div class="border-t border-gray-100 py-1 dark:border-dark-700">
+                    <button
+                      @click="handleLogout"
+                      class="dropdown-item w-full text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
                     >
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"
-                      />
-                    </svg>
-                    {{ t('nav.logout') }}
-                  </button>
-                </div>
-              </div>
+                      <svg
+                        class="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"
+                        />
+                      </svg>
+                      {{ t('nav.logout') }}
+                    </button>
+                  </div>
+                </template>
+              </AccountMenu>
             </transition>
           </div>
         </Teleport>
@@ -214,9 +205,8 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { formatHeaderMoney } from '@/features/sources/console/navigation'
-import SidebarThemePicker from '@/features/sources/SidebarThemePicker.vue'
+import AccountMenu from '@/features/sources/console/AccountMenu.vue'
 import ConsoleHeaderActions from '@/features/sources/console/ConsoleHeaderActions.vue'
-import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
@@ -245,6 +235,7 @@ const canRecharge = computed(() =>
 )
 const menuTrigger = ref<HTMLButtonElement | null>(null)
 const accountTrigger = ref<HTMLButtonElement | null>(null)
+const accountMenu = ref<InstanceType<typeof AccountMenu> | null>(null)
 const dropdownOpen = ref(false)
 watch([desktop, canAccessPersonal, sidebarExpanded, () => user.value?.id, () => route.fullPath], closeDropdown)
 watch(() => appStore.mobileOpen, open => {
@@ -325,6 +316,13 @@ async function toggleMobileSidebar() {
 
 function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value
+  if (dropdownOpen.value) accountTrigger.value?.focus({ preventScroll: true })
+}
+
+async function focusAccountAction(last: boolean) {
+  dropdownOpen.value = true
+  await nextTick()
+  accountMenu.value?.focusAction(last)
 }
 
 function closeDropdown() {
@@ -339,6 +337,8 @@ function closeAccountMenu() {
 function dismissDropdown(event: KeyboardEvent) {
   if (!dropdownOpen.value) return
   event.stopPropagation()
+  event.preventDefault()
+  if (accountMenu.value?.back()) return
   closeDropdown()
   accountTrigger.value?.focus({ preventScroll: true })
 }
@@ -364,7 +364,7 @@ function handleReplayGuide() {
 }
 
 function handleClickOutside(event: MouseEvent) {
-  if (dropdownRef.value && !dropdownRef.value.contains(event.target as Node)) {
+  if (dropdownRef.value && !event.composedPath().includes(dropdownRef.value)) {
     closeDropdown()
   }
 }
@@ -379,14 +379,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.dropdown-enter-active,
-.dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.dropdown-enter-from,
-.dropdown-leave-to {
-  opacity: 0;
-  transform: scale(0.95) translateY(-4px);
+.dropdown-leave-active { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .dropdown-enter-active, .dropdown-leave-active { transition: opacity 120ms ease; }
+  .dropdown-enter-from, .dropdown-leave-to { opacity: 0; }
 }
 </style>

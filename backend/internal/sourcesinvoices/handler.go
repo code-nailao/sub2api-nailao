@@ -23,7 +23,10 @@ import (
 	"github.com/lib/pq"
 )
 
-type Handler struct{ db *sql.DB }
+type Handler struct {
+	db      *sql.DB
+	storage invoiceStorage
+}
 
 func New(db *sql.DB) *Handler { return &Handler{db: db} }
 
@@ -35,6 +38,7 @@ func (h *Handler) Register(user, admin *gin.RouterGroup) {
 		g.PUT("/headers/:id", handle(false, h.saveHeader))
 		g.DELETE("/headers/:id", handle(false, h.deleteHeader))
 		g.GET("/orders", handle(false, h.orders))
+		g.GET("/:id/attachments/:fileId", handle(false, h.download(false)))
 		g.POST("", handle(false, h.apply))
 		g.GET("", handle(false, h.list))
 	}
@@ -42,6 +46,8 @@ func (h *Handler) Register(user, admin *gin.RouterGroup) {
 		g := admin.Group("/invoices")
 		g.GET("", handle(true, func(c *gin.Context, _ int64) (any, error) { return h.list(c, 0) }))
 		g.PATCH("/:id", handle(true, h.review))
+		g.POST("/:id/attachments", handle(true, h.upload))
+		g.GET("/:id/attachments/:fileId", handle(true, h.download(true)))
 	}
 }
 
@@ -71,7 +77,15 @@ func handle(admin bool, fn action) gin.HandlerFunc {
 		var pg *pq.Error
 		switch {
 		case err == nil:
-			response.Success(c, data)
+			if !c.Writer.Written() {
+				response.Success(c, data)
+			}
+		case err == errAttachment || err == errAttachmentTooLarge:
+			response.BadRequest(c, err.Error())
+		case err == errStorage:
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, err.Error(), "INVOICE_STORAGE_UNAVAILABLE", nil)
+		case err == errFileVersion:
+			response.Error(c, http.StatusConflict, err.Error())
 		case err == errInput:
 			response.BadRequest(c, errInput.Error())
 		case err == errUnavailable || err == errReviewed:

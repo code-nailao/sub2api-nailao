@@ -246,6 +246,8 @@ export default {
     imageTaskReview: 'Image Exceptions',
     appearance: 'Appearance',
     language: 'Language',
+    accountLanguage: 'Language / 语言',
+    displayMode: 'Display mode',
     appearanceLight: 'Light',
     appearanceDark: 'Dark',
     appearanceSystem: 'System',

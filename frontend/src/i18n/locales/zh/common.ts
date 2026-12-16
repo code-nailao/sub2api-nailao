@@ -246,6 +246,8 @@ export default {
     imageTaskReview: '图片异常处理',
     appearance: '外观',
     language: '语言',
+    accountLanguage: '语言 / Language',
+    displayMode: '显示模式',
     appearanceLight: '浅色',
     appearanceDark: '深色',
     appearanceSystem: '跟随系统',

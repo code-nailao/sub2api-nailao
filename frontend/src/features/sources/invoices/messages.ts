@@ -5,7 +5,7 @@ const zh = {
   help: '开票说明', eligibility: '哪些订单可以开票？', combine: '如何合并开票？', progress: '如何查看进度？',
   eligibilityText: '人民币充值按实收金额开票，U 充值和管理员加款按当时到账金额减去赠送计算。赠送额度不参与开票，退款中、已退款或已申请的订单不可重复申请。',
   combineText: '同币种订单每次最多可合并 100 笔。全选仅作用于当前页，搜索和翻页会保留已选订单。',
-  progressText: '在开票记录中查看处理进度、发票号码或驳回原因。申请被驳回后，可修改资料并重新选择可开票订单。',
+  progressText: '在开票记录中查看进度、票号或驳回原因。已上传的发票可直接下载，在详情中可选其他格式。申请被驳回后，可修改资料并重新选择可开票订单。',
   hint: '按实收金额开票，赠送额度不计入。', all: '全部订单', eligible: '仅可开票', available: '可开票',
   orderSearch: '搜索订单号', recordSearch: '搜索申请单号、抬头或订单号', refresh: '刷新', retry: '重试',
   loadError: '加载失败，请重试', saveError: '操作未完成，请刷新后核对状态', noOrders: '暂无符合条件的订单',
@@ -26,8 +26,20 @@ const zh = {
   tooLong: '最多可填写 {count} 个字符', limit: '每次最多可合并 100 笔订单',
   allRecords: '全部记录', noRecords: '暂无开票记录', requestNo: '申请单号 / 时间', actions: '操作',
   details: '详情', detailTitle: '申请详情', process: '处理', created: '申请时间', orderIds: '订单 ID',
-  number: '发票号码', reason: '驳回原因', confirmIssued: '确认已开具', reject: '驳回申请', confirmReject: '确认驳回',
-  offline: '请在线下开具发票并核对票号后再确认。此操作仅更新申请状态。', updated: '申请状态已更新'
+  number: '发票号码', reason: '驳回原因', reject: '驳回申请', confirmReject: '确认驳回',
+  offline: '请核对线下开具的票号。仅登记号码也会标记为已开具，可稍后补传文件。', updated: '申请状态已更新',
+  originals: '发票原件', manageFiles: '管理附件', download: '下载', downloadFormat: '下载 {format} 原件',
+  noFiles: '暂无附件', numberOnlyHint: '已登记发票号码，尚未上传原件。文件上传后可在此下载。',
+  pickFiles: '点击选择或拖入文件', fileRules: 'PDF、OFD、XML 各限 1 份，每份不超过 10 MiB',
+  notSelected: '未选择', removeFile: '移除待上传的 {format}', replacing: '将替换', dismiss: '知道了',
+  confirmReplace: '确认替换已有的 {formats} 原件，其他格式保留。', keepFiles: '可补传缺少的格式，上传同格式文件将替换原件。',
+  numberOnly: '仅登记号码', issueWithFiles: '上传并确认开具', addFiles: '补传附件', replaceFiles: '上传并替换',
+  uploading: '上传中…', uploaded: '发票原件已上传', fileCount: '最多选择 3 份文件。',
+  fileType: '仅支持 PDF、OFD 和 XML 文件。', fileSize: '文件不能为空，每份不能超过 10 MiB。',
+  duplicateFormat: '每种格式限 1 份，请先移除重复的文件。',
+  uploadError: '未能确认上传结果，请刷新核对后再操作。', conflict: '票号冲突或发票状态已变。关闭后将刷新列表，请重新核对。',
+  invalidFiles: '上传失败，请核对票号、文件格式和大小，并确认文件完整。', sessionExpired: '登录已过期，请重新登录后核对发票状态。',
+  fileUnavailable: '文件服务暂不可用，请稍后再试。', downloadError: '无法下载发票原件，请刷新后重试。'
 }
 
 const en: typeof zh = {
@@ -35,7 +47,7 @@ const en: typeof zh = {
   help: 'Invoice guide', eligibility: 'Which orders qualify?', combine: 'How do I combine orders?', progress: 'Where can I track a request?',
   eligibilityText: 'CNY payments use the amount received. U and manual deposits use the original posted credit less any bonus. Bonus credit, refunds, pending refunds and duplicate requests are excluded.',
   combineText: 'Combine up to 100 orders in one currency. Select all applies to this page. Selections persist across searches and pages.',
-  progressText: 'Check History for the status, invoice number or rejection reason. After rejection, correct your details and select eligible orders again.',
+  progressText: 'Check History for status, invoice number or rejection reason. Download the invoice there or open Details for all formats. After rejection, correct your details and select eligible orders again.',
   hint: 'Only payments count. Bonus credit is excluded.', all: 'All orders', eligible: 'Eligible only', available: 'Eligible',
   orderSearch: 'Search order number', recordSearch: 'Request, profile or order', refresh: 'Refresh', retry: 'Retry',
   loadError: 'Could not load data', saveError: 'Could not confirm the change. Refresh to check the status.', noOrders: 'No matching orders',
@@ -56,8 +68,20 @@ const en: typeof zh = {
   tooLong: 'Maximum {count} characters', limit: 'Select up to 100 orders per invoice',
   allRecords: 'All records', noRecords: 'No invoices', requestNo: 'Request / Date', actions: 'Actions',
   details: 'Details', detailTitle: 'Request details', process: 'Review', created: 'Requested', orderIds: 'Order IDs',
-  number: 'Invoice number', reason: 'Rejection reason', confirmIssued: 'Confirm issued', reject: 'Reject', confirmReject: 'Confirm rejection',
-  offline: 'Issue the invoice offline and verify its number before confirming. This action only updates the request status.', updated: 'Request updated'
+  number: 'Invoice number', reason: 'Rejection reason', reject: 'Reject', confirmReject: 'Confirm rejection',
+  offline: 'Verify the invoice number. Saving it alone marks the invoice as issued. Files can be added later.', updated: 'Request updated',
+  originals: 'Invoice files', manageFiles: 'Manage files', download: 'Download', downloadFormat: 'Download {format} original',
+  noFiles: 'No files', numberOnlyHint: 'Only the invoice number is on record. Files will be available here once uploaded.',
+  pickFiles: 'Choose files or drop them here', fileRules: 'One PDF, OFD and XML each, up to 10 MiB per file',
+  notSelected: 'No file selected', removeFile: 'Remove selected {format}', replacing: 'Replaces', dismiss: 'Dismiss',
+  confirmReplace: 'Replace the existing {formats} files and keep all other formats.', keepFiles: 'Add missing formats or upload a matching format to replace the original.',
+  numberOnly: 'Save number only', issueWithFiles: 'Upload and issue', addFiles: 'Upload files', replaceFiles: 'Upload and replace',
+  uploading: 'Uploading…', uploaded: 'Invoice files uploaded', fileCount: 'Choose up to 3 files.',
+  fileType: 'Choose PDF, OFD or XML files only.', fileSize: 'Files must be nonempty and no larger than 10 MiB each.',
+  duplicateFormat: 'Only one file per format. Remove the duplicate first.',
+  uploadError: 'Upload unconfirmed. Refresh and check the invoice before trying again.', conflict: 'The number is in use or the invoice has changed. Close to refresh and review it again.',
+  invalidFiles: 'Upload failed. Check the number, file formats, sizes and contents.', sessionExpired: 'Sign in again and check the invoice status.',
+  fileUnavailable: 'File service unavailable. Try again later.', downloadError: 'Could not download the invoice. Refresh and try again.'
 }
 
 export function useInvoiceI18n() {

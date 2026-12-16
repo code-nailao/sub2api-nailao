@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
-import { invoicesAPI, type Invoice } from '@/api/invoices'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { invoiceFileFormat, invoicesAPI, type Invoice } from '@/api/invoices'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Input from '@/components/common/Input.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import InvoiceDownload from './InvoiceDownload.vue'
+import InvoiceFiles from './InvoiceFiles.vue'
 import InvoiceListState from './InvoiceListState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
@@ -27,10 +30,31 @@ const { page, pageSize, search, find, filter, items, total, loading, failed, rea
 
 const record = shallowRef<Invoice>()
 const pending = computed(() => props.admin && record.value?.status === 'pending')
+const editable = computed(() => pending.value || (props.admin && record.value?.status === 'issued'))
+const files = shallowRef<File[]>([])
+const fileError = ref('')
+const saveError = ref('')
+const confirmed = ref(false)
+const replacements = computed(() => (record.value?.attachments ?? [])
+  .filter(current => files.value.some(file => invoiceFileFormat(file) === current.format))
+  .map(current => current.format.toUpperCase()))
+watch(files, () => { confirmed.value = false }, { flush: 'sync' })
 const reject = ref(false)
 const number = ref('')
 const reason = ref('')
 const busy = ref(false)
+const canSubmit = computed(() => {
+  if (!editable.value || busy.value || saveError.value === 'conflict') return false
+  if (reject.value) return pending.value && !!reason.value.trim()
+  return !!number.value.trim() && !fileError.value && (pending.value || files.value.length > 0)
+    && (!replacements.value.length || confirmed.value)
+})
+const submitLabel = computed(() => {
+  if (reject.value) return 'confirmReject'
+  if (busy.value && files.value.length) return 'uploading'
+  if (pending.value) return files.value.length ? 'issueWithFiles' : 'numberOnly'
+  return replacements.value.length ? 'replaceFiles' : 'addFiles'
+})
 const fields = computed(() => {
   const r = record.value
   if (!r) return []
@@ -45,27 +69,70 @@ const fields = computed(() => {
 function open(row: Invoice) {
   record.value = row
   reject.value = false
-  number.value = ''
+  files.value = []
+  fileError.value = ''
+  saveError.value = ''
+  number.value = row.number || ''
   reason.value = ''
 }
 
+// A notification can point outside the current page or active status filter.
+const route = useRoute()
+const router = useRouter()
+watch(() => route.query.invoice, async (raw, _, onCleanup) => {
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  const query = { ...route.query }
+  delete query.invoice
+  try {
+    const item = await invoicesAPI.record(Number(raw), props.admin, controller.signal)
+    if (controller.signal.aborted) return
+    if (item) open(item)
+    else app.showError(copyText('loadError'))
+  } catch {
+    if (!controller.signal.aborted) app.showError(copyText('loadError'))
+  } finally {
+    if (!controller.signal.aborted) void router.replace({ path: route.path, query, hash: route.hash })
+  }
+}, { immediate: true })
+
+function close() {
+  if (busy.value) return
+  record.value = undefined
+  files.value = []
+  if (saveError.value === 'conflict') void refresh()
+}
+
 async function decide() {
-  if (busy.value || !record.value || !pending.value) return
-  if (!(reject.value ? reason.value : number.value).trim()) return
+  const row = record.value
+  if (!row || !canSubmit.value) return
   if (!reject.value && [...number.value.trim()].length > 64) {
     app.showError(copyText('tooLong', { count: 64 }))
     return
   }
+  const upload = !reject.value && files.value.length > 0
   busy.value = true
+  saveError.value = ''
   try {
-    await invoicesAPI.decide(record.value.id, reject.value
-      ? { status: 'rejected', reason: reason.value.trim(), number: '' }
-      : { status: 'issued', number: number.value.trim(), reason: '' })
+    if (upload) {
+      await invoicesAPI.uploadAttachments(row, number.value, files.value)
+    } else {
+      await invoicesAPI.decide(row.id, reject.value
+        ? { status: 'rejected', reason: reason.value.trim(), number: '' }
+        : { status: 'issued', number: number.value.trim(), reason: '' })
+    }
     record.value = undefined
-    app.showSuccess(copyText('updated'))
+    files.value = []
+    app.showSuccess(copyText(upload ? 'uploaded' : 'updated'))
     await refresh()
-  } catch {
-    app.showError(copyText('saveError'))
+  } catch (error) {
+    const status = (error as { status?: number })?.status
+    if (status === 409) saveError.value = 'conflict'
+    else if (status === 401) saveError.value = 'sessionExpired'
+    else if (upload && (status === 400 || status === 413)) saveError.value = 'invalidFiles'
+    else if (upload && status === 503) saveError.value = 'fileUnavailable'
+    else saveError.value = upload ? 'uploadError' : 'saveError'
   } finally {
     busy.value = false
   }
@@ -84,8 +151,8 @@ async function decide() {
   <section class="iv-panel iv-list" :aria-label="copyText('records')" :aria-busy="loading">
     <table class="iv-table iv-records" :aria-label="copyText('records')">
       <colgroup>
-        <col style="width: 26%" /><col style="width: 27%" /><col style="width: 19%" />
-        <col style="width: 16%" /><col style="width: 12%" />
+        <col style="width: 22%" /><col /><col style="width: 18%" />
+        <col style="width: max(108px, 14%)" /><col style="width: 154px" />
       </colgroup>
       <thead>
         <tr>
@@ -103,9 +170,15 @@ async function decide() {
           <td class="iv-right"><strong>{{ money(row.amount_cents) }}</strong></td>
           <td><span class="iv-state" :class="'iv-' + row.status">{{ copyText(row.status) }}</span></td>
           <td class="iv-right">
-            <button class="iv-link py-2" :disabled="loading" @click="open(row)">
-              {{ copyText(admin && row.status === 'pending' ? 'process' : 'details') }}
-            </button>
+            <div class="flex items-center justify-end gap-3">
+              <template v-if="!admin && row.status === 'issued'">
+                <InvoiceDownload v-if="row.attachments?.length" :invoice="row" :admin="false" :disabled="loading" />
+                <span v-else class="text-xs text-muted">{{ copyText('noFiles') }}</span>
+              </template>
+              <button class="iv-link py-2" :disabled="loading" @click="open(row)">
+                {{ copyText(admin && row.status === 'pending' ? 'process' : admin && row.status === 'issued' ? 'manageFiles' : 'details') }}
+              </button>
+            </div>
           </td>
         </tr>
       </tbody>
@@ -114,39 +187,59 @@ async function decide() {
       :title="copyText('noRecords')" @retry="refresh" />
     <Pagination v-if="total && !failed" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
-  <BaseDialog :show="!!record" :title="copyText('detailTitle')" body-class="invoice-dialog" :show-close-button="!busy"
-    @close="!busy && (record = undefined)">
+  <BaseDialog :show="!!record" :title="copyText('detailTitle')" body-class="invoice-dialog" @close="close">
     <div v-if="record" class="space-y-4 text-sm">
       <div class="flex items-center justify-between gap-2 border-b border-default pb-3">
         <span>#{{ record.id }}</span>
         <span class="iv-state" :class="'iv-' + record.status">{{ copyText(record.status) }}</span>
         <strong class="ml-auto text-lg tabular-nums text-highlighted">{{ money(record.amount_cents) }}</strong>
       </div>
+      <InvoiceFiles v-if="!admin && record.status === 'issued'" :invoice="record" :admin="false" />
       <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2">
         <template v-for="[key, value] in fields" :key="key">
           <dt class="text-muted">{{ copyText(key) }}</dt>
           <dd class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ value }}</dd>
         </template>
       </dl>
-      <form v-if="pending" id="invoice-decision" class="border-t border-default pt-4" @submit.prevent="decide">
+      <form v-if="editable" id="invoice-decision" class="space-y-3 border-t border-default pt-4" @submit.prevent="decide">
         <label v-if="reject" class="block">
           <span class="input-label">{{ copyText('reason') }}</span>
           <textarea v-model="reason" :disabled="busy" class="input block" rows="3" maxlength="160" required></textarea>
         </label>
         <template v-else>
-          <p class="mb-3 text-xs leading-5 text-muted">{{ copyText('offline') }}</p>
-          <Input v-model="number" :label="copyText('number')" :disabled="busy" required />
+          <Input v-if="pending" v-model="number" :label="copyText('number')" :disabled="busy" required
+            autocomplete="off" @keydown.enter.prevent />
+          <InvoiceFiles v-model="files" v-model:error="fileError" :invoice="record" :admin="admin"
+            :disabled="busy || saveError === 'conflict'" />
+          <div class="iv-file-hint">
+            <p v-if="fileError" role="alert" class="flex w-full items-center justify-between gap-2 text-error">
+              {{ copyText(fileError) }}
+              <button type="button" class="iv-link shrink-0" @click="fileError = ''">{{ copyText('dismiss') }}</button>
+            </p>
+            <label v-else-if="replacements.length" class="flex cursor-pointer items-center gap-2 text-default">
+              <input v-model="confirmed" type="checkbox" :disabled="busy" />
+              {{ copyText('confirmReplace', { formats: replacements.join(' / ') }) }}
+            </label>
+            <p v-else>{{ copyText(pending ? 'offline' : 'keepFiles') }}</p>
+          </div>
         </template>
       </form>
     </div>
-    <template v-if="pending" #footer>
-      <button type="button" class="btn btn-secondary" :disabled="busy" @click="reject = !reject">
-        {{ copyText(reject ? 'back' : 'reject') }}
-      </button>
-      <button type="submit" form="invoice-decision" class="btn" :class="reject ? 'btn-danger' : 'btn-primary'"
-        :disabled="busy || !(reject ? reason : number).trim()">
-        {{ copyText(reject ? 'confirmReject' : 'confirmIssued') }}
-      </button>
+    <template v-if="editable" #footer>
+      <div class="w-full">
+        <p v-if="saveError" role="alert" class="mb-2 text-xs leading-5 text-error">{{ copyText(saveError) }}</p>
+        <div class="flex items-center justify-between gap-2">
+          <button v-if="pending" type="button" class="btn btn-secondary" :disabled="busy || saveError === 'conflict'"
+            @click="reject = !reject; saveError = ''">
+            {{ copyText(reject ? 'back' : 'reject') }}
+          </button>
+          <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="close">{{ copyText('cancel') }}</button>
+          <button type="submit" form="invoice-decision" class="btn iv-submit" :class="reject ? 'btn-danger' : 'btn-primary'"
+            :disabled="!canSubmit" :aria-busy="busy">
+            {{ copyText(submitLabel) }}
+          </button>
+        </div>
+      </div>
     </template>
   </BaseDialog>
 </template>

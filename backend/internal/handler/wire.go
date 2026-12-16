@@ -9,6 +9,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 
 	"github.com/google/wire"
@@ -193,6 +194,7 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
 	db *sql.DB,
+	backup *service.BackupService,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
@@ -221,8 +223,9 @@ func ProvideHandlers(
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
 	return &Handlers{
+		Notifications:     sourcesnotifications.New(db),
 		Tickets:           sourcestickets.New(db),
-		Invoices:          sourcesinvoices.New(db),
+		Invoices:          sourcesinvoices.NewWithStorage(db, backup),
 		InvoiceCredits:    sourcescredits.New(db),
 		Auth:              authHandler,
 		User:              userHandler,
