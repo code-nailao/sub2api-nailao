@@ -27,7 +27,7 @@ beforeEach(() => {
 afterEach(() => wrappers.splice(0).forEach(w => w.unmount()))
 
 describe('channel cards authorization and rates', () => {
-  it('shows a named status pill for a unique mapping and omits it for ambiguous groups', async () => {
+  it('keeps each status page of a shared platform distinct and in display order', async () => {
     const wrapper = render()
     const item = {
       id: 'alpha', name: 'Sample', group: 'global', platform: 'openai',
@@ -37,8 +37,29 @@ describe('channel cards authorization and rates', () => {
     const pill = wrapper.get('.provider-status-pill')
     expect(pill.text()).toContain('Sample Official status')
     expect(pill.attributes()).toMatchObject({ href: item.url, target: '_blank', 'data-state': item.state })
-    await wrapper.setProps({ officialPages: [item, { ...item, id: 'beta' }] })
-    expect(wrapper.find('.provider-status-pill').exists()).toBe(false)
+    const second = { ...item, name: 'Second', id: 'beta', url: 'https://second.invalid/', state: 'link' } as const
+    await wrapper.setProps({ officialPages: [second, item] })
+    const links = wrapper.findAll('.provider-status-pill')
+    expect(links.map(link => link.text())).toEqual(['Second', 'Sample'])
+    expect(links.map(link => link.attributes('href'))).toEqual([second.url, item.url])
+    expect(links.map(link => link.attributes('data-state'))).toEqual(['link', 'operational'])
+  })
+
+  it('shows only represented providers in the domestic section, including the GLM alias', async () => {
+    const wrapper = render()
+    const pages = ['deepseek', 'zhipu', 'minimax', 'openai'].map(platform => ({
+      id: platform, name: platform, url: 'https://status.invalid/' + platform,
+      platform, state: 'link' as const, group: 'regional' as const
+    }))
+    await wrapper.setProps({
+      rows: [row(1, 'Demo A', 'glm'), row(2, 'Demo B', 'minimax'), row(3, 'Demo C', 'deepseek')],
+      officialPages: pages
+    })
+    expect(wrapper.findAll('.domestic-icons > span')).toHaveLength(3)
+    expect(wrapper.findAll('.provider-status-pill').map(link => link.text())).toEqual(['deepseek', 'zhipu', 'minimax'])
+    await wrapper.get('input[type=search]').setValue('Demo B')
+    expect(wrapper.findAll('.domestic-icons > span')).toHaveLength(1)
+    expect(wrapper.findAll('.provider-status-pill').map(link => link.text())).toEqual(['minimax Official status'])
   })
 
   it('separates loading, empty data and a search with no matches', async () => {

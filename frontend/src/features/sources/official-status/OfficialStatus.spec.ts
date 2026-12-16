@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import OfficialStatus from './OfficialStatus.vue'
-import { platformPage, type OfficialPage } from './officialStatus'
+import { platformPages, type OfficialPage } from './officialStatus'
 
 const get = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({ apiClient: { get } }))
@@ -62,9 +62,10 @@ describe('official status', () => {
     expect(get).toHaveBeenCalledTimes(2)
     expect(view.get('.official-row').text()).toContain('Local')
   })
-  it('links a single matching provider and avoids ambiguous recommendations', () => {
-    expect(platformPage([example, direct], 'alpha')).toEqual(example)
-    expect(platformPage([example, { ...example, id: 'second' }], 'alpha')).toBeUndefined()
-    expect(platformPage([{ ...example, platform: 'other' }], 'other')).toBeUndefined()
+  it('preserves page order and skips duplicates and unrelated or unbound destinations', () => {
+    const second = { ...live, id: 'second', url: 'https://another.invalid/' }
+    const entries = [second, direct, example, { ...example, id: 'duplicate' }]
+    expect(platformPages(entries, new Set(['alpha']))).toEqual([second, example])
+    expect(platformPages(entries, new Set(['beta', '']))).toEqual([])
   })
 })

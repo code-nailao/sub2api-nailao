@@ -28,11 +28,14 @@ export async function officialPages(catalog: boolean, signal: AbortSignal): Prom
   return { items, snapshot: data.snapshot === true }
 }
 
-export function platformPage(pages: OfficialPage[], category: string) {
-  // A mixed group or a platform with multiple status pages has no single official source.
-  if (['domestic', 'image', 'other'].includes(category)) return
-  const candidates = pages.filter(item => item.platform === category)
-  if (candidates.length === 1) return candidates[0]
+export function platformPages(pages: OfficialPage[], platforms: ReadonlySet<string>) {
+  // Preserve the administrator's order and let each source report independently.
+  const seen = new Set<string>()
+  return pages.filter(item => {
+    if (!item.platform || !platforms.has(item.platform) || seen.has(item.url)) return false
+    seen.add(item.url)
+    return true
+  })
 }
 
 export const statusCopy = {

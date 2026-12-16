@@ -6372,8 +6372,8 @@
         "local_theme_preferences",
         "sources_official_status"
       ],
-      "sha256": "6c855d2b1e0e35131cca7ef9376e967f9ccc4a007568e49b51e6d15b814daf32",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Separates an empty list from unmatched filters and suppresses empty results on failed reads. Uses shared console colors for category selection, focus and provider containers. Place a named, state-aware official link beside uniquely mapped channel sections."
+      "sha256": "b0da7f4cefe2ac54d9669744b563774cd09f78c7a31e1830d7ba3fe43ae1a7e8",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Separates an empty list from unmatched filters and suppresses empty results on failed reads. Uses shared console colors for category selection, focus and provider containers. Place a named, state-aware official link beside uniquely mapped channel sections. Render independently labelled, responsive status links for each matching page and the visible domestic platforms."
     },
     {
       "path": "frontend/src/features/sources/monitor-v2-cards/DisplayOrderDialog.vue",
@@ -6398,8 +6398,8 @@
         "channel_monitor_v2_cards",
         "sources_official_status"
       ],
-      "sha256": "2d3637cb99647c9f5bdca063c19621196972810950a16dc73ac3de48216570df",
-      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Tests for this behaviour. Checks loading, failure, empty results, dimension filters and clearing a search. Verify direct status links and avoid ambiguous provider mappings."
+      "sha256": "a1e61e8688021a6a5133cbf4bf5d7f0ac6e06d3b9a73592c9f2c3196e1eb2eaa",
+      "reason": "Adds a brand-grouped card view to the V2 channel-status page, with admin-controlled ordering, category overrides and image-model grouping stored in a settings key saved in the same transaction as the configuration version; public statistics only gain has-data flags. Tests for this behaviour. Checks loading, failure, empty results, dimension filters and clearing a search. Verify direct status links and avoid ambiguous provider mappings. Test multiple status pills and search-aware platform icons and links."
     },
     {
       "path": "frontend/src/features/sources/monitor-v2-cards/__tests__/DisplayOrderDialog.spec.ts",
@@ -14669,8 +14669,8 @@
       "features": [
         "sources_official_status"
       ],
-      "sha256": "04520d924c9744e09e4446e59eca6981eefd154953bfc3f126747b02e0754c23",
-      "reason": "Define the status directory client, localized states and unambiguous platform lookup."
+      "sha256": "4b49785f99789c12f654be5d1c36fd0adae75e1295c8c0225b6b662654c8afc6",
+      "reason": "Define the status directory client, localized states and unambiguous platform lookup. Match multiple distinct destinations in administrator-defined order."
     },
     {
       "path": "frontend/src/features/sources/official-status/OfficialStatus.vue",
@@ -14685,16 +14685,16 @@
       "features": [
         "sources_official_status"
       ],
-      "sha256": "3e4bf44d42da1d436bacc120f0787b1cc456acd90b04b254029432afd0f16bd7",
-      "reason": "Exercise status display, routing, partial results and offline behavior."
+      "sha256": "43b9b230ac98852d988331f271e216d8dd334e212dd3dee849d400492a5c09cb",
+      "reason": "Exercise status display, routing, partial results and offline behavior. Cover multiple links, duplicate destinations and unrelated mappings."
     },
     {
       "path": "frontend/src/features/sources/official-status/AdminStatus.ts",
       "features": [
         "sources_official_status"
       ],
-      "sha256": "13bbae92eda9f297f0d01237de07ce9d56fb9268a0bf36f299a4d9f92a525fc1",
-      "reason": "Define bilingual configuration labels, API types and validation for status pages."
+      "sha256": "0944329f5baba4c922bff67094e0b56f816121963c46f9b6e95cf65a4630fd2c",
+      "reason": "Define bilingual configuration labels, API types and validation for status pages. Explain how multiple pages map to a platform in both locales."
     },
     {
       "path": "frontend/src/features/sources/official-status/AdminStatusDialog.vue",
