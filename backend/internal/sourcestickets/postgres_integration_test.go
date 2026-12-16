@@ -55,11 +55,13 @@ func ticketDatabase(t *testing.T) *sql.DB {
 		CREATE TABLE settings (key VARCHAR(100) NOT NULL UNIQUE, value TEXT NOT NULL);
 		INSERT INTO users SELECT generate_series(1, 4)`)
 	require.NoError(t, err)
-	migration, err := migrations.FS.ReadFile("280_sources_tickets.sql")
-	require.NoError(t, err)
-	for range 2 {
-		_, err := db.Exec(string(migration))
+	for _, name := range []string{"280_sources_tickets.sql", "287_sources_ticket_files.sql"} {
+		migration, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
+		for range 2 {
+			_, err := db.Exec(string(migration))
+			require.NoError(t, err)
+		}
 	}
 	return db
 }

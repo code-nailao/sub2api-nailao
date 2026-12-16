@@ -123,3 +123,18 @@ func TestInvoiceObjectPrefix(t *testing.T) {
 		seen[prefix] = true
 	}
 }
+
+func TestTicketStoreUsesIsolatedPrefix(t *testing.T) {
+	ctx := t.Context()
+	repo := newMockSettingRepo()
+	s := newTestBackupService(repo, nil, newMockObjectStore())
+	for _, prefix := range []string{"archive/", "ticket-images/", "ticket", "support-images/", "invoice-files/"} {
+		_, err := s.UpdateS3Config(ctx, BackupS3Config{Bucket: "fixture", AccessKeyID: "fixture", SecretAccessKey: "fixture", Prefix: prefix})
+		require.NoError(t, err)
+		store, dir, err := s.TicketObjectStore(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, store)
+		require.NotEqual(t, invoiceObjectPrefix(prefix), dir)
+		require.False(t, strings.HasPrefix(dir, strings.TrimRight(prefix, "/")))
+	}
+}

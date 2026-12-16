@@ -18,10 +18,17 @@ import (
 )
 
 type Handler struct {
-	db *sql.DB
+	db      *sql.DB
+	storage privateStorage
 }
 
-func New(db *sql.DB) *Handler { return &Handler{db: db} }
+func New(db *sql.DB, storage ...privateStorage) *Handler {
+	h := &Handler{db: db}
+	if len(storage) > 0 {
+		h.storage = storage[0]
+	}
+	return h
+}
 
 // Register accepts the authenticated roots, which may be wired separately.
 func (h *Handler) Register(user, admin *gin.RouterGroup) {
@@ -37,6 +44,7 @@ func (h *Handler) register(root *gin.RouterGroup, staff bool) {
 	group := root.Group("/tickets")
 	group.GET("", endpoint(staff, h.list))
 	group.GET("/:id", endpoint(staff, h.detail))
+	group.GET("/:id/attachments/:attachmentID", endpoint(staff, h.image))
 	group.POST("/:id/read", endpoint(staff, h.read))
 	group.POST("/:id/messages", endpoint(staff, h.reply))
 	group.PATCH("/:id", endpoint(staff, h.patch))
@@ -81,7 +89,17 @@ func endpoint(staff bool, handle func(*gin.Context, actor, int64) (any, error)) 
 		data, err := handle(c, actor{id: subject.UserID, staff: staff}, id)
 		switch err {
 		case nil:
-			response.Success(c, data)
+			if !c.Writer.Written() {
+				response.Success(c, data)
+			}
+		case errImageInvalid:
+			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "TICKET_IMAGE_INVALID", nil)
+		case errImageLimit:
+			response.ErrorWithDetails(c, http.StatusRequestEntityTooLarge, err.Error(), "TICKET_IMAGE_LIMIT", nil)
+		case errStorage:
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, err.Error(), "TICKET_STORAGE_UNAVAILABLE", nil)
+		case errSubmissionConflict:
+			response.ErrorWithDetails(c, http.StatusConflict, err.Error(), "TICKET_SUBMISSION_CONFLICT", nil)
 		case errInvalid:
 			response.BadRequest(c, err.Error())
 		case errForbidden:

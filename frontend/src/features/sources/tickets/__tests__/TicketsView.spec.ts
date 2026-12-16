@@ -3,11 +3,15 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { TicketDetail } from '@/api/tickets'
+import TicketGallery from '../TicketGallery.vue'
 import TicketsView from '../TicketsView.vue'
 
 const { api, notify } = vi.hoisted(() => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
-  notify: { showError: vi.fn(), showWarning: vi.fn(), showSuccess: vi.fn() }
+  notify: {
+    showError: vi.fn(), showWarning: vi.fn(), showSuccess: vi.fn(),
+    cachedPublicSettings: { channel_monitor_enabled: true }
+  }
 }))
 
 vi.mock('@/api/client', () => ({ apiClient: api }))
@@ -32,7 +36,24 @@ const page = (item = ticket()) => ({ data: { items: [item], total: 21 } })
 const withQuota = (limit: number, used: number, resetsAt = Date.now() + 3600000) => ({
   data: { ...page().data, quota: { limit, used, resets_at: new Date(resetsAt).toISOString() } }
 })
-const routes = ['/tickets', '/tickets/new', '/tickets/:id', '/admin/tickets', '/admin/tickets/:id']
+const routes = ['/tickets', '/tickets/new', '/tickets/:id', '/admin/tickets', '/admin/tickets/:id', '/monitor']
+
+const screenshot = (data = 'a') => new File([data], 'shot.png', { type: 'image/png', lastModified: 1 })
+async function transfer(target: Element, action: 'paste' | 'drop', ...files: File[]) {
+  const event = Object.assign(new Event(action, { cancelable: true, bubbles: true }), {
+    [action === 'paste' ? 'clipboardData' : 'dataTransfer']: { files }
+  })
+  target.dispatchEvent(event)
+  await flushPromises()
+  return event.defaultPrevented
+}
+function lastUpload() {
+  const [url, form, config] = api.post.mock.lastCall!
+  expect(form).toBeInstanceOf(FormData)
+  const payload = JSON.parse(form.get('payload'))
+  expect(payload.client_id).toMatch(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i)
+  return { url, payload, config, files: form.getAll('files') }
+}
 
 async function open(path: string, locale = 'zh') {
   const router = createRouter({
@@ -66,6 +87,7 @@ async function open(path: string, locale = 'zh') {
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.resetAllMocks()
+  notify.cachedPublicSettings.channel_monitor_enabled = true
   api.post.mockResolvedValue(undefined)
   api.patch.mockResolvedValue(undefined)
 })
@@ -219,6 +241,77 @@ describe('ticket list', () => {
 })
 
 describe('ticket creation and messages', () => {
+  it('retains category drafts but sends only current optional fields and unconverted Beijing time', async () => {
+    api.get.mockResolvedValue(withQuota(2, 0))
+    api.post.mockRejectedValue(new Error())
+    const { choose, dialog, i18n } = await open('/tickets/new')
+    const input = (name: string) => dialog().get<HTMLInputElement>(`input[name="${name}"]`)
+    const submit = async () => {
+      await dialog().get('form').trigger('submit')
+      await flushPromises()
+    }
+    const common = { title: 'Title', body: 'Description', contact: 'contact' }
+    await input('title').setValue('Title')
+    await dialog().get('textarea').setValue('Description')
+    await input('contact').setValue(' contact ')
+    expect(dialog().find('a').exists()).toBe(false)
+    await choose('问题分类', '接口与模型')
+    expect(dialog().get('a').attributes()).toMatchObject({ href: '/monitor', target: '_blank' })
+    expect(input('occurred_at').attributes('type')).toBe('datetime-local')
+    expect(input('error_code').attributes('maxlength')).toBe('64')
+    const apiFields = { occurred_at: '2026-01-01T00:01', request_id: 'request', model: 'model', error_code: 'timeout' }
+    for (const [name, value] of Object.entries(apiFields)) await input(name).setValue(value)
+    await choose('问题分类', '充值与账单')
+    expect(dialog().find('a').exists()).toBe(false)
+    expect(dialog().find('[name=model]').exists()).toBe(false)
+    expect(input('occurred_at').element.value).toBe('')
+    await input('occurred_at').setValue('2026-01-02T01:02')
+    await input('order_no').setValue(' order ')
+    await submit()
+    expect(api.post).toHaveBeenLastCalledWith('/tickets', {
+      ...common, category: 'billing', occurred_at: '2026-01-02T01:02', order_no: 'order'
+    })
+    await choose('问题分类', '账号与权限')
+    expect(dialog().find('[name=occurred_at]').exists()).toBe(false)
+    await submit()
+    expect(api.post).toHaveBeenLastCalledWith('/tickets', { ...common, category: 'account' })
+    await choose('问题分类', '接口与模型')
+    for (const [name, value] of Object.entries(apiFields)) expect(input(name).element.value).toBe(value)
+    await submit()
+    expect(api.post).toHaveBeenLastCalledWith('/tickets', { ...common, category: 'api', ...apiFields })
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+    expect(dialog().text()).toContain('View service status')
+    expect(dialog().text()).toContain('Beijing time')
+    await choose('Issue category', 'Payments & billing')
+    expect(input('order_no').element.value).toBe(' order ')
+    expect(input('occurred_at').element.value).toBe('2026-01-02T01:02')
+  })
+
+  it('honors the monitor switch, omits blank fields and checks the description limit', async () => {
+    notify.cachedPublicSettings.channel_monitor_enabled = false
+    api.get.mockResolvedValue(withQuota(2, 0))
+    api.post.mockRejectedValue(new Error())
+    const { choose, dialog } = await open('/tickets/new')
+    await choose('问题分类', '接口与模型')
+    expect(dialog().find('a').exists()).toBe(false)
+    await dialog().get('[name=title]').setValue('Title')
+    await dialog().get('[name=contact]').setValue('  ')
+    const body = dialog().get('textarea')
+    expect(body.attributes('maxlength')).toBe('10000')
+    await body.setValue('😀'.repeat(7))
+    await dialog().get('form').trigger('submit')
+    await body.setValue('文'.repeat(10001))
+    await dialog().get('form').trigger('submit')
+    expect(api.post).not.toHaveBeenCalled()
+    await body.setValue('文'.repeat(10000))
+    expect(dialog().text()).toContain('10000 / 10000')
+    await dialog().get('form').trigger('submit')
+    expect(api.post).toHaveBeenCalledWith('/tickets', { title: 'Title', category: 'api', body: '文'.repeat(10000) })
+    expect(dialog().get('.modal-footer button[type=submit]').attributes('form')).toBe('ticket-new')
+    expect(dialog().get('.ticket-new-scroll').find('button[type=submit]').exists()).toBe(false)
+  })
+
   it('opens in place, preserves filters and pagination and closes the deep link without remounting', async () => {
     api.get.mockResolvedValue(withQuota(2, 1))
     const { view, router, field, choose, dialog, body } = await open('/tickets')
@@ -443,5 +536,191 @@ describe('ticket creation and messages', () => {
     await flushPromises()
     expect(view.find('[role=alert]').exists()).toBe(true)
     expect(api.get).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('ticket forms with images', () => {
+  beforeEach(() => {
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = () => 'blob:preview'
+      static revokeObjectURL = vi.fn()
+    })
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('forwards paste and drop, reports progress and retries only an identical multipart submission with the same ID', async () => {
+    api.get.mockResolvedValue(withQuota(1, 0))
+    let reject!: (reason: unknown) => void
+    api.post.mockReturnValueOnce(new Promise((_, fail) => { reject = fail })).mockRejectedValue(new Error())
+    const { dialog, choose } = await open('/tickets/new')
+    await dialog().get('[name=title]').setValue('Title')
+    await choose('问题分类', '接口与模型')
+    const body = dialog().get('textarea')
+    await body.setValue('Description')
+    expect(await transfer(body.element, 'paste')).toBe(false)
+    expect(await transfer(body.element, 'paste', screenshot())).toBe(true)
+    expect(await transfer(dialog().get('[name=title]').element, 'drop', screenshot('b'))).toBe(true)
+    const form = dialog().get('form')
+    await form.trigger('submit')
+    const first = lastUpload()
+    expect(first.url).toBe('/tickets')
+    expect(first.payload).toMatchObject({ category: 'api', title: 'Title', body: 'Description' })
+    expect(first.files).toHaveLength(2)
+    first.config.onUploadProgress({ progress: 0.42 })
+    await flushPromises()
+    expect(dialog().get('progress').attributes('value')).toBe('42')
+    await form.trigger('submit')
+    expect(api.post).toHaveBeenCalledOnce()
+    reject({ status: 503, reason: 'TICKET_STORAGE_UNAVAILABLE' })
+    await flushPromises()
+    expect(dialog().get('[role=alert]').text()).toContain('图片服务暂不可用')
+    expect(dialog().get('button[type=submit]').text()).toContain('重试')
+    expect(dialog().findAll('img')).toHaveLength(2)
+    expect(dialog().find('progress').exists()).toBe(false)
+    expect(body.element.value).toBe('Description')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(lastUpload().payload.client_id).toBe(first.payload.client_id)
+    await dialog().get('[name=model]').setValue('test-model')
+    expect(dialog().find('[role=alert]').exists()).toBe(false)
+    await form.trigger('submit')
+    await flushPromises()
+    const changed = lastUpload()
+    expect(changed.payload.model).toBe('test-model')
+    expect(changed.payload.client_id).not.toBe(first.payload.client_id)
+    await dialog().get('[aria-label="移除图片 2"]').trigger('click')
+    await transfer(body.element, 'paste', screenshot('c'))
+    await form.trigger('submit')
+    await flushPromises()
+    expect(lastUpload().payload.client_id).not.toBe(changed.payload.client_id)
+    await dialog().get('[aria-label="移除图片 2"]').trigger('click')
+    await dialog().get('[aria-label="移除图片 1"]').trigger('click')
+    await form.trigger('submit')
+    expect(api.post).toHaveBeenLastCalledWith('/tickets', {
+      category: 'api', title: 'Title', body: 'Description', model: 'test-model'
+    })
+  })
+
+  it('requires reply text, retains attachments on failure and clears both after success', async () => {
+    api.get.mockResolvedValue({ data: ticket() })
+    api.post.mockRejectedValueOnce({ status: 413, reason: 'TICKET_IMAGE_LIMIT' })
+      .mockRejectedValueOnce({ status: 400, reason: 'TICKET_IMAGE_INVALID' })
+      .mockRejectedValueOnce({ status: 409, reason: 'TICKET_SUBMISSION_CONFLICT' })
+    const { view } = await open('/tickets/1')
+    const form = view.get('form')
+    const body = view.get('textarea')
+    expect(body.attributes('maxlength')).toBe('2000')
+    expect(await transfer(body.element, 'drop', screenshot())).toBe(true)
+    await body.setValue('  ')
+    await form.trigger('submit')
+    await body.setValue('文'.repeat(2001))
+    await form.trigger('submit')
+    expect(api.post).not.toHaveBeenCalled()
+    await body.setValue(' Reply ')
+    await form.trigger('submit')
+    await flushPromises()
+    const first = lastUpload()
+    expect(first.url).toBe('/tickets/1/messages')
+    expect(first.payload).toEqual({ body: 'Reply', client_id: expect.any(String) })
+    expect(view.get('[role=alert]').text()).toContain('5 MiB')
+    expect(view.find('form img').exists()).toBe(true)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(lastUpload().payload.client_id).toBe(first.payload.client_id)
+    expect(view.get('[role=alert]').text()).toContain('图片无效')
+    await body.setValue('Updated reply')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(lastUpload().payload.client_id).not.toBe(first.payload.client_id)
+    expect(view.get('[role=alert]').text()).toContain('不一致')
+    await body.setValue('文'.repeat(2000))
+    await form.trigger('submit')
+    await flushPromises()
+    expect(lastUpload().payload.body).toHaveLength(2000)
+    expect(body.element.value).toBe('')
+    expect(view.find('form img').exists()).toBe(false)
+    expect(view.find('[role=alert]').exists()).toBe(false)
+  })
+
+  it('keeps public images out of notes and clears the saved reply even if updating the status fails', async () => {
+    api.get.mockResolvedValue({ data: ticket() })
+    api.patch.mockRejectedValueOnce(new Error())
+    const { view, choose } = await open('/admin/tickets/1')
+    await view.get('textarea').setValue('Public')
+    await transfer(view.get('textarea').element, 'paste', screenshot())
+    const [conversation, notes] = view.findAll('.ticket-tabs button')
+    await notes.trigger('click')
+    expect(view.find('[type=file]').exists()).toBe(false)
+    expect(await transfer(view.get('textarea').element, 'paste')).toBe(false)
+    expect(await transfer(view.get('textarea').element, 'drop', screenshot('private'))).toBe(true)
+    await view.get('textarea').setValue('Note')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith('/admin/tickets/1/messages', { body: 'Note', internal: true })
+    await conversation.trigger('click')
+    expect(view.get('textarea').element.value).toBe('Public')
+    expect(view.findAll('form img')).toHaveLength(1)
+    await choose('回复后', '标为已解决')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    const { payload, files, url } = lastUpload()
+    expect(url).toBe('/admin/tickets/1/messages')
+    expect(payload).toMatchObject({ body: 'Public', internal: false })
+    expect(files).toHaveLength(1)
+    expect(notify.showWarning).toHaveBeenCalledWith(expect.stringContaining('回复已发送'))
+    expect(view.get('textarea').element.value).toBe('')
+    expect(view.find('form img').exists()).toBe(false)
+    expect(api.post).toHaveBeenCalledTimes(2)
+  })
+
+  it('aborts an upload on navigation and ignores progress and failures from the previous ticket', async () => {
+    let reject!: (error: unknown) => void
+    api.post.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    api.get.mockResolvedValueOnce({ data: ticket() }).mockResolvedValueOnce({ data: ticket({ id: 2 }) })
+    const { view, router } = await open('/tickets/1')
+    await view.get('textarea').setValue('Previous reply')
+    await transfer(view.get('textarea').element, 'paste', screenshot())
+    await view.get('form').trigger('submit')
+    const { config } = lastUpload()
+    await router.push('/tickets/2')
+    await flushPromises()
+    expect(config.signal.aborted).toBe(true)
+    config.onUploadProgress({ progress: 1 })
+    reject(new Error())
+    await flushPromises()
+    expect(view.get('textarea').element.value).toBe('')
+    expect(view.find('form img, progress, [role=alert]').exists()).toBe(false)
+    expect(notify.showError).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('shows only relevant detail fields and public galleries for admin=%s', async admin => {
+    const data = ticket({
+      contact: 'contact', occurred_at: '2026-01-01T00:01', model: 'test-model', request_id: 'request',
+      error_code: 'timeout', order_no: 'hidden-order'
+    })
+    data.messages[0].body = '长'.repeat(10000)
+    data.messages[0].attachments = [{ id: 5, size: 1, content_type: 'image/png' }]
+    data.messages[1].attachments = [{ id: 6, size: 1, content_type: 'image/png' }]
+    api.get.mockResolvedValue({ data })
+    const { view } = await open(admin ? '/admin/tickets/1' : '/tickets/1')
+    const context = view.get('.ticket-context').text()
+    for (const value of ['contact', '2026-01-01 00:01', '北京时间', 'test-model', 'request', 'timeout']) {
+      expect(context).toContain(value)
+    }
+    expect(context).not.toContain('hidden-order')
+    expect(view.get('article p').text()).toBe(data.messages[0].body)
+    const expand = view.get('.ticket-expand')
+    expect(expand.attributes('aria-expanded')).toBe('false')
+    await expand.trigger('click')
+    expect(expand.attributes('aria-expanded')).toBe('true')
+    expect(view.get('article p').classes()).not.toContain('line-clamp-10')
+    expect(view.findAllComponents(TicketGallery)).toHaveLength(1)
+    expect(view.getComponent(TicketGallery).props()).toMatchObject({
+      admin, ticketId: 1, attachments: data.messages[0].attachments
+    })
+    if (admin) {
+      await view.findAll('.ticket-tabs button')[1].trigger('click')
+      expect(view.findComponent(TicketGallery).exists()).toBe(false)
+    }
   })
 })

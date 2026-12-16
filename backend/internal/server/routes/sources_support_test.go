@@ -26,7 +26,7 @@ func TestConsoleSupportRoutes(t *testing.T) {
 	})
 	registerConsoleSupport(h, r.Group("/api/v1"), false)
 	registerConsoleSupport(h, r.Group("/api/v1/admin"), true)
-	for _, path := range []string{"/tickets", "/tickets/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
+	for _, path := range []string{"/tickets", "/tickets/1", "/tickets/1/attachments/1", "/admin/tickets/1/attachments/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1"+path, nil))
 		require.Equal(t, http.StatusForbidden, w.Code, path)

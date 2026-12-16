@@ -224,7 +224,7 @@ func ProvideHandlers(
 ) *Handlers {
 	return &Handlers{
 		Notifications:     sourcesnotifications.New(db),
-		Tickets:           sourcestickets.New(db),
+		Tickets:           sourcestickets.New(db, backup),
 		Invoices:          sourcesinvoices.NewWithStorage(db, backup),
 		InvoiceCredits:    sourcescredits.New(db),
 		Auth:              authHandler,

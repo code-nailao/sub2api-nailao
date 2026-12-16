@@ -1235,10 +1235,11 @@
         "media_engine_native_boundary",
         "account_wallet_overview",
         "sources_support",
-        "sources_notifications"
+        "sources_notifications",
+        "sources_tickets"
       ],
-      "sha256": "e2a3d89fa83d46aa24cfca360fdd11d5921f1fc130821da4f440eb80ea71c200",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Construct ticket, invoice and credit registration handlers with the existing database. Construct the notification handler and inject backup storage into invoice delivery."
+      "sha256": "6e9608f2dc33213fae2cb272dbfd2d72d885a6bf41127531e6c53df109067833",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Construct ticket, invoice and credit registration handlers with the existing database. Construct the notification handler and inject backup storage into invoice delivery. Inject the private object store provider into the authenticated ticket handler."
     },
     {
       "path": "backend/internal/payment/acceptance/native_postgres_test.go",
@@ -13806,10 +13807,11 @@
       "path": "backend/internal/server/routes/sources_support_test.go",
       "features": [
         "sources_support",
-        "sources_notifications"
+        "sources_notifications",
+        "sources_tickets"
       ],
-      "sha256": "f56b707795bf5633b5447f4f06cc7c8a8b86cca04c92f5e136b094ca1c572604",
-      "reason": "Verify route mounting and console-only access for both roles. Confirm session restrictions for both notification and original file routes."
+      "sha256": "9cb97e4150e2bb70773488c4d00ba68a596624b0ae3d0c1b23a9ef202af9c88a",
+      "reason": "Verify route mounting and console-only access for both roles. Confirm session restrictions for both notification and original file routes. Verify that ticket images require interactive console access on both route groups."
     },
     {
       "path": "backend/internal/service/sources_invoice_refund.go",
@@ -13920,8 +13922,8 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "936e2f29ec8907e7f2366392b4dd4942433a6789daa1983c95e095e1cf5c5d96",
-      "reason": "Console tickets: authenticate, validate inputs and bind console routes. Normalize legacy categories and return a distinct conflict on exhausted quota."
+      "sha256": "ca4e7184a94ccbd425b236b0b9be8e02b1717486221e8df4f6c7dd9e861c97e9",
+      "reason": "Console tickets: authenticate, validate inputs and bind console routes. Normalize legacy categories and return a distinct conflict on exhausted quota. Register scoped attachment retrieval and return actionable submission and storage errors."
     },
     {
       "path": "backend/internal/sourcestickets/handler_test.go",
@@ -13936,24 +13938,24 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "0685eaf839d881e6a897b4a0f86ac3e68cb51e2e0ddbfe5859cb32effc8d0dea",
-      "reason": "Console tickets: verify concurrent updates and transaction rollback in an isolated database. Test atomic creation, owner limits, reset boundaries and scoped counts."
+      "sha256": "5b4e77774969bad15dba784f4841977d15f050b585a8cc9d749994d7b328f0c0",
+      "reason": "Console tickets: verify concurrent updates and transaction rollback in an isolated database. Test atomic creation, owner limits, reset boundaries and scoped counts. Apply the additive ticket migration twice in isolated PostgreSQL tests."
     },
     {
       "path": "backend/internal/sourcestickets/query.go",
       "features": [
         "sources_tickets"
       ],
-      "sha256": "811cf2fde807fdab4d47a9034b0300b8ad985f7afc35a345b62099a7d4d08a93",
-      "reason": "Console tickets: scope reads, search and unread state to the authenticated participant. Calculate user queue totals and quota with the filtered snapshot."
+      "sha256": "dc7c3aef6c646a56e5dde8016c5983de3ef6d9a5ce61ae14e5247ff685ca1f3e",
+      "reason": "Console tickets: scope reads, search and unread state to the authenticated participant. Calculate user queue totals and quota with the filtered snapshot. Read private fields only for authorized details and include visible message images and long descriptions."
     },
     {
       "path": "backend/internal/sourcestickets/write.go",
       "features": [
         "sources_tickets"
       ],
-      "sha256": "30255b9d230d7e870e14c13fff4221370040f0246f91900837addf59d59f0f44",
-      "reason": "Console tickets: coordinate replies, assignment and lifecycle changes under row locks. Serialize creation per owner and enforce quota within a Beijing calendar day."
+      "sha256": "ac33fa7cfd14138013187450c088279d63f3699b915af2a79099bba43d5932e4",
+      "reason": "Console tickets: coordinate replies, assignment and lifecycle changes under row locks. Serialize creation per owner and enforce quota within a Beijing calendar day. Preserve daily quota and status transitions while publishing attachments and deduplicating uploads."
     },
     {
       "path": "backend/migrations/280_sources_tickets.sql",
@@ -14000,8 +14002,8 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "c34f7a1114db62cadbdd1c6712e49a38d4b378271082ab3ae34fc12028c3e25d",
-      "reason": "Console tickets: provide typed requests and response models. Expose ticket scopes, counts and next reset without extra requests."
+      "sha256": "9ae040ecb36df34903b1b598a700e823e521f1abda00208b66931a238d4c4940",
+      "reason": "Console tickets: provide typed requests and response models. Expose ticket scopes, counts and next reset without extra requests. Preserve text requests, upload multipart ticket images with progress and retrieve authorized image blobs."
     },
     {
       "path": "frontend/src/features/sources/credits/CreditPicker.vue",
@@ -14137,16 +14139,16 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "a4aa38fcf390c6712fc28d91c4369b6884efacebb70d0b6063157499a1291f4b",
-      "reason": "Console tickets: compose and validate a support request. Render accessible queue filters, stable loading views and a modal composer with creation status."
+      "sha256": "b85c85f5a83806ca9e6c4e700756cff0c3a319eb8511263ac152fe80f51f93f1",
+      "reason": "Console tickets: compose and validate a support request. Render accessible queue filters, stable loading views and a modal composer with creation status. Show category-aware diagnostics, contact details and screenshot uploads in the ticket editor."
     },
     {
       "path": "frontend/src/features/sources/tickets/TicketThread.vue",
       "features": [
         "sources_tickets"
       ],
-      "sha256": "2de60c7e09b79781f8eaaff37115515437832fc6f038a929935909d10ec8d8f9",
-      "reason": "Console tickets: separate public replies from private remarks and lifecycle actions. Retain the selected thread summary while loading details, using shared selectors for state changes."
+      "sha256": "2796a522e4ce87f9b68f234a87f50364611ac8844f55081f954e139732db3383",
+      "reason": "Console tickets: separate public replies from private remarks and lifecycle actions. Retain the selected thread summary while loading details, using shared selectors for state changes. Display diagnostics, support public image replies and keep private notes independent."
     },
     {
       "path": "frontend/src/features/sources/tickets/TicketsView.vue",
@@ -14161,24 +14163,24 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "c523ec4fd2c4b86e74156f633930438969a041c0de3664998395aa945aa3a15e",
-      "reason": "Console tickets: cover the interactive screen and API contract. Verify ticket filtering, dialog creation, quota handling, and existing conversations."
+      "sha256": "cf6f25ac438243a3183204b44221abcdf6ef10ce09fa34d7d8163cd3efb44884",
+      "reason": "Console tickets: cover the interactive screen and API contract. Verify ticket filtering, dialog creation, quota handling, and existing conversations. Exercise optional fields, draft switching, image retries and private note isolation."
     },
     {
       "path": "frontend/src/features/sources/tickets/ticketText.ts",
       "features": [
         "sources_tickets"
       ],
-      "sha256": "36ce482978672239425961c6751133d58940a8142589b5dd57e9a70e497935c7",
-      "reason": "Console tickets: localize ticket state, categories and controls. Render accessible queue filters, stable loading views and a modal composer with creation status."
+      "sha256": "68e6b0747c07d76f8fd30bf4dfd4e38626d85ad249ed52e5a651aa6b2713a30a",
+      "reason": "Console tickets: localize ticket state, categories and controls. Render accessible queue filters, stable loading views and a modal composer with creation status. Localize ticket diagnostics, upload errors and privacy guidance."
     },
     {
       "path": "frontend/src/features/sources/tickets/tickets.css",
       "features": [
         "sources_tickets"
       ],
-      "sha256": "63c4d0b1932710e26b10c0892cae769361b4a241c0c8b595b474867a7d5d9ed5",
-      "reason": "Console tickets: adapt ticket lists and threads to narrow viewports and themes. Keep queue and conversation surfaces steady and animate focus with reduced-motion support."
+      "sha256": "0406f0772eba77a4b64e8285852c078bb91da78518e70624f750dccfa43384bc",
+      "reason": "Console tickets: adapt ticket lists and threads to narrow viewports and themes. Keep queue and conversation surfaces steady and animate focus with reduced-motion support. Keep long conversations and responsive ticket forms readable with stable controls."
     },
     {
       "path": "backend/internal/handler/admin/user_handler.go",
@@ -14319,10 +14321,11 @@
     {
       "path": "backend/internal/service/sources_invoice_storage.go",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "sources_tickets"
       ],
-      "sha256": "80104b841e6421c950b9b19a94b5381a27fa02550c2db49eb24ff70467ac46e3",
-      "reason": "Resolve the current encrypted backup target and independent invoice prefix on demand."
+      "sha256": "40233cb81a49c4e6821460ac9820d7e9da57a79524cbd45868b4c0eed4e0dcd8",
+      "reason": "Resolve the current encrypted backup target and independent invoice prefix on demand. Share encrypted object storage settings while isolating ticket images from invoice and backup prefixes."
     },
     {
       "path": "backend/internal/service/sources_invoice_storage_s3_test.go",
@@ -14335,10 +14338,11 @@
     {
       "path": "backend/internal/service/sources_invoice_storage_test.go",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "sources_tickets"
       ],
-      "sha256": "b64688aca5559401553fdc7eb53eacac095cd3a75e7db048ce3a5b3bc29fde57",
-      "reason": "Verify storage isolation, failure handling, prefix collisions and configuration changes."
+      "sha256": "25efbf8924f7f5c2a2d4a230eefeae24beb0d9688d1b845ff883df2054ed74d6",
+      "reason": "Verify storage isolation, failure handling, prefix collisions and configuration changes. Exercise distinct private ticket storage roots across backup configurations."
     },
     {
       "path": "backend/internal/sourcesinvoices/attachment_drafts.go",
@@ -14508,6 +14512,94 @@
       ],
       "sha256": "322f197beeea0ad28afd960284f030702a2928c08e8160f5fafffca1f47c4dee",
       "reason": "Share invoice details, file controls and offline review between the invoice view and the existing notification dialog."
+    },
+    {
+      "path": "backend/migrations/287_sources_ticket_files.sql",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "edf25fb1a93d20da367368cd3de42764143829a85be013010658eb3e81555411",
+      "reason": "Add optional diagnostics, long message continuation, retry receipts and private image metadata without changing existing columns."
+    },
+    {
+      "path": "backend/internal/sourcestickets/images.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "7b30837bbb14a4cb299e36416ad4328b6ec2da8662e95fe3ccb7468b17642023",
+      "reason": "Stage private ticket images, bind them to visible messages and verify ownership, length and digest before serving."
+    },
+    {
+      "path": "backend/internal/sourcestickets/submission.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "dc73900c6a13b61ef7d4dc03f678655e23dbd81a42e22003cca8df52427652e5",
+      "reason": "Check category-specific diagnostics and bind retry identifiers to normalized requests and image digests."
+    },
+    {
+      "path": "backend/internal/sourcestickets/upload.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "15102b019e2d7fb42fde75397e937f5dcd3e688c33194872dcb640b77230559b",
+      "reason": "Bound multipart input in memory and validate actual image formats, dimensions and animated frames."
+    },
+    {
+      "path": "backend/internal/sourcestickets/upload_test.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "f332680e1eecdbe0447b32b155df41e76b04a58873f8e8ba4af38708ff1cbaf0",
+      "reason": "Cover malformed uploads, image decoding, animation bounds and text compatibility."
+    },
+    {
+      "path": "backend/internal/sourcestickets/attachments_integration_test.go",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "1de68ae6be906074a75823ac8e5a080a5060affd1d3d280becade57006078a8d",
+      "reason": "Verify private images, long text, retries, rollback and draft cleanup with isolated PostgreSQL and a fake store."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/TicketGallery.vue",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "ed726071a0f75fe1b55ece22b80da8110322266a40789e79a49c44404e46d4db",
+      "reason": "Fetch ticket image thumbnails only near the visible conversation."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/TicketImagePreview.vue",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "c51f419ae6ef3a065f29151af6e6e73cad89b463b8ddf70589a4abbd15d5aca9",
+      "reason": "Provide accessible image zoom, download retry and object URL cleanup."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/TicketImages.vue",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "4ae86db56cd6400eec428ebd9e1718f220f6c202618ecdf17cd7f7c8c219cee7",
+      "reason": "Support file selection, paste and drag with image previews, removal, limits and progress."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/ticketForm.ts",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "edb4c7b5ddec30085e4716fed3b06d8a33cbc27286356ff10e09dd3dc9347b45",
+      "reason": "Select active ticket fields and keep a stable upload identity across retries of the same draft."
+    },
+    {
+      "path": "frontend/src/features/sources/tickets/__tests__/TicketImages.spec.ts",
+      "features": [
+        "sources_tickets"
+      ],
+      "sha256": "6c8149c269e11b0e1f9f88b79172c751dbee8003683b7a290afb03ac2c395adb",
+      "reason": "Test screenshot intake, preview lifecycle and authorized gallery retrieval."
     }
   ],
   "scope": [

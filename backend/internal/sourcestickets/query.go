@@ -2,6 +2,7 @@ package sourcestickets
 
 import (
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -22,15 +23,17 @@ type ticket struct {
 }
 
 type message struct {
-	ID        int64     `json:"id"`
-	AuthorID  int64     `json:"author_id"`
-	IsStaff   bool      `json:"is_staff"`
-	Internal  bool      `json:"internal"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+	Attachments []attachment `json:"attachments,omitempty"`
+	ID          int64        `json:"id"`
+	AuthorID    int64        `json:"author_id"`
+	IsStaff     bool         `json:"is_staff"`
+	Internal    bool         `json:"internal"`
+	Body        string       `json:"body"`
+	CreatedAt   time.Time    `json:"created_at"`
 }
 
 type ticketDetail struct {
+	ticketFieldsInput
 	ticket
 	Messages []message `json:"messages"`
 }
@@ -71,7 +74,7 @@ const matchingTickets = visibleTickets + `
 	AND ($6 = '' OR strpos(lower(t.title), lower($6)) > 0
 		OR strpos('#' || t.id::text, $6) > 0
 		OR EXISTS (SELECT 1 FROM sources_ticket_messages m
-			WHERE m.ticket_id = t.id AND NOT m.internal AND strpos(lower(m.body), lower($6)) > 0))`
+			WHERE m.ticket_id = t.id AND NOT m.internal AND strpos(lower(m.body || COALESCE(m.body_tail,'')), lower($6)) > 0))`
 
 const ticketSelection = `($3 = '' OR t.status = $3)
 	AND ($5 = 'all'
@@ -159,7 +162,16 @@ func (h *Handler) detail(c *gin.Context, a actor, id int64) (any, error) {
 	if err := result.scan(tx.QueryRowContext(ctx, selectTicket+visibleTickets+" AND t.id = $3", a.id, a.staff, id)); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, author_id, is_staff, internal, body, created_at
+	var details []byte
+	if err := tx.QueryRowContext(ctx, "SELECT details FROM sources_tickets WHERE id=$1", id).Scan(&details); err != nil {
+		return nil, err
+	}
+	if len(details) != 0 {
+		if err := json.Unmarshal(details, &result.ticketFieldsInput); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, author_id, is_staff, internal, body || COALESCE(body_tail,''), created_at
 		FROM sources_ticket_messages WHERE ticket_id = $1 AND (NOT internal OR $2) ORDER BY id`, id, a.staff)
 	if err != nil {
 		return nil, err
@@ -172,5 +184,11 @@ func (h *Handler) detail(c *gin.Context, a actor, id int64) (any, error) {
 		}
 		result.Messages = append(result.Messages, m)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := loadAttachments(ctx, tx, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
