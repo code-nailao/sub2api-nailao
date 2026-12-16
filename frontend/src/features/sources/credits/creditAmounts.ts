@@ -27,7 +27,7 @@ export function creditAmounts(source: CreditSource, paid: string, principal: str
   const paidCents = parseCents(paid)
   if (principalCents === null) return { paid: paidCents, principal: null, bonus: null, total: null }
 
-  // One percent of the USD principal, rounded half up to a whole cent.
+  // One percent of the historical CNY principal, rounded half up to a whole cent.
   const bonus = Math.floor(principalCents / 100) + (principalCents % 100 >= 50 ? 1 : 0)
   const total = principalCents + bonus
   return {

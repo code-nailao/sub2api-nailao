@@ -273,6 +273,31 @@
     </div>
   </div>
 
+  <div class="card flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+    <div>
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+        <label for="ticket-daily-limit">{{ t('admin.settings.features.ticketDailyLimit.label') }}</label>
+      </h2>
+      <p id="ticket-daily-limit-hint" class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        {{ t('admin.settings.features.ticketDailyLimit.hint') }}
+      </p>
+    </div>
+    <UInput
+      id="ticket-daily-limit"
+      v-model.number="form.ticket_daily_limit"
+      type="number"
+      inputmode="numeric"
+      min="0"
+      max="100"
+      step="1"
+      required
+      aria-describedby="ticket-daily-limit-hint"
+      :aria-invalid="!ticketDailyLimitValid"
+      class="w-full shrink-0 sm:w-28"
+      :ui="{ base: 'tabular-nums' }"
+    />
+  </div>
+
   <div class="card">
     <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
       <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
@@ -455,6 +480,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
+import UInput from "@nuxt/ui/components/Input.vue";
 import { useSettingsPage, useSettingsText } from "./useSettingsPage";
 import { useSettingsTab } from "./useSettingsTab";
 import { DEFAULT_DOMESTIC_PREFIXES } from "@/features/sources/model-plaza/plazaDisplay";
@@ -506,6 +532,7 @@ const form = reactive({
   model_plaza_description: '',
   model_plaza_cn_note: '',
   model_plaza_cn_prefixes: '',
+  ticket_daily_limit: 1,
   // Group recommendations
   key_recommended_enabled: true,
   key_recommended_group_ids: [] as number[],
@@ -513,6 +540,10 @@ const form = reactive({
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
 });
+
+const ticketDailyLimitValid = computed(() =>
+  Number.isInteger(form.ticket_daily_limit) && form.ticket_daily_limit >= 0 && form.ticket_daily_limit <= 100,
+);
 
 // Keep the settings API representation as user IDs; the selector displays emails.
 const riskControlAllowlistedUserIds = computed<number[]>({
@@ -555,7 +586,11 @@ const tab = useSettingsTab({
       form.channel_monitor_mode = settings.channel_monitor_mode === "v2" ? "v2" : "v1";
     }
   },
-  validate() {
+  validate(edited) {
+    if (edited.has("ticket_daily_limit") && !ticketDailyLimitValid.value) {
+      appStore.showError(t("admin.settings.features.ticketDailyLimit.rangeError"));
+      return false;
+    }
     const monitorDegradedSeconds = Number(form.channel_monitor_degraded_threshold_seconds);
     const monitorTimeoutSeconds = Number(form.channel_monitor_request_timeout_seconds);
     if (!Number.isInteger(monitorDegradedSeconds) || !Number.isInteger(monitorTimeoutSeconds) ||
@@ -592,6 +627,7 @@ const tab = useSettingsTab({
     model_plaza_description: form.model_plaza_description,
     model_plaza_cn_note: form.model_plaza_cn_note,
     model_plaza_cn_prefixes: form.model_plaza_cn_prefixes,
+    ticket_daily_limit: form.ticket_daily_limit,
     key_recommended_enabled: form.key_recommended_enabled,
     key_recommended_group_ids: form.key_recommended_group_ids,
     key_recommended_label: form.key_recommended_label,

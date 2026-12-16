@@ -42,7 +42,9 @@
     <div class="relative">
       <DashboardLoadError
         v-if="failed"
-        class="absolute inset-x-4 top-4 z-10"
+        class="absolute inset-x-4 z-10"
+        :class="snapshot ? 'top-0 -translate-y-1/2' : 'top-4'"
+        :compact="!!snapshot"
         :message="t('dashboard.chartsFailed')"
         :retained="!!snapshot"
         @retry="$emit('retry')"

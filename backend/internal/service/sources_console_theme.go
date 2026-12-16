@@ -77,6 +77,10 @@ func addConsoleSettingsUpdates(updates map[string]string, settings *SystemSettin
 	if err := addConsoleCornerRadiusUpdate(updates, settings.ConsoleCornerRadius); err != nil {
 		return err
 	}
+	if err := ValidateTicketDailyLimit(settings.TicketDailyLimit); err != nil {
+		return err
+	}
+	updates[SettingKeyTicketDailyLimit] = strconv.Itoa(settings.TicketDailyLimit)
 	updates[SettingKeyKeyRecommendedEnabled] = strconv.FormatBool(settings.KeyRecommendedEnabled)
 	updates[SettingKeyKeyRecommendedGroupIDs] = FormatKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs)
 	updates[SettingKeyKeyRecommendedLabel] = NormalizeKeyRecommendedLabel(settings.KeyRecommendedLabel)

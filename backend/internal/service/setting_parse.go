@@ -216,6 +216,8 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyModelPlazaCNPrefixes:    "",
 		SettingKeyPluginManagementEnabled: "false",
 
+		SettingKeyTicketDailyLimit: strconv.Itoa(defaultTicketDailyLimit),
+
 		// An empty list hides the recommendation switch even when enabled.
 		SettingKeyKeyRecommendedEnabled:  "true",
 		SettingKeyKeyRecommendedGroupIDs: "",
@@ -859,6 +861,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.ModelPlazaCNNote = settings[SettingKeyModelPlazaCNNote]
 	result.ModelPlazaCNPrefixes = settings[SettingKeyModelPlazaCNPrefixes]
 	result.PluginManagementEnabled = settings[SettingKeyPluginManagementEnabled] == "true"
+	result.TicketDailyLimit = ParseTicketDailyLimit(settings[SettingKeyTicketDailyLimit])
 	result.KeyRecommendedEnabled = !isFalseSettingValue(settings[SettingKeyKeyRecommendedEnabled])
 	result.KeyRecommendedGroupIDs = ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs])
 	result.KeyRecommendedLabel = NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel])

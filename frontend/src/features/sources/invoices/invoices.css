@@ -7,11 +7,6 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
   font-size: 14px;
   color: var(--ui-text);
 }
-.modal-content:has(.invoice-dialog) {
-  transform: none;
-  transition: none;
-  opacity: 1;
-}
 .invoice-dialog { scrollbar-gutter: stable; }
 :is(.invoice-workspace, .invoice-dialog) input:is([type="checkbox"], [type="radio"]) {
   display: block;
@@ -45,9 +40,9 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
 .iv-nav a:hover { color: var(--ui-text-highlighted); }
 .iv-nav a.active { color: var(--ui-text-highlighted); border-color: var(--ui-primary); }
 .iv-nav button, .iv-hint { font-size: 13px; }
-.iv-tools { margin-bottom: 14px; }
+.iv-tools { min-height: var(--su-control-height); margin-bottom: 14px; }
 .iv-tools > div:first-child { max-width: 290px; min-width: 0; }
-.iv-tools select.input { width: 138px; flex: none; height: var(--su-control-height); }
+.iv-tools .iv-filter { width: 138px; flex: none; height: var(--su-control-height); }
 .iv-hint { margin-left: auto; color: var(--ui-text-muted); white-space: nowrap; }
 .iv-panel {
   background: var(--ui-bg);
@@ -55,6 +50,21 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
   border-radius: var(--su-panel-radius);
   overflow: clip;
 }
+/* One stable list surface. Anchor the shared state below the tallest toolbar,
+   irrespective of whether the active tab has a batch row or table heading. */
+.iv-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 330px;
+}
+.iv-list-state {
+  display: grid;
+  place-items: center;
+  margin-top: auto;
+  min-height: 228px;
+}
+.iv-list > :last-child:not(.iv-table, .iv-list-state, .iv-header-row) { margin-top: auto; }
+.iv-list > .iv-header-row { flex-shrink: 0; }
 .iv-header-row { padding: 16px 20px; }
 .iv-header-row + .iv-header-row { border-top: 1px solid var(--ui-border); }
 .iv-choice {
@@ -148,7 +158,7 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
 @container invoices (max-width: 860px) {
   .iv-tools { flex-wrap: wrap; }
   .iv-tools > div:first-child { flex: 1; max-width: none; }
-  .iv-hint { width: 100%; font-size: 12px; }
+  .iv-hint { display: none; }
 }
 @container invoices (max-width: 700px) {
   .iv-table, .iv-table tbody { display: block; }
@@ -193,10 +203,12 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
 @container invoices (max-width: 540px) {
   .iv-nav { margin-bottom: 14px; font-size: 13px; }
   .iv-nav button span { display: none; }
+  .iv-tools > p:first-child { min-width: 0; flex: 1; font-size: 12px; line-height: 17px; }
   .iv-header-row { flex-direction: column; align-items: stretch; padding: 14px; }
   .iv-header-row > div:last-child { justify-content: flex-end; }
   .iv-tools { gap: 8px; }
-  .iv-tools select.input { width: 112px; padding-inline: 6px; font-size: 13px; }
+  .iv-tools .select-trigger { padding-inline: 8px; font-size: 13px; }
+  .iv-tools .iv-filter { width: 112px; }
   .iv-batch { height: 94px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 28px 36px; padding-block: 10px; gap: 8px; }
   .iv-selection { grid-template-columns: 16px minmax(0, 1fr) auto; }
   .iv-sum { gap: 8px; }
@@ -208,4 +220,77 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
   .iv-table.iv-orders tbody tr > td,
   .iv-table.iv-records tbody tr > td { padding-inline: 0; }
   .iv-orders td:first-child { overflow: visible; }
+}
+
+/* Keep the same three rows throughout selection, removal and replacement. */
+.iv-files {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--su-panel-radius);
+  background: var(--ui-bg);
+  overflow: clip;
+}
+.iv-drop {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  padding: 14px 10px;
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-highlighted);
+  border-bottom: 1px dashed var(--ui-border);
+  font-size: 13px;
+  line-height: 20px;
+}
+.iv-drop > * { pointer-events: none; }
+.iv-drop:hover:enabled, .iv-drop.iv-dragging {
+  background: color-mix(in srgb, var(--ui-primary) 6%, var(--ui-bg));
+  color: var(--ui-primary);
+}
+.iv-drop.iv-dragging, .iv-drop:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
+}
+.iv-file-row, .iv-file-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.iv-file-row { height: 42px; padding: 0 8px 0 12px; }
+.iv-file-row + .iv-file-row { border-top: 1px solid var(--ui-border); }
+.iv-file-label {
+  flex: none;
+  width: 36px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--ui-text-highlighted);
+}
+.iv-file-hint { min-height: 36px; }
+.iv-download, .iv-remove-file {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding-inline: 6px;
+  border-radius: var(--su-control-radius);
+  color: var(--ui-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.iv-remove-file { color: var(--ui-text-muted); }
+.iv-quick { min-width: 64px; border: 1px solid var(--ui-border); background: var(--ui-bg); color: var(--ui-text-highlighted); }
+.iv-download:enabled:hover { background: color-mix(in srgb, var(--ui-primary) 7%, var(--ui-bg)); color: var(--ui-primary); }
+.iv-remove-file:enabled:hover { background: var(--ui-bg-muted); color: var(--ui-error); }
+:is(.iv-download, .iv-remove-file, .iv-drop):disabled { cursor: not-allowed; opacity: .6; }
+.modal-content:has(.iv-submit[aria-busy="true"]) .modal-header button { visibility: hidden; }
+.iv-submit { min-width: 156px; }
+@media (max-width: 420px) {
+  .iv-file-row { gap: 6px; padding-inline: 8px 4px; }
+  .iv-file-label { width: 30px; }
+  .iv-submit { min-width: 0; width: 156px; }
 }

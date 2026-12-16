@@ -151,6 +151,12 @@ func (r *dashboardAggregationRepository) RecomputeRange(ctx context.Context, sta
 			_ = tx.Rollback()
 			return err
 		}
+		if isPostgresDriver(db) {
+			if err := invalidateSourcesDashboardRange(ctx, tx, start, end, r.now()); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+		}
 		return tx.Commit()
 	}
 	return r.recomputeRangeInTx(ctx, hourStart, hourEnd, dayStart, dayEnd)

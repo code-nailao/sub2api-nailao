@@ -787,6 +787,7 @@ export interface SystemSettings extends ConsolePreferences {
   key_recommended_enabled?: boolean;
   key_recommended_group_ids: number[];
   key_recommended_label: string;
+  ticket_daily_limit?: number;
   plugin_management_enabled: boolean;
 
   // Affiliate (邀请返利) feature switch
@@ -1112,6 +1113,7 @@ export interface UpdateSettingsRequest extends ConsolePreferences {
   key_recommended_enabled?: boolean;
   key_recommended_group_ids?: number[];
   key_recommended_label?: string;
+  ticket_daily_limit?: number;
   plugin_management_enabled?: boolean;
 
   // Affiliate (邀请返利) feature switch

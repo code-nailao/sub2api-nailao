@@ -44,6 +44,7 @@ export default {
     chartsFailed: 'Could not load the usage trend and model ranking.',
     recentFailed: 'Could not load recent calls.',
     quotasFailed: 'Could not load platform quotas.',
+    previousShort: 'Previous data',
     showingPrevious: 'Showing the previous results.',
     retry: 'Retry',
     modelDistribution: 'Model Distribution',

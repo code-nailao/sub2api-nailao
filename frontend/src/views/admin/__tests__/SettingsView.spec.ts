@@ -1528,6 +1528,60 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("defaults missing ticket limits to one without writing them back on unrelated edits", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await openTab(wrapper, "features");
+    const input = wrapper.get<HTMLInputElement>("#ticket-daily-limit");
+    expect(input.element.value).toBe("1");
+    expect(input.attributes()).toMatchObject({ type: "number", min: "0", max: "100", step: "1" });
+    expect(input.element.labels?.[0].textContent).toContain("admin.settings.features.ticketDailyLimit.label");
+    expect(wrapper.get(`#${input.attributes("aria-describedby")}`).text()).toContain("ticketDailyLimit.hint");
+    await wrapper.get("#key-recommended-label").setValue("Draft");
+    await submit(wrapper);
+    expect(updateSettings).toHaveBeenCalledWith({ key_recommended_label: "Draft" });
+    wrapper.unmount();
+  });
+
+  it("preserves unlimited tickets, saves the upper bound and sends explicit zero", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, ticket_daily_limit: 0 });
+    const wrapper = mountView();
+    await flushPromises();
+    await openTab(wrapper, "features");
+    const input = wrapper.get<HTMLInputElement>("#ticket-daily-limit");
+    expect(input.element.value).toBe("0");
+    await input.setValue("100");
+    await submit(wrapper);
+    expect(updateSettings).toHaveBeenCalledWith({ ticket_daily_limit: 100 });
+    await submit(wrapper);
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    await input.setValue("0");
+    await submit(wrapper);
+    expect(updateSettings).toHaveBeenLastCalledWith({ ticket_daily_limit: 0 });
+    expect(wrapper.get("#ticket-daily-limit").element).toBe(input.element);
+    wrapper.unmount();
+  });
+
+  it("blocks empty, fractional and out-of-range ticket limits before saving other fields", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, ticket_daily_limit: 0 });
+    const wrapper = mountView();
+    await flushPromises();
+    await openTab(wrapper, "features");
+    const input = wrapper.get<HTMLInputElement>("#ticket-daily-limit");
+    await wrapper.get("#key-recommended-label").setValue("Draft");
+    for (const value of ["", "1.5", "-1", "101"]) {
+      await input.setValue(value);
+      expect(input.attributes("aria-invalid")).toBe("true");
+      await submit(wrapper);
+      expect(showError).toHaveBeenLastCalledWith("admin.settings.features.ticketDailyLimit.rangeError");
+      expect(updateSettings).not.toHaveBeenCalled();
+    }
+    await input.setValue("3");
+    await submit(wrapper);
+    expect(updateSettings).toHaveBeenCalledWith({ key_recommended_label: "Draft", ticket_daily_limit: 3 });
+    wrapper.unmount();
+  });
+
   it("loads and saves the recommended groups of the create-key dialog", async () => {
     getSettings.mockResolvedValue({
       ...baseSettingsResponse,

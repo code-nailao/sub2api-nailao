@@ -29,6 +29,7 @@ export function isVoucherShop(item: CustomMenuItem) {
 
 export function customMenuDestination(item: CustomMenuItem, origin: string) {
   if (!item.page_slug) {
+    if (item.visibility === 'admin' && item.url?.split(/[?#]/, 1)[0] === origin + '/admin/home') return 'homeEditor'
     if (isStudioPage(item.url, origin)) return 'studio'
     if (isCanvasPage(item.url, origin)) return 'canvas'
     if (isIntelligencePage(item.url, origin)) return 'intelligence'

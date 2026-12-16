@@ -432,13 +432,15 @@ export const useAuthStore = defineStore('auth', () => {
    * @returns Promise resolving to the updated user
    * @throws Error if not authenticated or request fails
    */
-  async function refreshUser(): Promise<User> {
+  async function refreshUser(signal?: AbortSignal): Promise<User> {
     if (!token.value) {
       throw new Error('Not authenticated')
     }
 
     try {
-      const response = await authAPI.getCurrentUser()
+      const response = await authAPI.getCurrentUser(signal)
+      // A superseded dashboard read must not restore an earlier account.
+      signal?.throwIfAborted()
       if (response.data.run_mode) {
         runMode.value = response.data.run_mode
       }
@@ -450,6 +452,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       return userData
     } catch (error) {
+      signal?.throwIfAborted()
       // If refresh fails with 401, clear auth state
       if ((error as { status?: number }).status === 401) {
         clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })

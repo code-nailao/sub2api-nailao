@@ -51,9 +51,10 @@ type actor struct {
 }
 
 var (
-	errInvalid   = errors.New("请检查工单参数")
-	errForbidden = errors.New("无权执行此操作")
-	errClosed    = errors.New("工单已关闭，请先重新打开")
+	errInvalid    = errors.New("请检查工单参数")
+	errForbidden  = errors.New("无权执行此操作")
+	errClosed     = errors.New("工单已关闭，请先重新打开")
+	errDailyLimit = errors.New("今日新建工单已达上限，北京时间明天零点后可再新建。已有工单可继续回复")
 )
 
 func endpoint(staff bool, handle func(*gin.Context, actor, int64) (any, error)) gin.HandlerFunc {
@@ -87,6 +88,8 @@ func endpoint(staff bool, handle func(*gin.Context, actor, int64) (any, error)) 
 			response.Forbidden(c, err.Error())
 		case errClosed:
 			response.Error(c, http.StatusConflict, err.Error())
+		case errDailyLimit:
+			response.ErrorWithDetails(c, http.StatusConflict, err.Error(), "TICKET_DAILY_LIMIT", nil)
 		case sql.ErrNoRows:
 			response.NotFound(c, "工单不存在")
 		default:
@@ -105,9 +108,19 @@ func validText(s string, max int) bool {
 	return s != "" && !strings.ContainsRune(s, 0) && utf8.ValidString(s) && utf8.RuneCountInString(s) <= max
 }
 
+func canonicalCategory(category string) string {
+	switch category {
+	case "usage":
+		return "billing"
+	case "feedback":
+		return "other"
+	}
+	return category
+}
+
 func validCategory(category string) bool {
 	switch category {
-	case "api", "billing", "usage", "account", "feedback", "other":
+	case "api", "billing", "account", "other":
 		return true
 	}
 	return false

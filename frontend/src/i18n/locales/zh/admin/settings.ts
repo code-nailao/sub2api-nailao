@@ -84,6 +84,11 @@ export default {
           cnPrefixes: '国产模型识别前缀',
           cnPrefixesHint: '逗号分隔，不区分大小写；模型名以此开头即归入「国模集合」并显示上面的说明。新增国产模型只需加前缀，无需改代码。留空使用占位符所示的内置列表。',
         },
+        ticketDailyLimit: {
+          label: '每人每日新建工单上限',
+          hint: '0 表示不限，最多可设 100 条。每天北京时间 00:00 重置。',
+          rangeError: '每日新建工单上限须为 0 至 100 的整数。',
+        },
         keyRecommendedGroups: {
           title: '推荐分组',
           description: '首页价格区和创建密钥弹窗默认显示推荐分组，模型广场默认显示全部分组。推荐不会改变分组权限。',

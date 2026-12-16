@@ -1,5 +1,5 @@
 <template>
-  <section class="card min-w-0 p-4 sm:p-5" :aria-label="t('dashboard.recentCalls')" :aria-busy="loading">
+  <section class="card relative min-w-0 p-4 sm:p-5" :aria-label="t('dashboard.recentCalls')" :aria-busy="loading">
     <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
       <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.recentCalls') }}</h2>
       <span class="text-xs tabular-nums text-gray-500 dark:text-dark-400">
@@ -10,9 +10,10 @@
       </router-link>
     </div>
     <DashboardLoadError
-      v-if="failed"
+      v-if="failed && data"
+      class="absolute inset-x-2 top-0 z-10 -translate-y-1/2"
+      compact retained
       :message="t('dashboard.recentFailed')"
-      :retained="!!data"
       @retry="$emit('retry')"
     />
     <ul v-if="data?.length" class="min-h-[17.5rem] divide-y divide-gray-100 dark:divide-dark-700">
@@ -32,8 +33,14 @@
         </div>
       </li>
     </ul>
-    <div v-else-if="!failed" :class="{ 'console-placeholder': loading && !data }" class="flex min-h-[17.5rem] items-center justify-center text-sm text-gray-500 dark:text-dark-400">
-      <LoadingSpinner v-if="loading && !data" />
+    <div v-else :class="{ 'console-placeholder': loading && !data }" class="flex min-h-[17.5rem] items-center justify-center text-sm text-gray-500 dark:text-dark-400">
+      <DashboardLoadError
+        v-if="failed && !data"
+        :message="t('dashboard.recentFailed')"
+        :retained="false"
+        @retry="$emit('retry')"
+      />
+      <LoadingSpinner v-else-if="loading && !data" />
       <span v-else>{{ t('dashboard.noUsageRecords') }}</span>
     </div>
   </section>

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -93,9 +94,12 @@ type UpdateUserRequest struct {
 
 // UpdateBalanceRequest represents balance update request
 type UpdateBalanceRequest struct {
-	Balance   float64 `json:"balance" binding:"required,gt=0"`
-	Operation string  `json:"operation" binding:"required,oneof=set add subtract"`
-	Notes     string  `json:"notes"`
+	Balance    float64         `json:"balance" binding:"required,gt=0"`
+	Operation  string          `json:"operation" binding:"required,oneof=set add subtract"`
+	Notes      string          `json:"notes"`
+	BonusCents json.RawMessage `json:"bonus_cents,omitempty"`
+	CreditRef  json.RawMessage `json:"credit_ref,omitempty"`
+	rawBalance json.RawMessage
 }
 
 type BindUserAuthIdentityRequest struct {
@@ -412,6 +416,11 @@ func (h *UserHandler) UpdateBalance(c *gin.Context) {
 	var req UpdateBalanceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+
+	if req.BonusCents != nil || req.CreditRef != nil {
+		h.addUserDeposit(c, userID, req)
 		return
 	}
 

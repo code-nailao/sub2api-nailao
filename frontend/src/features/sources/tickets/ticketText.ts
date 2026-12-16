@@ -1,20 +1,23 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { TicketStatus } from '@/api/tickets'
+import type { TicketCategory, TicketQuota, TicketStatus } from '@/api/tickets'
 
 const zh = {
   mine: '我的工单', inbox: '工单收件箱', create: '新建工单', submit: '提交工单', cancel: '取消',
   views: '工单视图', search: '搜索工单', reset: '清除筛选', refresh: '刷新', retry: '重试',
   readPage: '本页标为已读', readFailed: '部分工单未能标为已读', unread: '未读',
-  allCategories: '全部分类', allStatuses: '全部状态', all: '全部',
+  allCategories: '全部分类', allStatuses: '全部状态', loading: '加载中…',
+  userViews: { all: '全部', unread: '未读', open: '未关闭', closed: '已关闭' },
   scopes: { all: '全部', unassigned: '未分配', mine: '分配给我' },
-  categories: { api: '接口调用', billing: '充值与订单', usage: '用量与计费', account: '账号与权限', feedback: '产品建议', other: '其他' },
+  categories: { api: '接口与模型', billing: '充值与账单', account: '账号与权限', other: '其他问题' },
   statuses: { open: '待处理', active: '处理中', waiting: '待我回复', resolved: '已解决', closed: '已关闭' },
   waiting: '等待用户', id: '编号', subject: '工单主题', category: '分类', status: '状态',
   owner: '负责人', updated: '最后更新', created: '创建时间', requester: '提交人',
   empty: '暂无工单', noMatch: '没有符合条件的工单', loadFailed: '工单加载失败',
   invalid: '工单编号无效', savingFailed: '提交失败，请核对工单后重试', readError: '未能标为已读',
-  choose: '请选择工单分类', title: '工单标题', description: '问题描述',
+  choose: '请选择问题分类', title: '主题', problemCategory: '问题分类', description: '问题描述',
+  today: '今日新建', unlimited: '不限', refreshQuota: '刷新额度', quotaReset: '每天北京时间 0 点重置',
+  limitHint: '已达上限，可回复已有工单', limitReached: '今日新建工单已达上限，可回复已有工单。', quotaUnavailable: '暂时无法获取额度',
   titleHint: '用一句话概括问题，至少 3 个字', bodyHint: '请描述操作步骤、遇到的问题和预期结果，至少 8 个字',
   privacy: '请勿填写密码、密钥或其他敏感信息。', createdOk: '工单已创建',
   properties: '工单属性', close: '关闭工单', reopen: '重新打开', closed: '工单已关闭，重新打开后可继续对话',
@@ -31,15 +34,19 @@ const en: typeof zh = {
   mine: 'My tickets', inbox: 'Ticket inbox', create: 'New ticket', submit: 'Submit ticket', cancel: 'Cancel',
   views: 'Ticket views', search: 'Search tickets', reset: 'Clear filters', refresh: 'Refresh', retry: 'Retry',
   readPage: 'Mark page as read', readFailed: 'Some tickets could not be marked as read', unread: 'Unread',
-  allCategories: 'All categories', allStatuses: 'All statuses', all: 'All',
+  allCategories: 'All categories', allStatuses: 'All statuses', loading: 'Loading…',
+  userViews: { all: 'All', unread: 'Unread', open: 'Not closed', closed: 'Closed' },
   scopes: { all: 'All', unassigned: 'Unassigned', mine: 'Assigned to me' },
-  categories: { api: 'API calls', billing: 'Payments & orders', usage: 'Usage & billing', account: 'Account & access', feedback: 'Feedback', other: 'Other' },
+  categories: { api: 'API & models', billing: 'Payments & billing', account: 'Account & access', other: 'Other issues' },
   statuses: { open: 'Open', active: 'In progress', waiting: 'Awaiting my reply', resolved: 'Resolved', closed: 'Closed' },
   waiting: 'Awaiting user', id: 'ID', subject: 'Subject', category: 'Category', status: 'Status',
   owner: 'Assignee', updated: 'Last updated', created: 'Created', requester: 'Requester',
   empty: 'No tickets yet', noMatch: 'No matching tickets', loadFailed: 'Could not load tickets',
   invalid: 'Invalid ticket ID', savingFailed: 'Could not submit. Check the ticket before trying again.', readError: 'Could not mark as read',
-  choose: 'Select a category', title: 'Ticket title', description: 'Description',
+  choose: 'Select a category', title: 'Subject', problemCategory: 'Issue category', description: 'Description',
+  today: 'Created today', unlimited: 'Unlimited', refreshQuota: 'Refresh quota', quotaReset: 'Resets at midnight Beijing time',
+  limitHint: 'Limit reached. Replies are still available.',
+  limitReached: 'Daily limit reached. You can still reply to existing tickets.', quotaUnavailable: 'Quota unavailable',
   titleHint: 'Summarize the issue in at least 3 characters', bodyHint: 'Describe the steps, issue and expected result in at least 8 characters',
   privacy: 'Omit passwords, keys and other sensitive information.', createdOk: 'Ticket created',
   properties: 'Ticket details', close: 'Close ticket', reopen: 'Reopen', closed: 'Reopen this ticket to continue the conversation.',
@@ -55,8 +62,16 @@ const en: typeof zh = {
 export function useTicketText() {
   const { locale } = useI18n()
   const text = computed(() => locale.value.startsWith('zh') ? zh : en)
+  const categoryOptions = computed(() => Object.entries(text.value.categories).map(([value, label]) => ({ value, label })))
+  function categoryLabel(category: TicketCategory) {
+    const current = category === 'usage' ? 'billing' : category === 'feedback' ? 'other' : category
+    return text.value.categories[current]
+  }
+  function quotaLabel(quota: TicketQuota) {
+    return `${text.value.today} ${quota.used} / ${quota.limit === 0 ? text.value.unlimited : quota.limit}`
+  }
   function statusLabel(status: TicketStatus, admin: boolean) {
     return admin && status === 'waiting' ? text.value.waiting : text.value.statuses[status]
   }
-  return { text, locale, statusLabel }
+  return { text, locale, statusLabel, categoryOptions, categoryLabel, quotaLabel }
 }

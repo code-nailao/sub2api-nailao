@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useEventBus } from '@vueuse/core'
+import { useRoute, useRouter } from 'vue-router'
 import { invoicesAPI, type Invoice } from '@/api/invoices'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
-import Input from '@/components/common/Input.vue'
+import Select from '@/components/common/Select.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
-import Skeleton from '@/components/common/Skeleton.vue'
+import InvoiceDownload from './InvoiceDownload.vue'
+import InvoiceDetail from './InvoiceDetail.vue'
+import InvoiceListState from './InvoiceListState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { formatDateTimeToMinute } from '@/utils/format'
@@ -17,73 +20,65 @@ const props = defineProps<{ admin: boolean }>()
 const { t: copyText, locale } = useInvoiceI18n()
 const app = useAppStore()
 const statuses = ['pending', 'issued', 'rejected'] as const
+const filterOptions = computed(() => [
+  { value: '', label: copyText('allRecords') },
+  ...statuses.map(value => ({ value, label: copyText(value) }))
+])
 const { page, pageSize, search, find, filter, items, total, loading, failed, ready, refresh } =
   useInvoicePage<Invoice, Invoice['status'] | ''>(props.admin ? 'pending' : '', (query, status) =>
     invoicesAPI.records({ ...query, status }, props.admin))
 
+// An administrator can now process an application directly from the bell.
+if (props.admin) useEventBus<number>('sources-invoice-reviewed').on(() => { void refresh() })
+
 const record = shallowRef<Invoice>()
-const pending = computed(() => props.admin && record.value?.status === 'pending')
-const reject = ref(false)
-const number = ref('')
-const reason = ref('')
-const busy = ref(false)
-const fields = computed(() => {
-  const r = record.value
-  if (!r) return []
-  const h = r.header
-  return [
-    ['created', formatDateTimeToMinute(r.created_at, locale.value)], ['name', h.name], ['kind', copyText(h.kind)],
-    ['tax', h.tax], ['address', h.address], ['phone', h.phone], ['bank', h.bank], ['account', h.account],
-    ['email', r.email], ['note', r.note], ['orderIds', r.order_ids.join(', ')], ['number', r.number], ['reason', r.reason]
-  ].filter(([, value]) => value)
-})
+const detail = ref<InstanceType<typeof InvoiceDetail>>()
 
 function open(row: Invoice) {
   record.value = row
-  reject.value = false
-  number.value = ''
-  reason.value = ''
 }
 
-async function decide() {
-  if (busy.value || !record.value || !pending.value) return
-  if (!(reject.value ? reason.value : number.value).trim()) return
-  if (!reject.value && [...number.value.trim()].length > 64) {
-    app.showError(copyText('tooLong', { count: 64 }))
-    return
-  }
-  busy.value = true
+// A notification can point outside the current page or active status filter.
+const route = useRoute()
+const router = useRouter()
+watch(() => route.query.invoice, async (raw, _, onCleanup) => {
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  const query = { ...route.query }
+  delete query.invoice
   try {
-    await invoicesAPI.decide(record.value.id, reject.value
-      ? { status: 'rejected', reason: reason.value.trim(), number: '' }
-      : { status: 'issued', number: number.value.trim(), reason: '' })
-    record.value = undefined
-    app.showSuccess(copyText('updated'))
-    await refresh()
+    const item = await invoicesAPI.record(Number(raw), props.admin, controller.signal)
+    if (controller.signal.aborted) return
+    if (item) open(item)
+    else app.showError(copyText('loadError'))
   } catch {
-    app.showError(copyText('saveError'))
+    if (!controller.signal.aborted) app.showError(copyText('loadError'))
   } finally {
-    busy.value = false
+    if (!controller.signal.aborted) void router.replace({ path: route.path, query, hash: route.hash })
   }
+}, { immediate: true })
+
+function close(reload: boolean) {
+  record.value = undefined
+  if (reload) void refresh()
 }
 </script>
 
 <template>
   <div class="iv-tools">
     <SearchInput v-model="search" :placeholder="copyText('recordSearch')" @search="find" />
-    <select v-model="filter" class="input" :aria-label="copyText('status')">
-      <option value="">{{ copyText('allRecords') }}</option>
-      <option v-for="status in statuses" :key="status" :value="status">{{ copyText(status) }}</option>
-    </select>
+    <Select v-model="filter" class="iv-filter" :options="filterOptions"
+      :searchable="false" :aria-label="copyText('status')" />
     <button class="btn btn-secondary size-9 shrink-0 p-0" :aria-label="copyText('refresh')" :disabled="loading" @click="refresh">
       <Icon name="refresh" size="sm" aria-hidden="true" />
     </button>
   </div>
-  <section class="iv-panel" :aria-label="copyText('records')" :aria-busy="loading">
+  <section class="iv-panel iv-list" :aria-label="copyText('records')" :aria-busy="loading">
     <table class="iv-table iv-records" :aria-label="copyText('records')">
       <colgroup>
-        <col style="width: 26%" /><col style="width: 27%" /><col style="width: 19%" />
-        <col style="width: 16%" /><col style="width: 12%" />
+        <col style="width: 22%" /><col /><col style="width: 18%" />
+        <col style="width: max(108px, 14%)" /><col style="width: 154px" />
       </colgroup>
       <thead>
         <tr>
@@ -92,12 +87,7 @@ async function decide() {
           <th scope="col" class="iv-right">{{ copyText('actions') }}</th>
         </tr>
       </thead>
-      <tbody v-if="!ready && !failed" aria-hidden="true">
-        <tr v-for="n in 6" :key="n">
-          <td v-for="cell in 5" :key="cell"><Skeleton width="72%" height="14px" class="animate-none" /></td>
-        </tr>
-      </tbody>
-      <tbody v-else-if="!failed">
+      <tbody v-if="!failed">
         <tr v-for="row in items" :key="row.id">
           <td><strong>#{{ row.id }}</strong><small>{{ formatDateTimeToMinute(row.created_at, locale) }}</small></td>
           <td><strong :title="row.header.name">{{ row.header.name }}</strong>
@@ -106,50 +96,25 @@ async function decide() {
           <td class="iv-right"><strong>{{ money(row.amount_cents) }}</strong></td>
           <td><span class="iv-state" :class="'iv-' + row.status">{{ copyText(row.status) }}</span></td>
           <td class="iv-right">
-            <button class="iv-link py-2" :disabled="loading" @click="open(row)">
-              {{ copyText(admin && row.status === 'pending' ? 'process' : 'details') }}
-            </button>
+            <div class="flex items-center justify-end gap-3">
+              <template v-if="!admin && row.status === 'issued'">
+                <InvoiceDownload v-if="row.attachments?.length" :invoice="row" :admin="false" :disabled="loading" />
+                <span v-else class="text-xs text-muted">{{ copyText('noFiles') }}</span>
+              </template>
+              <button class="iv-link py-2" :disabled="loading" @click="open(row)">
+                {{ copyText(admin && row.status === 'pending' ? 'process' : admin && row.status === 'issued' ? 'manageFiles' : 'details') }}
+              </button>
+            </div>
           </td>
         </tr>
       </tbody>
     </table>
-    <EmptyState v-if="failed" :title="copyText('loadError')" :action-text="copyText('retry')" :action-icon="false" @action="refresh" />
-    <EmptyState v-else-if="ready && !items.length" :title="copyText('noRecords')" />
+    <InvoiceListState v-if="failed || !items.length" :pending="!ready" :failed="failed"
+      :title="copyText('noRecords')" @retry="refresh" />
     <Pagination v-if="total && !failed" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
-  <BaseDialog :show="!!record" :title="copyText('detailTitle')" body-class="invoice-dialog" :show-close-button="!busy"
-    @close="!busy && (record = undefined)">
-    <div v-if="record" class="space-y-4 text-sm">
-      <div class="flex items-center justify-between gap-2 border-b border-default pb-3">
-        <span>#{{ record.id }}</span>
-        <span class="iv-state" :class="'iv-' + record.status">{{ copyText(record.status) }}</span>
-        <strong class="ml-auto text-lg tabular-nums text-highlighted">{{ money(record.amount_cents) }}</strong>
-      </div>
-      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2">
-        <template v-for="[key, value] in fields" :key="key">
-          <dt class="text-muted">{{ copyText(key) }}</dt>
-          <dd class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ value }}</dd>
-        </template>
-      </dl>
-      <form v-if="pending" id="invoice-decision" class="border-t border-default pt-4" @submit.prevent="decide">
-        <label v-if="reject" class="block">
-          <span class="input-label">{{ copyText('reason') }}</span>
-          <textarea v-model="reason" :disabled="busy" class="input block" rows="3" maxlength="160" required></textarea>
-        </label>
-        <template v-else>
-          <p class="mb-3 text-xs leading-5 text-muted">{{ copyText('offline') }}</p>
-          <Input v-model="number" :label="copyText('number')" :disabled="busy" required />
-        </template>
-      </form>
-    </div>
-    <template v-if="pending" #footer>
-      <button type="button" class="btn btn-secondary" :disabled="busy" @click="reject = !reject">
-        {{ copyText(reject ? 'back' : 'reject') }}
-      </button>
-      <button type="submit" form="invoice-decision" class="btn" :class="reject ? 'btn-danger' : 'btn-primary'"
-        :disabled="busy || !(reject ? reason : number).trim()">
-        {{ copyText(reject ? 'confirmReject' : 'confirmIssued') }}
-      </button>
-    </template>
+  <BaseDialog :show="!!record" :title="copyText('detailTitle')" body-class="flex flex-col p-0 sm:p-0"
+    @close="detail?.close()">
+    <InvoiceDetail v-if="record" :key="record.id" ref="detail" :record="record" :admin="admin" @close="close" />
   </BaseDialog>
 </template>
