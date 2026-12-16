@@ -24,6 +24,7 @@ async function save() {
     ...form, name: form.name.trim(), tax: company ? form.tax.trim().toUpperCase() : '', email: form.email.trim()
   }
   for (const key of fields) header[key] = company ? form[key].trim() : ''
+  header.address = header.address.replace(/[\r\n]+/g, ' ')
   if (!/^.{2,80}$/u.test(header.name) || !/[\p{L}\p{N}]/u.test(header.name)) {
     app.showError(copyText('invalidName'))
     return
@@ -32,7 +33,7 @@ async function save() {
     app.showError(copyText('invalidTax'))
     return
   }
-  if (!validEmail(header.email)) {
+  if (header.email && !validEmail(header.email)) {
     app.showError(copyText('invalidEmail'))
     return
   }
@@ -59,8 +60,8 @@ async function save() {
 </script>
 
 <template>
-  <form autocomplete="off" @submit.prevent="save">
-    <fieldset class="min-w-0 space-y-4" :disabled="saving">
+  <form class="iv-header-form" autocomplete="off" @submit.prevent="save">
+    <fieldset class="min-w-0 space-y-3" :disabled="saving">
       <div>
         <div class="input-label mb-2">{{ copyText('kind') }}</div>
         <div class="flex gap-3">
@@ -71,13 +72,24 @@ async function save() {
       </div>
       <Input id="invoice-name" v-model="form.name" :label="copyText(form.kind === 'company' ? 'companyName' : 'personName')" required />
       <Input v-if="form.kind === 'company'" id="invoice-tax" v-model="form.tax" :label="copyText('tax')" required />
-      <Input id="invoice-email" v-model="form.email" type="email" :label="copyText('contact')" required />
-      <details v-if="form.kind === 'company'" class="text-sm">
-        <summary class="cursor-pointer text-muted">{{ copyText('extra') }} · {{ copyText('optional') }}</summary>
-        <div class="mt-3 grid gap-3 sm:grid-cols-2">
-          <Input v-for="key in fields" :id="'invoice-' + key" :key="key" v-model="form[key]" :label="copyText(key)" />
+      <div v-if="form.kind === 'company'">
+        <label class="input-label mb-1.5 block" for="invoice-address">{{ copyText('address') }}</label>
+        <textarea id="invoice-address" v-model="form.address" rows="1" class="input block" autocomplete="street-address"></textarea>
+      </div>
+      <div class="grid gap-3" :class="{ 'sm:grid-cols-2': form.kind === 'company' }">
+        <div class="min-w-0">
+          <label class="input-label mb-1.5 block" for="invoice-email">
+            {{ copyText('contact') }}
+            <span class="text-xs font-normal text-muted">{{ copyText('contactHint') }}</span>
+          </label>
+          <Input id="invoice-email" v-model="form.email" type="email" />
         </div>
-      </details>
+        <template v-if="form.kind === 'company'">
+          <Input id="invoice-phone" v-model="form.phone" type="tel" :label="copyText('phone')" />
+          <Input id="invoice-bank" v-model="form.bank" :label="copyText('bank')" />
+          <Input id="invoice-account" v-model="form.account" :label="copyText('account')" />
+        </template>
+      </div>
       <label class="flex items-center gap-2 text-sm">
         <input v-model="form.is_default" type="checkbox" :disabled="first || initial?.is_default" />{{ copyText('defaultHeader') }}
       </label>

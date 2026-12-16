@@ -13888,8 +13888,8 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "c7c7ea0cc46adb199a636f8c6193688b08a96519cbe93bd132fda1f4883193b7",
-      "reason": "Console invoices: manage reusable invoice headers and their default for each user."
+      "sha256": "37fa1e10cbd6208623807b7884cfd4fd7d5fd0711a349798217b379c14749a73",
+      "reason": "Console invoices: manage reusable invoice headers and their default for each user. Allow a blank profile email after trimming and validate it when present. Application email remains required."
     },
     {
       "path": "backend/internal/sourcesinvoices/invoices.go",
@@ -13912,8 +13912,8 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "48e0ec2ef3279361af8e5301d67260c4dd40c7129bd74d2102bc37e2fc23f325",
-      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests."
+      "sha256": "55a89616897ea13c5bf7856869f46996078a92fcb1c3539489dca024fe62b935",
+      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests. Exercise optional header email on creation and update and verify separate application requirements."
     },
     {
       "path": "backend/internal/sourcestickets/handler.go",
@@ -14048,8 +14048,8 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "83510633fe1fb8b4a8c05a2d07ada3275db2782fcdd07e5d5e4c039c0780c654",
-      "reason": "Console invoices: edit company and personal invoice headers on a dedicated page."
+      "sha256": "8b6c0f4e7ab978d9a5d0f0f76956c7d1e3ed5a9edfed36c1d2db60e343e7111d",
+      "reason": "Console invoices: edit company and personal invoice headers on a dedicated page. Show optional company details directly, normalize pasted address line breaks and keep the receipt email optional on saved profiles."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceHeaders.vue",
@@ -14089,8 +14089,8 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "6fe4ce761389f4cedb511c1459d04725ffd961aa2f3b792174b0c8ddb3f07202",
-      "reason": "Console invoices: cover the interactive screen and API contract. Cover the anchored loading state, shared dropdown, profile dialog and direct routes. Cover number-only submissions, upload decisions, replacement consent, notification links and downloads."
+      "sha256": "32675a5693daa8a112e55730e6c2d6ecdb0433cdb7ec48e3b8c5ca212b3c89ca",
+      "reason": "Console invoices: cover the interactive screen and API contract. Cover the anchored loading state, shared dropdown, profile dialog and direct routes. Cover number-only submissions, upload decisions, replacement consent, notification links and downloads. Verify required fields, visible company details, invalid email rejection and saving a wrapped address without email."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicesView.vue",
@@ -14105,16 +14105,16 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "cc9d02c00e3a70d4180d71bc2ba1b90d1af7e26e588956d72cd5e16106c542d2",
-      "reason": "Console invoices: keep selection totals, tables and mobile controls stable. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Provide responsive attachment rows, drop targets and action states."
+      "sha256": "4a9d207ae26d7bdbe14556742079c5ede224c11cd3defca4536ae8fd3a3eb70a",
+      "reason": "Console invoices: keep selection totals, tables and mobile controls stable. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Provide responsive attachment rows, drop targets and action states. Fit the full-width address and paired contact fields to desktop and mobile invoice dialogs."
     },
     {
       "path": "frontend/src/features/sources/invoices/messages.ts",
       "features": [
         "sources_invoices"
       ],
-      "sha256": "29f43bb084ba8db43a4d820b1c4e735a219f137f7387c2ec3bbb9dea117c25b6",
-      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance."
+      "sha256": "ff08b654a415542fa478f4c1f5d71c98aee0dda25a28133cbd4faa6c99c16f4d",
+      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales."
     },
     {
       "path": "frontend/src/features/sources/invoices/useInvoicePage.ts",

@@ -8,6 +8,24 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
   color: var(--ui-text);
 }
 .invoice-dialog { scrollbar-gutter: stable; }
+.modal-content:has(.iv-header-form) { max-width: 41rem; }
+.iv-header-form #invoice-address {
+  field-sizing: content;
+  height: auto;
+  min-height: var(--su-control-height);
+  max-height: 7rem;
+  resize: none;
+  line-height: 1.25rem;
+}
+@media (max-width: 639px) {
+  .iv-header-form #invoice-address { min-height: calc(var(--su-control-height) + 1.25rem); }
+}
+@media (max-width: 359px) {
+  .iv-header-form #invoice-bank { padding-inline: 8px; font-size: 13px; }
+}
+@supports not (field-sizing: content) {
+  .iv-header-form #invoice-address { min-height: 3.75rem; resize: vertical; }
+}
 :is(.invoice-workspace, .invoice-dialog) input:is([type="checkbox"], [type="radio"]) {
   display: block;
   flex: none;
