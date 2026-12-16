@@ -175,7 +175,7 @@ func (b basket) validate(ctx context.Context, tx *sql.Tx, uid, invoiceID int64) 
 	if err != nil {
 		return result, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id, cents int64
 		var no string

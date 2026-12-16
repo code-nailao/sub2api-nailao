@@ -63,7 +63,7 @@ func hasActiveInvoiceClaim(ctx context.Context, tx *dbent.Tx, oid int64) (bool, 
 		if err != nil {
 			return false, err
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		return entsql.ScanBool(rows)
 	}
 	// 原版 SQLite 测试仅创建 Ent 表。PostgreSQL 缺少发票表时必须中止退款。

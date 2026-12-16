@@ -13620,7 +13620,7 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "6027a2a7a8bd5a780b4797a0cf04a1f91cbffbc5104203e405d77869f4755951",
+      "sha256": "75efe7c1d3cad9d95b1c8a0bcd07980755c371f4503bce4e629ba45fe9cc6b55",
       "reason": "Lock the order before checking invoice ownership and transition to the refund state atomically."
     },
     {
@@ -13692,7 +13692,7 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "5e06225833ea8a061d86d6ca7bd2910444675b7d1092ac999f94ef0e5a106206",
+      "sha256": "c7c7ea0cc46adb199a636f8c6193688b08a96519cbe93bd132fda1f4883193b7",
       "reason": "Console invoices: manage reusable invoice headers and their default for each user."
     },
     {
@@ -13708,7 +13708,7 @@
       "features": [
         "sources_invoices"
       ],
-      "sha256": "7923d7a993a2f74af3c62749c23e7d0de40824e4d33d6a65dbac27c39eb839f9",
+      "sha256": "68cc1b3187f362a01f1e383a4d875634d38c52e640010e1c4051feb14916599e",
       "reason": "Console invoices: derive eligibility from payment evidence and verified manual credit sources."
     },
     {

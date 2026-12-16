@@ -56,7 +56,7 @@ func (h *Handler) headers(c *gin.Context, uid int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := []header{}
 	for rows.Next() {
 		var v header
