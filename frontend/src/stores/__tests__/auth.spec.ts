@@ -345,6 +345,19 @@ describe('useAuthStore', () => {
   // --- refreshUser ---
 
   describe('refreshUser', () => {
+    it('撤销的刷新不会把旧账号写回新会话', async () => {
+      const store = useAuthStore()
+      mockLogin.mockResolvedValueOnce(fakeAuthResponse)
+      await store.login({ email: fakeUser.email, password: 'test' })
+      const controller = new AbortController()
+      mockGetCurrentUser.mockResolvedValueOnce({ data: fakeAdminUser })
+      const request = store.refreshUser(controller.signal)
+      controller.abort()
+      await expect(request).rejects.toMatchObject({ name: 'AbortError' })
+      expect(mockGetCurrentUser).toHaveBeenCalledWith(controller.signal)
+      expect(store.user).toEqual(fakeUser)
+    })
+
     it('刷新用户数据并更新 localStorage', async () => {
       mockLogin.mockResolvedValue(fakeAuthResponse)
       const store = useAuthStore()

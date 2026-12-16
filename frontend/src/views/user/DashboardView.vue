@@ -1,11 +1,15 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div class="relative">
+      <div
+        class="relative"
+        :class="{ 'rounded-[var(--console-radius-card)] bg-[var(--console-surface)] ring-1 ring-inset ring-[var(--console-line)]': summary.failed && !summary.data }"
+      >
         <DashboardLoadError
           v-if="summary.failed"
-          class="absolute inset-x-0 top-0 z-10"
-          :class="{ 'bottom-0 justify-center': !summary.data }"
+          class="absolute inset-x-0 z-10"
+          :class="summary.data ? 'top-full' : 'inset-y-0 m-auto h-fit w-fit max-w-full justify-center'"
+          :compact="!!summary.data"
           :message="t('dashboard.summaryFailed')"
           :retained="!!summary.data"
           @retry="summary.load"
@@ -72,7 +76,7 @@ import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.v
 import DashboardActivity from '@/features/sources/console/dashboard/DashboardActivity.vue'
 import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
 import PlatformBreakdown from '@/features/sources/console/dashboard/PlatformBreakdown.vue'
-import { useDashboardSection } from '@/features/sources/console/dashboard/useDashboardSection'
+import { overviewSnapshots, useDashboardSection } from '@/features/sources/console/dashboard/useDashboardSection'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateLocalInput } from '@/utils/format'
 
@@ -86,12 +90,12 @@ const platformsOpen = ref(false)
 const refreshVersion = ref(0)
 const range = () => ({ start_date: startDate.value, end_date: endDate.value })
 
-const summary = useDashboardSection(async () => {
+const summary = useDashboardSection(async signal => {
   const userId = authStore.user?.id
-  const [, stats] = await Promise.all([authStore.refreshUser(), usageAPI.getDashboardStats()])
+  const [, stats] = await Promise.all([authStore.refreshUser(signal), usageAPI.getDashboardStats(signal)])
   if (authStore.user?.id !== userId) throw new Error('Dashboard account changed')
   return stats
-})
+}, [], overviewSnapshots)
 const charts = useDashboardSection(() => usageAPI.getDashboardSnapshotV2({
   ...range(),
   granularity: granularity.value,

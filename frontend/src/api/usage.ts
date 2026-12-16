@@ -253,12 +253,18 @@ export async function getById(id: number): Promise<UsageLog> {
 
 // ==================== Dashboard API ====================
 
+// Only the personal overview and activity calendar read long history.
+const DASHBOARD_HISTORY_TIMEOUT_MS = 120_000
+
 /**
  * Get user dashboard statistics
  * @returns Dashboard statistics for current user
  */
-export async function getDashboardStats(): Promise<UserDashboardStats> {
-  const { data } = await apiClient.get<UserDashboardStats>('/usage/dashboard/stats')
+export async function getDashboardStats(signal?: AbortSignal): Promise<UserDashboardStats> {
+  const { data } = await apiClient.get<UserDashboardStats>('/usage/dashboard/stats', {
+    signal,
+    timeout: DASHBOARD_HISTORY_TIMEOUT_MS
+  })
   return data
 }
 
@@ -267,8 +273,12 @@ export async function getDashboardStats(): Promise<UserDashboardStats> {
  * @param params - Query parameters for filtering
  * @returns Usage trend data for current user
  */
-export async function getDashboardTrend(params?: TrendParams): Promise<TrendResponse> {
-  const { data } = await apiClient.get<TrendResponse>('/usage/dashboard/trend', { params })
+export async function getDashboardTrend(params?: TrendParams, signal?: AbortSignal): Promise<TrendResponse> {
+  const { data } = await apiClient.get<TrendResponse>('/usage/dashboard/trend', {
+    params,
+    signal,
+    timeout: DASHBOARD_HISTORY_TIMEOUT_MS
+  })
   return data
 }
 

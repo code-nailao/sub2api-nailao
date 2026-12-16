@@ -44,6 +44,7 @@ export default {
     chartsFailed: '用量趋势和模型排行加载失败。',
     recentFailed: '最近调用加载失败。',
     quotasFailed: '平台配额加载失败。',
+    previousShort: '上次结果',
     showingPrevious: '当前显示上次加载的结果。',
     retry: '重试',
     modelDistribution: '模型分布',
