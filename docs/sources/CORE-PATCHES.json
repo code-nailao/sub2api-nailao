@@ -13660,8 +13660,8 @@
       "features": [
         "sources_credits"
       ],
-      "sha256": "67de31cda3e402c4bf60d4c55c743993bbb47a67f26ec638653c9c93b3aaef52",
-      "reason": "Console credits: verify concurrent updates and transaction rollback in an isolated database."
+      "sha256": "6ab49a10c155b21ae8a03fc0a649a0685fe42b556a43f4694ddcabe09ea61b17",
+      "reason": "Console credits: verify concurrent updates and transaction rollback in an isolated database. Resolve isolated PostgreSQL tools through pg_config on CI hosts."
     },
     {
       "path": "backend/internal/sourcescredits/store.go",

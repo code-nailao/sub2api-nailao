@@ -27,9 +27,13 @@ func isolatedPostgres(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(root)) })
 	data := filepath.Join(root, "data")
+	bin, err := exec.Command("pg_config", "--bindir").Output()
+	require.NoError(t, err)
+	bindir := strings.TrimSpace(string(bin))
+	require.True(t, filepath.IsAbs(bindir))
 	run := func(name string, args ...string) {
 		t.Helper()
-		cmd := exec.Command(name, args...)
+		cmd := exec.Command(filepath.Join(bindir, name), args...)
 		cmd.Env = []string{"LC_ALL=C", "PATH=" + os.Getenv("PATH"), "HOME=" + root}
 		require.NoError(t, cmd.Run(), name)
 	}
