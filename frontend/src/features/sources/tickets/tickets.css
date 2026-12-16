@@ -199,8 +199,56 @@ html:has(.tickets) { scrollbar-gutter: stable; }
 .ticket-field-row > :only-child { grid-column: 1 / -1; }
 .ticket-supplement { border-top: 1px solid var(--console-line); padding-top: 12px; }
 @media (min-width: 581px) {
-  .ticket-subject-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .ticket-api-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .8fr); }
+}
+#ticket-new, .tickets form.ticket-compose { position: relative; }
+.ticket-image-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-auto-rows: minmax(48px, auto);
+  align-items: center;
+  gap: 4px 16px;
+}
+@media (max-width: 460px) {
+  .ticket-image-row { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .ticket-image-row li button[aria-label]:last-child { min-width: 24px; min-height: 24px; }
+}
+.ticket-drop {
+  --drop-color: var(--ui-primary);
+  position: absolute;
+  inset: -6px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  pointer-events: none;
+  border: 2px dashed color-mix(in srgb, var(--drop-color) 80%, transparent);
+  border-radius: var(--su-panel-radius);
+  background: color-mix(in srgb, var(--drop-color) 8%, transparent);
+  backdrop-filter: blur(2px);
+}
+.ticket-compose .ticket-drop { inset: 6px; }
+.ticket-drop-blocked { --drop-color: var(--ui-error); }
+.ticket-drop > span {
+  position: sticky;
+  inset-block: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--su-panel-radius);
+  background: var(--console-surface);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 12%);
+  color: var(--console-strong);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ticket-drop svg { flex: none; color: var(--drop-color); }
+@media (prefers-reduced-motion: no-preference) {
+  .ticket-drop-enter-active, .ticket-drop-leave-active { transition: opacity 150ms ease; }
+  .ticket-drop-enter-from, .ticket-drop-leave-to { opacity: 0; }
 }
 .ticket-field { display: grid; min-width: 0; gap: 5px; }
 .ticket-field > :is(span, label) {

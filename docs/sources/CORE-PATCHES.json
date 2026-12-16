@@ -14139,8 +14139,8 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "b85c85f5a83806ca9e6c4e700756cff0c3a319eb8511263ac152fe80f51f93f1",
-      "reason": "Console tickets: compose and validate a support request. Render accessible queue filters, stable loading views and a modal composer with creation status. Show category-aware diagnostics, contact details and screenshot uploads in the ticket editor."
+      "sha256": "d894bf13d11bcefc325be6259bc4d9ef1f83e5ba78f6d03fe53c7c4d35dd507a",
+      "reason": "Console tickets: compose and validate a support request. Render accessible queue filters, stable loading views and a modal composer with creation status. Show category-aware diagnostics, contact details and screenshot uploads in the ticket editor. Stack the subject and category controls at full width."
     },
     {
       "path": "frontend/src/features/sources/tickets/TicketThread.vue",
@@ -14163,8 +14163,8 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "cf6f25ac438243a3183204b44221abcdf6ef10ce09fa34d7d8163cd3efb44884",
-      "reason": "Console tickets: cover the interactive screen and API contract. Verify ticket filtering, dialog creation, quota handling, and existing conversations. Exercise optional fields, draft switching, image retries and private note isolation."
+      "sha256": "e385c6d8775790cc0868065326cc3c2ab6686b3ceb7405125ab95baadf471f30",
+      "reason": "Console tickets: cover the interactive screen and API contract. Verify ticket filtering, dialog creation, quota handling, and existing conversations. Exercise optional fields, draft switching, image retries and private note isolation. Test nested drag events, cancellation, full attachments and internal note isolation."
     },
     {
       "path": "frontend/src/features/sources/tickets/ticketText.ts",
@@ -14179,8 +14179,8 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "0406f0772eba77a4b64e8285852c078bb91da78518e70624f750dccfa43384bc",
-      "reason": "Console tickets: adapt ticket lists and threads to narrow viewports and themes. Keep queue and conversation surfaces steady and animate focus with reduced-motion support. Keep long conversations and responsive ticket forms readable with stable controls."
+      "sha256": "a8d02fcbda0c61547faa890855434a2629641be58f3b76a08a082c3b501b4e97",
+      "reason": "Console tickets: adapt ticket lists and threads to narrow viewports and themes. Keep queue and conversation surfaces steady and animate focus with reduced-motion support. Keep long conversations and responsive ticket forms readable with stable controls. Overlay the ticket drop target without shifting form controls and keep the attachment row stable."
     },
     {
       "path": "backend/internal/handler/admin/user_handler.go",
@@ -14582,8 +14582,8 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "4ae86db56cd6400eec428ebd9e1718f220f6c202618ecdf17cd7f7c8c219cee7",
-      "reason": "Support file selection, paste and drag with image previews, removal, limits and progress."
+      "sha256": "8909e46849ec0ecb4a476d577860e06b41e5f600af0b42a4c6fc4011c668e78a",
+      "reason": "Support file selection, paste and drag with image previews, removal, limits and progress. Give file drags live feedback across the editor and replace hints with thumbnails on drop."
     },
     {
       "path": "frontend/src/features/sources/tickets/ticketForm.ts",

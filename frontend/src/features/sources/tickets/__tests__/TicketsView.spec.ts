@@ -84,6 +84,8 @@ async function open(path: string, locale = 'zh') {
   return { view, router, i18n, field, choose, dialog, body }
 }
 
+// Dispose preview URLs before restoring jsdom's URL implementation.
+afterEach(() => { vi.unstubAllGlobals() })
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.resetAllMocks()
@@ -546,7 +548,48 @@ describe('ticket forms with images', () => {
       static revokeObjectURL = vi.fn()
     })
   })
-  afterEach(() => { vi.unstubAllGlobals() })
+  it('shows file feedback across nested fields without accepting text drags or leaving a stale overlay', async () => {
+    api.get.mockResolvedValue(withQuota(1, 0))
+    const { dialog } = await open('/tickets/new')
+    const form = dialog().get('form')
+    const title = form.get('[name=title]')
+    const files = { dataTransfer: { types: ['Files'], files: [], items: [{ kind: 'file', type: 'image/png' }] } }
+    await title.trigger('dragenter', { dataTransfer: { types: ['text/plain'] } })
+    expect(form.find('.ticket-drop').exists()).toBe(false)
+    await form.trigger('dragenter', files)
+    expect(form.get('.ticket-drop').text()).toContain('松开以添加图片')
+    await title.trigger('dragenter', files)
+    await form.trigger('dragleave')
+    expect(form.find('.ticket-drop').exists()).toBe(true)
+    await title.trigger('dragleave')
+    expect(form.find('.ticket-drop').exists()).toBe(false)
+
+    await title.trigger('dragover', files)
+    expect(form.find('.ticket-drop').exists()).toBe(true)
+    await transfer(title.element, 'drop', screenshot(), screenshot('b'))
+    expect(form.find('.ticket-drop').exists()).toBe(false)
+    expect(form.findAll('img')).toHaveLength(2)
+    await title.trigger('dragenter', { dataTransfer: { items: [{ kind: 'file', type: 'application/pdf' }] } })
+    expect(form.find('.ticket-drop-blocked').exists()).toBe(true)
+    window.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    expect(form.find('.ticket-drop').exists()).toBe(false)
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('offers a drop target only for public replies and warns when full', async () => {
+    api.get.mockResolvedValue({ data: ticket() })
+    const { view } = await open('/admin/tickets/1')
+    const drag = { dataTransfer: { types: ['Files'] } }
+    await view.get('textarea').trigger('dragenter', drag)
+    expect(view.find('.ticket-drop').exists()).toBe(true)
+    await transfer(view.get('textarea').element, 'drop', ...Array.from({ length: 4 }, () => screenshot()))
+    await view.get('textarea').trigger('dragenter', drag)
+    expect(view.get('.ticket-drop-blocked').text()).toContain('已添加 4 张图片')
+    await view.findAll('.ticket-tabs button')[1].trigger('click')
+    await view.get('textarea').trigger('dragenter', drag)
+    expect(view.find('.ticket-drop').exists()).toBe(false)
+  })
 
   it('forwards paste and drop, reports progress and retries only an identical multipart submission with the same ID', async () => {
     api.get.mockResolvedValue(withQuota(1, 0))

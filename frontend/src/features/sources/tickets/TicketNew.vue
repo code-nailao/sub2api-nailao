@@ -113,24 +113,22 @@ async function submit() {
         </RouterLink>
         <p v-if="atLimit" class="basis-full text-default" role="status">{{ text.limitReached }}</p>
       </div>
-      <div class="ticket-field-row ticket-subject-row">
-        <label class="ticket-field">
-          <span>
-            {{ text.title }}
-            <small class="ml-auto tabular-nums">{{ characters(title) }} / 60</small>
-          </span>
-          <input
-            v-model="title" name="title" class="input" :disabled="busy" :placeholder="text.titleHint"
-            minlength="3" maxlength="60" required
-          />
-        </label>
-        <div class="ticket-field">
-          <label for="ticket-category">{{ text.problemCategory }}</label>
-          <Select
-            id="ticket-category" v-model="category" class="min-w-0" :aria-label="text.problemCategory"
-            :options="categoryOptions" :placeholder="text.choose" :searchable="false" :disabled="busy"
-          />
-        </div>
+      <label class="ticket-field">
+        <span>
+          {{ text.title }}
+          <small class="ml-auto tabular-nums">{{ characters(title) }} / 60</small>
+        </span>
+        <input
+          v-model="title" name="title" class="input" :disabled="busy" :placeholder="text.titleHint"
+          minlength="3" maxlength="60" required
+        />
+      </label>
+      <div class="ticket-field">
+        <label for="ticket-category">{{ text.problemCategory }}</label>
+        <Select
+          id="ticket-category" v-model="category" class="min-w-0" :aria-label="text.problemCategory"
+          :options="categoryOptions" :placeholder="text.choose" :searchable="false" :disabled="busy"
+        />
       </div>
       <label class="ticket-field">
         <span>
