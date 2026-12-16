@@ -74,7 +74,7 @@ const hint = computed(() => {
             </span>
           </span>
           <span class="min-w-0 text-right">
-            <strong class="block truncate font-medium">USD {{ formatCents(item.credited_cents) }}</strong>
+            <strong class="block truncate font-medium">CNY {{ formatCents(item.credited_cents) }}</strong>
             <span class="block text-xs">{{ item.registered ? copyText('registered') : selection === item.adjustment_id ? copyText('selected') : copyText('available') }}</span>
           </span>
         </label>

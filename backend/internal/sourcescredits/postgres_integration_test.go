@@ -47,7 +47,8 @@ func isolatedPostgres(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	for _, file := range []string{"001_init.sql", "004_add_redeem_code_notes.sql",
-		"282_sources_invoice_credits.sql", "282_sources_invoice_credits.sql"} {
+		"282_sources_invoice_credits.sql", "282_sources_invoice_credits.sql",
+		"283_sources_admin_deposits.sql"} {
 		migration, err := migrations.FS.ReadFile(file)
 		require.NoError(t, err)
 		_, err = db.Exec(string(migration))
@@ -98,6 +99,7 @@ func TestCreditsPostgres(t *testing.T) {
 		resp := request(router, http.MethodGet, fmt.Sprintf("%s?user_id=%d", creditsURL, id), "")
 		require.Equal(t, http.StatusOK, resp.Code)
 		require.NotContains(t, resp.Body.String(), "hidden-")
+		require.NotContains(t, resp.Body.String(), "credit_ref")
 		var result struct {
 			Data struct{ Items []adjustment }
 		}
@@ -200,6 +202,31 @@ func TestCreditsPostgres(t *testing.T) {
 	var count int
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM sources_invoice_credits WHERE user_id = 2`).Scan(&count))
 	require.Equal(t, 2, count)
+
+	// The automatic path may record an arbitrary bonus, including the whole
+	// amount. Never infer its source or leak its idempotency key to the picker.
+	_, err = db.Exec(`INSERT INTO sources_admin_deposits
+		(adjustment_id, user_id, admin_id, principal_cents, bonus_cents, credit_ref)
+		VALUES (58, 2, 3, 61, 39, gen_random_uuid()), (57, 2, 3, 0, 100, gen_random_uuid())`)
+	require.NoError(t, err)
+	byID := make(map[int64]adjustment)
+	for _, item := range get(2) {
+		byID[item.AdjustmentID] = item
+	}
+	for id, principal := range map[int64]int64{58: 61, 57: 0} {
+		item := byID[id]
+		require.True(t, item.Registered)
+		require.Nil(t, item.Source)
+		require.Nil(t, item.Reference)
+		require.Equal(t, principal, *item.PaidCents)
+		require.Equal(t, item.CreditedCents-principal, *item.BonusCents)
+	}
+	post(http.StatusConflict, payload(2, 58, "transfer", 99, 99, "other-receipt"))
+	post(http.StatusConflict, payload(2, 57, "gift", 0, 0, "other-gift"))
+	post(http.StatusBadRequest, payload(1, 58, "gift", 0, 0, "wrong-owner"))
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM sources_invoice_credits WHERE user_id = 2`).Scan(&count))
+	require.Equal(t, 2, count)
+	require.Equal(t, before, snapshot())
 
 	// A bad direct insert must also fail the migration's amount checks.
 	for _, source := range []string{"gift", "transfer", "u"} {

@@ -28,10 +28,13 @@ const eligible = `
 
 func (h *Handler) recent(ctx context.Context, userID int64) ([]adjustment, error) {
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT r.id, (r.value * 100)::bigint, r.created_at, c.id IS NOT NULL,
-		       c.source, c.paid_cents, c.bonus_cents, c.reference
+		SELECT r.id, (r.value * 100)::bigint, r.created_at,
+		       c.id IS NOT NULL OR d.id IS NOT NULL,
+		       c.source, COALESCE(c.paid_cents, d.principal_cents),
+		       COALESCE(c.bonus_cents, d.bonus_cents), c.reference
 		FROM redeem_codes r
 		LEFT JOIN sources_invoice_credits c ON c.adjustment_id = r.id AND c.user_id = r.used_by
+		LEFT JOIN sources_admin_deposits d ON d.adjustment_id = r.id AND d.user_id = r.used_by
 		WHERE `+eligible+`
 		ORDER BY r.created_at DESC, r.id DESC LIMIT 50`,
 		userID, domain.AdjustmentTypeAdminBalance, domain.StatusUsed)
@@ -78,13 +81,21 @@ func (h *Handler) insert(ctx context.Context, adminID int64, r registration) (in
 
 	// Keep the source row stable until commit. Unique constraints arbitrate
 	// concurrent attempts, including the same reference on different rows.
+	// Automatic deposits commit together with their adjustment. Once the
+	// adjustment is visible this endpoint must not register it a second time.
 	var credited int64
+	var deposited bool
 	err = tx.QueryRowContext(ctx, `
-		SELECT (r.value * 100)::bigint FROM redeem_codes r
+		SELECT (r.value * 100)::bigint,
+		       EXISTS (SELECT 1 FROM sources_admin_deposits WHERE adjustment_id = r.id)
+		FROM redeem_codes r
 		WHERE `+eligible+` AND r.id = $4 FOR SHARE`,
-		r.UserID, domain.AdjustmentTypeAdminBalance, domain.StatusUsed, r.AdjustmentID).Scan(&credited)
+		r.UserID, domain.AdjustmentTypeAdminBalance, domain.StatusUsed, r.AdjustmentID).Scan(&credited, &deposited)
 	if err != nil {
 		return 0, err
+	}
+	if deposited {
+		return 0, errDuplicate
 	}
 	bonus, err := r.bonus(credited)
 	if err != nil {

@@ -84,6 +84,11 @@ export default {
           cnPrefixes: 'Domestic model prefixes',
           cnPrefixesHint: 'Comma-separated, case-insensitive. A model whose name starts with one of these joins the CN collection and shows the note above; adding a new domestic model needs no code change. Leave empty for the built-in list shown in the placeholder.',
         },
+        ticketDailyLimit: {
+          label: 'Daily new ticket limit per user',
+          hint: 'Set to 0 for unlimited or choose up to 100. Resets at midnight Beijing time (UTC+8).',
+          rangeError: 'The daily ticket limit must be an integer from 0 to 100.',
+        },
         keyRecommendedGroups: {
           title: 'Recommended Groups',
           description: 'Homepage pricing and the new key dialog default to recommended groups. Model Plaza starts with all groups. Recommendations do not change group permissions.',

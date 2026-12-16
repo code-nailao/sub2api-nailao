@@ -13,6 +13,7 @@ func onlyConsoleSettings(fields map[string]json.RawMessage) bool {
 	for key := range fields {
 		switch key {
 		case service.SettingKeyConsoleCornerRadius, service.SettingKeyBillingMenuOrder,
+			service.SettingKeyTicketDailyLimit,
 			service.SettingKeyKeyRecommendedEnabled, service.SettingKeyKeyRecommendedGroupIDs, service.SettingKeyKeyRecommendedLabel,
 			service.SettingKeyConsoleThemeColor, service.SettingKeyConsoleThemeNeutral,
 			service.SettingKeyConsoleThemeMode, service.SettingKeyConsoleThemeCustomizable,
@@ -35,6 +36,7 @@ func consoleSettingValue[T any](key string, value *T, previous T, omitted servic
 }
 
 func (req *UpdateSettingsRequest) mergeConsoleSettings(dst, previous *service.SystemSettings, omitted service.OmittedSettingKeys) {
+	dst.TicketDailyLimit = consoleSettingValue(service.SettingKeyTicketDailyLimit, req.TicketDailyLimit, previous.TicketDailyLimit, omitted)
 	dst.KeyRecommendedEnabled = consoleSettingValue(service.SettingKeyKeyRecommendedEnabled, req.KeyRecommendedEnabled, previous.KeyRecommendedEnabled, omitted)
 	dst.KeyRecommendedGroupIDs = service.NormalizeKeyRecommendedGroupIDs(consoleSettingValue(service.SettingKeyKeyRecommendedGroupIDs, req.KeyRecommendedGroupIDs, previous.KeyRecommendedGroupIDs, omitted))
 	dst.KeyRecommendedLabel = service.NormalizeKeyRecommendedLabel(consoleSettingValue(service.SettingKeyKeyRecommendedLabel, req.KeyRecommendedLabel, previous.KeyRecommendedLabel, omitted))

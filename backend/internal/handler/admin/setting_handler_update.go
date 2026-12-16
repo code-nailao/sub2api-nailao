@@ -397,6 +397,8 @@ type UpdateSettingsRequest struct {
 
 	AllowUserViewErrorRequests *bool `json:"allow_user_view_error_requests"`
 
+	TicketDailyLimit *int `json:"ticket_daily_limit"`
+
 	// Create-key dialog recommended groups; nil keeps the stored value, an empty list or empty string clears it
 	KeyRecommendedEnabled  *bool     `json:"key_recommended_enabled"`
 	KeyRecommendedGroupIDs *[]int64  `json:"key_recommended_group_ids"`
@@ -541,6 +543,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	if req.TicketDailyLimit != nil {
+		if err := service.ValidateTicketDailyLimit(*req.TicketDailyLimit); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
 	if req.ConsoleCornerRadius != nil {
 		if err := service.ValidateConsoleCornerRadius(*req.ConsoleCornerRadius); err != nil {
 			response.ErrorFrom(c, err)
@@ -2481,6 +2489,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		BillingMenuOrder:        updatedSettings.BillingMenuOrder,
 		ConsoleCornerRadius:     updatedSettings.ConsoleCornerRadius,
 		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
+		TicketDailyLimit:        updatedSettings.TicketDailyLimit,
 
 		ConsoleThemeColor:        updatedSettings.ConsoleThemeColor,
 		ConsoleThemeNeutral:      updatedSettings.ConsoleThemeNeutral,

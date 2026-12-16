@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/migrations"
@@ -50,6 +52,7 @@ func ticketDatabase(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	_, err = db.Exec(`CREATE TABLE users (id BIGINT PRIMARY KEY);
+		CREATE TABLE settings (key VARCHAR(100) NOT NULL UNIQUE, value TEXT NOT NULL);
 		INSERT INTO users SELECT generate_series(1, 4)`)
 	require.NoError(t, err)
 	migration, err := migrations.FS.ReadFile("280_sources_tickets.sql")
@@ -180,6 +183,8 @@ func TestTicketsPostgres(t *testing.T) {
 
 	second := call[ticket](t, other, "POST", "/tickets",
 		`{"title":"合成标题二","category":"feedback","body":"另一条合成内容"}`)
+	require.Equal(t, "other", second.Category)
+	require.Equal(t, int64(1), page(owner, "/tickets").Quota.Used, "replies and reopens never consume quota")
 	require.Equal(t, int64(1), page(owner, "/tickets?scope=mine").Total)
 	require.Equal(t, int64(1), page(admin, "/admin/tickets?q=AlPhA&category=api&status=open").Total)
 	require.Zero(t, page(owner, "/tickets?q=%25").Total)
@@ -204,7 +209,9 @@ func TestTicketAtomicWritesPostgres(t *testing.T) {
 	rec := request(user, "POST", "/tickets", `{"title":"合成标题","category":"usage","body":"rejectMarker"}`)
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.NotContains(t, rec.Body.String(), "rejectMarker")
-	require.Zero(t, call[ticketPage](t, user, "GET", "/tickets", "").Total)
+	empty := call[ticketPage](t, user, "GET", "/tickets", "")
+	require.Zero(t, empty.Total)
+	require.Zero(t, empty.Quota.Used)
 
 	first := call[ticket](t, user, "POST", "/tickets", `{"title":"并发校验","category":"other","body":"合成内容"}`)
 	path := fmt.Sprintf("/tickets/%d", first.ID)
@@ -242,4 +249,190 @@ func TestTicketAtomicWritesPostgres(t *testing.T) {
 	for i := 1; i < len(after.Messages); i++ {
 		require.Greater(t, after.Messages[i].ID, after.Messages[i-1].ID)
 	}
+}
+
+func setDailyLimit(t *testing.T, db *sql.DB, value string) {
+	t.Helper()
+	_, err := db.Exec(`INSERT INTO settings (key, value) VALUES ('ticket_daily_limit', $1)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, value)
+	require.NoError(t, err)
+}
+
+func requireDailyLimit(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	require.Equal(t, http.StatusConflict, rec.Code)
+	var reply struct {
+		Code   int    `json:"code"`
+		Reason string `json:"reason"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &reply))
+	require.Equal(t, http.StatusConflict, reply.Code)
+	require.Equal(t, "TICKET_DAILY_LIMIT", reply.Reason)
+}
+
+func TestTicketDailyLimitConcurrentPostgres(t *testing.T) {
+	db := ticketDatabase(t)
+	user := routes(New(db), 1, domain.RoleUser)
+	other := routes(New(db), 2, domain.RoleUser)
+	const body = `{"title":"合成标题","category":"usage","body":"合成内容"}`
+	const writers = 12
+	start := make(chan struct{})
+	results := make(chan *httptest.ResponseRecorder, writers)
+	for range writers {
+		go func() {
+			<-start
+			results <- request(user, "POST", "/tickets", body)
+		}()
+	}
+	close(start)
+	accepted := 0
+	for range writers {
+		rec := <-results
+		if rec.Code == http.StatusOK {
+			accepted++
+		} else {
+			requireDailyLimit(t, rec)
+		}
+	}
+	require.Equal(t, 1, accepted)
+	page := call[ticketPage](t, user, "GET", "/tickets", "")
+	require.Equal(t, int64(1), page.Total)
+	require.Equal(t, int64(1), page.Quota.Used)
+	require.Equal(t, int64(1), page.Quota.Limit)
+	require.Equal(t, "billing", call[ticket](t, other, "POST", "/tickets", body).Category)
+
+	setDailyLimit(t, db, "2")
+	call[ticket](t, user, "POST", "/tickets", body)
+	requireDailyLimit(t, request(user, "POST", "/tickets", body))
+	setDailyLimit(t, db, "0")
+	call[ticket](t, user, "POST", "/tickets", body)
+	page = call[ticketPage](t, user, "GET", "/tickets?q=absent", "")
+	require.Zero(t, page.Quota.Limit)
+	require.Equal(t, int64(3), page.Quota.Used)
+	require.Equal(t, &ticketCounts{}, page.Counts)
+	setDailyLimit(t, db, "1")
+	requireDailyLimit(t, request(user, "POST", "/tickets", body))
+	require.Equal(t, int64(3), call[ticketPage](t, user, "GET", "/tickets", "").Total)
+}
+
+func TestTicketQuotaBoundariesPostgres(t *testing.T) {
+	db := ticketDatabase(t)
+	user := routes(New(db), 1, domain.RoleUser)
+	quota := func() ticketQuota {
+		t.Helper()
+		page := call[ticketPage](t, user, "GET", "/tickets", "")
+		require.NotNil(t, page.Quota)
+		return *page.Quota
+	}
+	var now time.Time
+	require.NoError(t, db.QueryRow("SELECT clock_timestamp()").Scan(&now))
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	year, month, day := now.In(zone).Date()
+	start := time.Date(year, month, day, 0, 0, 0, 0, zone)
+	end := start.AddDate(0, 0, 1)
+	wire := call[struct {
+		Quota struct {
+			ResetsAt string `json:"resets_at"`
+		} `json:"quota"`
+	}](t, user, "GET", "/tickets", "")
+	require.Equal(t, end.Format(time.RFC3339), wire.Quota.ResetsAt)
+	insert := func(at time.Time) {
+		t.Helper()
+		_, err := db.Exec(`INSERT INTO sources_tickets (user_id, title, category, status, created_at)
+			VALUES (1, '合成标题', 'api', 'closed', $1)`, at)
+		require.NoError(t, err)
+	}
+	insert(start.Add(-time.Microsecond))
+	insert(end)
+	require.Zero(t, quota().Used)
+	insert(start)
+	require.Equal(t, int64(1), quota().Used)
+	insert(end.Add(-time.Microsecond))
+	require.Equal(t, int64(2), quota().Used)
+	const body = `{"title":"合成标题","category":"api","body":"合成内容"}`
+	requireDailyLimit(t, request(user, "POST", "/tickets", body))
+	for _, raw := range []string{"", "-1", "101", "1.5", "invalid", "99999999999999999999"} {
+		setDailyLimit(t, db, raw)
+		require.Equal(t, int64(1), quota().Limit)
+		requireDailyLimit(t, request(user, "POST", "/tickets", body))
+	}
+	setDailyLimit(t, db, "100")
+	require.Equal(t, int64(100), quota().Limit)
+	_, err := db.Exec(`INSERT INTO sources_tickets (user_id, title, category)
+		SELECT 1, '合成标题', 'other' FROM generate_series(1, 97)`)
+	require.NoError(t, err)
+	call[ticket](t, user, "POST", "/tickets", body)
+	require.Equal(t, int64(100), quota().Used)
+	requireDailyLimit(t, request(user, "POST", "/tickets", body))
+}
+
+func TestTicketFilterCountsPostgres(t *testing.T) {
+	db := ticketDatabase(t)
+	h := New(db)
+	user, admin := routes(h, 1, domain.RoleUser), routes(h, 3, domain.RoleAdmin)
+	// Equal update times exercise the ID tiebreaker across pages. Include
+	// historical categories without passing them through the create handler.
+	_, err := db.Exec(`INSERT INTO sources_tickets (user_id, title, category, status, user_unread) VALUES
+		(1, 'Marker', 'billing', 'open', false),
+		(1, 'Marker', 'usage', 'resolved', true),
+		(1, 'Marker', 'billing', 'closed', true),
+		(1, '合成标题', 'usage', 'waiting', false),
+		(1, '合成标题', 'billing', 'active', true),
+		(1, 'Marker', 'feedback', 'closed', false),
+		(1, 'Marker', 'other', 'active', true),
+		(2, 'Marker', 'billing', 'open', true);
+		INSERT INTO sources_ticket_messages (ticket_id, author_id, is_staff, internal, body) VALUES
+		(4, 1, false, false, 'publicMarker'), (5, 3, true, true, 'internalMarker')`)
+	require.NoError(t, err)
+	const base = "/tickets?category=billing&q=mArKeR&page_size=1"
+	counts := &ticketCounts{All: 4, Unread: 2, Open: 3, Closed: 1}
+	for _, tc := range []struct {
+		query     string
+		total, id int64
+	}{
+		{"", 4, 4},
+		{"&scope=open", 3, 4},
+		{"&scope=open&page=2", 3, 2},
+		{"&scope=open&page=3", 3, 1},
+		{"&scope=open&page=4", 3, 0},
+		{"&scope=unread", 2, 3},
+		{"&scope=unread&page=2", 2, 2},
+		{"&scope=unread&page=3", 2, 0},
+		{"&status=closed", 1, 3},
+		{"&status=resolved&scope=unread", 1, 2},
+		{"&status=open", 1, 1},
+		{"&status=closed&scope=open", 0, 0},
+	} {
+		page := call[ticketPage](t, user, "GET", base+tc.query, "")
+		require.Equal(t, counts, page.Counts, tc.query)
+		require.Equal(t, tc.total, page.Total, tc.query)
+		require.Equal(t, int64(7), page.Quota.Used)
+		if tc.id == 0 {
+			require.Equal(t, []ticket{}, page.Items)
+			continue
+		}
+		require.Len(t, page.Items, 1)
+		require.Equal(t, tc.id, page.Items[0].ID, tc.query)
+		require.Equal(t, "billing", page.Items[0].Category)
+	}
+	call[struct{}](t, user, "POST", "/tickets/3/read", "")
+	after := call[ticketPage](t, user, "GET", base+"&scope=unread", "")
+	require.Equal(t, &ticketCounts{All: 4, Unread: 1, Open: 3, Closed: 1}, after.Counts)
+	require.Equal(t, int64(1), after.Total)
+	require.Equal(t, int64(2), after.Items[0].ID)
+
+	for _, category := range []string{"other", "feedback"} {
+		page := call[ticketPage](t, user, "GET", "/tickets?category="+category, "")
+		require.Equal(t, &ticketCounts{All: 2, Unread: 1, Open: 1, Closed: 1}, page.Counts)
+		require.Len(t, page.Items, 2)
+		for _, item := range page.Items {
+			require.Equal(t, "other", item.Category)
+		}
+	}
+	require.Equal(t, "other", call[ticketDetail](t, user, "GET", "/tickets/6", "").Category)
+	require.Equal(t, "billing", call[ticketDetail](t, admin, "GET", "/admin/tickets/2", "").Category)
+	inbox := call[ticketPage](t, admin, "GET", "/admin/tickets?scope=unassigned&category=billing&q=marker", "")
+	require.Nil(t, inbox.Quota)
+	require.Nil(t, inbox.Counts)
+	require.Equal(t, int64(4), inbox.Total)
 }

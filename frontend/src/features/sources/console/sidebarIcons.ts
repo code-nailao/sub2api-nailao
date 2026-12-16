@@ -1,4 +1,4 @@
-import { h } from 'vue'
+import { h, type VNode } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 
 // The rail, its compact mode and search all render the same component.
@@ -8,11 +8,15 @@ export function consoleIcon(name: InstanceType<typeof Icon>['$props']['name']) {
 }
 
 function outline(...paths: string[]) {
+  return strokes(1.5, () => paths.map(d => h('path', { d })))
+}
+
+function strokes(width: number, draw: () => VNode[]) {
   return {
     render: () => h('svg', {
-      viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5',
+      viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': width,
       'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
-    }, paths.map(d => h('path', { d }))),
+    }, draw()),
   }
 }
 
@@ -86,15 +90,42 @@ export const RechargeSubscriptionIcon = solid(
   'M512 736c-17.7 0-32-14.3-32-32V448c0-17.7 14.3-32 32-32s32 14.3 32 32v256c0 17.7-14.3 32-32 32zM896 992H512c-17.7 0-32-14.3-32-32s14.3-32 32-32h306.8l-73.4-73.4c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l128 128c9.2 9.2 11.9 22.9 6.9 34.9S908.9 992 896 992z',
 )
 
-// Optional menu icons are supplied by site settings. These two defaults also
-// distinguish the workspaces when their custom links have no artwork.
-export const StudioIcon = outline(
-  'M12 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V12',
-  'm4 16 4-4 4 4 2-2 6 6M8.5 8a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z',
-  'M18 2.25 19.2 6 23 7.25 19.2 8.5 18 12.25 16.8 8.5 13 7.25 16.8 6Z',
-)
+// The site editor can override each of these. Keep the same artwork when an
+// installation only supplies the link, including the Portal's circuit mark.
+export const IntelligenceIcon = strokes(1.7, () => [
+  h('path', { d: 'M12 5a3 3 0 0 0-5.7-1.3A3.8 3.8 0 0 0 3 9a4 4 0 0 0 .5 7.2A3.8 3.8 0 0 0 9 20.7a3 3 0 0 0 3-2.9V5Zm0 0a3 3 0 0 1 5.7-1.3A3.8 3.8 0 0 1 21 9a4 4 0 0 1-.5 7.2 3.8 3.8 0 0 1-5.5 4.5 3 3 0 0 1-3-2.9' }),
+  h('path', { d: 'M7 8v3H4m3 5h2v-3m8-5h-2v3m2 5h3M12 13h3' }),
+  h('circle', { cx: 7, cy: 6, r: 0.7 }),
+  h('circle', { cx: 17, cy: 6, r: 0.7 }),
+  h('circle', { cx: 9, cy: 17, r: 0.7 }),
+])
+
+export const StudioIcon = {
+  render: () => h('svg', { viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' }, [
+    h('path', {
+      d: 'M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6',
+      stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    }),
+    h('path', { d: 'm5 17 4.4-5 3.2 3.5 2.1-2.2L19 18H5Z', fill: 'currentColor' }),
+    h('circle', { cx: 8.5, cy: 8.5, r: 1.25, fill: 'currentColor' }),
+    h('path', { d: 'm18 2 1.2 3.8L23 7l-3.8 1.2L18 12l-1.2-3.8L13 7l3.8-1.2L18 2Z', fill: 'currentColor' }),
+  ]),
+}
 
 export const CanvasIcon = solid(
-  '0 0 24 24',
-  'M12 3 22 21h-4.6L12 11.2 6.6 21H2Z M12 15.4 15.1 21H8.9Z',
+  '0 0 64 64',
+  'M32 8L58 54H46L32 29L18 54H6L32 8Z',
+  'M32 40L40 54H24L32 40Z',
 )
+
+export const WelfareIcon = outline(
+  'M4 5h16a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6V7a2 2 0 0 1 2-2Z',
+  'm12 8 1.2 2.8L16 12l-2.8 1.2L12 16l-1.2-2.8L8 12l2.8-1.2L12 8Z',
+)
+
+export const VoucherShopIcon = strokes(2, () => [
+  h('path', { d: 'M3 9l1.5-5h15L21 9' }),
+  h('path', { d: 'M5 13v7h14v-7' }),
+  h('path', { d: 'M9 20v-6h6v6' }),
+  h('path', { d: 'M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0' }),
+])

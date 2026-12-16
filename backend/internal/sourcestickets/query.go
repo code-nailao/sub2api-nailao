@@ -36,13 +36,24 @@ type ticketDetail struct {
 }
 
 type ticketPage struct {
-	Items []ticket `json:"items"`
-	Total int64    `json:"total"`
+	Items  []ticket      `json:"items"`
+	Total  int64         `json:"total"`
+	Counts *ticketCounts `json:"counts,omitempty"`
+	Quota  *ticketQuota  `json:"quota,omitempty"`
+}
+
+type ticketCounts struct {
+	All    int64 `json:"all"`
+	Unread int64 `json:"unread"`
+	Open   int64 `json:"open"`
+	Closed int64 `json:"closed"`
 }
 
 func (t *ticket) scan(row interface{ Scan(...any) error }) error {
-	return row.Scan(&t.ID, &t.Title, &t.Category, &t.Status, &t.UserID,
+	err := row.Scan(&t.ID, &t.Title, &t.Category, &t.Status, &t.UserID,
 		&t.AssigneeID, &t.CreatedAt, &t.UpdatedAt, &t.Unread)
+	t.Category = canonicalCategory(t.Category)
+	return err
 }
 
 const ticketFields = `id, title, category, status, user_id, assignee_id, created_at, updated_at`
@@ -54,19 +65,33 @@ const selectTicket = `SELECT ` + ticketFields + `,
 const visibleTickets = ` FROM sources_tickets t WHERE (t.user_id = $1 OR $2)`
 
 // Search only the public conversation, using literal substrings even for '%' and '_'.
-const filteredTickets = visibleTickets + `
-	AND ($3 = '' OR t.status = $3)
-	AND ($4 = '' OR t.category = $4)
-	AND ($5 = 'all' OR (t.status <> 'closed' AND (
-		($5 = 'unassigned' AND t.assignee_id IS NULL) OR ($5 = 'mine' AND t.assignee_id = $1))))
+const matchingTickets = visibleTickets + `
+	AND ($4 = '' OR t.category = $4
+		OR ($4 = 'billing' AND t.category = 'usage') OR ($4 = 'other' AND t.category = 'feedback'))
 	AND ($6 = '' OR strpos(lower(t.title), lower($6)) > 0
 		OR strpos('#' || t.id::text, $6) > 0
 		OR EXISTS (SELECT 1 FROM sources_ticket_messages m
 			WHERE m.ticket_id = t.id AND NOT m.internal AND strpos(lower(m.body), lower($6)) > 0))`
 
+const ticketSelection = `($3 = '' OR t.status = $3)
+	AND ($5 = 'all'
+		OR ($5 = 'unread' AND t.user_unread)
+		OR (t.status <> 'closed' AND (
+			$5 = 'open'
+			OR ($5 = 'unassigned' AND t.assignee_id IS NULL)
+			OR ($5 = 'mine' AND t.assignee_id = $1))))`
+const filteredTickets = matchingTickets + " AND " + ticketSelection
+
+// Only total and the page of items follow the selected tab. All tab counts
+// share the same search and category, even when the requested page is empty.
+const userSummary = `SELECT count(*) FILTER (WHERE ` + ticketSelection + `),
+	count(*), count(*) FILTER (WHERE t.user_unread),
+	count(*) FILTER (WHERE t.status <> 'closed'), count(*) FILTER (WHERE t.status = 'closed'),
+	` + quotaFields + matchingTickets
+
 func (h *Handler) list(c *gin.Context, a actor, _ int64) (any, error) {
 	page, size := response.ParsePagination(c)
-	status, category := c.Query("status"), c.Query("category")
+	status, category := c.Query("status"), canonicalCategory(c.Query("category"))
 	q, scope := strings.TrimSpace(c.Query("q")), c.Query("scope")
 	if (status != "" && !validStatus(status)) || (category != "" && !validCategory(category)) ||
 		(q != "" && !validText(q, 2000)) {
@@ -80,6 +105,10 @@ func (h *Handler) list(c *gin.Context, a actor, _ int64) (any, error) {
 			scope = "all" // User routes already select only the caller's tickets.
 		}
 	case "unassigned":
+	case "open", "unread":
+		if a.staff {
+			return nil, errInvalid
+		}
 	default:
 		return nil, errInvalid
 	}
@@ -92,7 +121,15 @@ func (h *Handler) list(c *gin.Context, a actor, _ int64) (any, error) {
 	defer func() { _ = tx.Rollback() }()
 	args := []any{a.id, a.staff, status, category, scope, q}
 	result := ticketPage{Items: []ticket{}}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*)"+filteredTickets, args...).Scan(&result.Total); err != nil {
+	if a.staff {
+		err = tx.QueryRowContext(ctx, "SELECT count(*)"+filteredTickets, args...).Scan(&result.Total)
+	} else {
+		counts := &ticketCounts{}
+		result.Counts, result.Quota = counts, &ticketQuota{}
+		err = result.Quota.scan(tx.QueryRowContext(ctx, userSummary, args...),
+			&result.Total, &counts.All, &counts.Unread, &counts.Open, &counts.Closed)
+	}
+	if err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, selectTicket+filteredTickets+

@@ -12,6 +12,7 @@ vi.mock('@/api/client', () => ({
 
 import {
   batchUpdateLimits,
+  updateBalance,
   bindUserAuthIdentity,
   type AdminBindAuthIdentityRequest,
   type AdminBoundAuthIdentity,
@@ -146,5 +147,36 @@ describe('admin users api auth identity binding', () => {
     expect(result).toEqual({ affected: 2 })
     expect(batchRequestContractExact).toBe(true)
     expect(batchResponseContractExact).toBe(true)
+  })
+})
+
+describe('admin user balance API', () => {
+  beforeEach(() => {
+    post.mockReset().mockResolvedValue({ data: { id: 1, balance: 1 } })
+  })
+
+  it.each(['set', 'add', 'subtract'] as const)('preserves legacy %s with no new fields or headers', async operation => {
+    await updateBalance(1, 1.12345678, operation)
+    expect(post).toHaveBeenCalledWith('/admin/users/1/balance', {
+      balance: 1.12345678, operation, notes: ''
+    })
+  })
+
+  it('sends the reference in the body and header and disables the client replay', async () => {
+    const credit = { bonus_cents: 0, credit_ref: crypto.randomUUID() }
+    await updateBalance(1, 0.29, 'add', '', credit)
+    expect(post).toHaveBeenCalledWith('/admin/users/1/balance', {
+      balance: 0.29, operation: 'add', notes: '', ...credit
+    }, { headers: { 'Idempotency-Key': credit.credit_ref }, _retry: true })
+  })
+
+  it.each([
+    ['subtract', 1, 0], ['set', 1, 0], ['add', 0, 0], ['add', 0.001, 0],
+    ['add', 1, -1], ['add', 1, 0.1], ['add', 1, 101], ['add', 1, NaN]
+  ] as const)('rejects invalid credit arguments for %s', async (operation, balance, bonus_cents) => {
+    await expect(updateBalance(1, balance, operation, '', {
+      bonus_cents, credit_ref: crypto.randomUUID()
+    })).rejects.toThrow(RangeError)
+    expect(post).not.toHaveBeenCalled()
   })
 })

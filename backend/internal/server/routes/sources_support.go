@@ -12,6 +12,13 @@ import (
 // billing records are outside the scope of automation and management keys.
 func registerConsoleSupport(h *handler.Handlers, group *gin.RouterGroup, admin bool) {
 	scoped := group.Group("", consoleSession(admin))
+	if h.Notifications != nil {
+		if admin {
+			h.Notifications.Register(nil, scoped)
+		} else {
+			h.Notifications.Register(scoped, nil)
+		}
+	}
 	if admin {
 		if h.Tickets != nil {
 			h.Tickets.Register(nil, scoped)
