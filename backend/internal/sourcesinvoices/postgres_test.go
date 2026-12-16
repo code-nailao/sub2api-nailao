@@ -147,6 +147,29 @@ func seed(t *testing.T, db *sql.DB) {
                (2,7,410,0,gen_random_uuid(),3),(1,8,450,0,gen_random_uuid(),3)`)
 }
 
+func TestInvoiceHeaderOptionalEmail(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := postgres(t)
+	seed(t, db)
+	user := routes(New(db), 1, domain.RoleUser)
+	const path = "/invoices/headers"
+	company := header{Kind: "company", Name: "企业抬头", Tax: strings.Repeat("B", 18), Email: "  "}
+	var saved header
+	call(t, user, "POST", path, company, 200, &saved)
+	require.Empty(t, saved.Email)
+	item := path + "/" + strconv.FormatInt(saved.ID, 10)
+	company.Email = "invalid"
+	call(t, user, "PUT", item, company, 400, nil)
+	company.Email = "buyer@example.invalid"
+	call(t, user, "PUT", item, company, 200, &saved)
+	require.Equal(t, company.Email, saved.Email)
+	company.Email = ""
+	call(t, user, "PUT", item, company, 200, &saved)
+	require.Empty(t, saved.Email)
+	call(t, user, "POST", "/invoices", application{HeaderID: saved.ID, OrderIDs: []int64{1}}, 400, nil)
+	call(t, user, "POST", path, header{Kind: "person", Name: "个人抬头"}, 200, nil)
+}
+
 func TestInvoicePostgres(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := postgres(t)

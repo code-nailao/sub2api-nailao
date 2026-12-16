@@ -33,7 +33,10 @@ func (v *header) normalize() bool {
 	for _, s := range []*string{&v.Name, &v.Tax, &v.Email, &v.Address, &v.Phone, &v.Bank, &v.Account} {
 		*s = strings.TrimSpace(*s)
 	}
-	if !cleanText(v.Name, 80) || utf8.RuneCountInString(v.Name) < 2 || !nameText.MatchString(v.Name) || !validEmail(v.Email) {
+	if !cleanText(v.Name, 80) || utf8.RuneCountInString(v.Name) < 2 || !nameText.MatchString(v.Name) {
+		return false
+	}
+	if v.Email != "" && !validEmail(v.Email) {
 		return false
 	}
 	if v.Kind == "person" {

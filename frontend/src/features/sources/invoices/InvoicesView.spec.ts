@@ -194,6 +194,27 @@ describe('Invoice orders', () => {
 })
 
 describe('Invoice profiles', () => {
+  it('shows all company fields immediately and saves a wrapped address without email', async () => {
+    await render('/invoices/headers/new')
+    const form = wrapper.get('form')
+    expect(form.find('details').exists()).toBe(false)
+    expect(form.findAll('[required]').map(field => field.attributes('id'))).toEqual(['invoice-name', 'invoice-tax'])
+    expect(form.get('label[for="invoice-email"]').text()).toContain('用于接收发票')
+    const company = { ...header, id: 0, kind: 'company', name: '企业示例', tax: 'A'.repeat(18),
+      address: '测试园区 示例楼', email: '', is_default: false }
+    await form.get('#invoice-name').setValue(company.name)
+    await form.get('#invoice-tax').setValue(company.tax)
+    await form.get('textarea#invoice-address').setValue('测试园区\n示例楼')
+    await form.get('#invoice-email').setValue('incorrect')
+    await form.trigger('submit')
+    expect(client.post).not.toHaveBeenCalled()
+    await form.get('#invoice-email').setValue('')
+    client.post.mockResolvedValueOnce({ data: { ...company, id: 3 } })
+    await form.trigger('submit')
+    await flushPromises()
+    expect(client.post).toHaveBeenCalledWith('/invoices/headers', company, { _retry: true })
+  })
+
   it('opens profile dialogs over the same list without a page load, then cancels in place', async () => {
     const router = await render('/invoices/headers')
     const list = wrapper.get('.iv-list').element

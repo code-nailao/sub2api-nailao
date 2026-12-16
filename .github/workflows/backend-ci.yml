@@ -248,7 +248,7 @@ jobs:
     if: needs.changes.outputs.deploy == 'true'
     # apple-container.sh reads the Apple `container` CLI's output with plutil,
     # which exists only on macOS, so this job has to stay on a Mac runner.
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
