@@ -401,6 +401,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		ModelPlazaDescription:   settings.ModelPlazaDescription,
 		ModelPlazaCNNote:        settings.ModelPlazaCNNote,
 		ModelPlazaCNPrefixes:    settings.ModelPlazaCNPrefixes,
+		KeyRecommendedEnabled:   settings.KeyRecommendedEnabled,
 		KeyRecommendedGroupIDs:  service.NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:     settings.KeyRecommendedLabel,
 		BillingMenuOrder:        settings.BillingMenuOrder,

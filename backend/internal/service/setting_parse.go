@@ -216,7 +216,8 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyModelPlazaCNPrefixes:    "",
 		SettingKeyPluginManagementEnabled: "false",
 
-		// Create-key dialog recommended groups (empty = feature off)
+		// An empty list hides the recommendation switch even when enabled.
+		SettingKeyKeyRecommendedEnabled:  "true",
 		SettingKeyKeyRecommendedGroupIDs: "",
 		SettingKeyKeyRecommendedLabel:    "",
 		SettingKeyBillingMenuOrder:       "",
@@ -858,6 +859,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.ModelPlazaCNNote = settings[SettingKeyModelPlazaCNNote]
 	result.ModelPlazaCNPrefixes = settings[SettingKeyModelPlazaCNPrefixes]
 	result.PluginManagementEnabled = settings[SettingKeyPluginManagementEnabled] == "true"
+	result.KeyRecommendedEnabled = !isFalseSettingValue(settings[SettingKeyKeyRecommendedEnabled])
 	result.KeyRecommendedGroupIDs = ParseKeyRecommendedGroupIDs(settings[SettingKeyKeyRecommendedGroupIDs])
 	result.KeyRecommendedLabel = NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel])
 	result.BillingMenuOrder = NormalizeBillingMenuOrder(strings.Split(settings[SettingKeyBillingMenuOrder], ","))

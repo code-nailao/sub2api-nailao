@@ -283,7 +283,22 @@
       </p>
     </div>
     <div class="space-y-5 p-6" data-test="key-recommended-settings">
-      <div>
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <label for="key-recommended-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+            {{ t('admin.settings.features.keyRecommendedGroups.enabled') }}
+          </label>
+          <p id="key-recommended-enabled-hint" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.settings.features.keyRecommendedGroups.enabledHint') }}
+          </p>
+        </div>
+        <Toggle
+          id="key-recommended-enabled"
+          v-model="form.key_recommended_enabled"
+          aria-describedby="key-recommended-enabled-hint"
+        />
+      </div>
+      <div v-if="form.key_recommended_enabled">
         <SettingsLoadError v-if="groupsFailed" @retry="loadGroups" />
         <span v-else-if="groupsLoading" role="status">{{ t("common.loading") }}</span>
         <RecommendedGroupPicker v-else v-model="form.key_recommended_group_ids" :groups="recommendedPickerGroups" />
@@ -291,15 +306,17 @@
           {{ t('admin.settings.features.keyRecommendedGroups.groupsHint') }}
         </p>
       </div>
-      <div>
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+      <div v-if="form.key_recommended_enabled">
+        <label for="key-recommended-label" class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.settings.features.keyRecommendedGroups.label') }}
         </label>
-        <p class="mb-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+        <p id="key-recommended-label-hint" class="mb-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400">
           {{ t('admin.settings.features.keyRecommendedGroups.labelHint') }}
         </p>
         <input
+          id="key-recommended-label"
           v-model="form.key_recommended_label"
+          aria-describedby="key-recommended-label-hint"
           type="text"
           maxlength="20"
           class="input"
@@ -437,7 +454,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive } from "vue";
+import { computed, reactive, watch } from "vue";
 import { useSettingsPage, useSettingsText } from "./useSettingsPage";
 import { useSettingsTab } from "./useSettingsTab";
 import { DEFAULT_DOMESTIC_PREFIXES } from "@/features/sources/model-plaza/plazaDisplay";
@@ -461,7 +478,6 @@ const { t } = useSettingsText();
 const appStore = useAppStore();
 
 const { groups: recommendedPickerGroups, groupsFailed, groupsLoading, loadGroups } = useSettingsPage();
-onMounted(loadGroups);
 
 const domesticPrefixPlaceholder = DEFAULT_DOMESTIC_PREFIXES.join(", ");
 
@@ -490,7 +506,8 @@ const form = reactive({
   model_plaza_description: '',
   model_plaza_cn_note: '',
   model_plaza_cn_prefixes: '',
-  // Create-key dialog recommended groups
+  // Group recommendations
+  key_recommended_enabled: true,
   key_recommended_group_ids: [] as number[],
   key_recommended_label: '',
   // Plugin management menu visibility; plugin runtime is unaffected.
@@ -575,11 +592,16 @@ const tab = useSettingsTab({
     model_plaza_description: form.model_plaza_description,
     model_plaza_cn_note: form.model_plaza_cn_note,
     model_plaza_cn_prefixes: form.model_plaza_cn_prefixes,
+    key_recommended_enabled: form.key_recommended_enabled,
     key_recommended_group_ids: form.key_recommended_group_ids,
     key_recommended_label: form.key_recommended_label,
     plugin_management_enabled: form.plugin_management_enabled,
   }),
 });
+
+watch(() => form.key_recommended_enabled, (enabled) => {
+  if (enabled) void loadGroups();
+}, { immediate: true });
 
 defineExpose(tab);
 </script>

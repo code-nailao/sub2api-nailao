@@ -13,6 +13,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 type settingHandlerPublicRepoStub struct {
@@ -51,6 +52,41 @@ func (s *settingHandlerPublicRepoStub) GetAll(ctx context.Context) (map[string]s
 
 func (s *settingHandlerPublicRepoStub) Delete(ctx context.Context, key string) error {
 	panic("unexpected Delete call")
+}
+
+func TestSettingHandler_GetPublicSettings_KeyRecommendedGroupsMatchInjection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct{ name, stored, wantIDs string }{
+		{"legacy", "", "[4,2]"},
+		{"disabled", "false", "[]"},
+		{"enabled", "true", "[4,2]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &settingHandlerPublicRepoStub{values: map[string]string{
+				service.SettingKeyKeyRecommendedGroupIDs: "4,2",
+				service.SettingKeyKeyRecommendedLabel:    "Starter picks",
+			}}
+			if tc.stored != "" {
+				repo.values[service.SettingKeyKeyRecommendedEnabled] = tc.stored
+			}
+			svc := service.NewSettingService(repo, &config.Config{})
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/settings/public", nil)
+			NewSettingHandler(svc, "test-version").GetPublicSettings(c)
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			payload, err := svc.GetPublicSettingsForInjection(t.Context())
+			require.NoError(t, err)
+			injected, err := json.Marshal(payload)
+			require.NoError(t, err)
+			for _, data := range []gjson.Result{gjson.GetBytes(rec.Body.Bytes(), "data"), gjson.ParseBytes(injected)} {
+				require.JSONEq(t, tc.wantIDs, data.Get("key_recommended_group_ids").Raw)
+				require.Equal(t, "Starter picks", data.Get("key_recommended_label").String())
+				require.False(t, data.Get("key_recommended_enabled").Exists())
+			}
+		})
+	}
 }
 
 func TestSettingHandler_GetPublicSettings_ExposesForceEmailOnThirdPartySignup(t *testing.T) {

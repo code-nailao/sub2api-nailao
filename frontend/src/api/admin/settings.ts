@@ -783,7 +783,8 @@ export interface SystemSettings extends ConsolePreferences {
   model_plaza_cn_note: string;
   model_plaza_cn_prefixes: string;
 
-  // Create-key dialog recommended groups
+  // Group recommendations (older settings responses omit the switch)
+  key_recommended_enabled?: boolean;
   key_recommended_group_ids: number[];
   key_recommended_label: string;
   plugin_management_enabled: boolean;
@@ -1107,7 +1108,8 @@ export interface UpdateSettingsRequest extends ConsolePreferences {
   model_plaza_cn_note?: string;
   model_plaza_cn_prefixes?: string;
 
-  // Create-key dialog recommended groups
+  // Group recommendations
+  key_recommended_enabled?: boolean;
   key_recommended_group_ids?: number[];
   key_recommended_label?: string;
   plugin_management_enabled?: boolean;

@@ -470,6 +470,23 @@ describe('shared PlazaResults', () => {
 describe('Portal model plaza integration', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('hides the recommendation switch and shows the full catalog when the public IDs are empty', async () => {
+    const groups = [group(), group({ id: 2, name: 'Secondary', models: [model({ name: 'another-model' })] })]
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => ({ data: path === '/api/v1/model-plaza'
+        ? { groups }
+        : { key_recommended_group_ids: [], key_recommended_label: 'Starter picks' } }),
+    })))
+
+    const wrapper = mount(PricingPlaza)
+    await flushPromises()
+    expect(wrapper.find('[data-recommendation-controls] [role="group"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-group-choice]').map(button => button.attributes('data-group-choice'))).toEqual(['1', '2'])
+    expect(wrapper.text()).toContain('sample-model')
+    expect(wrapper.text()).toContain('another-model')
+  })
+
   it('shows selected group details independently of search results and hides them when selection is cleared', async () => {
     const selected = group({
       name: 'Full group name shown without truncation',

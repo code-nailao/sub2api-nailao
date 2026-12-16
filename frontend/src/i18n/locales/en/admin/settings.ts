@@ -85,11 +85,13 @@ export default {
           cnPrefixesHint: 'Comma-separated, case-insensitive. A model whose name starts with one of these joins the CN collection and shows the note above; adding a new domestic model needs no code change. Leave empty for the built-in list shown in the placeholder.',
         },
         keyRecommendedGroups: {
-          title: 'Recommended Groups for New Keys',
-          description: 'The homepage pricing section, model plaza and create-key dialog share this list. The homepage and new keys default to recommendations; the model plaza starts with all groups until the visitor selects recommendations. This only narrows the display and grants no access; leave empty to turn it off.',
-          groupsHint: 'Multi-select. Groups a user cannot use are ignored; the switch is hidden when none are selected.',
+          title: 'Recommended Groups',
+          description: 'Homepage pricing and the new key dialog default to recommended groups. Model Plaza starts with all groups. Recommendations do not change group permissions.',
+          enabled: 'Enable group recommendations',
+          enabledHint: 'Turning this off hides the switch in all three places and shows all available groups. Your selections and custom label are kept.',
+          groupsHint: 'Select one or more groups. The switch is hidden if no recommended groups are available to the user.',
           label: 'Switch label',
-          labelHint: 'Shown on the recommendation control in homepage pricing, the model plaza and the create-key dialog. Leave empty to use the built-in text.',
+          labelHint: 'Leave blank to show “Recommended”.',
           labelPlaceholder: 'Recommended'
         },
         pluginManagement: {

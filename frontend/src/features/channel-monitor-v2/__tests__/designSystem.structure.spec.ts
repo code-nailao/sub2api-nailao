@@ -107,4 +107,17 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('tab-active')
     expect(src).toContain('MonitorSettingsPanel')
   })
+
+  it('aligns the admin header and V2 cards without relying on page-header margins', () => {
+    const view = read('views/admin/ChannelMonitorView.vue')
+    const panel = read('features/channel-monitor-v2/MonitorSettingsPanel.vue')
+    for (const source of [view, panel]) {
+      const stack = source.match(/<(?:div|section) class="([^"]+)"/)?.[1] ?? ''
+      expect(stack.split(' ')).toEqual(expect.arrayContaining(['flex', 'flex-col', 'w-full', 'min-w-0', 'gap-4', 'sm:gap-5']))
+      expect(stack).not.toMatch(/max-w-|px-|space-y-/)
+      expect(source).toMatch(/<header class="card page-header [^"]*p-4 [^"]*sm:p-6"/)
+    }
+    expect(panel).not.toMatch(/rounded-(?:2|3)?xl|!border-0|dark:!bg-/)
+    expect(panel).toContain('rounded-[var(--su-panel-radius)]')
+  })
 })

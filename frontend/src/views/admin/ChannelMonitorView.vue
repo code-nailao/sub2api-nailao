@@ -1,9 +1,7 @@
 <template>
   <AppLayout>
-    <div class="w-full min-w-0 space-y-6 pb-8">
-      <header
-        class="card page-header mb-0 p-4 sm:p-6"
-      >
+    <div class="flex w-full min-w-0 flex-col gap-4 pb-8 sm:gap-5">
+      <header class="card page-header mb-0 p-4 sm:p-6">
         <h1 class="page-title flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
           <span class="inline-flex h-8 w-8 items-center justify-center rounded-[var(--su-control-radius)] bg-[var(--console-selected)] text-[var(--console-active-icon)]">
             <Icon name="chart" size="sm" />
@@ -19,14 +17,14 @@
         </p>
         <div class="mt-4 border-t border-gray-100 pt-4 dark:border-dark-700">
           <div
-            class="tabs inline-flex w-full max-w-xl flex-wrap sm:w-auto"
+            class="tabs inline-flex w-full max-w-xl flex-wrap rounded-[var(--su-control-radius)] sm:w-auto"
             role="tablist"
             :aria-label="t('channelMonitorV2.admin.tabAria')"
           >
             <button
               type="button"
               role="tab"
-              class="tab min-w-0 flex-1 whitespace-normal sm:flex-none"
+              class="tab min-w-0 flex-1 whitespace-normal rounded-[var(--console-radius-inner)] motion-reduce:transition-none sm:flex-none"
               :class="adminMonitorTab === 'v2' ? 'tab-active' : ''"
               :aria-selected="adminMonitorTab === 'v2'"
               @click="adminMonitorTab = 'v2'"
@@ -36,7 +34,7 @@
             <button
               type="button"
               role="tab"
-              class="tab min-w-0 flex-1 whitespace-normal sm:flex-none"
+              class="tab min-w-0 flex-1 whitespace-normal rounded-[var(--console-radius-inner)] motion-reduce:transition-none sm:flex-none"
               :class="adminMonitorTab === 'legacy' ? 'tab-active' : ''"
               :aria-selected="adminMonitorTab === 'legacy'"
               @click="adminMonitorTab = 'legacy'"

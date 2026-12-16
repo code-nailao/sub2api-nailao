@@ -875,6 +875,19 @@ describe('user KeysView column settings', () => {
       expect(optionIds(wrapper)).toEqual([5])
     })
 
+    it('shows all available groups despite a saved preference when public recommendation IDs are empty', async () => {
+      localStorage.setItem('keys.createGroupScope', 'recommended')
+      const wrapper = await openCreate({ ...recommendedSettings, key_recommended_group_ids: [] })
+      expect(wrapper.find('[data-test="key-group-scope"]').exists()).toBe(false)
+      const ids: number[] = []
+      for (const provider of wrapper.findAll<HTMLInputElement>('input[name="key-provider"]')) {
+        expect(provider.element.disabled).toBe(false)
+        await provider.setValue()
+        ids.push(...optionIds(wrapper))
+      }
+      expect(ids.sort((a, b) => a - b)).toEqual(scopeGroups.map(group => group.id))
+    })
+
     it('defaults to the recommended scope and narrows providers and groups', async () => {
       const wrapper = await openCreate(recommendedSettings)
       expect(scopeButton(wrapper, 'recommended').text()).toBe('Starter picks')
