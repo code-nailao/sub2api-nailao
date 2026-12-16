@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -10,6 +11,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+func estimateMeasuredRate(samples []WalletBalanceSample, balance *WalletOverviewBalance, now time.Time, rateHours int) (measuredRate, bool) {
+	if balance == nil {
+		return measuredRate{}, false
+	}
+	rate, _ := assessWalletRate(balance, walletOverviewInput{Now: now, RateHours: rateHours, Samples: map[int64][]WalletBalanceSample{
+		balance.sampleAccountID: samples,
+	}})
+	return rate, rate.exact != nil
+}
 
 func runwaySamples(accountID int64, identity string, end time.Time, intervals int) []WalletBalanceSample {
 	result := make([]WalletBalanceSample, 0, intervals+1)
@@ -67,6 +78,14 @@ func TestWalletRunwayRequiresFreshMeasuredBalance(t *testing.T) {
 			row := result.Rows[0]
 			require.Equal(t, tc.wantRate, row.RateSource)
 			require.Equal(t, tc.wantUnknown, result.Summary.Unknown)
+			// Legacy cost references must preserve diagnostics for fresh wallets
+			// while candidate, failed and stale balances never get a progress hint.
+			if tc.wantUnknown == 0 && !tc.wantRunway && tc.other == nil {
+				require.NotNil(t, row.RateDiagnostic)
+				require.Equal(t, "insufficient_samples", row.RateDiagnostic.Reason)
+			} else {
+				require.Nil(t, row.RateDiagnostic)
+			}
 			if tc.wantRunway {
 				require.NotNil(t, row.HoursRemaining)
 				require.InDelta(t, 1.0, *row.HoursRemaining, 1e-9)
@@ -344,4 +363,198 @@ func TestWalletRunwayAutomaticUsesOneActualEligibleWindow(t *testing.T) {
 func measuredFixtureBalance(sample WalletBalanceSample) *WalletOverviewBalance {
 	return &WalletOverviewBalance{Remaining: sample.Remaining, Unit: sample.Unit, CheckedAt: &sample.CheckedAt, Status: "ready",
 		sampleAccountID: sample.AccountID, sampleIdentity: sample.Identity, balanceAccountID: sample.BalanceAccountID}
+}
+
+func TestWalletOverviewIPWarningOnlyForUnconfirmedSameAddress(t *testing.T) {
+	const firstURL = "https://192.0.2.1/v1"
+	for _, tc := range []struct {
+		name, firstURL, secondURL string
+		wantWarning               bool
+	}{
+		{"same address", firstURL, "https://192.0.2.1/v1", true},
+		{"same IPv6 address", "https://[2001:db8::1]/v1", "https://[2001:0db8:0:0:0:0:0:1]/v1", true},
+		{"distinct addresses linked by confirmed aliases", firstURL, "https://192.0.2.2/v1", false},
+		{"mixed hosts linked by confirmed aliases", firstURL, "https://fixture.example/v1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := overviewTestAccount(1, "representative", tc.firstURL)
+			b := overviewTestAccount(2, "member", tc.secondURL)
+			profile := ManagedWallet{ID: "fixture", Provider: "sub", RepresentativeID: a.ID}
+			registry := WalletRegistry{Profiles: map[string]ManagedWallet{profile.ID: profile}, Members: map[int64]WalletMember{
+				a.ID: {WalletID: profile.ID, Identity: AccountWalletIdentity(a)},
+				b.ID: {WalletID: profile.ID, Identity: AccountWalletIdentity(b)},
+			}}
+			now := time.Now()
+			rows := BuildWalletOverview(walletOverviewInput{Now: now, Registry: registry, Accounts: []*Account{a, b,
+				overviewTestAccount(3, "loose A", tc.firstURL), overviewTestAccount(4, "loose B", tc.secondURL)},
+				Snapshots: []AccountWalletSnapshot{
+					{AccountID: a.ID, Identity: AccountWalletIdentity(a), Value: AccountWallet{Status: "ready", Unit: "USD", Remaining: "12", CheckedAt: &now}},
+				},
+				Samples: map[int64][]WalletBalanceSample{a.ID: runwaySamples(a.ID, AccountWalletIdentity(a), now, 11)},
+			}).Rows
+			require.Len(t, rows, 2)
+			for _, row := range rows {
+				require.Equal(t, tc.wantWarning && row.Kind == "candidate", walletContainsAny(row.Reasons, "ip_linked_unverified"))
+				if tc.wantWarning {
+					require.Equal(t, row.Members[0].BaseHost, row.Members[1].BaseHost)
+				}
+				if row.Kind == "wallet" {
+					require.Equal(t, "measured", row.RateSource)
+					require.NotNil(t, row.HoursRemaining)
+				}
+				require.Nil(t, row.RateDiagnostic)
+			}
+		})
+	}
+}
+
+func TestWalletRateDiagnosticShowsEffectiveWindowWithoutChangingForecast(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	a := overviewTestAccount(1, "fixture", "https://wallet.example")
+	identity := AccountWalletIdentity(a)
+	for _, tc := range []struct {
+		name                       string
+		window, intervals          int
+		reason                     string
+		progressWindow, autoWindow int
+		requiredHours              float64
+	}{
+		{"shortest automatic progress", 0, 6, "insufficient_samples", 1, 0, .75},
+		{"enough points but short duration", 1, 8, "insufficient_coverage", 1, 0, .75},
+		{"six hours can use one", 6, 11, "insufficient_coverage", 6, 1, 4.5},
+		{"daily can use six", 24, 54, "insufficient_coverage", 24, 6, 6},
+		{"three days can use one", 72, 10, "insufficient_coverage", 72, 1, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := walletOverviewInput{Now: now, RateHours: tc.window, Accounts: []*Account{a},
+				Snapshots: []AccountWalletSnapshot{{AccountID: a.ID, Identity: identity, Value: AccountWallet{
+					Status: "ready", Remaining: "12", Unit: "USD", CheckedAt: &now,
+				}}}, Samples: map[int64][]WalletBalanceSample{a.ID: runwaySamples(a.ID, identity, now, tc.intervals)},
+			}
+			row := BuildWalletOverview(in).Rows[0]
+			require.Equal(t, &WalletRateDiagnostic{Reason: tc.reason, SampleCount: tc.intervals + 1, RequiredSamples: 8,
+				SampleHours: float64(tc.intervals) / 12, RequiredHours: tc.requiredHours, WindowHours: tc.progressWindow,
+				AutoWindowHours: tc.autoWindow}, row.RateDiagnostic)
+			require.Nil(t, row.RatePerHour)
+			require.Empty(t, row.RateWindow)
+			require.Nil(t, row.HoursRemaining)
+			require.False(t, row.NeedsAttention)
+			payload, err := json.Marshal(row)
+			require.NoError(t, err)
+			require.Contains(t, string(payload), `"rate_diagnostic"`)
+			require.NotContains(t, string(payload), identity)
+			if tc.autoWindow != 0 {
+				in.RateHours = 0
+				auto := BuildWalletOverview(in).Rows[0]
+				require.Equal(t, strconv.Itoa(tc.autoWindow)+"h", auto.RateWindow)
+				require.Nil(t, auto.RateDiagnostic)
+				payload, err = json.Marshal(auto)
+				require.NoError(t, err)
+				require.NotContains(t, string(payload), `"rate_diagnostic"`)
+			}
+		})
+	}
+}
+
+func TestWalletRateDiagnosticHonorsHistoryBoundaries(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		reason string
+		change func(s *WalletBalanceSample)
+	}{
+		{"identity_changed", func(s *WalletBalanceSample) { s.Identity = "changed" }},
+		{"identity_changed", func(s *WalletBalanceSample) { s.BalanceAccountID++ }},
+		{"unit_changed", func(s *WalletBalanceSample) { s.Unit = "CNY" }},
+		{"invalid_sample", func(s *WalletBalanceSample) { s.Remaining = "NaN" }},
+		{"gap", func(s *WalletBalanceSample) { s.CheckedAt = now.Add(-time.Hour) }},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			samples := runwaySamples(1, "fixture", now, 6)
+			tc.change(&samples[0])
+			rate, d := assessWalletRate(measuredFixtureBalance(samples[6]), walletOverviewInput{
+				Now: now, Samples: map[int64][]WalletBalanceSample{1: samples}})
+			require.Nil(t, rate.exact)
+			require.NotNil(t, d)
+			require.Equal(t, tc.reason, d.BreakReason)
+			require.Equal(t, "insufficient_samples", d.Reason)
+			require.Equal(t, 6, d.SampleCount)
+			require.InDelta(t, 25.0/60, d.SampleHours, 1e-12)
+		})
+	}
+}
+
+func TestWalletRateDiagnosticDistinguishesExcludedAndStaleIntervals(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	samples := runwaySamples(1, "fixture", now, 84)
+	for i := 81; i < len(samples); i++ {
+		samples[i].Remaining = strconv.Itoa(i)
+	}
+	in := walletOverviewInput{Now: now, RateHours: 24, Samples: map[int64][]WalletBalanceSample{1: samples}}
+	balance := measuredFixtureBalance(samples[84])
+	_, d := assessWalletRate(balance, in)
+	require.NotNil(t, d)
+	require.Equal(t, "stale_interval", d.Reason)
+	require.Equal(t, 81, d.SampleCount)
+	require.InDelta(t, 80.0/12, d.SampleHours, 1e-12)
+	require.Zero(t, d.AutoWindowHours)
+	// The older portion can make 24h eligible even though 6h fails and 1h works.
+	samples = runwaySamples(1, "fixture", now, 120)
+	for i := 48; i < 72; i++ {
+		samples[i].Remaining = strconv.Itoa(i + 100)
+	}
+	in.Samples[1], in.RateHours = samples, 6
+	balance = measuredFixtureBalance(samples[120])
+	_, d = assessWalletRate(balance, in)
+	require.NotNil(t, d)
+	require.Equal(t, "insufficient_coverage", d.Reason)
+	require.Zero(t, d.AutoWindowHours)
+	in.RateHours = 0
+	rate, d := assessWalletRate(balance, in)
+	require.Nil(t, d)
+	require.Equal(t, "24h", rate.window)
+}
+
+type walletDiagnosticReadFailure struct {
+	AccountWalletSamplesRepository
+}
+
+func (walletDiagnosticReadFailure) Since(context.Context, []int64, time.Time) ([]WalletBalanceSample, error) {
+	return nil, errors.New("fixture history unavailable")
+}
+
+type walletDiagnosticSnapshots struct {
+	AccountWalletSnapshotRepository
+	row AccountWalletSnapshot
+}
+
+func (s walletDiagnosticSnapshots) List(context.Context) ([]AccountWalletSnapshot, error) {
+	return []AccountWalletSnapshot{s.row}, nil
+}
+
+func TestWalletRateDiagnosticDistinguishesMissingData(t *testing.T) {
+	now := time.Now()
+	a := overviewTestAccount(1, "fixture", "https://wallet.example")
+	sample := runwaySamples(1, AccountWalletIdentity(a), now, 0)[0]
+	balance := measuredFixtureBalance(sample)
+	svc := NewWalletOverviewService(&overviewRenameAccounts{accounts: []Account{*a}}, &overviewRenameRegistry{},
+		walletDiagnosticSnapshots{row: AccountWalletSnapshot{AccountID: a.ID, Identity: sample.Identity,
+			Value: AccountWallet{Status: "ready", Remaining: sample.Remaining, Unit: sample.Unit, CheckedAt: &now}}}, nil, walletDiagnosticReadFailure{})
+	overview, err := svc.GetBalances(t.Context(), now, 24)
+	require.NoError(t, err)
+	require.Len(t, overview.Rows, 1)
+	require.NotNil(t, overview.Rows[0].RateDiagnostic)
+	require.Equal(t, "history_unavailable", overview.Rows[0].RateDiagnostic.Reason)
+	in := walletOverviewInput{Now: now}
+	_, d := assessWalletRate(balance, in)
+	require.Equal(t, "insufficient_samples", d.Reason)
+	sample.Remaining = "25"
+	in.Samples = map[int64][]WalletBalanceSample{a.ID: {sample}}
+	_, d = assessWalletRate(balance, in)
+	require.Equal(t, "snapshot_mismatch", d.Reason)
+	balance.sampleIdentity = ""
+	_, d = assessWalletRate(balance, in)
+	require.Equal(t, "missing_identity", d.Reason)
+	balance.Stale = true
+	_, d = assessWalletRate(balance, in)
+	require.Nil(t, d)
 }

@@ -56,6 +56,8 @@ export default {
     colUsage: 'Usage window',
     capacityHint: 'Current concurrency / channel concurrency limit',
     capacityUnavailable: 'Current concurrency is unavailable. Any number shown is from the last successful read.',
+    usageLastRead: 'Last known at {time}',
+    usageTimeout: 'Today’s usage query timed out.',
     usageUnavailable: 'Today’s usage is unavailable.',
     usageWindowHint: 'Uses the account management page’s local daily window. A is account cost; U is user charges.',
     usageWindowPeriod: '{timezone}: {start} to {end}. A is local account cost; U is user charges.',
@@ -110,6 +112,24 @@ export default {
     rateUnitMismatchHint: 'The balance is in {balanceUnit} and the burn rate is in {rateUnit}, so runway and shortfall cannot be calculated.',
     noRate: 'No rate yet',
     runwayPending: 'Awaiting measurements',
+    sampling: {
+      insufficient_samples: 'Not enough samples',
+      insufficient_coverage: 'Not enough coverage',
+      stale_interval: 'No recent valid interval',
+      snapshot_mismatch: 'Latest sample does not match the balance',
+      history_unavailable: 'Sample history unavailable',
+      missing_identity: 'Sample source unknown'
+    },
+    interruption: {
+      gap: 'Gap in sampling',
+      identity_changed: 'Wallet or source changed',
+      unit_changed: 'Balance unit changed',
+      invalid_sample: 'Invalid sample interrupted the history'
+    },
+    samplingCoverage: '{window}h window · {duration} / {required} sampled',
+    samplingCount: '{count} / {required} valid samples',
+    availableWindow: 'Enough data for a {hours}h window',
+    switchPageToAuto: 'Switch page to auto',
     runwayPendingHint: 'More valid balance samples from the same wallet are needed to estimate runway and shortfall.',
     runwayBalanceHint: 'The balance is unknown, stale, or could not be queried. No forecast is available.',
     runwayCandidateHint: 'These channels have not been confirmed to share a wallet. Their runway and shortfall cannot be combined.',

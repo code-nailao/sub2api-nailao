@@ -175,7 +175,148 @@ describe('overview channel table', () => {
     localStorage.removeItem('sources.walletOverview.viewMode')
     localStorage.removeItem('table-page-size')
     localStorage.removeItem('sources.walletOverview.filters')
+    localStorage.removeItem('sources.walletOverview.rateHours')
     vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['wallet', 'SAME_IP', false],
+    ['candidate', 'SAME_IP', true],
+    ['candidate', 'OTHER_IP', false]
+  ] as const)('checks the full membership before showing legacy IP hints for %s with %s', async (kind, host, expected) => {
+    const data = fixture()
+    data.rows = [{
+      ...data.rows[0], kind, ip_only: true, reasons: ['ip_linked_unverified'],
+      members: [
+        channel(1, 'Visible', { base_host: 'SAME_IP' }),
+        channel(2, 'Hidden', { base_host: host, scheduling_enabled: false, schedulable: false })
+      ]
+    }]
+    localStorage.setItem('sources.walletOverview.filters', JSON.stringify({ include: 0, exclude: [], status: 'enabled' }))
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const view = mountOverview(true)
+    await flushPromises()
+    const row = view.get('tbody tr[data-row-id]').text()
+    expect(row).toContain('Showing 1/2 channels')
+    expect(row.includes('IP-linked')).toBe(expected)
+    expect(row.includes('Linked by IP, not verified')).toBe(expected)
+  })
+
+  it('keeps the fixed sampling window on failure and saves auto only after a successful retry', async () => {
+    const data = fixture()
+    data.rate_hours = 72
+    data.rows[0].balance = { status: 'ok', remaining: '10', unit: 'USD', source: 'portal', stale: false, checked_at: data.generated_at }
+    data.rows[0].rate_diagnostic = {
+      reason: 'insufficient_coverage', window_hours: 72, sample_count: 20, required_samples: 8,
+      sample_hours: 3.2, required_hours: 6, auto_window_hours: 1
+    }
+    const key = 'sources.walletOverview.rateHours'
+    const shortcut = '[data-testid="wallet-rate-auto"]'
+    const selector = 'button[aria-label="Consumption window"]'
+    localStorage.setItem(key, '72')
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    const retry = pending<WalletOverview>()
+    const overview = vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValueOnce(data)
+      .mockRejectedValueOnce(new Error('unavailable')).mockReturnValueOnce(retry.promise)
+    const view = mountOverview(true)
+    await flushPromises()
+    const row = view.get('tbody tr[data-row-id]')
+    const diagnostic = row.get('[data-testid="wallet-rate-diagnostic"]').text()
+    expect(diagnostic).toContain('Not enough coverage')
+    expect(diagnostic).toContain('3.2h / 6h')
+    expect(row.text()).toContain('Enough data for a 1h window')
+    expect(overview.mock.calls.map(([, hours]) => hours)).toEqual([72])
+
+    await row.get(shortcut).trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('Failed to load')
+    expect(view.get(selector).text()).toContain('72h')
+    expect(view.text()).toContain(diagnostic)
+    expect(localStorage.getItem(key)).toBe('72')
+    await view.get(shortcut).trigger('click')
+    expect(localStorage.getItem(key)).toBe('72')
+    retry.resolve({ ...fixture(), rate_hours: 0 })
+    await flushPromises()
+    expect(overview.mock.calls.map(([, hours]) => hours)).toEqual([72, 0, 0])
+    expect(view.get(selector).text()).toContain('Window: auto')
+    expect(localStorage.getItem(key)).toBe('0')
+    expect(view.find(shortcut).exists()).toBe(false)
+  })
+
+  it('distinguishes interrupted sampling, unavailable history and stale balances', async () => {
+    const data = fixture()
+    const balance = { status: 'ok', remaining: '10', unit: 'USD', source: 'portal' as const, stale: false, checked_at: data.generated_at }
+    const diagnostic = {
+      reason: 'insufficient_samples', window_hours: 1, sample_count: 4, required_samples: 8,
+      sample_hours: 0.74999, required_hours: 0.75, break_reason: 'gap'
+    }
+    data.rows = [
+      { ...data.rows[0], balance, rate_diagnostic: diagnostic },
+      { ...data.rows[1], balance, rate_diagnostic: { ...diagnostic, reason: 'history_unavailable', break_reason: undefined } },
+      { ...data.rows[0], key: 'stale', balance: { ...balance, stale: true }, rate_diagnostic: diagnostic }
+    ]
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const view = mountOverview(true)
+    await flushPromises()
+    const diagnostics = view.findAll('[data-testid="wallet-rate-diagnostic"]')
+    expect(diagnostics).toHaveLength(2)
+    expect(diagnostics[0].text()).toContain('0.74h / 0.75h')
+    expect(diagnostics[0].text()).toContain('4 / 8 valid samples')
+    expect(diagnostics[0].text()).toContain('Gap in sampling')
+    expect(diagnostics[1].text()).toBe('Sample history unavailable')
+    expect(view.find('[data-testid="wallet-rate-auto"]').exists()).toBe(false)
+  })
+
+  it('discards late sampling responses after the window changes again', async () => {
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    const late = pending<WalletOverview>()
+    const overview = vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValueOnce(fixture())
+      .mockReturnValueOnce(late.promise).mockResolvedValueOnce({ ...fixture(), rate_hours: 6 })
+    const view = mountOverview(true)
+    await flushPromises()
+    for (const hours of [72, 6]) {
+      await view.get('button[aria-label="Consumption window"]').trigger('click')
+      await view.findAll('[role="option"]').find(option => option.text() === `Window: ${hours}h`)!.trigger('click')
+      await flushPromises()
+    }
+    expect(overview.mock.calls[1][0]?.aborted).toBe(true)
+    late.resolve({ ...fixture(), rate_hours: 72, rows: [] })
+    await flushPromises()
+    expect(view.get('tbody').text()).toContain('Channel 1')
+    expect(view.get('button[aria-label="Consumption window"]').text()).toContain('Window: 6h')
+    expect(localStorage.getItem('sources.walletOverview.rateHours')).toBe('6')
+  })
+
+  it('reports timeout and legacy failures while keeping previously read usage visible', async () => {
+    vi.spyOn(adminAPI.groups, 'getAllIncludingInactive').mockResolvedValue([])
+    const data = fixture()
+    vi.spyOn(balanceOverviewAPI, 'overview').mockResolvedValue(data)
+    const window = { generated_at: data.generated_at, window_start: data.generated_at, window_end: data.generated_at, timezone: 'UTC' }
+    const channel = { concurrency: 10, current_concurrency: 2 }
+    const unavailable = { ...channel, account_id: 2, usage: null, usage_error: true }
+    vi.mocked(walletChannelMetricsAPI.list).mockResolvedValueOnce({ ...window, channels: [
+      { ...channel, account_id: 1, usage: { requests: 0, tokens: 0, cost: 0, user_cost: 0 } }, unavailable
+    ] }).mockResolvedValueOnce({ ...window, window_end: '2026-01-01T01:02:03Z', channels: [
+      { ...unavailable, account_id: 1, usage_error_reason: 'timeout' },
+      { ...channel, account_id: 2, usage: { requests: 1, tokens: 0, cost: 0, user_cost: 0 } }
+    ] })
+    const view = mountOverview(true)
+    await flushPromises()
+    const rows = view.findAll('tbody tr[data-row-id]')
+    expect(rows[0].find('account-usage-stats-badges-stub').exists()).toBe(true)
+    expect(rows[1].text()).toContain('Today’s usage is unavailable.')
+    await view.findAll('button').find(button => button.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    expect(rows[0].find('account-usage-stats-badges-stub').exists()).toBe(true)
+    const tooltip = (index: number) => rows[index].get('account-usage-stats-badges-stub').element.parentElement!.title
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium', timeZone: 'UTC' })
+    const first = time.format(new Date(window.window_end))
+    expect(tooltip(0)).toContain(first)
+    expect(tooltip(1)).toContain(time.format(new Date('2026-01-01T01:02:03Z')))
+    expect(view.get('thead').findAll('span').some(node => node.attributes('title') === messages.upstreamBalances.usageWindowHint)).toBe(true)
+    expect(rows[0].text()).toContain(`Last known at ${first} · Today’s usage query timed out.`)
   })
 
   it('shows the native page size selector even when all wallets fit on one page', async () => {

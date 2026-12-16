@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { balanceAPI } from '../api'
+import { walletChannelMetricsAPI } from '../channelMetrics'
 import { balanceOverviewAPI } from '../overview'
 
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }))
@@ -80,5 +81,16 @@ describe('overview rate window transport', () => {
     expect(client.get).toHaveBeenLastCalledWith('/admin/accounts/wallet-overview', {
       signal: controller.signal, params: { rate_hours: 6, include_cost_reference: false }, timeout: 20000
     })
+  })
+})
+
+describe('wallet channel metrics transport', () => {
+  it.each([[true, 40_000], [false, 15_000]] as const)('sets a bounded timeout for include_usage=%s', async (include, timeout) => {
+    client.post.mockResolvedValueOnce({ data: { channels: [] } })
+    const { signal } = new AbortController()
+    await walletChannelMetricsAPI.list([1, 2], include, signal)
+    expect(client.post).toHaveBeenLastCalledWith('/admin/accounts/wallet-overview/channels', {
+      account_ids: [1, 2], include_usage: include
+    }, { signal, timeout })
   })
 })

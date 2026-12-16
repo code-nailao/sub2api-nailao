@@ -87,6 +87,19 @@ type WalletOverviewMember struct {
 	Schedulable       bool `json:"schedulable"`
 }
 
+// WalletRateDiagnostic reports only the observations admitted by the estimator.
+// An available automatic window is a suggestion, never a replacement forecast.
+type WalletRateDiagnostic struct {
+	Reason          string  `json:"reason"`
+	SampleCount     int     `json:"sample_count"`
+	RequiredSamples int     `json:"required_samples"`
+	SampleHours     float64 `json:"sample_hours"`
+	RequiredHours   float64 `json:"required_hours"`
+	WindowHours     int     `json:"window_hours"`
+	AutoWindowHours int     `json:"auto_window_hours,omitempty"`
+	BreakReason     string  `json:"break_reason,omitempty"`
+}
+
 type WalletOverviewRow struct {
 	QueryURL       string                 `json:"query_url,omitempty"`
 	Key            string                 `json:"key"`
@@ -109,6 +122,7 @@ type WalletOverviewRow struct {
 	RateUnit       string                 `json:"rate_unit,omitempty"`
 	RateSource     string                 `json:"rate_source"` // measured | estimated | low_sample | none
 	RateWindow     string                 `json:"rate_window,omitempty"`
+	RateDiagnostic *WalletRateDiagnostic  `json:"rate_diagnostic,omitempty"`
 	SampleHours    float64                `json:"sample_hours,omitempty"`
 	HoursRemaining *float64               `json:"hours_remaining,omitempty"`
 	AlertThreshold string                 `json:"alert_threshold,omitempty"`
@@ -141,14 +155,15 @@ type WalletOverview struct {
 }
 
 type walletOverviewInput struct {
-	RateHours int
-	Now       time.Time
-	Accounts  []*Account
-	Registry  WalletRegistry
-	Snapshots []AccountWalletSnapshot
-	Samples   map[int64][]WalletBalanceSample
-	Hourly    map[int64][]WalletHourlyCost // nil unless the legacy cost reference loaded successfully
-	Requests  map[int64]int64
+	RateHours          int
+	Now                time.Time
+	Accounts           []*Account
+	Registry           WalletRegistry
+	Snapshots          []AccountWalletSnapshot
+	Samples            map[int64][]WalletBalanceSample
+	HistoryUnavailable bool
+	Hourly             map[int64][]WalletHourlyCost // nil unless the legacy cost reference loaded successfully
+	Requests           map[int64]int64
 }
 
 func BuildWalletOverview(in walletOverviewInput) WalletOverview {
@@ -264,6 +279,7 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 	rate := chooseWalletRate(members, rateBalance, in, hourly)
 	row.RatePerHour, row.RateUnit = rate.perHour, rate.unit
 	row.RateSource, row.RateWindow, row.SampleHours = rate.source, rate.window, rate.hours
+	row.RateDiagnostic = rate.diagnostic
 	if rate.exact != nil {
 		row.RatePerHourFraction = rate.exact.String()
 	}
@@ -495,7 +511,12 @@ func walletOverviewSites(now time.Time, accounts []*Account, aliases walletSiteA
 func walletOverviewMembers(members []*Account, profile *ManagedWallet) []WalletOverviewMember {
 	list := make([]WalletOverviewMember, 0, len(members))
 	for _, a := range members {
-		host, _, _ := walletSiteOf(a)
+		host, _, ip := walletSiteOf(a)
+		if ip {
+			// Keep the displayed address consistent with walletSiteIdentity, even
+			// when members use different equivalent representations of an IPv6.
+			host = net.ParseIP(host).String()
+		}
 		list = append(list, WalletOverviewMember{
 			AccountID: a.ID, Name: a.Name, Status: a.Status, Platform: a.Platform, Type: a.Type,
 			BaseHost: host, Representative: profile != nil && profile.RepresentativeID == a.ID,
@@ -650,19 +671,19 @@ type walletRateChoice struct {
 	exact                *big.Rat
 	unit, source, window string
 	hours                float64
+	diagnostic           *WalletRateDiagnostic
 }
 
 func chooseWalletRate(members []*Account, balance *WalletOverviewBalance, in walletOverviewInput, hourly map[int64][]float64) walletRateChoice {
-	if balance != nil {
-		if measured, ok := estimateMeasuredRate(in.Samples[balance.sampleAccountID], balance, in.Now, in.RateHours); ok {
-			return walletRateChoice{perHour: &measured.perHour, exact: measured.exact, unit: strings.TrimSpace(balance.Unit),
-				source: "measured", window: measured.window, hours: measured.hours}
-		}
+	measured, diagnostic := assessWalletRate(balance, in)
+	if measured.exact != nil {
+		return walletRateChoice{perHour: &measured.perHour, exact: measured.exact, unit: strings.TrimSpace(balance.Unit),
+			source: "measured", window: measured.window, hours: measured.hours}
 	}
 
 	// Account statistics across members are a cost reference, not a wallet debit.
 	if len(hourly) == 0 {
-		return walletRateChoice{source: "none"}
+		return walletRateChoice{source: "none", diagnostic: diagnostic}
 	}
 	series := make([]float64, int(walletOverviewWindow.Hours()))
 	for _, a := range members {
@@ -678,10 +699,10 @@ func chooseWalletRate(members []*Account, balance *WalletOverviewBalance, in wal
 		estimate = estimateUsageRate(series)
 	}
 	if estimate.source == "none" || estimate.perHour <= 0 || math.IsNaN(estimate.perHour) || math.IsInf(estimate.perHour, 0) {
-		return walletRateChoice{source: "none"}
+		return walletRateChoice{source: "none", diagnostic: diagnostic}
 	}
 	return walletRateChoice{perHour: &estimate.perHour, unit: walletOverviewUsageUnit, source: estimate.source,
-		window: estimate.window, hours: estimate.hours}
+		window: estimate.window, hours: estimate.hours, diagnostic: diagnostic}
 }
 
 func walletDerive(row *WalletOverviewRow, now time.Time, measured *big.Rat) {
@@ -706,7 +727,7 @@ func walletDerive(row *WalletOverviewRow, now time.Time, measured *big.Rat) {
 	if row.HoursRemaining != nil && *row.HoursRemaining < 24 {
 		row.Reasons = append(row.Reasons, "recharge_within_24h")
 	}
-	if row.IPOnly && len(row.Members) > 1 {
+	if row.Kind == "candidate" && row.IPOnly && sameWalletMemberIP(row.Members) {
 		row.Reasons = append(row.Reasons, "ip_linked_unverified")
 	}
 	if row.NameStale {
@@ -720,6 +741,21 @@ func walletDerive(row *WalletOverviewRow, now time.Time, measured *big.Rat) {
 	}
 	row.NeedsAttention = walletContainsAny(row.Reasons,
 		"balance_unknown", "balance_stale", "recharge_within_24h", "below_alert_threshold", "no_balance_source")
+}
+
+// A confirmed wallet may connect several IP aliases. Unassigned members in
+// that component are not necessarily candidates by virtue of a shared IP.
+func sameWalletMemberIP(members []WalletOverviewMember) bool {
+	if len(members) < 2 {
+		return false
+	}
+	first := members[0].BaseHost
+	for _, member := range members[1:] {
+		if first != member.BaseHost {
+			return false
+		}
+	}
+	return true
 }
 
 func walletProjectedHours(amount, rate *big.Rat) float64 {
@@ -880,20 +916,34 @@ type walletRateObservation struct {
 	amount *big.Rat
 }
 
+func walletMinimumCoverage(window int) time.Duration {
+	return min(6*time.Hour, time.Duration(window)*time.Hour*3/4)
+}
+
+func newWalletRateDiagnostic(window int, reason string) *WalletRateDiagnostic {
+	return &WalletRateDiagnostic{Reason: reason, WindowHours: window, RequiredSamples: walletOverviewMeasuredMinP,
+		RequiredHours: walletMinimumCoverage(window).Hours()}
+}
+
 // Start with the latest observation, and only use the uninterrupted history of
 // the wallet and channel that produced the displayed balance.
-func estimateMeasuredRate(samples []WalletBalanceSample, balance *WalletOverviewBalance, now time.Time, rateHours int) (measuredRate, bool) {
-	if len(samples) < walletOverviewMeasuredMinP || !ValidWalletRateHours(rateHours) ||
-		balance == nil || balance.sampleAccountID <= 0 || balance.sampleIdentity == "" {
-		return measuredRate{}, false
-	}
+func assessWalletRate(balance *WalletOverviewBalance, in walletOverviewInput) (measuredRate, *WalletRateDiagnostic) {
+	now, selected := in.Now, in.RateHours
 	amount, fresh := walletFreshAmount(balance, now)
-	if !fresh {
-		return measuredRate{}, false
+	if !fresh || !ValidWalletRateHours(selected) {
+		return measuredRate{}, nil
 	}
-	windows := []int{rateHours}
-	if rateHours == 0 {
-		windows = []int{24, 6, 1}
+	// When automatic selection fails, show progress toward its shortest window.
+	progressWindow := max(1, selected)
+	if balance.sampleAccountID <= 0 || balance.sampleIdentity == "" {
+		return measuredRate{}, newWalletRateDiagnostic(progressWindow, "missing_identity")
+	}
+	if in.HistoryUnavailable {
+		return measuredRate{}, newWalletRateDiagnostic(progressWindow, "history_unavailable")
+	}
+	samples := in.Samples[balance.sampleAccountID]
+	if len(samples) == 0 {
+		return measuredRate{}, newWalletRateDiagnostic(progressWindow, "insufficient_samples")
 	}
 	before := func(a, b WalletBalanceSample) int { return a.CheckedAt.Compare(b.CheckedAt) }
 	if !slices.IsSortedFunc(samples, before) {
@@ -904,37 +954,96 @@ func estimateMeasuredRate(samples []WalletBalanceSample, balance *WalletOverview
 	// The snapshot may carry nanoseconds; PostgreSQL samples have microsecond
 	// precision. Do not fall back to an older reading if this one differs.
 	if latest.CheckedAt.After(now) || latest.CheckedAt.Sub(*balance.CheckedAt).Abs() > walletOverviewSampleTolerance {
-		return measuredRate{}, false
+		return measuredRate{}, newWalletRateDiagnostic(progressWindow, "snapshot_mismatch")
 	}
-	start := now.Add(-time.Duration(windows[0]) * time.Hour)
+
+	// A failed 6h selection can still have a valid 24h automatic window. Check
+	// the real automatic order before suggesting a switch to a shorter window.
+	widest := max(24, selected)
+	if selected == 1 {
+		widest = 1
+	}
+	start := now.Add(-time.Duration(widest) * time.Hour)
+	progressStart := now.Add(-time.Duration(progressWindow) * time.Hour)
 	segment := make([]walletRateObservation, 0, len(samples))
+	var breakReason string
 	for i := len(samples) - 1; i >= 0; i-- {
 		s := samples[i]
-		if s.CheckedAt.Before(start) || (i > 0 && s.CheckedAt.Equal(samples[i-1].CheckedAt)) ||
-			s.AccountID != balance.sampleAccountID || s.Identity != balance.sampleIdentity ||
-			s.BalanceAccountID != balance.balanceAccountID || s.Unit != balance.Unit {
+		if s.CheckedAt.Before(start) {
 			break
 		}
-		if len(segment) > 0 && segment[len(segment)-1].at.Sub(s.CheckedAt) > walletOverviewMaxSampleGap {
-			break
+		switch {
+		case i > 0 && s.CheckedAt.Equal(samples[i-1].CheckedAt):
+			breakReason = "invalid_sample"
+		case s.AccountID != balance.sampleAccountID || s.Identity != balance.sampleIdentity || s.BalanceAccountID != balance.balanceAccountID:
+			breakReason = "identity_changed"
+		case s.Unit != balance.Unit:
+			breakReason = "unit_changed"
+		case len(segment) > 0 && segment[len(segment)-1].at.Sub(s.CheckedAt) > walletOverviewMaxSampleGap:
+			breakReason = "gap"
+		default:
+			v, valid := boundedWalletDecimal(s.Remaining)
+			if !valid {
+				breakReason = "invalid_sample"
+			} else if len(segment) == 0 && v.Cmp(amount) != 0 {
+				return measuredRate{}, newWalletRateDiagnostic(progressWindow, "snapshot_mismatch")
+			} else {
+				segment = append(segment, walletRateObservation{at: s.CheckedAt, amount: v})
+				continue
+			}
 		}
-		v, valid := boundedWalletDecimal(s.Remaining)
-		if !valid || (len(segment) == 0 && v.Cmp(amount) != 0) {
-			break
+		if s.CheckedAt.Before(progressStart) {
+			breakReason = ""
 		}
-		segment = append(segment, walletRateObservation{at: s.CheckedAt, amount: v})
+		break
 	}
-	for _, window := range windows {
-		if rate, ok := measureWalletSegment(segment, now, window); ok {
-			return rate, true
+	if len(segment) == 0 {
+		d := newWalletRateDiagnostic(progressWindow, "snapshot_mismatch")
+		d.BreakReason = breakReason
+		return measuredRate{}, d
+	}
+
+	rate, progress := selectWalletWindow(segment, now, selected)
+	if progress != nil {
+		progress.BreakReason = breakReason
+	}
+	return rate, progress
+}
+
+// A fixed window always retains its own measurement or progress. Only suggest
+// automatic selection if its first eligible window really is shorter.
+func selectWalletWindow(segment []walletRateObservation, now time.Time, selected int) (measuredRate, *WalletRateDiagnostic) {
+	var progress *WalletRateDiagnostic
+	if selected != 0 {
+		rate, d := measureWalletSegment(segment, now, selected)
+		if d == nil || selected == 1 {
+			return rate, d
+		}
+		progress = d
+	}
+	for _, window := range [...]int{24, 6, 1} {
+		if selected == window {
+			continue
+		}
+		rate, d := measureWalletSegment(segment, now, window)
+		if selected == 0 {
+			if d == nil {
+				return rate, nil
+			}
+			progress = d
+		} else if d == nil {
+			if window < selected {
+				progress.AutoWindowHours = window
+			}
+			break
 		}
 	}
-	return measuredRate{}, false
+	return measuredRate{}, progress
 }
 
 // Recharges hide any debit in that interval, so exclude its time as well as its
 // amount. An unchanged balance is a valid interval with no observed debit.
-func measureWalletSegment(segment []walletRateObservation, now time.Time, window int) (measuredRate, bool) {
+func measureWalletSegment(segment []walletRateObservation, now time.Time, window int) (measuredRate, *WalletRateDiagnostic) {
 	var burn, debit big.Rat
 	var elapsed time.Duration
 	var newestIncluded time.Time
@@ -964,13 +1073,23 @@ func measureWalletSegment(segment []walletRateObservation, now time.Time, window
 		included++
 		adjacent = true
 	}
-	minimum := min(6*time.Hour, time.Duration(window)*time.Hour*3/4)
-	if included < walletOverviewMeasuredMinP || elapsed < minimum || now.Sub(newestIncluded) > walletOverviewStaleAfter {
-		return measuredRate{}, false
+	var reason string
+	switch {
+	case included < walletOverviewMeasuredMinP:
+		reason = "insufficient_samples"
+	case elapsed < walletMinimumCoverage(window):
+		reason = "insufficient_coverage"
+	case now.Sub(newestIncluded) > walletOverviewStaleAfter:
+		reason = "stale_interval"
+	}
+	if reason != "" {
+		d := newWalletRateDiagnostic(window, reason)
+		d.SampleCount, d.SampleHours = included, elapsed.Hours()
+		return measuredRate{}, d
 	}
 	exact := new(big.Rat).Quo(&burn, debit.SetFrac64(int64(elapsed), int64(time.Hour)))
 	rate, _ := exact.Float64()
-	return measuredRate{perHour: rate, exact: exact, window: strconv.Itoa(window) + "h", hours: elapsed.Hours()}, true
+	return measuredRate{perHour: rate, exact: exact, window: strconv.Itoa(window) + "h", hours: elapsed.Hours()}, nil
 }
 
 func medianOf(values []float64) float64 {
@@ -1198,10 +1317,12 @@ func (s *WalletOverviewService) getOverview(ctx context.Context, now time.Time, 
 		return WalletOverview{}, err
 	}
 	in := walletOverviewInput{RateHours: rateHours, Now: now, Accounts: accounts, Registry: registry, Snapshots: snapshots,
-		Samples: map[int64][]WalletBalanceSample{}}
+		Samples: map[int64][]WalletBalanceSample{}, HistoryUnavailable: s.samples == nil}
 	if len(ids) > 0 && s.samples != nil {
 		samples, err := s.samples.Since(ctx, ids, now.Add(-walletOverviewWindow))
-		if err == nil {
+		if err != nil {
+			in.HistoryUnavailable = true
+		} else {
 			for _, sample := range samples {
 				in.Samples[sample.AccountID] = append(in.Samples[sample.AccountID], sample)
 			}

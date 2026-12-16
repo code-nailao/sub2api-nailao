@@ -56,6 +56,8 @@ export default {
     colUsage: '用量窗口',
     capacityHint: '当前并发 / 渠道并发上限',
     capacityUnavailable: '当前并发暂不可用；如保留数字，则为上次读数。',
+    usageLastRead: '上次读数 {time}',
+    usageTimeout: '今日用量查询超时',
     usageUnavailable: '今日用量暂不可用。',
     usageWindowHint: '沿用账号管理的本站今日窗口。A 为账号统计成本，U 为用户扣费。',
     usageWindowPeriod: '{timezone}：{start} 至 {end}。A 为本站账号统计成本，U 为用户扣费。',
@@ -110,6 +112,24 @@ export default {
     rateUnitMismatchHint: '余额为 {balanceUnit}，消耗速度按 {rateUnit} 统计，无法计算可用时长和充值缺口。',
     noRate: '暂无速率',
     runwayPending: '待实测',
+    sampling: {
+      insufficient_samples: '有效样本不足',
+      insufficient_coverage: '采样时长不足',
+      stale_interval: '近期没有有效采样区间',
+      snapshot_mismatch: '最新样本与当前余额不匹配',
+      history_unavailable: '暂时无法读取采样记录',
+      missing_identity: '缺少采样来源标识'
+    },
+    interruption: {
+      gap: '采样间隔过长',
+      identity_changed: '钱包或采样来源已变更',
+      unit_changed: '余额单位已变更',
+      invalid_sample: '异常样本中断了采样'
+    },
+    samplingCoverage: '近 {window}h · {duration} / {required}',
+    samplingCount: '有效样本 {count} / {required}',
+    availableWindow: '近 {hours}h 样本达标',
+    switchPageToAuto: '整页切换至自动',
     runwayPendingHint: '需要更多同一钱包的有效余额样本，才能推算可用时长和缺口。',
     runwayBalanceHint: '余额未知、已过期或查询失败，暂不推算。',
     runwayCandidateHint: '渠道尚未确认共用同一钱包，不能合算可用时长或缺口。',

@@ -30,9 +30,14 @@ func (h *AccountHandler) GetWalletOverviewChannels(c *gin.Context) {
 	if !decodeWalletManagement(c, &req) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
-	defer cancel()
 	includeUsage := req.IncludeUsage == nil || *req.IncludeUsage
+	timeout := 10 * time.Second
+	if includeUsage {
+		// Leave room for account lookup and returning a timed-out usage result.
+		timeout = 35 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
+	defer cancel()
 	result, err := h.walletOverview.GetChannels(ctx, time.Now(), req.AccountIDs, includeUsage, h.concurrencyService)
 	if response.ErrorFrom(c, err) {
 		return

@@ -87,11 +87,12 @@
           <Icon name="chevronDown" size="sm" />
         </button>
         <Select
-          v-model="rateHours"
+          :model-value="rateHours"
           :options="rateWindowOptions"
           :searchable="false"
           :aria-label="t('upstreamBalances.rateWindow')"
-          class="w-32"
+          class="w-40"
+          @update:model-value="selectRateWindow"
         />
         <Select
           v-model="coverageTarget"
@@ -182,7 +183,7 @@
                   class="rounded px-1.5 py-0.5 text-xs font-medium text-primary-600 hover:bg-primary-50 dark:text-primary-400 dark:hover:bg-primary-500/10"
                   @click="openMerge(row.wallet)"
                 >{{ t('upstreamBalances.merge') }}</button>
-                <span v-if="row.wallet.ip_only" class="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-600 dark:bg-violet-500/10 dark:text-violet-400">{{ t('upstreamBalances.ipLinked') }}</span>
+                <span v-if="isIPCandidate(row.wallet)" class="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-600 dark:bg-violet-500/10 dark:text-violet-400">{{ t('upstreamBalances.ipLinked') }}</span>
                 <button
                   class="rounded p-0.5 text-gray-300 hover:bg-gray-100 hover:text-primary-600 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-primary-400"
                   :title="t('upstreamBalances.rename')"
@@ -259,17 +260,17 @@
           </template>
 
           <template #header-usage="{ column }">
-            <span :title="usageWindowHint">{{ column.label }}</span>
+            <span :title="t('upstreamBalances.usageWindowHint')">{{ column.label }}</span>
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="flex max-w-full flex-col items-start gap-1 overflow-x-auto md:overflow-visible" :title="usageWindowHint">
+            <div class="flex max-w-full flex-col items-start gap-1 overflow-x-auto md:overflow-visible" :title="usageWindowHint(row)">
               <AccountUsageStatsBadges v-if="metricsFor(row)?.usage" :stats="metricsFor(row)!.usage!" class="flex-nowrap whitespace-nowrap !text-xs [&>span]:shrink-0" />
-              <span v-else class="text-xs text-gray-500 dark:text-dark-400" :title="usageMissingHint(row)">
-                {{ !row.member || (!metricsFor(row) && channelMetrics.loading.value) ? '—' : t('upstreamBalances.metricUnknown') }}
+              <span v-else class="text-xs text-gray-500 dark:text-dark-400">
+                {{ !row.member ? '—' : usageFailure(row) || t('common.loading') }}
               </span>
               <span v-if="metricsFor(row)?.usage && usageIsStale(row)" class="text-[11px] leading-4 text-amber-700 dark:text-amber-400">
-                {{ t('upstreamBalances.metricsStale') }}
+                {{ usageLastRead(row) }}<template v-if="usageFailure(row)"> · {{ usageFailure(row) }}</template>
               </span>
             </div>
           </template>
@@ -279,7 +280,13 @@
           </template>
 
           <template #cell-rate="{ row }">
-            <div class="max-w-[8rem] whitespace-normal" :title="runwayHint(row.wallet)">
+            <div v-if="row.sampling" data-testid="wallet-rate-diagnostic" class="max-w-[11rem] space-y-0.5 whitespace-normal text-xs text-gray-500 dark:text-dark-400">
+              <p class="font-medium text-gray-800 dark:text-dark-200">{{ row.sampling.reason }}</p>
+              <p v-if="row.sampling.coverage" class="text-balance tabular-nums">{{ row.sampling.coverage }}</p>
+              <p v-if="row.sampling.count" class="tabular-nums">{{ row.sampling.count }}</p>
+              <p v-if="row.sampling.interruption">{{ row.sampling.interruption }}</p>
+            </div>
+            <div v-else class="max-w-[8rem] whitespace-normal" :title="runwayHint(row.wallet)">
               <p v-if="observedRate(row.wallet) !== null" class="font-medium tabular-nums text-gray-900 dark:text-white">
                 {{ t('upstreamBalances.perHour', { amount: rateText(row.wallet), unit: walletRateUnit(row.wallet) || '' }) }}
               </p>
@@ -289,8 +296,18 @@
           </template>
 
           <template #cell-hours="{ row }">
-            <p class="font-medium tabular-nums" :class="hoursTone(row.wallet)" :title="runwayHint(row.wallet)">
-              {{ hoursLabel(row.wallet) }}
+            <div v-if="row.sampling?.alternative" class="max-w-[10rem] whitespace-normal text-xs">
+              <p class="text-gray-500 dark:text-dark-400">{{ row.sampling.alternative }}</p>
+              <button
+                type="button"
+                data-testid="wallet-rate-auto"
+                class="py-1 text-primary-600 hover:underline disabled:opacity-50 dark:text-primary-400"
+                :disabled="loading"
+                @click="selectRateWindow(0)"
+              >{{ t('upstreamBalances.switchPageToAuto') }}</button>
+            </div>
+            <p v-else class="font-medium tabular-nums" :class="hoursTone(row.wallet)" :title="row.sampling?.reason ?? runwayHint(row.wallet)">
+              {{ row.sampling && !row.sampling.coverage ? '—' : hoursLabel(row.wallet) }}
             </p>
             <div v-if="walletRunwayHours(row.wallet, balanceNow) !== null" class="mt-1.5 h-1.5 w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
               <div
@@ -304,7 +321,7 @@
 
           <template #cell-shortfall="{ row }">
             <div class="whitespace-normal">
-              <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums" :title="runwayHint(row.wallet)">
+              <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums" :title="row.sampling?.reason ?? runwayHint(row.wallet)">
                 <span v-for="hour in targets" :key="hour" class="whitespace-nowrap">
                   <span class="text-gray-500 dark:text-dark-400">{{ targetHoursLabel(hour) }}</span>
                   <span class="ml-1" :class="shortfallTone(shortfallFor(row.wallet, hour, balanceNow))" :title="formatShortfall(shortfallFor(row.wallet, hour, balanceNow), row.wallet.balance?.unit ?? '')">
@@ -491,6 +508,7 @@ import {
   estimateText,
   hasFreshWalletBalance,
   hoursText,
+  isIPCandidate,
   memberHosts,
   memberCallingEnabled,
   memberGroupIDs,
@@ -539,6 +557,7 @@ interface DisplayWallet {
 
 interface TableRow {
   wallet: WalletOverviewRow
+  sampling: ReturnType<typeof samplingDiagnostic>
   channel_key: string
   member: WalletOverviewMember
   member_index: number
@@ -558,8 +577,9 @@ interface SavedFilters {
   status: StatusFilter
 }
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 
+const RATE_HOURS_KEY = 'sources.walletOverview.rateHours'
 const TARGETS_STORAGE_KEY = 'sources.walletOverview.targets'
 const COVERAGE_STORAGE_KEY = 'sources.walletOverview.coverageTarget'
 const FILTERS_STORAGE_KEY = 'sources.walletOverview.filters'
@@ -611,7 +631,7 @@ const pageSize = ref(getPersistedPageSize())
 const customInput = ref('')
 const targets = ref<number[]>(loadTargets())
 const targetsOpen = ref(false)
-const rateHours = ref<number>(loadNumericPreference('sources.walletOverview.rateHours', [0, 1, 6, 24, 72], 0))
+const rateHours = ref<number>(loadNumericPreference(RATE_HOURS_KEY, [0, 1, 6, 24, 72], 0))
 const availableCoverageTargets = computed(() => normalizeTargetHours([...PRESET_TARGETS, ...targets.value]))
 const coverageTarget = ref<number>(loadNumericPreference(COVERAGE_STORAGE_KEY, availableCoverageTargets.value, DEFAULT_COVERAGE_TARGET))
 const rateWindowOptions = computed<SelectOption[]>(() => [
@@ -630,7 +650,9 @@ function loadNumericPreference(key: string, allowed: number[], fallback: number)
 function saveNumericPreference(key: string, value: number) {
   try { localStorage.setItem(key, String(value)) } catch { /* Preferences are optional. */ }
 }
-watch(rateHours, value => { saveNumericPreference('sources.walletOverview.rateHours', value); void load() })
+function selectRateWindow(value: unknown) {
+  if (typeof value === 'number') void load(true, value)
+}
 watch(coverageTarget, value => saveNumericPreference(COVERAGE_STORAGE_KEY, value), { immediate: true })
 const exclusionsOpen = ref(false)
 const mergeAccount = ref<BalanceAccount | null>(null)
@@ -735,7 +757,7 @@ function addCustomTarget() {
 const generatedLabel = computed(() => overview.value ? absoluteTime(overview.value.generated_at) : '')
 const refreshMinutes = computed(() => Math.max(1, Math.round((overview.value?.refresh_every_seconds ?? 300) / 60)))
 
-async function load(showSpinner = true) {
+async function load(showSpinner = true, requestedHours = rateHours.value) {
   if (disposed) return
   controller?.abort()
   const requestController = new AbortController()
@@ -745,11 +767,17 @@ async function load(showSpinner = true) {
   if (showSpinner) loading.value = true
   error.value = ''
   try {
-    const result = await balanceOverviewAPI.overview(requestController.signal, rateHours.value)
+    const result = await balanceOverviewAPI.overview(requestController.signal, requestedHours)
     if (controller === requestController) {
       for (const row of result.rows ?? []) {
         const name = savedNames.get(row.key)
         if (name !== undefined) applySavedName(row, name)
+      }
+      // Keep the selector and saved preference in sync with the last successful response.
+      const appliedHours = result.rate_hours ?? requestedHours
+      if (rateHours.value !== appliedHours) {
+        rateHours.value = appliedHours
+        saveNumericPreference(RATE_HOURS_KEY, appliedHours)
       }
       overview.value = result
     }
@@ -784,7 +812,7 @@ function scheduleRefresh() {
   if (timer) clearInterval(timer)
   const seconds = Math.max(60, overview.value?.refresh_every_seconds ?? 300)
   timer = setInterval(() => {
-    if (document.visibilityState === 'visible') void load(false)
+    if (!loading.value && document.visibilityState === 'visible') void load(false)
   }, seconds * 1000)
 }
 
@@ -1041,8 +1069,10 @@ const tableRows = computed<TableRow[]>(() => {
     const groupID = group?.id ?? null
     const first = groupID !== previous
     previous = groupID
+    const sampling = samplingDiagnostic(wallet)
     return channels.map(({ member, groups }, index) => ({
       wallet,
+      sampling,
       channel_key: JSON.stringify([wallet.key, member.account_id, viewMode.value === 'group' ? groupID : null]),
       member,
       member_index: index,
@@ -1066,8 +1096,9 @@ const pageMemberIDs = computed(() => [...new Set(pageWallets.value.flatMap(({ ch
 const channelMetrics = useWalletChannelMetrics(pageMemberIDs)
 const metricsReadClock = ref(Date.now())
 useIntervalFn(() => { metricsReadClock.value = Date.now() }, 10_000)
-const usageWindowHint = computed(() => {
-  const window = channelMetrics.usageWindow.value
+const usageDateFormats = new Map<string, Intl.DateTimeFormat>()
+function usageWindowHint(row: TableRow) {
+  const window = metricsFor(row)?.usageWindow
   return window
     ? t('upstreamBalances.usageWindowPeriod', {
         start: usageWindowTime(window.window_start, window.timezone),
@@ -1075,13 +1106,26 @@ const usageWindowHint = computed(() => {
         timezone: window.timezone
       })
     : t('upstreamBalances.usageWindowHint')
-})
+}
 
-function usageWindowTime(iso: string, timezone: string) {
+function usageLastRead(row: TableRow) {
+  const window = metricsFor(row)?.usageWindow
+  return window
+    ? t('upstreamBalances.usageLastRead', { time: usageWindowTime(window.window_end, window.timezone, true) })
+    : t('upstreamBalances.metricsStale')
+}
+
+function usageWindowTime(iso: string, timezone: string, timeOnly = false) {
   const date = new Date(iso)
   if (!Number.isFinite(date.getTime())) return iso
   try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short', timeZone: timezone }).format(date)
+    const key = `${timezone}/${timeOnly}`
+    if (!usageDateFormats.has(key)) {
+      usageDateFormats.set(key, new Intl.DateTimeFormat(undefined, {
+        dateStyle: timeOnly ? undefined : 'short', timeStyle: 'medium', timeZone: timezone
+      }))
+    }
+    return usageDateFormats.get(key)!.format(date)
   } catch {
     return iso
   }
@@ -1164,15 +1208,17 @@ function capacityHint(row: TableRow) {
   return t('upstreamBalances.capacityHint')
 }
 
-function usageMissingHint(row: TableRow) {
-  return row.member && !metricsFor(row) && channelMetrics.loading.value
-    ? t('common.loading')
+function usageFailure(row: TableRow) {
+  const metrics = metricsFor(row)
+  if (!metrics?.usageFailed) return ''
+  return metrics.usage_error_reason === 'timeout'
+    ? t('upstreamBalances.usageTimeout')
     : t('upstreamBalances.usageUnavailable')
 }
 
 function usageIsStale(row: TableRow) {
   const metrics = metricsFor(row)
-  return metrics?.usageFailed || metrics?.usageDay !== channelMetrics.usageWindow.value?.window_start || typeof metrics?.usageReadAt !== 'number' ||
+  return metrics?.usageFailed || typeof metrics?.usageReadAt !== 'number' ||
     metricsReadClock.value - metrics.usageReadAt > 120_000
 }
 
@@ -1255,6 +1301,31 @@ function observedRate(row: WalletOverviewRow): number | null {
   return walletObservedRatePerHour(row, balanceNow.value)
 }
 
+function samplingDiagnostic(row: WalletOverviewRow) {
+  const d = row.rate_diagnostic
+  if (!d || row.kind === 'candidate' || isUnknown(row) || row.rate_source === 'measured') return null
+  const reason = `upstreamBalances.sampling.${d.reason}`
+  if (!te(reason)) return null
+
+  const interruption = `upstreamBalances.interruption.${d.break_reason}`
+  const shortWindow = d.auto_window_hours
+  const showProgress = d.reason === 'insufficient_coverage' || d.reason === 'insufficient_samples'
+  return {
+    reason: t(reason),
+    // Do not round an incomplete interval up to the minimum.
+    coverage: showProgress ? t('upstreamBalances.samplingCoverage', {
+      window: d.window_hours,
+      duration: targetHoursLabel(Math.floor(d.sample_hours * 100) / 100),
+      required: targetHoursLabel(d.required_hours)
+    }) : '',
+    count: showProgress && d.sample_count < d.required_samples
+      ? t('upstreamBalances.samplingCount', { count: d.sample_count, required: d.required_samples }) : '',
+    interruption: d.break_reason && te(interruption) ? t(interruption) : '',
+    alternative: showProgress && shortWindow && [1, 6, 24].includes(shortWindow) && shortWindow < rateHours.value && d.window_hours === rateHours.value
+      ? t('upstreamBalances.availableWindow', { hours: shortWindow }) : ''
+  }
+}
+
 function rateCaption(row: WalletOverviewRow) {
   if (row.kind === 'candidate' || isUnknown(row)) return t('upstreamBalances.noRate')
   if (observedRate(row) === null) return t('upstreamBalances.runwayPending')
@@ -1302,6 +1373,7 @@ function shortfallTone(value: number | null) {
 
 function alertReasons(row: WalletOverviewRow) {
   return (row.reasons ?? []).filter((reason) => {
+    if (reason === 'ip_linked_unverified') return isIPCandidate(row)
     if (reason === 'recharge_within_24h') return isUrgent(row)
     if (reason === 'below_alert_threshold') return walletBelowThreshold(row, balanceNow.value)
     return reason !== 'no_consumption'
