@@ -49,3 +49,55 @@ describe('admin settings fetch retry', () => {
     expect(mocks.getConfig).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('admin settings across identities', () => {
+  it('clears admin menus, order and cached flags without clearing unrelated preferences', async () => {
+    const store = useAdminSettingsStore()
+    await store.fetch()
+    store.setAdminSidebarOrderLocal({ sections: ['adminCore'] })
+    store.setOpsMonitoringEnabledLocal(false)
+    store.setOpsRealtimeMonitoringEnabledLocal(false)
+    store.setOpsQueryModeDefaultLocal('raw')
+    localStorage.setItem('theme', 'light')
+    store.reset()
+    expect(store.loaded).toBe(false)
+    expect(store.loading).toBe(false)
+    expect(store.customMenuItems).toEqual([])
+    expect(store.adminSidebarOrder).toEqual({})
+    expect(store.opsMonitoringEnabled).toBe(true)
+    expect(store.opsRealtimeMonitoringEnabled).toBe(true)
+    expect(store.opsQueryModeDefault).toBe('auto')
+    expect(store.paymentEnabled).toBe(false)
+    expect(localStorage.getItem('theme')).toBe('light')
+    expect(localStorage.getItem('ops_monitoring_enabled_cached')).toBeNull()
+    expect(localStorage.getItem('payment_enabled_cached')).toBeNull()
+    await store.fetch()
+    expect(mocks.getSettings).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['success', 'failure'])('ignores an old %s while the next admin is still loading', async outcome => {
+    let finish!: () => void
+    mocks.getConfig.mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = () => outcome === 'success' ? resolve({ data: { enabled: true } }) : reject(new Error('stale'))
+    }))
+    const store = useAdminSettingsStore()
+    const old = store.fetch()
+    store.reset()
+    let complete!: () => void
+    mocks.getSettings.mockReturnValueOnce(new Promise(resolve => {
+      complete = () => resolve({ custom_menu_items: [{ id: 'current' }] })
+    }))
+    const current = store.fetch()
+    finish()
+    await old
+    expect(store.loading).toBe(true)
+    expect(store.loaded).toBe(false)
+    expect(store.customMenuItems).toEqual([])
+    expect(localStorage.getItem('payment_enabled_cached')).toBeNull()
+    expect(console.error).not.toHaveBeenCalled()
+    complete()
+    await current
+    expect(store.loading).toBe(false)
+    expect(store.customMenuItems).toEqual([{ id: 'current' }])
+  })
+})

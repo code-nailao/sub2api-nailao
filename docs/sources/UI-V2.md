@@ -11,6 +11,13 @@ Main 与 Portal 仍是两套独立构建、同源部署的 Vue 应用。升级�
 - Main 的公共适配组件继续负责原 props、事件和插槽。表格保留虚拟滚动、固定列、跨页选择和手机卡片；下拉保留远程查询及中文输入；弹窗保留原有焦点、滚动锁和层级；通知继续使用现有队列。工作区图表从已应用的色板读取画布颜色，保留数值口径与交互。支付 SDK 和表格导出依赖按需加载。
 - 公共首页沿用既有布局、动画与加载占位。首页编辑器和测评使用独立的 Vue UI 上下文，已发布首页不预加载管理表单。工作台和画布只改变宿主层的显示，不改变客户端与授权协议。
 
+## 导航与首次加载
+
+- [应用入口](../../frontend/src/main.ts)并行准备当前语言和首次路由。路由记录、权限判定、导航流程和标题分别位于 [records](../../frontend/src/router/records.ts)、[access](../../frontend/src/router/access.ts)、[guards](../../frontend/src/router/guards.ts) 和 [documentTitle](../../frontend/src/router/documentTitle.ts)。修改路径时检查[翻译分区](../../frontend/src/i18n/scopes.ts)和两种语言的直达测试。
+- [应用布局](../../frontend/src/components/layout/AppLayout.vue)保留已登录控制台的导航和顶栏。子页注册当前模式、宽度和概览读取者。公开页面、独立创作模式和全屏监控保留各自的展示方式。切换身份时重建布局，回收刷新计时器和旧会话的设置。登录后优先回到请求的页面，无目标时按角色进入仪表盘。桌面侧栏折叠偏好按本机账号保存。
+- [路由预取](../../frontend/src/composables/useRoutePrefetch.ts)合并空闲和指向链接时的资源加载。页面不可见、离线、省流或低速网络时暂停。仅对明确允许匿名浏览的同源模型广场预热公开目录，不携带登录信息，最多保留五秒。登录后继续读取个人可见的分组和倍率。
+- [账号编辑器](../../frontend/src/features/sources/accounts/AccountDialogHost.vue)按首次打开加载创建、编辑和批量表单。公共字段集中在 [fields](../../frontend/src/components/account/fields)，账号类型专属的授权和提交流程留在各自的弹窗。普通 API Key 类型的上游账号创建使用同一套配额序列化逻辑，关闭、切换平台及类型时清理不适用的草稿。编辑时保留未改字段和显式清除的区别。
+
 ## 页面职责
 
 | 入口 | 职责划分 |

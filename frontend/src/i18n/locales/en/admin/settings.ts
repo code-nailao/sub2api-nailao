@@ -1,3 +1,7 @@
+import shared from './shared'
+import billing from '../billing'
+import accountPolicies from './accountPolicies'
+
 export default {
     settings: {
       title: 'System Settings',
@@ -6,7 +10,7 @@ export default {
         general: 'General',
         appearance: 'Appearance & navigation',
         agreement: 'Agreement',
-        features: 'Feature Switches',
+        features: shared.settings.tabs.features,
         security: 'Security',
         users: 'Users',
         gateway: 'Gateway',
@@ -785,8 +789,7 @@ export default {
         visibilityAdmin: 'Administrators',
         add: 'Add Menu Item',
         remove: 'Remove',
-        moveUp: 'Move Up',
-        moveDown: 'Move Down',
+        ...shared.settings.customMenu,
       },
       payment: {
         title: 'Payment Settings',
@@ -896,7 +899,7 @@ export default {
         manageProviders: 'Manage Providers',
         balancePaymentDisabled: 'Disable Balance Recharge',
         noLimit: 'Empty = no limit',
-        helpImage: 'Help Image',
+        ...billing.admin.settings.payment,
         helpImagePlaceholder: 'Upload or enter image URL',
         helpTextPlaceholder: 'Enter help text...',
         providerEasypay: 'EasyPay',
@@ -920,47 +923,18 @@ export default {
         validationEasyPayCustomMethodReserved: 'Custom EasyPay payment types cannot use built-in alipay or wxpay',
         validationEasyPayCustomMethodPrefixReserved: 'Custom EasyPay payment types cannot start with alipay or wxpay',
         validationEasyPayCustomMethodDuplicate: 'Custom EasyPay payment types must be unique',
-        field_apiVersion: 'API Version',
-        field_pid: 'Merchant ID (PID)',
-        field_pkey: 'MD5 Key',
-        field_merchantPrivateKey: 'Merchant Private Key',
         field_merchantPrivateKeyHint: 'Use the merchant private key saved when you generated the RSA key pair.',
-        field_platformPublicKey: 'Platform Public Key',
         field_platformPublicKeyHint: 'Copy the platform public key from the payment provider’s API information page.',
         easyPayVersionLocked: 'Create a new EasyPay instance to use a different API version.',
         easyPayV2RefundUnavailable: 'EasyPay V2 refunds are not supported here yet',
         easyPayV2RedirectMode: 'Hosted Checkout',
         easyPayV2RedirectHint: 'Open the payment provider’s checkout page to pay.',
-        field_apiBase: 'API Base URL',
-        field_notifyUrl: 'Notify URL',
-        field_returnUrl: 'Return URL',
         callbackBaseUrl: 'Callback Base URL',
-        field_privateKey: 'Private Key',
-        field_publicKey: 'Public Key',
-        field_mpAppId: 'MP App ID',
-        field_mchId: 'Merchant ID',
-        field_apiV3Key: 'API v3 Key',
-        field_publicKeyId: 'Public Key ID',
-        field_certSerial: 'Certificate Serial',
-        field_h5AppName: 'H5 App Name',
-        field_h5AppUrl: 'H5 App URL',
         wxpayConfigHint: 'WeChat Pay usually only needs App ID. Fill MP App ID, H5 App Name, and H5 App URL only when your Official Account or H5 flow specifically requires them.',
         wxpayAdvancedOptions: 'WeChat Pay Advanced Options',
-        field_secretKey: 'Secret Key',
-        field_clientId: 'Client ID',
-        field_apiKey: 'API Key',
-        field_publishableKey: 'Publishable Key',
-        field_webhookSecret: 'Webhook Secret',
-        field_countryCode: 'Country/region code',
-        field_currency: 'Payment currency',
-        field_accountId: 'Airwallex Account ID',
         field_airwallexApiBaseHint: 'Must match the API key environment: use https://api-demo.airwallex.com/api/v1 for sandbox/demo keys, and https://api.airwallex.com/api/v1 for production keys. Mixed environments return credentials_invalid / Access Denied.',
         field_paymentCurrencyHint: 'Default is CNY. Stripe and Airwallex can choose HKD, USD, or another listed currency supported by the account; WeChat Pay, Alipay, and EasyPay remain CNY.',
         field_accountIdHint: 'Leave this empty unless you use multiple accounts, an organization-level key, or connected-account payments. A single-account scoped API key uses the selected account by default.',
-        field_cid: 'Channel ID',
-        field_cidAlipay: 'Alipay Channel ID',
-        field_cidWxpay: 'WeChat Channel ID',
-        field_refundSuccessCode: 'Refund success code',
         field_refundSuccessCodeHint: 'Use the success code documented by this gateway\'s refund API. Default: 1 (e.g. ZPAY). Select 0 only for gateways that document it. Payment creation and order queries still require 1.',
         easypayCustomMethods: 'Custom EasyPay methods',
         easypayCustomMethodsHint: 'Add provider-specific methods supported by this EasyPay endpoint. The payment type is stored on Sub2API orders; the upstream type is sent as EasyPay type.',
@@ -1420,135 +1394,8 @@ export default {
     },
 
     // Error Passthrough Rules
-    errorPassthrough: {
-      title: 'Error Passthrough Rules',
-      description: 'Configure how upstream errors are returned to clients',
-      createRule: 'Create Rule',
-      editRule: 'Edit Rule',
-      deleteRule: 'Delete Rule',
-      noRules: 'No rules configured',
-      createFirstRule: 'Create your first error passthrough rule',
-      allPlatforms: 'All Platforms',
-      passthrough: 'Passthrough',
-      custom: 'Custom',
-      code: 'Code',
-      body: 'Body',
-      skipMonitoring: 'Skip Monitoring',
-
-      // Columns
-      columns: {
-        priority: 'Priority',
-        name: 'Name',
-        conditions: 'Conditions',
-        platforms: 'Platforms',
-        behavior: 'Behavior',
-        status: 'Status',
-        actions: 'Actions'
-      },
-
-      // Match Mode
-      matchMode: {
-        any: 'Code OR Keyword',
-        all: 'Code AND Keyword',
-        anyHint: 'Status code matches any error code, OR message contains any keyword',
-        allHint: 'Status code matches any error code, AND message contains any keyword'
-      },
-
-      // Form
-      form: {
-        name: 'Rule Name',
-        namePlaceholder: 'e.g., Context Limit Passthrough',
-        priority: 'Priority',
-        priorityHint: 'Lower values have higher priority',
-        description: 'Description',
-        descriptionPlaceholder: 'Describe the purpose of this rule...',
-        matchConditions: 'Match Conditions',
-        errorCodes: 'Error Codes',
-        errorCodesPlaceholder: '422, 400, 429',
-        errorCodesHint: 'Separate multiple codes with commas',
-        keywords: 'Keywords',
-        keywordsPlaceholder: 'One keyword per line\ncontext limit\nmodel not supported',
-        keywordsHint: 'One keyword per line, case-insensitive',
-        matchMode: 'Match Mode',
-        platforms: 'Platforms',
-        platformsHint: 'Leave empty to apply to all platforms',
-        responseBehavior: 'Response Behavior',
-        passthroughCode: 'Passthrough upstream status code',
-        responseCode: 'Custom status code',
-        passthroughBody: 'Passthrough upstream error message',
-        customMessage: 'Custom error message',
-        customMessagePlaceholder: 'Error message to return to client...',
-        skipMonitoring: 'Skip monitoring',
-        skipMonitoringHint: 'When enabled, errors matching this rule will not be recorded in ops monitoring',
-        enabled: 'Enable this rule'
-      },
-
-      // Messages
-      nameRequired: 'Please enter rule name',
-      conditionsRequired: 'Please configure at least one error code or keyword',
-      ruleCreated: 'Rule created successfully',
-      ruleUpdated: 'Rule updated successfully',
-      ruleDeleted: 'Rule deleted successfully',
-      deleteConfirm: 'Are you sure you want to delete rule "{name}"?',
-      failedToLoad: 'Failed to load rules',
-      failedToSave: 'Failed to save rule',
-      failedToDelete: 'Failed to delete rule',
-      failedToToggle: 'Failed to toggle status'
-    },
+    errorPassthrough: accountPolicies.errorPassthrough,
 
     // TLS Fingerprint Profiles
-    tlsFingerprintProfiles: {
-      title: 'TLS Fingerprint Profiles',
-      description: 'Manage TLS fingerprint profiles for simulating specific client TLS handshake characteristics',
-      createProfile: 'Create Profile',
-      editProfile: 'Edit Profile',
-      deleteProfile: 'Delete Profile',
-      noProfiles: 'No profiles configured',
-      createFirstProfile: 'Create your first TLS fingerprint profile',
-
-      columns: {
-        name: 'Name',
-        description: 'Description',
-        grease: 'GREASE',
-        alpn: 'ALPN',
-        actions: 'Actions'
-      },
-
-      form: {
-        pasteYaml: 'Paste YAML Configuration',
-        pasteYamlPlaceholder: 'Paste YAML output from TLS Fingerprint Collector here...',
-        pasteYamlHint: 'Paste the YAML copied from TLS Fingerprint Collector to auto-fill all fields.',
-        openCollector: 'Open Collector',
-        parseYaml: 'Parse YAML',
-        yamlParsed: 'YAML parsed successfully, fields auto-filled',
-        yamlParseFailed: 'Failed to parse YAML: name field not found',
-        name: 'Profile Name',
-        namePlaceholder: 'e.g. macOS Node.js v24',
-        description: 'Description',
-        descriptionPlaceholder: 'Optional description for this profile',
-        enableGrease: 'Enable GREASE',
-        enableGreaseHint: 'Insert GREASE values in TLS ClientHello extensions',
-        cipherSuites: 'Cipher Suites',
-        cipherSuitesHint: 'Comma-separated hex values, e.g. 0x1301, 0x1302, 0xc02c',
-        curves: 'Elliptic Curves',
-        curvesHint: 'Comma-separated curve IDs',
-        pointFormats: 'Point Formats',
-        signatureAlgorithms: 'Signature Algorithms',
-        alpnProtocols: 'ALPN Protocols',
-        alpnProtocolsHint: 'Comma-separated, e.g. h2, http/1.1',
-        supportedVersions: 'Supported TLS Versions',
-        keyShareGroups: 'Key Share Groups',
-        pskModes: 'PSK Modes',
-        extensions: 'Extensions'
-      },
-
-      deleteConfirm: 'Delete Profile',
-      deleteConfirmMessage: 'Are you sure you want to delete profile "{name}"? Accounts using this profile will fall back to the built-in default.',
-      createSuccess: 'Profile created successfully',
-      updateSuccess: 'Profile updated successfully',
-      deleteSuccess: 'Profile deleted successfully',
-      loadFailed: 'Failed to load profiles',
-      saveFailed: 'Failed to save profile',
-      deleteFailed: 'Failed to delete profile'
-    }
+    tlsFingerprintProfiles: accountPolicies.tlsFingerprintProfiles
 }

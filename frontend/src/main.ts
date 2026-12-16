@@ -1,8 +1,9 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { installSourcesUi } from './features/sources/ui'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { applyDocumentTitle } from './router/documentTitle'
 import i18n, { initI18n } from './i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -48,16 +49,23 @@ async function bootstrap() {
   }
   updateFavicon(appStore.siteLogo)
 
-  await initI18n()
+  // Start the base dictionary and the initial route in the same turn.
+  const localeReady = initI18n()
 
   app.use(router)
   app.use(i18n)
   installSourcesUi(app)
 
-  // 等待路由器完成初始导航后再挂载，避免竞态条件导致的空白渲染
-  await router.isReady()
-  const stopAppearance = bindAccountAppearance(useAuthStore(), appStore)
-  if (import.meta.hot) import.meta.hot.dispose(stopAppearance)
+  await Promise.all([localeReady, router.isReady()])
+  // A fast navigation may have resolved the fallback title before the messages.
+  applyDocumentTitle(router.currentRoute.value)
+  const auth = useAuthStore()
+  const stopPreference = watch(() => auth.user?.id, id => appStore.restoreSidebarPreference(id), { immediate: true })
+  const stopAppearance = bindAccountAppearance(auth, appStore)
+  if (import.meta.hot) import.meta.hot.dispose(() => {
+    stopPreference()
+    stopAppearance()
+  })
   app.mount('#app')
 }
 

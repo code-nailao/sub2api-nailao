@@ -194,7 +194,7 @@
         value === 'expired' ? 'badge-danger' :
         'badge-gray'
       ]">
-        {{ t('keys.status.' + value) }}
+        {{ t('keys.status.' + (value === 'disabled' ? 'inactive' : value)) }}
       </span>
     </template>
 

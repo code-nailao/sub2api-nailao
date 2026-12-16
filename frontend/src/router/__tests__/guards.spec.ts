@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { resolveCompletedSetupRedirectPath } from '@/router/setupRedirect'
+import { getSetupStatus } from '@/api/setup'
+import { resolveRouteRedirect } from '@/router/access'
+
+vi.mock('@/api/setup', () => ({ getSetupStatus: vi.fn() }))
+vi.mock('@/stores/adminCompliance', () => ({
+  useAdminComplianceStore: () => ({ initialized: true }),
+}))
 
 // Mock 导航加载状态
 vi.mock('@/composables/useNavigationLoading', () => {
@@ -46,7 +52,6 @@ vi.mock('@/api/auth', () => ({
   getPublicSettings: vi.fn(),
 }))
 
-
 describe('路由滚动位置', () => {
   it('站内跳转立即回顶，前进后退立即恢复历史坐标', async () => {
     const { default: router } = await import('@/router')
@@ -70,100 +75,19 @@ interface MockAuthState {
   setupNeedsSetup?: boolean
 }
 
-/**
- * 将 router/index.ts 中 beforeEach 守卫的核心逻辑提取为可测试的函数
- */
-function simulateGuard(
-  toPath: string,
-  toMeta: Record<string, any>,
-  authState: MockAuthState
-): string | null {
-  const requiresAuth = toMeta.requiresAuth !== false
-  const requiresAdmin = toMeta.requiresAdmin === true
-
-  if (toPath === '/setup' && authState.setupNeedsSetup === false) {
-    return resolveCompletedSetupRedirectPath(authState.isAuthenticated, authState.isAdmin)
-  }
-
-  // 不需要认证的路由
-  if (!requiresAuth) {
-    if (
-      authState.isAuthenticated &&
-      (toPath === '/login' || toPath === '/register')
-    ) {
-      if (authState.backendModeEnabled && !authState.isAdmin) {
-        return null
-      }
-      return authState.isAdmin ? '/admin/dashboard' : '/dashboard'
-    }
-    if (authState.backendModeEnabled && !authState.isAuthenticated) {
-      const allowed = ['/login', '/key-usage', '/setup', '/payment/result']
-      const callbackPaths = [
-        '/auth/callback',
-        '/auth/linuxdo/callback',
-        '/auth/oidc/callback',
-        '/auth/wechat/callback',
-        '/auth/wechat/payment/callback',
-      ]
-      const pendingAuthPaths = ['/register', '/email-verify']
-      const isAllowed =
-        allowed.some((path) => toPath === path || toPath.startsWith(path)) ||
-        callbackPaths.includes(toPath) ||
-        (authState.hasPendingAuthSession && pendingAuthPaths.includes(toPath))
-      if (!isAllowed) {
-        return '/login'
-      }
-    }
-    return null // 允许通过
-  }
-
-  // 需要认证但未登录
-  if (!authState.isAuthenticated) {
-    return '/login'
-  }
-
-  // 需要管理员但不是管理员
-  if (requiresAdmin && !authState.isAdmin) {
-    return '/dashboard'
-  }
-
-  // 简易模式限制
-  if (authState.isSimpleMode) {
-    const restrictedPaths = [
-      '/admin/subscriptions',
-      '/admin/redeem',
-      '/subscriptions',
-      '/redeem',
-    ]
-    if (restrictedPaths.some((path) => toPath.startsWith(path))) {
-      return authState.isAdmin ? '/admin/dashboard' : '/dashboard'
-    }
-  }
-
-  // Backend mode: admin gets full access, non-admin blocked
-  if (authState.backendModeEnabled) {
-    if (authState.isAuthenticated && authState.isAdmin) {
-      return null
-    }
-    const allowed = ['/login', '/key-usage', '/setup', '/payment/result']
-    const callbackPaths = [
-      '/auth/callback',
-      '/auth/linuxdo/callback',
-      '/auth/oidc/callback',
-      '/auth/wechat/callback',
-      '/auth/wechat/payment/callback',
-    ]
-    const pendingAuthPaths = ['/register', '/email-verify']
-    const isAllowed =
-      allowed.some((path) => toPath === path || toPath.startsWith(path)) ||
-      callbackPaths.includes(toPath) ||
-      (authState.hasPendingAuthSession && pendingAuthPaths.includes(toPath))
-    if (!isAllowed) {
-      return '/login'
-    }
-  }
-
-  return null // 允许通过
+async function redirectPath(
+  path: string,
+  meta: Record<string, unknown>,
+  auth: MockAuthState
+): Promise<string | null> {
+  vi.mocked(getSetupStatus).mockResolvedValue({ needs_setup: auth.setupNeedsSetup ?? true, step: '' })
+  const target = await resolveRouteRedirect({ path, fullPath: path, meta }, auth, {
+    backendModeEnabled: auth.backendModeEnabled,
+    publicSettingsLoaded: true,
+    cachedPublicSettings: null,
+    fetchPublicSettings: vi.fn(),
+  })
+  return typeof target === 'string' ? target : target?.path ?? null
 }
 
 describe('路由守卫逻辑', () => {
@@ -182,23 +106,23 @@ describe('路由守卫逻辑', () => {
       hasPendingAuthSession: false,
     }
 
-    it('访问需要认证的页面重定向到 /login', () => {
-      const redirect = simulateGuard('/dashboard', {}, authState)
+    it('访问需要认证的页面重定向到 /login', async () => {
+      const redirect = await redirectPath('/dashboard', {}, authState)
       expect(redirect).toBe('/login')
     })
 
-    it('访问管理页面重定向到 /login', () => {
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
+    it('访问管理页面重定向到 /login', async () => {
+      const redirect = await redirectPath('/admin/dashboard', { requiresAdmin: true }, authState)
       expect(redirect).toBe('/login')
     })
 
-    it('访问公开页面允许通过', () => {
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
+    it('访问公开页面允许通过', async () => {
+      const redirect = await redirectPath('/login', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('访问 /home 公开页面允许通过', () => {
-      const redirect = simulateGuard('/home', { requiresAuth: false }, authState)
+    it('访问 /home 公开页面允许通过', async () => {
+      const redirect = await redirectPath('/home', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
   })
@@ -214,28 +138,28 @@ describe('路由守卫逻辑', () => {
       hasPendingAuthSession: false,
     }
 
-    it('访问 /login 重定向到 /dashboard', () => {
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
+    it('访问 /login 重定向到 /dashboard', async () => {
+      const redirect = await redirectPath('/login', { requiresAuth: false }, authState)
       expect(redirect).toBe('/dashboard')
     })
 
-    it('访问 /register 重定向到 /dashboard', () => {
-      const redirect = simulateGuard('/register', { requiresAuth: false }, authState)
+    it('访问 /register 重定向到 /dashboard', async () => {
+      const redirect = await redirectPath('/register', { requiresAuth: false }, authState)
       expect(redirect).toBe('/dashboard')
     })
 
-    it('访问 /dashboard 允许通过', () => {
-      const redirect = simulateGuard('/dashboard', {}, authState)
+    it('访问 /dashboard 允许通过', async () => {
+      const redirect = await redirectPath('/dashboard', {}, authState)
       expect(redirect).toBeNull()
     })
 
-    it('访问管理页面被拒绝，重定向到 /dashboard', () => {
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
+    it('访问管理页面被拒绝，重定向到 /dashboard', async () => {
+      const redirect = await redirectPath('/admin/dashboard', { requiresAdmin: true }, authState)
       expect(redirect).toBe('/dashboard')
     })
 
-    it('访问 /admin/users 被拒绝', () => {
-      const redirect = simulateGuard('/admin/users', { requiresAdmin: true }, authState)
+    it('访问 /admin/users 被拒绝', async () => {
+      const redirect = await redirectPath('/admin/users', { requiresAdmin: true }, authState)
       expect(redirect).toBe('/dashboard')
     })
   })
@@ -251,18 +175,18 @@ describe('路由守卫逻辑', () => {
       hasPendingAuthSession: false,
     }
 
-    it('访问 /login 重定向到 /admin/dashboard', () => {
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
+    it('访问 /login 重定向到 /admin/dashboard', async () => {
+      const redirect = await redirectPath('/login', { requiresAuth: false }, authState)
       expect(redirect).toBe('/admin/dashboard')
     })
 
-    it('访问管理页面允许通过', () => {
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
+    it('访问管理页面允许通过', async () => {
+      const redirect = await redirectPath('/admin/dashboard', { requiresAdmin: true }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('访问用户页面允许通过', () => {
-      const redirect = simulateGuard('/dashboard', {}, authState)
+    it('访问用户页面允许通过', async () => {
+      const redirect = await redirectPath('/dashboard', {}, authState)
       expect(redirect).toBeNull()
     })
   })
@@ -270,7 +194,7 @@ describe('路由守卫逻辑', () => {
   // --- 简易模式 ---
 
   describe('简易模式受限路由', () => {
-    it('普通用户简易模式访问 /subscriptions 重定向到 /dashboard', () => {
+    it('普通用户简易模式访问 /subscriptions 重定向到 /dashboard', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: false,
@@ -278,11 +202,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: false,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/subscriptions', {}, authState)
+      const redirect = await redirectPath('/subscriptions', {}, authState)
       expect(redirect).toBe('/dashboard')
     })
 
-    it('普通用户简易模式访问 /redeem 重定向到 /dashboard', () => {
+    it('普通用户简易模式访问 /redeem 重定向到 /dashboard', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: false,
@@ -290,11 +214,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: false,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/redeem', {}, authState)
+      const redirect = await redirectPath('/redeem', {}, authState)
       expect(redirect).toBe('/dashboard')
     })
 
-    it('管理员简易模式访问 /admin/groups 允许通过', () => {
+    it('管理员简易模式访问 /admin/groups 允许通过', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: true,
@@ -302,11 +226,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: false,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/admin/groups', { requiresAdmin: true }, authState)
+      const redirect = await redirectPath('/admin/groups', { requiresAdmin: true }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('管理员简易模式访问 /admin/subscriptions 重定向', () => {
+    it('管理员简易模式访问 /admin/subscriptions 重定向', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: true,
@@ -314,7 +238,7 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: false,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard(
+      const redirect = await redirectPath(
         '/admin/subscriptions',
         { requiresAdmin: true },
         authState
@@ -322,7 +246,7 @@ describe('路由守卫逻辑', () => {
       expect(redirect).toBe('/admin/dashboard')
     })
 
-    it('简易模式下非受限页面正常访问', () => {
+    it('简易模式下非受限页面正常访问', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: false,
@@ -330,11 +254,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: false,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/dashboard', {}, authState)
+      const redirect = await redirectPath('/dashboard', {}, authState)
       expect(redirect).toBeNull()
     })
 
-    it('简易模式下 /keys 正常访问', () => {
+    it('简易模式下 /keys 正常访问', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: false,
@@ -342,13 +266,32 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: false,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/keys', {}, authState)
+      const redirect = await redirectPath('/keys', {}, authState)
       expect(redirect).toBeNull()
     })
   })
 
   describe('Backend Mode', () => {
-    it('unauthenticated: /home redirects to /login', () => {
+    it.each([
+      '/auth/callback',
+      '/auth/linuxdo/callback',
+      '/auth/dingtalk/callback',
+      '/auth/dingtalk/email-completion',
+      '/auth/oidc/callback',
+      '/payment/airwallex',
+      '/legal/terms',
+    ])('unauthenticated: %s is allowed', async (path) => {
+      const redirect = await redirectPath(path, { requiresAuth: false }, {
+        isAuthenticated: false,
+        isAdmin: false,
+        isSimpleMode: false,
+        backendModeEnabled: true,
+        hasPendingAuthSession: false,
+      })
+      expect(redirect).toBeNull()
+    })
+
+    it('unauthenticated: /home redirects to /login', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -356,11 +299,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/home', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/home', { requiresAuth: false }, authState)
       expect(redirect).toBe('/login')
     })
 
-    it('unauthenticated: /login is allowed', () => {
+    it('unauthenticated: /login is allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -368,11 +311,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/login', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: /key-usage is allowed', () => {
+    it('unauthenticated: /key-usage is allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -380,11 +323,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/key-usage', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/key-usage', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: /setup is allowed', () => {
+    it('unauthenticated: /setup is allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -392,11 +335,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/setup', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/setup', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: initialized /setup redirects to /login', () => {
+    it('unauthenticated: initialized /setup redirects to /login', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -405,11 +348,11 @@ describe('路由守卫逻辑', () => {
         hasPendingAuthSession: false,
         setupNeedsSetup: false,
       }
-      const redirect = simulateGuard('/setup', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/setup', { requiresAuth: false }, authState)
       expect(redirect).toBe('/login')
     })
 
-    it('admin: initialized /setup redirects to /admin/dashboard', () => {
+    it('admin: initialized /setup redirects to /admin/dashboard', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: true,
@@ -418,11 +361,11 @@ describe('路由守卫逻辑', () => {
         hasPendingAuthSession: false,
         setupNeedsSetup: false,
       }
-      const redirect = simulateGuard('/setup', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/setup', { requiresAuth: false }, authState)
       expect(redirect).toBe('/admin/dashboard')
     })
 
-    it('admin: /admin/dashboard is allowed', () => {
+    it('admin: /admin/dashboard is allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: true,
@@ -430,11 +373,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/admin/dashboard', { requiresAdmin: true }, authState)
+      const redirect = await redirectPath('/admin/dashboard', { requiresAdmin: true }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('admin: /login redirects to /admin/dashboard', () => {
+    it('admin: /login redirects to /admin/dashboard', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: true,
@@ -442,11 +385,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/login', { requiresAuth: false }, authState)
       expect(redirect).toBe('/admin/dashboard')
     })
 
-    it('non-admin authenticated: /dashboard redirects to /login', () => {
+    it('non-admin authenticated: /dashboard redirects to /login', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: false,
@@ -454,11 +397,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/dashboard', {}, authState)
+      const redirect = await redirectPath('/dashboard', {}, authState)
       expect(redirect).toBe('/login')
     })
 
-    it('non-admin authenticated: /login is allowed (no redirect loop)', () => {
+    it('non-admin authenticated: /login is allowed (no redirect loop)', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: false,
@@ -466,11 +409,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/login', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/login', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('non-admin authenticated: /key-usage is allowed', () => {
+    it('non-admin authenticated: /key-usage is allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: false,
@@ -478,11 +421,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/key-usage', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/key-usage', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: callback routes are allowed', () => {
+    it('unauthenticated: callback routes are allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -490,11 +433,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/auth/wechat/callback', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/auth/wechat/callback', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: WeChat payment callback route is allowed', () => {
+    it('unauthenticated: WeChat payment callback route is allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -502,11 +445,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/auth/wechat/payment/callback', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/auth/wechat/payment/callback', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: /payment/result is allowed', () => {
+    it('unauthenticated: /payment/result is allowed', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -514,11 +457,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/payment/result', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/payment/result', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: /register is allowed when a pending auth session exists', () => {
+    it('unauthenticated: /register is allowed when a pending auth session exists', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -526,11 +469,11 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: true,
       }
-      const redirect = simulateGuard('/register', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/register', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 
-    it('unauthenticated: /email-verify is blocked without a pending auth session', () => {
+    it('unauthenticated: /email-verify is blocked without a pending auth session', async () => {
       const authState: MockAuthState = {
         isAuthenticated: false,
         isAdmin: false,
@@ -538,7 +481,7 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/email-verify', { requiresAuth: false }, authState)
+      const redirect = await redirectPath('/email-verify', { requiresAuth: false }, authState)
       expect(redirect).toBe('/login')
     })
   })

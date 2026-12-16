@@ -6,7 +6,12 @@ This directory contains the Vue Router configuration for the Sub2API frontend ap
 
 ## Files
 
-- **index.ts**: Main router configuration with route definitions and navigation guards
+- **index.ts** creates the router and restores scroll positions.
+- **records.ts** defines lazy pages, aliases, redirects and feature metadata.
+- **access.ts** resolves authentication, eligibility and setup redirects.
+- **guards.ts** coordinates navigation, locale readiness, prefetch and load errors.
+- **documentTitle.ts** joins page titles with visible custom menu and site settings.
+- **../i18n/scopes.ts** maps paths to translation domains. Check both languages on direct entry when adding a route.
 - **meta.d.ts**: TypeScript type definitions for route meta fields
 
 ## Route Structure

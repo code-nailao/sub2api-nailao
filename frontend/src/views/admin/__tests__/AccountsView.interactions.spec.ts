@@ -8,7 +8,6 @@ import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
-import BulkEditAccountModal from '@/components/account/BulkEditAccountModal.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Select from '@/components/common/Select.vue'
 import AccountsView from '../AccountsView.vue'
@@ -83,9 +82,15 @@ let wrapper: Awaited<ReturnType<typeof mountView>>
 const row = (id: number) => wrapper.get('[data-row-id="' + id + '"]')
 const checkbox = (id: number) => row(id).get<HTMLInputElement>('input[type="checkbox"]')
 const bar = () => wrapper.getComponent(AccountBulkActionsBar)
-const modal = () => wrapper.getComponent(BulkEditAccountModal)
+const modal = () => wrapper.getComponent({ name: 'BulkEditAccountModal' })
 const searchInput = () => wrapper.getComponent(AccountTableFilters).get<HTMLInputElement>('input')
 const doc = () => new DOMWrapper(document.body)
+
+async function waitForBulkEdit() {
+  await flushPromises()
+  await vi.dynamicImportSettled()
+  expect(modal().props('show')).toBe(true)
+}
 
 async function submitPriority() {
   await doc().get('#bulk-edit-priority-enabled').setValue(true)
@@ -296,6 +301,58 @@ describe('AccountsView pending filters', () => {
 })
 
 describe('AccountsView list and dialog boundaries', () => {
+  it.each([
+    ['CreateAccountModal', zh.admin.accounts.createAccount],
+    ['EditAccountModal', zh.common.edit],
+    ['BulkEditAccountModal', zh.admin.accounts.bulkActions.editSelected]
+  ])('loads %s only on demand and ignores a first load cancelled with Escape', async (name, label) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const path = `@/components/account/${name}.vue`
+    const started = deferred<void>()
+    const release = deferred<void>()
+    const load = vi.fn()
+    // Hold the module result even when the editor is already in Vite's cache.
+    vi.doMock(path, async importOriginal => {
+      load()
+      const editor = await importOriginal()
+      started.resolve()
+      await release.promise
+      return editor
+    })
+    try {
+      wrapper = await mountView()
+      await vi.dynamicImportSettled()
+      expect(load).not.toHaveBeenCalled()
+      expect(wrapper.findComponent({ name }).exists()).toBe(false)
+
+      if (name === 'EditAccountModal') api.getById.mockResolvedValue(first)
+      if (name === 'BulkEditAccountModal') await checkbox(1).setValue(true)
+      const trigger = wrapper.findAll('button').find(button => button.text() === label)!
+      trigger.element.focus()
+      await trigger.trigger('click')
+      await started.promise
+      expect(load).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(180)
+      expect(doc().get('[role="dialog"] [role="status"]').text()).toContain(zh.common.loading)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      expect(doc().find('[role="dialog"]').exists()).toBe(false)
+
+      release.resolve()
+      await vi.dynamicImportSettled()
+      expect(wrapper.findComponent({ name }).exists()).toBe(false)
+      expect(doc().find('[role="dialog"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(trigger.element)
+
+      await trigger.trigger('click')
+      await vi.dynamicImportSettled()
+      expect(wrapper.getComponent({ name }).props('show')).toBe(true)
+    } finally {
+      release.resolve()
+      vi.doUnmock(path)
+    }
+  })
+
   it('keeps table, rows and scroll in place through check, edit, Escape and clear', async () => {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() =>
       window.innerWidth - (document.body.classList.contains('modal-open') ? 0 : 8)
@@ -314,7 +371,7 @@ describe('AccountsView list and dialog boundaries', () => {
     const edit = bar().findAll('button').find(button => button.text() === zh.admin.accounts.bulkActions.editSelected)!
     edit.element.focus()
     await edit.trigger('click')
-    await flushPromises()
+    await waitForBulkEdit()
     expect(doc().get('[role="dialog"]').find('#bulk-edit-account-form').exists()).toBe(true)
     expect(document.body.classList.contains('modal-open')).toBe(true)
     expect(wrapper.get('main').element.style.maxWidth).toBe('calc(100vw - 8px)')
@@ -348,8 +405,7 @@ describe('AccountsView list and dialog boundaries', () => {
     expect(doc().find('.account-tools-menu-item').exists()).toBe(false)
     await checkbox(1).setValue(true)
     bar().vm.$emit('edit-selected')
-    await flushPromises()
-    expect(modal().props('show')).toBe(true)
+    await waitForBulkEdit()
     expect(wrapper.get('main').element.style.maxWidth).toBe('')
   })
 
@@ -425,7 +481,7 @@ describe('AccountsView list and dialog boundaries', () => {
     await flushPromises()
     await checkbox(2).setValue(true)
     bar().vm.$emit('edit-selected')
-    await flushPromises()
+    await waitForBulkEdit()
     expect(modal().props('target')).toEqual({
       mode: 'selected', accountIds: [1, 2], selectedPlatforms: ['openai', 'anthropic'], selectedTypes: ['oauth', 'apikey']
     })
@@ -441,7 +497,7 @@ describe('AccountsView list and dialog boundaries', () => {
     wrapper = await mountView('Sample')
     await checkbox(1).setValue(true)
     bar().vm.$emit('edit-filtered')
-    await flushPromises()
+    await waitForBulkEdit()
     const filters = { platform: '', type: '', group: '', status: '', privacy_mode: '', search: 'Sample', sort_by: 'name', sort_order: 'asc' }
     expect(api.list).toHaveBeenLastCalledWith(1, 100, filters)
     expect(modal().props('target')).toMatchObject({ mode: 'filtered', previewCount: 2, filters })
@@ -466,10 +522,13 @@ describe('AccountsView list and dialog boundaries', () => {
     const preview = deferred<ReturnType<typeof page>>()
     api.list.mockReturnValueOnce(preview.promise)
     bar().vm.$emit('edit-filtered')
+    expect(api.list).toHaveBeenLastCalledWith(1, 100, expect.objectContaining({ search: '' }))
     await searchInput().setValue('changed')
     preview.resolve(page())
     await vi.advanceTimersByTimeAsync(301)
-    expect(modal().props('show')).toBe(false)
+    await vi.dynamicImportSettled()
+    expect(wrapper.findComponent({ name: 'BulkEditAccountModal' }).exists()).toBe(false)
+    expect(doc().find('[role="dialog"]').exists()).toBe(false)
     expect(bar().props('selectedIds')).toEqual([])
     expect(showError).not.toHaveBeenCalled()
   })
@@ -485,7 +544,7 @@ describe('AccountsView list and dialog boundaries', () => {
     await vi.advanceTimersByTimeAsync(6000)
     expect(api.listWithEtag).toHaveBeenCalledTimes(1)
     bar().vm.$emit('edit-selected')
-    await flushPromises()
+    await waitForBulkEdit()
     poll.resolve({ notModified: false, etag: 'older', data: page([second]) })
     await vi.advanceTimersByTimeAsync(7000)
     expect(api.listWithEtag).toHaveBeenCalledTimes(1)

@@ -8,6 +8,8 @@ const { getPublicSettingsMock, loginMock, pushMock } = vi.hoisted(() => ({
   pushMock: vi.fn()
 }))
 
+const session = { admin: false, query: {} as { redirect?: string } }
+
 const publicSettings = {
   registration_enabled: true,
   turnstile_enabled: false,
@@ -35,7 +37,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
   useRouter: () => ({
     push: pushMock,
-    currentRoute: { value: { query: {} } }
+    currentRoute: { value: { query: session.query } }
   })
 }))
 
@@ -52,6 +54,7 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
+    get isAdmin() { return session.admin },
     login: loginMock,
     loginWithPasskey: vi.fn(),
     login2FA: vi.fn()
@@ -95,6 +98,8 @@ function mountLogin(attachTo?: HTMLElement) {
 
 describe('LoginView', () => {
   beforeEach(() => {
+    session.admin = false
+    session.query = {}
     getPublicSettingsMock.mockReset()
     loginMock.mockReset()
     pushMock.mockReset()
@@ -149,6 +154,22 @@ describe('LoginView', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it.each([
+    [undefined, '/admin/dashboard'],
+    ['/keys?tab=group', '/keys?tab=group'],
+  ])('lands an administrator on the requested destination or admin dashboard (%s)', async (redirect, expected) => {
+    session.admin = true
+    session.query = { redirect }
+    const wrapper = mountLogin()
+    await flushPromises()
+    await wrapper.get('#email').setValue('admin@example.invalid')
+    await wrapper.get('#password').setValue('sample-input')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(pushMock).toHaveBeenCalledWith(expected)
+    wrapper.unmount()
   })
 
   it('shows the registration entry when registration is enabled', async () => {

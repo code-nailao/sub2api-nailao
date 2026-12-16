@@ -261,7 +261,8 @@
           <!-- Keep focus in an inline input until handleEdit discards its unconfirmed text. -->
           <button
             @pointerdown.prevent
-            @click="handleEdit(row)"
+            @click="editAccount(row, $event)"
+            :data-edit-row="row.id"
             :disabled="openingEditAccount !== null"
             :aria-busy="openingEditAccount === row.id"
             class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-dark-700 dark:hover:text-primary-400"
@@ -284,7 +285,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useSwipeSelect } from '@/composables/useSwipeSelect'
@@ -332,6 +333,26 @@ const {
   syncingUpstreamGroup, syncUpstreamGroup, togglingSchedulable, handleToggleSchedulable, onRevertFallback,
   registerQuickEditCell, accountQuickSaves, persistPriority, persistLoadFactor, isQuickEditLocked, handleEdit
 } = actions
+// Inline edits deliberately suppress pointer focus. Remember the exact row
+// button across detail loading and return focus only if it is still that row.
+let editTrigger: HTMLButtonElement | undefined
+function editAccount(row: AccountListItem, event: MouseEvent) {
+  editTrigger = event.currentTarget as HTMLButtonElement
+  void handleEdit(row)
+}
+watch(dialogs.active, (current, previous) => {
+  if (current?.kind === 'edit') return
+  const trigger = editTrigger
+  editTrigger = undefined
+  if (previous?.kind !== 'edit' || current || !trigger) return
+  void nextTick(() => {
+    if (!dialogs.active.value && trigger.isConnected && !trigger.disabled &&
+        trigger.dataset.editRow === String(previous.account.id)) {
+      trigger.focus({ preventScroll: true })
+    }
+  })
+})
+
 const busy = computed(() => loading.value || filterPending.value)
 
 const accountTableRef = ref<HTMLElement | null>(null)

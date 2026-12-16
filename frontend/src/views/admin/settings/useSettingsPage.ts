@@ -10,7 +10,7 @@ import {
 } from "vue";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
-import { provideSettingsReader } from "@/features/sources/console/settingsRead";
+import { provideSettingsReader, settingsReaderKey } from "@/features/sources/console/settingsRead";
 import type { SystemSettings, UpdateSettingsRequest } from "@/api/admin/settings";
 import type { AdminGroup } from "@/types";
 import { useStepUp, isStepUpCancelled, isStepUpBlocked, stepUpBlockReason } from "@/composables/useStepUp";
@@ -64,7 +64,8 @@ export function createSettingsPage() {
   const groupsLoading = ref(false);
   let groupsReady = false;
 
-  const readSettings = provideSettingsReader(() => adminAPI.settings.getSettings());
+  const readSettings = inject(settingsReaderKey, undefined)
+    ?? provideSettingsReader(() => adminAPI.settings.getSettings());
 
   async function loadSettings() {
     loading.value = true;

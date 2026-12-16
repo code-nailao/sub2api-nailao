@@ -244,7 +244,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, shallowRef, provide, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { adminAPI } from '@/api/admin'
@@ -263,7 +263,7 @@ import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { formatDateTimeToMinute } from '@/utils/format'
-import { adminOverviewKey, formatDashboardCount as formatTokens } from '@/features/sources/console/adminMetrics'
+import { provideAdminOverview, formatDashboardCount as formatTokens } from '@/features/sources/console/adminMetrics'
 
 import {
   Chart as ChartJS,
@@ -636,18 +636,19 @@ const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
   queueCharts(['users'], true)
 }
 
-const loadOverview = () => {
+const loadOverview = async () => {
   if (overviewLoading.value) return
   overview.prepare(false)
-  void overview.run()
+  await overview.run()
+  if (!disposed && !overviewError.value && stats.value) publishOverview(stats.value)
 }
 
 // The sidebar can reuse this overview without loading a second dashboard snapshot.
-provide(adminOverviewKey, { stats, refresh: loadOverview })
+const publishOverview = provideAdminOverview({ stats, refresh: loadOverview })
 
 const refreshDashboard = () => {
   activityRefresh.value++
-  loadOverview()
+  void loadOverview()
   queueCharts(visibleCharts())
 }
 

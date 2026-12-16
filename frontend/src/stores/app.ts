@@ -18,6 +18,16 @@ export const useAppStore = defineStore('app', () => {
   // ==================== State ====================
 
   const sidebarCollapsed = ref<boolean>(false)
+  let sidebarPreferenceKey: string | undefined
+
+  function restoreSidebarPreference(userId?: number) {
+    sidebarPreferenceKey = userId ? `console.sidebar.collapsed.${userId}` : undefined
+    try {
+      sidebarCollapsed.value = !!sidebarPreferenceKey && localStorage.getItem(sidebarPreferenceKey) === '1'
+    } catch {
+      sidebarCollapsed.value = false
+    }
+  }
   const mobileOpen = ref<boolean>(false)
   const sidebarScrollTop = ref<number>(0)
   const loading = ref<boolean>(false)
@@ -61,6 +71,13 @@ export const useAppStore = defineStore('app', () => {
    */
   function toggleSidebar(): void {
     sidebarCollapsed.value = !sidebarCollapsed.value
+    // Only explicit desktop toggles persist. Tours can expand temporarily.
+    if (!sidebarPreferenceKey) return
+    try {
+      localStorage.setItem(sidebarPreferenceKey, sidebarCollapsed.value ? '1' : '0')
+    } catch {
+      // Storage may be disabled. Keep the current in-memory preference.
+    }
   }
 
   /**
@@ -471,6 +488,7 @@ export const useAppStore = defineStore('app', () => {
     backendModeEnabled,
 
     // Actions
+    restoreSidebarPreference,
     toggleSidebar,
     setSidebarCollapsed,
     toggleMobileSidebar,

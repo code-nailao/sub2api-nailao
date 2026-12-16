@@ -1,5 +1,6 @@
 <template>
   <aside
+    ref="sidebarRef"
     id="console-sidebar"
     class="sidebar focus:!outline-none"
     tabindex="-1"
@@ -36,13 +37,13 @@
     <div v-if="isAdmin || !appStore.backendModeEnabled" class="console-top" :class="{ 'console-top-compact': sidebarCollapsed }">
       <ConsoleSearch :sections="searchSections" :collapsed="sidebarCollapsed" @navigate="navigateFromSearch" />
       <AdminSidebarMetrics
-        v-if="isAdmin && authStore.user && !sidebarCollapsed && (desktop || mobileOpen)"
+        v-if="showAdminMetrics && authStore.user"
         :key="authStore.user.id"
         :user-id="authStore.user.id"
         @navigate="handleMenuItemClick"
       />
       <SidebarBalance
-        v-if="!isAdmin && !sidebarCollapsed && authStore.user"
+        v-if="!isAdmin && !sidebarCollapsed && (desktop || mobileOpen) && authStore.user"
         :user-id="authStore.user.id"
         :balance="Number(authStore.user.balance || 0)"
         :frozen="Number(authStore.user.frozen_balance || 0)"
@@ -238,7 +239,9 @@ watch(desktop, isDesktop => {
   if (isDesktop && mobileOpen.value) closeMobile()
 })
 const isAdmin = computed(() => authStore.isAdmin)
+const sidebarRef = ref<HTMLElement | null>(null)
 const sidebarNavRef = ref<HTMLElement | null>(null)
+const showAdminMetrics = computed(() => isAdmin.value && !sidebarCollapsed.value && (desktop.value || mobileOpen.value))
 
 const homePath = computed(() => (isAdmin.value ? '/admin/dashboard' : '/dashboard'))
 
@@ -489,11 +492,7 @@ function closeMobile() {
 }
 
 function handleMenuItemClick(itemPath: string) {
-  if (mobileOpen.value) {
-    setTimeout(() => {
-      appStore.setMobileOpen(false)
-    }, 150)
-  }
+  if (mobileOpen.value) closeMobile()
 
   // Map paths to tour selectors
   const pathToSelector: Record<string, string> = {
@@ -551,39 +550,56 @@ async function handleGroupClick(item: NavItem, event: MouseEvent) {
   else if (top < bounds.top) nav.scrollTop -= bounds.top - top + 8
 }
 
-// Fetch admin settings (for feature-gated nav items like Ops).
+// Retry a failed cold read on the next page, even though the sidebar stays mounted.
 const readSettings = inject(settingsReaderKey, undefined)
 watch(
-  isAdmin,
-  (v) => {
-    if (v) {
-      adminSettingsStore.fetch(false, readSettings)
+  [isAdmin, () => route.path],
+  ([admin]) => {
+    if (admin && !adminSettingsStore.loaded && !adminSettingsStore.loading) {
+      void adminSettingsStore.fetch(false, readSettings)
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'post' }
 )
 
+function revealActiveLink() {
+  const nav = sidebarNavRef.value
+  if (!nav || nav.scrollHeight <= nav.clientHeight) return
+  const item = nav.querySelector('.sidebar-link-active')?.getBoundingClientRect()
+  if (!item) return
+  const bounds = nav.getBoundingClientRect()
+  if (item.bottom > bounds.bottom) {
+    nav.scrollTop += Math.max(item.height, item.bottom - bounds.bottom + 12)
+  } else if (item.top < bounds.top) {
+    nav.scrollTop -= bounds.top - item.top + 12
+  }
+}
+
+// A search, history step or redirect may enter a previously collapsed group.
+watch(() => route.path, () => groupExpandOverrides.value.clear())
+watch(() => route.fullPath, () => {
+  const search = sidebarRef.value?.querySelector<HTMLDialogElement>('dialog.nav-search[open]')
+  if (search) {
+    search.close()
+    // Native close is queued. Release the search scroll lock before the
+    // router restores this history entry, even if an exit fade was pending.
+    search.dispatchEvent(new Event('close'))
+  }
+  if (mobileOpen.value) closeMobile()
+})
+watch([() => route.path, sections, sidebarCollapsed, mobileOpen], revealActiveLink, { flush: 'post' })
+
+const owner = authStore.user?.id
+const adminOwner = isAdmin.value
 onMounted(() => {
-  // Restore the scroll position, keeping deep links above the fixed account footer.
-  void nextTick(() => {
-    const nav = sidebarNavRef.value
-    if (!nav) return
-    if (appStore.sidebarScrollTop > 0) nav.scrollTop = appStore.sidebarScrollTop
-    if (nav.scrollHeight <= nav.clientHeight) return
-    const item = nav.querySelector('.sidebar-link-active')?.getBoundingClientRect()
-    if (!item) return
-    const bounds = nav.getBoundingClientRect()
-    if (item.bottom > bounds.bottom) {
-      // Reveal a complete link even if the footer clips only the last few pixels.
-      nav.scrollTop += Math.max(item.height, item.bottom - bounds.bottom + 12)
-    } else if (item.top < bounds.top) {
-      nav.scrollTop -= bounds.top - item.top + 12
-    }
-  })
+  const nav = sidebarNavRef.value
+  if (nav && appStore.sidebarScrollTop > 0) nav.scrollTop = appStore.sidebarScrollTop
+  void nextTick(revealActiveLink)
 })
 
 onBeforeUnmount(() => {
-  if (sidebarNavRef.value) {
+  if (mobileOpen.value) closeMobile()
+  if (sidebarNavRef.value && owner === authStore.user?.id && adminOwner === isAdmin.value) {
     appStore.sidebarScrollTop = sidebarNavRef.value.scrollTop
   }
 })

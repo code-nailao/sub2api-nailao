@@ -13,6 +13,7 @@ export const useAdminComplianceStore = defineStore('adminCompliance', () => {
   const initialized = ref(false)
   const forceVisible = ref(false)
   let stateVersion = 0
+  let pending: Promise<AdminComplianceStatus> | undefined
 
   const required = computed(() => status.value?.required === true)
   const shouldShow = computed(() => required.value || forceVisible.value)
@@ -24,7 +25,17 @@ export const useAdminComplianceStore = defineStore('adminCompliance', () => {
     return status.value?.ack_phrase_en || FALLBACK_EN_PHRASE
   })
 
-  async function fetchStatus(): Promise<AdminComplianceStatus> {
+  // Login and the initial route guard can request status in the same turn.
+  function fetchStatus(): Promise<AdminComplianceStatus> {
+    if (pending) return pending
+    const task = readStatus().finally(() => {
+      if (pending === task) pending = undefined
+    })
+    pending = task
+    return task
+  }
+
+  async function readStatus(): Promise<AdminComplianceStatus> {
     const version = stateVersion
     loading.value = true
     try {
@@ -74,6 +85,7 @@ export const useAdminComplianceStore = defineStore('adminCompliance', () => {
 
   function reset(): void {
     stateVersion++
+    pending = undefined
     status.value = null
     loading.value = false
     submitting.value = false

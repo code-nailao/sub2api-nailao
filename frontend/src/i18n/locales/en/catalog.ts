@@ -1,0 +1,212 @@
+export default {
+  // Available Channels (user-facing)
+  availableChannels: {
+    title: 'Available Channels',
+    description: 'Channels you can access, along with their supported models and pricing',
+    searchPlaceholder: 'Search channels or models...',
+    empty: 'No available channels',
+    noModels: 'No models configured',
+    noPricing: 'Pricing not configured',
+    exclusive: 'Exclusive',
+    public: 'Public',
+    exclusiveTooltip: 'Exclusive groups granted to you by an admin',
+    publicTooltip: 'Groups open to all users',
+    columns: {
+      name: 'Channel',
+      description: 'Description',
+      platform: 'Platform',
+      groups: 'Your Accessible Groups',
+      supportedModels: 'Supported Models'
+    },
+    pricing: {
+      billingMode: 'Billing Mode',
+      billingModeToken: 'Per Token',
+      billingModePerRequest: 'Per Request',
+      billingModeImage: 'Per Image',
+      billingModeVideo: 'Per Video',
+      videoPrice: 'Video Price',
+      unitPerSecond: '/ second',
+      inputPrice: 'Input',
+      outputPrice: 'Output',
+      cacheWritePrice: 'Cache Write',
+      cacheWrite5mPrice: 'Cache Write (5m)',
+      cacheWrite1hPrice: 'Cache Write (1h)',
+      cacheWrite12hPrice: 'Cache Write (12h)',
+      cacheReadPrice: 'Cache Read',
+      imageInputPrice: 'Image Input',
+      imageOutputPrice: 'Image Output',
+      perRequestPrice: 'Per Request',
+      intervals: 'Tiered Pricing',
+      unitPerMillion: '/ 1M tokens',
+      unitPerRequest: '/ request'
+    }
+  },
+
+  // Model Plaza (public group/model pricing showcase)
+  modelPlaza: {
+    referenceEditor: {
+      title: "Official reference prices",
+      hint: "Prices are per million tokens and affect reference display only. Blank fields remain unavailable; deleting a row restores the system reference.",
+      platform: "Platform",
+      model: "Model ID",
+      currency: "Currency",
+      input_price: "Input",
+      output_price: "Output",
+      cache_read_price: "Cache read",
+      cache_write_price: "Cache write 5m",
+      cache_write_1h_price: "Cache write 1h",
+      cache_write_12h_price: "Cache write 12h",
+      image_input_price: "Image input",
+      image_output_price: "Image output",
+      source: "Official source URL",
+      date: "Verified date",
+      basis: "Pricing basis",
+      intervals: "Context tiers (JSON)",
+      intervalsHint: "Optional. Prices are also per million tokens. Use min_tokens, max_tokens and price fields; tiers must be contiguous and the final max_tokens may be null.",
+      more: "More",
+      remove: "Remove reference",
+      empty: "No overrides; system references are used.",
+      add: "Add model",
+      reload: "Reload latest",
+      save: "Save references",
+      saved: "Reference prices saved",
+      discardHint: "Reloading will discard unsaved changes.",
+      discardReload: "Discard and reload",
+      loadFailed: "Could not load references. Current drafts are unchanged.",
+      saveFailed: "Save was not confirmed. Drafts were kept; retry or reload to check.",
+      conflict: "References were changed elsewhere. Drafts were kept; reload the latest before editing.",
+      invalidPrice: "Row {row}: enter a valid nonnegative price.",
+      invalidIntervals: "Row {row}: invalid tier format or range.",
+      tooMany: "Up to 1,000 models are supported.",
+      invalidIdentity: "Row {row}: provide a platform and exact model ID without wildcards.",
+      duplicate: "Row {row}: duplicate platform and model ID.",
+      emptyPrices: "Row {row}: provide at least one price, or delete the row to restore the system reference.",
+      invalidSource: "Row {row}: use an HTTPS source URL without credentials, query or fragment.",
+      invalidBasis: "Row {row}: pricing basis is too long.",
+      invalidDate: "Row {row}: invalid verification date.",
+    },
+    title: 'Model Plaza',
+    description: 'Browse available models and pricing by group',
+    loading: 'Loading...',
+    empty: 'No groups to display',
+    loadFailed: 'Failed to load model plaza',
+    noSearchResult: 'No matching models or tools',
+    anonymousHint: 'Sign in to see your exclusive groups and personal rates',
+    filters: {
+      platformLabel: 'Platform',
+      groupLabel: 'Group',
+      rateLabel: 'Rate',
+      modelLabel: 'Model',
+      searchPlaceholder: 'Search models or tools',
+      all: 'All',
+      lowestSuffix: 'lowest'
+    },
+    toolbar: {
+      showOfficial: 'Show official prices',
+      clearSearch: 'Clear search',
+      summary: '{models} models · {groups} groups',
+      personalRate: 'Personal rate; group default {rate}x',
+      imageRate: 'Image rate {rate}x',
+      videoRate: 'Video rate {rate}x',
+      moreGroups: 'More groups ({count})',
+      collapseGroups: 'Show fewer',
+      saved: 'save {percent}%'
+    },
+    section: {
+      models: '{count} models',
+      cnPricing: 'Priced in CNY, charged 1:1 from balance'
+    },
+    tools: {
+      title: 'Tool pricing',
+      count: '{count} prices',
+      tool: 'Tool',
+      price: 'Your price (CNY)',
+      group: 'Group',
+      apiHint: 'Usage: Call the endpoints below with an API key for the listed group. Tool IDs identify tools, not models.',
+      requestExample: 'View cURL request example',
+      fixedPriceHint: 'Billing: Listed prices are final, deducted 1:1 from balance without any multipliers. Model tokens are billed separately.',
+      quantityHint: 'OCR bills successfully recognized pages. ASR rounds each request’s audio duration up to whole seconds. TTS counts each Han character as two; other characters, including spaces, count as one.',
+      names: {
+        search: 'deepseek-tools-search',
+        fetch: 'deepseek-tools-fetch',
+        ocr: 'deepseek-tools-ocr',
+        asr: 'deepseek-tools-asr',
+        tts: 'deepseek-tools-tts'
+      },
+      units: {
+        per_1k_requests: '/ 1,000 requests',
+        per_1k_pages: '/ 1,000 pages',
+        per_hour: '/ hour',
+        per_10k_chars: '/ 10,000 billable characters'
+      }
+    },
+    segments: {
+      cn: 'Chinese models'
+    },
+    export: {
+      title: 'Export / integrate',
+      view: 'Export current view (CSV)',
+      allGroups: 'Export all models × groups (CSV)',
+      copyApi: 'Copy public API URL',
+      copied: 'API URL copied',
+      markdown: 'Download complete price guide (Markdown)',
+      json: 'Download complete pricing data (JSON)',
+      fullScopeHint: 'Complete downloads include every group, model and tool visible to this account, regardless of filters.'
+    },
+    badges: {
+      exclusive: 'Exclusive',
+      subscription: 'Subscription'
+    },
+    detail: {
+      noModels: 'No models configured for this group',
+      noPricing: 'Pricing not configured',
+      peakNote: 'Peak hours {window}: billing rate ×{multiplier}',
+      longContextDisabledNote: 'Long-context tier pricing is disabled for this group: requests above the threshold are billed at the base tier; official tiers are for reference only'
+    },
+    table: {
+      model: 'Model',
+      copyModelId: 'Copy model ID {model}',
+      input: 'Input',
+      output: 'Output',
+      cache: 'Cache',
+      cacheWrite: 'Write',
+      cacheRead: 'Read',
+      cacheWriteShort: 'W',
+      cacheReadShort: 'R',
+      tierHint: 'The whole request is billed at the tier matching its total context (input + cache write + cache read)',
+      tierHintMarginal: 'Only the portion above the threshold is billed at this tier; output is unaffected',
+      reasoningMultiplierBadge: '{effort} ×{multiplier}',
+      reasoningMultiplierHint: 'When the forwarded reasoning effort is {effort}, billing and quota usage for the request are multiplied by {multiplier}. Unconfigured levels use 1×',
+      marginalBadge: 'excess-only tiers',
+      timePricingRowHint: 'Requests made within this period ({timezone} time) are billed at the prices in this row',
+      timePricingRowHintWeekdays:
+        'On weekdays (Mon–Fri) only, requests made within this period ({timezone} time) are billed at the prices in this row; weekends use the standard prices',
+      timePricingRowHintPeak:
+        '; prices in this row exclude the peak-hour rate — where this period overlaps the peak hours {window}, the overlapping portion is additionally multiplied by ×{multiplier}',
+      timePricingWeekdays: 'Weekdays',
+      timePricingRateHint: 'Effective rate {rate} × period multiplier {multiplier}',
+      paidPrice: 'Your Price',
+      officialPrice: 'Official Price',
+      officialShort: 'official',
+      rate: 'Rate',
+      lowest: 'lowest',
+      groups: 'Groups',
+      groupCount: '{count} groups',
+      jumpToGroup: 'Switch to {group} pricing',
+      rateFormula: 'Unit price {base} × {rate} = {paid}',
+      cacheWrite1hShort: '1h',
+      cacheWrite12hShort: '12h',
+      unitPerMillion: '$ / 1M tokens',
+      unitPerMillionNeutral: '/ 1M tokens',
+      creditUnitPerMillion: 'Balance credits / 1M tokens',
+      perUnitRequest: '/ request',
+      perUnitImage: '/ image',
+      perRequest: 'Per request',
+      perImage: 'Per image'
+    },
+    nav: {
+      login: 'Sign In',
+      backToDashboard: 'Back to Console'
+    }
+  }
+}

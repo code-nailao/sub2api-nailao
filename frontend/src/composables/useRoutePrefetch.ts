@@ -1,19 +1,19 @@
-/**
- * 路由预加载组合式函数
- * 在浏览器空闲时预加载可能访问的下一个页面，提升导航体验
- *
- * 优化说明：
- * - 不使用静态 import() 映射表，避免增加入口文件大小
- * - 通过路由配置动态获取组件的 import 函数
- * - 只在实际需要预加载时才执行
- */
-import { ref, readonly } from 'vue'
-import type { RouteLocationNormalized, Router } from 'vue-router'
+import { getActivePinia } from 'pinia'
+import { getCurrentScope, onScopeDispose, readonly, ref, watch } from 'vue'
+import { START_LOCATION, type RouteLocationNormalized, type RouteMeta, type Router } from 'vue-router'
+import { bindRouteIntent, canPrefetch } from '@/features/sources/prefetch/routeIntent'
+import { invalidatePublicPlaza, prefetchPublicPlaza } from '@/features/sources/prefetch/publicPlaza'
+import { getLocale } from '@/i18n'
+import { preloadRouteLocale } from '@/i18n/scopes'
+import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 
-/**
- * 组件导入函数类型
- */
 type ComponentImportFn = () => Promise<unknown>
+
+function isLazyComponent(component: unknown): component is ComponentImportFn {
+  return typeof component === 'function' && !('displayName' in component) &&
+    !('render' in component) && !('setup' in component) && !('__vccOpts' in component)
+}
 
 /**
  * 预加载邻接表：定义每个路由应该预加载哪些相邻路由
@@ -62,138 +62,150 @@ const cancelScheduledCallback = (handle: IdleCallbackHandle): void => {
   }
 }
 
-/**
- * 路由预加载组合式函数
- *
- * @param router - Vue Router 实例，用于获取路由组件
- */
+// Idle and intent share the same loaders. A rejected import can be tried on the next intent.
+function createAssetLoader() {
+  const assets = new Map<ComponentImportFn | string, Promise<boolean>>()
+  async function start(load: ComponentImportFn) {
+    await load()
+    return true
+  }
+  return (key: ComponentImportFn | string, load: ComponentImportFn) => {
+    const previous = assets.get(key)
+    if (previous) return previous
+    const result = start(load).catch(() => {
+      assets.delete(key)
+      return false
+    })
+    assets.set(key, result)
+    return result
+  }
+}
+
 export function useRoutePrefetch(router?: Router) {
-  // 当前挂起的预加载任务句柄
-  const pendingPrefetchHandle = ref<IdleCallbackHandle | null>(null)
+  const pinia = router && getActivePinia()
+  const auth = pinia && useAuthStore(pinia)
+  const app = pinia && useAppStore(pinia)
+  const prefetchedRoutes = ref(new Set<string>())
+  let idle: IdleCallbackHandle | undefined
+  let loadAsset = createAssetLoader()
+  let disposed = false
 
-  // 已预加载的路由集合
-  const prefetchedRoutes = ref<Set<string>>(new Set())
-
-  /**
-   * 从路由配置中获取组件的 import 函数
-   */
-  const getComponentImporter = (path: string): ComponentImportFn | null => {
-    if (!router) return null
-
-    const routes = router.getRoutes()
-    const route = routes.find((r) => r.path === path)
-
-    if (route && route.components?.default) {
-      const component = route.components.default
-      // 检查是否是懒加载组件（函数形式）
-      if (typeof component === 'function') {
-        return component as ComponentImportFn
-      }
+  // Only consult already available state. Running navigation guards here would also fetch settings.
+  function canWarm(path: string, meta: RouteMeta) {
+    if (meta.requiresAuth !== false && !auth?.isAuthenticated) return false
+    if ((meta.requiresAdmin || app?.backendModeEnabled) && !auth?.isAdmin) return false
+    const settings = app?.publicSettingsLoaded ? app.cachedPublicSettings : null
+    if (path === '/model-plaza') {
+      return settings?.model_plaza_enabled === true &&
+        (settings.model_plaza_require_auth === false || !!auth?.isAuthenticated)
     }
-    return null
+    if (meta.requiresPayment && settings?.payment_enabled !== true) return false
+    if (meta.requiresRiskControl && settings?.risk_control_enabled !== true) return false
+    if (meta.requiresSubscription && settings?.subscription_enabled === false) return false
+    return !(auth?.isSimpleMode && /^\/(admin\/)?(redeem|subscriptions)$/.test(path))
   }
 
-  /**
-   * 获取当前路由应该预加载的路由路径列表
-   */
-  const getPrefetchPaths = (route: RouteLocationNormalized): string[] => {
-    return PREFETCH_ADJACENCY[route.path] || []
-  }
-
-  /**
-   * 执行单个组件的预加载
-   */
-  const prefetchComponent = async (importFn: ComponentImportFn): Promise<void> => {
+  function warmRoute(path: string) {
+    if (!router || disposed) return false
+    let target: ReturnType<Router['resolve']>
     try {
-      await importFn()
-    } catch (error) {
-      // 静默处理预加载错误
-      if (import.meta.env.DEV) {
-        console.debug('[Prefetch] Failed to prefetch component:', error)
+      target = router.resolve(path)
+    } catch {
+      return false
+    }
+    const { matched, meta } = target
+    const record = matched[matched.length - 1]
+    if (!record || record.name === 'NotFound' || record.redirect || !canWarm(record.path, meta)) return false
+
+    for (const route of matched) {
+      const component = route.components?.default
+      if (isLazyComponent(component)) void loadAsset(component, component)
+    }
+    // The route pattern bounds the number of cached keys for dynamic routes.
+    void loadAsset(getLocale() + record.path, () => preloadRouteLocale(path))
+    return true
+  }
+
+  function getPrefetchConfig(route: RouteLocationNormalized): ComponentImportFn[] {
+    if (!router) return []
+    const routes = router.getRoutes()
+    const importers: ComponentImportFn[] = []
+    for (const path of PREFETCH_ADJACENCY[route.path] ?? []) {
+      const record = routes.find(item => item.path === path)
+      const component = record?.components?.default
+      if (isLazyComponent(component) && (!record?.meta || canWarm(path, record.meta))) importers.push(component)
+    }
+    return importers
+  }
+
+  function cancelPendingPrefetch() {
+    intent?.cancelHover()
+    if (idle !== undefined) cancelScheduledCallback(idle)
+    idle = undefined
+  }
+
+  // afterEach cancels queued work, but a page about to mount can still join its in-flight GET.
+  function triggerPrefetch(route: RouteLocationNormalized) {
+    cancelPendingPrefetch()
+    if (disposed || !router || !canPrefetch() || !PREFETCH_ADJACENCY[route.path]) return
+    const completed = prefetchedRoutes.value
+    if (completed.has(route.path)) return
+    idle = scheduleIdleCallback(() => {
+      idle = undefined
+      if (disposed || !canPrefetch()) return
+      const tasks = getPrefetchConfig(route).map(load => loadAsset(load, load))
+      if (tasks.length) {
+        void Promise.all(tasks).then(results => {
+          if (results.every(Boolean)) completed.add(route.path)
+        })
       }
-    }
+    }, { timeout: 2000 })
   }
 
-  /**
-   * 取消挂起的预加载任务
-   */
-  const cancelPendingPrefetch = (): void => {
-    if (pendingPrefetchHandle.value !== null) {
-      cancelScheduledCallback(pendingPrefetchHandle.value)
-      pendingPrefetchHandle.value = null
-    }
-  }
-
-  /**
-   * 触发路由预加载
-   */
-  const triggerPrefetch = (route: RouteLocationNormalized): void => {
+  function invalidate(reason: 'pause' | 'reset' = 'reset') {
     cancelPendingPrefetch()
-
-    const prefetchPaths = getPrefetchPaths(route)
-    if (prefetchPaths.length === 0) return
-
-    pendingPrefetchHandle.value = scheduleIdleCallback(
-      () => {
-        pendingPrefetchHandle.value = null
-
-        const routePath = route.path
-        if (prefetchedRoutes.value.has(routePath)) return
-
-        // 获取需要预加载的组件 import 函数
-        const importFns: ComponentImportFn[] = []
-        for (const path of prefetchPaths) {
-          const importFn = getComponentImporter(path)
-          if (importFn) {
-            importFns.push(importFn)
-          }
-        }
-
-        if (importFns.length > 0) {
-          Promise.all(importFns.map(prefetchComponent)).then(() => {
-            prefetchedRoutes.value.add(routePath)
-          })
-        }
-      },
-      { timeout: 2000 }
-    )
+    if (pinia) invalidatePublicPlaza(pinia, reason)
   }
 
-  /**
-   * 重置预加载状态
-   */
-  const resetPrefetchState = (): void => {
-    cancelPendingPrefetch()
-    prefetchedRoutes.value.clear()
+  function resetPrefetchState() {
+    invalidate()
+    prefetchedRoutes.value = new Set()
+    loadAsset = createAssetLoader()
   }
 
-  /**
-   * 判断是否为管理员路由
-   */
-  const isAdminRoute = (path: string): boolean => {
-    return path.startsWith('/admin')
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    intent?.dispose()
+    stopSession?.()
+    stopRouter?.()
+    resetPrefetchState()
   }
 
-  /**
-   * 获取预加载配置（兼容旧 API）
-   */
-  const getPrefetchConfig = (route: RouteLocationNormalized): ComponentImportFn[] => {
-    const paths = getPrefetchPaths(route)
-    const importFns: ComponentImportFn[] = []
-    for (const path of paths) {
-      const importFn = getComponentImporter(path)
-      if (importFn) importFns.push(importFn)
-    }
-    return importFns
-  }
+  // afterEach also runs outside component setup. Tie listeners to the router's lifetime.
+  const intent = router?.currentRoute && typeof document !== 'undefined'
+    ? bindRouteIntent(router, { warmRoute, warmPlaza: () => pinia && prefetchPublicPlaza(pinia), invalidate, dispose })
+    : undefined
+  const stopSession = intent && auth && app && watch([
+    () => auth.isAuthenticated, () => !!auth.token, () => auth.user?.id, () => auth.hasPendingAuthSession,
+    () => app.publicSettingsLoaded, () => app.backendModeEnabled,
+    () => app.cachedPublicSettings?.model_plaza_enabled, () => app.cachedPublicSettings?.model_plaza_require_auth,
+    getLocale,
+  ], () => invalidate(), { flush: 'sync' })
+  const stopRouter = intent && router && watch(router.currentRoute, route => {
+    if (route === START_LOCATION) dispose()
+  }, { flush: 'sync' })
+  if (getCurrentScope()) onScopeDispose(dispose)
+  if (intent) import.meta.hot?.dispose(dispose)
 
   return {
     prefetchedRoutes: readonly(prefetchedRoutes),
     triggerPrefetch,
     cancelPendingPrefetch,
     resetPrefetchState,
+    dispose,
     _getPrefetchConfig: getPrefetchConfig,
-    _isAdminRoute: isAdminRoute
+    _isAdminRoute: (path: string) => path.startsWith('/admin')
   }
 }
 

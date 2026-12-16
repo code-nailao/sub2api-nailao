@@ -190,6 +190,24 @@ describe('useAppStore', () => {
   // --- 侧边栏 ---
 
   describe('侧边栏管理', () => {
+    it('only persists explicit desktop changes for the current account', () => {
+      const store = useAppStore()
+      store.restoreSidebarPreference(1)
+      store.toggleSidebar()
+      store.setSidebarCollapsed(false)
+      store.restoreSidebarPreference(2)
+      expect(store.sidebarCollapsed).toBe(false)
+      store.restoreSidebarPreference(1)
+      expect(store.sidebarCollapsed).toBe(true)
+      store.restoreSidebarPreference()
+      expect(store.sidebarCollapsed).toBe(false)
+      setActivePinia(createPinia())
+      const next = useAppStore()
+      next.restoreSidebarPreference(1)
+      expect(next.sidebarCollapsed).toBe(true)
+      expect(next.mobileOpen).toBe(false)
+    })
+
     it('toggleSidebar 切换折叠状态', () => {
       const store = useAppStore()
       expect(store.sidebarCollapsed).toBe(false)

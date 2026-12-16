@@ -175,6 +175,7 @@ const DataTableStub = {
         </div>
         <slot name="cell-name" :value="row.name" :row="row" />
         <slot name="cell-key" :value="row.key" :row="row" />
+        <span data-test="key-status"><slot name="cell-status" :value="row.status" :row="row" /></span>
         <slot name="cell-actions" :row="row" />
         <div data-test="current-concurrency">
           <slot name="cell-current_concurrency" :value="row.current_concurrency" :row="row" />
@@ -309,6 +310,13 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  it('renders a legacy disabled key with the existing inactive label', async () => {
+    listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), status: 'disabled' }], total: 1 })
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-test="key-status"]').text()).toBe('Inactive')
+    wrapper.unmount()
   })
 
   it('opens the native use-key dialog while keeping key creation and copy', async () => {

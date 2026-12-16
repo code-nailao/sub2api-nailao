@@ -204,11 +204,14 @@ describe('admin AccountsView bulk edit scope', () => {
     })
 
     await flushPromises()
+    expect(wrapper.find('[data-test="bulk-edit-modal"]').exists()).toBe(false)
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     await flushPromises()
+    await vi.dynamicImportSettled()
 
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('true')
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-mode')).toBe('filtered')
+    wrapper.unmount()
   })
 
   it('renders the created_at column by default', async () => {

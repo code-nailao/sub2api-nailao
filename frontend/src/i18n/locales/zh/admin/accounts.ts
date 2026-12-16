@@ -1,5 +1,9 @@
+import shared from './shared'
+import quota from '../quota'
+
 export default {
     accounts: {
+      ...shared.accounts,
       title: '账号管理',
       description: '管理 AI 平台账号和 Cookie',
       createAccount: '添加账号',
@@ -82,10 +86,8 @@ export default {
       notesPlaceholder: '请输入备注',
       notesHint: '备注可选',
       // Filter options
-      allPlatforms: '全部平台',
       allTypes: '全部类型',
       allStatus: '全部状态',
-      allGroups: '全部分组',
       ungroupedGroup: '未分配分组',
       oauthType: 'OAuth',
       // Schedulable toggle
@@ -111,7 +113,7 @@ export default {
       columns: {
         name: '名称',
         id: '账号ID',
-        platformType: '平台/类型',
+        platformType: shared.accounts.columns.platformType,
         platform: '平台',
         type: '类型',
         capacity: '容量',
@@ -251,14 +253,7 @@ export default {
       },
       allPrivacyModes: '全部Privacy状态',
       privacyUnset: '未设置',
-      privacyTrainingOff: '已关闭训练数据共享',
-      privacyCfBlocked: '被 Cloudflare 拦截，训练可能仍开启',
-      privacyFailed: '关闭训练数据共享失败',
-      privacyAntigravitySet: '已关闭遥测和营销邮件',
-      privacyAntigravityFailed: '隐私设置失败',
       setPrivacy: '设置隐私',
-      subscriptionAbnormal: '异常',
-      subscriptionExpires: '到期',
       // 容量状态提示
       capacity: {
         windowCost: {
@@ -470,29 +465,6 @@ export default {
       accountSchedulingThresholdOverrideValue: '账号阈值百分比',
       accountSchedulingThresholdOverrideDisabledHint:
         '1-100，达到该用量百分比后临时不可调度；100 表示禁用当前账号自动停调。',
-      status: {
-        active: '正常',
-        inactive: '停用',
-        expired: '已过期',
-        error: '错误',
-        cooldown: '冷却中',
-        paused: '暂停',
-        limited: '限流',
-        rateLimited: '限流中',
-        overloaded: '过载中',
-        tempUnschedulable: '临时不可调度',
-        quotaExceeded: '配额超限',
-        unschedulable: '不可调度',
-        rateLimitedUntil: '限流中，当前不参与调度，预计 {time} 自动恢复',
-        rateLimitedAutoResume: '{time} 自动恢复',
-        modelRateLimitedUntil: '{model} 限流至 {time}',
-        modelCreditOveragesUntil: '{model} 正在使用 AI Credits，至 {time}',
-        creditsExhausted: '积分已用尽',
-        creditsExhaustedUntil: 'AI Credits 已用尽，预计 {time} 恢复',
-        overloadedUntil: '负载过重，重置时间：{time}',
-        viewTempUnschedDetails: '查看临时不可调度详情',
-        tempUnschedulableUntil: '预计 {time} 恢复'
-      },
       tempUnschedulable: {
         title: '临时不可调度',
         statusTitle: '临时不可调度状态',
@@ -587,8 +559,8 @@ export default {
         quotaRefreshFailedUnknown: '刷新失败，当前额度未知。',
         quotaObservedAt: '额度采样时间：',
         quotaObservationUnknown: '未知（历史缓存）',
-        estimatedTotalCost: '预计总费用 ${cost}',
-        estimatedTotalCostTooltip: '根据当前窗口费用和使用率估算达到 100% 使用率时的总费用'
+        estimatedTotalCost: quota.admin.accounts.usageWindow.estimatedTotalCost,
+        estimatedTotalCostTooltip: quota.admin.accounts.usageWindow.estimatedTotalCostTooltip
       },
       openaiReferral: {
         available: '可邀请',
@@ -690,7 +662,7 @@ export default {
         selectAllResults: '全选所有结果（{count}）',
         selectingAll: '正在选择全部结果...',
         selectAllFailed: '获取全部账号失败，原有选择未改变',
-        clear: '清除选择',
+        clear: shared.accounts.bulkActions.clear,
         edit: '批量编辑账号',
         delete: '批量删除',
         confirmDelete: '确认删除选中的 {count} 个账号吗？此操作不可恢复。',
@@ -1006,26 +978,6 @@ export default {
       mappingExists: '模型 {model} 的映射已存在',
       wildcardOnlyAtEnd: '通配符 * 只能放在末尾',
       targetNoWildcard: '目标模型不能包含通配符 *',
-      searchModels: '搜索模型...',
-      noMatchingModels: '没有匹配的模型',
-      fillRelatedModels: '同步最新支持模型',
-      syncUpstreamModels: '同步上游支持的模型',
-      syncUpstreamModelsLoading: '同步上游中...',
-      syncUpstreamModelsSuccess: '已从上游同步 {count} 个新模型（上游共 {total} 个）',
-      syncUpstreamModelsNoChanges: '上游 {count} 个模型均已在白名单中',
-      syncUpstreamModelsEmpty: '上游没有返回可同步的模型',
-      syncUpstreamModelsFailed: '同步上游模型失败',
-      syncUpstreamModelsError: '同步上游模型失败：{message}',
-      syncUpstreamModelsMetadataIncomplete: '模型 ID 已同步，但未能更新任何能力元数据。',
-      syncUpstreamModelsMetadataPartial: '已更新部分模型的能力元数据；其余模型能力仍不完整。',
-      clearAllModels: '清除所有模型',
-      customModelName: '自定义模型名称',
-      enterCustomModelName: '输入自定义模型名称',
-      addModel: '填入',
-      modelExists: '该模型已存在',
-      modelWildcardNotSupported: '模型白名单不支持通配符，请输入完整的模型名称。',
-      modelMappingConflict: '该模型已配置映射 {from} → {to}，请在模型映射中修改或删除后再添加白名单模型',
-      modelCount: '{count} 个模型',
       poolMode: '池模式',
       poolModeHint: '上游为账号池时启用，错误不标记本地账号状态',
       poolModeInfo:
@@ -1110,7 +1062,7 @@ export default {
         unverifiable: '无法逐项核验',
         outOfScope: '不在此文本目录范围内',
         compatibilityNotice: '请求不会被阻断',
-        configuredFallback: '未获得实时上游目录，已保留现有配置，不会把回退模型追加到表单。',
+        configuredFallback: shared.accounts.grokModelDiagnostics.configuredFallback,
         savedConfigOnly: '诊断基于已保存配置，请保存后重新同步',
         refreshFailed: '无法获取最新状态',
         syncSavedConfig: '同步已保存配置的上游目录',
@@ -1339,7 +1291,6 @@ export default {
       affinityBufferInfinite: '不限制',
       expired: '已过期',
       proxy: '代理',
-      noProxy: '无代理',
       concurrency: '并发数',
       loadFactor: '负载因子',
       loadFactorHint: '提高负载因子可以提高对账号的调度频率',
@@ -1400,7 +1351,6 @@ export default {
       bedrockApiKeyRequired: '请输入 Bedrock API Key',
       bedrockApiKeyLeaveEmpty: '留空以保持当前密钥',
       apiKeyIsRequired: 'API Key 是必需的',
-      leaveEmptyToKeep: '留空以保持当前密钥',
       // Upstream type
       upstream: {
         baseUrl: '上游 Base URL',

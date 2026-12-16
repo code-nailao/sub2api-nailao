@@ -6,7 +6,23 @@
     @changed="balances.apply"
     @reload="balances.load"
   />
+  <BaseDialog
+    v-if="loadingEditor && (editorDelayed || editorFailed)"
+    :show="true"
+    :title="t(editorTitles[loadingEditor])"
+    width="wide"
+    @close="close(loadingEditor)"
+  >
+    <div v-if="editorFailed" role="alert" class="flex items-center justify-between gap-3">
+      <span>{{ t('common.unknownError') }}</span>
+      <UButton type="button" @click="retryEditor++">{{ t('common.tryAgain') }}</UButton>
+    </div>
+    <div v-else role="status" class="flex items-center gap-3">
+      <LoadingSpinner size="sm" />{{ t('common.loading') }}
+    </div>
+  </BaseDialog>
   <CreateAccountModal
+    v-if="CreateAccountModal"
     :show="active?.kind === 'create'"
     :proxies="proxies"
     :groups="groups"
@@ -14,6 +30,7 @@
     @created="handleAccountsCreated"
   />
   <EditAccountModal
+    v-if="EditAccountModal"
     :show="active?.kind === 'edit'"
     :account="active?.kind === 'edit' ? active.account : null"
     :proxies="proxies"
@@ -62,6 +79,7 @@
   <SyncFromCrsModal :show="active?.kind === 'sync'" @close="close('sync')" @synced="reload" />
   <ImportDataModal :show="active?.kind === 'import'" @close="close('import')" @imported="handleDataImported" />
   <BulkEditAccountModal
+    v-if="BulkEditAccountModal"
     :show="!!bulkTarget"
     :account-ids="bulkTarget?.mode === 'selected' ? bulkTarget.accountIds : []"
     :selected-platforms="bulkTarget?.selectedPlatforms ?? []"
@@ -115,7 +133,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
@@ -123,7 +144,8 @@ import { useAppStore } from '@/stores/app'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
+import SyncFromCrsModal from '@/components/account/SyncFromCrsModal.vue'
+import TempUnschedStatusModal from '@/components/account/TempUnschedStatusModal.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
@@ -155,6 +177,51 @@ const { selectedIds: selIds } = list.selection
 const bulkTarget = computed(() => active.value?.kind === 'bulk' ? active.value.target : undefined)
 const balanceAccount = computed(() => active.value?.kind === 'balance' ? active.value.account : null)
 watch(() => authStore.user?.id, () => close('balance'))
+
+// Editors own setup-time configuration reads. Do not mount them with a closed
+// dialog on the list route. After first open, normal show/close transitions,
+// draft resets and focus restoration remain owned by the existing dialogs.
+const CreateAccountModal = shallowRef<typeof import('@/components/account/CreateAccountModal.vue')['default']>()
+const EditAccountModal = shallowRef<typeof import('@/components/account/EditAccountModal.vue')['default']>()
+const BulkEditAccountModal = shallowRef<typeof import('@/components/account/BulkEditAccountModal.vue')['default']>()
+const editorTitles = {
+  create: 'admin.accounts.createAccount',
+  edit: 'admin.accounts.editAccount',
+  bulk: 'admin.accounts.bulkEdit.title',
+} as const
+const editorDelayed = ref(false)
+const editorFailed = ref(false)
+const retryEditor = ref(0)
+const loadingEditor = computed(() => {
+  const kind = active.value?.kind
+  if (kind === 'create' && !CreateAccountModal.value) return kind
+  if (kind === 'edit' && !EditAccountModal.value) return kind
+  if (kind === 'bulk' && !BulkEditAccountModal.value) return kind
+  return null
+})
+watch([loadingEditor, retryEditor], async ([kind], _, onCleanup) => {
+  editorDelayed.value = editorFailed.value = false
+  if (!kind) return
+  let current = true
+  const timer = window.setTimeout(() => { editorDelayed.value = true }, 180)
+  onCleanup(() => { current = false; window.clearTimeout(timer) })
+  try {
+    if (kind === 'create') {
+      const editor = await import('@/components/account/CreateAccountModal.vue')
+      if (current) CreateAccountModal.value = editor.default
+    } else if (kind === 'edit') {
+      const editor = await import('@/components/account/EditAccountModal.vue')
+      if (current) EditAccountModal.value = editor.default
+    } else {
+      const editor = await import('@/components/account/BulkEditAccountModal.vue')
+      if (current) BulkEditAccountModal.value = editor.default
+    }
+  } catch {
+    if (current) editorFailed.value = true
+  } finally {
+    window.clearTimeout(timer)
+  }
+}, { immediate: true })
 
 const menuAccount = computed(() => {
   const id = menu.value?.id

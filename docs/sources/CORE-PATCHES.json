@@ -5298,10 +5298,11 @@
         "grok_content_rejection_billing",
         "model_plaza_cn_note",
         "model_plaza_tool_pricing",
-        "shared_model_plaza_component"
+        "shared_model_plaza_component",
+        "sources_ui_v2"
       ],
-      "sha256": "247d58f1c698df70de65dd4a1ab5509971800bc477111cad07d3c56582a35c09",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Reuses the shared model-plaza data contracts while retaining the existing authenticated API client."
+      "sha256": "59f5dc82240294b884555bbff5ba2a0c203234b445feeb2a5849d6010894b0bf",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Reuses the shared model-plaza data contracts while retaining the existing authenticated API client. Reuse an eligible pending anonymous catalog read and keep requests with explicit cancellation independent."
     },
     {
       "path": "frontend/src/api/pendingCharges.ts",
@@ -5326,10 +5327,11 @@
         "deepseek_builtin_tools",
         "upstream_022_request_speed_frontend",
         "account_non_streaming_routing",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "sources_ui_v2"
       ],
-      "sha256": "502efe015e17fbf5fef39180090ba13a87265227b7d68c549a41bb5abc039bfa",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides."
+      "sha256": "7fe7af4cc4b43695a9dd502033d472eb25322db3bdd77a63f07794d331d999ad",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Reuse controlled account fields, initialize on first visible mount and send the entered quota and reset options on direct creation."
     },
     {
       "path": "frontend/src/components/account/DeepSeekToolAccountFields.vue",
@@ -5350,10 +5352,11 @@
         "grok_content_rejection_billing",
         "upstream_022_request_speed_frontend",
         "account_non_streaming_routing",
-        "group_non_streaming_restriction"
+        "group_non_streaming_restriction",
+        "sources_ui_v2"
       ],
-      "sha256": "16b6422e497dafc45560f56a5b8746b5909af2644673dd09ab401fad3e493a83",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides."
+      "sha256": "20402428de421208229e78913e917ba9e11bb5bab06d9421584e73ce8d5cb4dc",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Share account form fields and draft adapters while preserving existing account update and clear semantics."
     },
     {
       "path": "frontend/src/components/account/ModelWhitelistSelector.vue",
@@ -5523,8 +5526,8 @@
         "key_more_settings",
         "sources_ui_v2"
       ],
-      "sha256": "c9e450e9ea8881167ab33137eeceed589dc576ff0482c5571152c92a20efe7dc",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Exposes an optional body class so the Key dialog can reserve scrollbar space without changing other dialogs. Render dialog content with Nuxt UI while preserving stacked dialogs, scroll locking, drawer placement and focus restoration."
+      "sha256": "1d735b88156486c87bda4810d65f76b49f28a1d81e5b2a25f735bfd91d95e73f",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Exposes an optional body class so the Key dialog can reserve scrollbar space without changing other dialogs. Render dialog content with Nuxt UI while preserving stacked dialogs, scroll locking, drawer placement and focus restoration. Trap keyboard focus in the top visible layer, restore openers on close and retire inactive layers."
     },
     {
       "path": "frontend/src/components/common/DataTable.vue",
@@ -5654,10 +5657,11 @@
         "studio_compact_host_shell",
         "user_console_navigation_and_keys",
         "local_theme_preferences",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "sources_ui_v2"
       ],
-      "sha256": "dd142c85cf62ab1695fb5317ae1797fabf9f6a8ae1fd93aa9a66f5cdc374f546",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Enables wallet lights for administrators and eligible users, independently of recharge links. Administrator balances remain read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal."
+      "sha256": "51f7196212c52600bfe2e23abeea3cd3409ecdb6d39c32f1381efbc2dc282693",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Enables wallet lights for administrators and eligible users, independently of recharge links. Administrator balances remain read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal. Close the account popover on navigation and truncate long translated headings without hiding the actions."
     },
     {
       "path": "frontend/src/components/layout/AppLayout.vue",
@@ -5666,10 +5670,11 @@
         "user_console_navigation_and_keys",
         "admin_console_navigation",
         "local_theme_preferences",
-        "console_corner_radius"
+        "console_corner_radius",
+        "sources_ui_v2"
       ],
-      "sha256": "344f965c9c861346eef4d1a448a38fc462cd916ba0afc377ce4cb641bda16edb",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Marks user and administrator layouts for the same console surfaces, including dialogs. Retains the admin marker and excludes standalone workspaces. Applies site corners only for active user and administrator shells, including their teleported menus."
+      "sha256": "bf972855546c3876db576d26234520c32c1df90ef05fba21729d496864154158",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Marks user and administrator layouts for the same console surfaces, including dialogs. Retains the admin marker and excludes standalone workspaces. Applies site corners only for active user and administrator shells, including their teleported menus. Register each page mode and attributes with its persistent host while preserving standalone, public and embedded layouts."
     },
     {
       "path": "frontend/src/components/layout/AppSidebar.vue",
@@ -5685,8 +5690,8 @@
         "admin_sidebar_metrics",
         "sources_ui_v2"
       ],
-      "sha256": "02afacb72548c861df24a02ca04e54711022b0b3a3a0f7c977514e265e479f99",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Prefer existing Sources glyphs and explicitly configured artwork in navigation and search, with separate fallbacks for known workspace destinations. Share the pending settings read with the parent."
+      "sha256": "22ce70cb2f78b8d5579c883f35d717d7f5e093a0a7a3c8186f271c692238fd9f",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Prefer existing Sources glyphs and explicitly configured artwork in navigation and search, with separate fallbacks for known workspace destinations. Share the pending settings read with the parent. Keep the rail mounted, synchronize search, active link and drawer with route changes and coalesce cold settings reads."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -6362,28 +6367,31 @@
         "account_load_factor_quick_edit",
         "account_non_streaming_routing",
         "group_non_streaming_restriction",
-        "admin_list_toolbar"
+        "admin_list_toolbar",
+        "sources_ui_v2"
       ],
-      "sha256": "0b88459f51c06302aa461e962a98eabff587828f48ad6d19857f69b9a2802057",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal."
+      "sha256": "838ce8e013a303e7833210cd02b63ea8edaffeb050f0dbde27d49cbb535f1354",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
       "features": [
         "group_service_tier_pricing",
         "monitor_v1_ordering",
-        "admin_channel_list_group_order"
+        "admin_channel_list_group_order",
+        "sources_ui_v2"
       ],
-      "sha256": "600df8872cff7776b64b5c04f3c75b008b5cc3adc62c2eafdadcf187298232ca",
-      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the Group Order toolbar label for the admin channel list default ordering."
+      "sha256": "557d426ee430b18d01577acae8d3baab1cfb647c6199546fb96c00afeaee6f0f",
+      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the Group Order toolbar label for the admin channel list default ordering. Organize English messages for admin/channels so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/ops.ts",
       "features": [
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "sources_ui_v2"
       ],
-      "sha256": "f240dff69486b084ae839f9681150b08b612d9854669cf2b44b38dd157d22347",
-      "reason": "Labels the site-wide capacity metric independently from the detailed-request totals and filtered SLA metrics."
+      "sha256": "04769097503d299932587cadcc38432e8f82befa96b10f0c218bcd42a44a9875",
+      "reason": "Labels the site-wide capacity metric independently from the detailed-request totals and filtered SLA metrics. Organize English messages for admin/ops so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/overview.ts",
@@ -6393,10 +6401,11 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend",
         "group_non_streaming_restriction",
-        "admin_dashboard_activity"
+        "admin_dashboard_activity",
+        "sources_ui_v2"
       ],
-      "sha256": "c7746d0cb5da7bbcc6aa936cd04567dec5ef989d7f3c918c347a990528663c87",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds English model spending and site activity labels, summary explanations and missing-data messages."
+      "sha256": "a344b3a264bfa866cca9005fb1cb43270343d65a5d4a305b41361a07cacaa65f",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds English model spending and site activity labels, summary explanations and missing-data messages. Organize English messages for admin/overview so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/settings.ts",
@@ -6414,10 +6423,11 @@
         "user_console_navigation_and_keys",
         "console_corner_radius",
         "console_appearance_preferences",
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "sources_ui_v2"
       ],
-      "sha256": "6402e3f0a858c2c654d2bfdf3858fdb5888d802b2d2a4889530c69dd6dde1d4f",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds English descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in English and removes the superseded billing-only sorting labels."
+      "sha256": "4d1367ef571d2fec0ad3536a3f1f8436c06c40564c607f3391b92d2ae0a9ca88",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds English descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in English and removes the superseded billing-only sorting labels. Organize English messages for admin/settings so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -6457,10 +6467,11 @@
         "shared_model_plaza_component",
         "user_console_navigation_and_keys",
         "user_dashboard_overview",
-        "console_metric_layout"
+        "console_metric_layout",
+        "sources_ui_v2"
       ],
-      "sha256": "a0af1bd734f9a832b333bc461bf7811f4e7c1115642fee375232adbc5d7d1b38",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds English labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds English paging labels and explains the site time zone and the two activity windows only in the help text. Removes the unused standalone analysis tab label after restoring inline usage charts."
+      "sha256": "260fb5d91f0571f1f2affbd7bc94dc94eb8a84f6fce04329e5c4567bed724b36",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds English text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds English labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds English labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds English usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds English labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds English paging labels and explains the site time zone and the two activity windows only in the help text. Removes the unused standalone analysis tab label after restoring inline usage charts. Organize English messages for dashboard so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/en/deepseekTools.ts",
@@ -6493,10 +6504,11 @@
         "payment_method_display_names",
         "payment_method_recharge_policy",
         "usdt_order_filter",
-        "user_console_order_history"
+        "user_console_order_history",
+        "sources_ui_v2"
       ],
-      "sha256": "7e210e6aad0b800690a74d92f1d7d081f1b363c6a4c578b0faaa7996b26a3f0d",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Adds English labels for the spending summary, funding links, transaction history, errors and credited amounts."
+      "sha256": "cc9cde19eb37c74deb1df926c6783e92b8148ac83d79f7e4c842ab7f944b3e46",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in English. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Adds English labels for the spending summary, funding links, transaction history, errors and credited amounts. Organize English messages for misc so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/en/pendingCharges.ts",
@@ -6539,28 +6551,31 @@
         "account_load_factor_quick_edit",
         "account_non_streaming_routing",
         "group_non_streaming_restriction",
-        "admin_list_toolbar"
+        "admin_list_toolbar",
+        "sources_ui_v2"
       ],
-      "sha256": "d82a0c6313867bbaf7c34b86d2408115f669a7cdd99d63a88306d4f6e7f968b3",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal."
+      "sha256": "f763be07e8e8cc747da2aea8796a1985c641471ad9427e7632a506ca3950e289",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
       "features": [
         "group_service_tier_pricing",
         "monitor_v1_ordering",
-        "admin_channel_list_group_order"
+        "admin_channel_list_group_order",
+        "sources_ui_v2"
       ],
-      "sha256": "7feb6ef2b94e2d9b9582a52f0adb0eec3caa8c152236656d6b4c15214f9f35e0",
-      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the Group Order toolbar label for the admin channel list default ordering."
+      "sha256": "557d426ee430b18d01577acae8d3baab1cfb647c6199546fb96c00afeaee6f0f",
+      "reason": "Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the Group Order toolbar label for the admin channel list default ordering. Organize Chinese messages for admin/channels so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/ops.ts",
       "features": [
-        "gateway_capacity_reject_aggregation"
+        "gateway_capacity_reject_aggregation",
+        "sources_ui_v2"
       ],
-      "sha256": "4ef4528a3aab9d256dade1c547f30d5a5fb9ff34f99e51768b77074842bc13d5",
-      "reason": "Labels the site-wide capacity metric independently from the detailed-request totals and filtered SLA metrics."
+      "sha256": "a72235f9042a3cf98876b3bbfbd50cdcb7ac178914096d0bfe763aa398342ee9",
+      "reason": "Labels the site-wide capacity metric independently from the detailed-request totals and filtered SLA metrics. Organize Chinese messages for admin/ops so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/overview.ts",
@@ -6570,10 +6585,11 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_frontend",
         "group_non_streaming_restriction",
-        "admin_dashboard_activity"
+        "admin_dashboard_activity",
+        "sources_ui_v2"
       ],
-      "sha256": "cf3adbc768d5c9c56c31a1166925413b050b8e83d43afbd37238095ff9015472",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds Chinese model spending and site activity labels, summary explanations and missing-data messages."
+      "sha256": "9e4743aa0f26a9c6b15ab2b05e8379a3a35e5926ca58c3c162903f314c42b275",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Locale strings. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Adds dashboard section errors, retained-result notices and retry labels. Includes the server statistics completion label. Adds the explicit Standard option to group editors and makes it mutually exclusive with Key-selected fixed speed tiers while preserving existing prices. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Adds Chinese model spending and site activity labels, summary explanations and missing-data messages. Organize Chinese messages for admin/overview so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/settings.ts",
@@ -6591,10 +6607,11 @@
         "user_console_navigation_and_keys",
         "console_corner_radius",
         "console_appearance_preferences",
-        "console_sidebar_order"
+        "console_sidebar_order",
+        "sources_ui_v2"
       ],
-      "sha256": "90c1bc83cbc859672847908c1b08a9c7aec5d05ea28dee1d75299e679b9d77c2",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds Chinese descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in Chinese and removes the superseded billing-only sorting labels."
+      "sha256": "a1cb79315a83697970821a802d59a2771d5004974e66e90da8ab0be0eca16b7e",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds Chinese descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in Chinese and removes the superseded billing-only sorting labels. Organize Chinese messages for admin/settings so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -6634,10 +6651,11 @@
         "shared_model_plaza_component",
         "user_console_navigation_and_keys",
         "user_dashboard_overview",
-        "console_metric_layout"
+        "console_metric_layout",
+        "sources_ui_v2"
       ],
-      "sha256": "d104e440fc319c16a64d95023ca3d64ab2870d1a46c2d7879b13debd31747110",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds Chinese labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds Chinese paging labels and explains the site time zone and the two activity windows only in the help text. Removes the unused standalone analysis tab label after restoring inline usage charts."
+      "sha256": "260fb5d91f0571f1f2affbd7bc94dc94eb8a84f6fce04329e5c4567bed724b36",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. Adds Chinese text for the create-key scope switch. Exposes and displays configured fixed tool prices through the model plaza with explicit currency and billing units, preserving group visibility and excluding account or procurement details; tool prices never apply model rate multipliers. Uses stable English tool identifiers in the model plaza. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Adds Chinese labels for the shared official-price toggle and clear-search control; retains the Key settings and stable tool identifiers. Adds Chinese labels for independent reference maintenance, complete pricing downloads and balance-credit display units. Adds Chinese usage and fixed-price guidance in two concise hints, plus the cURL disclosure label; full hosted-tool guidance remains in the integration documents. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses the original creation success message and list actions in place of a second dialog. Adds Chinese labels for total tokens, details, requests, spending, ranking, daily activity, scope, quotas and retries. Adds Chinese paging labels and explains the site time zone and the two activity windows only in the help text. Removes the unused standalone analysis tab label after restoring inline usage charts. Organize Chinese messages for dashboard so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/deepseekTools.ts",
@@ -6670,10 +6688,11 @@
         "payment_method_display_names",
         "payment_method_recharge_policy",
         "usdt_order_filter",
-        "user_console_order_history"
+        "user_console_order_history",
+        "sources_ui_v2"
       ],
-      "sha256": "0783fcbdec96bdaaf28fa635611a5cb07e1341298c2b7856801d77c4f8ed33c6",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Adds Chinese labels for the spending summary, funding links, transaction history, errors and credited amounts."
+      "sha256": "cc9cde19eb37c74deb1df926c6783e92b8148ac83d79f7e4c842ab7f944b3e46",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Locale strings. Uses short default USDT network labels in Chinese. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Adds administrator order filtering for all USDT methods and individual networks, including historical network aliases, with matching pagination totals and first-page reset when filters change. Does not alter checkout or settlement. Adds Chinese labels for the spending summary, funding links, transaction history, errors and credited amounts. Organize Chinese messages for misc so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/pendingCharges.ts",
@@ -6718,8 +6737,8 @@
         "console_appearance_preferences",
         "sources_ui_v2"
       ],
-      "sha256": "f50c881172cdb7d1a03b459f7740e15793b1ab49b4f114932c3b518110f1d905",
-      "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Shares palette and light or dark choices across same-origin browser pages. Applies injected site defaults before mount and binds the active account to appearance synchronization after navigation is ready. Install the UI runtime using the existing router, account preferences and application initialization order."
+      "sha256": "b479489983237b1a5c07efbc8743d298cc7a1d23b58a9ae91b3b5cdcc124d269",
+      "reason": "Applies the fork's brand colour palette as CSS variables through the Tailwind configuration and the frontend entry point. Shares palette and light or dark choices across same-origin browser pages. Applies injected site defaults before mount and binds the active account to appearance synchronization after navigation is ready. Install the UI runtime using the existing router, account preferences and application initialization order. Start translations and routing concurrently and restore account-specific display preferences before mounting."
     },
     {
       "path": "frontend/src/router/index.ts",
@@ -6728,18 +6747,20 @@
         "model_plaza_model_first",
         "account_wallet_overview",
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "sources_ui_v2"
       ],
-      "sha256": "42a1930a85d0759dd4ac4ab6eeb5f19d0edb6a263fc7da854f057b02035aa41b",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there. Uses immediate route positioning for new pages and saved history coordinates, independently of document smooth scrolling."
+      "sha256": "04166550a33a0042a851de571018b96f5803aa1f3d142cfa66166227689afe52",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there. Uses immediate route positioning for new pages and saved history coordinates, independently of document smooth scrolling. Assemble the router with existing history restoration and registration of the extracted navigation lifecycle."
     },
     {
       "path": "frontend/src/stores/app.ts",
       "features": [
-        "key_recommended_groups"
+        "key_recommended_groups",
+        "sources_ui_v2"
       ],
-      "sha256": "f602341a537b27c28dde477028ce7d0f892248fccfba72fa2ebd5479a5694e25",
-      "reason": "Adds the recommended-group defaults to the public settings fallback."
+      "sha256": "08b616b5a4dd0b69eb935feff2fcd688a97ab4ad5670489209e338d69938916e",
+      "reason": "Adds the recommended-group defaults to the public settings fallback. Remember explicit desktop rail toggles per local account without storing temporary onboarding or mobile state."
     },
     {
       "path": "frontend/src/types/index.ts",
@@ -7006,10 +7027,11 @@
     {
       "path": "frontend/src/views/admin/__tests__/AccountsView.priorityColumn.spec.ts",
       "features": [
-        "account_load_factor_quick_edit"
+        "account_load_factor_quick_edit",
+        "sources_ui_v2"
       ],
-      "sha256": "c00231f9a398f30a0d8a4e70d926ba09f9c8ef2da3512e6627b6f21208691818",
-      "reason": "Verifies load-factor placement immediately before priority and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount. Also verifies fresh dialog reads after quick saves, preserved pre-input click intent, single failure feedback, hidden cells, blocked duplicate edits, page disposal and pending updates from a previous page."
+      "sha256": "72545f2ec75c1cf876b34401c20bbe0bd8207fade667f1a1584883503b2d2430",
+      "reason": "Verifies load-factor placement immediately before priority and saved column preferences alongside priority, and checks one field-only write, saving lock, result propagation and a single error notification across actual cell unmount/remount. Also verifies fresh dialog reads after quick saves, preserved pre-input click intent, single failure feedback, hidden cells, blocked duplicate edits, page disposal and pending updates from a previous page. Verify inline priority updates before entering a lazy editor with the asynchronous account dialog host."
     },
     {
       "path": "frontend/src/views/admin/__tests__/ChannelsView.groupOrder.spec.ts",
@@ -7178,8 +7200,8 @@
         "console_metric_layout",
         "sources_ui_v2"
       ],
-      "sha256": "bb96dcb3ee4981324cb75e4479cff1aa512804fc029b9763b0d99d1557134333",
-      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Checks the refreshed list, one success notification, row actions, draft retention and tour advancement after retry. Checks deferred placeholders for both daily and total usage while the list is usable. Cover mobile key actions, IME confirmation before and after rendering, picker reopening, group and tier selection, pending writes, stale responses and form payloads."
+      "sha256": "6b00826a2bc8f628d6f803b29f5d93a49007dbd790bdc3c8913c0ef58afc7031",
+      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Checks the refreshed list, one success notification, row actions, draft retention and tour advancement after retry. Checks deferred placeholders for both daily and total usage while the list is usable. Cover mobile key actions, IME confirmation before and after rendering, picker reopening, group and tier selection, pending writes, stale responses and form payloads. Verify the legacy disabled status uses the localized inactive label."
     },
     {
       "path": "frontend/src/views/user/__tests__/UsageView.spec.ts",
@@ -8569,8 +8591,8 @@
         "admin_sidebar_metrics",
         "sources_ui_v2"
       ],
-      "sha256": "f562a83a40bde1fe5cfdad419e3a1d8932b36d305f63a2b5bf7d7ec64dc74595",
-      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present. Reserves space for calculation timestamps before the queued distribution and user chart reads finish. Adds site activity between the detailed token chart and recent usage. Reuses model data for spending and distribution and shares overview stats with the sidebar. Align dashboard date controls and section retries while retaining the eight metrics and rankings."
+      "sha256": "22a411369dc35c8d102a5e9193f7c59c632e01726ee2f098c285b1b67481cfc5",
+      "reason": "Loads a stats-only overview independently of sequential chart requests. Keeps navigation and filters available on failure, retries sections independently, retains successful results for the same filters and cancels obsolete requests. Requests only the active model or ranking tab, cancels obsolete reads and displays the server generation time next to the current results. Reserves the same responsive grid for the initial overview, its error state and the populated cards. Keeps the existing group action first while optional shortcuts load. Renders the overview in a divided grid while preserving cost tiers and shortcuts. Includes rate-limited and overloaded account counts when present. Reserves space for calculation timestamps before the queued distribution and user chart reads finish. Adds site activity between the detailed token chart and recent usage. Reuses model data for spending and distribution and shares overview stats with the sidebar. Align dashboard date controls and section retries while retaining the eight metrics and rankings. Publish current overview counters to the persistent sidebar without refreshing unrelated charts."
     },
     {
       "path": "frontend/src/views/admin/__tests__/DashboardView.spec.ts",
@@ -8581,8 +8603,8 @@
         "admin_sidebar_metrics",
         "sources_ui_v2"
       ],
-      "sha256": "c9a9b83130b54ffb2f1c82418d7bc83540e56dee2bf38c3f613b2fa64bce96e7",
-      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region. Checks the time containers are reused as dashboard chart results arrive. Checks independent calendar loading and refresh, the detailed token chart and request reuse between model views. Supply route context for dashboard retry controls in metric and ranking tests."
+      "sha256": "63196a73e9634f2b3bf0bf4ec72f348100ea1e13ddf0c95376a4085ebef38edb",
+      "reason": "Covers independent overview and queued charts, per-section failure and retry, retained results, filter invalidation, cancellation and unmount behavior. Covers lazy ranking reads, hidden and superseded requests, current timestamps and preserved data after refresh failure. Checks the initial overview slots, persistent shortcut region and retained data during refresh. Verifies grouped metric order, health counts, throughput, costs and a stable placeholder and retry region. Checks the time containers are reused as dashboard chart results arrive. Checks independent calendar loading and refresh, the detailed token chart and request reuse between model views. Supply route context for dashboard retry controls in metric and ranking tests. Exercise dashboard ownership, stale responses and visibility changes with the shared summary."
     },
     {
       "path": "frontend/src/api/__tests__/admin.dashboard.timeout.spec.ts",
@@ -9005,18 +9027,20 @@
     {
       "path": "frontend/src/i18n/locales/en/admin/resources.ts",
       "features": [
-        "admin_redeem_batch_generation"
+        "admin_redeem_batch_generation",
+        "sources_ui_v2"
       ],
-      "sha256": "a629c687ad0bb1992819d6f0e804ae1a2a678585a234ba72d71013d226cab04b",
-      "reason": "English quantity limit and total face value labels."
+      "sha256": "e4ccb5c0b309890c3755ac2cc159addeab57bbaa9f57a9e3bbd572d8f2957bea",
+      "reason": "English quantity limit and total face value labels. Organize English messages for admin/resources so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/resources.ts",
       "features": [
-        "admin_redeem_batch_generation"
+        "admin_redeem_batch_generation",
+        "sources_ui_v2"
       ],
-      "sha256": "8384bbd67e8740eff0b715f982ae0de810d92e4156cef6df7735028258e0762a",
-      "reason": "Chinese quantity limit and total face value labels."
+      "sha256": "e4ccb5c0b309890c3755ac2cc159addeab57bbaa9f57a9e3bbd572d8f2957bea",
+      "reason": "Chinese quantity limit and total face value labels. Organize Chinese messages for admin/resources so routes load their required strings and complete dictionary consumers keep existing keys."
     },
     {
       "path": "frontend/src/views/admin/RedeemView.vue",
@@ -9248,10 +9272,11 @@
       "path": "frontend/src/features/sources/console/todayCost.ts",
       "features": [
         "user_console_navigation_and_keys",
-        "user_console_order_history"
+        "user_console_order_history",
+        "sources_ui_v2"
       ],
-      "sha256": "d0ce3d2103e22a1e25edaae811a7b6a267dcacfc231fcdbd73bdb5a32d272d65",
-      "reason": "Shares daily actual spend from the user statistics API across the sidebar and orders summary. Coalesces short-lived reads by identity, day and balance, and ignores late results after state changes. Reuses the resolved daily subtotal synchronously on remount under the existing expiry and balance checks."
+      "sha256": "66c5673a8278e3c8f8d0f069aa4656b2cb0aa8fb9c6863f5a8d06e2f689e56f4",
+      "reason": "Shares daily actual spend from the user statistics API across the sidebar and orders summary. Coalesces short-lived reads by identity, day and balance, and ignores late results after state changes. Reuses the resolved daily subtotal synchronously on remount under the existing expiry and balance checks. Refresh displayed spending in a visible session with one shared timer, balance invalidation and midnight rollover."
     },
     {
       "path": "backend/internal/handler/admin/sources_billing_menu_order_test.go",
@@ -10013,10 +10038,11 @@
       "path": "frontend/src/router/__tests__/guards.spec.ts",
       "features": [
         "user_console_navigation_and_keys",
-        "admin_console_navigation"
+        "admin_console_navigation",
+        "sources_ui_v2"
       ],
-      "sha256": "b4fbf28dfe61a4ad43d73176a0612c3f879ad6ced71ed03b8f840b4c9cc314ab",
-      "reason": "Exercises the actual router scroll policy for navigation and history restoration."
+      "sha256": "5c188d966774f4b838eb08c0820e7f81eb8054aac1706d7b767fb496225d3b76",
+      "reason": "Exercises the actual router scroll policy for navigation and history restoration. Exercise redirects, role and mode checks using the routing modules."
     },
     {
       "path": "frontend/src/views/admin/__tests__/UsageView.spec.ts",
@@ -10351,8 +10377,8 @@
         "console_sidebar_order",
         "sources_ui_v2"
       ],
-      "sha256": "d7e4a352347099aaaac7d22600810ed26b1e254e3d671334b70530e1018d620a",
-      "reason": "Loads administrator-only order separately from public settings and preserves newer local saves over stale fetch responses. Allow the sidebar to consume the active settings page read while keeping refresh and failed-fetch behavior."
+      "sha256": "07208784f4c17420923b79b3a38601aa3850803cf947503a1ca244893de1a9c3",
+      "reason": "Loads administrator-only order separately from public settings and preserves newer local saves over stale fetch responses. Allow the sidebar to consume the active settings page read while keeping refresh and failed-fetch behavior. Ignore settings responses from an earlier login and remove role-specific menu state on session changes."
     },
     {
       "path": "backend/internal/handler/admin/sources_dashboard_activity_test.go",
@@ -10413,18 +10439,20 @@
     {
       "path": "frontend/src/features/sources/console/adminMetrics.ts",
       "features": [
-        "admin_sidebar_metrics"
+        "admin_sidebar_metrics",
+        "sources_ui_v2"
       ],
-      "sha256": "e925a481b977651d7b59c59de7cd1fadb9990768bb76d8c126ad78c0b460063c",
-      "reason": "Shares overview readings with the dashboard and bounds visible sidebar refreshes with a per-account in-memory summary."
+      "sha256": "3edea86129b229d1e0ee9365feecac4f747d83ed4271519311709c54db562494",
+      "reason": "Shares overview readings with the dashboard and bounds visible sidebar refreshes with a per-account in-memory summary. Share only summary counters within one mounted console and let the visible dashboard own their periodic refresh."
     },
     {
       "path": "frontend/src/features/sources/console/AdminSidebarMetrics.spec.ts",
       "features": [
-        "admin_sidebar_metrics"
+        "admin_sidebar_metrics",
+        "sources_ui_v2"
       ],
-      "sha256": "88b75d57495c98688042bc18b100863a2034a0bfa731068b455f84668d9b17a3",
-      "reason": "Verifies label formatting, interaction, overview reuse, account isolation, failure handling and background polling suspension."
+      "sha256": "fdfddec7e329a4eecf53786c5e02e0f52afdfa916ab429b3996c57259cf0705a",
+      "reason": "Verifies label formatting, interaction, overview reuse, account isolation, failure handling and background polling suspension. Check state ownership and refresh scheduling as a persistent rail changes pages or loses visibility."
     },
     {
       "path": "backend/internal/service/sources_responses_stream_id.go",
@@ -10848,8 +10876,8 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "5fc0f5cdde0a3d6d1185f72b41c4482182e028c6b43ade424980e9f3962f40bd",
-      "reason": "Provide localized Nuxt UI overlays without a duplicate toaster and defer initial admin content while the existing mandatory prompt is active."
+      "sha256": "d7e6a312a3dff2922717fbda92375bfbe19c3aadc605c604cc8bbb883e3aec09",
+      "reason": "Provide localized Nuxt UI overlays without a duplicate toaster and defer initial admin content while the existing mandatory prompt is active. Keep a session-scoped console layout across authenticated routes and lazily mount global dialogs, retaining the existing compliance boundary."
     },
     {
       "path": "frontend/src/__tests__/setup.ts",
@@ -11344,16 +11372,16 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "2ca715466c71aac7e257a11b0b4228608db818aa8c36f4a99ec50d022b51bf4d",
-      "reason": "Bind account dialogs, proxy counts, schedule options, wallet management and export confirmation to the active action."
+      "sha256": "73ba448e4af44d5dcacaaed55d19ebe4e8de9d22938603b1fe3d97ff49460d03",
+      "reason": "Bind account dialogs, proxy counts, schedule options, wallet management and export confirmation to the active action. Load creation, editing and bulk editor implementations on demand with delayed feedback, stale-open protection and retry."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListTable.vue",
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "0d4af78428d6015caa8608c6b2c476b379cb0286d62d5878dcc3835644e52f4b",
-      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits."
+      "sha256": "dd2335fa4cd8aaedd01e720a7d3c2b33dde415e374fe95746d9fd5dd223d6966",
+      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListToolbar.vue",
@@ -11730,8 +11758,8 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "9f9dfb04aecbc3edea07f4a9ef07a6357c24d277a71c1ebf3beb93731132e4d1",
-      "reason": "Render key rows and mobile cards with masked values, copy controls, tier badges, limits and row actions."
+      "sha256": "8dda33ea06d53dec0608971eafbdf524677052a9724d5c4ce38d95c540b3ff74",
+      "reason": "Render key rows and mobile cards with masked values, copy controls, tier badges, limits and row actions. Normalize a legacy disabled state to the localized inactive label."
     },
     {
       "path": "frontend/src/features/sources/keys/KeyToolbar.vue",
@@ -12010,8 +12038,8 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "01986b589e763afabe4424eafa24f6a0da08659aa683901d6b23ecd60ea171ff",
-      "reason": "Exercise account selection during delayed batches and failed reads, next-request IDs, IME commits, immediate refresh, pagination recovery, menu focus and dialog stability."
+      "sha256": "f7b54a792a178f051c4826a8527c2742df2616745aad5817127d663b81eefb12",
+      "reason": "Exercise account selection during delayed batches and failed reads, next-request IDs, IME commits, immediate refresh, pagination recovery, menu focus and dialog stability. Verify on-demand editors, cancellation, selection and focus with the asynchronous account dialog host."
     },
     {
       "path": "frontend/src/views/admin/__tests__/AuditLogView.spec.ts",
@@ -12418,8 +12446,8 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "e6d426bfa51b184e1b8502782fee99794233735760fc3914498ad0123d1fbbae",
-      "reason": "Retains the shared sidebar settings reader and verified save lock, merges responses and preserves the known or submitted first-token mode. Share the initial pending read with the sidebar."
+      "sha256": "f85d9c87edd9b799ac81e77ecccbc1a56c1c3ec9325494e1a16b838a02add2b3",
+      "reason": "Retains the shared sidebar settings reader and verified save lock, merges responses and preserves the known or submitted first-token mode. Share the initial pending read with the sidebar. Join the active layout settings request when available and use a view-local reader for standalone mounting."
     },
     {
       "path": "frontend/src/views/admin/settings/useSettingsTab.ts",
@@ -12482,8 +12510,8 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "bf802e251d5ddfb50e65bd4445457029cceeb8975a5afe97d8621498b61db1c5",
-      "reason": "Adapt public account forms to Sources UI 2.0 with responsive fields, validation semantics and accessible actions. Reserve footer space while registration visibility is loading."
+      "sha256": "c0cbb4482d9dcb4fcd9ae731efd91d3d1f24fed3a42512212d3edc5b417a15a5",
+      "reason": "Adapt public account forms to Sources UI 2.0 with responsive fields, validation semantics and accessible actions. Reserve footer space while registration visibility is loading. Send direct sign-ins to their role dashboard, preferring a requested internal destination."
     },
     {
       "path": "frontend/src/views/auth/MCPOAuthAuthorizeView.vue",
@@ -12562,8 +12590,8 @@
       "features": [
         "sources_ui_v2"
       ],
-      "sha256": "fe927b5ae66f43303fda72f60eb23f33481cf8ed7b11e99904dd4271eb98377c",
-      "reason": "Verify password visibility, form validation, busy states and submission behavior."
+      "sha256": "2f3edbe26dbffd09a1ca038d856e9af4541cf672e745c7f2187a08a787d993c0",
+      "reason": "Verify password visibility, form validation, busy states and submission behavior. Check administrator landing pages and preservation of requested destinations."
     },
     {
       "path": "frontend/src/views/auth/__tests__/MCPOAuthAuthorizeView.spec.ts",
@@ -12684,6 +12712,798 @@
       ],
       "sha256": "98923e2ea7e87e9d4ce0346766442c27b71072b8877bc05021c1bdc4853ce210",
       "reason": "Mount the gallery with isolated routing, real UI components and local translations."
+    },
+    {
+      "path": "frontend/src/components/layout/__tests__/AppLayout.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "886dd53ec682afdc3e2d5c98e41eb9f866af5ff2f40088b780354b1483842cca",
+      "reason": "Check persistent layout identity, permissions, active navigation, page mode changes, cleanup and shared settings reads."
+    },
+    {
+      "path": "frontend/src/components/common/__tests__/BaseDialog.focus.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "815c2fe7d7c7e638c4a4c7c0884d3e78ba9ffc8f72763bc47d42bab7fb401e4e",
+      "reason": "Verify keyboard boundaries, nested focus return, portals, close handling and modal cleanup."
+    },
+    {
+      "path": "frontend/src/composables/useRoutePrefetch.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "89de884ed411f1ecd2bc7e888e4abe44f8306485f713c0970045d323e4f478ab",
+      "reason": "Share lazy component and translation imports between navigation intent and idle activity, with session cleanup."
+    },
+    {
+      "path": "frontend/src/composables/__tests__/useRoutePrefetch.intent.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "4e35900a2a2b631764b313ee367ea7aa34c240807934a8212daee01f93ea048d",
+      "reason": "Test intent timing, keyboard navigation, public catalog preloading, network opt-outs and teardown."
+    },
+    {
+      "path": "frontend/src/features/prompt-audit/__tests__/integrationSurface.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "3e0381da79d371b9ba157566a4709676b356f1cb9538fefea75b234d293ceda2",
+      "reason": "Verify prompt audit navigation against the separated route definitions and access rules."
+    },
+    {
+      "path": "frontend/src/features/sources/console/todayCost.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "932a2eac8dc865c8a7c86d681035d23278893664127e3cb8ccae06fd2c921f07",
+      "reason": "Test the daily summary across concurrent readers, account and day changes, visibility and read failures."
+    },
+    {
+      "path": "frontend/src/features/sources/console/consoleShell.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "3738aff605eb3b05f3b7c25cd6cc7cccb6f28f802065cc763f9982c8d2c94809",
+      "reason": "Determine console eligibility and pass page mode, presentation attributes and overview ownership to the outer layout."
+    },
+    {
+      "path": "frontend/src/features/sources/prefetch/routeIntent.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "c63b3182d29875ed6bb593a397d721b29616d2bd1eef0b1366dca1ecf4800c38",
+      "reason": "Handle eligible local links on pointer, touch and keyboard intent with network and visibility checks."
+    },
+    {
+      "path": "frontend/src/features/sources/prefetch/publicPlaza.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "2c538f1168dc3d254cd44cd64729eae083ee315bf8cccf72cb9898ffa43e5c8c",
+      "reason": "Deduplicate short-lived anonymous model listings without credentials and discard them on identity or visibility changes."
+    },
+    {
+      "path": "frontend/src/features/sources/prefetch/publicPlaza.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "1ff5b688774c0ed3a63c8051dad7e71506d3a919fcca7697f4f9a1857fef5c7a",
+      "reason": "Cover anonymous catalog eligibility, expiry, failure recovery, and transition to an authenticated view."
+    },
+    {
+      "path": "frontend/src/i18n/index.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "17fb6bc09072121285bbfe3cb95311f1ee3b45256cf033240dcd8e216c718841",
+      "reason": "Prepare the selected route and language together, including changes during navigation."
+    },
+    {
+      "path": "frontend/src/i18n/runtime.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "089caa75fc4c946a14628b7b35bc970c461eb755e6bfb9bb3ee6d0fba2e1d802",
+      "reason": "Resolve independent bilingual dictionaries once per scope and retry failed imports without exposing partial translations."
+    },
+    {
+      "path": "frontend/src/i18n/scopes.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "6c1828b6d19b623699df4c2122412727eb434bdc3faaf279954a7a1b036c441c",
+      "reason": "Map public, personal and administrative routes to required translation domains with a separate speculative loader."
+    },
+    {
+      "path": "frontend/src/i18n/__tests__/localeLoading.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "38cf953b72b786342d56258b1006f5f10fa305859d9176c789c5297576a64baa",
+      "reason": "Test language changes and route concurrency across asynchronous dictionaries."
+    },
+    {
+      "path": "frontend/src/i18n/__tests__/routeLocales.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "11ba7acc68f6f72af00284d80983764c6b7eb6e5890b6735df42f6263b31d845",
+      "reason": "Verify route titles, shared strings, lightweight public dictionaries and full locale coverage."
+    },
+    {
+      "path": "frontend/src/router/README.md",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "b7915c8d410d4d249e69bcc1d35797c422df542645c920dcd5f001f1c06456a1",
+      "reason": "Describe the route registry, access checks, lifecycle, localized titles and translation mapping."
+    },
+    {
+      "path": "frontend/src/router/access.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "8d9459a35c888320efc4c853125b2d45f09c0807dd925279bd4919fb2a2922fa",
+      "reason": "Keep role, compliance, setup, feature and redirect decisions independent of page layout and asset scheduling."
+    },
+    {
+      "path": "frontend/src/router/documentTitle.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "fdc7cbb90e398b7f7332fe808c8c86998756337ed5f83cc4a4b8599eafc13f51",
+      "reason": "Resolve the authorized localized page title from current site, account and navigation state."
+    },
+    {
+      "path": "frontend/src/router/guards.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "52acb693b071550db282124f79298f89eabad5bcb3c0d3b246415738ad599e4a",
+      "reason": "Coordinate navigation, translation imports, cancellation, loading feedback and chunk error recovery."
+    },
+    {
+      "path": "frontend/src/router/records.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "d74271d667fc60f56e52953bdc881328ab1503a8900c8d0f599ab01833b10e37",
+      "reason": "Declare lazy route records, aliases, permission metadata and redirects separately from access checks."
+    },
+    {
+      "path": "frontend/src/router/title.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "c7537a0be8e27beb764dd464da002883fff591a2de612f93bca267de9c97313d",
+      "reason": "Reference the route definitions in the metadata helper."
+    },
+    {
+      "path": "frontend/src/router/__tests__/feature-access.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e8ae1c5e507d74a12d057d243acbb51d129ab3b7cff6bf27a117a0301172ec5d",
+      "reason": "Exercise feature-gated access using the routing modules."
+    },
+    {
+      "path": "frontend/src/router/__tests__/navigation.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "7f9a0b951e4a81837a8cf08d49e513b9a354f4aecc73d7565198309074263bd2",
+      "reason": "Exercise initial loading, racing navigations and translation failures using the routing modules."
+    },
+    {
+      "path": "frontend/src/stores/adminCompliance.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "591683cce9f473333c0b0f4a7bf9b2dcedfcf94f18e6ca8b4dc7efb3bea3e82c",
+      "reason": "Coalesce only in-flight compliance reads within a session and release failed requests."
+    },
+    {
+      "path": "frontend/src/stores/__tests__/adminCompliance.reset.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "abba6ca93b279b1f382225a9db9b52c74f053c4481ee70408fabe2ee881fcad1",
+      "reason": "Regression coverage for session isolation. Coalesce only in-flight compliance reads within a session and release failed requests."
+    },
+    {
+      "path": "frontend/src/stores/__tests__/adminSettings.retry.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "2e8975089cb1d13c6f49d18107b1a0656472f799cdabde720d5167f430613c6e",
+      "reason": "Regression coverage for session isolation. Ignore settings responses from an earlier login and remove role-specific menu state on session changes."
+    },
+    {
+      "path": "frontend/src/stores/__tests__/app.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "d572cd2ce3540b076c7be271819bbb17245d2144b299dfe2cc4e4f35c643a14f",
+      "reason": "Regression coverage for session isolation. Remember explicit desktop rail toggles per local account without storing temporary onboarding or mobile state."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/ChannelsView.webSearchEmulation.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "68190f8e16608576624e574081b738d71d51a24a7f15bb90181ead9a6e01f21e",
+      "reason": "Verify the actual translated channel form hints after extracting the channel pricing dictionary."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/AccountsView.bulkEdit.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "b6c992370dc9502e843a3312edc9629c75ee689ffd36dd39e7c2fe22b8f42c91",
+      "reason": "Verify filtered bulk targets with the asynchronous account dialog host."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/AccountsView.lite.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "2249e4491a1100ff6e3f0832b29ef5e53028d1371a08ca2ad42a87b9e7c0497d",
+      "reason": "Verify compact list detail reads and proxy update ordering with the asynchronous account dialog host."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "61f3b19ddf6457eb45ae24b3d2556a813ea3f7c64547b458c3a1e492d0fab2a1",
+      "reason": "Verify isolated test setup for shadow actions with the asynchronous account dialog host."
+    },
+    {
+      "path": "frontend/src/components/account/fields/AccountIdentityFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "82fde8d1ca369b778269429603fef58f511117c716df39bb7602113f00217d8e",
+      "reason": "Share name, notes and optional label synchronization across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/AccountModelFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "05856510aa38814d01691d2cd686c2c9d369e33f1c9885d6ce2cfc98a583522d",
+      "reason": "Share model selection and mapping controls across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/AccountOption.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "ffd5197fd71a60c7ea2af2c981e6b2654d1df2a9b2e5a35080056d43cc220a8d",
+      "reason": "Share labelled optional controls across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/AccountQuotaFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "2b0b9eff9da2cc6af5d887f1ba485f2a3195fcbbe1888117add6ac8c8651f0cc",
+      "reason": "Share account quotas, reset intervals and alerts across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/AccountSchedulingFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "9a318b3c51227edec6be3523616031fa439f789628cb0cb8e8a1c6a8312bb41b",
+      "reason": "Share concurrency, priority, rate and expiry fields across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/CustomErrorCodeFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e4d41e135d6387f5efe62d00f5c4430b53a5acb29ad7f9f5f558ceb4286bf9f7",
+      "reason": "Share custom error status entries and keyboard interaction across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/ModelMappingEditor.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "97a131a33cc01ee7a017e28f1a7ebeed6d7c0bc615c84e88800611e601788b9d",
+      "reason": "Share editable model mappings and presets across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/ModelMappingRow.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "73afe31020c0fac6779d3b2a050da4e6cda18a48628709d462f2b4a5d0cee6aa",
+      "reason": "Share stable identity for each model mapping entry across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/OAuthQuotaFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "6c83b02a2c8453c701799d80798696cf325c45de63e18ea1f83791c1fc244c35",
+      "reason": "Share conditional connection limits and request policy fields across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/PoolModeFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "d58ffd85e0b0da889e798b0c048821f86ee5485df87aafcddedaf410609be7b5",
+      "reason": "Share pool mode and retry inputs across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/TempUnschedFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "aac22585a53e73113ccaa2c785c26e5e8b7add204e62d1e694e39873a672a2f5",
+      "reason": "Share temporary scheduling rules and add actions across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/TempUnschedRuleFields.vue",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "608de169525f6b837e3ef04c458ff16bf0720ec43060e03baae05ed728d4d96f",
+      "reason": "Share per-rule error and duration inputs across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/oauthQuota.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "4885a0492bd8b063f9a51f322485476c163f613d6dc1523d33d82f8ff2bc867d",
+      "reason": "Share loading and writing connection limit preferences across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/poolMode.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "c0cd3ca9c35dcd98b1b9dc0ba40654ef5f34de98988da893b6929200c11938c6",
+      "reason": "Share retry policy normalization and persistence across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/useAccountModels.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e8f3c65b7c11057938be6a553ee5d363644cdaeeceb607cf5a5c21b536be8357",
+      "reason": "Share whitelists and model mappings across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/useAccountQuota.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "a2f959bb6da0d985b89dc66c8c9bf43ddbe705657f36641fa2b808793f2b6256",
+      "reason": "Share quota drafts, reset schedules, omission and clearing of optional values across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/useFormRows.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e7281871ec2ec33c4d083ac1ad9e20b1c72dd95e54e37bd93d4c452cc1617523",
+      "reason": "Share stable form row keys across immutable edits across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/useTempUnschedRules.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "898cc016c52961b0daa9ed05754ced04d2451a27357aa845871555a57cb95510",
+      "reason": "Share temporary scheduling rule draft conversion across account editors."
+    },
+    {
+      "path": "frontend/src/components/account/fields/__tests__/AccountModals.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "b4917f6168905ba7eef82a324f33ae436e45714396a9fd488260cc5728548395",
+      "reason": "Verify mounted account editors, quota submission and clearing, field interaction, reset and platform transitions."
+    },
+    {
+      "path": "frontend/src/components/account/fields/__tests__/AccountModelFields.spec.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "7463b4159af37f3adfe035e2392dd45019f3798ae1525bee64af220d3c9a5959",
+      "reason": "Test shared model restriction fields, preset actions, keyboard input and row identity."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/accountPolicies.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "d07834dbe1fc45e913b77bfc20fcdd9bf4e16660a3e061d18b76086a2a33e9a9",
+      "reason": "Organize English messages for admin/accountPolicies so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/backup.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "84149725d6c73979d30111127db4b61d237566827f0a706e743448bcc32fedde",
+      "reason": "Organize English messages for admin/backup so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/business.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "13ee6c0808d07b94feb705295f5e223cb5ee478f495dad7f74394ea64d884cf3",
+      "reason": "Organize English messages for admin/business so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/channelMonitor.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e88c3772a5b75e5e1c8ecd52ecb0b4429b6267a6260513ef7c581ead33bdbda3",
+      "reason": "Organize English messages for admin/channelMonitor so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/channelPricing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "d722cca0a71099e58377950ba071fc58040cddd044461a0397289c69a171455a",
+      "reason": "Organize English messages for admin/channelPricing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/connections.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "a44cbdf8f90b2dc50db2a602604c1c8479d175dd0c225ca8b30e961ac021873c",
+      "reason": "Organize English messages for admin/connections so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/errorLogs.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "083d056dbb7e3251ceb67c36694e0579393a9e5ed91bc60e8ec3fa315924a7b2",
+      "reason": "Organize English messages for admin/errorLogs so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/groups.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "0b35641c8c38e29c7f00af34462380a58a981ee1d08253a81fda492015fae3a5",
+      "reason": "Organize English messages for admin/groups so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/riskControl.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "4bf829c21a013d66bc48953ab3c8c7c929b8936898ff9334839ba788185809e9",
+      "reason": "Organize English messages for admin/riskControl so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/shared.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e320d0c33e0e8071b4b70aeffa3f6095ddd800cc5b19e6ce6b4753789f42bcbc",
+      "reason": "Organize English messages for admin/shared so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/admin/users.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "fe5c84f37e9c49a91103d50df773f8a0ee7cb72da12ee7a17416cda7ecc8caab",
+      "reason": "Organize English messages for admin/users so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/billing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "9b13911f9a2a36355dc9c9e64b068fafb0308ea53cc66f90d58cbcd09ac61001",
+      "reason": "Organize English messages for billing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/catalog.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "2a24c08cd06740e8a998bcd756065d6aea0995ce44da99a4d7a467c7125e600a",
+      "reason": "Organize English messages for catalog so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/console.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "52b58329b1c9d42db2c315da803c19ecd07b7c19d64b692bf8f23bcbf24e66df",
+      "reason": "Organize English messages for console so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/core.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "793381a019ec14bb14c1d59685bbbc57ba36893d45a1d79c38952cf2f2f0c406",
+      "reason": "Organize English messages for core so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/keys.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "d6a09de9655c8232c834d177e121df0b19dd2c25193a88900eefd5cd4f6e32e5",
+      "reason": "Organize English messages for keys so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/landing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e5c55299fc665745e0da49583527bb6ab60bbc407c9dd3e7651c5ce9c6870540",
+      "reason": "Organize English messages for landing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/metrics.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "960631fd1b5168262c3462d92a9b847547f84803b0ddbc58bb98c8605c5726ca",
+      "reason": "Organize English messages for metrics so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/monitor.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "4ee82040fa3cf698ba5e0b2faeabf68c25bb79d9852ee2a388619ab8366c44e7",
+      "reason": "Organize English messages for monitor so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/orderManagement.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "aabd54ed99fc3bfe172b46d9c06995da78f0078ca145ec13d2182bf0016f5f85",
+      "reason": "Organize English messages for orderManagement so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/personal.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "7e97ad63aca13c0dab81a10a3c85e60d2f6268afa6337a5dfa519a89d3bec9fd",
+      "reason": "Organize English messages for personal so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/pricing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "034a957979d5d48d7327688a5bb00a7447c24ed3950c506fea4a985a2fdfc84b",
+      "reason": "Organize English messages for pricing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/publicTools.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "778dbd6a36e977441f60d7c51dcbfaace0394f2ee03f4d66b855dffad71e9e94",
+      "reason": "Organize English messages for publicTools so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/en/quota.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "dd94b6a3bffb655122fa4607cc8810ecf29760548c81808e42a8c1253494f25c",
+      "reason": "Organize English messages for quota so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/accountPolicies.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "67d1fd1a15b9699a8ef7c30129f5f6bae0ed02b0a0c956c6762200b764e78a74",
+      "reason": "Organize Chinese messages for admin/accountPolicies so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/backup.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "15033222f9ae5670b86c705006f1ab606a39d96bad3e7f554cd7c1e2b99a6557",
+      "reason": "Organize Chinese messages for admin/backup so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/business.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "0010680e8fced067609e0cb1355a09bbc44abfa43fbce5cb1c6ffae953498ee0",
+      "reason": "Organize Chinese messages for admin/business so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/channelMonitor.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "5495928f9095b5f803480c120b07f47272e2e4cf68cc418a95de68a368919aef",
+      "reason": "Organize Chinese messages for admin/channelMonitor so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/channelPricing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e706867e794a7323dc775470987fe813fa6b54f1b4d6d054f7cae19abfab02eb",
+      "reason": "Organize Chinese messages for admin/channelPricing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/connections.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "dc7037aeb01e501a86e1ed77d7bdfa22e0864c488ba3aa2e5286ab2d8abaa905",
+      "reason": "Organize Chinese messages for admin/connections so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/errorLogs.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "098d1cd7817fcb368ae83a1913c4cda8afa1be13c0957eee20f2c65478f9ce56",
+      "reason": "Organize Chinese messages for admin/errorLogs so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/groups.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "eeb473950d1c081e932655f8f4e658e85e8dbc877f6596685aab2b983963fe58",
+      "reason": "Organize Chinese messages for admin/groups so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/riskControl.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "2ac298a09c742166e2eea3caaf20ef6991d05a1d198b0b2bf2cf8e24855abd03",
+      "reason": "Organize Chinese messages for admin/riskControl so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/shared.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "f739c9d46344ce53f13b3caf8825bb26d8ff6ce2c5c04648305c2592d38f0db5",
+      "reason": "Organize Chinese messages for admin/shared so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/admin/users.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "bf64d3af24cde5916928604d843b942f0018b987896c6dc21601b0f38e726333",
+      "reason": "Organize Chinese messages for admin/users so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/billing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "3d469731ee3daaba9516b067cec350747cc0411ee7191988ea469b7ddd773882",
+      "reason": "Organize Chinese messages for billing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/catalog.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "1d934a1a5c8bc043dcce1ab6e09f8cb7c2508ec9833cac4f92ee424957c97862",
+      "reason": "Organize Chinese messages for catalog so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/console.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "cef3f821edb897fddb122e0242815829786d8df6d98db6c26199883652e246c8",
+      "reason": "Organize Chinese messages for console so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/core.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "48b557f03e76b3d5be5a57d029f981d72e6d9a0108cc44302dc1faf188ad7097",
+      "reason": "Organize Chinese messages for core so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/keys.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "167a4a0bfd2a589b9f5af97586824bdac39e1401134cfed8e5ed3e9707838d1c",
+      "reason": "Organize Chinese messages for keys so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/landing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "e5c55299fc665745e0da49583527bb6ab60bbc407c9dd3e7651c5ce9c6870540",
+      "reason": "Organize Chinese messages for landing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/metrics.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "5fbcbbb29106a0a16e3e27bd743bc37b6a1000475130aa420d0ca0898f3e9c88",
+      "reason": "Organize Chinese messages for metrics so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/monitor.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "03884a5460ce50f79f3ccba7ec6a1e9ba20d4095f4402b7f93610fd7021607c1",
+      "reason": "Organize Chinese messages for monitor so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/orderManagement.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "73d6fe0a5aeb1ce0b7a43bff619df594ea9729e2cd42e7348e60605c781249cc",
+      "reason": "Organize Chinese messages for orderManagement so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/personal.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "6284a015de3385d43228f12ee9b6809aa3e11b44b485e4870532f580e7ab8a65",
+      "reason": "Organize Chinese messages for personal so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/pricing.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "034a957979d5d48d7327688a5bb00a7447c24ed3950c506fea4a985a2fdfc84b",
+      "reason": "Organize Chinese messages for pricing so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/publicTools.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "37b18e4c71eb66449ddbd3a153a84848e58799966162656f0a74eabcb1ac8b26",
+      "reason": "Organize Chinese messages for publicTools so routes load their required strings and complete dictionary consumers keep existing keys."
+    },
+    {
+      "path": "frontend/src/i18n/locales/zh/quota.ts",
+      "features": [
+        "sources_ui_v2"
+      ],
+      "sha256": "97a593915943400a9ce7da2ba8ea1a4c37ab0bd2e7cb4fe6b285e42fe5468d21",
+      "reason": "Organize Chinese messages for quota so routes load their required strings and complete dictionary consumers keep existing keys."
     }
   ],
   "scope": [
