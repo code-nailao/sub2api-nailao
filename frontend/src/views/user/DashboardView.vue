@@ -4,8 +4,7 @@
       <div class="relative">
         <DashboardLoadError
           v-if="summary.failed"
-          class="absolute inset-x-0 top-0 z-10"
-          :class="{ 'bottom-0 justify-center': !summary.data }"
+          :class="summary.data ? 'mb-2' : 'absolute inset-0 z-10 justify-center'"
           :message="t('dashboard.summaryFailed')"
           :retained="!!summary.data"
           @retry="summary.load"
@@ -72,7 +71,7 @@ import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.v
 import DashboardActivity from '@/features/sources/console/dashboard/DashboardActivity.vue'
 import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
 import PlatformBreakdown from '@/features/sources/console/dashboard/PlatformBreakdown.vue'
-import { useDashboardSection } from '@/features/sources/console/dashboard/useDashboardSection'
+import { overviewSnapshots, useDashboardSection } from '@/features/sources/console/dashboard/useDashboardSection'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateLocalInput } from '@/utils/format'
 
@@ -86,12 +85,12 @@ const platformsOpen = ref(false)
 const refreshVersion = ref(0)
 const range = () => ({ start_date: startDate.value, end_date: endDate.value })
 
-const summary = useDashboardSection(async () => {
+const summary = useDashboardSection(async signal => {
   const userId = authStore.user?.id
-  const [, stats] = await Promise.all([authStore.refreshUser(), usageAPI.getDashboardStats()])
+  const [, stats] = await Promise.all([authStore.refreshUser(signal), usageAPI.getDashboardStats(signal)])
   if (authStore.user?.id !== userId) throw new Error('Dashboard account changed')
   return stats
-})
+}, [], overviewSnapshots)
 const charts = useDashboardSection(() => usageAPI.getDashboardSnapshotV2({
   ...range(),
   granularity: granularity.value,

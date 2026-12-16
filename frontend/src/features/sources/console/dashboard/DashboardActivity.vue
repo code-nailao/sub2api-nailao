@@ -19,7 +19,7 @@
       <span v-else class="flex-1 text-right text-xs text-gray-500 dark:text-dark-400">{{ t(metrics[metric]) }}</span>
     </div>
     <div class="relative">
-      <DashboardLoadError v-if="activity.failed" class="activity-error" :message="t('dashboard.activityFailed')" :retained="!!activity.data" @retry="activity.load" />
+      <DashboardLoadError v-if="activity.failed" :class="activity.data && !site ? 'mb-2' : 'activity-error'" :message="t('dashboard.activityFailed')" :retained="!!activity.data" @retry="activity.load" />
       <p v-if="site && !activity.failed && activity.data?.points.length === 0" role="status" class="activity-empty">
         {{ t('admin.dashboard.siteActivityEmpty') }}
       </p>
@@ -52,7 +52,7 @@ import { activityRange, buildActivity, type ActivityMetric, type ActivityPoint }
 import ActivityCalendar from './ActivityCalendar.vue'
 import DashboardLoadError from './DashboardLoadError.vue'
 import { formatDashboardSpend } from './spending'
-import { useDashboardSection } from './useDashboardSection'
+import { activitySnapshots, useDashboardSection } from './useDashboardSection'
 
 const props = defineProps<{
   metric: ActivityMetric
@@ -79,18 +79,23 @@ const activity = useDashboardSection(async signal => {
     return { end, points: trend }
   }
   const range = currentRange()
-  const { trend } = await usageAPI.getDashboardTrend({ ...range, granularity: 'day' })
+  const { trend } = await usageAPI.getDashboardTrend({ ...range, granularity: 'day' }, signal)
   return { end: range.end_date, points: trend ?? [] }
-})
+}, [], props.site ? undefined : activitySnapshots)
+let visible = false
+function loadVisible() {
+  visible = true
+  void activity.load()
+}
 const { stop, isSupported } = useIntersectionObserver(panel, entries => {
   if (entries.some(entry => entry.isIntersecting)) {
     stop()
-    void activity.load()
+    loadVisible()
   }
 }, { rootMargin: '160px', threshold: 0 })
-onMounted(() => { if (!isSupported.value) void activity.load() })
+onMounted(() => { if (!isSupported.value) loadVisible() })
 watch(() => props.refresh, () => {
-  if (!activity.loading && (activity.data || activity.failed)) void activity.load()
+  if (visible && !activity.loading) void activity.load()
 })
 
 const hasData = computed(() => !!activity.data?.points.length)

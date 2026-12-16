@@ -277,6 +277,17 @@ func (s *DashboardAggregationService) runScheduledAggregation() {
 	)
 
 	s.maybeCleanupRetention(ctx, now)
+	// Refresh only under the existing background leader. Never block the
+	// global watermark on per-user history or start a second worker.
+	if repo, ok := s.repo.(interface {
+		RefreshSourcesUserDashboard(context.Context, time.Time) error
+	}); ok && ctx.Err() == nil {
+		work, stop := context.WithTimeout(ctx, 20*time.Second)
+		defer stop()
+		if err := repo.RefreshSourcesUserDashboard(work, now); err != nil {
+			slog.Warn("user dashboard aggregation deferred", "error", err)
+		}
+	}
 }
 
 func (s *DashboardAggregationService) runScheduledGroupUsageSync() {

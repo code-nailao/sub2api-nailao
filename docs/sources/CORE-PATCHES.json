@@ -133,10 +133,11 @@
         "native_process_lifecycle",
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_root_upstream_integration",
-        "sources_support"
+        "sources_support",
+        "user_dashboard_rollups"
       ],
-      "sha256": "6d64f7d99d7359f3815310869b8a6fb755a5f3512797cf2dc95af497479a40e7",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Pass the existing database connection to the console handlers."
+      "sha256": "5aa2078d4f4a7cbbe42e49958f0a2eea13bd9aca9cf8820304c7c218ac1f8934",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Pass the existing database connection to the console handlers. Wires the application database, Redis client and dashboard configuration into the user usage repository."
     },
     {
       "path": "backend/cmd/server/wire_gen_test.go",
@@ -1897,10 +1898,11 @@
       "path": "backend/internal/repository/dashboard_aggregation_repo.go",
       "features": [
         "admin_history_retention",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "user_dashboard_rollups"
       ],
-      "sha256": "2b0175724976c07bb02d461254a5bc8f4830bbfb2df6b387374e10103b8035f4",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour."
+      "sha256": "6cdf3b7ee5f0ee4b475e235bd9900eaf34a8197dc671f61124a0c0c5eeb8ee55",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Invalidates adjacent user summary periods in the manual recomputation transaction."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_billing_repo.go",
@@ -2134,6 +2136,86 @@
       "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Tests for this behaviour."
     },
     {
+      "path": "backend/internal/repository/sources_user_dashboard.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "fa64a3a9f57731f6bd9e0472d9931010f9681e569cf2eaa415ccea033ba170d1",
+      "reason": "Shares closed and current data between the overview and calendar, validates historical sources and preserves key counts and live rates."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_cache.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "fe249ab8ea935ca6c3d1bb84ef5a2b2097da444008f4470c7375ac4629fab0f6",
+      "reason": "Caches history separately from today, coalesces duplicate work and bounds queue time, database loads and cancellation."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_cache_test.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "92bfcec221daca1afb5b0ccadfde901708c33b4bf537ac85e3a084b8e43cd740",
+      "reason": "Checks Redis failure and expiry, scoped cache keys, waiter cancellation and database backpressure."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_invalidation_test.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "2dc3e51faf8f924561c39b34a0d581d8087de9203279ad964a4c47e9a2c597c6",
+      "reason": "Verifies recompute invalidation, transaction rollback and incremental cleanup in isolated PostgreSQL."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_pg_test.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "876ec30d8a546a8f31c28e7d7155dffff292766520c071a0de3ec97ce3c1d3a2",
+      "reason": "Compares raw and published statistics, daily coverage, corrections, fallback and daylight saving boundaries on an isolated PostgreSQL instance."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_read.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "ad4b7541a475a082ef7c755ddc466125c3e340d5281891e01ff1caa75ac91890",
+      "reason": "Reads published user periods and uncovered raw intervals from one snapshot and resolves current platform attribution."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_read_test.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "fd7e31896cab275e832f03bdcf575a9b7821554e73906d0c7d4240785c341685",
+      "reason": "Checks missing schema fallback, interrupted reads and best-effort repair hints."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_rollup.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "5c743d82fbdfe483d4e83f077828e3e8b40ad4f05064d3255852d817534df87a",
+      "reason": "Publishes completed hours and days atomically with resumable history and repair cursors, bounded retries and gradual cleanup."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_rollup_test.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "7d7ff9bb29b2f3c9ff2c234e44b17e7294d81fbe5f535c53b085869cea15e722",
+      "reason": "Tests contention, rollback, deferred work and calendar boundaries."
+    },
+    {
+      "path": "backend/internal/repository/sources_user_dashboard_test.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "3e8d3b83e166556fe7f77211549ee6d103d27cb688c1c2b9e279a95d8267aa31",
+      "reason": "Checks calendar eligibility, monetary totals and weighted duration."
+    },
+    {
       "path": "backend/internal/repository/upstream_rejection_billing.go",
       "features": [
         "grok_content_rejection_billing"
@@ -2225,12 +2307,21 @@
       "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Reads only the selected model dimension without a per-row lateral expansion, while combining live usage and retained history in the same SQL snapshot with the same billing totals."
     },
     {
+      "path": "backend/internal/repository/usage_log_repo.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "dd3bbf0dc6b052d38da72e04bff49d85a01f025083fd861534aa2d654abcae71",
+      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance."
+    },
+    {
       "path": "backend/internal/repository/usage_log_repo_dashboard.go",
       "features": [
-        "admin_history_retention"
+        "admin_history_retention",
+        "user_dashboard_rollups"
       ],
-      "sha256": "31eb8658ccdbdc404819241e12ff9a7945db891b7c570a2b443371f4e5b82008",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration."
+      "sha256": "22b69ae01f70ae5a3d311c74f211a516bf3d21d94f2096f0df1730770f995bc8",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Routes per-user totals through the shared history reader when configured."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_group_summary_test.go",
@@ -2283,10 +2374,11 @@
         "upstream_022_request_speed_rollup",
         "admin_dashboard_resilience",
         "admin_dashboard_query_cost",
-        "admin_dashboard_activity"
+        "admin_dashboard_activity",
+        "user_dashboard_rollups"
       ],
-      "sha256": "d210e96f5bc416d3bc6337088bfd23c08c6cf57b4674ab568c731810705c7c6e",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Keeps per-group usage rollups and trends consistent with request-speed tiers and with retained admin history. Aggregates and ranks before joining user labels; groups selected users in local-time buckets before formatting and supports a shared bitmap lookup for small top-user limits, preserving live plus retained usage totals. Resolves the session time zone once per trend query and merges per-user live and retained totals for spending windows of at least 48 hours before ranking. Provides a daily-only read that preserves empty results and query errors without retrying against logs. Binds civil day labels for date buckets."
+      "sha256": "bfac11a90426a1d2320fbe2d7d3d5c45cb862ed42db23147fc8a94563e15dd3d",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Keeps per-group usage rollups and trends consistent with request-speed tiers and with retained admin history. Aggregates and ranks before joining user labels; groups selected users in local-time buckets before formatting and supports a shared bitmap lookup for small top-user limits, preserving live plus retained usage totals. Resolves the session time zone once per trend query and merges per-user live and retained totals for spending windows of at least 48 hours before ranking. Provides a daily-only read that preserves empty results and query errors without retrying against logs. Binds civil day labels for date buckets. Reuses per-user day summaries only for the site-aligned unfiltered activity calendar."
     },
     {
       "path": "backend/internal/repository/usage_log_session_id_unit_test.go",
@@ -2317,10 +2409,11 @@
       "path": "backend/internal/repository/wire.go",
       "features": [
         "account_wallet_refresh",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "user_dashboard_rollups"
       ],
-      "sha256": "eabaa4546b0d9ed22ea00779a03c03856954bbe353dd4ffbe53391ce58e26bde",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also provides the wallet sample repository."
+      "sha256": "0b50ad8ad84324cf5a7a34ae140e3badb9a1dad88e81c85f420465eedb5366c2",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also provides the wallet sample repository. Provides the cache-aware usage repository for application wiring."
     },
     {
       "path": "backend/internal/securityaudit/prompt_service.go",
@@ -3085,11 +3178,12 @@
     },
     {
       "path": "backend/internal/service/dashboard_aggregation_service.go",
-      "sha256": "614327f030de2f69f43b4c3cf37cbf8e74b4dbda195ee306802a6919974533bd",
-      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour.",
+      "sha256": "aa55e0d73eeaf210f555038b4246364c503be29f8eed57e2d5f2983d84955cd4",
+      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Runs a bounded user rollup step under the existing background aggregation leader.",
       "features": [
         "external_log_cleanup_owner",
-        "upstream_022_request_speed_root_upstream_integration"
+        "upstream_022_request_speed_root_upstream_integration",
+        "user_dashboard_rollups"
       ]
     },
     {
@@ -4704,6 +4798,14 @@
       "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services."
     },
     {
+      "path": "backend/internal/service/sources_user_dashboard_aggregation_test.go",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "0b6dd991dab45de237d94a3d021dce74fc94df4db8f5e55d24df339c225f26b6",
+      "reason": "Checks single execution, time budget and isolation from group aggregation."
+    },
+    {
       "path": "backend/internal/service/token_refresh_service.go",
       "features": [
         "release_handoff_p1"
@@ -5192,6 +5294,14 @@
       "sha256": "4ad9e75c80fef0be6e986e86f27cffb6b3a4af0c0466850f7846c3544f3a9736"
     },
     {
+      "path": "backend/migrations/283_sources_user_dashboard.sql",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "d32fcaafb11c7bdab1c7e05319d46f47d22c75b4cdb4b3928962cac80269f813",
+      "reason": "Adds derived user hour and day statistics, coverage, repair and resumable backfill tables and indexes without altering usage logs."
+    },
+    {
       "path": "frontend/src/api/__tests__/channelMonitorTiming.spec.ts",
       "features": [
         "monitor_timing"
@@ -5235,6 +5345,14 @@
       "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour."
     },
     {
+      "path": "frontend/src/api/__tests__/usage.dashboard.timeout.spec.ts",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "09104f42d9d8ec7d4eb5aec8c58e3e2baeb8ef46f1b80a19bd38c34e23cae0aa",
+      "reason": "Checks report timeouts, explicit retries and unchanged snapshot defaults."
+    },
+    {
       "path": "frontend/src/api/admin/channelMonitor.ts",
       "features": [
         "monitor_timing",
@@ -5268,6 +5386,14 @@
       ],
       "sha256": "33cbc72d1a405c7bc28d62ec481996ffbb65eef08bb73a354655f1def36ba006",
       "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the admin settings types. Types the optional USDT network pause list on system settings requests and responses. Types the optional site billing navigation order for admin settings reads and updates. Types the optional console corner radius for administrator reads and updates. Types theme policy and independent user and management menu order for administrator settings reads and partial updates. Type the optional recommendation switch for admin reads and writes."
+    },
+    {
+      "path": "frontend/src/api/auth.ts",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "29320e967726706e602939b9613916126a3a11230c2999b2ad8cc65bd0c477b0",
+      "reason": "Supports cancellation of dashboard profile refreshes."
     },
     {
       "path": "frontend/src/api/channelMonitorV2.ts",
@@ -5317,6 +5443,14 @@
       ],
       "sha256": "93335cd0f2f5eb9c1ea21f4e137089ced75042ea045fc463df5057d7636cfd78",
       "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible."
+    },
+    {
+      "path": "frontend/src/api/usage.ts",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "4da416ffb8ea4b8d9202105e8830a1a404c6f8f351dbbf52774d3d938fe6f15e",
+      "reason": "Uses a dedicated two-minute timeout and cancellation for user overview and trend requests."
     },
     {
       "path": "frontend/src/components/account/AccountRequestSpeedFields.vue",
@@ -6765,6 +6899,14 @@
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there. Uses immediate route positioning for new pages and saved history coordinates, independently of document smooth scrolling. Assemble the router with existing history restoration and registration of the extracted navigation lifecycle."
     },
     {
+      "path": "frontend/src/stores/__tests__/auth.spec.ts",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "2d3cf05abff9a4bbcdd737c9e742f4dab95b60032e40ea1e6449e20be50c4678",
+      "reason": "Verifies a canceled refresh cannot restore an earlier identity."
+    },
+    {
       "path": "frontend/src/stores/app.ts",
       "features": [
         "key_recommended_groups",
@@ -6772,6 +6914,14 @@
       ],
       "sha256": "08b616b5a4dd0b69eb935feff2fcd688a97ab4ad5670489209e338d69938916e",
       "reason": "Adds the recommended-group defaults to the public settings fallback. Remember explicit desktop rail toggles per local account without storing temporary onboarding or mobile state."
+    },
+    {
+      "path": "frontend/src/stores/auth.ts",
+      "features": [
+        "user_dashboard_rollups"
+      ],
+      "sha256": "541e9fc441622d1a01d8d54856e3abf2bf31546bd194049d92433658b83b781f",
+      "reason": "Rejects a canceled dashboard refresh before updating the signed-in identity."
     },
     {
       "path": "frontend/src/types/index.ts",
@@ -9550,10 +9700,11 @@
     {
       "path": "frontend/src/features/sources/console/dashboard/useDashboardSection.ts",
       "features": [
-        "user_dashboard_overview"
+        "user_dashboard_overview",
+        "user_dashboard_rollups"
       ],
-      "sha256": "d58f9a2a835860b0de56d8ab557ee9e1c8eaae2e28ce81dc2f2135a4470a59ef",
-      "reason": "Tracks section reads independently, clears obsolete filter results, retains data on same-filter refresh and prevents late responses from updating disposed or superseded views."
+      "sha256": "d6e58ae0caecc68999e4d6c397521d7eb63e878e751834366e12d20d982bc615",
+      "reason": "Tracks section reads independently, clears obsolete filter results, retains data on same-filter refresh and prevents late responses from updating disposed or superseded views. Keeps successful overview and activity snapshots in memory with login, date, timezone and role isolation."
     },
     {
       "path": "frontend/src/styles/onboarding.css",
@@ -9568,20 +9719,22 @@
       "path": "frontend/src/views/user/DashboardView.vue",
       "features": [
         "user_dashboard_overview",
-        "console_metric_layout"
+        "console_metric_layout",
+        "user_dashboard_rollups"
       ],
-      "sha256": "07cf336726465266814d611cbe24108b47926b86e55b8c43bf661bdf755c4c6b",
-      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions. Mounts the activity section per user with the active metric, manual refresh and stable chart and summary space. Delegates overview geometry and loading status to the shared grid and keeps retry controls outside the hidden placeholder. Mounts the platform disclosure from the first render in standard mode to preserve page height. Reads current profile and overview in parallel and checks account continuity before showing figures."
+      "sha256": "c2ff0671e06adc5e06f038962cb76c7b12a372975a221e0e5fcae263ff947884",
+      "reason": "Loads overview, trend and model snapshot, and recent calls independently. Shares the applied date range, loads quotas on first expansion and honors simple-mode restrictions. Mounts the activity section per user with the active metric, manual refresh and stable chart and summary space. Delegates overview geometry and loading status to the shared grid and keeps retry controls outside the hidden placeholder. Mounts the platform disclosure from the first render in standard mode to preserve page height. Reads current profile and overview in parallel and checks account continuity before showing figures. Restores the overview within a scoped session, cancels obsolete profile reads and keeps prior results visible on refresh failure."
     },
     {
       "path": "frontend/src/views/user/__tests__/DashboardView.spec.ts",
       "features": [
         "user_dashboard_overview",
         "console_metric_layout",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "user_dashboard_rollups"
       ],
-      "sha256": "c94938a7bae5a6c2b1f18ac895a042326fd46d9a261013b7684c2330d7807f63",
-      "reason": "Tests the shared metric selector, native chart options and tooltip callbacks, spending tick precision, ranking shares, theme changes, gaps and independent retries. Covers date changes, stale responses, lazy quotas and simple mode. Exercises the shared summary grid on initial load, retry and simple accounts. Checks stable labels and disclosure, data-free chart placeholders and zero-duration embedded plots with interactive tooltips. Verifies parallel reads, withheld results during account changes and shared chart placeholders. Verify dashboard refresh feedback with the shared date picker and router context."
+      "sha256": "abbc8355d5f34a2702a56ece89a0ef97a91f38582077c270eb739fd168ef9d6c",
+      "reason": "Tests the shared metric selector, native chart options and tooltip callbacks, spending tick precision, ranking shares, theme changes, gaps and independent retries. Covers date changes, stale responses, lazy quotas and simple mode. Exercises the shared summary grid on initial load, retry and simple accounts. Checks stable labels and disclosure, data-free chart placeholders and zero-duration embedded plots with interactive tooltips. Verifies parallel reads, withheld results during account changes and shared chart placeholders. Verify dashboard refresh feedback with the shared date picker and router context. Tests overview reuse, cancellation, account changes and partial failure recovery."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/tokens.ts",
@@ -9650,19 +9803,21 @@
       "features": [
         "user_dashboard_overview",
         "local_theme_preferences",
-        "admin_dashboard_activity"
+        "admin_dashboard_activity",
+        "user_dashboard_rollups"
       ],
-      "sha256": "b98f9714845ce4e8351c12b492ee827f4f96c031339211d806a5edd27f1dfdd0",
-      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing. Uses the shared delayed placeholder for activity totals while retaining their line height. Defers the administrator calendar until its independent aggregate read, keeps the panel height stable and switches metrics locally."
+      "sha256": "b7e5aedc0a0c9ceaa298e96142259da335262fb4991884b9ccdc8aec643b7cf6",
+      "reason": "Loads one daily series near the viewport for all metrics and scroll positions. Shares the site reporting day between placeholders and results. Keeps the annual summary stable above or beside the calendar and preserves retry and refresh behavior. Uses explicit light and dark activity ramps for Tide Blue and Ink. Keeps the unpopulated grid stable without pulsing. Uses the shared delayed placeholder for activity totals while retaining their line height. Defers the administrator calendar until its independent aggregate read, keeps the panel height stable and switches metrics locally. Restores the personal calendar and revalidates only when visible without changing site activity requests."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/DashboardActivity.spec.ts",
       "features": [
         "user_dashboard_overview",
-        "admin_dashboard_activity"
+        "admin_dashboard_activity",
+        "user_dashboard_rollups"
       ],
-      "sha256": "ae6c30fe8508fedafc4ee9cf158c39c0607ea82cc0b9994eeca540b43da78970",
-      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels. Checks that only pending activity figures carry the delayed placeholder. Tests the administrator source, deferred rendering, site dates, missing days, reported zeros, empty data, isolation and cancellation."
+      "sha256": "f52d7a9992ebc17e56c5c52d3369a14a0c77f26dafccfa2d1ebe462f65271cb5",
+      "reason": "Checks lazy loading, site-zone boundaries, reuse across metrics, reporting ranges in the help popover, sub-cent amounts, retry and retained data on refresh. Verifies the legend and activity cells use the same five levels. Checks that only pending activity figures carry the delayed placeholder. Tests the administrator source, deferred rendering, site dates, missing days, reported zeros, empty data, isolation and cancellation. Checks activity visibility, expiry, user and zone isolation, cancellation and retry."
     },
     {
       "path": "frontend/src/features/sources/console/dashboard/spending.ts",

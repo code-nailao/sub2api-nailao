@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, shallowRef } from 'vue'
+import { consolePageKey, type ConsolePage } from '@/features/sources/console/consoleShell'
 import { routeLocationKey, START_LOCATION } from 'vue-router'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { Line } from 'vue-chartjs'
@@ -17,6 +18,7 @@ const { api, auth, quotas, batch } = vi.hoisted(() => ({
 vi.mock('@/api/usage', () => ({ usageAPI: api }))
 vi.mock('@/api/user', () => ({ getMyPlatformQuotas: quotas }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: {} }) }))
 vi.mock('@/composables/useBatchImageAccess', () => ({
   useBatchImageAccess: () => ({ canUseBatchImage: computed(() => batch.allowed), refreshBatchImageAccess: batch.refresh }),
 }))
@@ -52,10 +54,10 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function render() {
+function render(layout = shallowRef<ConsolePage>()) {
   return mount(DashboardView, {
     global: {
-      provide: { [routeLocationKey]: START_LOCATION },
+      provide: { [routeLocationKey]: START_LOCATION, [consolePageKey]: layout },
       stubs: { AppLayout: { template: '<main><slot /></main>' }, RouterLink: RouterLinkStub, DashboardActivity: true },
     },
   })
@@ -71,6 +73,7 @@ async function selectPreset(view: VueWrapper, preset: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   auth.user.id = undefined
+  auth.user.balance = 0
   auth.isSimpleMode = false
   batch.allowed = false
   api.getDashboardStats.mockResolvedValue(summary)
@@ -80,6 +83,63 @@ beforeEach(() => {
 })
 
 describe('用户仪表盘', () => {
+  it('缓存概览与真实余额分开，回访刷新失败时保留同账号统计并提示重试', async () => {
+    const page = shallowRef<ConsolePage>()
+    auth.user.id = 1
+    const first = render(page)
+    await flushPromises()
+    first.unmount()
+    const pending = deferred()
+    api.getDashboardStats.mockReturnValueOnce(pending.promise)
+    auth.user.balance = 63
+    const second = render(page)
+    expect(second.getComponent(UserDashboardStats).props('stats')).toEqual(summary)
+    expect(second.getComponent(UserDashboardStats).props('balance')).toBe(63)
+    pending.reject(new Error('offline'))
+    await flushPromises()
+    expect(second.get('[role="alert"]').text()).toContain('dashboard.showingPrevious')
+    api.getDashboardStats.mockResolvedValueOnce({ ...summary, total_api_keys: 42 })
+    await second.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(second.getComponent(UserDashboardStats).props('stats')?.total_api_keys).toBe(42)
+    expect(second.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('身份核对失败时撤销并行统计请求，旧结果不会覆盖重试结果', async () => {
+    const page = shallowRef<ConsolePage>()
+    auth.user.id = 1
+    const pending = deferred()
+    api.getDashboardStats.mockReturnValueOnce(pending.promise)
+    auth.refreshUser.mockRejectedValueOnce(new Error('failed'))
+    const view = render(page)
+    await flushPromises()
+    const signal = api.getDashboardStats.mock.calls[0][0] as AbortSignal
+    expect(signal.aborted).toBe(true)
+    expect(auth.refreshUser).toHaveBeenCalledWith(signal)
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    pending.resolve({ ...summary, total_api_keys: 42 })
+    await flushPromises()
+    expect(view.getComponent(UserDashboardStats).props('stats')).toEqual(summary)
+    view.unmount()
+    auth.user.id = 2
+    expect(render(page).getComponent(UserDashboardStats).props('stats')).toBeUndefined()
+  })
+
+  it('权限被拒绝后隐藏原数据并清理本会话的概览缓存', async () => {
+    const page = shallowRef<ConsolePage>()
+    auth.user.id = 1
+    const view = render(page)
+    await flushPromises()
+    api.getDashboardStats.mockRejectedValueOnce({ status: 403 })
+    await view.get(refresh).trigger('click')
+    await flushPromises()
+    expect(view.getComponent(UserDashboardStats).props('stats')).toBeUndefined()
+    view.unmount()
+    expect(render(page).getComponent(UserDashboardStats).props('stats')).toBeUndefined()
+  })
+
+
   it('并行读取用户和概览，两者就绪后才显示数字', async () => {
     const pending = deferred()
     auth.refreshUser.mockReturnValueOnce(pending.promise)

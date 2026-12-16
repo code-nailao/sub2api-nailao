@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, shallowRef } from 'vue'
+import { consolePageKey, type ConsolePage } from '../consoleShell'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { usageAPI, type TrendResponse } from '@/api/usage'
@@ -10,7 +11,8 @@ import type { TrendDataPoint } from '@/types'
 import type { ActivityMetric } from './activity'
 import DashboardActivity from './DashboardActivity.vue'
 
-const settings = vi.hoisted(() => ({ server_timezone: '' }))
+const settings = vi.hoisted(() => ({ server_timezone: '', id: 1 }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: settings }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: settings }) }))
 vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardTrend: vi.fn() } }))
 const getTrend = vi.mocked(usageAPI.getDashboardTrend)
@@ -34,7 +36,7 @@ function deferTrend() {
   return resolve
 }
 
-function render(metric: ActivityMetric = 'total_tokens', site?: (signal: AbortSignal) => Promise<TrendResponse>) {
+function render(metric: ActivityMetric = 'total_tokens', site?: (signal: AbortSignal) => Promise<TrendResponse>, layout = shallowRef<ConsolePage>()) {
   // Exercise VueUse's real observe/stop lifecycle. Disconnected panels receive no further entries.
   let notify: ((visible: boolean) => void) | undefined
   vi.stubGlobal('IntersectionObserver', class {
@@ -43,7 +45,7 @@ function render(metric: ActivityMetric = 'total_tokens', site?: (signal: AbortSi
     disconnect() { notify = undefined }
   })
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...enCommon, ...en, admin } } })
-  const view = mount(DashboardActivity, { props: { metric, refresh: 0, site }, global: { plugins: [i18n] } })
+  const view = mount(DashboardActivity, { props: { metric, refresh: 0, site }, global: { plugins: [i18n], provide: { [consolePageKey]: layout } } })
   async function setVisible(visible: boolean) {
     await nextTick()
     notify?.(visible)
@@ -79,6 +81,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2025, 0, 1, 0, 15))
   settings.server_timezone = ''
+  settings.id = 1
   getTrend.mockReset()
 })
 afterEach(() => {
@@ -87,6 +90,56 @@ afterEach(() => {
 })
 
 describe('DashboardActivity', () => {
+  it('回访先显示日历，可见后才刷新，失败保留上次成功数据并能手动重试', async () => {
+    const page = shallowRef<ConsolePage>()
+    getTrend.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(updated)
+    const first = render('total_tokens', undefined, page)
+    await first.setVisible(true)
+    first.view.unmount()
+    const { view, setVisible } = render('total_tokens', undefined, page)
+    expectTokens(view, 480, 730)
+    await view.setProps({ refresh: 1 })
+    expect(getTrend).toHaveBeenCalledOnce()
+    await setVisible(true)
+    expectTokens(view, 480, 730)
+    expect(view.get('[role="alert"]').text()).toContain(labels.showingPrevious)
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expectTokens(view, 90, 90)
+    expect(getTrend).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['session', 'account', 'timezone', 'day', 'expired'])('does not reuse another activity scope (%s)', async change => {
+    const page = shallowRef<ConsolePage>()
+    settings.server_timezone = 'UTC'
+    vi.setSystemTime(new Date('2025-01-01T12:00:00Z'))
+    getTrend.mockResolvedValueOnce(initial)
+    const first = render('total_tokens', undefined, page)
+    await first.setVisible(true)
+    expectTokens(first.view, 480, 730)
+    first.view.unmount()
+    if (change === 'account') settings.id++
+    if (change === 'timezone') settings.server_timezone = 'Asia/Shanghai'
+    if (change === 'day') vi.setSystemTime(new Date('2025-01-02T12:00:00Z'))
+    if (change === 'expired') vi.setSystemTime(Date.now() + 300_000)
+    const next = render('total_tokens', undefined, change === 'session' ? undefined : page)
+    expect(next.view.findAll('dd .console-placeholder')).toHaveLength(4)
+  })
+
+  it('aborts pending activity on unmount and skips late cache writes', async () => {
+    const page = shallowRef<ConsolePage>()
+    const finish = deferTrend()
+    const first = render('total_tokens', undefined, page)
+    await first.setVisible(true)
+    const signal = getTrend.mock.calls[0][1]
+    first.view.unmount()
+    expect(signal?.aborted).toBe(true)
+    finish(initial)
+    await flushPromises()
+    const next = render('total_tokens', undefined, page)
+    expectPlaceholders(next.view)
+  })
+
   it('defers the site calendar, respects the server day and redraws each metric from one daily series', async () => {
     const site = vi.fn().mockResolvedValue({ ...initial, end_date: '2024-12-31' })
     const { view, setVisible } = render('total_tokens', site)
@@ -154,7 +207,7 @@ describe('DashboardActivity', () => {
     expectPlaceholders(view)
 
     await setVisible(true)
-    expect(getTrend).toHaveBeenCalledWith(range)
+    expect(getTrend).toHaveBeenCalledWith(range, expect.any(AbortSignal))
     expect(view.attributes('aria-busy')).toBe('true')
     expectPlaceholders(view)
     await view.setProps({ refresh: 2 })
@@ -180,7 +233,7 @@ describe('DashboardActivity', () => {
     await setVisible(true)
     expect(getTrend).toHaveBeenCalledWith({
       start_date: '2023-01-02', end_date: '2024-12-31', timezone: settings.server_timezone, granularity: 'day',
-    })
+    }, expect.any(AbortSignal))
     expect(view.findAll('[data-date]').at(-1)?.attributes('data-date')).toBe('2024-12-31')
     expect(stat(view, labels.activityTotal).text()).toBe('11')
     expect(getTrend).toHaveBeenCalledOnce()
@@ -285,7 +338,7 @@ describe('DashboardActivity', () => {
     expect(view.findAll('[data-date]')).toHaveLength(730)
     expectTokens(view, 480, 730)
     expect(getTrend).toHaveBeenCalledTimes(2)
-    expect(getTrend).toHaveBeenLastCalledWith(range)
+    expect(getTrend).toHaveBeenLastCalledWith(range, expect.any(AbortSignal))
     finishLoad(updated)
     await flushPromises()
     expectTokens(view, 90, 90)
