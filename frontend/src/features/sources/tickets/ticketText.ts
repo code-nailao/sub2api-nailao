@@ -25,7 +25,7 @@ const zh = {
   fields: {
     contact: '联系方式', occurred_at: '发生时间', model: '模型', request_id: '请求 ID', error_code: '错误码', order_no: '订单号'
   },
-  beijing: '北京时间', contactHint: '邮箱、Telegram 或手机号', orderHint: '可在「我的订单」中查看',
+  beijing: '北京时间', contactHint: 'QQ 号、Telegram、手机号或邮箱', orderHint: '可在「我的订单」中查看',
   privacy: '请勿填写密码、密钥等敏感信息，上传前请遮挡截图中的敏感内容。', createdOk: '工单已创建',
   sending: '提交中…', retrySubmit: '重试提交', retryReply: '重试发送',
   uploadFailed: '提交失败，文字和图片已保留，请核对后重试。',
@@ -68,7 +68,7 @@ const en: typeof zh = {
   fields: {
     contact: 'Contact', occurred_at: 'Occurred at', model: 'Model', request_id: 'Request ID', error_code: 'Error code', order_no: 'Order number'
   },
-  beijing: 'Beijing time', contactHint: 'Email, Telegram or phone', orderHint: 'Find it in My orders',
+  beijing: 'Beijing time', contactHint: 'QQ ID, Telegram, phone or email', orderHint: 'Find it in My orders',
   privacy: 'Leave out passwords, keys and other sensitive data. Hide these details in screenshots too.', createdOk: 'Ticket created',
   sending: 'Sending…', retrySubmit: 'Retry submission', retryReply: 'Retry reply',
   uploadFailed: 'Submission failed. Your text and images are still here. Check the ticket before retrying.',

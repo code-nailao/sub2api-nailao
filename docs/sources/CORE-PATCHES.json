@@ -14163,16 +14163,16 @@
       "features": [
         "sources_tickets"
       ],
-      "sha256": "e385c6d8775790cc0868065326cc3c2ab6686b3ceb7405125ab95baadf471f30",
-      "reason": "Console tickets: cover the interactive screen and API contract. Verify ticket filtering, dialog creation, quota handling, and existing conversations. Exercise optional fields, draft switching, image retries and private note isolation. Test nested drag events, cancellation, full attachments and internal note isolation."
+      "sha256": "c1342b70b233e47f5ef0ce129b4a6749fda0f00672b4113f444d2d4a33222a3b",
+      "reason": "Console tickets: cover the interactive screen and API contract. Verify ticket filtering, dialog creation, quota handling, and existing conversations. Exercise optional fields, draft switching, image retries and private note isolation. Test nested drag events, cancellation, full attachments and internal note isolation. Verify optional contact input and QQ-first hints in both locales."
     },
     {
       "path": "frontend/src/features/sources/tickets/ticketText.ts",
       "features": [
         "sources_tickets"
       ],
-      "sha256": "68e6b0747c07d76f8fd30bf4dfd4e38626d85ad249ed52e5a651aa6b2713a30a",
-      "reason": "Console tickets: localize ticket state, categories and controls. Render accessible queue filters, stable loading views and a modal composer with creation status. Localize ticket diagnostics, upload errors and privacy guidance."
+      "sha256": "771df02de1b230c7eb828221788b8cc2c9851b4b70a5d214db1f6e7d559b4477",
+      "reason": "Console tickets: localize ticket state, categories and controls. Render accessible queue filters, stable loading views and a modal composer with creation status. Localize ticket diagnostics, upload errors and privacy guidance. List QQ first among suggested contact methods in both locales."
     },
     {
       "path": "frontend/src/features/sources/tickets/tickets.css",

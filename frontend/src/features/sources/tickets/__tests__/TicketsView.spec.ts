@@ -253,6 +253,8 @@ describe('ticket creation and messages', () => {
       await flushPromises()
     }
     const common = { title: 'Title', body: 'Description', contact: 'contact' }
+    expect(input('contact').element.placeholder).toBe('QQ 号、Telegram、手机号或邮箱')
+    expect(input('contact').element.required).toBe(false)
     await input('title').setValue('Title')
     await dialog().get('textarea').setValue('Description')
     await input('contact').setValue(' contact ')
@@ -284,6 +286,7 @@ describe('ticket creation and messages', () => {
     i18n.global.locale.value = 'en'
     await flushPromises()
     expect(dialog().text()).toContain('View service status')
+    expect(input('contact').element.placeholder).toBe('QQ ID, Telegram, phone or email')
     expect(dialog().text()).toContain('Beijing time')
     await choose('Issue category', 'Payments & billing')
     expect(input('order_no').element.value).toBe(' order ')
