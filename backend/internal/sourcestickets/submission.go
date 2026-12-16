@@ -72,7 +72,7 @@ func newSubmission(id int64, key string, payload any, files []imageFile) (*submi
 	}
 	for i, file := range files {
 		s.images[i] = stagedImage{objectID: uuid.NewString(), checksum: sha256.Sum256(file.Data)}
-		hasher.Write(s.images[i].checksum[:])
+		_, _ = hasher.Write(s.images[i].checksum[:]) // hash.Hash.Write never returns an error.
 	}
 	copy(s.digest[:], hasher.Sum(nil))
 	return s, nil
