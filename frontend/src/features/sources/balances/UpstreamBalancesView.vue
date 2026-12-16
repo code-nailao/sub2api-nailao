@@ -260,17 +260,17 @@
           </template>
 
           <template #header-usage="{ column }">
-            <span :title="usageWindowHint">{{ column.label }}</span>
+            <span :title="t('upstreamBalances.usageWindowHint')">{{ column.label }}</span>
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="flex max-w-full flex-col items-start gap-1 overflow-x-auto md:overflow-visible" :title="usageWindowHint">
+            <div class="flex max-w-full flex-col items-start gap-1 overflow-x-auto md:overflow-visible" :title="usageWindowHint(row)">
               <AccountUsageStatsBadges v-if="metricsFor(row)?.usage" :stats="metricsFor(row)!.usage!" class="flex-nowrap whitespace-nowrap !text-xs [&>span]:shrink-0" />
-              <span v-else class="text-xs text-gray-500 dark:text-dark-400" :title="usageMissingHint(row)">
-                {{ !row.member || (!metricsFor(row) && channelMetrics.loading.value) ? '—' : t('upstreamBalances.metricUnknown') }}
+              <span v-else class="text-xs text-gray-500 dark:text-dark-400">
+                {{ !row.member ? '—' : usageFailure(row) || t('common.loading') }}
               </span>
               <span v-if="metricsFor(row)?.usage && usageIsStale(row)" class="text-[11px] leading-4 text-amber-700 dark:text-amber-400">
-                {{ t('upstreamBalances.metricsStale') }}
+                {{ usageLastRead(row) }}<template v-if="usageFailure(row)"> · {{ usageFailure(row) }}</template>
               </span>
             </div>
           </template>
@@ -1096,8 +1096,9 @@ const pageMemberIDs = computed(() => [...new Set(pageWallets.value.flatMap(({ ch
 const channelMetrics = useWalletChannelMetrics(pageMemberIDs)
 const metricsReadClock = ref(Date.now())
 useIntervalFn(() => { metricsReadClock.value = Date.now() }, 10_000)
-const usageWindowHint = computed(() => {
-  const window = channelMetrics.usageWindow.value
+const usageDateFormats = new Map<string, Intl.DateTimeFormat>()
+function usageWindowHint(row: TableRow) {
+  const window = metricsFor(row)?.usageWindow
   return window
     ? t('upstreamBalances.usageWindowPeriod', {
         start: usageWindowTime(window.window_start, window.timezone),
@@ -1105,13 +1106,26 @@ const usageWindowHint = computed(() => {
         timezone: window.timezone
       })
     : t('upstreamBalances.usageWindowHint')
-})
+}
 
-function usageWindowTime(iso: string, timezone: string) {
+function usageLastRead(row: TableRow) {
+  const window = metricsFor(row)?.usageWindow
+  return window
+    ? t('upstreamBalances.usageLastRead', { time: usageWindowTime(window.window_end, window.timezone, true) })
+    : t('upstreamBalances.metricsStale')
+}
+
+function usageWindowTime(iso: string, timezone: string, timeOnly = false) {
   const date = new Date(iso)
   if (!Number.isFinite(date.getTime())) return iso
   try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short', timeZone: timezone }).format(date)
+    const key = `${timezone}/${timeOnly}`
+    if (!usageDateFormats.has(key)) {
+      usageDateFormats.set(key, new Intl.DateTimeFormat(undefined, {
+        dateStyle: timeOnly ? undefined : 'short', timeStyle: 'medium', timeZone: timezone
+      }))
+    }
+    return usageDateFormats.get(key)!.format(date)
   } catch {
     return iso
   }
@@ -1194,15 +1208,17 @@ function capacityHint(row: TableRow) {
   return t('upstreamBalances.capacityHint')
 }
 
-function usageMissingHint(row: TableRow) {
-  return row.member && !metricsFor(row) && channelMetrics.loading.value
-    ? t('common.loading')
+function usageFailure(row: TableRow) {
+  const metrics = metricsFor(row)
+  if (!metrics?.usageFailed) return ''
+  return metrics.usage_error_reason === 'timeout'
+    ? t('upstreamBalances.usageTimeout')
     : t('upstreamBalances.usageUnavailable')
 }
 
 function usageIsStale(row: TableRow) {
   const metrics = metricsFor(row)
-  return metrics?.usageFailed || metrics?.usageDay !== channelMetrics.usageWindow.value?.window_start || typeof metrics?.usageReadAt !== 'number' ||
+  return metrics?.usageFailed || typeof metrics?.usageReadAt !== 'number' ||
     metricsReadClock.value - metrics.usageReadAt > 120_000
 }
 

@@ -11,6 +11,56 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWalletOverviewChannelMetricsProjectionMatchesFullAccounts(t *testing.T) {
+	ctx := t.Context()
+	tx := testEntTx(t)
+	client := tx.Client()
+	repo := newAccountRepositoryWithSQL(client, tx, nil)
+	create := func(name string, key any) *service.Account {
+		return mustCreateAccount(t, client, &service.Account{
+			Name: name, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": key},
+		})
+	}
+	regular := create("regular", "fixture")
+	dedicated := mustCreateAccount(t, client, &service.Account{
+		Name: "dedicated", Type: service.AccountTypeAPIKey, Concurrency: 9,
+		Extra: map[string]any{service.AccountWalletConfigExtraKey: map[string]any{"query_key_encrypted": "fixture"}},
+	})
+	child := mustCreateAccount(t, client, &service.Account{
+		Name: "child", Type: service.AccountTypeAPIKey, Credentials: regular.Credentials,
+		ParentAccountID: &regular.ID, QuotaDimension: service.QuotaDimensionSpark,
+	})
+	unsupported := mustCreateAccount(t, client, &service.Account{
+		Name: "unsupported", Platform: service.PlatformAntigravity, Type: service.AccountTypeAPIKey, Credentials: regular.Credentials,
+	})
+	deleted := create("deleted", "fixture")
+	require.NoError(t, client.Account.UpdateOneID(deleted.ID).SetDeletedAt(time.Now()).Exec(ctx))
+	legacy := create("legacy", 123)
+	invalid := create("invalid", true)
+	ids := []int64{dedicated.ID, child.ID, regular.ID, unsupported.ID, deleted.ID, invalid.ID, legacy.ID, regular.ID}
+
+	// Wrapping only the base interface exercises the legacy GetByIDs reader.
+	full := struct{ service.AccountRepository }{repo}
+	now := time.Now()
+	before, err := service.NewWalletOverviewService(full, nil, nil, nil, nil).GetChannels(ctx, now, ids, false, nil)
+	require.NoError(t, err)
+	after, err := service.NewWalletOverviewService(repo, nil, nil, nil, nil).GetChannels(ctx, now, ids, false, nil)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.Equal(t, []service.WalletOverviewChannel{
+		{AccountID: dedicated.ID, Concurrency: dedicated.Concurrency},
+		{AccountID: regular.ID, Concurrency: regular.Concurrency},
+		{AccountID: legacy.ID, Concurrency: legacy.Concurrency},
+	}, after.Channels)
+
+	rows, err := repo.GetWalletOverviewAccounts(ctx, []int64{regular.ID, deleted.ID})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, regular.ID, rows[0].ID)
+	require.Empty(t, rows[0].Name)
+	require.Empty(t, rows[0].Status)
+}
+
 func TestWalletOverviewChannelMetricsUseNativePostgresAndRedis(t *testing.T) {
 	ctx := t.Context()
 	tx := testEntTx(t)

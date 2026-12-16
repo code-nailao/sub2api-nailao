@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -11,7 +12,16 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
 
-const walletOverviewChannelBatchLimit = 100
+const (
+	walletOverviewChannelBatchLimit = 100
+	walletOverviewUsageTimeout      = 30 * time.Second
+)
+
+// Implemented by the native account repository to avoid loading proxy, group
+// and routing metadata on each poll. Other implementations can still use GetByIDs.
+type walletOverviewAccountReader interface {
+	GetWalletOverviewAccounts(context.Context, []int64) ([]*Account, error)
+}
 
 // WalletOverviewChannel is a read-only projection; it does not expose account
 // names, settings, credentials, upstream quotas, or supplier balance values.
@@ -21,11 +31,13 @@ type WalletOverviewChannel struct {
 	CurrentConcurrency *int                     `json:"current_concurrency"`
 	Usage              *usagestats.AccountStats `json:"usage"`
 	UsageError         bool                     `json:"usage_error,omitempty"`
+	UsageErrorReason   string                   `json:"usage_error_reason,omitempty"` // timeout | unavailable
 }
 
 type WalletOverviewChannels struct {
 	GeneratedAt      time.Time               `json:"generated_at"`
 	WindowStart      time.Time               `json:"window_start"`
+	NextWindowStart  time.Time               `json:"next_window_start"`
 	WindowEnd        time.Time               `json:"window_end"` // Observation time, not a second SQL filter bound.
 	Timezone         string                  `json:"timezone"`
 	Channels         []WalletOverviewChannel `json:"channels"`
@@ -57,7 +69,11 @@ func (s *WalletOverviewService) GetChannels(ctx context.Context, now time.Time, 
 		return WalletOverviewChannels{}, infraerrors.ServiceUnavailable("wallet_channels_unavailable", "Wallet channel data unavailable")
 	}
 
-	accounts, err := s.accounts.GetByIDs(ctx, ids)
+	readAccounts := s.accounts.GetByIDs
+	if reader, ok := s.accounts.(walletOverviewAccountReader); ok {
+		readAccounts = reader.GetWalletOverviewAccounts
+	}
+	accounts, err := readAccounts(ctx, ids)
 	if err != nil {
 		return WalletOverviewChannels{}, err
 	}
@@ -68,8 +84,10 @@ func (s *WalletOverviewService) GetChannels(ctx context.Context, now time.Time, 
 		}
 	}
 
+	// Compute the day boundary in the site's timezone, including DST changes.
+	start := timezone.StartOfDay(now)
 	result := WalletOverviewChannels{
-		GeneratedAt: now.UTC(), WindowStart: timezone.StartOfDay(now), WindowEnd: now.UTC(),
+		GeneratedAt: now.UTC(), WindowStart: start, NextWindowStart: start.AddDate(0, 0, 1), WindowEnd: now.UTC(),
 		Timezone: timezone.Name(), Channels: make([]WalletOverviewChannel, 0, len(ids)),
 	}
 	eligible := make([]int64, 0, len(ids))
@@ -84,13 +102,17 @@ func (s *WalletOverviewService) GetChannels(ctx context.Context, now time.Time, 
 	}
 
 	var usage map[int64]*usagestats.AccountStats
+	usageFailure := "unavailable"
 	var pendingUsage sync.WaitGroup
 	if reader, ok := s.usage.(accountWindowStatsBatchReader); includeUsage && ok {
 		pendingUsage.Go(func() {
-			usageCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			usageCtx, cancel := context.WithTimeout(ctx, walletOverviewUsageTimeout)
 			defer cancel()
 			if stats, err := reader.GetAccountWindowStatsBatch(usageCtx, eligible, result.WindowStart); err == nil {
 				usage = stats
+			} else if errors.Is(err, context.DeadlineExceeded) || errors.Is(usageCtx.Err(), context.DeadlineExceeded) {
+				// A driver can return its own cancellation error when the deadline fires.
+				usageFailure = "timeout"
 			}
 		})
 	}
@@ -105,7 +127,10 @@ func (s *WalletOverviewService) GetChannels(ctx context.Context, now time.Time, 
 		}
 		if includeUsage {
 			channel.Usage = usage[channel.AccountID]
-			channel.UsageError = channel.Usage == nil
+			if channel.Usage == nil {
+				channel.UsageError = true
+				channel.UsageErrorReason = usageFailure
+			}
 		}
 	}
 	return result, nil
