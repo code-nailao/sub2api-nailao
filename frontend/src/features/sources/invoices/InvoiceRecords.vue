@@ -2,11 +2,11 @@
 import { computed, ref, shallowRef } from 'vue'
 import { invoicesAPI, type Invoice } from '@/api/invoices'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
+import Select from '@/components/common/Select.vue'
 import Input from '@/components/common/Input.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
-import Skeleton from '@/components/common/Skeleton.vue'
+import InvoiceListState from './InvoiceListState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { formatDateTimeToMinute } from '@/utils/format'
@@ -17,6 +17,10 @@ const props = defineProps<{ admin: boolean }>()
 const { t: copyText, locale } = useInvoiceI18n()
 const app = useAppStore()
 const statuses = ['pending', 'issued', 'rejected'] as const
+const filterOptions = computed(() => [
+  { value: '', label: copyText('allRecords') },
+  ...statuses.map(value => ({ value, label: copyText(value) }))
+])
 const { page, pageSize, search, find, filter, items, total, loading, failed, ready, refresh } =
   useInvoicePage<Invoice, Invoice['status'] | ''>(props.admin ? 'pending' : '', (query, status) =>
     invoicesAPI.records({ ...query, status }, props.admin))
@@ -71,15 +75,13 @@ async function decide() {
 <template>
   <div class="iv-tools">
     <SearchInput v-model="search" :placeholder="copyText('recordSearch')" @search="find" />
-    <select v-model="filter" class="input" :aria-label="copyText('status')">
-      <option value="">{{ copyText('allRecords') }}</option>
-      <option v-for="status in statuses" :key="status" :value="status">{{ copyText(status) }}</option>
-    </select>
+    <Select v-model="filter" class="iv-filter" :options="filterOptions"
+      :searchable="false" :aria-label="copyText('status')" />
     <button class="btn btn-secondary size-9 shrink-0 p-0" :aria-label="copyText('refresh')" :disabled="loading" @click="refresh">
       <Icon name="refresh" size="sm" aria-hidden="true" />
     </button>
   </div>
-  <section class="iv-panel" :aria-label="copyText('records')" :aria-busy="loading">
+  <section class="iv-panel iv-list" :aria-label="copyText('records')" :aria-busy="loading">
     <table class="iv-table iv-records" :aria-label="copyText('records')">
       <colgroup>
         <col style="width: 26%" /><col style="width: 27%" /><col style="width: 19%" />
@@ -92,12 +94,7 @@ async function decide() {
           <th scope="col" class="iv-right">{{ copyText('actions') }}</th>
         </tr>
       </thead>
-      <tbody v-if="!ready && !failed" aria-hidden="true">
-        <tr v-for="n in 6" :key="n">
-          <td v-for="cell in 5" :key="cell"><Skeleton width="72%" height="14px" class="animate-none" /></td>
-        </tr>
-      </tbody>
-      <tbody v-else-if="!failed">
+      <tbody v-if="!failed">
         <tr v-for="row in items" :key="row.id">
           <td><strong>#{{ row.id }}</strong><small>{{ formatDateTimeToMinute(row.created_at, locale) }}</small></td>
           <td><strong :title="row.header.name">{{ row.header.name }}</strong>
@@ -113,8 +110,8 @@ async function decide() {
         </tr>
       </tbody>
     </table>
-    <EmptyState v-if="failed" :title="copyText('loadError')" :action-text="copyText('retry')" :action-icon="false" @action="refresh" />
-    <EmptyState v-else-if="ready && !items.length" :title="copyText('noRecords')" />
+    <InvoiceListState v-if="failed || !items.length" :pending="!ready" :failed="failed"
+      :title="copyText('noRecords')" @retry="refresh" />
     <Pagination v-if="total && !failed" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
   <BaseDialog :show="!!record" :title="copyText('detailTitle')" body-class="invoice-dialog" :show-close-button="!busy"

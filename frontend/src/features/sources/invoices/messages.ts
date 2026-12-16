@@ -1,16 +1,16 @@
 import { useI18n } from 'vue-i18n'
 
 const zh = {
-  orders: '可开票订单', records: '开票记录', headers: '发票抬头', admin: '发票管理', credit: '充值登记',
+  orders: '可开票订单', records: '开票记录', headers: '发票抬头', admin: '发票管理', credit: '历史入账补录',
   help: '开票说明', eligibility: '哪些订单可以开票？', combine: '如何合并开票？', progress: '如何查看进度？',
-  eligibilityText: '已完成的人民币余额充值按实收金额开票。赠送额度不参与开票，退款中、已退款或已申请的订单不可重复申请。',
+  eligibilityText: '人民币充值按实收金额开票，U 充值和管理员加款按当时到账金额减去赠送计算。赠送额度不参与开票，退款中、已退款或已申请的订单不可重复申请。',
   combineText: '同币种订单每次最多可合并 100 笔。全选仅作用于当前页，搜索和翻页会保留已选订单。',
   progressText: '在开票记录中查看处理进度、发票号码或驳回原因。申请被驳回后，可修改资料并重新选择可开票订单。',
   hint: '按实收金额开票，赠送额度不计入。', all: '全部订单', eligible: '仅可开票', available: '可开票',
   orderSearch: '搜索订单号', recordSearch: '搜索申请单号、抬头或订单号', refresh: '刷新', retry: '重试',
   loadError: '加载失败，请重试', saveError: '操作未完成，请刷新后核对状态', noOrders: '暂无符合条件的订单',
   selectAll: '全选本页同币种可开票订单', selected: '已选 {count} 笔', clear: '清空', total: '合计',
-  apply: '申请开票', orderNo: '订单号 / 时间', paid: '实收金额', bonus: '赠送额度', amount: '开票金额',
+  apply: '申请开票', orderNo: '订单号 / 时间', paid: '开票本金', bonus: '赠送额度', amount: '开票金额',
   status: '状态', pending: '待处理', issued: '已开具', rejected: '已驳回', occupied: '已申请',
   refund: '涉及退款', unpaid: '未支付', currency: '暂不支持该币种', unavailable: '不可开票', mismatch: '币种不同',
   preview: '开票预览', summary: '订单明细', submit: '确认提交', submitted: '开票申请已提交',
@@ -31,9 +31,9 @@ const zh = {
 }
 
 const en: typeof zh = {
-  orders: 'Orders', records: 'History', headers: 'Billing profiles', admin: 'Invoices', credit: 'Register credit',
+  orders: 'Orders', records: 'History', headers: 'Billing profiles', admin: 'Invoices', credit: 'Backfill prior credits',
   help: 'Invoice guide', eligibility: 'Which orders qualify?', combine: 'How do I combine orders?', progress: 'Where can I track a request?',
-  eligibilityText: 'Completed CNY balance top-ups qualify for the amount received. Bonus credit, refunds, pending refunds and duplicate requests are excluded.',
+  eligibilityText: 'CNY payments use the amount received. U and manual deposits use the original posted credit less any bonus. Bonus credit, refunds, pending refunds and duplicate requests are excluded.',
   combineText: 'Combine up to 100 orders in one currency. Select all applies to this page. Selections persist across searches and pages.',
   progressText: 'Check History for the status, invoice number or rejection reason. After rejection, correct your details and select eligible orders again.',
   hint: 'Only payments count. Bonus credit is excluded.', all: 'All orders', eligible: 'Eligible only', available: 'Eligible',

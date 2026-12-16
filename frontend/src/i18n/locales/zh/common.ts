@@ -271,7 +271,7 @@ export default {
     newInvoiceHeader: '新建发票抬头',
     editInvoiceHeader: '编辑发票抬头',
     invoiceManagement: '发票管理',
-    creditRegistration: '登记充值',
+    creditRegistration: '历史入账补录',
     myTickets: '我的工单',
     newTicket: '新建工单',
     ticketDetail: '工单详情',

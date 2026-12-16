@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { nextTick } from 'vue'
 import type { Header, Invoice, Order } from '@/api/invoices'
+import Select from '@/components/common/Select.vue'
 import InvoicesView from './InvoicesView.vue'
 import { money } from './useInvoicePage'
 
@@ -63,6 +64,21 @@ afterEach(() => {
 })
 
 describe('Invoice orders', () => {
+  it.each(['/invoices', '/invoices/records', '/invoices/headers'])('keeps a single state slot while loading %s', async path => {
+    let resolve!: (value: { data: unknown }) => void
+    client.get.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    await render(path)
+    const state = wrapper.get('.iv-list-state').element
+    expect(wrapper.get('.console-placeholder').exists()).toBe(true)
+    expect(wrapper.find('.empty-state').exists()).toBe(false)
+    expect(wrapper.find('select').exists()).toBe(false)
+    if (!path.endsWith('headers')) expect(wrapper.findComponent(Select).exists()).toBe(true)
+    resolve(path.endsWith('headers') ? { data: [] } : page([]))
+    await flushPromises()
+    expect(wrapper.get('.iv-list-state').element).toBe(state)
+    expect(wrapper.get('.empty-state').exists()).toBe(true)
+  })
+
   it('keeps control nodes and columns mounted across selection, clear and filtering', async () => {
     await render()
     expect(client.get).toHaveBeenCalledWith('/invoices/orders', {
@@ -78,7 +94,8 @@ describe('Invoice orders', () => {
     await wrapper.get('.iv-selection button').trigger('click')
     expect(wrapper.get('.iv-selection button').classes()).toContain('invisible')
     await wrapper.get('.iv-selection input').setValue(true)
-    await wrapper.get('select').setValue('all')
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'all')
+    await nextTick()
     await flushPromises()
     expect(client.get).toHaveBeenLastCalledWith('/invoices/orders', { params: { page: 1, page_size: 20, q: '' } })
     expect(wrapper.findAll('.iv-selected')).toHaveLength(2)
@@ -118,7 +135,8 @@ describe('Invoice orders', () => {
     await wrapper.get('.iv-selection input').setValue(true)
     expect(wrapper.get('.iv-sum strong').text()).toBe(money(703))
     client.get.mockResolvedValueOnce(page([{ ...order, eligible: false, reason: 'occupied' }]))
-    await wrapper.get('select').setValue('all')
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'all')
+    await nextTick()
     await flushPromises()
     expect(wrapper.get('.iv-sum strong').text()).toBe(money(transfer.paid_cents))
   })
@@ -142,9 +160,11 @@ describe('Invoice orders', () => {
     await render()
     let release!: (result: ReturnType<typeof page>) => void
     client.get.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
-    await wrapper.get('select').setValue('all')
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'all')
+    await nextTick()
     expect(wrapper.findAll('tbody tr')).toHaveLength(3)
-    await wrapper.get('select').setValue('eligible')
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'eligible')
+    await nextTick()
     await flushPromises()
     release(page([]))
     await flushPromises()
@@ -174,6 +194,21 @@ describe('Invoice orders', () => {
 })
 
 describe('Invoice profiles', () => {
+  it('opens profile dialogs over the same list without a page load, then cancels in place', async () => {
+    const router = await render('/invoices/headers')
+    const list = wrapper.get('.iv-list').element
+    await wrapper.get('.iv-tools button').trigger('click')
+    expect(wrapper.get('[role="dialog"] #invoice-name').exists()).toBe(true)
+    expect(router.currentRoute.value.path).toBe('/invoices/headers')
+    await wrapper.get('[role="dialog"] form .btn-secondary').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await wrapper.get('.iv-header-row .btn-secondary').trigger('click')
+    expect(wrapper.get('[role="dialog"] #invoice-name').element).toHaveProperty('value', header.name)
+    expect(wrapper.get('.iv-list').element).toBe(list)
+    expect(client.get).toHaveBeenCalledTimes(1)
+    expect(client.post).not.toHaveBeenCalled()
+  })
+
   it('uses the path for new and edit, clears company-only data and submits a full header', async () => {
     const router = await render('/invoices/headers/new')
     expect(wrapper.get('#invoice-tax').exists()).toBe(true)

@@ -112,7 +112,7 @@ const memo = computed(() => {
   ].join(' · ')
 })
 
-function money(value: number | null | undefined, currency = 'USD') {
+function money(value: number | null | undefined, currency = 'CNY') {
   return value == null ? '—' : currency + ' ' + formatCents(value)
 }
 
@@ -182,7 +182,7 @@ async function submit() {
                 />
               </label>
               <label class="min-w-0">
-                <span class="input-label">{{ copyText('principal') }}<span class="muted"> · USD</span></span>
+                <span class="input-label">{{ copyText('principal') }}<span class="muted"> · CNY</span></span>
                 <input
                   v-model="principal" class="input tabular-nums" name="principal" inputmode="decimal" autocomplete="off"
                   :disabled="locked || gift" :aria-invalid="!!principal && amounts.total == null" @blur="principal = normalize(principal)"
@@ -215,7 +215,7 @@ async function submit() {
             </div>
             <div>
               <dt>{{ copyText('invoice') }}</dt>
-              <dd>{{ source === 'transfer' ? received : copyText(gift ? 'noGift' : 'noU') }}</dd>
+              <dd>{{ gift ? copyText('noGift') : source === 'transfer' ? received : money(amounts.principal) }}</dd>
             </div>
           </dl>
           <div class="flex items-center justify-between gap-2">

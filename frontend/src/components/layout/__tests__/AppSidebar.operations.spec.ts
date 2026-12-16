@@ -363,6 +363,24 @@ describe('sidebar artwork', () => {
     expect(wrapper.get('[role=listbox] svg path').attributes('d')).toBe(canvas)
   })
 
+  it('uses the original link icon for intelligence tests unless the menu supplies artwork', async () => {
+    state.auth.isAdmin = false
+    state.route.path = '/custom/intelligence'
+    state.app.cachedPublicSettings.custom_menu_items = [
+      { id: 'intelligence', label: '智商在线', url: window.location.origin + '/intelligence-tests', visibility: 'user', icon_svg: '', sort_order: 0 },
+    ]
+    render()
+    expect(wrapper.get('.sidebar-link-active icon-stub').attributes('name')).toBe('link')
+    await openSearch()
+    await wrapper.get('[role=combobox]').setValue('智商在线')
+    expect(wrapper.get('[role=option] icon-stub').attributes('name')).toBe('link')
+
+    state.app.cachedPublicSettings.custom_menu_items[0].icon_svg = '<svg><circle r="8"/></svg>'
+    await nextTick()
+    expect(wrapper.get('.sidebar-link-active circle').attributes('r')).toBe('8')
+    expect(wrapper.get('[role=option] circle').attributes('r')).toBe('8')
+  })
+
   it('gives the configured icon priority and keeps the link fallback for unrelated sites', () => {
     state.auth.isAdmin = false
     state.auth.isSimpleMode = false

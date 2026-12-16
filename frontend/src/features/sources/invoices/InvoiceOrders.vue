@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { invoicesAPI, type Order } from '@/api/invoices'
-import EmptyState from '@/components/common/EmptyState.vue'
+import Select from '@/components/common/Select.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
-import Skeleton from '@/components/common/Skeleton.vue'
+import InvoiceListState from './InvoiceListState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { formatDateTimeToMinute } from '@/utils/format'
@@ -15,6 +15,10 @@ import { money, useInvoicePage } from './useInvoicePage'
 const app = useAppStore()
 const maxOrders = 100
 const { t: copyText, locale } = useInvoiceI18n()
+const filterOptions = computed(() => [
+  { value: 'eligible', label: copyText('eligible') },
+  { value: 'all', label: copyText('all') }
+])
 const { page, pageSize, search, find, filter, items, total, loading, failed, ready, refresh } =
   useInvoicePage('eligible' as 'eligible' | 'all', (query, scope) =>
     invoicesAPI.orders(scope === 'eligible' ? { ...query, eligible: true } : query))
@@ -72,16 +76,14 @@ function submitted() {
 <template>
   <div class="iv-tools">
     <SearchInput v-model="search" :placeholder="copyText('orderSearch')" @search="find" />
-    <select v-model="filter" class="input" :aria-label="copyText('status')">
-      <option value="eligible">{{ copyText('eligible') }}</option>
-      <option value="all">{{ copyText('all') }}</option>
-    </select>
+    <Select v-model="filter" class="iv-filter" :options="filterOptions"
+      :searchable="false" :aria-label="copyText('status')" />
     <button class="btn btn-secondary size-9 shrink-0 p-0" :disabled="loading" :aria-label="copyText('refresh')" @click="refresh">
       <Icon name="refresh" size="sm" aria-hidden="true" />
     </button>
     <p class="iv-hint">{{ copyText('hint') }}</p>
   </div>
-  <section class="iv-panel" :aria-label="copyText('orders')" :aria-busy="loading">
+  <section class="iv-panel iv-list" :aria-label="copyText('orders')" :aria-busy="loading">
     <div class="iv-batch">
       <div class="iv-selection">
         <input type="checkbox" :aria-label="copyText('selectAll')" :checked="all" :indeterminate="checked > 0 && !all"
@@ -107,16 +109,11 @@ function submitted() {
       <thead>
         <tr>
           <th scope="col"></th><th scope="col">{{ copyText('orderNo') }}</th>
-          <th scope="col" class="iv-right">{{ copyText('bonus') }} · USD</th>
+          <th scope="col" class="iv-right">{{ copyText('bonus') }} · CNY</th>
           <th scope="col" class="iv-right">{{ copyText('paid') }}</th><th scope="col">{{ copyText('status') }}</th>
         </tr>
       </thead>
-      <tbody v-if="!ready && !failed" aria-hidden="true">
-        <tr v-for="n in 6" :key="n">
-          <td v-for="cell in 5" :key="cell"><Skeleton width="72%" height="14px" class="animate-none" /></td>
-        </tr>
-      </tbody>
-      <tbody v-else-if="!failed">
+      <tbody v-if="!failed">
         <tr v-for="order in items" :key="order.id" :class="{ 'iv-selected': selected.has(order.id), 'iv-selectable': !blocked(order) }"
           @click="toggle(order)">
           <td>
@@ -128,7 +125,7 @@ function submitted() {
             <small>{{ formatDateTimeToMinute(order.created_at, locale) }}</small>
           </td>
           <td class="iv-right text-muted">
-            <template v-if="order.bonus > 0"><span class="iv-mobile">{{ copyText('bonus') }} · </span>{{ order.bonus.toFixed(2) }}<span class="iv-mobile"> USD</span></template>
+            <template v-if="order.bonus > 0"><span class="iv-mobile">{{ copyText('bonus') }} · </span>{{ order.bonus.toFixed(2) }}<span class="iv-mobile"> CNY</span></template>
             <span v-else aria-label="0">—</span>
           </td>
           <td class="iv-right"><strong>{{ money(order.paid_cents, order.currency) }}</strong></td>
@@ -140,8 +137,8 @@ function submitted() {
         </tr>
       </tbody>
     </table>
-    <EmptyState v-if="failed" :title="copyText('loadError')" :action-text="copyText('retry')" :action-icon="false" @action="refresh" />
-    <EmptyState v-else-if="ready && !items.length" :title="copyText('noOrders')" />
+    <InvoiceListState v-if="failed || !items.length" :pending="!ready" :failed="failed"
+      :title="copyText('noOrders')" @retry="refresh" />
     <Pagination v-if="total && !failed" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
   <InvoicePreview v-model:show="preview" :orders="orders" :sum="sum" @submitted="submitted" />

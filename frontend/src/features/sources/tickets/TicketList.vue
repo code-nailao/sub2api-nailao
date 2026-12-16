@@ -1,33 +1,72 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { categories, scopes, statuses, ticketsAPI, type TicketPage, type TicketQuery, type TicketScope } from '@/api/tickets'
+import { scopes, statuses, ticketsAPI, type Ticket, type TicketPage, type TicketQuery, type TicketScope } from '@/api/tickets'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
-import Skeleton from '@/components/common/Skeleton.vue'
+import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTimeToMinute } from '@/utils/format'
+import TicketNew from './TicketNew.vue'
 import { useTicketText } from './ticketText'
 
-const props = defineProps<{ admin: boolean; base: string }>()
+const props = defineProps<{ admin: boolean; base: string; newLink: boolean }>()
+const emit = defineEmits<{ select: [ticket: Ticket]; created: [ticket: Ticket]; closeNew: [] }>()
 const api = ticketsAPI(props.admin)
 const app = useAppStore()
 const auth = useAuthStore()
-const { text, locale, statusLabel } = useTicketText()
+const { text, locale, statusLabel, categoryOptions, categoryLabel, quotaLabel } = useTicketText()
 const initial: TicketQuery = { page: 1, page_size: 20, category: '', status: '', q: '', scope: 'all' }
 const query = reactive({ ...initial })
+const filterOptions = computed(() => [{ value: '', label: text.value.allCategories }, ...categoryOptions.value])
+const selectedView = computed(() => query.status === 'closed' ? 'closed' : query.scope)
+const statusOptions = computed(() => [
+  { value: '', label: text.value.allStatuses },
+  ...statuses.map(value => ({
+    value, label: statusLabel(value, props.admin), disabled: value === 'closed' && query.scope !== 'all'
+  }))
+])
 const search = ref('')
 const result = ref<TicketPage>()
 const loading = ref(false)
 const failed = ref(false)
 const reading = ref(false)
+const creating = ref(props.newLink)
+const denied = ref(false)
+const quota = computed(() => props.admin || denied.value ? undefined : result.value?.quota)
+const atLimit = computed(() => {
+  const current = quota.value
+  return denied.value || (!!current && current.limit > 0 && current.used >= current.limit)
+})
 const filtered = computed(() => query.category || query.status || query.q || query.scope !== 'all')
 const unread = computed(() => result.value?.items.filter(item => item.unread) ?? [])
 let request: AbortController | undefined
 let active = false
+let resetTimer: ReturnType<typeof setTimeout> | undefined
+
+function scheduleReset() {
+  clearTimeout(resetTimer)
+  if (!quota.value) return
+  const delay = Date.parse(quota.value.resets_at) - Date.now()
+  if (delay > 0) resetTimer = setTimeout(refreshQuota, Math.min(delay, 86_400_000))
+}
+
+function refreshQuota() {
+  void load(true)
+}
+
+function limitReached() {
+  denied.value = true
+  refreshQuota()
+}
+
+function closeNew() {
+  creating.value = false
+  if (props.newLink) emit('closeNew')
+}
 
 function selectScope(scope: TicketScope | 'closed') {
   if (scope === 'closed') {
@@ -48,7 +87,7 @@ function reset() {
   Object.assign(query, initial)
 }
 
-async function load() {
+async function load(keepPage = false) {
   if (!active) return
   request?.abort()
   request = new AbortController()
@@ -60,9 +99,15 @@ async function load() {
     if (signal.aborted) return
     const last = Math.max(1, Math.ceil(page.total / query.page_size))
     if (query.page > last) query.page = last
-    else result.value = page
+    else {
+      result.value = page
+      if (page.quota) denied.value = false
+      scheduleReset()
+    }
   } catch {
-    if (!signal.aborted) failed.value = true
+    if (signal.aborted) return
+    if (keepPage && result.value) app.showWarning(text.value.quotaUnavailable)
+    else failed.value = true
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -79,13 +124,17 @@ async function markPage() {
 }
 
 watch(() => [query.status, query.category, query.scope, query.q], () => { query.page = 1 }, { flush: 'sync' })
-watch(query, load)
+watch(query, () => load())
+watch(() => props.newLink, value => { creating.value = value })
 onActivated(() => {
   active = true
+  creating.value = props.newLink
   void load()
 })
 function leave() {
   active = false
+  creating.value = false
+  clearTimeout(resetTimer)
   request?.abort()
 }
 onDeactivated(leave)
@@ -103,63 +152,56 @@ onBeforeUnmount(leave)
         >
           <Icon name="checkCircle" size="md" /><span class="ticket-read-label">{{ text.readPage }}</span>
         </button>
-        <RouterLink v-if="!admin" class="btn btn-primary" to="/tickets/new">
+        <button v-if="!admin" type="button" class="btn btn-primary" aria-haspopup="dialog" @click="creating = true">
           <Icon name="plus" size="sm" />{{ text.create }}
-        </RouterLink>
+        </button>
       </div>
+    </div>
+    <div v-if="!admin" class="ticket-quota" aria-live="polite">
+      <span v-if="quota" class="tabular-nums" :title="quota.limit ? text.quotaReset : undefined">{{ quotaLabel(quota) }}</span>
+      <span v-if="atLimit">{{ text.limitHint }}</span>
     </div>
     <div class="ticket-tabs" role="group" :aria-label="text.views">
       <template v-if="admin">
-        <button v-for="scope in scopes" :key="scope"
-          :aria-pressed="query.scope === scope && query.status !== 'closed'" @click="selectScope(scope)"
-        >
+        <button v-for="scope in scopes" :key="scope" :aria-pressed="selectedView === scope" @click="selectScope(scope)">
           {{ text.scopes[scope] }}
         </button>
-        <button :aria-pressed="query.status === 'closed'" @click="selectScope('closed')">
+        <button :aria-pressed="selectedView === 'closed'" @click="selectScope('closed')">
           {{ text.statuses.closed }}
         </button>
       </template>
       <template v-else>
-        <button :aria-pressed="!query.status" @click="query.status = ''">{{ text.all }}</button>
-        <button v-for="status in statuses" :key="status" :aria-pressed="query.status === status" @click="query.status = status">
-          {{ text.statuses[status] }}
+        <button
+          v-for="(label, scope) in text.userViews" :key="scope"
+          :aria-pressed="selectedView === scope" @click="selectScope(scope)"
+        >
+          {{ label }}<span class="ticket-count tabular-nums">{{ result?.counts?.[scope] }}</span>
         </button>
       </template>
     </div>
     <div class="ticket-filters">
-      <SearchInput v-model="search" :placeholder="text.search" @search="searchTickets" />
-      <select v-model="query.category" class="input" name="category" :aria-label="text.category">
-        <option value="">{{ text.allCategories }}</option>
-        <option v-for="item in categories" :key="item" :value="item">{{ text.categories[item] }}</option>
-      </select>
-      <select v-if="admin" v-model="query.status" class="input" name="status" :aria-label="text.status">
-        <option value="">{{ text.allStatuses }}</option>
-        <option v-for="item in statuses" :key="item" :value="item" :disabled="item === 'closed' && query.scope !== 'all'">
-          {{ statusLabel(item, admin) }}
-        </option>
-      </select>
-      <button class="btn btn-secondary btn-icon" :aria-label="text.refresh" :title="text.refresh" :disabled="loading" @click="load">
+      <SearchInput v-model="search" class="ticket-search" :placeholder="text.search" @search="searchTickets" />
+      <Select
+        v-model="query.category" class="ticket-filter" :aria-label="text.category"
+        :options="filterOptions" :searchable="false"
+      />
+      <Select
+        v-if="admin" v-model="query.status" class="ticket-filter" :aria-label="text.status"
+        :options="statusOptions" :searchable="false"
+      />
+      <button class="btn btn-secondary btn-icon" :aria-label="text.refresh" :title="text.refresh" :disabled="loading" @click="load()">
         <Icon name="refresh" size="md" />
       </button>
     </div>
 
-    <div class="card overflow-hidden" :aria-busy="loading">
+    <div class="card ticket-list-panel overflow-hidden" :aria-busy="loading">
       <div class="ticket-row ticket-cols" aria-hidden="true">
         <span>{{ text.id }}</span><span>{{ text.subject }}</span><span class="ticket-kind">{{ text.category }}</span>
         <span>{{ text.status }}</span><span v-if="admin" class="ticket-owner">{{ text.owner }}</span>
         <span class="text-right">{{ text.updated }}</span><span />
       </div>
-      <EmptyState v-if="failed" :title="text.loadFailed" :action-icon="false" :action-text="text.retry" @action="load" />
-      <template v-else-if="!result">
-        <div v-for="n in 6" :key="n" class="ticket-row ticket-entry" aria-hidden="true">
-          <Skeleton height="12px" width="75%" class="ticket-number" />
-          <Skeleton height="14px" width="70%" class="ticket-subject" />
-          <Skeleton height="12px" class="ticket-kind" />
-          <Skeleton height="12px" width="65%" class="ticket-state" />
-          <Skeleton v-if="admin" height="12px" class="ticket-owner" />
-          <Skeleton height="12px" class="ticket-time" />
-        </div>
-      </template>
+      <EmptyState v-if="failed" :title="text.loadFailed" :action-icon="false" :action-text="text.retry" @action="load()" />
+      <p v-else-if="!result" class="console-placeholder ticket-loading" role="status">{{ text.loading }}</p>
       <EmptyState
         v-else-if="!result.items.length" :title="filtered ? text.noMatch : text.empty"
         :action-text="filtered ? text.reset : undefined" :action-icon="false" @action="reset"
@@ -168,14 +210,15 @@ onBeforeUnmount(leave)
         <RouterLink
           v-for="item in result.items" :key="item.id" :to="base + '/' + item.id"
           class="ticket-row ticket-entry" :class="{ 'ticket-unread': item.unread }"
+          @click="emit('select', item)"
         >
           <span class="ticket-number">
             <span v-if="item.unread" class="sr-only">{{ text.unread }}</span>
             <span class="ticket-id truncate">#{{ item.id }}</span>
-            <span class="ticket-mobile-kind truncate">{{ text.categories[item.category] }}</span>
+            <span class="ticket-mobile-kind truncate">{{ categoryLabel(item.category) }}</span>
           </span>
           <span class="ticket-subject truncate" :title="item.title">{{ item.title }}</span>
-          <span class="ticket-kind truncate">{{ text.categories[item.category] }}</span>
+          <span class="ticket-kind truncate">{{ categoryLabel(item.category) }}</span>
           <span class="ticket-state" :data-status="item.status">{{ statusLabel(item.status, admin) }}</span>
           <span v-if="admin" class="ticket-owner truncate">
             {{ !item.assignee_id ? text.scopes.unassigned : item.assignee_id === auth.user?.id ? text.me : '#' + item.assignee_id }}
@@ -189,5 +232,9 @@ onBeforeUnmount(leave)
         />
       </template>
     </div>
+    <TicketNew
+      v-if="!admin" :show="creating" :quota="quota" :at-limit="atLimit" :refreshing="loading"
+      @close="closeNew" @created="emit('created', $event)" @refresh="refreshQuota" @limit="limitReached"
+    />
   </section>
 </template>

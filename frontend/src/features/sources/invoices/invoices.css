@@ -7,11 +7,6 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
   font-size: 14px;
   color: var(--ui-text);
 }
-.modal-content:has(.invoice-dialog) {
-  transform: none;
-  transition: none;
-  opacity: 1;
-}
 .invoice-dialog { scrollbar-gutter: stable; }
 :is(.invoice-workspace, .invoice-dialog) input:is([type="checkbox"], [type="radio"]) {
   display: block;
@@ -45,9 +40,9 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
 .iv-nav a:hover { color: var(--ui-text-highlighted); }
 .iv-nav a.active { color: var(--ui-text-highlighted); border-color: var(--ui-primary); }
 .iv-nav button, .iv-hint { font-size: 13px; }
-.iv-tools { margin-bottom: 14px; }
+.iv-tools { min-height: var(--su-control-height); margin-bottom: 14px; }
 .iv-tools > div:first-child { max-width: 290px; min-width: 0; }
-.iv-tools select.input { width: 138px; flex: none; height: var(--su-control-height); }
+.iv-tools .iv-filter { width: 138px; flex: none; height: var(--su-control-height); }
 .iv-hint { margin-left: auto; color: var(--ui-text-muted); white-space: nowrap; }
 .iv-panel {
   background: var(--ui-bg);
@@ -55,6 +50,21 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
   border-radius: var(--su-panel-radius);
   overflow: clip;
 }
+/* One stable list surface. Anchor the shared state below the tallest toolbar,
+   irrespective of whether the active tab has a batch row or table heading. */
+.iv-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 330px;
+}
+.iv-list-state {
+  display: grid;
+  place-items: center;
+  margin-top: auto;
+  min-height: 228px;
+}
+.iv-list > :last-child:not(.iv-table, .iv-list-state, .iv-header-row) { margin-top: auto; }
+.iv-list > .iv-header-row { flex-shrink: 0; }
 .iv-header-row { padding: 16px 20px; }
 .iv-header-row + .iv-header-row { border-top: 1px solid var(--ui-border); }
 .iv-choice {
@@ -148,7 +158,7 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
 @container invoices (max-width: 860px) {
   .iv-tools { flex-wrap: wrap; }
   .iv-tools > div:first-child { flex: 1; max-width: none; }
-  .iv-hint { width: 100%; font-size: 12px; }
+  .iv-hint { display: none; }
 }
 @container invoices (max-width: 700px) {
   .iv-table, .iv-table tbody { display: block; }
@@ -193,10 +203,12 @@ html:has(.invoice-workspace) { scrollbar-gutter: stable; }
 @container invoices (max-width: 540px) {
   .iv-nav { margin-bottom: 14px; font-size: 13px; }
   .iv-nav button span { display: none; }
+  .iv-tools > p:first-child { min-width: 0; flex: 1; font-size: 12px; line-height: 17px; }
   .iv-header-row { flex-direction: column; align-items: stretch; padding: 14px; }
   .iv-header-row > div:last-child { justify-content: flex-end; }
   .iv-tools { gap: 8px; }
-  .iv-tools select.input { width: 112px; padding-inline: 6px; font-size: 13px; }
+  .iv-tools .select-trigger { padding-inline: 8px; font-size: 13px; }
+  .iv-tools .iv-filter { width: 112px; }
   .iv-batch { height: 94px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 28px 36px; padding-block: 10px; gap: 8px; }
   .iv-selection { grid-template-columns: 16px minmax(0, 1fr) auto; }
   .iv-sum { gap: 8px; }

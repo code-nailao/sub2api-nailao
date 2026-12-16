@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,18 +19,33 @@ func (h *Handler) create(c *gin.Context, a actor, _ int64) (any, error) {
 		return nil, errInvalid
 	}
 	req.Title, req.Body = strings.TrimSpace(req.Title), strings.TrimSpace(req.Body)
+	req.Category = canonicalCategory(req.Category)
 	if !validCategory(req.Category) || !validText(req.Title, 60) || !validText(req.Body, 2000) {
 		return nil, errInvalid
 	}
 	ctx := c.Request.Context()
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Take a fresh snapshot after waiting for any previous create by this user.
+	// CURRENT_TIMESTAMP would still refer to the transaction start before the lock.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(
+		hashtextextended('sources_tickets:' || $1::text, 0))`, a.id); err != nil {
+		return nil, err
+	}
+	var quota ticketQuota
+	var createdAt time.Time
+	if err := quota.scan(tx.QueryRowContext(ctx, "SELECT statement_timestamp(), "+quotaFields, a.id), &createdAt); err != nil {
+		return nil, err
+	}
+	if quota.Limit > 0 && quota.Used >= quota.Limit {
+		return nil, errDailyLimit
+	}
 	var t ticket
-	err = t.scan(tx.QueryRowContext(ctx, `INSERT INTO sources_tickets (user_id, title, category)
-		VALUES ($1, $2, $3) RETURNING `+ticketFields+", user_unread", a.id, req.Title, req.Category))
+	err = t.scan(tx.QueryRowContext(ctx, `INSERT INTO sources_tickets (user_id, title, category, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $4) RETURNING `+ticketFields+", user_unread", a.id, req.Title, req.Category, createdAt))
 	if err != nil {
 		return nil, err
 	}

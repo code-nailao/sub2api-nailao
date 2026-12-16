@@ -271,7 +271,7 @@ export default {
     newInvoiceHeader: 'New Billing Profile',
     editInvoiceHeader: 'Edit Billing Profile',
     invoiceManagement: 'Invoice Management',
-    creditRegistration: 'Register Credit',
+    creditRegistration: 'Backfill prior credits',
     myTickets: 'My Tickets',
     newTicket: 'New Ticket',
     ticketDetail: 'Ticket Details',

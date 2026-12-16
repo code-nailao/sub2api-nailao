@@ -286,7 +286,7 @@ const MCPIcon = {
 const customIcons = {
   studio: StudioIcon,
   canvas: CanvasIcon,
-  intelligence: consoleIcon('brain'),
+  intelligence: null,
   welfare: consoleIcon('trophy'),
   vouchers: navIcon('i-lucide-store'),
   other: null,

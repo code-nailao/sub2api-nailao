@@ -713,6 +713,7 @@ func TestAPIContracts(t *testing.T) {
 					service.SettingKeyTableDefaultPageSize: "20",
 					service.SettingKeyTablePageSizeOptions: "[10,20,50,100]",
 					service.SettingKeyConsoleCornerRadius:  "0",
+					service.SettingKeyTicketDailyLimit:     "0",
 
 					service.SettingKeyKeyRecommendedEnabled:  "false",
 					service.SettingKeyKeyRecommendedGroupIDs: "4,2",
@@ -1048,6 +1049,7 @@ func TestAPIContracts(t *testing.T) {
 					"key_recommended_label": "Starter picks",
 					"billing_menu_order": ["purchase", "vouchers", "redeem", "orders"],
 					"console_corner_radius": 0,
+					"ticket_daily_limit": 0,
 					"console_theme_color": "ink",
 					"console_theme_neutral": "graphite",
 					"console_theme_mode": "dark",
@@ -1386,6 +1388,7 @@ func TestAPIContracts(t *testing.T) {
 					"key_recommended_label": "",
 					"billing_menu_order": ["purchase", "vouchers", "redeem", "orders"],
 					"console_corner_radius": 8,
+					"ticket_daily_limit": 1,
 					"console_theme_color": "tide-blue",
 					"console_theme_neutral": "auto",
 					"console_theme_mode": "system",

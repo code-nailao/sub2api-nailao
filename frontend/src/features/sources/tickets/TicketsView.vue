@@ -1,19 +1,36 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, shallowRef, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import type { Ticket } from '@/api/tickets'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import TicketList from './TicketList.vue'
-import TicketNew from './TicketNew.vue'
 import TicketThread from './TicketThread.vue'
 import { useTicketText } from './ticketText'
 import './tickets.css'
 
 const route = useRoute()
+const router = useRouter()
 const { text } = useTicketText()
 const path = computed(() => route.path.replace(/\/$/, ''))
 const admin = computed(() => path.value.startsWith('/admin/'))
 const base = computed(() => admin.value ? '/admin/tickets' : '/tickets')
+const newLink = computed(() => path.value === '/tickets/new')
+const onList = computed(() => path.value === base.value || newLink.value)
+const preview = shallowRef<Ticket>()
+watch(base, () => { preview.value = undefined })
+
+function closeNew() {
+  if (newLink.value) void router.replace({ path: base.value, query: route.query, hash: route.hash })
+}
+
+function openCreated(ticket: Ticket) {
+  preview.value = ticket
+  const target = `/tickets/${ticket.id}`
+  if (newLink.value) void router.replace(target)
+  else void router.push(target)
+}
+
 const id = computed(() => {
   const value = route.params.id
   return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
@@ -25,9 +42,12 @@ const id = computed(() => {
   <AppLayout>
     <div class="tickets">
       <KeepAlive :key="base">
-        <TicketList v-if="path === base" :admin="admin" :base="base" />
+        <TicketList
+          v-if="onList" :admin="admin" :base="base" :new-link="newLink"
+          @select="preview = $event" @close-new="closeNew" @created="openCreated"
+        />
       </KeepAlive>
-      <template v-if="path !== base">
+      <template v-if="!onList">
         <div class="mb-4 flex items-center gap-2 text-[13px] text-muted">
           <RouterLink :to="base" class="inline-flex items-center gap-2 hover:text-highlighted">
             <Icon name="arrowLeft" size="sm" aria-hidden="true" />
@@ -35,8 +55,7 @@ const id = computed(() => {
           </RouterLink>
           <span v-if="id" class="font-mono">/ #{{ id }}</span>
         </div>
-        <TicketNew v-if="path === '/tickets/new'" />
-        <TicketThread v-else-if="id" :key="base + id" :admin="admin" :id="id" />
+        <TicketThread v-if="id" :key="base + id" :admin="admin" :id="id" :preview="preview?.id === id ? preview : undefined" />
         <p v-else role="alert">{{ text.invalid }}</p>
       </template>
     </div>
