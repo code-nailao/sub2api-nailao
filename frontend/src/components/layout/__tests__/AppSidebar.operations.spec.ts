@@ -70,6 +70,7 @@ beforeEach(() => {
   state.app.cachedPublicSettings.plugin_management_enabled = false
   state.app.cachedPublicSettings.user_sidebar_order = {}
   state.admin.adminSidebarOrder = {}
+  state.admin.customMenuItems = customMenuItems
   state.app.sidebarCollapsed = false
   state.app.mobileOpen = false
   state.admin.paymentEnabled = false
@@ -354,7 +355,10 @@ describe('sidebar artwork', () => {
     expect(link('/monitor').get('path').attributes('d')).toMatch(/^M9\.348 14\.651/)
     const studio = link('/custom/studio').get('path').attributes('d')
     const canvas = link('/custom/canvas').get('path').attributes('d')
-    expect(studio).not.toBe(canvas)
+    expect(studio).toMatch(/^M12 4H6a2/)
+    expect(link('/custom/studio').findAll('circle')).toHaveLength(1)
+    expect(canvas).toMatch(/^M32 8L58 54/)
+    expect(link('/custom/canvas').get('svg').attributes('viewBox')).toBe('0 0 64 64')
     state.app.sidebarCollapsed = true
     await nextTick()
     expect(link('/custom/studio').get('path').attributes('d')).toBe(studio)
@@ -363,22 +367,72 @@ describe('sidebar artwork', () => {
     expect(wrapper.get('[role=listbox] svg path').attributes('d')).toBe(canvas)
   })
 
-  it('uses the original link icon for intelligence tests unless the menu supplies artwork', async () => {
+  it('keeps the circuit icon for intelligence in the rail and search unless the site supplies artwork', async () => {
     state.auth.isAdmin = false
     state.route.path = '/custom/intelligence'
     state.app.cachedPublicSettings.custom_menu_items = [
       { id: 'intelligence', label: '智商在线', url: window.location.origin + '/intelligence-tests', visibility: 'user', icon_svg: '', sort_order: 0 },
     ]
     render()
-    expect(wrapper.get('.sidebar-link-active icon-stub').attributes('name')).toBe('link')
+    const glyph = wrapper.get('.sidebar-link-active svg')
+    expect(glyph.attributes('stroke')).toBe('currentColor')
+    expect(glyph.attributes('stroke-width')).toBe('1.7')
+    expect(glyph.findAll('circle')).toHaveLength(3)
+    const outline = glyph.get('path').attributes('d')
+    expect(outline).toMatch(/^M12 5a3 3 0 0 0-5\.7/)
+    state.app.sidebarCollapsed = true
+    await nextTick()
+    expect(wrapper.get('.sidebar-link-active path').attributes('d')).toBe(outline)
     await openSearch()
     await wrapper.get('[role=combobox]').setValue('智商在线')
-    expect(wrapper.get('[role=option] icon-stub').attributes('name')).toBe('link')
+    expect(wrapper.get('[role=option] svg path').attributes('d')).toBe(outline)
 
     state.app.cachedPublicSettings.custom_menu_items[0].icon_svg = '<svg><circle r="8"/></svg>'
     await nextTick()
     expect(wrapper.get('.sidebar-link-active circle').attributes('r')).toBe('8')
     expect(wrapper.get('[role=option] circle').attributes('r')).toBe('8')
+  })
+
+  it('matches extension artwork by destination while unrelated links keep the generic fallback', () => {
+    state.auth.isSimpleMode = false
+    state.app.cachedPublicSettings.custom_menu_items = [
+      { ...customMenuItems[0], id: 'gifts', label: 'Gifts', url: 'https://example.org/me/main-entry' },
+      { ...customMenuItems[0], id: 'shop', label: '兑换码购买', url: 'https://example.org/shop' },
+      { ...customMenuItems[0], id: 'external', label: 'External', url: 'https://example.org/intelligence-tests' },
+    ]
+    state.admin.customMenuItems = [
+      { ...customMenuItems[1], id: 'editor', label: 'Editor', url: window.location.origin + '/admin/home?lang=zh' },
+      { ...customMenuItems[1], id: 'other', label: 'Other', url: 'https://example.org/admin/home' },
+    ]
+    render()
+    expect(wrapper.get('[aria-label="Gifts"] path').attributes('d')).toMatch(/^M4 5h16/)
+    expect(wrapper.get('[aria-label="兑换码购买"] path').attributes('d')).toMatch(/^M3 9l1\.5-5/)
+    expect(wrapper.get('[aria-label="Editor"] icon-stub').attributes('name')).toBe('home')
+    for (const name of ['External', 'Other']) {
+      expect(wrapper.get(`[aria-label="${name}"] icon-stub`).attributes('name')).toBe('link')
+    }
+  })
+
+  it('reuses the established artwork on admin entries and nested links', async () => {
+    state.auth.isSimpleMode = false
+    state.admin.paymentEnabled = true
+    state.app.cachedPublicSettings.model_plaza_enabled = true
+    render()
+    const link = (path: string) => wrapper.findAllComponents(RouterLinkStub).find(item => item.props('to') === path)!
+    for (const button of wrapper.findAll('button[aria-expanded="false"].sidebar-link')) await button.trigger('click')
+    const sameAs = (a: string, b: string) => expect(link(a).get('path').attributes('d')).toBe(link(b).get('path').attributes('d'))
+    sameAs('/admin/users', '/affiliate')
+    sameAs('/admin/channels/pricing', '/model-plaza?embedded=1')
+    sameAs('/admin/channels/monitor', '/monitor')
+    sameAs('/admin/affiliates/invites', '/affiliate')
+    sameAs('/admin/affiliates/rebates', '/admin/orders')
+    for (const path of ['/admin/orders/dashboard', '/admin/usage']) {
+      expect(link(path).get('icon-stub').attributes('name')).toBe('chart')
+    }
+    for (const path of ['/admin/subscriptions', '/admin/orders/plans', '/admin/affiliates/transfers']) {
+      expect(link(path).get('icon-stub').attributes('name')).toBe('creditCard')
+    }
+    expect(link('/admin/promo-codes').get('icon-stub').attributes('name')).toBe('gift')
   })
 
   it('gives the configured icon priority and keeps the link fallback for unrelated sites', () => {
