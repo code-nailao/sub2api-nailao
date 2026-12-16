@@ -21,7 +21,7 @@ const zh = {
   titleHint: '用一句话概括问题，至少 3 个字', bodyHint: '请描述操作步骤、实际现象和预期结果，至少 8 个字',
   apiHint: '请描述调用方式、报错信息和预期结果，至少 8 个字',
   billingHint: '请说明遇到问题的操作和订单状态，至少 8 个字',
-  optional: '选填', serviceStatus: '查看服务状态', statusHint: '遇到超时或 5xx 错误？可先查看服务状态',
+  optional: '选填', serviceStatus: '本站渠道状态', statusHint: '遇到超时或 5xx 错误？可先查看服务状态。',
   fields: {
     contact: '联系方式', occurred_at: '发生时间', model: '模型', request_id: '请求 ID', error_code: '错误码', order_no: '订单号'
   },
@@ -64,7 +64,7 @@ const en: typeof zh = {
   titleHint: 'Brief summary (3+ characters)', bodyHint: 'Describe the steps, what happened and what you expected (at least 8 characters).',
   apiHint: 'Describe your API call, the error and what you expected (at least 8 characters).',
   billingHint: 'Describe what you tried and the current order status (at least 8 characters).',
-  optional: 'Optional', serviceStatus: 'View service status', statusHint: 'Check for service issues if you see timeouts or 5xx errors',
+  optional: 'Optional', serviceStatus: 'Channel status', statusHint: 'Timeout or 5xx error? Check service status first.',
   fields: {
     contact: 'Contact', occurred_at: 'Occurred at', model: 'Model', request_id: 'Request ID', error_code: 'Error code', order_no: 'Order number'
   },

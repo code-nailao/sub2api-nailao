@@ -44,17 +44,20 @@
               </span>
             </div>
           </div>
-          <button
-            class="btn btn-secondary btn-icon size-8 shrink-0 p-0 text-gray-500 dark:text-gray-400"
-            type="button"
-            :title="t('common.refresh')"
-            :aria-label="t('common.refresh')"
-            :aria-busy="loading || refreshing"
-            :disabled="loading || refreshing"
-            @click="reload(false)"
-          >
-            <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': loading || refreshing }" aria-hidden="true" />
-          </button>
+          <div class="flex shrink-0 items-center gap-2">
+            <OfficialStatus monitor @update="updateOfficial" />
+            <button
+              class="btn btn-secondary btn-icon size-8 shrink-0 p-0 text-gray-500 dark:text-gray-400"
+              type="button"
+              :title="t('common.refresh')"
+              :aria-label="t('common.refresh')"
+              :aria-busy="loading || refreshing"
+              :disabled="loading || refreshing"
+              @click="reload(false)"
+            >
+              <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': loading || refreshing }" aria-hidden="true" />
+            </button>
+          </div>
           <!-- A backfill may begin or finish on any poll. Paint it on the
                existing rule instead of inserting a banner above the controls. -->
           <div
@@ -260,6 +263,7 @@
         <ChannelCardBoard
           v-if="!isAdmin || trendView === 'cards'"
           :rows="matrixRows"
+          :official-pages="officialPages" :sampled="sampled"
           :coverage="matrix?.coverage || null"
           :config="snapshot?.config || null"
           :groups="dimensions.groups"
@@ -504,6 +508,8 @@ import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MonitorRankBadge from '@/features/channel-monitor-v2/MonitorRankBadge.vue'
 import MonitorTrendChart from '@/features/channel-monitor-v2/MonitorTrendChart.vue'
 import RelayPulseMatrix from '@/features/channel-monitor-v2/RelayPulseMatrix.vue'
+import type { OfficialPage } from '@/features/sources/official-status/officialStatus'
+import OfficialStatus from '@/features/sources/official-status/OfficialStatus.vue'
 import ChannelCardBoard from '@/features/sources/monitor-v2-cards/ChannelCardBoard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -541,6 +547,12 @@ type Tab = 'models' | 'errors' | 'users'
 type HealthMode = 'overall' | 'success' | 'ttft' | 'cache'
 type TrendView = 'cards' | 'pulse' | 'line'
 
+const officialPages = ref<OfficialPage[]>([])
+const sampled = ref(false)
+function updateOfficial(pages: OfficialPage[], snapshot: boolean) {
+  officialPages.value = pages
+  sampled.value = snapshot
+}
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()

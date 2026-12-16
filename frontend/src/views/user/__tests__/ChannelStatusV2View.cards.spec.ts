@@ -12,6 +12,7 @@ vi.mock('vue-router', () => ({ useRoute: () => ({ query: mocks.query }), useRout
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: mocks.showError }) }))
 vi.mock('@/utils/featureFlags', () => ({ isChannelMonitorThroughputHidden: () => false, isChannelMonitorUserRankingHidden: () => false }))
+vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn().mockResolvedValue({ data: { items: [] } }) } }))
 vi.mock('@/api/channelMonitorV2', () => ({ getSnapshot: mocks.snapshot, getMatrix: mocks.matrix, getDimensions: mocks.dimensions, getModels: mocks.models, getErrors: mocks.errors, getUsers: mocks.users }))
 const wrappers: ReturnType<typeof mount>[] = []
 const config: MonitorConfig = { version: 7, enabled: true, refresh_interval_seconds: 300, platforms: [], group_ids: [], health_thresholds: { minimum_sample: 50, warning_error_rate: .05, critical_error_rate: .2, target_ttft_ms: 3000, warning_ttft_ms: 5000, critical_ttft_ms: 10000, warning_cache_rate: .85, critical_cache_rate: .6, error_weight: .6, ttft_weight: .2, cache_weight: .2 } }

@@ -4,10 +4,11 @@ import ChannelStatusV1View from '../ChannelStatusV1View.vue'
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), status: vi.fn(), showError: vi.fn() }))
 vi.mock('@/api/channelMonitor', () => mocks)
+vi.mock('@/api/client', () => ({ apiClient: { get: async () => ({ data: { items: [] } }) } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: mocks.showError }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh' } }),
 }))
 
 enableAutoUnmount(afterEach)

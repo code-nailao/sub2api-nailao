@@ -14,7 +14,12 @@ const { api, notify } = vi.hoisted(() => ({
   }
 }))
 
-vi.mock('@/api/client', () => ({ apiClient: api }))
+vi.mock('@/api/client', () => ({ apiClient: {
+  ...api,
+  get: (url: string, ...args: unknown[]) => url === '/official-status'
+    ? Promise.resolve({ data: { items: [{ id: 'sample', name: 'Demo', group: 'global', url: 'https://status.invalid', state: 'link' }] } })
+    : api.get(url, ...args)
+} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 2 } }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => notify }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -258,7 +263,8 @@ describe('ticket creation and messages', () => {
     await input('title').setValue('Title')
     await dialog().get('textarea').setValue('Description')
     await input('contact').setValue(' contact ')
-    expect(dialog().find('a').exists()).toBe(false)
+    expect(dialog().get('a').text()).toContain('本站渠道状态')
+    expect(dialog().get('button[aria-label="厂商官方状态"]').exists()).toBe(true)
     await choose('问题分类', '接口与模型')
     expect(dialog().get('a').attributes()).toMatchObject({ href: '/monitor', target: '_blank' })
     expect(input('occurred_at').attributes('type')).toBe('datetime-local')
@@ -285,7 +291,8 @@ describe('ticket creation and messages', () => {
     expect(api.post).toHaveBeenLastCalledWith('/tickets', { ...common, category: 'api', ...apiFields })
     i18n.global.locale.value = 'en'
     await flushPromises()
-    expect(dialog().text()).toContain('View service status')
+    expect(dialog().text()).toContain('Channel status')
+    expect(dialog().text()).toContain('Official provider status')
     expect(input('contact').element.placeholder).toBe('QQ ID, Telegram, phone or email')
     expect(dialog().text()).toContain('Beijing time')
     await choose('Issue category', 'Payments & billing')

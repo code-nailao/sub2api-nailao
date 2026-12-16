@@ -182,11 +182,23 @@ html:has(.tickets) { scrollbar-gutter: stable; }
   line-height: 20px;
   margin-block: -4px;
 }
+.ticket-service-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+  padding: 10px 12px;
+  background: var(--console-soft);
+  border-radius: var(--su-control-radius);
+  color: var(--console-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
 .ticket-service-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
   color: var(--ui-primary);
   font-weight: 500;
 }

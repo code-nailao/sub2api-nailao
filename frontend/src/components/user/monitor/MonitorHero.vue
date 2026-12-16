@@ -32,6 +32,7 @@
         {{ t(`channelStatus.overall.${overallStatus}`) }}
       </span>
 
+      <OfficialStatus />
       <button
         type="button"
         class="btn btn-secondary size-[var(--su-control-height)] p-0"
@@ -61,6 +62,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import OfficialStatus from '@/features/sources/official-status/OfficialStatus.vue'
 import AutoRefreshButton from '@/components/common/AutoRefreshButton.vue'
 export type MonitorWindow = '7d' | '15d' | '30d'
 export type OverallStatus = 'operational' | 'degraded'

@@ -7,6 +7,7 @@ import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { isChannelMonitorRouteEnabled } from '@/utils/featureFlags'
+import OfficialStatus from '@/features/sources/official-status/OfficialStatus.vue'
 import TicketImages from './TicketImages.vue'
 import { characters, fieldLimits, ticketFields, useTicketUpload, type TicketField } from './ticketForm'
 import { useTicketText } from './ticketText'
@@ -105,13 +106,16 @@ async function submit() {
         >
           <Icon name="refresh" size="sm" />
         </button>
-        <RouterLink
-          v-if="category === 'api' && monitorEnabled" to="/monitor" target="_blank" rel="noopener noreferrer"
-          :title="text.statusHint" class="ticket-service-link"
-        >
-          {{ text.serviceStatus }}<Icon name="externalLink" size="xs" aria-hidden="true" />
-        </RouterLink>
         <p v-if="atLimit" class="basis-full text-default" role="status">{{ text.limitReached }}</p>
+      </div>
+      <div v-if="monitorEnabled && (!category || category === 'api')" class="ticket-service-help">
+        <span>{{ text.statusHint }}</span>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <RouterLink to="/monitor" target="_blank" rel="noopener noreferrer" class="ticket-service-link">
+            {{ text.serviceStatus }}<Icon name="externalLink" size="xs" aria-hidden="true" />
+          </RouterLink>
+          <OfficialStatus inline />
+        </div>
       </div>
       <label class="ticket-field">
         <span>

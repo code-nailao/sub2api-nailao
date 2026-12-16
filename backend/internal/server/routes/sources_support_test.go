@@ -12,13 +12,14 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesstatus"
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
 func TestConsoleSupportRoutes(t *testing.T) {
-	h := &handler.Handlers{Notifications: sourcesnotifications.New(nil), Tickets: sourcestickets.New(nil), Invoices: sourcesinvoices.New(nil), InvoiceCredits: sourcescredits.New(nil)}
+	h := &handler.Handlers{OfficialStatus: sourcesstatus.New(""), Notifications: sourcesnotifications.New(nil), Tickets: sourcestickets.New(nil), Invoices: sourcesinvoices.New(nil), InvoiceCredits: sourcescredits.New(nil)}
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
@@ -26,7 +27,7 @@ func TestConsoleSupportRoutes(t *testing.T) {
 	})
 	registerConsoleSupport(h, r.Group("/api/v1"), false)
 	registerConsoleSupport(h, r.Group("/api/v1/admin"), true)
-	for _, path := range []string{"/tickets", "/tickets/1", "/tickets/1/attachments/1", "/admin/tickets/1/attachments/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
+	for _, path := range []string{"/official-status", "/admin/official-status", "/tickets", "/tickets/1", "/tickets/1/attachments/1", "/admin/tickets/1/attachments/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1"+path, nil))
 		require.Equal(t, http.StatusForbidden, w.Code, path)

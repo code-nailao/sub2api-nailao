@@ -27,6 +27,20 @@ beforeEach(() => {
 afterEach(() => wrappers.splice(0).forEach(w => w.unmount()))
 
 describe('channel cards authorization and rates', () => {
+  it('shows a named status pill for a unique mapping and omits it for ambiguous groups', async () => {
+    const wrapper = render()
+    const item = {
+      id: 'alpha', name: 'Sample', group: 'global', platform: 'openai',
+      url: 'https://status.invalid', state: 'operational'
+    } as const
+    await wrapper.setProps({ officialPages: [item] })
+    const pill = wrapper.get('.provider-status-pill')
+    expect(pill.text()).toContain('Sample Official status')
+    expect(pill.attributes()).toMatchObject({ href: item.url, target: '_blank', 'data-state': item.state })
+    await wrapper.setProps({ officialPages: [item, { ...item, id: 'beta' }] })
+    expect(wrapper.find('.provider-status-pill').exists()).toBe(false)
+  })
+
   it('separates loading, empty data and a search with no matches', async () => {
     const wrapper = render()
     await wrapper.setProps({ rows: [], loading: true })
