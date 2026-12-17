@@ -1338,4 +1338,90 @@ describe('BulkEditAccountModal', () => {
     })
     filteredWrapper.unmount()
   })
+
+  it('submits the video bridge and non-streaming settings together for a filtered OAuth target', async () => {
+    const filters = { platform: 'openai', type: 'oauth' }
+    const wrapper = mountModal({
+      accountIds: [],
+      target: { mode: 'filtered', filters, selectedPlatforms: ['openai'], selectedTypes: ['oauth'] }
+    })
+    await wrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    await wrapper.get('[data-testid="bulk-codex-video-read-bridge-select"]').setValue('enabled')
+    await wrapper.get('[data-testid="bulk-non-streaming-mode"]').setValue('allow')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith({
+      filters,
+      extra: {
+        codex_video_read_bridge: true,
+        codex_video_read_bridge_enabled: null,
+        supports_non_streaming: true
+      }
+    })
+
+    await wrapper.setProps({ target: {
+      mode: 'filtered', filters: { platform: 'openai' }, selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'apikey']
+    } })
+    expect(wrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(false)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith({
+      filters: { platform: 'openai' },
+      extra: { supports_non_streaming: true }
+    })
+    wrapper.unmount()
+  })
+
+  it('OpenAI OAuth 批量编辑应支持设置 codex_video_read_bridge 三态并仅对纯 OAuth 可见', async () => {
+    const setupTokenWrapper = mountModal({
+      selectedPlatforms: ['openai'],
+      selectedTypes: ['setup-token']
+    })
+    expect(setupTokenWrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(false)
+    setupTokenWrapper.unmount()
+
+    const wrapper = mountModal({
+      selectedPlatforms: ['openai'],
+      selectedTypes: ['oauth']
+    })
+    expect(wrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(true)
+
+    vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
+    const select = wrapper.get<HTMLSelectElement>('[data-testid="bulk-codex-video-read-bridge-select"]')
+    expect(select.element.disabled).toBe(true)
+    await wrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    expect(select.element.disabled).toBe(false)
+    await select.setValue('enabled')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: {
+        codex_video_read_bridge: true,
+        codex_video_read_bridge_enabled: null
+      }
+    })
+
+    vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
+    await select.setValue('disabled')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: {
+        codex_video_read_bridge: false,
+        codex_video_read_bridge_enabled: null
+      }
+    })
+
+    vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
+    await select.setValue('inherit')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: {
+        codex_video_read_bridge: null,
+        codex_video_read_bridge_enabled: null
+      }
+    })
+    wrapper.unmount()
+  })
 })

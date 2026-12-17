@@ -174,6 +174,7 @@ export default {
       requestRefund: 'Request Refund',
     },
     result: {
+      title: 'Payment result',
       reviewDescription: 'This payment requires administrator verification. Keep the original order and do not pay again. Check My Orders for the result.',
       success: 'Payment Successful',
       subscriptionSuccess: 'Subscription Successful',

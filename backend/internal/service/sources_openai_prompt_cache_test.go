@@ -31,9 +31,10 @@ func TestResponsesCodexDeveloperPrefix(t *testing.T) {
 		{"mapped snapshot", "gpt-6.3-astra-2026-12-11", dev + "," + user, `,"instructions":" "`, ""},
 		{"history", "gpt-6.2-astra", dev + "," + user + `,{"role":"assistant","content":"answer"},` + user, "", ""},
 		{"explicit instructions", astra, dev + "," + user, `,"instructions":"keep"`, "keep"},
-		{"user first", astra, user + "," + dev, "", defaultCodexSynthInstructions(astra)},
+		{"user first", astra, user + "," + dev, "", ""},
+		{"later media", astra, user + `,{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"clip"}]}`, "", defaultCodexSynthInstructions(astra)},
 		{"continuation without prefix", astra, user, `,"previous_response_id":"resp_previous"`, defaultCodexSynthInstructions(astra)},
-		{"tools only prefix", astra, tools + "," + user, "", defaultCodexSynthInstructions(astra)},
+		{"tools only prefix", astra, tools + "," + user, "", ""},
 		{"empty prefix", astra, `{"role":"developer","content":[{"type":"input_text","text":" "}]},` + user, "", defaultCodexSynthInstructions(astra)},
 		{"older target", "gpt-5.4", dev + "," + user, "", defaultCodexSynthInstructions("gpt-5.4")},
 	} {
@@ -51,7 +52,22 @@ func TestResponsesCodexDeveloperPrefix(t *testing.T) {
 			require.Equal(t, gjson.String, instructions.Type)
 			require.Equal(t, len(tc.wantInstructions), len(instructions.Str))
 			require.Equal(t, tc.wantInstructions, instructions.Str)
-			require.JSONEq(t, gjson.Get(body, "input").Raw, wire.Get("input").Raw)
+			expected := gjson.Get(body, "input").Array()
+			actual := wire.Get("input").Array()
+			if tc.name == "user first" || tc.name == "tools only prefix" {
+				position := 0
+				if tc.name == "tools only prefix" {
+					position = 1
+				}
+				require.Len(t, actual, len(expected)+1)
+				require.Equal(t, "developer", actual[position].Get("role").Str)
+				require.Equal(t, defaultCodexSynthInstructions(tc.model), actual[position].Get("content.0.text").Str)
+				actual = append(actual[:position], actual[position+1:]...)
+			}
+			require.Len(t, actual, len(expected))
+			for i := range expected {
+				require.JSONEq(t, expected[i].Raw, actual[i].Raw)
+			}
 			require.Equal(t, gjson.Get(body, "prompt_cache_options.ttl").Str, wire.Get("prompt_cache_options.ttl").Str)
 		})
 	}

@@ -69,3 +69,15 @@ func TestApplyStaticAssetCacheHeaders(t *testing.T) {
 		})
 	})
 }
+
+func TestEmbeddedManifestHeaders(t *testing.T) {
+	for _, name := range []string{"manifest.webmanifest", "/manifest.webmanifest"} {
+		h := make(http.Header)
+		applyStaticAssetCacheHeaders(h, name)
+		assert.Equal(t, "application/manifest+json", h.Get("Content-Type"))
+		assert.Empty(t, h.Get("Cache-Control"))
+	}
+	h := make(http.Header)
+	applyStaticAssetCacheHeaders(h, "assets/other.webmanifest")
+	assert.Empty(t, h.Get("Content-Type"))
+}

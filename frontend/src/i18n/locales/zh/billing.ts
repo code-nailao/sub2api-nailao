@@ -172,6 +172,7 @@ export default {
       requestRefund: '申请退款',
     },
     result: {
+      title: '支付结果',
       reviewDescription: '这笔付款需要管理员核验。请保留原订单，勿重复付款；核验后可在我的订单查看结果。',
       success: '支付成功',
       subscriptionSuccess: '订阅成功',

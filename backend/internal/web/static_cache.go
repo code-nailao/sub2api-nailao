@@ -46,7 +46,15 @@ func isFingerprintedEmbeddedAssetPath(cleanPath string) bool {
 // applyStaticAssetCacheHeaders sets Cache-Control for long-cacheable static paths.
 // index.html / SPA routes must keep no-cache and are not handled here.
 func applyStaticAssetCacheHeaders(header http.Header, cleanPath string) {
-	if header == nil || !isFingerprintedEmbeddedAssetPath(cleanPath) {
+	if header == nil {
+		return
+	}
+	// Minimal runtime images may not ship a MIME database for web manifests.
+	if strings.TrimPrefix(cleanPath, "/") == "manifest.webmanifest" {
+		header.Set("Content-Type", "application/manifest+json")
+		return
+	}
+	if !isFingerprintedEmbeddedAssetPath(cleanPath) {
 		return
 	}
 	header.Set("Cache-Control", staticAssetsCacheControl)
