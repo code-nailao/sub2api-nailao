@@ -84,7 +84,7 @@
             </tr>
           </thead>
           <tbody>
-            <template v-for="(model, index) in displayModelStats" :key="model.model">
+            <template v-for="model in displayModelStats" :key="model.model">
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
@@ -96,7 +96,6 @@
                   :title="model.model"
                 >
                   <span class="flex min-w-0 items-center gap-1">
-                    <span class="distribution-swatch" :style="{ backgroundColor: chartData.datasets[0].backgroundColor[index] }" aria-hidden="true" />
                     <svg v-if="enableBreakdown && expandedKey === `model-${model.model}`" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                     <svg v-else-if="enableBreakdown" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                     <span class="truncate">{{ model.model }}</span>

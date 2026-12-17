@@ -9,6 +9,7 @@ import type {
   AccountPlatform,
   ConsolePreferences,
   SidebarOrder,
+  SupportMode,
   CustomEndpoint,
   CustomMenuItem,
   LoginAgreementDocument,
@@ -424,6 +425,8 @@ export function deriveWeChatConnectStoredMode(
   return normalizeWeChatConnectMode(legacyMode);
 }
 
+export type { SupportMode } from "@/types";
+
 /**
  * System settings interface
  */
@@ -787,6 +790,8 @@ export interface SystemSettings extends ConsolePreferences {
   key_recommended_enabled?: boolean;
   key_recommended_group_ids: number[];
   key_recommended_label: string;
+  invoice_mode?: SupportMode;
+  ticket_mode?: SupportMode;
   ticket_daily_limit?: number;
   plugin_management_enabled: boolean;
 
@@ -1113,6 +1118,8 @@ export interface UpdateSettingsRequest extends ConsolePreferences {
   key_recommended_enabled?: boolean;
   key_recommended_group_ids?: number[];
   key_recommended_label?: string;
+  invoice_mode?: SupportMode;
+  ticket_mode?: SupportMode;
   ticket_daily_limit?: number;
   plugin_management_enabled?: boolean;
 

@@ -4,6 +4,9 @@ const ticketsView = () => import('@/features/sources/tickets/TicketsView.vue')
 const invoicesView = () => import('@/features/sources/invoices/InvoicesView.vue')
 const invoiceAccess = { requiresAuth: true, requiresAdmin: false, requiresPayment: true }
 const adminInvoiceAccess = { ...invoiceAccess, requiresAdmin: true }
+const userInvoiceAccess = { ...invoiceAccess, supportMode: 'invoice_mode' } as const
+const invoiceIntake = { ...userInvoiceAccess, pausedDestination: '/invoices/records' } as const
+const ticketAccess = { requiresAuth: true, requiresAdmin: false, supportMode: 'ticket_mode' } as const
 
 export const routes: RouteRecordRaw[] = [
   // ==================== Setup Routes ====================
@@ -287,19 +290,19 @@ export const routes: RouteRecordRaw[] = [
     path: '/tickets',
     name: 'Tickets',
     component: ticketsView,
-    meta: { requiresAuth: true, requiresAdmin: false, title: 'My Tickets', titleKey: 'nav.myTickets' }
+    meta: { ...ticketAccess, title: 'My Tickets', titleKey: 'nav.myTickets' }
   },
   {
     path: '/tickets/new',
     name: 'NewTicket',
     component: ticketsView,
-    meta: { requiresAuth: true, requiresAdmin: false, title: 'New Ticket', titleKey: 'nav.newTicket' }
+    meta: { ...ticketAccess, pausedDestination: '/tickets', title: 'New Ticket', titleKey: 'nav.newTicket' }
   },
   {
     path: '/tickets/:id',
     name: 'TicketDetail',
     component: ticketsView,
-    meta: { requiresAuth: true, requiresAdmin: false, title: 'Ticket Details', titleKey: 'nav.ticketDetail' }
+    meta: { ...ticketAccess, title: 'Ticket Details', titleKey: 'nav.ticketDetail' }
   },
   {
     path: '/profile',
@@ -355,31 +358,31 @@ export const routes: RouteRecordRaw[] = [
     path: '/invoices',
     name: 'Invoices',
     component: invoicesView,
-    meta: { ...invoiceAccess, title: 'My Invoices', titleKey: 'nav.myInvoices' }
+    meta: { ...invoiceIntake, title: 'My Invoices', titleKey: 'nav.myInvoices' }
   },
   {
     path: '/invoices/records',
     name: 'InvoiceRecords',
     component: invoicesView,
-    meta: { ...invoiceAccess, title: 'Invoice History', titleKey: 'nav.invoiceRecords' }
+    meta: { ...userInvoiceAccess, title: 'Invoice History', titleKey: 'nav.invoiceRecords' }
   },
   {
     path: '/invoices/headers',
     name: 'InvoiceHeaders',
     component: invoicesView,
-    meta: { ...invoiceAccess, title: 'Billing Profiles', titleKey: 'nav.invoiceHeaders' }
+    meta: { ...invoiceIntake, title: 'Billing Profiles', titleKey: 'nav.invoiceHeaders' }
   },
   {
     path: '/invoices/headers/new',
     name: 'NewInvoiceHeader',
     component: invoicesView,
-    meta: { ...invoiceAccess, title: 'New Billing Profile', titleKey: 'nav.newInvoiceHeader' }
+    meta: { ...invoiceIntake, title: 'New Billing Profile', titleKey: 'nav.newInvoiceHeader' }
   },
   {
     path: '/invoices/headers/:id/edit',
     name: 'EditInvoiceHeader',
     component: invoicesView,
-    meta: { ...invoiceAccess, title: 'Edit Billing Profile', titleKey: 'nav.editInvoiceHeader' }
+    meta: { ...invoiceIntake, title: 'Edit Billing Profile', titleKey: 'nav.editInvoiceHeader' }
   },
   {
     path: '/payment/qrcode',

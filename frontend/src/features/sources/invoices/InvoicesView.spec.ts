@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { nextTick } from 'vue'
+import { nextTick, reactive } from 'vue'
 import type { Header, Invoice, InvoiceAttachment, Order } from '@/api/invoices'
+import type { SupportMode } from '@/types'
 import Select from '@/components/common/Select.vue'
 import InvoicesView from './InvoicesView.vue'
 import { money } from './useInvoicePage'
@@ -11,7 +12,10 @@ import { money } from './useInvoicePage'
 const client = vi.hoisted(() => ({
   get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn()
 }))
-const app = vi.hoisted(() => ({ showSuccess: vi.fn(), showError: vi.fn() }))
+const app = vi.hoisted(() => ({
+  showSuccess: vi.fn(), showError: vi.fn(), fetchPublicSettings: vi.fn(),
+  cachedPublicSettings: { invoice_mode: undefined as SupportMode | undefined }
+}))
 vi.mock('@/api/client', () => ({ default: client }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -51,6 +55,7 @@ async function render(path = '/invoices', locale = 'zh') {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  app.cachedPublicSettings = reactive({ invoice_mode: undefined })
   client.put.mockResolvedValue({ data: other })
   client.get.mockImplementation(async (path: string) => {
     if (path.endsWith('/headers')) return { data: [header, other] }
@@ -61,6 +66,122 @@ beforeEach(() => {
 afterEach(() => {
   wrapper.unmount()
   document.body.replaceChildren()
+})
+
+describe('Invoice availability', () => {
+  it.each(['/invoices', '/invoices/records', '/invoices/headers', '/invoices/headers/new', '/invoices/headers/2/edit'])(
+    'shows history only when opening %s during a pause', async path => {
+      app.cachedPublicSettings.invoice_mode = 'paused'
+      await render(path)
+      expect(wrapper.get('[role=status]').text()).toContain('开票申请和抬头管理已暂停')
+      expect(wrapper.get('.iv-records').text()).toContain(header.name)
+      expect(wrapper.find('.iv-orders, .iv-header-row, .iv-nav, [role=dialog]').exists()).toBe(false)
+      expect(client.get).toHaveBeenCalledOnce()
+      expect(client.get).toHaveBeenCalledWith('/invoices', expect.objectContaining({
+        params: expect.objectContaining({ status: '' })
+      }))
+    }
+  )
+
+  it('unmounts the inline profile form if invoicing pauses during a preview', async () => {
+    await render()
+    await wrapper.get('tbody tr').trigger('click')
+    await wrapper.get('.iv-sum button').trigger('click')
+    await flushPromises()
+    await wrapper.get('#invoice-preview fieldset button').trigger('click')
+    await wrapper.get('input[value=person]').setValue(true)
+    await wrapper.get('#invoice-name').setValue(header.name)
+    const form = wrapper.get('.iv-header-form')
+    app.cachedPublicSettings.invoice_mode = 'paused'
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role=dialog], .iv-orders').exists()).toBe(false)
+    expect(wrapper.find('.iv-records').exists()).toBe(true)
+    expect(client.post).not.toHaveBeenCalled()
+    app.cachedPublicSettings.invoice_mode = 'enabled'
+    await flushPromises()
+    expect(wrapper.find('.iv-orders').exists()).toBe(true)
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  })
+
+  it('blocks submission from the old preview before a pending mode change renders', async () => {
+    await render()
+    await wrapper.get('tbody tr').trigger('click')
+    await wrapper.get('.iv-sum button').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('#invoice-preview')
+    app.cachedPublicSettings.invoice_mode = 'paused'
+    await form.trigger('submit')
+    expect(client.post).not.toHaveBeenCalled()
+  })
+
+  it('keeps a non-mode permission failure local to the profile editor', async () => {
+    await render('/invoices/headers/2/edit')
+    client.put.mockRejectedValueOnce({ status: 403, reason: 'FORBIDDEN' })
+    await wrapper.get('.iv-header-form').trigger('submit')
+    await flushPromises()
+    expect(app.showError).toHaveBeenCalledOnce()
+    expect(app.fetchPublicSettings).not.toHaveBeenCalled()
+    expect(wrapper.get('#invoice-name').element).toHaveProperty('value', other.name)
+  })
+
+  it('switches a stale preview to history on a pause without replaying the application', async () => {
+    await render()
+    await wrapper.get('tbody tr').trigger('click')
+    await wrapper.get('.iv-sum button').trigger('click')
+    await flushPromises()
+    client.post.mockRejectedValueOnce({ status: 403, reason: 'INVOICE_PAUSED' })
+    app.fetchPublicSettings.mockResolvedValueOnce(null)
+    await wrapper.get('#invoice-preview').trigger('submit')
+    await flushPromises()
+    expect(app.fetchPublicSettings).toHaveBeenCalledWith(true)
+    expect(wrapper.get('.iv-records').text()).toContain(header.name)
+    expect(wrapper.find('#invoice-preview, .iv-orders').exists()).toBe(false)
+    expect(client.post).toHaveBeenCalledOnce()
+    expect(app.showError).not.toHaveBeenCalled()
+  })
+
+  it.each(['create', 'edit', 'default', 'delete'])('honors a pause on a stale profile %s', async action => {
+    const write = action === 'delete' ? client.delete : action === 'create' ? client.post : client.put
+    write.mockRejectedValueOnce({ status: 403, reason: 'INVOICE_PAUSED' })
+    await render('/invoices/headers')
+    if (action === 'delete') {
+      await wrapper.get('.iv-header-row .text-error').trigger('click')
+      await wrapper.get('.btn-danger').trigger('click')
+    } else if (action === 'default') {
+      await wrapper.get('.iv-header-row .iv-link').trigger('click')
+    } else {
+      await wrapper.get(action === 'create' ? '.iv-tools button' : '.iv-header-row .btn-secondary').trigger('click')
+      if (action === 'create') {
+        await wrapper.get('input[value=person]').setValue(true)
+        await wrapper.get('#invoice-name').setValue(header.name)
+      }
+      await wrapper.get('.iv-header-form').trigger('submit')
+    }
+    await flushPromises()
+    expect(write).toHaveBeenCalledOnce()
+    expect(app.fetchPublicSettings).toHaveBeenCalledWith(true)
+    expect(wrapper.find('.iv-header-row, [role=dialog]').exists()).toBe(false)
+    expect(wrapper.get('.iv-records').text()).toContain(header.name)
+  })
+
+  it('clears disabled history and leaves staff review available', async () => {
+    client.get.mockRejectedValueOnce({ status: 403, reason: 'INVOICE_DISABLED' })
+    const router = await render('/invoices/records')
+    expect(wrapper.text()).toContain('发票服务已关闭')
+    expect(app.fetchPublicSettings).toHaveBeenCalledWith(true)
+    app.cachedPublicSettings.invoice_mode = 'disabled'
+    await router.push('/invoices/headers/new')
+    await flushPromises()
+    expect(wrapper.find('.invoice-workspace').exists()).toBe(false)
+    expect(client.get).toHaveBeenCalledOnce()
+    await router.push('/admin/orders/invoices')
+    await flushPromises()
+    expect(wrapper.get('a').attributes('href')).toBe('/admin/orders/invoices/credit')
+    await wrapper.get('tbody .iv-link').trigger('click')
+    expect(wrapper.find('#invoice-decision').exists()).toBe(true)
+    expect(client.get).toHaveBeenLastCalledWith('/admin/invoices', expect.anything())
+  })
 })
 
 describe('Invoice orders', () => {
@@ -484,7 +605,8 @@ describe('Invoice files', () => {
     expect(wrapper.find('.iv-download, input[type=file], #invoice-decision').exists()).toBe(false)
   })
 
-  it('downloads PDF first from the list, then any format from read-only details', async () => {
+  it.each(['enabled', 'paused'] as const)('downloads PDF from history and any format from details in %s mode', async mode => {
+    app.cachedPublicSettings.invoice_mode = mode
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const create = vi.fn(() => 'blob:invoice')
     vi.stubGlobal('URL', class extends URL {

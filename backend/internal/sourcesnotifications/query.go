@@ -3,12 +3,15 @@ package sourcesnotifications
 // IDs are stable across reads and changes to unrelated business fields.
 // All current formats contribute to the revision, including replacements
 // where the preferred download stays the same.
+// Only disabled modes hide personal events, including in the combined admin
+// feed. Check within the statement so stale IDs cannot create read receipts.
 const personalEvents = `
     SELECT 'ticket_response'::text AS kind, t.id AS target_id, m.id::text AS revision,
            m.created_at, NULL::bigint AS file_id
     FROM sources_tickets t
     JOIN sources_ticket_messages m ON m.ticket_id = t.id
     WHERE t.user_id = $1 AND m.is_staff AND NOT m.internal
+      AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'ticket_mode' AND btrim(value) = 'disabled')
 
     UNION ALL
 
@@ -26,6 +29,7 @@ const personalEvents = `
     ) files
     WHERE i.user_id = $1 AND i.status IN ('issued', 'rejected')
       AND (i.status = 'rejected' OR files.revision IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'invoice_mode' AND btrim(value) = 'disabled')
 `
 
 // One actionable item per pending ticket. Read just the latest public message

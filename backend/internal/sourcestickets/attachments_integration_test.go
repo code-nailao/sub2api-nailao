@@ -185,6 +185,51 @@ type ticketImageDetail struct {
 	}
 }
 
+func TestTicketModesPostgres(t *testing.T) {
+	db := ticketDatabase(t)
+	store := &ticketTestBucket{}
+	h := New(db, store)
+	owner, other := routes(h, 1, domain.RoleUser), routes(h, 2, domain.RoleUser)
+	admin := routes(h, 3, domain.RoleAdmin)
+	const payload = `{"title":"合成主题","category":"other","body":"合成内容"}`
+	_, err := db.Exec("INSERT INTO settings (key, value) VALUES ('invoice_mode', 'disabled')")
+	require.NoError(t, err)
+	first := call[ticket](t, owner, "POST", "/tickets", payload)
+	path := fmt.Sprintf("/tickets/%d", first.ID)
+
+	_, err = db.Exec("INSERT INTO settings (key, value) VALUES ('ticket_mode', 'paused')")
+	require.NoError(t, err)
+	image := ticketTestImages(t)[0]
+	requireTicketImageError(t, postTicketImages(t, other, "/tickets", payload, image), 403, "TICKET_PAUSED")
+	require.Zero(t, store.uploads)
+	requireTicketImageSuccess[struct{}](t, postTicketImages(t, owner, path+"/messages", `{"body":"补充"}`, image))
+	call[struct{}](t, owner, "POST", path+"/read", "")
+	call[struct{}](t, owner, "PATCH", path, `{"status":"closed"}`)
+	call[struct{}](t, owner, "PATCH", path, `{"status":"open"}`)
+	require.EqualValues(t, 1, call[ticketPage](t, owner, "GET", "/tickets", "").Quota.Used)
+	detail := call[ticketDetail](t, owner, "GET", path, "")
+	require.Len(t, detail.Messages, 2)
+	require.Len(t, detail.Messages[1].Attachments, 1)
+	file := fmt.Sprintf("%s/attachments/%d", path, detail.Messages[1].Attachments[0].ID)
+	require.Equal(t, image.data, request(owner, "GET", file, "").Body.Bytes())
+	require.Equal(t, 404, request(other, "GET", file, "").Code)
+	require.Equal(t, 403, request(owner, "POST", path+"/messages", `{"body":"补充","internal":true}`).Code)
+
+	_, err = db.Exec("UPDATE settings SET value='disabled' WHERE key='ticket_mode'")
+	require.NoError(t, err)
+	before := store.downloads
+	requireTicketImageError(t, request(owner, "GET", file, ""), 403, "TICKET_DISABLED")
+	require.Equal(t, before, store.downloads)
+	require.Equal(t, 403, request(owner, "GET", "/admin"+file, "").Code)
+	require.Equal(t, image.data, request(admin, "GET", "/admin"+file, "").Body.Bytes())
+	call[struct{}](t, admin, "POST", "/admin"+path+"/messages", `{"body":"公开回复"}`)
+
+	_, err = db.Exec("UPDATE settings SET value='enabled' WHERE key='ticket_mode'")
+	require.NoError(t, err)
+	require.Len(t, call[ticketDetail](t, owner, "GET", path, "").Messages, 3)
+	call[ticket](t, other, "POST", "/tickets", payload)
+}
+
 func TestTicketAttachmentsPostgres(t *testing.T) {
 	db := ticketDatabase(t)
 	store := &ticketTestBucket{}

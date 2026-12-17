@@ -1,3 +1,4 @@
+import { routes } from '@/router/records'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type NavigationGuard = (
@@ -24,6 +25,8 @@ const appStore = vi.hoisted(() => ({
   backendModeEnabled: false,
   publicSettingsLoaded: false,
   cachedPublicSettings: null as null | {
+    invoice_mode?: string
+    ticket_mode?: string
     payment_enabled?: boolean
     risk_control_enabled?: boolean
     subscription_enabled?: boolean
@@ -218,5 +221,45 @@ describe('subscription route guard (opt-out flag)', () => {
     await navigation
 
     expect(next).toHaveBeenCalledWith('/admin/dashboard')
+  })
+})
+
+describe('support route settings', () => {
+  async function navigate(path: string, ticket: string | undefined, invoice: string | undefined, admin = false) {
+    const route = routes.find(record => record.path === path)
+    if (!route?.meta) throw new Error('Missing route ' + path)
+    authStore.isAuthenticated = true
+    authStore.isAdmin = admin
+    authStore.isSimpleMode = false
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { payment_enabled: true, ticket_mode: ticket, invoice_mode: invoice }
+    const { navigation, next } = runGuard(route.meta, path)
+    await navigation
+    return next.mock.calls[0]?.[0]
+  }
+
+  it('honours independent switches even for personal links opened by administrators', async () => {
+    for (const path of ['/tickets', '/tickets/new', '/tickets/:id']) {
+      expect(await navigate(path, 'disabled', 'enabled')).toBe('/dashboard')
+      expect(await navigate(path, 'enabled', 'disabled')).toBeUndefined()
+    }
+    for (const path of ['/invoices', '/invoices/records', '/invoices/headers', '/invoices/headers/new', '/invoices/headers/:id/edit']) {
+      expect(await navigate(path, 'enabled', 'disabled')).toBe('/dashboard')
+      expect(await navigate(path, 'disabled', 'enabled')).toBeUndefined()
+    }
+    expect(await navigate('/invoices', 'enabled', 'disabled', true)).toBe('/admin/dashboard')
+    expect(await navigate('/admin/tickets', 'disabled', 'disabled', true)).toBeUndefined()
+    expect(await navigate('/admin/orders/invoices', 'disabled', 'disabled', true)).toBeUndefined()
+    expect(await navigate('/orders', 'disabled', 'disabled')).toBeUndefined()
+  })
+
+  it('preserves old configurations and sends paused intake to existing records', async () => {
+    expect(await navigate('/tickets/new', undefined, undefined)).toBeUndefined()
+    expect(await navigate('/invoices', undefined, undefined)).toBeUndefined()
+    expect(await navigate('/tickets/new', 'paused', 'paused')).toBe('/tickets')
+    expect(await navigate('/tickets/:id', 'paused', 'paused')).toBeUndefined()
+    expect(await navigate('/invoices', 'paused', 'paused')).toBe('/invoices/records')
+    expect(await navigate('/invoices/headers/new', 'paused', 'paused')).toBe('/invoices/records')
+    expect(await navigate('/invoices/records', 'paused', 'paused')).toBeUndefined()
   })
 })

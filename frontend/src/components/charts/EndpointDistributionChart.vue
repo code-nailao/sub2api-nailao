@@ -71,7 +71,7 @@
             </tr>
           </thead>
           <tbody>
-            <template v-for="(item, index) in displayEndpointStats" :key="item.endpoint">
+            <template v-for="item in displayEndpointStats" :key="item.endpoint">
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
@@ -79,7 +79,6 @@
               >
                 <td class="py-1.5 font-medium" :class="enableBreakdown ? 'distribution-link' : 'text-gray-900 dark:text-white'" :title="item.endpoint">
                   <span class="flex min-w-0 items-center gap-1">
-                    <span class="distribution-swatch" :style="{ backgroundColor: chartData.datasets[0].backgroundColor[index] }" aria-hidden="true" />
                     <svg v-if="enableBreakdown && expandedKey === item.endpoint" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                     <svg v-else-if="enableBreakdown" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                     <span class="truncate">{{ item.endpoint }}</span>

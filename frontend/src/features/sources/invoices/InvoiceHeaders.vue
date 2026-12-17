@@ -6,6 +6,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import InvoiceListState from './InvoiceListState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
+import { useSupportAccess } from '../console/useSupportAccess'
 import HeaderForm from './HeaderForm.vue'
 import { useInvoiceI18n } from './messages'
 
@@ -13,6 +14,7 @@ const props = defineProps<{ create: boolean, editId?: number }>()
 const { t: copyText } = useInvoiceI18n()
 const router = useRouter()
 const app = useAppStore()
+const { mode, handleAccessError } = useSupportAccess()
 const headers = shallowRef<Header[]>()
 const editor = shallowRef<Header | 'new'>()
 const saving = ref(false)
@@ -27,15 +29,15 @@ async function load() {
   failed.value = false
   try {
     headers.value = await invoicesAPI.headers()
-  } catch {
-    failed.value = true
+  } catch (error) {
+    if (!handleAccessError(error)) failed.value = true
   } finally {
     busy.value = false
   }
 }
 
 async function change(header: Header, action: 'prefer' | 'remove') {
-  if (busy.value) return
+  if (mode.value !== 'enabled' || busy.value) return
   busy.value = true
   try {
     if (action === 'prefer') await invoicesAPI.saveHeader({ ...header, is_default: true })
@@ -43,8 +45,8 @@ async function change(header: Header, action: 'prefer' | 'remove') {
     removing.value = undefined
     app.showSuccess(copyText(action === 'prefer' ? 'saved' : 'removed'))
     await load()
-  } catch {
-    app.showError(copyText('saveError'))
+  } catch (error) {
+    if (!handleAccessError(error)) app.showError(copyText('saveError'))
   } finally {
     busy.value = false
   }

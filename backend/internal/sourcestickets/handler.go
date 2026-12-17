@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/sourcessupport"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,14 +43,14 @@ func (h *Handler) Register(user, admin *gin.RouterGroup) {
 
 func (h *Handler) register(root *gin.RouterGroup, staff bool) {
 	group := root.Group("/tickets")
-	group.GET("", endpoint(staff, h.list))
-	group.GET("/:id", endpoint(staff, h.detail))
-	group.GET("/:id/attachments/:attachmentID", endpoint(staff, h.image))
-	group.POST("/:id/read", endpoint(staff, h.read))
-	group.POST("/:id/messages", endpoint(staff, h.reply))
-	group.PATCH("/:id", endpoint(staff, h.patch))
+	group.GET("", h.endpoint(staff, h.list))
+	group.GET("/:id", h.endpoint(staff, h.detail))
+	group.GET("/:id/attachments/:attachmentID", h.endpoint(staff, h.image))
+	group.POST("/:id/read", h.endpoint(staff, h.read))
+	group.POST("/:id/messages", h.endpoint(staff, h.reply))
+	group.PATCH("/:id", h.endpoint(staff, h.patch))
 	if !staff {
-		group.POST("", endpoint(false, h.create))
+		group.POST("", h.endpoint(false, h.create))
 	}
 }
 
@@ -65,7 +66,7 @@ var (
 	errDailyLimit = errors.New("今日新建工单已达上限，北京时间明天零点后可再新建。已有工单可继续回复")
 )
 
-func endpoint(staff bool, handle func(*gin.Context, actor, int64) (any, error)) gin.HandlerFunc {
+func (h *Handler) endpoint(staff bool, handle func(*gin.Context, actor, int64) (any, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		subject, ok := middleware.GetAuthSubjectFromContext(c)
@@ -77,8 +78,15 @@ func endpoint(staff bool, handle func(*gin.Context, actor, int64) (any, error)) 
 			response.Forbidden(c, errForbidden.Error())
 			return
 		}
+		raw, hasID := c.Params.Get("id")
+		if !staff {
+			creating := c.Request.Method == http.MethodPost && !hasID
+			if response.ErrorFrom(c, sourcessupport.CheckTicket(c.Request.Context(), h.db, creating)) {
+				return
+			}
+		}
 		var id int64
-		if raw, found := c.Params.Get("id"); found {
+		if hasID {
 			n, err := strconv.ParseUint(raw, 10, 63)
 			if err != nil || n == 0 {
 				response.BadRequest(c, "工单编号无效")

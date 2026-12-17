@@ -6,6 +6,7 @@ import Input from '@/components/common/Input.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
+import { useSupportAccess } from '../console/useSupportAccess'
 import HeaderForm from './HeaderForm.vue'
 import { useInvoiceI18n } from './messages'
 import { money, validEmail } from './useInvoicePage'
@@ -15,6 +16,7 @@ const show = defineModel<boolean>('show', { required: true })
 const emit = defineEmits<{ submitted: [] }>()
 const { t: copyText } = useInvoiceI18n()
 const app = useAppStore()
+const { mode, handleAccessError } = useSupportAccess()
 const headers = shallowRef<Header[]>([])
 const headerId = ref<number>()
 const active = computed(() => headers.value.find(h => h.id === headerId.value))
@@ -41,8 +43,8 @@ async function load(preferred?: number) {
     headers.value = list
     const target = list.find(h => h.id === preferred) ?? list.find(h => h.is_default) ?? list[0]
     if (target) choose(target)
-  } catch {
-    if (ticket === sequence) failed.value = true
+  } catch (error) {
+    if (ticket === sequence && !handleAccessError(error)) failed.value = true
   } finally {
     if (ticket === sequence) loading.value = false
   }
@@ -66,7 +68,7 @@ function saved(header?: Header) {
 }
 
 async function submit() {
-  if (busy.value || loading.value || failed.value || !active.value || !props.orders.length) return
+  if (mode.value !== 'enabled' || busy.value || loading.value || failed.value || !active.value || !props.orders.length) return
   if (!validEmail(email.value)) {
     app.showError(copyText('invalidEmail'))
     return
@@ -79,8 +81,8 @@ async function submit() {
     })
     app.showSuccess(copyText('submitted'))
     emit('submitted')
-  } catch {
-    app.showError(copyText('saveError'))
+  } catch (error) {
+    if (!handleAccessError(error)) app.showError(copyText('saveError'))
   } finally {
     busy.value = false
   }

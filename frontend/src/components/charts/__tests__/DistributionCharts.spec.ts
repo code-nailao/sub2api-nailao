@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { Doughnut } from 'vue-chartjs'
+import { distributionColors } from '@/features/sources/usage/distributionColors'
 import EndpointDistributionChart from '../EndpointDistributionChart.vue'
 import GroupDistributionChart from '../GroupDistributionChart.vue'
 import ModelDistributionChart from '../ModelDistributionChart.vue'
@@ -38,7 +39,7 @@ const charts = [
 ]
 
 describe.each(charts)('$name distribution', ({ component, props }) => {
-  it('pairs every compact value with its header, without exposing cost or drill-down to users', async () => {
+  it('aligns user values with their headers and omits swatches, account cost and drill-down', async () => {
     getUserBreakdown.mockClear()
     const wrapper = mount(component, {
       props: { ...props, enableBreakdown: false, showAccountCost: false, showMetricToggle: true }
@@ -52,9 +53,12 @@ describe.each(charts)('$name distribution', ({ component, props }) => {
       stats.requests.toLocaleString(), '4.57M', '$0.0023', '$1.23K'
     ])
     expect(row.get('td:first-child').attributes('title')).toBe(longName)
+    expect(row.find('.distribution-swatch').exists()).toBe(false)
+    expect(row.find('td:first-child svg').exists()).toBe(false)
     expect(row.findAll('td')).toHaveLength(5)
     await row.trigger('click')
     expect(getUserBreakdown).not.toHaveBeenCalled()
+    expect(wrapper.find('td[colspan]').exists()).toBe(false)
     const [tokens, actual] = wrapper.findAll('button')
     expect(tokens.attributes('aria-pressed')).toBe('true')
     await actual.trigger('click')
@@ -73,10 +77,7 @@ describe.each(charts)('$name distribution', ({ component, props }) => {
     expect(maintainAspectRatio).toBe(false)
     expect(plugins.legend.display).toBe(false)
     expect(plot.attributes('aria-label')).toBe(wrapper.get('h3').text())
-    expect(wrapper.get('.distribution-swatch').attributes('aria-hidden')).toBe('true')
-    const color = document.createElement('span').style
-    color.backgroundColor = dataset.backgroundColor[0]
-    expect(wrapper.get<HTMLElement>('.distribution-swatch').element.style.backgroundColor).toBe(color.backgroundColor)
+    expect(dataset.backgroundColor).toEqual([distributionColors[0]])
 
     const { callbacks, external } = plugins.tooltip
     const text = callbacks.label({ label: longName, raw: stats.actual_cost, dataset })
@@ -97,16 +98,20 @@ describe.each(charts)('$name distribution', ({ component, props }) => {
     wrapper.unmount()
   })
 
-  it('keeps the admin cost between actual and standard and expands across all six columns', async () => {
-    getUserBreakdown.mockResolvedValueOnce({ users: [] })
+  it('keeps the admin arrow without a swatch and expands across all six columns', async () => {
+    getUserBreakdown.mockClear().mockResolvedValueOnce({ users: [] })
     const wrapper = mount(component, { props: { ...props, showAccountCost: true } })
     const row = wrapper.get('tbody tr')
     const labels = row.findAll('td[data-label]').map(cell => cell.attributes('data-label'))
     expect(labels).toEqual(['requests', 'tokens', 'actual', 'accountCost', 'standard'])
     expect(labels).toEqual(wrapper.findAll('thead th').slice(1).map(th => th.text()))
     expect(row.get('[data-label="accountCost"]').text()).toBe('$0.127')
+    expect(row.find('.distribution-swatch').exists()).toBe(false)
+    expect(row.find('td:first-child svg').exists()).toBe(true)
     await row.trigger('click')
     await flushPromises()
+    expect(getUserBreakdown).toHaveBeenCalledTimes(1)
+    expect(row.find('td:first-child svg').exists()).toBe(true)
     expect(wrapper.get('td[colspan]').attributes('colspan')).toBe('6')
     await row.trigger('click')
     expect(wrapper.find('td[colspan]').exists()).toBe(false)

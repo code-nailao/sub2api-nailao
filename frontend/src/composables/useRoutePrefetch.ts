@@ -1,3 +1,4 @@
+import { supportRedirect } from '@/features/sources/console/supportModes'
 import { getActivePinia } from 'pinia'
 import { getCurrentScope, onScopeDispose, readonly, ref, watch } from 'vue'
 import { START_LOCATION, type RouteLocationNormalized, type RouteMeta, type Router } from 'vue-router'
@@ -99,6 +100,7 @@ export function useRoutePrefetch(router?: Router) {
       return settings?.model_plaza_enabled === true &&
         (settings.model_plaza_require_auth === false || !!auth?.isAuthenticated)
     }
+    if (supportRedirect(meta, settings)) return false
     if (meta.requiresPayment && settings?.payment_enabled !== true) return false
     if (meta.requiresRiskControl && settings?.risk_control_enabled !== true) return false
     if (meta.requiresSubscription && settings?.subscription_enabled === false) return false

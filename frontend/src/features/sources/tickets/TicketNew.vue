@@ -11,10 +11,12 @@ import OfficialStatus from '@/features/sources/official-status/OfficialStatus.vu
 import TicketImages from './TicketImages.vue'
 import { characters, fieldLimits, ticketFields, useTicketUpload, type TicketField } from './ticketForm'
 import { useTicketText } from './ticketText'
+import { useSupportAccess } from '../console/useSupportAccess'
 
 const props = defineProps<{ show: boolean; quota?: TicketQuota; atLimit: boolean; refreshing: boolean }>()
 const emit = defineEmits<{ close: []; created: [ticket: Ticket]; refresh: []; limit: [] }>()
 const app = useAppStore()
+const { mode, handleAccessError } = useSupportAccess()
 const { text, categoryOptions, quotaLabel, uploadError } = useTicketText()
 const monitorEnabled = computed(isChannelMonitorRouteEnabled)
 const category = ref<TicketCategory | ''>('')
@@ -65,7 +67,7 @@ watch(() => props.show, () => {
 
 async function submit() {
   const data = input.value
-  if (!props.show || busy.value || !data || !valid.value) return
+  if (mode.value !== 'enabled' || !props.show || busy.value || !data || !valid.value) return
   request = new AbortController()
   const { signal } = request
   busy.value = true
@@ -75,7 +77,7 @@ async function submit() {
     app.showSuccess(text.value.createdOk)
     emit('created', ticket)
   } catch (error) {
-    if (signal.aborted || !props.show) return
+    if (signal.aborted || !props.show || handleAccessError(error)) return
     busy.value = false
     const failure = error as { status?: number; reason?: string } | null
     if (failure?.status === 409 && failure.reason === 'TICKET_DAILY_LIMIT') {

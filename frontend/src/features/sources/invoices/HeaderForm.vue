@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { invoicesAPI, type Header } from '@/api/invoices'
 import Input from '@/components/common/Input.vue'
 import { useAppStore } from '@/stores/app'
+import { useSupportAccess } from '../console/useSupportAccess'
 import { useInvoiceI18n } from './messages'
 import { validEmail } from './useInvoicePage'
 
@@ -10,6 +11,7 @@ const props = defineProps<{ initial?: Header, first: boolean }>()
 const emit = defineEmits<{ saved: [header: Header], cancel: [], busy: [value: boolean] }>()
 const { t: copyText } = useInvoiceI18n()
 const app = useAppStore()
+const { mode, handleAccessError } = useSupportAccess()
 const saving = ref(false)
 const form = reactive<Header>(props.initial ? { ...props.initial } : {
   id: 0, kind: 'company', name: '', tax: '', email: '', address: '', phone: '', bank: '', account: '',
@@ -18,7 +20,7 @@ const form = reactive<Header>(props.initial ? { ...props.initial } : {
 const fields = ['address', 'phone', 'bank', 'account'] as const
 
 async function save() {
-  if (saving.value) return
+  if (mode.value !== 'enabled' || saving.value) return
   const company = form.kind === 'company'
   const header = {
     ...form, name: form.name.trim(), tax: company ? form.tax.trim().toUpperCase() : '', email: form.email.trim()
@@ -50,8 +52,8 @@ async function save() {
     const result = await invoicesAPI.saveHeader(header)
     app.showSuccess(copyText('saved'))
     emit('saved', result)
-  } catch {
-    app.showError(copyText('saveError'))
+  } catch (error) {
+    if (!handleAccessError(error)) app.showError(copyText('saveError'))
   } finally {
     saving.value = false
     emit('busy', false)

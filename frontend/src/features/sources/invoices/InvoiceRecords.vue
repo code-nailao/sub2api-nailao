@@ -13,12 +13,14 @@ import InvoiceListState from './InvoiceListState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { formatDateTimeToMinute } from '@/utils/format'
+import { useSupportAccess } from '../console/useSupportAccess'
 import { useInvoiceI18n } from './messages'
 import { money, useInvoicePage } from './useInvoicePage'
 
 const props = defineProps<{ admin: boolean }>()
 const { t: copyText, locale } = useInvoiceI18n()
 const app = useAppStore()
+const { handleAccessError } = useSupportAccess()
 const statuses = ['pending', 'issued', 'rejected'] as const
 const filterOptions = computed(() => [
   { value: '', label: copyText('allRecords') },
@@ -52,8 +54,8 @@ watch(() => route.query.invoice, async (raw, _, onCleanup) => {
     if (controller.signal.aborted) return
     if (item) open(item)
     else app.showError(copyText('loadError'))
-  } catch {
-    if (!controller.signal.aborted) app.showError(copyText('loadError'))
+  } catch (error) {
+    if (!controller.signal.aborted && !handleAccessError(error)) app.showError(copyText('loadError'))
   } finally {
     if (!controller.signal.aborted) void router.replace({ path: route.path, query, hash: route.hash })
   }

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useObjectUrl } from '@vueuse/core'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useSupportAccess } from '../console/useSupportAccess'
 
 const props = defineProps<{
   index: number
@@ -11,6 +12,7 @@ const props = defineProps<{
   load?: (signal: AbortSignal) => Promise<Blob>
 }>()
 const { locale } = useI18n()
+const { handleAccessError } = useSupportAccess()
 const text = computed(() => locale.value.startsWith('zh') ? {
   preview: '预览图片', retry: '重试', failed: '图片加载失败', loading: '加载图片中', zoom: '查看原始尺寸', fit: '适应窗口'
 } : {
@@ -37,8 +39,8 @@ async function loadImage() {
   try {
     const blob = await props.load(signal)
     if (!signal.aborted) downloaded.value = blob
-  } catch {
-    if (!signal.aborted) fail()
+  } catch (error) {
+    if (!signal.aborted && !handleAccessError(error)) fail()
   }
 }
 

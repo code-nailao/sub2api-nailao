@@ -397,7 +397,9 @@ type UpdateSettingsRequest struct {
 
 	AllowUserViewErrorRequests *bool `json:"allow_user_view_error_requests"`
 
-	TicketDailyLimit *int `json:"ticket_daily_limit"`
+	InvoiceMode      *string `json:"invoice_mode"`
+	TicketMode       *string `json:"ticket_mode"`
+	TicketDailyLimit *int    `json:"ticket_daily_limit"`
 
 	// Create-key dialog recommended groups; nil keeps the stored value, an empty list or empty string clears it
 	KeyRecommendedEnabled  *bool     `json:"key_recommended_enabled"`
@@ -543,6 +545,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	if req.InvoiceMode != nil && !service.ValidSupportMode(*req.InvoiceMode) {
+		response.BadRequest(c, "Invalid invoice_mode")
+		return
+	}
+	if req.TicketMode != nil && !service.ValidSupportMode(*req.TicketMode) {
+		response.BadRequest(c, "Invalid ticket_mode")
+		return
+	}
 	if req.TicketDailyLimit != nil {
 		if err := service.ValidateTicketDailyLimit(*req.TicketDailyLimit); err != nil {
 			response.ErrorFrom(c, err)
@@ -2489,6 +2499,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		BillingMenuOrder:        updatedSettings.BillingMenuOrder,
 		ConsoleCornerRadius:     updatedSettings.ConsoleCornerRadius,
 		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
+		InvoiceMode:             updatedSettings.InvoiceMode,
+		TicketMode:              updatedSettings.TicketMode,
 		TicketDailyLimit:        updatedSettings.TicketDailyLimit,
 
 		ConsoleThemeColor:        updatedSettings.ConsoleThemeColor,
