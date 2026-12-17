@@ -239,6 +239,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeySubscriptionEnabled,
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
+		SettingKeyInvoiceMode,
+		SettingKeyTicketMode,
 		SettingKeyKeyRecommendedEnabled,
 		SettingKeyKeyRecommendedGroupIDs,
 		SettingKeyKeyRecommendedLabel,
@@ -388,6 +390,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
 		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
+		InvoiceMode:             ParseSupportMode(settings[SettingKeyInvoiceMode]),
+		TicketMode:              ParseSupportMode(settings[SettingKeyTicketMode]),
 
 		KeyRecommendedGroupIDs: recommendedGroupIDs,
 		KeyRecommendedLabel:    NormalizeKeyRecommendedLabel(settings[SettingKeyKeyRecommendedLabel]),
@@ -690,6 +694,9 @@ type PublicSettingsInjectionPayload struct {
 	RiskControlEnabled            bool `json:"risk_control_enabled"`
 	AllowUserViewErrorRequests    bool `json:"allow_user_view_error_requests"`
 
+	InvoiceMode string `json:"invoice_mode"`
+	TicketMode  string `json:"ticket_mode"`
+
 	// Create-key dialog: groups the admin recommends to individual users
 	KeyRecommendedGroupIDs []int64  `json:"key_recommended_group_ids"`
 	KeyRecommendedLabel    string   `json:"key_recommended_label"`
@@ -783,6 +790,8 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ModelPlazaEnabled:                    settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:                settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:              settings.PluginManagementEnabled,
+		InvoiceMode:                          settings.InvoiceMode,
+		TicketMode:                           settings.TicketMode,
 		KeyRecommendedGroupIDs:               NormalizeKeyRecommendedGroupIDs(settings.KeyRecommendedGroupIDs),
 		KeyRecommendedLabel:                  settings.KeyRecommendedLabel,
 		BillingMenuOrder:                     settings.BillingMenuOrder,

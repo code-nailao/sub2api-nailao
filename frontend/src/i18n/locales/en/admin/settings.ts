@@ -84,6 +84,21 @@ export default {
           cnPrefixes: 'Domestic model prefixes',
           cnPrefixesHint: 'Comma-separated, case-insensitive. A model whose name starts with one of these joins the CN collection and shows the note above; adding a new domestic model needs no code change. Leave empty for the built-in list shown in the placeholder.',
         },
+        supportMode: {
+          options: { enabled: 'Enabled', paused: 'Paused', disabled: 'Disabled' },
+          invoice: {
+            label: 'Invoices',
+            enabled: 'When payments are enabled, users can request invoices, manage billing profiles and download invoices.',
+            paused: 'Users can view past requests and download invoices, but cannot submit requests or change billing profiles.',
+            disabled: 'Users lose invoice access and notifications. Admins can still process requests.',
+          },
+          ticket: {
+            label: 'Support tickets',
+            enabled: 'Users can open tickets, reply and add attachments.',
+            paused: 'Users can view, reply to and attach files to existing tickets, but cannot open new ones.',
+            disabled: 'Users lose ticket access and notifications. Admins can still manage tickets.',
+          },
+        },
         ticketDailyLimit: {
           label: 'Daily new ticket limit per user',
           hint: 'Set to 0 for unlimited or choose up to 100. Resets at midnight Beijing time (UTC+8).',

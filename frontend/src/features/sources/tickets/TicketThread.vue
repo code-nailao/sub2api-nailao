@@ -11,10 +11,12 @@ import TicketGallery from './TicketGallery.vue'
 import TicketImages from './TicketImages.vue'
 import { characters, ticketFields, useTicketUpload } from './ticketForm'
 import { useTicketText } from './ticketText'
+import { useSupportAccess } from '../console/useSupportAccess'
 
 const props = defineProps<{ admin: boolean; id: number; preview?: Ticket }>()
 const api = ticketsAPI(props.admin)
 const app = useAppStore()
+const { mode: ticketMode, handleAccessError } = useSupportAccess()
 const auth = useAuthStore()
 const { text, locale, statusLabel, categoryLabel, uploadError } = useTicketText()
 const detail = ref<TicketDetail>()
@@ -68,23 +70,23 @@ async function load() {
     if (response.unread) {
       try {
         await api.markRead(props.id)
-      } catch {
-        if (!signal.aborted) app.showWarning(text.value.readError)
+      } catch (error) {
+        if (!signal.aborted && !handleAccessError(error)) app.showWarning(text.value.readError)
       }
     }
-  } catch {
-    if (!signal.aborted) failed.value = true
+  } catch (error) {
+    if (!signal.aborted && !handleAccessError(error)) failed.value = true
   }
 }
 
 async function mutate(save: () => Promise<void>, withImages = false) {
-  if (busy.value || failed.value || !ticket.value) return
+  if (ticketMode.value === 'disabled' || busy.value || failed.value || !ticket.value) return
   saving.value = true
   try {
     await save()
     await load()
-  } catch {
-    if (!signal.aborted && !(withImages && retry.value)) app.showError(text.value.savingFailed)
+  } catch (error) {
+    if (!signal.aborted && !handleAccessError(error) && !(withImages && retry.value)) app.showError(text.value.savingFailed)
   } finally {
     saving.value = false
   }

@@ -45,7 +45,7 @@
             </tr>
           </thead>
           <tbody>
-            <template v-for="(group, index) in displayGroupStats" :key="group.group_id">
+            <template v-for="group in displayGroupStats" :key="group.group_id">
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown && group.group_id > 0 ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
@@ -57,7 +57,6 @@
                   :title="group.group_name || String(group.group_id)"
                 >
                   <span class="flex min-w-0 items-center gap-1">
-                    <span class="distribution-swatch" :style="{ backgroundColor: chartData.datasets[0].backgroundColor[index] }" aria-hidden="true" />
                     <svg v-if="enableBreakdown && group.group_id > 0 && expandedKey === `group-${group.group_id}`" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                     <svg v-else-if="enableBreakdown && group.group_id > 0" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                     <span class="truncate">{{ group.group_name || t('admin.dashboard.noGroup') }}</span>

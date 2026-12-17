@@ -1,6 +1,7 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { Page, PageQuery } from '@/api/invoices'
 import { formatCurrency } from '@/utils/format'
+import { useSupportAccess } from '../console/useSupportAccess'
 
 export function validEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) && new TextEncoder().encode(value.trim()).length <= 254
@@ -25,6 +26,7 @@ export function useInvoicePage<T, F extends string>(
   const loading = ref(true)
   const failed = ref(false)
   const ready = ref(false)
+  const { handleAccessError } = useSupportAccess()
   let sequence = 0
 
   // Preserve the previous rows during refresh. Only the most recent query can commit results.
@@ -43,8 +45,8 @@ export function useInvoicePage<T, F extends string>(
       items.value = data.items
       total.value = data.total
       ready.value = true
-    } catch {
-      if (ticket === sequence) failed.value = true
+    } catch (error) {
+      if (ticket === sequence && !handleAccessError(error)) failed.value = true
     } finally {
       if (ticket === sequence) loading.value = false
     }

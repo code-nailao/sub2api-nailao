@@ -161,6 +161,7 @@
               @retry="queueCharts(['ranking'])"
             />
             <ModelDistributionChart
+              :enable-breakdown="false"
               :model-stats="modelStats ?? []"
               :enable-ranking-view="true"
               spending-views

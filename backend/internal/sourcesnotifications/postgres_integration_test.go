@@ -41,7 +41,7 @@ func notificationDB(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	for _, name := range []string{
-		"001_init.sql", "280_sources_tickets.sql", "281_sources_invoices.sql",
+		"001_init.sql", "005_schema_parity.sql", "280_sources_tickets.sql", "281_sources_invoices.sql",
 		"284_sources_invoice_attachments.sql", "285_sources_notification_reads.sql",
 		"285_sources_notification_reads.sql", // Reapplying the migration must be harmless.
 	} {
@@ -179,10 +179,11 @@ func TestNotificationsPostgres(t *testing.T) {
 	check(admin, adminPath, 0, nil)
 	execSQL(t, db, seed)
 	ownKinds := map[string]int64{"ticket_response": 2, "invoice_ready": 3, "invoice_rejected": 4}
+	otherKinds := map[string]int64{"ticket_response": 3, "invoice_ready": 5}
 	queue := map[string]int64{"ticket_new": 1, "ticket_reply": 2, "invoice_new": 1}
 	combined := map[string]int64{"ticket_new": 1, "ticket_reply": 2, "invoice_new": 1, "ticket_response": 6, "invoice_rejected": 6}
 	own := check(owner, userPath, 3, ownKinds)
-	second := check(other, userPath, 2, map[string]int64{"ticket_response": 3, "invoice_ready": 5})
+	second := check(other, userPath, 2, otherKinds)
 	personal := check(admin, userPath, 2, map[string]int64{"ticket_response": 6, "invoice_rejected": 6})
 	work := check(admin, adminPath, 5, combined)
 	check(coworker, adminPath, 3, queue)
@@ -215,11 +216,37 @@ func TestNotificationsPostgres(t *testing.T) {
 	require.Equal(t, 2, unread(other, userPath))
 	mark(admin, userPath, selectIDs(t, work["invoice_new"].ID))
 	require.Equal(t, 5, unread(admin, adminPath))
-	mark(admin, adminPath, selectIDs(t, work["ticket_reply"].ID))
+
+	// A stale selection and mark-all must skip disabled personal events.
+	const all = `{"all":true}`
+	execSQL(t, db, `INSERT INTO settings (key, value) VALUES ('ticket_mode','disabled'), ('invoice_mode','paused')`)
+	invoices := check(owner, userPath, 2, map[string]int64{"invoice_ready": 3, "invoice_rejected": 4})
+	require.Equal(t, ready, invoices["invoice_ready"])
+	mark(other, userPath, selectIDs(t, second["ticket_response"].ID))
+
+	// The admin feed still includes the work queue, but no personal events.
+	execSQL(t, db, `UPDATE settings SET value='disabled' WHERE key='invoice_mode'`)
+	check(owner, userPath, 0, nil)
+	check(admin, userPath, 0, nil)
+	check(admin, adminPath, 3, queue)
+	mark(owner, userPath, all)
+	mark(admin, adminPath, selectIDs(t, work["ticket_reply"].ID, personal["invoice_rejected"].ID))
+	require.False(t, check(admin, adminPath, 2, queue)["ticket_reply"].Unread)
+
+	// Paused tickets can be read without acknowledging hidden invoices.
+	execSQL(t, db, `UPDATE settings SET value='paused' WHERE key='ticket_mode'`)
+	tickets := map[string]int64{"ticket_response": 3}
+	check(other, userPath, 1, tickets)
+	mark(other, userPath, all)
+	check(other, userPath, 0, tickets)
+	execSQL(t, db, `UPDATE settings SET value='enabled' WHERE key='invoice_mode'`)
+	restored := check(other, userPath, 1, otherKinds)
+	require.Equal(t, second["invoice_ready"], restored["invoice_ready"])
+	require.False(t, restored["ticket_response"].Unread)
+	require.False(t, check(owner, userPath, 2, ownKinds)["ticket_response"].Unread)
 	require.False(t, check(admin, adminPath, 4, combined)["ticket_reply"].Unread)
 	require.True(t, check(coworker, adminPath, 3, queue)["ticket_reply"].Unread)
 
-	const all = `{"all":true}`
 	results := make(chan int, 8)
 	for range cap(results) {
 		go func() { results <- request(admin, "POST", adminPath+"/read", all).Code }()

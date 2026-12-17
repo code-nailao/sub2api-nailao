@@ -1,3 +1,4 @@
+import { supportRedirect } from '@/features/sources/console/supportModes'
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { getSetupStatus } from '@/api/setup'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
@@ -122,13 +123,15 @@ export async function resolveRouteRedirect(
 
   // 首次导航可能早于 App 挂载。只在成功加载后按显式 false 拦截，加载失败仍视为未知。
   const { requiresPayment, requiresRiskControl, requiresSubscription } = to.meta
-  if (requiresPayment || requiresRiskControl || requiresSubscription) {
+  if (requiresPayment || requiresRiskControl || requiresSubscription || to.meta.supportMode) {
     await loadPublicSettings(app)
   }
 
   const dashboard = auth.isAdmin ? '/admin/dashboard' : '/dashboard'
   const settings = app.publicSettingsLoaded ? app.cachedPublicSettings : null
   if (requiresPayment && settings?.payment_enabled === false) return dashboard
+  const supportTarget = supportRedirect(to.meta, settings, dashboard)
+  if (supportTarget) return supportTarget
   if (requiresRiskControl && settings?.risk_control_enabled === false) {
     return auth.isAdmin ? '/admin/settings' : '/dashboard'
   }

@@ -324,7 +324,9 @@ type SystemSettings struct {
 	// 允许终端用户在用量页查看自己的失败请求
 	AllowUserViewErrorRequests bool
 
-	TicketDailyLimit int `json:"ticket_daily_limit"`
+	InvoiceMode      string `json:"invoice_mode"`
+	TicketMode       string `json:"ticket_mode"`
+	TicketDailyLimit int    `json:"ticket_daily_limit"`
 
 	// Create-key dialog: groups the admin recommends to individual users
 	KeyRecommendedEnabled  bool     `json:"key_recommended_enabled"`
@@ -441,6 +443,9 @@ type PublicSettings struct {
 
 	// 允许终端用户在用量页查看自己的失败请求
 	AllowUserViewErrorRequests bool `json:"allow_user_view_error_requests"`
+
+	InvoiceMode string `json:"invoice_mode"`
+	TicketMode  string `json:"ticket_mode"`
 
 	// Create-key dialog: groups the admin recommends to individual users
 	KeyRecommendedGroupIDs []int64  `json:"key_recommended_group_ids"`

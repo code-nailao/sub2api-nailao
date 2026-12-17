@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +45,7 @@ func postgres(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	for _, name := range []string{
-		"001_init.sql", "092_payment_orders.sql", "096_payment_provider_instances.sql",
+		"001_init.sql", "005_schema_parity.sql", "092_payment_orders.sql", "096_payment_provider_instances.sql",
 		"102_add_out_trade_no_to_payment_orders.sql", "112_add_payment_order_provider_key_snapshot.sql",
 		"117_add_payment_order_provider_snapshot.sql", "241_add_payment_order_bonus_amount.sql",
 		"243_payment_verified_receipts.sql", "281_sources_invoices.sql", "281_sources_invoices.sql",
@@ -145,6 +146,52 @@ func seed(t *testing.T, db *sql.DB) {
             (user_id,adjustment_id,principal_cents,bonus_cents,credit_ref,admin_id)
         VALUES (1,5,301,87,gen_random_uuid(),3),(1,6,0,83,gen_random_uuid(),3),
                (2,7,410,0,gen_random_uuid(),3),(1,8,450,0,gen_random_uuid(),3)`)
+}
+
+func TestInvoiceModesPostgres(t *testing.T) {
+	db := postgres(t)
+	seed(t, db)
+	h := NewWithStorage(db, &attachmentBucket{objects: map[string][]byte{}})
+	user, other := routes(h, 1, domain.RoleUser), routes(h, 2, domain.RoleUser)
+	admin := routes(h, 3, domain.RoleAdmin)
+	execSQL(t, db, "INSERT INTO settings (key, value) VALUES ('ticket_mode', 'disabled')")
+	var saved header
+	call(t, user, "POST", "/invoices/headers", header{Kind: "person", Name: "测试"}, 200, &saved)
+	apply := application{HeaderID: saved.ID, OrderIDs: []int64{1}, Email: "test@example.invalid"}
+	call(t, user, "POST", "/invoices", apply, 200, nil)
+
+	execSQL(t, db, "INSERT INTO settings (key, value) VALUES ('invoice_mode', 'disabled')")
+	call(t, user, "GET", "/invoices", nil, 403, nil)
+	call(t, admin, "GET", "/admin/invoices", nil, 200, nil)
+	xml := []byte("<Invoice/>")
+	rec := httptest.NewRecorder()
+	admin.ServeHTTP(rec, deliveryRequest(t, "TEST", "", map[string][]byte{"test.xml": xml}))
+	require.Equal(t, 200, rec.Code)
+	var id int64
+	require.NoError(t, db.QueryRow("SELECT id FROM sources_invoice_attachments WHERE invoice_id=1").Scan(&id))
+	file := "/invoices/1/attachments/" + strconv.FormatInt(id, 10)
+	require.Equal(t, 403, request(user, "GET", file, nil).Code)
+	require.Equal(t, 403, request(user, "GET", "/admin"+file, nil).Code)
+	require.Equal(t, xml, request(admin, "GET", "/admin"+file, nil).Body.Bytes())
+
+	execSQL(t, db, "UPDATE settings SET value='paused' WHERE key='invoice_mode'")
+	var history invoiceResult
+	call(t, user, "GET", "/invoices?invoice_id=1", nil, 200, &history)
+	require.Len(t, history.Items, 1)
+	require.Equal(t, "issued", history.Items[0].Status)
+	require.Equal(t, xml, request(user, "GET", file, nil).Body.Bytes())
+	require.Equal(t, 404, request(other, "GET", file, nil).Code)
+	call(t, user, "GET", "/invoices/orders", nil, 200, nil)
+	call(t, user, "POST", "/invoices", apply, 403, nil)
+	headerPath := "/invoices/headers/" + strconv.FormatInt(saved.ID, 10)
+	call(t, user, "DELETE", headerPath, nil, 403, nil)
+	var headers []header
+	call(t, user, "GET", "/invoices/headers", nil, 200, &headers)
+	require.Equal(t, []header{saved}, headers)
+
+	execSQL(t, db, "UPDATE settings SET value='enabled' WHERE key='invoice_mode'")
+	call(t, user, "POST", "/invoices", apply, 409, nil) // Issued orders remain claimed.
+	call(t, user, "DELETE", headerPath, nil, 200, nil)
 }
 
 func TestInvoiceHeaderOptionalEmail(t *testing.T) {

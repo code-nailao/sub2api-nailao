@@ -49,6 +49,10 @@ declare module 'vue-router' {
      */
     requiresPayment?: boolean
 
+    /** Personal support pages only. Paused services can still expose existing records. */
+    supportMode?: 'invoice_mode' | 'ticket_mode'
+    pausedDestination?: '/invoices/records' | '/tickets'
+
     /**
      * 是否要求风控中心功能开关已启用
      * @default false

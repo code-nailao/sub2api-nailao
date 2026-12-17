@@ -2,23 +2,29 @@
 import { computed, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { Ticket } from '@/api/tickets'
+import EmptyState from '@/components/common/EmptyState.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useSupportModes } from '@/features/sources/console/supportModes'
 import TicketList from './TicketList.vue'
 import TicketThread from './TicketThread.vue'
 import { useTicketText } from './ticketText'
+import { provideSupportAccess } from '../console/useSupportAccess'
 import './tickets.css'
 
 const route = useRoute()
 const router = useRouter()
 const { text } = useTicketText()
+const { ticketMode } = useSupportModes()
 const path = computed(() => route.path.replace(/\/$/, ''))
 const admin = computed(() => path.value.startsWith('/admin/'))
+const mode = provideSupportAccess('TICKET', ticketMode, admin)
+const disabled = computed(() => mode.value === 'disabled')
 const base = computed(() => admin.value ? '/admin/tickets' : '/tickets')
 const newLink = computed(() => path.value === '/tickets/new')
 const onList = computed(() => path.value === base.value || newLink.value)
 const preview = shallowRef<Ticket>()
-watch(base, () => { preview.value = undefined })
+watch([base, disabled], () => { preview.value = undefined })
 
 function closeNew() {
   if (newLink.value) void router.replace({ path: base.value, query: route.query, hash: route.hash })
@@ -40,7 +46,8 @@ const id = computed(() => {
 
 <template>
   <AppLayout>
-    <div class="tickets">
+    <EmptyState v-if="disabled" :title="text.disabled" />
+    <div v-else class="tickets">
       <KeepAlive :key="base">
         <TicketList
           v-if="onList" :admin="admin" :base="base" :new-link="newLink"

@@ -77,6 +77,12 @@ func addConsoleSettingsUpdates(updates map[string]string, settings *SystemSettin
 	if err := addConsoleCornerRadiusUpdate(updates, settings.ConsoleCornerRadius); err != nil {
 		return err
 	}
+	if err := addSupportModeUpdate(updates, SettingKeyInvoiceMode, settings.InvoiceMode); err != nil {
+		return err
+	}
+	if err := addSupportModeUpdate(updates, SettingKeyTicketMode, settings.TicketMode); err != nil {
+		return err
+	}
 	if err := ValidateTicketDailyLimit(settings.TicketDailyLimit); err != nil {
 		return err
 	}

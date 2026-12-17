@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { TicketDetail } from '@/api/tickets'
+import type { SupportMode } from '@/types'
 import TicketGallery from '../TicketGallery.vue'
 import TicketsView from '../TicketsView.vue'
 
@@ -10,7 +12,8 @@ const { api, notify } = vi.hoisted(() => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
   notify: {
     showError: vi.fn(), showWarning: vi.fn(), showSuccess: vi.fn(),
-    cachedPublicSettings: { channel_monitor_enabled: true }
+    fetchPublicSettings: vi.fn(),
+    cachedPublicSettings: { channel_monitor_enabled: true, ticket_mode: undefined as SupportMode | undefined }
   }
 }))
 
@@ -94,9 +97,94 @@ afterEach(() => { vi.unstubAllGlobals() })
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.resetAllMocks()
-  notify.cachedPublicSettings.channel_monitor_enabled = true
+  notify.cachedPublicSettings = reactive({ channel_monitor_enabled: true, ticket_mode: undefined })
   api.post.mockResolvedValue(undefined)
   api.patch.mockResolvedValue(undefined)
+})
+
+describe('ticket availability', () => {
+  it('shows the list without creation or quota on a paused deep link', async () => {
+    notify.cachedPublicSettings.ticket_mode = 'paused'
+    api.get.mockResolvedValue(withQuota(1, 1))
+    const { view, body, i18n } = await open('/tickets/new')
+    expect(view.get('.ticket-entry').attributes('href')).toBe('/tickets/1')
+    expect(view.get('[role=status]').text()).toContain('仍可查看和回复已有工单')
+    expect(view.text()).not.toContain('今日新建')
+    expect(view.find('button[aria-haspopup=dialog]').exists()).toBe(false)
+    expect(body.find('#ticket-new').exists()).toBe(false)
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+    expect(view.text()).toContain('New tickets are paused')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('closes an open dialog on pause and keeps the list when creation resumes', async () => {
+    api.get.mockResolvedValue(withQuota(1, 0))
+    const { view, body, choose, dialog } = await open('/tickets')
+    await view.get('button[aria-haspopup=dialog]').trigger('click')
+    await dialog().get('[name=title]').setValue('Title')
+    await dialog().get('textarea').setValue('Description')
+    await choose('问题分类', '其他问题')
+    const form = body.get('#ticket-new')
+    const row = view.get('.ticket-entry').element
+    notify.cachedPublicSettings.ticket_mode = 'paused'
+    await form.trigger('submit')
+    await flushPromises()
+    expect(body.find('#ticket-new').exists()).toBe(false)
+    notify.cachedPublicSettings.ticket_mode = 'enabled'
+    await flushPromises()
+    expect(view.get('.ticket-entry').element).toBe(row)
+    expect(view.find('button[aria-haspopup=dialog]').exists()).toBe(true)
+    expect(body.find('#ticket-new').exists()).toBe(false)
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('honors a stale creation denial immediately even if the settings refresh fails', async () => {
+    api.get.mockResolvedValue(withQuota(1, 0))
+    api.post.mockRejectedValueOnce({ status: 403, reason: 'TICKET_PAUSED' })
+    notify.fetchPublicSettings.mockResolvedValueOnce(null)
+    const { view, dialog, choose, body } = await open('/tickets/new')
+    await dialog().get('[name=title]').setValue('Title')
+    await dialog().get('textarea').setValue('Description')
+    await choose('问题分类', '其他问题')
+    await dialog().get('form').trigger('submit')
+    await flushPromises()
+    expect(notify.fetchPublicSettings).toHaveBeenCalledWith(true)
+    expect(view.text()).toContain('仍可查看和回复已有工单')
+    expect(view.find('.ticket-entry').exists()).toBe(true)
+    expect(body.find('#ticket-new').exists()).toBe(false)
+    expect(api.post).toHaveBeenCalledOnce()
+  })
+
+  it('removes a stale conversation when the server closes user access', async () => {
+    api.get.mockResolvedValue({ data: ticket() })
+    api.patch.mockRejectedValueOnce({ status: 403, reason: 'TICKET_DISABLED' })
+    const { view } = await open('/tickets/1')
+    await view.get('.ticket-heading button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('工单服务已关闭')
+    expect(view.find('.ticket-thread').exists()).toBe(false)
+    expect(api.patch).toHaveBeenCalledOnce()
+    expect(notify.fetchPublicSettings).toHaveBeenCalledWith(true)
+  })
+
+  it('keeps disabled personal links inactive and staff inbox and actions available', async () => {
+    notify.cachedPublicSettings.ticket_mode = 'disabled'
+    api.get.mockResolvedValueOnce(page()).mockResolvedValue({ data: ticket() })
+    const { view, router } = await open('/tickets/new')
+    await router.push('/tickets/1')
+    await flushPromises()
+    expect(view.text()).toContain('工单服务已关闭')
+    expect(api.get).not.toHaveBeenCalled()
+    await router.push('/admin/tickets')
+    await flushPromises()
+    expect(view.get('.ticket-entry').attributes('href')).toBe('/admin/tickets/1')
+    await router.push('/admin/tickets/1')
+    await flushPromises()
+    await view.get('.ticket-heading button').trigger('click')
+    expect(api.patch).toHaveBeenCalledWith('/admin/tickets/1', { status: 'closed' })
+    expect(notify.fetchPublicSettings).not.toHaveBeenCalled()
+  })
 })
 
 describe('ticket list', () => {
@@ -558,6 +646,20 @@ describe('ticket forms with images', () => {
       static revokeObjectURL = vi.fn()
     })
   })
+  it('still accepts image replies and status changes on an existing paused ticket', async () => {
+    notify.cachedPublicSettings.ticket_mode = 'paused'
+    api.get.mockResolvedValue({ data: ticket() })
+    const { view } = await open('/tickets/1')
+    await view.get('textarea').setValue('Reply')
+    await transfer(view.get('textarea').element, 'paste', screenshot())
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(lastUpload()).toMatchObject({ url: '/tickets/1/messages', payload: { body: 'Reply' } })
+    expect(lastUpload().files).toHaveLength(1)
+    await view.get('.ticket-heading button').trigger('click')
+    expect(api.patch).toHaveBeenCalledWith('/tickets/1', { status: 'closed' })
+  })
+
   it('shows file feedback across nested fields without accepting text drags or leaving a stale overlay', async () => {
     api.get.mockResolvedValue(withQuota(1, 0))
     const { dialog } = await open('/tickets/new')

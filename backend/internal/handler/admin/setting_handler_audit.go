@@ -611,6 +611,12 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ModelPlazaCNPrefixes != after.ModelPlazaCNPrefixes {
 		changed = append(changed, "model_plaza_cn_prefixes")
 	}
+	if before.InvoiceMode != after.InvoiceMode {
+		changed = append(changed, service.SettingKeyInvoiceMode)
+	}
+	if before.TicketMode != after.TicketMode {
+		changed = append(changed, service.SettingKeyTicketMode)
+	}
 	if before.TicketDailyLimit != after.TicketDailyLimit {
 		changed = append(changed, service.SettingKeyTicketDailyLimit)
 	}

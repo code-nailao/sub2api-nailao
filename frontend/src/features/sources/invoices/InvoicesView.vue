@@ -3,7 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useSupportModes } from '@/features/sources/console/supportModes'
+import { provideSupportAccess } from '../console/useSupportAccess'
 import InvoiceOrders from './InvoiceOrders.vue'
 import InvoiceRecords from './InvoiceRecords.vue'
 import InvoiceHeaders from './InvoiceHeaders.vue'
@@ -11,13 +14,16 @@ import { useInvoiceI18n } from './messages'
 import './invoices.css'
 
 const { t: copyText } = useInvoiceI18n()
+const { invoiceMode } = useSupportModes()
 const route = useRoute()
 const path = computed(() => route.path.replace(/\/$/, ''))
 const admin = computed(() => path.value === '/admin/orders/invoices')
+const mode = provideSupportAccess('INVOICE', invoiceMode, admin)
+const paused = computed(() => mode.value === 'paused')
 const headers = computed(() => path.value.startsWith('/invoices/headers'))
 const editId = computed(() => path.value.match(/^\/invoices\/headers\/(\d+)\/edit$/)?.[1])
 const help = ref(false)
-watch(path, () => { help.value = false })
+watch([path, mode], () => { help.value = false })
 const tabs = [
   { key: 'orders', to: '/invoices' },
   { key: 'records', to: '/invoices/records' },
@@ -27,12 +33,17 @@ const tabs = [
 
 <template>
   <AppLayout>
-    <div class="invoice-workspace">
+    <EmptyState v-if="mode === 'disabled'" :title="copyText('disabled')" />
+    <div v-else class="invoice-workspace">
       <div v-if="admin" class="mb-4 flex items-center justify-between gap-2">
         <h2 class="text-base font-semibold text-highlighted">{{ copyText('admin') }}</h2>
         <RouterLink class="btn btn-ghost text-muted" to="/admin/orders/invoices/credit">
           {{ copyText('credit') }}
         </RouterLink>
+      </div>
+      <div v-else-if="paused" class="mb-4">
+        <h2 class="text-base font-semibold text-highlighted">{{ copyText('records') }}</h2>
+        <p class="mt-1 text-sm leading-5 text-muted" role="status">{{ copyText('paused') }}</p>
       </div>
       <div v-else class="iv-nav">
         <nav class="flex min-w-0 gap-4 sm:gap-6" :aria-label="copyText('admin')">
@@ -46,9 +57,9 @@ const tabs = [
           <Icon name="infoCircle" size="md" aria-hidden="true" /><span>{{ copyText('help') }}</span>
         </button>
       </div>
-      <InvoiceHeaders v-if="headers" :create="path === '/invoices/headers/new'"
+      <InvoiceRecords v-if="admin || paused || path === '/invoices/records'" :key="admin ? 'admin' : 'user'" :admin="admin" />
+      <InvoiceHeaders v-else-if="headers" :create="path === '/invoices/headers/new'"
         :edit-id="editId ? Number(editId) : undefined" />
-      <InvoiceRecords v-else-if="admin || path === '/invoices/records'" :key="path" :admin="admin" />
       <InvoiceOrders v-else />
     </div>
     <BaseDialog :show="help" :title="copyText('help')" body-class="invoice-dialog" close-on-click-outside @close="help = false">

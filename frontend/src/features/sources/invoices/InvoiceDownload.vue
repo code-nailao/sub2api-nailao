@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { invoicesAPI, type Invoice, type InvoiceAttachment } from '@/api/invoices'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
+import { useSupportAccess } from '../console/useSupportAccess'
 import { useInvoiceI18n } from './messages'
 
 const props = defineProps<{
@@ -12,6 +13,7 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 const app = useAppStore()
+const { mode, handleAccessError } = useSupportAccess()
 const { t: copyText } = useInvoiceI18n()
 const loading = ref(false)
 // The list offers a one-click PDF when available. Details expose every format.
@@ -22,7 +24,7 @@ const format = computed(() => attachment.value?.format.toUpperCase())
 async function download() {
   const file = attachment.value
   const { id, status } = props.invoice
-  if (!file || status !== 'issued' || props.disabled || loading.value) return
+  if ((!props.admin && mode.value === 'disabled') || !file || status !== 'issued' || props.disabled || loading.value) return
   loading.value = true
   try {
     const blob = await invoicesAPI.downloadAttachment(id, file, props.admin)
@@ -36,8 +38,8 @@ async function download() {
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
     }
-  } catch {
-    app.showError(copyText('downloadError'))
+  } catch (error) {
+    if (!handleAccessError(error)) app.showError(copyText('downloadError'))
   } finally {
     loading.value = false
   }

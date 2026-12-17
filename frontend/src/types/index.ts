@@ -223,7 +223,11 @@ export interface ConsolePreferences {
   user_sidebar_order?: SidebarOrder
 }
 
+export type SupportMode = 'enabled' | 'paused' | 'disabled'
+
 export interface PublicSettings extends ConsolePreferences {
+  invoice_mode?: SupportMode
+  ticket_mode?: SupportMode
   registration_enabled: boolean
   email_verify_enabled: boolean
   force_email_on_third_party_signup: boolean

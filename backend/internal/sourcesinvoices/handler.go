@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/sourcessupport"
 	"github.com/gin-gonic/gin"
 	"github.com/lib/pq"
 )
@@ -33,21 +34,21 @@ func New(db *sql.DB) *Handler { return &Handler{db: db} }
 func (h *Handler) Register(user, admin *gin.RouterGroup) {
 	if user != nil {
 		g := user.Group("/invoices")
-		g.GET("/headers", handle(false, h.headers))
-		g.POST("/headers", handle(false, h.saveHeader))
-		g.PUT("/headers/:id", handle(false, h.saveHeader))
-		g.DELETE("/headers/:id", handle(false, h.deleteHeader))
-		g.GET("/orders", handle(false, h.orders))
-		g.GET("/:id/attachments/:fileId", handle(false, h.download(false)))
-		g.POST("", handle(false, h.apply))
-		g.GET("", handle(false, h.list))
+		g.GET("/headers", h.handle(false, h.headers))
+		g.POST("/headers", h.handle(false, h.saveHeader))
+		g.PUT("/headers/:id", h.handle(false, h.saveHeader))
+		g.DELETE("/headers/:id", h.handle(false, h.deleteHeader))
+		g.GET("/orders", h.handle(false, h.orders))
+		g.GET("/:id/attachments/:fileId", h.handle(false, h.download(false)))
+		g.POST("", h.handle(false, h.apply))
+		g.GET("", h.handle(false, h.list))
 	}
 	if admin != nil {
 		g := admin.Group("/invoices")
-		g.GET("", handle(true, func(c *gin.Context, _ int64) (any, error) { return h.list(c, 0) }))
-		g.PATCH("/:id", handle(true, h.review))
-		g.POST("/:id/attachments", handle(true, h.upload))
-		g.GET("/:id/attachments/:fileId", handle(true, h.download(true)))
+		g.GET("", h.handle(true, func(c *gin.Context, _ int64) (any, error) { return h.list(c, 0) }))
+		g.PATCH("/:id", h.handle(true, h.review))
+		g.POST("/:id/attachments", h.handle(true, h.upload))
+		g.GET("/:id/attachments/:fileId", h.handle(true, h.download(true)))
 	}
 }
 
@@ -59,7 +60,7 @@ var (
 
 type action func(*gin.Context, int64) (any, error)
 
-func handle(admin bool, fn action) gin.HandlerFunc {
+func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		subject, ok := middleware.GetAuthSubjectFromContext(c)
@@ -70,6 +71,11 @@ func handle(admin bool, fn action) gin.HandlerFunc {
 		if admin {
 			if role, ok := middleware.GetUserRoleFromContext(c); !ok || role != domain.RoleAdmin {
 				response.Forbidden(c, "需要管理员权限")
+				return
+			}
+		} else {
+			writing := c.Request.Method != http.MethodGet
+			if response.ErrorFrom(c, sourcessupport.CheckInvoice(c.Request.Context(), h.db, writing)) {
 				return
 			}
 		}

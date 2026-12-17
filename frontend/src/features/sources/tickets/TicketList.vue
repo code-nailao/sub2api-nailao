@@ -12,11 +12,13 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTimeToMinute } from '@/utils/format'
 import TicketNew from './TicketNew.vue'
 import { useTicketText } from './ticketText'
+import { useSupportAccess } from '../console/useSupportAccess'
 
 const props = defineProps<{ admin: boolean; base: string; newLink: boolean }>()
 const emit = defineEmits<{ select: [ticket: Ticket]; created: [ticket: Ticket]; closeNew: [] }>()
 const api = ticketsAPI(props.admin)
 const app = useAppStore()
+const { mode, handleAccessError } = useSupportAccess()
 const auth = useAuthStore()
 const { text, locale, statusLabel, categoryOptions, categoryLabel, quotaLabel } = useTicketText()
 const initial: TicketQuery = { page: 1, page_size: 20, category: '', status: '', q: '', scope: 'all' }
@@ -34,9 +36,10 @@ const result = ref<TicketPage>()
 const loading = ref(false)
 const failed = ref(false)
 const reading = ref(false)
-const creating = ref(props.newLink)
+const canCreate = computed(() => !props.admin && mode.value === 'enabled')
+const creating = ref(canCreate.value && props.newLink)
 const denied = ref(false)
-const quota = computed(() => props.admin || denied.value ? undefined : result.value?.quota)
+const quota = computed(() => canCreate.value && !denied.value ? result.value?.quota : undefined)
 const atLimit = computed(() => {
   const current = quota.value
   return denied.value || (!!current && current.limit > 0 && current.used >= current.limit)
@@ -49,7 +52,7 @@ let resetTimer: ReturnType<typeof setTimeout> | undefined
 
 function scheduleReset() {
   clearTimeout(resetTimer)
-  if (!quota.value) return
+  if (!active || !quota.value) return
   const delay = Date.parse(quota.value.resets_at) - Date.now()
   if (delay > 0) resetTimer = setTimeout(refreshQuota, Math.min(delay, 86_400_000))
 }
@@ -102,10 +105,9 @@ async function load(keepPage = false) {
     else {
       result.value = page
       if (page.quota) denied.value = false
-      scheduleReset()
     }
-  } catch {
-    if (signal.aborted) return
+  } catch (error) {
+    if (signal.aborted || handleAccessError(error)) return
     if (keepPage && result.value) app.showWarning(text.value.quotaUnavailable)
     else failed.value = true
   } finally {
@@ -114,21 +116,26 @@ async function load(keepPage = false) {
 }
 
 async function markPage() {
-  if (reading.value || loading.value || failed.value || !unread.value.length) return
+  if (mode.value === 'disabled' || reading.value || loading.value || failed.value || !unread.value.length) return
   reading.value = true
   const results = await Promise.allSettled(unread.value.map(item => api.markRead(item.id)))
   reading.value = false
   if (!active) return
+  if (results.some(result => result.status === 'rejected' && handleAccessError(result.reason))) return
   if (results.some(result => result.status === 'rejected')) app.showWarning(text.value.readFailed)
   await load()
 }
 
 watch(() => [query.status, query.category, query.scope, query.q], () => { query.page = 1 }, { flush: 'sync' })
 watch(query, () => load())
-watch(() => props.newLink, value => { creating.value = value })
+watch(quota, scheduleReset)
+watch(() => props.newLink, value => { creating.value = canCreate.value && value })
+watch(canCreate, allowed => {
+  if (!allowed) creating.value = false
+})
 onActivated(() => {
   active = true
-  creating.value = props.newLink
+  creating.value = canCreate.value && props.newLink
   void load()
 })
 function leave() {
@@ -152,15 +159,16 @@ onBeforeUnmount(leave)
         >
           <Icon name="checkCircle" size="md" /><span class="ticket-read-label">{{ text.readPage }}</span>
         </button>
-        <button v-if="!admin" type="button" class="btn btn-primary" aria-haspopup="dialog" @click="creating = true">
+        <button v-if="canCreate" type="button" class="btn btn-primary" aria-haspopup="dialog" @click="creating = true">
           <Icon name="plus" size="sm" />{{ text.create }}
         </button>
       </div>
     </div>
-    <div v-if="!admin" class="ticket-quota" aria-live="polite">
+    <div v-if="canCreate" class="ticket-quota" aria-live="polite">
       <span v-if="quota" class="tabular-nums" :title="quota.limit ? text.quotaReset : undefined">{{ quotaLabel(quota) }}</span>
       <span v-if="atLimit">{{ text.limitHint }}</span>
     </div>
+    <p v-else-if="!admin" class="ticket-quota" role="status">{{ text.paused }}</p>
     <div class="ticket-tabs" role="group" :aria-label="text.views">
       <template v-if="admin">
         <button v-for="scope in scopes" :key="scope" :aria-pressed="selectedView === scope" @click="selectScope(scope)">
@@ -233,7 +241,7 @@ onBeforeUnmount(leave)
       </template>
     </div>
     <TicketNew
-      v-if="!admin" :show="creating" :quota="quota" :at-limit="atLimit" :refreshing="loading"
+      v-if="canCreate" :show="creating" :quota="quota" :at-limit="atLimit" :refreshing="loading"
       @close="closeNew" @created="emit('created', $event)" @refresh="refreshQuota" @limit="limitReached"
     />
   </section>

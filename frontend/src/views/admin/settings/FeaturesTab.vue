@@ -273,31 +273,6 @@
     </div>
   </div>
 
-  <div class="card flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-    <div>
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-        <label for="ticket-daily-limit">{{ t('admin.settings.features.ticketDailyLimit.label') }}</label>
-      </h2>
-      <p id="ticket-daily-limit-hint" class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        {{ t('admin.settings.features.ticketDailyLimit.hint') }}
-      </p>
-    </div>
-    <UInput
-      id="ticket-daily-limit"
-      v-model.number="form.ticket_daily_limit"
-      type="number"
-      inputmode="numeric"
-      min="0"
-      max="100"
-      step="1"
-      required
-      aria-describedby="ticket-daily-limit-hint"
-      :aria-invalid="!ticketDailyLimitValid"
-      class="w-full shrink-0 sm:w-28"
-      :ui="{ base: 'tabular-nums' }"
-    />
-  </div>
-
   <div class="card">
     <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
       <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
@@ -379,6 +354,55 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <div
+    v-for="{ field, id, label, hint } in supportModeRows"
+    :key="field"
+    class="card flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between"
+  >
+    <div>
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+        <label :for="id">{{ label }}</label>
+      </h2>
+      <p :id="`${id}-hint`" class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        {{ hint }}
+      </p>
+    </div>
+    <Select
+      :id="id"
+      :model-value="form[field]"
+      :options="supportModeOptions"
+      :aria-label="`${label} ${supportModeLabels[form[field]]}`"
+      :aria-describedby="`${id}-hint`"
+      class="w-full shrink-0 sm:w-48"
+      @update:model-value="form[field] = $event as SupportMode"
+    />
+  </div>
+
+  <div class="card flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+    <div>
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+        <label for="ticket-daily-limit">{{ t('admin.settings.features.ticketDailyLimit.label') }}</label>
+      </h2>
+      <p id="ticket-daily-limit-hint" class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        {{ t('admin.settings.features.ticketDailyLimit.hint') }}
+      </p>
+    </div>
+    <UInput
+      id="ticket-daily-limit"
+      v-model.number="form.ticket_daily_limit"
+      type="number"
+      inputmode="numeric"
+      min="0"
+      max="100"
+      step="1"
+      required
+      aria-describedby="ticket-daily-limit-hint"
+      :aria-invalid="!ticketDailyLimitValid"
+      class="w-full shrink-0 sm:w-28"
+      :ui="{ base: 'tabular-nums' }"
+    />
   </div>
 
   <div class="card">
@@ -481,6 +505,7 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
 import UInput from "@nuxt/ui/components/Input.vue";
+import type { SupportMode } from "@/api/admin/settings";
 import { useSettingsPage, useSettingsText } from "./useSettingsPage";
 import { useSettingsTab } from "./useSettingsTab";
 import { DEFAULT_DOMESTIC_PREFIXES } from "@/features/sources/model-plaza/plazaDisplay";
@@ -532,6 +557,8 @@ const form = reactive({
   model_plaza_description: '',
   model_plaza_cn_note: '',
   model_plaza_cn_prefixes: '',
+  invoice_mode: 'enabled' as SupportMode,
+  ticket_mode: 'enabled' as SupportMode,
   ticket_daily_limit: 1,
   // Group recommendations
   key_recommended_enabled: true,
@@ -540,6 +567,29 @@ const form = reactive({
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
 });
+
+const supportModeLabels = computed<Record<SupportMode, string>>(() => ({
+  enabled: t("admin.settings.features.supportMode.options.enabled"),
+  paused: t("admin.settings.features.supportMode.options.paused"),
+  disabled: t("admin.settings.features.supportMode.options.disabled"),
+}));
+const supportModeOptions = computed(() =>
+  Object.entries(supportModeLabels.value).map(([value, label]) => ({ value, label })),
+);
+const supportModeRows = computed(() => [
+  {
+    field: "invoice_mode",
+    id: "invoice-mode",
+    label: t("admin.settings.features.supportMode.invoice.label"),
+    hint: t(`admin.settings.features.supportMode.invoice.${form.invoice_mode}`),
+  },
+  {
+    field: "ticket_mode",
+    id: "ticket-mode",
+    label: t("admin.settings.features.supportMode.ticket.label"),
+    hint: t(`admin.settings.features.supportMode.ticket.${form.ticket_mode}`),
+  },
+] as const);
 
 const ticketDailyLimitValid = computed(() =>
   Number.isInteger(form.ticket_daily_limit) && form.ticket_daily_limit >= 0 && form.ticket_daily_limit <= 100,
@@ -627,6 +677,8 @@ const tab = useSettingsTab({
     model_plaza_description: form.model_plaza_description,
     model_plaza_cn_note: form.model_plaza_cn_note,
     model_plaza_cn_prefixes: form.model_plaza_cn_prefixes,
+    invoice_mode: form.invoice_mode,
+    ticket_mode: form.ticket_mode,
     ticket_daily_limit: form.ticket_daily_limit,
     key_recommended_enabled: form.key_recommended_enabled,
     key_recommended_group_ids: form.key_recommended_group_ids,

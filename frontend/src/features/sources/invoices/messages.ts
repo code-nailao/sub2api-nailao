@@ -2,6 +2,7 @@ import { useI18n } from 'vue-i18n'
 
 const zh = {
   orders: '可开票订单', records: '开票记录', headers: '发票抬头', admin: '发票管理', credit: '历史入账补录',
+  paused: '开票申请和抬头管理已暂停，仍可查看开票记录和下载已开具的发票。', disabled: '发票服务已关闭',
   help: '开票说明', eligibility: '哪些订单可以开票？', combine: '如何合并开票？', progress: '如何查看进度？',
   eligibilityText: '人民币充值按实收金额开票，U 充值和管理员加款按当时到账金额减去赠送计算。赠送额度不参与开票，退款中、已退款或已申请的订单不可重复申请。',
   combineText: '同币种订单每次最多可合并 100 笔。全选仅作用于当前页，搜索和翻页会保留已选订单。',
@@ -44,6 +45,7 @@ const zh = {
 
 const en: typeof zh = {
   orders: 'Orders', records: 'History', headers: 'Billing profiles', admin: 'Invoices', credit: 'Backfill prior credits',
+  paused: 'Invoice requests and profile changes are paused. You can still view your history and download issued invoices.', disabled: 'Invoicing is disabled',
   help: 'Invoice guide', eligibility: 'Which orders qualify?', combine: 'How do I combine orders?', progress: 'Where can I track a request?',
   eligibilityText: 'CNY payments use the amount received. U and manual deposits use the original posted credit less any bonus. Bonus credit, refunds, pending refunds and duplicate requests are excluded.',
   combineText: 'Combine up to 100 orders in one currency. Select all applies to this page. Selections persist across searches and pages.',
