@@ -5,6 +5,7 @@ package service
 import (
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -212,6 +213,217 @@ func TestSourcesResponsesStatelessCodex(t *testing.T) {
 				require.False(t, svc.HasPreviousResponseBinding(t.Context(), &groupID, "msg_done"))
 				require.False(t, svc.HasPreviousResponseBinding(t.Context(), &groupID, "call_done"))
 			})
+		}
+	}
+}
+
+func forwardSourcesNoIDTools(t *testing.T, account *Account, fields, done, output string, wantSuccess bool) ([]byte, []gjson.Result) {
+	t.Helper()
+	end := strings.Replace(wsIDEnd, `"usage":`, `"output":[`+output+`],"usage":`, 1)
+	wire := done + "event: response.completed\ndata: " + end + "\n\n"
+	up := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+		Body: io.NopCloser(strings.NewReader(wire)),
+	}}
+	svc := newOpenAIImageGenerationControlTestService(up)
+	c, w := newOpenAIImageGenerationControlTestContext(true, "test-client/1.0")
+	body := []byte(`{"model":"gpt-5.1","stream":true,"input":"test","instructions":"test",` + fields + `}`)
+	result, err := svc.Forward(t.Context(), c, account, body)
+	require.Len(t, up.requests, 1)
+	require.NotNil(t, result)
+	require.Empty(t, result.ResponseID)
+	require.Equal(t, 11, result.Usage.InputTokens)
+	require.Equal(t, 2, result.Usage.OutputTokens)
+	groupID := getOpenAIGroupIDFromContext(c)
+	for _, id := range []string{"fc_done", "call_done", "fc_other", "call_other"} {
+		require.False(t, svc.HasPreviousResponseBinding(t.Context(), &groupID, id))
+	}
+	events := compatResponsesSSEEvents(t, w.Body.String())
+	require.NotEmpty(t, events)
+	last := events[len(events)-1]
+	if wantSuccess {
+		require.NoError(t, err)
+		require.Equal(t, "response.completed", last.Get("type").Str)
+		require.Equal(t, `""`, last.Get("response.id").Raw)
+	} else {
+		require.ErrorIs(t, err, errSourcesResponseID)
+		require.Equal(t, "response.failed", last.Get("type").Str)
+		require.Equal(t, sourcesInvalidResponseIDCode, last.Get("response.error.code").Str)
+		require.NotContains(t, w.Body.String(), "response.completed")
+	}
+	return up.lastBody, events
+}
+
+func sourcesToolDoneEvent(index, item string) string {
+	return "event: response.output_item.done\ndata: " + `{"type":"response.output_item.done","output_index":` + index + `,"item":` + item + "}\n\n"
+}
+
+func TestSourcesResponsesNoIDRestoredTools(t *testing.T) {
+	const python = `"tools":[{"type":"function","name":"python","parameters":{"type":"object"}}]`
+	const clock = `"tools":[{"type":"namespace","name":"clock","tools":[{"type":"function","name":"read_time","parameters":{"type":"object"}}]}]`
+	for _, tc := range []struct {
+		name, tools, upstreamName, clientName, namespace string
+		stored, changed, passthrough                     bool
+	}{
+		{"alias", python, codexPythonToolAlias, "python", "", false, false, false},
+		{"alias-conflict", python, codexPythonToolAlias, "python", "", false, true, false},
+		{"alias-raw-conflict", python, codexPythonToolAlias, "python", "", false, true, false},
+		{"alias-stored", python, codexPythonToolAlias, "python", "", true, false, false},
+		{"namespace", clock, "clock__read_time", "read_time", "clock", false, false, false},
+		{"namespace-passthrough", clock, "clock__read_time", "read_time", "clock", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := newOpenAIOAuthNamespaceTestAccount()
+			account.Extra = map[string]any{"openai_passthrough": tc.passthrough, "openai_responses_flatten_namespaces": tc.namespace != ""}
+			fields := tc.tools + `,"store":false`
+			if tc.stored {
+				fields = tc.tools + `,"store":true`
+			}
+			item := strings.Replace(codexIDTool, "read_time", tc.upstreamName, 1)
+			output := item
+			if tc.name == "alias-raw-conflict" {
+				// Both client-facing names become identical after restoration.
+				output = strings.Replace(item, tc.upstreamName, tc.clientName, 1)
+			} else if tc.changed {
+				output = strings.Replace(item, "call_done", "call_other", 1)
+			}
+			success := !tc.stored && !tc.changed
+			body, events := forwardSourcesNoIDTools(t, account, fields, sourcesToolDoneEvent("0", item), output, success)
+			require.Equal(t, tc.upstreamName, gjson.GetBytes(body, "tools.0.name").Str)
+			require.Len(t, events, 2)
+			delivered := events[0].Get("item")
+			require.Equal(t, tc.clientName, delivered.Get("name").Str)
+			require.Equal(t, tc.namespace, delivered.Get("namespace").Str)
+			if success {
+				require.JSONEq(t, delivered.Raw, events[1].Get("response.output.0").Raw)
+			}
+		})
+	}
+}
+
+func TestSourcesResponsesNoIDParallelTools(t *testing.T) {
+	const fields = `"store":false,"parallel_tool_calls":true,"tools":[{"type":"function","name":"read_time"},{"type":"function","name":"read_date"}]`
+	const first = codexIDTool
+	const reasoning = `{"type":"reasoning","id":"rs_first"}`
+	second := strings.NewReplacer("fc_done", "fc_other", "call_done", "call_other", "read_time", "read_date").Replace(first)
+	both := first + "," + second
+	a, b := sourcesToolDoneEvent("0", first), sourcesToolDoneEvent("1", second)
+	for _, mode := range []string{"normal", "passthrough"} {
+		for _, tc := range []struct {
+			name, done, output string
+			success            bool
+		}{
+			{"in-order", a + b, both, true},
+			{"out-of-order", b + a, both, true},
+			{"wrong-position", b + a, second + "," + first, false},
+			{"partial-consistent", a + b, first, mode == "normal"},
+			{"reasoning-same-position", sourcesToolDoneEvent("0", reasoning) + a + b, both, false},
+			{"overflow", sourcesToolDoneEvent("18446744073709551616", first), first, false},
+			{"mixed-index", a + strings.Replace(b, `"output_index":1,`, "", 1), both, false},
+			{"partial-conflict", a + b, strings.Replace(first, "read_time", "read_date", 1), false},
+			{"duplicate", a + sourcesToolDoneEvent("0", second), both, false},
+			{"negative", sourcesToolDoneEvent("-1", first), first, false},
+			{"string", sourcesToolDoneEvent(`"0"`, first), first, false},
+			{"fractional", sourcesToolDoneEvent("0.5", first), first, false},
+			{"sparse", sourcesToolDoneEvent("999999999", first), first, false},
+		} {
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				account := newOpenAIImageGenerationControlTestAccount()
+				account.Extra = map[string]any{"openai_passthrough": mode == "passthrough"}
+				_, events := forwardSourcesNoIDTools(t, account, fields, tc.done, tc.output, tc.success)
+				if tc.success {
+					require.JSONEq(t, "["+both+"]", events[len(events)-1].Get("response.output").Raw)
+				}
+			})
+		}
+	}
+}
+
+func TestSourcesResponsesStreamValidationDiagnostics(t *testing.T) {
+	done, end := codexIDEvents(strings.Replace(codexIDMessage, `"text":"ok"`, `"text":"synthetic-private-text"`, 1))
+	for _, tc := range []struct{ name, start, terminal, reason string }{
+		{"conflicting-id", wsIDStart, strings.Replace(end, `"status"`, `"id":"resp_other","status"`, 1), "response_id_conflict"},
+		{"invalid-id", done, strings.Replace(end, `"status"`, `"id":42,"status"`, 1), "response_id_invalid"},
+		{"no-storage-confirmation", done, end, "stateless_unconfirmed"},
+		{"missing-delivery", "", end, "missing_delivered_output"},
+		{"missing-usage", done, strings.Replace(end, `"usage"`, `"unknown"`, 1), "usage_unconfirmed"},
+		{"output-conflict", done, strings.Replace(end, "synthetic-private-text", "different", 1), "output_mismatch"},
+		{"requires-id", done, end, "response_id_missing"},
+	} {
+		for _, mode := range []string{"normal", "passthrough"} {
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				wire := "data: " + tc.terminal + "\n\n"
+				if tc.start != "" {
+					wire = "data: " + tc.start + "\n\n" + wire
+				}
+				up := &httpUpstreamRecorder{resp: &http.Response{
+					StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+					Body: io.NopCloser(strings.NewReader(wire)),
+				}}
+				svc := newOpenAIImageGenerationControlTestService(up)
+				svc.cfg.Gateway.LogUpstreamErrorBody = true
+				c, w := newOpenAIImageGenerationControlTestContext(true, "test-client/1.0")
+				a := newOpenAIImageGenerationControlTestAccount()
+				a.Extra = map[string]any{"openai_passthrough": mode == "passthrough"}
+				fields := `"store":false`
+				switch tc.name {
+				case "no-storage-confirmation":
+					fields = `"background":false`
+				case "requires-id":
+					fields = `"store":true`
+				}
+				_, err := svc.Forward(t.Context(), c, a, []byte(`{"model":"gpt-5.1","stream":true,"input":"test",`+fields+`}`))
+				require.ErrorIs(t, err, errSourcesResponseID)
+				require.Len(t, up.requests, 1)
+				require.Equal(t, http.StatusOK, w.Code)
+				require.NotContains(t, w.Body.String(), tc.reason)
+				attempts, ok := c.MustGet(OpsUpstreamErrorsKey).([]*OpsUpstreamErrorEvent)
+				require.True(t, ok)
+				require.Len(t, attempts, 1)
+				entry := &OpsInsertErrorLogInput{UpstreamErrors: attempts}
+				require.NoError(t, SanitizeOpsUpstreamErrorsForQueue(entry))
+				require.NotNil(t, entry.UpstreamErrorsJSON)
+				events := *entry.UpstreamErrorsJSON
+				require.NotContains(t, events, "synthetic-private-text")
+				require.NotContains(t, events, "resp_other")
+				require.NotContains(t, events, "msg_done")
+				ev := gjson.Get(events, "0")
+				require.Equal(t, sourcesInvalidResponseIDCode, ev.Get("kind").Str)
+				require.Equal(t, "response_validation", ev.Get("stage").Str)
+				require.Equal(t, tc.reason, ev.Get("reason").Str)
+				require.Equal(t, mode == "passthrough", ev.Get("passthrough").Bool())
+				require.Equal(t, int64(http.StatusBadGateway), ev.Get("upstream_status_code").Int())
+				detail := ev.Get("detail").Str
+				require.JSONEq(t, c.GetString(OpsUpstreamErrorDetailKey), detail)
+				require.Equal(t, int64(http.StatusOK), gjson.Get(detail, "upstream_http_status").Int())
+				require.Equal(t, int64(http.StatusBadGateway), gjson.Get(detail, "gateway_status").Int())
+			})
+		}
+	}
+}
+
+func TestSourcesResponsesWSIndexedCompletion(t *testing.T) {
+	const reasoning = `{"type":"reasoning","id":"rs_first"}`
+	end := strings.Replace(wsIDEnd, `"usage":`, `"output":[`+reasoning+","+codexIDTool+","+codexIDMessage+`],"usage":`, 1)
+	var turn sourcesResponsesWSID
+	for _, valid := range []bool{false, true} {
+		turn.stream.mode = sourcesStatelessSDK
+		for _, idx := range []int{2, 0, 1} {
+			item := []string{reasoning, codexIDTool, codexIDMessage}[idx]
+			if !valid && idx == 1 {
+				idx = 2
+			}
+			data := `{"type":"response.output_item.done","output_index":` + strconv.Itoa(idx) + `,"item":` + item + `}`
+			turn.normalize("response.output_item.done", []byte(data), "")
+		}
+		typ, wire, binding := turn.normalize("response.completed", []byte(end), "")
+		require.Empty(t, binding)
+		require.True(t, turn.withoutID)
+		if valid {
+			require.Equal(t, "response.completed", typ)
+			require.Equal(t, `""`, gjson.GetBytes(wire, "response.id").Raw)
+		} else {
+			require.Equal(t, "response.failed", typ)
 		}
 	}
 }

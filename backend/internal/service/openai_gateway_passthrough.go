@@ -2527,9 +2527,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
 			observer.ObserveOpenAI(dataBytes, rawEventType)
-			if checkResponseID {
-				streamID.observe(rawEventType, dataBytes)
-			}
+			upstreamData := dataBytes
 			if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
 				if line != upstreamLine {
@@ -2685,13 +2683,16 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				trimmedData = strings.TrimSpace(string(sanitizedData))
 				line = "data: " + string(sanitizedData)
 			}
+			if checkResponseID {
+				streamID.observeWire(eventType, dataBytes, upstreamData)
+			}
 			if checkResponseID && sourcesResponsesCompletion(eventType) && !sawFailedEvent {
-				fixed, idErr := streamID.complete(dataBytes)
+				fixed, idErr := streamID.completeWire(dataBytes, upstreamData)
 				if idErr != nil {
 					s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
 					responseID = ""
 					stopKeepalive()
-					s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, sourcesInvalidResponseIDCode, nil, idErr.Error())
+					streamID.recordFailure(c, account, true, upstreamRequestID, resp.StatusCode)
 					if !clientDisconnected && writePendingLines() {
 						streamID.writeFailure(c, dataBytes, createdAtTracker.Value())
 					}
