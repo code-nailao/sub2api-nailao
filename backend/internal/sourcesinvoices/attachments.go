@@ -75,14 +75,15 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 			if err != nil || len(raw) > 256 || !utf8.Valid(raw) {
 				return d, errInput
 			}
-			if field == "confirmed_terms" {
+			switch field {
+			case "confirmed_terms":
 				if string(raw) != "true" {
 					return d, errInput
 				}
 				d.confirmedTerms = true
-			} else if field == "number" {
+			case "number":
 				d.number = strings.TrimSpace(string(raw))
-			} else {
+			case "revision":
 				d.revision = string(raw)
 			}
 		case "files":

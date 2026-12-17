@@ -14449,7 +14449,7 @@
         "sources_invoices",
         "sources_invoice_options"
       ],
-      "sha256": "cf8e3992bd952f856f279dfb544918bc28b44a30f49fff0928707c7ef73fa276",
+      "sha256": "7960045e93f3b58a2d1d495cc2b42a502d99fbfe0d239ce22eb51396c97f7834",
       "reason": "Validate and publish original files and archive copies with per-invoice serialization, owner checks and digest verification. Require review of the terms before issuing a configured invoice with files."
     },
     {
