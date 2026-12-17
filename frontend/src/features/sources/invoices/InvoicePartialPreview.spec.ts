@@ -164,6 +164,18 @@ describe('Partial invoice confirmation', () => {
     expect(api.post).toHaveBeenCalledOnce()
   })
 
+  it('takes the latest minimum from the dialog and blocks a fee-free request on the amount alone', async () => {
+    const result = response(1001)
+    result.data.options = []
+    result.data.minimum_amount_cents = 1002
+    api.post.mockResolvedValueOnce(result)
+    await open(1000)
+    expect(wrapper.get('#invoice-preview .iv-minimum').text()).toContain('还差 ' + money(1))
+    expect(wrapper.get(send).element).toHaveProperty('disabled', true)
+    await wrapper.get('#invoice-preview').trigger('submit')
+    expect(api.post).toHaveBeenCalledOnce()
+  })
+
   it('uses available cents, server order, stable controls and the confirmed revision for the exact amount', async () => {
     await open()
     const input = wrapper.get('#invoice-amount')

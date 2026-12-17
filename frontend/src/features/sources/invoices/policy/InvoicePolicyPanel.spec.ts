@@ -77,13 +77,15 @@ describe('Invoice policy drafts', () => {
       expect(disabled(save)).toBe(true)
     }
     expect(api.savePolicy).not.toHaveBeenCalled()
+    let revision = policy.revision
     for (const [raw, cents] of [['999999999.99', 99_999_999_999], ['0.29', 29], ['0', 0]] as const) {
       await wrapper.get(minimum).setValue(raw)
       expect(wrapper.get('footer [role=status]').text()).toContain('未保存')
       expect(disabled(save)).toBe(false)
       await click(save)
       await flushPromises()
-      expect(api.savePolicy).toHaveBeenLastCalledWith({ ...policy, revision: raw === '999999999.99' ? 'r1' : 'r2', minimum_amount_cents: cents })
+      expect(api.savePolicy).toHaveBeenLastCalledWith({ ...policy, revision, minimum_amount_cents: cents })
+      revision = 'r2'
       expect(value(minimum)).toBe((cents / 100).toFixed(2))
       expect(disabled(save)).toBe(true)
     }

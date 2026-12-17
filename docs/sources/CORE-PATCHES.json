@@ -15114,7 +15114,7 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "103559abe50e111ce879fad89f3838752774f302d5aca909f7e498622b676bf9",
+      "sha256": "87c5adda6fb855d301bf43f96d148e117964fdf69d9fa6a52f75af0c920d31d4",
       "reason": "Test validation, concurrent saves, issuer choices, rate controls and preserved drafts. Verify editable template drafts, single-rate visibility, alternative rates and deletion labels. Test editing, disabling and validation of the minimum."
     },
     {
@@ -15329,7 +15329,7 @@
         "sources_invoice_partial"
       ],
       "reason": "Check stale preview cancellation, custom amounts, VAT display options, recommended type order and explicit fee consent. Test sub-minimum quotes, amount edits and submission gating.",
-      "sha256": "3d822156813e9d700161169b4f46c21592d0969e73f82f00dc7f873da6bbd6d5"
+      "sha256": "3e5e025714f5a5efbc10d1bd975a7a1885aafa90441951faa48253de12b661b4"
     },
     {
       "path": "frontend/src/features/sources/invoices/adminInvoiceOrders.css",
