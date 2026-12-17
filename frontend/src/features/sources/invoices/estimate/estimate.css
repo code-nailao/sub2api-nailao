@@ -1,0 +1,143 @@
+.iv-estimate {
+  container: estimate / inline-size;
+  --gutter: clamp(14px, 2.2cqi, 24px);
+}
+.estimate-toolbar,
+.estimate-comparison h3,
+.estimate-result dt,
+.estimate-comparison dl > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.estimate-toolbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+.estimate-toolbar button { white-space: nowrap; }
+.estimate-base,
+.estimate-comparison,
+.estimate-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.estimate-base,
+.estimate-fields {
+  gap: 14px;
+  align-items: start;
+}
+.estimate-base {
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) minmax(0, 1.2fr);
+  padding: var(--gutter);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+.estimate-base > div,
+.estimate-fields > div { min-width: 0; }
+.estimate-direct { grid-column: span 2; }
+.estimate-mode :deep(.select-value) { white-space: normal; }
+.estimate-paid {
+  display: grid;
+  gap: 6px;
+  text-align: right;
+  color: var(--ui-text-muted);
+}
+.estimate-paid output {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: var(--su-control-height);
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+  color: var(--ui-text-highlighted);
+}
+.estimate-comparison section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: var(--gutter);
+  min-width: 0;
+}
+.estimate-comparison section + section { border-inline-start: 1px solid var(--ui-border); }
+.estimate-comparison h3 {
+  min-height: 24px;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+.estimate-fields { flex: 1; }
+.estimate-rate {
+  display: flex;
+  align-items: center;
+  min-height: var(--su-control-height);
+  padding-inline: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--su-control-radius);
+  background: var(--ui-bg-muted);
+}
+.estimate-comparison dl {
+  display: grid;
+  gap: 10px;
+  color: var(--ui-text-muted);
+}
+.estimate-comparison dl > div {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.estimate-comparison dd {
+  margin-inline-start: auto;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
+}
+.estimate-result {
+  border-top: 1px solid var(--ui-border);
+  margin-top: 4px;
+  padding-top: 14px;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+}
+.estimate-result dd { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.estimate-error { margin-top: 6px; font-size: 12px; line-height: 18px; }
+.estimate-error, .estimate-shortfall, .estimate-shortfall dd { color: var(--ui-error); }
+.iv-estimate :deep(input[aria-invalid="true"]) { border-color: var(--ui-error); }
+
+@container estimate (max-width: 800px) {
+  .estimate-base { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .estimate-mode { grid-column: 1 / -1; }
+  .estimate-comparison { grid-template-columns: minmax(0, 1fr); }
+  .estimate-comparison section + section { border-inline-start: 0; border-top: 1px solid var(--ui-border); }
+  .estimate-comparison section { gap: 16px; }
+}
+@container estimate (max-width: 600px) {
+  .estimate-toolbar { gap: 4px; margin-bottom: 10px; }
+  .estimate-toolbar > div { margin-inline-start: auto; }
+  .estimate-base { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .estimate-paid {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .estimate-paid output { margin-inline-start: auto; font-size: 20px; line-height: 28px; }
+  .iv-estimate :deep(.input) { font-size: 16px; }
+}
+@container estimate (max-width: 420px) {
+  .estimate-base, .estimate-fields { gap: 12px; }
+  .iv-estimate .input-label { font-size: 13px; }
+  .estimate-fields > div, .estimate-base > div:not(.estimate-paid) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .iv-estimate .input-label { align-self: end; }
+  .estimate-fields, .estimate-base { align-items: stretch; }
+}
+@container estimate (max-width: 330px) {
+  .estimate-base, .estimate-fields { grid-template-columns: minmax(0, 1fr); }
+  .estimate-direct { grid-column: 1 / -1; }
+}

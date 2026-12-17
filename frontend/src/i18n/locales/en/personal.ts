@@ -70,7 +70,7 @@ export default {
     codeRule3: 'Contact support if you have issues redeeming a code',
     codeRule4: 'Balance and concurrency updates are immediate',
     recentActivity: 'Recent Activity',
-    historyWillAppear: 'Your redemption history will appear here',
+    historyWillAppear: 'No redemptions or balance changes yet',
     balanceAddedRedeem: 'Balance Added (Redeem)',
     balanceAddedAffiliate: 'Balance Added (Affiliate Transfer)',
     balanceAddedAdmin: 'Balance Added (Admin)',

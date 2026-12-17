@@ -296,8 +296,8 @@ export default {
     useDepositWithdrawButtons: '请使用充值/退款按钮调整余额',
 
     // 余额变动记录
-    balanceHistory: '充值记录',
-    balanceHistoryTip: '点击查看充值记录',
+    balanceHistory: '余额明细',
+    balanceHistoryTip: '点击查看余额明细',
     columnAlwaysVisible: '该列固定显示，不可隐藏',
 
     // 平台用量明细（悬浮显示）

@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { nextTick, reactive } from 'vue'
-import type { Header, Invoice, InvoiceAttachment, Order } from '@/api/invoices'
+import type { Header, Invoice, InvoiceAttachment, InvoiceTerms, Order } from '@/api/invoices'
 import type { SupportMode } from '@/types'
 import Select from '@/components/common/Select.vue'
 import InvoicesView from './InvoicesView.vue'
@@ -16,6 +16,8 @@ const app = vi.hoisted(() => ({
   showSuccess: vi.fn(), showError: vi.fn(), fetchPublicSettings: vi.fn(),
   cachedPublicSettings: { invoice_mode: undefined as SupportMode | undefined }
 }))
+const refreshUser = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ refreshUser }) }))
 vi.mock('@/api/client', () => ({ default: client }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -36,6 +38,19 @@ const invoice: Invoice = {
   note: '', number: '', reason: '', created_at: order.created_at
 }
 const page = (items: unknown[]) => ({ data: { items, total: items.length } })
+function previewData(orders: Order[], headers = [header, other], options: InvoiceTerms[] = []) {
+  return { data: {
+    request_id: 'quote-ref', available_cents: 1500,
+    amount_cents: orders.reduce((sum, row) => sum + row.paid_cents, 0),
+    processing_days: 0,
+    lines: orders,
+    headers: headers.map(row => ({ ...row, preview_revision: 'version-' + row.id })),
+    options
+  } }
+}
+function applicationWrites() {
+  return client.post.mock.calls.filter(([path]) => path === '/invoices')
+}
 let wrapper: VueWrapper
 async function render(path = '/invoices', locale = 'zh') {
   const router = createRouter({
@@ -57,6 +72,10 @@ beforeEach(() => {
   vi.resetAllMocks()
   app.cachedPublicSettings = reactive({ invoice_mode: undefined })
   client.put.mockResolvedValue({ data: other })
+  client.post.mockImplementation(async (path, data) => {
+    if (path === '/invoices/preview') return previewData([order, transfer].filter(row => data.order_ids.includes(row.id)))
+    return { data: null }
+  })
   client.get.mockImplementation(async (path: string) => {
     if (path.endsWith('/headers')) return { data: [header, other] }
     if (path.endsWith('/orders')) return page([order, transfer, refund])
@@ -97,7 +116,7 @@ describe('Invoice availability', () => {
     await flushPromises()
     expect(wrapper.find('[role=dialog], .iv-orders').exists()).toBe(false)
     expect(wrapper.find('.iv-records').exists()).toBe(true)
-    expect(client.post).not.toHaveBeenCalled()
+    expect(applicationWrites()).toHaveLength(0)
     app.cachedPublicSettings.invoice_mode = 'enabled'
     await flushPromises()
     expect(wrapper.find('.iv-orders').exists()).toBe(true)
@@ -112,7 +131,7 @@ describe('Invoice availability', () => {
     const form = wrapper.get('#invoice-preview')
     app.cachedPublicSettings.invoice_mode = 'paused'
     await form.trigger('submit')
-    expect(client.post).not.toHaveBeenCalled()
+    expect(applicationWrites()).toHaveLength(0)
   })
 
   it('keeps a non-mode permission failure local to the profile editor', async () => {
@@ -137,7 +156,7 @@ describe('Invoice availability', () => {
     expect(app.fetchPublicSettings).toHaveBeenCalledWith(true)
     expect(wrapper.get('.iv-records').text()).toContain(header.name)
     expect(wrapper.find('#invoice-preview, .iv-orders').exists()).toBe(false)
-    expect(client.post).toHaveBeenCalledOnce()
+    expect(applicationWrites()).toHaveLength(1)
     expect(app.showError).not.toHaveBeenCalled()
   })
 
@@ -232,12 +251,13 @@ describe('Invoice orders', () => {
     await wrapper.get('.iv-sum button').trigger('click')
     await flushPromises()
     expect(wrapper.get('#invoice-preview strong').text()).toBe(money(703))
-    await wrapper.get('input[name="header"][value="2"]').setValue(true)
+    await wrapper.get('#iv-buyer').trigger('click')
+    await wrapper.findAll('[role=option]')[1].trigger('click')
     await wrapper.get('textarea').setValue('  test  ')
     await wrapper.get('#invoice-preview').trigger('submit')
     await flushPromises()
     expect(client.post).toHaveBeenCalledWith('/invoices', {
-      order_ids: [3, -3], header_id: 2, email: other.email, note: 'test'
+      order_ids: [3, -3], header_id: 2, email: other.email, note: 'test', preview_revision: 'version-2', request_id: 'quote-ref'
     }, { _retry: true })
     expect(client.get.mock.calls.filter(([path]) => path === '/invoices/orders')).toHaveLength(2)
     expect(wrapper.findAll('.iv-selected')).toHaveLength(0)
@@ -271,7 +291,7 @@ describe('Invoice orders', () => {
     client.post.mockRejectedValueOnce(new Error())
     await wrapper.get('#invoice-preview').trigger('submit')
     await flushPromises()
-    expect(client.post).toHaveBeenCalledTimes(1)
+    expect(applicationWrites()).toHaveLength(1)
     expect(app.showError).toHaveBeenCalledOnce()
     expect(wrapper.get('textarea').element.value).toBe('test')
     expect(wrapper.findAll('.iv-selected')).toHaveLength(1)
@@ -295,7 +315,7 @@ describe('Invoice orders', () => {
   it('supports a fresh profile in the preview and prevents duplicate submissions', async () => {
     await render()
     await wrapper.get('tbody tr').trigger('click')
-    client.get.mockResolvedValueOnce({ data: [] })
+    client.post.mockResolvedValueOnce(previewData([order], []))
     await wrapper.get('.iv-sum button').trigger('click')
     await flushPromises()
     await wrapper.get('#invoice-preview fieldset button').trigger('click')
@@ -310,7 +330,197 @@ describe('Invoice orders', () => {
     expect(wrapper.get('#invoice-preview input[type="email"]').element).toHaveProperty('value', header.email)
     const form = wrapper.get('#invoice-preview')
     await Promise.all([form.trigger('submit'), form.trigger('submit')])
-    expect(client.post).toHaveBeenCalledTimes(2)
+    expect(applicationWrites()).toHaveLength(1)
+    expect(client.post.mock.calls.filter(([path]) => path === '/invoices/headers')).toHaveLength(1)
+  })
+})
+
+describe('Confirmed invoice terms', () => {
+  const company: Header = { ...header, kind: 'company', tax: 'A'.repeat(18) }
+  const standard: InvoiceTerms = {
+    rule_id: 'standard', item: '信息服务', seller: 'default', category: 'normal', tax_bps: 600,
+    net_cents: 473, tax_cents: 28, processing_days: 0
+  }
+  const special: InvoiceTerms = { ...standard, rule_id: 'special', category: 'special' }
+  const alternate: InvoiceTerms = {
+    ...standard, rule_id: 'alternate', seller: 'tech', item: '技术服务', tax_bps: null, net_cents: 501, tax_cents: 0
+  }
+  async function open() {
+    client.post.mockResolvedValueOnce(previewData([order], [company, other], [standard, special, alternate]))
+    await render()
+    await wrapper.get('tbody tr').trigger('click')
+    await wrapper.get('.iv-sum button').trigger('click')
+    await flushPromises()
+  }
+  async function choose(id: string, label: string) {
+    await wrapper.get(id).trigger('click')
+    const option = wrapper.findAll('[role=option]').find(node => node.text().includes(label))
+    expect(option).toBeDefined()
+    await option!.trigger('click')
+    await flushPromises()
+  }
+  it('selects only a configured combination, preserving the full price and clearing special on personal profiles', async () => {
+    await open()
+    expect(wrapper.get('.iv-tax').text()).toContain('6%')
+    await choose('#iv-category', '专用发票')
+    await choose('#iv-buyer', other.name)
+    expect(wrapper.get('#iv-category').text()).toContain('普通发票')
+    await wrapper.get('#iv-category').trigger('click')
+    expect(wrapper.findAll('[role=option]').map(row => row.text())).toEqual(['普通发票'])
+    await wrapper.get('[role=option]').trigger('click')
+    await choose('#iv-seller', '科技开票主体')
+    expect(wrapper.get('#iv-project').text()).toContain('技术服务')
+    expect(wrapper.get('.iv-tax').text()).toContain('免税')
+    expect(wrapper.get('#invoice-preview strong').text()).toBe(money(order.paid_cents))
+    await wrapper.get('#invoice-preview').trigger('submit')
+    expect(applicationWrites()[0][1]).toEqual({
+      order_ids: [order.id], header_id: other.id, preview_revision: 'version-2', request_id: 'quote-ref',
+      rule_id: 'alternate', email: other.email, note: ''
+    })
+  })
+  it('edits a profile inside the preview without leaking the revision or losing order and note state', async () => {
+    await open()
+    await wrapper.get('textarea').setValue('保留')
+    await wrapper.findAll('#invoice-preview button').find(node => node.text() === '编辑抬头')!.trigger('click')
+    await wrapper.get('#invoice-name').setValue('更新名称')
+    const update = { ...company, name: '更新名称' }
+    client.put.mockResolvedValueOnce({ data: update })
+    client.post.mockResolvedValueOnce(previewData([order], [update], [standard]))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(client.put).toHaveBeenCalledWith('/invoices/headers/1', update, { _retry: true })
+    expect(wrapper.get('#iv-buyer').text()).toContain('更新名称')
+    expect(wrapper.get('#invoice-preview textarea').element).toHaveProperty('value', '保留')
+    expect(wrapper.findAll('.iv-selected')).toHaveLength(1)
+    expect(applicationWrites()).toHaveLength(0)
+  })
+
+  const priced = { ...standard, fee_cents: 15, fee_bps: 300 }
+  const pricedSpecial = { ...special, fee_cents: 30, fee_bps: 600 }
+  async function openFee(available = 1500) {
+    const response = previewData([order], [company, other], [priced, pricedSpecial])
+    response.data.available_cents = available
+    client.post.mockResolvedValueOnce(response)
+    await render()
+    await wrapper.get('tbody tr').trigger('click')
+    await wrapper.get('.iv-sum button').trigger('click')
+    await flushPromises()
+  }
+  const consent = '#invoice-fee-confirm'
+  const send = 'button[form=invoice-preview]'
+  it('separates fees from tax and requires fresh consent for any change of rate or profile', async () => {
+    await openFee()
+    const form = wrapper.get('#invoice-preview')
+    expect(wrapper.get('.iv-fee').text()).toContain(money(15))
+    expect(wrapper.get('.iv-tax').text()).toContain(money(28))
+    expect(form.get('strong').text()).toBe(money(order.paid_cents))
+    expect(wrapper.get(send).attributes('disabled')).toBeDefined()
+    await form.trigger('submit')
+    expect(applicationWrites()).toHaveLength(0)
+    await wrapper.get(consent).setValue(true)
+    await choose('#iv-category', '专用发票')
+    expect(wrapper.get(send).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.iv-fee').text()).toContain(money(30))
+    expect(wrapper.get('.iv-fee').text()).toContain(money(1470))
+    await wrapper.get(consent).setValue(true)
+    await choose('#iv-buyer', other.name)
+    expect(wrapper.get(send).attributes('disabled')).toBeDefined()
+    await wrapper.get(consent).setValue(true)
+    const mail = form.get('input[type=email]')
+    expect(mail.attributes('required')).toBeUndefined()
+    expect(mail.element).toHaveProperty('value', other.email)
+    await mail.setValue('broken')
+    await form.trigger('submit')
+    expect(applicationWrites()).toHaveLength(0)
+    await mail.setValue('')
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
+    await flushPromises()
+    expect(applicationWrites()).toHaveLength(1)
+    expect(applicationWrites()[0][1]).toEqual({
+      order_ids: [order.id], header_id: other.id, preview_revision: 'version-2', rule_id: 'standard',
+      request_id: 'quote-ref', confirmed_fee: true, email: '', note: ''
+    })
+    expect(refreshUser).toHaveBeenCalledOnce()
+  })
+
+  it('prevents partial payment and refreshes only the quote when funds change', async () => {
+    await openFee(14)
+    expect(wrapper.find(consent).exists()).toBe(false)
+    expect(wrapper.get(send).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.iv-fee').text()).toContain(money(1))
+    await wrapper.get('#invoice-preview').trigger('submit')
+    expect(applicationWrites()).toHaveLength(0)
+    client.post.mockResolvedValueOnce(previewData([order], [company], [priced]))
+    await wrapper.get('.iv-fee button').trigger('click')
+    await flushPromises()
+    await wrapper.get(consent).setValue(true)
+    client.post.mockRejectedValueOnce({ status: 409, reason: 'INVOICE_INSUFFICIENT_BALANCE' })
+    await wrapper.get('#invoice-preview').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('余额已变化')
+    expect(wrapper.get(send).attributes('disabled')).toBeDefined()
+    expect(applicationWrites()).toHaveLength(1)
+  })
+
+  it('reselects the same combination across revisions and keeps the cleared email and fee unconfirmed', async () => {
+    await openFee()
+    await choose('#iv-category', '专用发票')
+    await wrapper.get('#invoice-preview input[type=email]').setValue('')
+    await wrapper.get(consent).setValue(true)
+    client.post.mockRejectedValueOnce({ status: 409 })
+    await wrapper.get('#invoice-preview').trigger('submit')
+    await flushPromises()
+    client.post.mockResolvedValueOnce(previewData([order], [company], [priced, {
+      ...pricedSpecial, rule_id: 'new-special', fee_bps: 100, fee_cents: 5
+    }]))
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#iv-category').text()).toContain('专用发票')
+    expect(wrapper.get('#invoice-preview input[type=email]').element).toHaveProperty('value', '')
+    expect(wrapper.get(consent).element).toHaveProperty('checked', false)
+    expect(wrapper.get('.iv-fee').text()).toContain(money(5))
+    expect(wrapper.get('[role=alert]').text()).toContain('已变更')
+    expect(applicationWrites()).toHaveLength(1)
+  })
+
+  it('directs an uncertain paid submission to history without replay', async () => {
+    await openFee()
+    await wrapper.get(consent).setValue(true)
+    client.post.mockRejectedValueOnce({ status: 0 })
+    await wrapper.get('#invoice-preview').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role=alert] a').attributes('href')).toBe('/invoices/records')
+    expect(wrapper.get(send).attributes('disabled')).toBeDefined()
+    expect(applicationWrites()).toHaveLength(1)
+  })
+
+  it('lets the user discard stale selections even when those orders are no longer listed', async () => {
+    await render()
+    await wrapper.get('tbody tr').trigger('click')
+    client.post.mockRejectedValueOnce({ status: 409 })
+    await wrapper.get('.iv-sum button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role=alert] button').text()).toContain('重新选择')
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.iv-selected')).toHaveLength(0)
+    expect(wrapper.find('#invoice-preview').exists()).toBe(false)
+  })
+
+  it('requires a fresh confirmation after a conflict and never retries a write', async () => {
+    await open()
+    await choose('#iv-category', '专用发票')
+    client.post.mockRejectedValueOnce({ status: 409 })
+    await wrapper.get('#invoice-preview').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('重新预览')
+    expect(wrapper.get('button[form=invoice-preview]').attributes('disabled')).toBeDefined()
+    expect(applicationWrites()[0][1].rule_id).toBe('special')
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(applicationWrites()).toHaveLength(1)
+    expect(wrapper.find('#iv-category').exists()).toBe(false)
+    expect(wrapper.get('#invoice-preview').text()).toContain('电子普通发票')
   })
 })
 

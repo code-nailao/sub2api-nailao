@@ -146,6 +146,25 @@ describe('orders workspace', () => {
     expect(api.requestRefund).toHaveBeenCalledWith(2, { reason: 'example' })
   })
 
+  it('separates invoice charges and refunds from redeemable codes in order history', async () => {
+    api.getHistory.mockResolvedValue({ total: 3, items: [
+      { id: 1, type: 'invoice_fee', value: -0.01, code: 'INTERNAL-A' },
+      { id: 2, type: 'invoice_refund', value: 0.01, code: 'INTERNAL-B', notes: '#42' },
+      { id: 3, type: 'balance', value: 1, code: 'EXAMPLE-CODE' },
+    ] })
+    const wrapper = await openOrders(1)
+    await wrapper.findAll('button[aria-pressed]')[1].trigger('click')
+    await flushPromises()
+    const [fee, refund, code] = wrapper.findAll('[data-test="redeem-history"] .record-row')
+    expect(fee.text()).toContain('common.invoiceFee')
+    expect(fee.get('span.text-red-600').text()).toBe('-¥0.01')
+    expect(refund.text()).toContain('common.invoiceRefund #42')
+    expect(refund.get('span.text-emerald-600').text()).toBe('+¥0.01')
+    expect(fee.text() + refund.text()).not.toMatch(/INTERNAL|redeem.requests|adminAdjustment|common.unknown/)
+    expect(code.text()).toContain('EXAMPLE-…')
+    expect(code.text()).toContain('+$1.00')
+  })
+
   it('loads redemptions lazily, keeps the page between tabs and retries a failed refresh', async () => {
     const entry = { id: 1, type: 'balance', value: 1, code: 'EXAMPLE-CODE' }
     api.getHistory.mockResolvedValue({ items: [entry], total: 21 })

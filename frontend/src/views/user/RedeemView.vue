@@ -204,46 +204,10 @@
                 <div
                   :class="[
                     'flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--su-control-radius)]',
-                    isBalanceType(item.type)
-                      ? item.value >= 0
-                        ? 'bg-emerald-100 dark:bg-emerald-900/30'
-                        : 'bg-red-100 dark:bg-red-900/30'
-                      : isSubscriptionType(item.type)
-                        ? 'bg-purple-100 dark:bg-purple-900/30'
-                        : item.value >= 0
-                          ? 'bg-blue-100 dark:bg-blue-900/30'
-                          : 'bg-orange-100 dark:bg-orange-900/30'
+                    getHistoryIconBg(item)
                   ]"
                 >
-                  <!-- 余额类型图标 -->
-                  <Icon
-                    v-if="isBalanceType(item.type)"
-                    name="dollar"
-                    size="md"
-                    :class="
-                      item.value >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-red-600 dark:text-red-400'
-                    "
-                  />
-                  <!-- 订阅类型图标 -->
-                  <Icon
-                    v-else-if="isSubscriptionType(item.type)"
-                    name="badge"
-                    size="md"
-                    class="text-purple-600 dark:text-purple-400"
-                  />
-                  <!-- 并发类型图标 -->
-                  <Icon
-                    v-else
-                    name="bolt"
-                    size="md"
-                    :class="
-                      item.value >= 0
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-orange-600 dark:text-orange-400'
-                    "
-                  />
+                  <Icon :name="getHistoryIcon(item.type)" size="md" :class="getHistoryColor(item)" />
                 </div>
                 <div>
                   <p class="text-sm font-medium text-gray-900 dark:text-white">
@@ -255,34 +219,20 @@
                 </div>
               </div>
               <div class="ml-auto min-w-0 max-w-full text-right tabular-nums [overflow-wrap:anywhere]">
-                <p
-                  :class="[
-                    'text-sm font-semibold',
-                    isBalanceType(item.type)
-                      ? item.value >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-red-600 dark:text-red-400'
-                      : isSubscriptionType(item.type)
-                        ? 'text-purple-600 dark:text-purple-400'
-                        : item.value >= 0
-                          ? 'text-blue-600 dark:text-blue-400'
-                          : 'text-orange-600 dark:text-orange-400'
-                  ]"
-                >
+                <p :class="['text-sm font-semibold', getHistoryColor(item)]">
                   {{ formatHistoryValue(item) }}
                 </p>
+                <p v-if="isAdminAdjustment(item.type)" class="text-xs text-gray-400 dark:text-dark-500">
+                  {{ t('redeem.adminAdjustment') }}
+                </p>
                 <p
-                  v-if="!isAdminAdjustment(item.type)"
+                  v-else-if="!isInvoiceEntry(item.type) && item.code"
                   class="font-mono text-xs text-gray-400 dark:text-dark-500"
                 >
                   {{ item.code.slice(0, 8) }}...
                 </p>
-                <p v-else class="text-xs text-gray-400 dark:text-dark-500">
-                  {{ t('redeem.adminAdjustment') }}
-                </p>
-                <!-- Display notes for admin adjustments -->
                 <p
-                  v-if="item.notes"
+                  v-if="!isInvoiceEntry(item.type) && item.notes"
                   class="mt-1 text-xs text-gray-500 dark:text-dark-400 italic max-w-[200px] truncate"
                   :title="item.notes"
                 >
@@ -351,7 +301,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
-import { useRedeemHistoryDisplay } from '@/features/sources/console/useRedeemHistoryDisplay'
+import { isInvoiceEntry, useRedeemHistoryDisplay } from '@/features/sources/console/useRedeemHistoryDisplay'
 import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -387,7 +337,10 @@ let historyRequest = 0
 let loadedHistoryPageSize = 20
 const contactInfo = ref('')
 
-const { isBalanceType, isSubscriptionType, isAdminAdjustment, getHistoryItemTitle, formatHistoryValue } = useRedeemHistoryDisplay()
+const {
+  isAdminAdjustment, getHistoryItemTitle, formatHistoryValue,
+  getHistoryIcon, getHistoryIconBg, getHistoryColor,
+} = useRedeemHistoryDisplay()
 
 const fetchHistory = async (page = 1) => {
   const request = ++historyRequest

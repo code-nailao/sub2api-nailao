@@ -58,6 +58,7 @@ const pages: Record<string, readonly LocaleScope[]> = {
   '/admin/orders/dashboard': orderScopes,
   '/admin/orders/invoices': [],
   '/admin/orders/invoices/credit': [],
+  '/admin/orders/invoices/settings': [],
   '/admin/orders/plans': orderScopes
 }
 

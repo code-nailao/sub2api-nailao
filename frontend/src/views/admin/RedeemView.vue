@@ -59,6 +59,7 @@
             <input
               data-test="select-all-codes"
               type="checkbox"
+              :disabled="!selectableCodes.length"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               :checked="allVisibleSelected"
               @click.stop
@@ -68,6 +69,7 @@
 
           <template #cell-select="{ row }">
             <input
+              v-if="!isInvoiceEntry(row.type)"
               data-test="select-code"
               type="checkbox"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
@@ -77,8 +79,9 @@
             />
           </template>
 
-          <template #cell-code="{ value }">
-            <div class="flex items-center space-x-2">
+          <template #cell-code="{ value, row }">
+            <span v-if="isInvoiceEntry(row.type)" class="text-muted">—</span>
+            <div v-else class="flex items-center space-x-2">
               <code class="font-mono text-sm text-gray-900 dark:text-gray-100">{{ value }}</code>
               <button
                 @click="copyToClipboard(value)"
@@ -103,8 +106,12 @@
             </div>
           </template>
 
-          <template #cell-type="{ value }">
+          <template #cell-type="{ value, row }">
+            <span v-if="isInvoiceEntry(value)" class="badge" :class="row.value < 0 ? 'badge-danger' : 'badge-success'">
+              {{ getHistoryItemTitle(row) }}
+            </span>
             <span
+              v-else
               :class="[
                 'badge',
                 value === 'balance'
@@ -119,7 +126,10 @@
           </template>
 
           <template #cell-value="{ value, row }">
-            <span class="text-sm font-medium text-gray-900 dark:text-white">
+            <span v-if="isInvoiceEntry(row.type)" class="text-sm font-medium tabular-nums" :class="getHistoryColor(row)">
+              {{ formatHistoryValue(row) }}
+            </span>
+            <span v-else class="text-sm font-medium text-gray-900 dark:text-white">
               <template v-if="row.type === 'balance'">${{ value.toFixed(2) }}</template>
               <template v-else-if="row.type === 'subscription'">
                 {{ row.validity_days || 30 }} {{ t('admin.redeem.days') }}
@@ -131,8 +141,10 @@
             </span>
           </template>
 
-          <template #cell-status="{ value }">
+          <template #cell-status="{ value, row }">
+            <span v-if="isInvoiceEntry(row.type)" class="text-muted">—</span>
             <span
+              v-else
               :class="[
                 'badge',
                 value === 'unused'
@@ -148,7 +160,7 @@
 
           <template #cell-used_by="{ value, row }">
             <span class="text-sm text-gray-500 dark:text-dark-400">
-              {{ row.user?.email || (value ? t('admin.redeem.userPrefix', { id: value }) : '-') }}
+              {{ row.user?.email || (value && !isInvoiceEntry(row.type) ? t('admin.redeem.userPrefix', { id: value }) : '-') }}
             </span>
           </template>
 
@@ -159,7 +171,9 @@
           </template>
 
           <template #cell-expires_at="{ value, row }">
+            <span v-if="isInvoiceEntry(row.type)" class="text-muted">—</span>
             <span
+              v-else
               :class="[
                 'text-sm',
                 row.status === 'expired'
@@ -174,7 +188,7 @@
           <template #cell-actions="{ row }">
             <div class="flex items-center space-x-2">
               <button
-                v-if="row.status === 'unused'"
+                v-if="row.status === 'unused' && !isInvoiceEntry(row.type)"
                 @click="handleDelete(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
@@ -625,6 +639,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { useTableSelection } from '@/composables/useTableSelection'
+import { isInvoiceEntry, useRedeemHistoryDisplay } from '@/features/sources/console/useRedeemHistoryDisplay'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
 import {
@@ -657,6 +672,7 @@ import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
+const { getHistoryItemTitle, formatHistoryValue, getHistoryColor } = useRedeemHistoryDisplay()
 const appStore = useAppStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 const browserTimeZone = getBrowserTimeZone()
@@ -811,16 +827,20 @@ const showBatchUpdateDialog = ref(false)
 const deletingCode = ref<RedeemCode | null>(null)
 const copiedCode = ref<string | null>(null)
 
+// Invoice balance entries may be returned with codes, but are always read-only.
+const selectableCodes = computed(() => codes.value.filter(code => !isInvoiceEntry(code.type)))
+
 const {
   selectedSet: selectedCodeIds,
   selectedCount,
   allVisibleSelected,
   select,
   deselect,
+  removeMany,
   clear: clearSelectedCodes,
   toggleVisible
 } = useTableSelection<RedeemCode>({
-  rows: codes,
+  rows: selectableCodes,
   getId: (code) => code.id
 })
 
@@ -895,6 +915,7 @@ const { loading, failed: loadFailed, load: loadCodes } = useSourcesAdminList({
   ),
   apply(response) {
     codes.value = response.items
+    removeMany(response.items.filter(code => isInvoiceEntry(code.type)).map(code => code.id))
     pagination.total = response.total
     pagination.pages = response.pages
   },
@@ -1019,6 +1040,7 @@ const buildBatchUpdateFields = (): BatchUpdateRedeemCodeFields | null => {
 
 const handleGenerateCodes = async () => {
   if (generating.value || !validCount.value) return
+  if (!typeOptions.value.some(option => option.value === generateForm.type)) return
 
   // 订阅类型必须选择分组
   if (generateForm.type === 'subscription' && !generateForm.group_id) {
@@ -1042,8 +1064,12 @@ const handleGenerateCodes = async () => {
       generateForm.type === 'subscription' ? generateForm.validity_days : undefined,
       expiresInDays
     )
+    generatedCodes.value = result.filter(code => !isInvoiceEntry(code.type))
+    if (!generatedCodes.value.length) {
+      appStore.showError(t('admin.redeem.failedToGenerate'))
+      return
+    }
     showGenerateDialog.value = false
-    generatedCodes.value = result
     showResultDialog.value = true
     // 重置表单
     generateForm.count = 1
@@ -1097,7 +1123,7 @@ const handleDelete = (code: RedeemCode) => {
 }
 
 const confirmDelete = async () => {
-  if (!deletingCode.value) return
+  if (!deletingCode.value || isInvoiceEntry(deletingCode.value.type)) return
 
   try {
     await adminAPI.redeem.delete(deletingCode.value.id)
@@ -1115,7 +1141,9 @@ const confirmDeleteUnused = async () => {
   try {
     // Get all unused codes and delete them
     const unusedCodesResponse = await adminAPI.redeem.list(1, 1000, { status: 'unused' })
-    const unusedCodeIds = unusedCodesResponse.items.map((code) => code.id)
+    const unusedCodeIds = unusedCodesResponse.items
+      .filter(code => code.status === 'unused' && !isInvoiceEntry(code.type))
+      .map(code => code.id)
 
     if (unusedCodeIds.length === 0) {
       appStore.showInfo(t('admin.redeem.noUnusedCodes'))

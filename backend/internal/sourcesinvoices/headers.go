@@ -55,7 +55,13 @@ func (v *header) scan(row interface{ Scan(...any) error }) error {
 }
 
 func (h *Handler) headers(c *gin.Context, uid int64) (any, error) {
-	rows, err := h.db.QueryContext(c.Request.Context(), headerSelect+` ORDER BY is_default DESC,id`, uid)
+	return readHeaders(c.Request.Context(), h.db, uid)
+}
+
+func readHeaders(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, uid int64) ([]header, error) {
+	rows, err := db.QueryContext(ctx, headerSelect+` ORDER BY is_default DESC,id`, uid)
 	if err != nil {
 		return nil, err
 	}

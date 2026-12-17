@@ -12,10 +12,14 @@ import (
 )
 
 type application struct {
-	HeaderID int64   `json:"header_id"`
-	OrderIDs []int64 `json:"order_ids"`
-	Email    string  `json:"email"`
-	Note     string  `json:"note"`
+	RequestID       string  `json:"request_id,omitempty"`
+	ConfirmedFee    bool    `json:"confirmed_fee,omitempty"`
+	RuleID          string  `json:"rule_id,omitempty"`
+	PreviewRevision string  `json:"preview_revision,omitempty"`
+	HeaderID        int64   `json:"header_id"`
+	OrderIDs        []int64 `json:"order_ids"`
+	Email           string  `json:"email"`
+	Note            string  `json:"note"`
 }
 
 func (h *Handler) apply(c *gin.Context, uid int64) (any, error) {
@@ -25,7 +29,7 @@ func (h *Handler) apply(c *gin.Context, uid int64) (any, error) {
 	}
 	a.Note = strings.TrimSpace(a.Note)
 	a.Email = strings.TrimSpace(a.Email)
-	if !validEmail(a.Email) || !validNote(a.Note) {
+	if (a.Email != "" && !validEmail(a.Email)) || !validNote(a.Note) {
 		return nil, errInput
 	}
 	b, err := splitOrders(a.OrderIDs)
@@ -33,7 +37,8 @@ func (h *Handler) apply(c *gin.Context, uid int64) (any, error) {
 		return nil, err
 	}
 	ctx := c.Request.Context()
-	return nil, h.write(ctx, func(tx *sql.Tx) error {
+	var charged bool
+	err = h.write(ctx, func(tx *sql.Tx) error {
 		var buyer header
 		if err := buyer.scan(tx.QueryRowContext(ctx, headerSelect+` AND id=$2 FOR SHARE`, uid, a.HeaderID)); err != nil {
 			return err
@@ -46,17 +51,45 @@ func (h *Handler) apply(c *gin.Context, uid int64) (any, error) {
 		if err != nil {
 			return err
 		}
-		var invoiceID int64
-		if err = tx.QueryRowContext(ctx, `INSERT INTO sources_invoices
-            (user_id,header,amount_cents,email,note) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-			uid, string(snapshot), items.total, a.Email, a.Note).Scan(&invoiceID); err != nil {
+		terms, err := verifyApplication(ctx, tx, items, buyer, a)
+		if err != nil {
 			return err
+		}
+		var invoiceID, fee int64
+		var captured any
+		if terms != nil {
+			data, err := json.Marshal(terms)
+			if err != nil {
+				return err
+			}
+			captured = string(data)
+			fee = terms.FeeCents
+		}
+		if err = tx.QueryRowContext(ctx, `INSERT INTO sources_invoices
+             (user_id,header,amount_cents,email,note,terms,request_id,fee_cents)
+             VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,'')::uuid,$8)
+             ON CONFLICT (user_id, request_id) WHERE request_id IS NOT NULL DO NOTHING RETURNING id`,
+			uid, string(snapshot), items.total, a.Email, a.Note, captured, a.RequestID, fee).Scan(&invoiceID); err != nil {
+			if err == sql.ErrNoRows {
+				return errAlreadySubmitted
+			}
+			return err
+		}
+		if fee > 0 {
+			if err := changeInvoiceBalance(ctx, tx, uid, invoiceID, fee, false); err != nil {
+				return err
+			}
+			charged = true
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO sources_invoice_orders (invoice_id,order_id,order_no,paid_cents)
             SELECT $1,* FROM unnest($2::bigint[],$3::text[],$4::bigint[])`,
 			invoiceID, pq.Array(items.ids), pq.Array(items.numbers), pq.Array(items.cents))
 		return err
 	})
+	if charged {
+		h.invalidateBalance(ctx, uid)
+	}
+	return nil, err
 }
 
 const invoicePage = `WITH matches AS (
@@ -70,6 +103,12 @@ const invoicePage = `WITH matches AS (
                     AND strpos(lower(l.order_no),lower($4))>0))
 ), page AS (
     SELECT i.id,i.header,i.amount_cents,
+        CASE WHEN i.terms IS NOT NULL THEN jsonb_build_object(
+            'seller', CASE WHEN i.terms->>'seller' IN ('default','tech') THEN i.terms->>'seller' ELSE 'other' END,
+            'item', i.terms->'item', 'category', i.terms->'category', 'tax_bps', i.terms->'tax_bps',
+            'net_cents', i.terms->'net_cents', 'tax_cents', i.terms->'tax_cents',
+            'fee_bps', COALESCE(i.terms->'fee_bps','0'::jsonb),'fee_cents', i.fee_cents,
+            'processing_days', i.terms->'processing_days') END AS terms,
         ARRAY(SELECT order_id FROM sources_invoice_orders WHERE invoice_id=i.id ORDER BY order_id) AS order_ids,
         i.status,i.email,i.note,i.reason,i.number,i.created_at,
         COALESCE((SELECT json_agg(json_build_object(
@@ -102,9 +141,10 @@ func (h *Handler) list(c *gin.Context, owner int64) (any, error) {
 }
 
 type decision struct {
-	Status string `json:"status"`
-	Number string `json:"number"`
-	Reason string `json:"reason"`
+	ConfirmedTerms bool   `json:"confirmed_terms,omitempty"`
+	Status         string `json:"status"`
+	Number         string `json:"number"`
+	Reason         string `json:"reason"`
 }
 
 func (h *Handler) review(c *gin.Context, adminID int64) (any, error) {
@@ -131,24 +171,47 @@ func (h *Handler) review(c *gin.Context, adminID int64) (any, error) {
 		return nil, errInput
 	}
 	ctx := c.Request.Context()
-	return nil, h.write(ctx, func(tx *sql.Tx) error {
-		var uid, total int64
+	var refunded int64
+	err = h.write(ctx, func(tx *sql.Tx) error {
+		var uid, total, fee int64
 		var status string
-		if err := tx.QueryRowContext(ctx, `SELECT user_id,amount_cents,status FROM sources_invoices
-            WHERE id=$1 FOR UPDATE`, id).Scan(&uid, &total, &status); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT user_id,amount_cents,status,fee_cents FROM sources_invoices
+            WHERE id=$1 FOR UPDATE`, id).Scan(&uid, &total, &status, &fee); err != nil {
 			return err
 		}
 		if status != "pending" {
 			return errReviewed
 		}
-		return finishReview(ctx, tx, id, uid, total, adminID, d)
+		if err := finishReview(ctx, tx, id, uid, total, adminID, d); err != nil {
+			return err
+		}
+		if d.Status == "rejected" && fee > 0 {
+			if err := changeInvoiceBalance(ctx, tx, uid, id, fee, true); err != nil {
+				return err
+			}
+			refunded = uid
+		}
+		return nil
 	})
+	if refunded != 0 {
+		h.invalidateBalance(ctx, refunded)
+	}
+	return nil, err
 }
 
 // Both manual registration and file delivery must claim the same invoice row
 // and revalidate the original orders before issuing.
 func finishReview(ctx context.Context, tx *sql.Tx, id, uid, total, adminID int64, d decision) error {
 	if d.Status == "issued" {
+		if !d.ConfirmedTerms {
+			var configured bool
+			if err := tx.QueryRowContext(ctx, `SELECT terms IS NOT NULL FROM sources_invoices WHERE id=$1`, id).Scan(&configured); err != nil {
+				return err
+			}
+			if configured {
+				return errInput
+			}
+		}
 		var ids pq.Int64Array
 		if err := tx.QueryRowContext(ctx, `SELECT array_agg(order_id) FROM sources_invoice_orders
                 WHERE invoice_id=$1`, id).Scan(&ids); err != nil {

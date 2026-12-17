@@ -48,11 +48,11 @@
       </div>
 
       <!-- Type filter + Action buttons -->
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <Select
           v-model="typeFilter"
           :options="typeOptions"
-          class="w-56"
+          class="w-full sm:w-56"
           @change="loadHistory(1)"
         />
         <!-- Deposit button - matches menu style -->
@@ -97,24 +97,24 @@
           :key="item.id"
           class="rounded-xl border border-gray-200 bg-white p-4 dark:border-dark-600 dark:bg-dark-800"
         >
-          <div class="flex items-start justify-between">
+          <div class="flex flex-wrap items-start justify-between gap-2 [overflow-wrap:anywhere]">
             <!-- Left: type icon + description -->
-            <div class="flex items-start gap-3">
+            <div class="flex min-w-0 flex-[1_1_12rem] items-start gap-3">
               <div
                 :class="[
                   'flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg',
-                  getIconBg(item)
+                  getHistoryIconBg(item)
                 ]"
               >
-                <Icon :name="getIconName(item)" size="sm" :class="getIconColor(item)" />
+                <Icon :name="getHistoryIcon(item.type)" size="sm" :class="getHistoryColor(item)" />
               </div>
               <div>
                 <p class="text-sm font-medium text-gray-900 dark:text-white">
-                  {{ getItemTitle(item) }}
+                  {{ getHistoryItemTitle(item) }}
                 </p>
                 <!-- Notes (admin adjustment reason) -->
                 <p
-                  v-if="item.notes"
+                  v-if="!isInvoiceEntry(item.type) && item.notes"
                   class="mt-0.5 text-xs text-gray-500 dark:text-dark-400"
                   :title="item.notes"
                 >
@@ -126,18 +126,18 @@
               </div>
             </div>
             <!-- Right: value -->
-            <div class="text-right">
-              <p :class="['text-sm font-semibold', getValueColor(item)]">
+            <div class="ml-auto min-w-0 max-w-full text-right tabular-nums">
+              <p :class="['text-sm font-semibold', getHistoryColor(item)]">
                 {{ formatValue(item) }}
               </p>
               <p
-                v-if="isAdminType(item.type)"
+                v-if="isAdminAdjustment(item.type)"
                 class="text-xs text-gray-400 dark:text-dark-500"
               >
                 {{ t('redeem.adminAdjustment') }}
               </p>
               <p
-                v-else
+                v-else-if="!isInvoiceEntry(item.type) && item.code"
                 class="font-mono text-xs text-gray-400 dark:text-dark-500"
               >
                 {{ item.code.slice(0, 8) }}...
@@ -176,6 +176,7 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI, type BalanceHistoryItem } from '@/api/admin'
 import { formatDateTime } from '@/utils/format'
+import { isInvoiceEntry, useRedeemHistoryDisplay } from '@/features/sources/console/useRedeemHistoryDisplay'
 import type { AdminUser } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -184,6 +185,10 @@ import Icon from '@/components/icons/Icon.vue'
 const props = defineProps<{ show: boolean; user: AdminUser | null; hideActions?: boolean }>()
 const emit = defineEmits(['close', 'deposit', 'withdraw'])
 const { t } = useI18n()
+const {
+  isBalanceType, isSubscriptionType, isAdminAdjustment, getHistoryItemTitle, formatHistoryValue,
+  getHistoryIcon, getHistoryIconBg, getHistoryColor,
+} = useRedeemHistoryDisplay()
 
 const history = ref<BalanceHistoryItem[]>([])
 const loading = ref(false)
@@ -204,6 +209,8 @@ const typeOptions = computed(() => [
   { value: 'balance', label: t('admin.users.typeBalance') },
   { value: 'affiliate_balance', label: t('admin.users.typeAffiliateBalance') },
   { value: 'admin_balance', label: t('admin.users.typeAdminBalance') },
+  { value: 'invoice_fee', label: t('common.invoiceFee') },
+  { value: 'invoice_refund', label: t('common.invoiceRefund') },
   { value: 'concurrency', label: t('admin.users.typeConcurrency') },
   { value: 'admin_concurrency', label: t('admin.users.typeAdminConcurrency') },
   { value: 'subscription', label: t('admin.users.typeSubscription') }
@@ -242,87 +249,8 @@ const loadHistory = async (page: number) => {
   }
 }
 
-// Helper: check if admin type
-const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_concurrency'
-
-// Helper: check if balance type (includes admin_balance)
-const isBalanceType = (type: string) => type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance'
-
-// Helper: check if subscription type
-const isSubscriptionType = (type: string) => type === 'subscription'
-
-// Icon name based on type
-const getIconName = (item: BalanceHistoryItem) => {
-  if (isBalanceType(item.type)) return 'dollar'
-  if (isSubscriptionType(item.type)) return 'badge'
-  return 'bolt' // concurrency
-}
-
-// Icon background color
-const getIconBg = (item: BalanceHistoryItem) => {
-  if (isBalanceType(item.type)) {
-    return item.value >= 0
-      ? 'bg-emerald-100 dark:bg-emerald-900/30'
-      : 'bg-red-100 dark:bg-red-900/30'
-  }
-  if (isSubscriptionType(item.type)) return 'bg-purple-100 dark:bg-purple-900/30'
-  return item.value >= 0
-    ? 'bg-blue-100 dark:bg-blue-900/30'
-    : 'bg-orange-100 dark:bg-orange-900/30'
-}
-
-// Icon text color
-const getIconColor = (item: BalanceHistoryItem) => {
-  if (isBalanceType(item.type)) {
-    return item.value >= 0
-      ? 'text-emerald-600 dark:text-emerald-400'
-      : 'text-red-600 dark:text-red-400'
-  }
-  if (isSubscriptionType(item.type)) return 'text-purple-600 dark:text-purple-400'
-  return item.value >= 0
-    ? 'text-blue-600 dark:text-blue-400'
-    : 'text-orange-600 dark:text-orange-400'
-}
-
-// Value text color
-const getValueColor = (item: BalanceHistoryItem) => {
-  if (isBalanceType(item.type)) {
-    return item.value >= 0
-      ? 'text-emerald-600 dark:text-emerald-400'
-      : 'text-red-600 dark:text-red-400'
-  }
-  if (isSubscriptionType(item.type)) return 'text-purple-600 dark:text-purple-400'
-  return item.value >= 0
-    ? 'text-blue-600 dark:text-blue-400'
-    : 'text-orange-600 dark:text-orange-400'
-}
-
-// Item title
-const getItemTitle = (item: BalanceHistoryItem) => {
-  switch (item.type) {
-    case 'balance':
-      return t('redeem.balanceAddedRedeem')
-    case 'affiliate_balance':
-      return t('redeem.balanceAddedAffiliate')
-    case 'admin_balance':
-      return item.value >= 0 ? t('redeem.balanceAddedAdmin') : t('redeem.balanceDeductedAdmin')
-    case 'concurrency':
-      return t('redeem.concurrencyAddedRedeem')
-    case 'admin_concurrency':
-      return item.value >= 0 ? t('redeem.concurrencyAddedAdmin') : t('redeem.concurrencyReducedAdmin')
-    case 'subscription':
-      return t('redeem.subscriptionAssigned')
-    default:
-      return t('common.unknown')
-  }
-}
-
-// Format display value
 const formatValue = (item: BalanceHistoryItem) => {
-  if (isBalanceType(item.type)) {
-    const sign = item.value >= 0 ? '+' : ''
-    return `${sign}$${item.value.toFixed(2)}`
-  }
+  if (isBalanceType(item.type)) return formatHistoryValue(item)
   if (isSubscriptionType(item.type)) {
     const days = item.validity_days || Math.round(item.value)
     const groupName = item.group?.name || ''

@@ -6,6 +6,11 @@ import (
 	"time"
 )
 
+const (
+	RedeemTypeInvoiceFee    = "invoice_fee"
+	RedeemTypeInvoiceRefund = "invoice_refund"
+)
+
 type RedeemCode struct {
 	ID        int64
 	Code      string
@@ -29,6 +34,11 @@ func (r *RedeemCode) IsUsed() bool {
 	return r.Status == StatusUsed
 }
 
+// IsInvoiceEntry identifies balance history written by the invoice transaction.
+func (r *RedeemCode) IsInvoiceEntry() bool {
+	return r.Type == RedeemTypeInvoiceFee || r.Type == RedeemTypeInvoiceRefund
+}
+
 func (r *RedeemCode) IsExpired() bool {
 	return r.IsExpiredAt(time.Now())
 }
@@ -44,7 +54,7 @@ func (r *RedeemCode) IsExpiredAt(now time.Time) bool {
 }
 
 func (r *RedeemCode) CanUse() bool {
-	return r.Status == StatusUnused && !r.IsExpired()
+	return !r.IsInvoiceEntry() && r.Status == StatusUnused && !r.IsExpired()
 }
 
 func GenerateRedeemCode() (string, error) {

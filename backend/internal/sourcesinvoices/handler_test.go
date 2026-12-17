@@ -41,8 +41,8 @@ func TestSubjectRequired(t *testing.T) {
 	for _, uid := range []int64{0, -1} {
 		r := routes(New(nil), uid, domain.RoleAdmin)
 		for _, route := range []string{"GET /invoices/headers", "POST /invoices/headers", "PUT /invoices/headers/1",
-			"DELETE /invoices/headers/1", "GET /invoices/orders", "POST /invoices", "GET /invoices",
-			"GET /admin/invoices", "PATCH /admin/invoices/1"} {
+			"DELETE /invoices/headers/1", "GET /invoices/orders", "POST /invoices/preview", "POST /invoices", "GET /invoices",
+			"GET /admin/invoices", "GET /admin/invoices/policy", "PUT /admin/invoices/policy", "PATCH /admin/invoices/1"} {
 			method, path, _ := strings.Cut(route, " ")
 			require.Equal(t, http.StatusUnauthorized, request(r, method, path, nil).Code)
 		}
@@ -50,6 +50,8 @@ func TestSubjectRequired(t *testing.T) {
 	r := routes(New(nil), 1, domain.RoleUser)
 	require.Equal(t, http.StatusForbidden, request(r, "PATCH", "/admin/invoices/1", nil).Code)
 	require.Equal(t, http.StatusForbidden, request(r, "GET", "/admin/invoices", nil).Code)
+	require.Equal(t, http.StatusForbidden, request(r, "GET", "/admin/invoices/policy", nil).Code)
+	require.Equal(t, http.StatusForbidden, request(r, "PUT", "/admin/invoices/policy", nil).Code)
 }
 
 func TestValidationDoesNotEchoInput(t *testing.T) {

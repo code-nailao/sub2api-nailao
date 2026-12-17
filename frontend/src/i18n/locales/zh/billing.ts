@@ -145,7 +145,7 @@ export default {
       voucherHint: '前往购买兑换码',
       redeemHint: '使用已有兑换码',
       payments: '充值记录',
-      redemptions: '兑换记录',
+      redemptions: '兑换与余额变动',
       orderValue: '订单额度',
       loadError: '记录加载失败，请重新加载。',
       allStatus: '全部状态',

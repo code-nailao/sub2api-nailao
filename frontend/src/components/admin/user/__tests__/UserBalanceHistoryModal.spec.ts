@@ -6,7 +6,7 @@ import UserBalanceHistoryModal from '../UserBalanceHistoryModal.vue'
 const mocks = vi.hoisted(() => ({ getUserBalanceHistory: vi.fn() }))
 vi.mock('@/api/admin', () => ({ adminAPI: { users: mocks } }))
 vi.mock('@/utils/format', () => ({ formatDateTime: () => 'date' }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 'zh' }) }))
 enableAutoUnmount(afterEach)
 beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 afterEach(() => vi.restoreAllMocks())
@@ -27,6 +27,35 @@ async function openDialog() {
   await wrapper.setProps({ show: true })
   return wrapper
 }
+
+describe('UserBalanceHistoryModal invoice fees', () => {
+  it('displays signed balance changes, keeps the recharge total and filters by the exact type', async () => {
+    const entries = [
+      { id: 1, type: 'invoice_fee', value: -1.2, notes: '#42', code: 'INTERNAL-A' },
+      { id: 2, type: 'invoice_refund', value: 1.2, notes: 'private', code: 'INTERNAL-B' },
+    ]
+    mocks.getUserBalanceHistory.mockResolvedValue({ items: entries, total: 2, total_recharged: 0 })
+    const wrapper = await openDialog()
+    await flushPromises()
+    expect(wrapper.text()).toContain('common.invoiceFee #42')
+    expect(wrapper.get('p.text-red-600').text()).toBe('-¥1.20')
+    expect(wrapper.text()).toContain('common.invoiceRefund')
+    expect(wrapper.get('p.text-emerald-600').text()).toBe('+¥1.20')
+    expect(wrapper.text()).toContain('admin.users.totalRecharged: $0.00')
+    expect(wrapper.html()).not.toMatch(/INTERNAL|private|adminAdjustment|common.unknown/)
+    const select = wrapper.getComponent({ name: 'Select' })
+    expect(select.props('options')).toEqual(expect.arrayContaining([
+      { value: 'invoice_fee', label: 'common.invoiceFee' },
+      { value: 'invoice_refund', label: 'common.invoiceRefund' },
+    ]))
+    for (const { type } of entries) {
+      select.vm.$emit('update:modelValue', type)
+      select.vm.$emit('change', type)
+      await flushPromises()
+      expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, type)
+    }
+  })
+})
 
 describe('UserBalanceHistoryModal request ordering', () => {
   it('keeps the new user history when an old response finishes later', async () => {
