@@ -9,6 +9,7 @@ import Select from '@/components/common/Select.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
+import { formatHeaderMoney } from '../console/navigation'
 import { useSupportAccess } from '../console/useSupportAccess'
 import HeaderForm from './HeaderForm.vue'
 import { useInvoiceI18n } from './messages'
@@ -40,6 +41,13 @@ const available = computed(() => quote.value?.available_cents ?? 0)
 const remaining = computed(() => available.value - fee.value)
 const feeDue = computed(() => fee.value > 0)
 const enough = computed(() => !feeDue.value || remaining.value >= 0)
+
+// Invoice fees are debited from the site wallet at par. Keep the same
+// denomination as the wallet, and show the invoice itself in CNY.
+function credit(cents: number) {
+  return formatHeaderMoney(cents / 100)
+}
+
 watch([buyer, selected, quote, loading], () => { confirmed.value = false }, { flush: 'sync' })
 const profiles = computed(() => (quote.value?.headers ?? []).map(h => ({
   value: h.id, label: h.name, tax: h.tax, kind: h.kind, preferred: h.is_default,
@@ -105,8 +113,13 @@ async function submit() {
     <form v-else id="invoice-preview" class="space-y-4 text-sm" @submit.prevent="submit">
       <section class="iv-quote">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-muted">{{ copyText('amount') }}</span>
-          <button type="button" class="iv-link inline-flex items-center gap-1 text-xs"
+          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span class="text-muted">{{ copyText('amount') }}</span>
+            <span v-if="selected && !loading && !error" class="iv-tax text-xs tabular-nums text-muted" aria-live="polite">
+              {{ copyText('invoiceTaxRate') }} {{ taxRate(selected.tax_bps) }}
+            </span>
+          </div>
+          <button type="button" class="iv-link inline-flex shrink-0 items-center gap-1 text-xs"
             aria-controls="invoice-lines" :aria-expanded="expanded" @click="expanded = !expanded">
             {{ copyText('summary') }} · {{ orders.length }}
             <Icon name="chevronDown" size="sm" class="motion-safe:transition-transform" :class="{ 'rotate-180': expanded }" aria-hidden="true" />
@@ -122,13 +135,7 @@ async function submit() {
             <span class="shrink-0 tabular-nums">{{ money(order.paid_cents, order.currency) }}</span>
           </div>
         </div>
-        <dl v-if="selected" class="iv-tax" aria-live="polite">
-          <div><dt>{{ termsText.net }}</dt><dd>{{ money(selected.net_cents) }}</dd></div>
-          <div><dt>{{ termsText.rate }}</dt><dd>{{ taxRate(selected.tax_bps) }}</dd></div>
-          <div><dt>{{ termsText.tax }}</dt><dd>{{ money(selected.tax_cents) }}</dd></div>
-        </dl>
-        <p v-else-if="!loading && !error" class="mt-2 text-xs text-muted">{{ copyText('previewHint') }}</p>
-        <Skeleton v-else-if="loading" class="mt-3 animate-none" height="43px" />
+        <p v-if="quote && !selected && !loading && !error" class="mt-2 text-xs text-muted">{{ copyText('previewHint') }}</p>
       </section>
       <div v-if="loading" class="grid grid-cols-2 gap-4" aria-busy="true">
         <Skeleton v-for="n in 6" :key="n" height="68px" :class="n === 1 || n === 6 ? 'animate-none col-span-2' : 'animate-none'" />
@@ -204,25 +211,33 @@ async function submit() {
       </fieldset>
     </form>
     <template v-if="!editor" #footer>
-      <div class="w-full space-y-3">
-        <div v-if="feeDue && !loading && !error" class="iv-fee space-y-2 text-[13px]">
-          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 tabular-nums" aria-live="polite">
-            <span class="font-medium text-highlighted">
+      <div class="iv-payment w-full">
+        <div v-if="feeDue && !loading && !error" class="iv-fee mb-3 space-y-2 text-[13px]">
+          <div id="iv-deduction" class="iv-payment-summary tabular-nums" aria-live="polite" aria-atomic="true">
+            <span class="text-muted">
               {{ copyText('fee') }} · {{ (selected?.fee_bps ?? 0) / 100 }}%
-              <span class="ml-1 text-sm font-semibold">−{{ money(fee) }}</span>
+              <span class="ml-1 font-medium text-default">{{ money(fee) }}</span>
             </span>
-            <span class="text-xs text-muted">
-              {{ copyText('availableNow') }} {{ money(available) }}
-              <template v-if="enough"> → {{ copyText('afterFee') }} {{ money(remaining) }}</template>
+            <span class="iv-parity text-xs text-muted">{{ copyText('creditParity') }}</span>
+            <span class="iv-debit font-medium text-highlighted">
+              {{ copyText('debit') }}
+              <strong class="ml-1 text-base font-semibold text-primary">−{{ credit(fee) }}</strong>
+            </span>
+            <span class="iv-balance text-xs text-muted">
+              {{ copyText('availableNow') }} {{ credit(available) }}
+              <template v-if="enough">
+                <span aria-hidden="true"> → </span><span class="sr-only">{{ copyText('afterFee') }}</span>
+                <span class="font-medium text-default">{{ credit(remaining) }}</span>
+              </template>
             </span>
           </div>
           <label v-if="enough" class="flex cursor-pointer items-start gap-2 text-default">
             <input v-model="confirmed" id="invoice-fee-confirm" type="checkbox" class="mt-0.5 size-4 shrink-0 cursor-pointer"
-              :disabled="busy" required form="invoice-preview" />
-            <span>{{ copyText('feeConsent', { fee: money(fee) }) }}</span>
+              :disabled="busy" required form="invoice-preview" aria-describedby="iv-deduction" />
+            <span>{{ copyText('feeConsent') }}</span>
           </label>
           <div v-else class="flex flex-wrap items-center justify-between gap-2" role="alert">
-            <span class="text-error">{{ copyText('insufficient', { amount: money(-remaining) }) }}</span>
+            <span class="text-error">{{ copyText('insufficient', { amount: credit(-remaining) }) }}</span>
             <button type="button" class="iv-link" @click="load()">{{ copyText('refreshBalance') }}</button>
           </div>
         </div>
@@ -246,26 +261,34 @@ async function submit() {
   border-radius: var(--su-panel-radius);
   background: var(--ui-bg-muted);
 }
-.iv-tax, .iv-choices {
+.iv-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.iv-tax {
-  grid-template-columns: minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1fr);
-  border-top: 1px solid var(--ui-border);
-  margin-top: 12px;
-  padding-top: 10px;
-  font-variant-numeric: tabular-nums;
+.iv-tax { border-inline-start: 1px solid var(--ui-border-accented); padding-inline-start: 8px; }
+.iv-payment { container: invoice-payment / inline-size; min-width: 0; }
+.iv-payment-summary {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: auto 1fr;
+  gap: 4px 16px;
   overflow-wrap: anywhere;
 }
-.iv-tax dt { color: var(--ui-text-muted); font-size: 12px; }
-.iv-tax dd { color: var(--ui-text-highlighted); font-weight: 500; }
-.iv-tax > div:last-child { text-align: right; }
+.iv-parity, .iv-balance { text-align: end; }
+@container invoice-payment (max-width: 460px) {
+  .iv-payment-summary { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+  .iv-debit { grid-column: 2; grid-row: 1; text-align: end; }
+  .iv-parity, .iv-balance { grid-column: 1 / -1; text-align: start; }
+  .iv-fee .iv-debit strong { font-size: 14px; }
+}
 .iv-choices > * { min-width: 0; }
+@media (max-width: 359px) {
+  .iv-tax { padding-inline-start: 0; border: 0; }
+  .iv-fee .iv-payment-summary { font-size: 12px; }
+}
 @media (max-width: 539px) {
   .iv-choices { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .iv-quote { padding: 12px; }
-  .iv-tax { gap: 8px; }
 }
 </style>

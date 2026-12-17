@@ -14145,8 +14145,8 @@
         "sources_support_modes",
         "sources_invoice_options"
       ],
-      "sha256": "938988e26cd7635c180642b9bc9d651bbaec7b41dd96c4eaae3869e6583025fa",
-      "reason": "Console invoices: review selected principal and reusable buyer details before submitting. Guard submission against paused or disabled intake. Combine reusable profiles, typed invoice choices, optional recipient and explicit fee confirmation in the dialog."
+      "sha256": "547a35131e09ec77ee9e949f18f87d2658206e8a635c96c325fa8bcbdcedb430",
+      "reason": "Console invoices: review selected principal and reusable buyer details before submitting. Guard submission against paused or disabled intake. Combine reusable profiles, typed invoice choices, optional recipient and explicit fee confirmation in the dialog. Keep the preview focused on the gross total and invoice rate. Show the independent fee, site credit equivalence and actual wallet impact."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceRecords.vue",
@@ -14166,8 +14166,8 @@
         "sources_support_modes",
         "sources_invoice_options"
       ],
-      "sha256": "814d609e8fd1deff6c7300da5c91f7e2c33bce31738987af2ef104993c3d0870",
-      "reason": "Console invoices: cover the interactive screen and API contract. Cover the anchored loading state, shared dropdown, profile dialog and direct routes. Cover number-only submissions, upload decisions, replacement consent, notification links and downloads. Verify required fields, visible company details, invalid email rejection and saving a wrapped address without email. Verify pending and disabled states preserve staff access and historical downloads. Exercise stale and duplicate confirmations, signed selections, profile editing, optional email and insufficient funds."
+      "sha256": "139797fc704448d42c8b5d902cf643b6c4fdcbcb4fc298196239c004e1362fef",
+      "reason": "Console invoices: cover the interactive screen and API contract. Cover the anchored loading state, shared dropdown, profile dialog and direct routes. Cover number-only submissions, upload decisions, replacement consent, notification links and downloads. Verify required fields, visible company details, invalid email rejection and saving a wrapped address without email. Verify pending and disabled states preserve staff access and historical downloads. Exercise stale and duplicate confirmations, signed selections, profile editing, optional email and insufficient funds. Verify the simplified preview, localized credit units, and zero or insufficient balance states."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicesView.vue",
@@ -14194,8 +14194,8 @@
         "sources_support_modes",
         "sources_invoice_options"
       ],
-      "sha256": "4c2662414981de376dca364f73dbc1b8bd3bad3402ed3650b1ecc5e30438d634",
-      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages."
+      "sha256": "ed18dbd25fa6bb10bc50262165ec3297047eee9ae3653d6e3d6a14ed196362e9",
+      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages. Clarify at-par invoice fee deductions in site credits and where to review the tax breakdown."
     },
     {
       "path": "frontend/src/features/sources/invoices/useInvoicePage.ts",

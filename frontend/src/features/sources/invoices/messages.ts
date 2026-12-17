@@ -1,8 +1,9 @@
 import { useI18n } from 'vue-i18n'
 
 const zh = {
-  confirmCharge: '确认扣款并提交', fee: '开票费用', availableNow: '可用余额', afterFee: '扣后余额',
-  feeConsent: '我同意从余额扣除 {fee}，申请驳回后原额退回。', refreshBalance: '刷新余额',
+  confirmCharge: '确认扣款并提交', fee: '开票费', availableNow: '可用余额', afterFee: '扣后余额',
+  invoiceTaxRate: '票面税率', debit: '本次扣除', creditParity: '人民币 ¥1 = 站内余额 $1',
+  feeConsent: '我同意扣除开票费，申请被驳回后全额退回。', refreshBalance: '刷新余额',
   insufficient: '余额不足，还差 {amount}。', balanceChanged: '余额已变化，请刷新后重新确认。',
   unknownResult: '提交结果尚未确认，请先核对开票记录，避免重复申请。', seeRecords: '查看开票记录',
   reviewAgain: '当前可选项目或费率已变更，请重新核对。', reselect: '重新选择订单',
@@ -11,7 +12,7 @@ const zh = {
   personalOnly: '个人抬头仅支持普通发票', noQuote: '订单状态已变更，请返回列表刷新后重选。',
   quoteChanged: '订单、抬头或开票规则已变更，请重新预览。', reloadQuote: '重新预览',
   taxIncluded: '价税合计', processing: '受理后预计 {days} 个工作日开具',
-  taxHelp: '票面税额包含在实收金额中。若有开票费用，确认提交时从余额另扣，开票金额不变。申请被驳回后费用原额退回。',
+  taxHelp: '票面税额已含在实收金额中，可在开票记录的详情里查看。开票费按人民币与站内余额 1∶1 扣除，$ 表示站内余额单位。费用不影响开票金额，申请被驳回后全额退回。',
   orders: '可开票订单', records: '开票记录', headers: '发票抬头', admin: '发票管理', credit: '历史入账补录',
   paused: '开票申请和抬头管理已暂停，仍可查看开票记录和下载已开具的发票。', disabled: '发票服务已关闭',
   help: '开票说明', eligibility: '哪些订单可以开票？', combine: '如何合并开票？', progress: '如何查看进度？',
@@ -56,7 +57,8 @@ const zh = {
 
 const en: typeof zh = {
   confirmCharge: 'Pay and submit', fee: 'Invoice fee', availableNow: 'Available balance', afterFee: 'After fee',
-  feeConsent: 'I agree to pay {fee} from my balance. A rejection refunds the full fee.', refreshBalance: 'Refresh balance',
+  invoiceTaxRate: 'VAT rate', debit: 'Balance debit', creditParity: '¥1 CNY = $1 in site credit',
+  feeConsent: 'I agree to the invoice fee. It will be refunded in full if the request is rejected.', refreshBalance: 'Refresh balance',
   insufficient: 'Insufficient balance. Short by {amount}.', balanceChanged: 'Balance changed. Refresh and confirm again.',
   unknownResult: 'Submission unconfirmed. Check your history before applying again.', seeRecords: 'View history',
   reviewAgain: 'The options or fees changed. Please review again.', reselect: 'Select orders again',
@@ -65,7 +67,7 @@ const en: typeof zh = {
   personalOnly: 'Personal profiles support standard invoices only', noQuote: 'These orders have changed. Refresh the list and select again.',
   quoteChanged: 'The order, profile or invoice rules changed. Preview again before submitting.', reloadQuote: 'Refresh preview',
   taxIncluded: 'Total incl. tax', processing: 'Estimated turnaround after acceptance: {days} business days',
-  taxHelp: 'Tax is included. Any separate invoice fee is charged to your balance on confirmation, without reducing the invoice amount. Rejected requests receive a full fee refund.',
+  taxHelp: 'Tax is included and shown in your invoice history. Each yuan of invoice fees uses one unit of site credit ($). The invoice amount stays the same. Rejected requests receive a full fee refund.',
   orders: 'Orders', records: 'History', headers: 'Billing profiles', admin: 'Invoices', credit: 'Backfill prior credits',
   paused: 'Invoice requests and profile changes are paused. You can still view your history and download issued invoices.', disabled: 'Invoicing is disabled',
   help: 'Invoice guide', eligibility: 'Which orders qualify?', combine: 'How do I combine orders?', progress: 'Where can I track a request?',
