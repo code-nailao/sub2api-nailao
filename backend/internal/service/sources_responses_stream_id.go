@@ -1,10 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
@@ -72,11 +75,16 @@ func newSourcesResponsesStreamID(ctx context.Context) sourcesResponsesStreamID {
 // One tracker per forwarding attempt or WebSocket turn. The top-level event id and the ids of output
 // items are not response ids, even when their spelling happens to look right.
 type sourcesResponsesStreamID struct {
-	id       string
-	conflict bool
-	header   string
-	mode     sourcesResponseMode
-	done     []sourcesCodexOutput
+	id     string
+	reason string
+	header string
+	mode   sourcesResponseMode
+	// Delay output-only errors until the terminal: a real ID needs no fallback.
+	outputIssue string
+	indexed     bool
+	delivered   int
+	done        map[int]sourcesCodexOutput
+	original    map[int]sourcesCodexOutput
 }
 
 // Retain only the identity of completed items, never their text or arguments.
@@ -133,35 +141,80 @@ func sourcesCodexCompletedOutput(item gjson.Result) (sourcesCodexOutput, bool) {
 	return key, false
 }
 
-// Streaming clients consume output_item.done before the terminal. A terminal alone, an
-// unfinished tool call or a usage-only event cannot establish delivery.
-func (s *sourcesResponsesStreamID) canFinishWithoutID(data []byte) bool {
-	if s.mode == sourcesRequireResponseID || s.id != "" || len(s.done) == 0 {
-		return false
-	}
-	r := parseRawJSONView(data).Get("response")
-	usage := r.Get("usage.output_tokens")
-	output := r.Get("output")
-	stored := r.Get("store")
-	if (stored.Exists() && stored.Type != gjson.False) ||
-		(s.mode == sourcesConfirmStatelessSDK && stored.Type != gjson.False) ||
-		r.Get("background").Bool() || r.Get("conversation").Type != gjson.Null || !output.IsArray() ||
-		r.Get("status").Str != "completed" || openAIResponsesCompletedHasError(data) ||
-		r.Get("incomplete_details").Type != gjson.Null || usage.Type != gjson.Number || usage.Int() <= 0 {
+// Match stream positions, not the order in which parallel tools finished.
+// Older streams omit every index and use delivery order, excluding reasoning.
+func (s *sourcesResponsesStreamID) matchesOutput(output gjson.Result, original bool) bool {
+	if !output.IsArray() {
 		return false
 	}
 	n := 0
-	for _, item := range output.Array() {
+	for i, item := range output.Array() {
 		if item.Get("type").Str == "reasoning" {
+			if key, exists := s.done[i]; s.indexed && exists && key.kind != "reasoning" {
+				return false
+			}
 			continue
 		}
+		pos := i
+		if !s.indexed {
+			pos = n
+		}
+		want, exists := s.done[pos]
+		if original {
+			if raw, changed := s.original[pos]; changed {
+				want = raw
+			}
+		}
 		key, ok := sourcesCodexCompletedOutput(item)
-		if !ok || n >= len(s.done) || key != s.done[n] {
+		if !ok || !exists || key != want {
 			return false
 		}
 		n++
 	}
-	return n == len(s.done)
+	// A short upstream prefix can be completed by the normal SSE writer.
+	// All supplied items must match and the final client output must be complete.
+	return original || n == s.delivered
+}
+
+// Only use the empty, non-resumable ID when storage, usage and the output
+// delivered before the terminal are independently verifiable.
+func (s *sourcesResponsesStreamID) missingIDReason(data, upstream []byte) string {
+	if s.mode == sourcesRequireResponseID || s.id != "" {
+		return "response_id_missing"
+	}
+	r := parseRawJSONView(data).Get("response")
+	stored := r.Get("store")
+	if (stored.Exists() && stored.Type != gjson.False) ||
+		(s.mode == sourcesConfirmStatelessSDK && stored.Type != gjson.False) ||
+		r.Get("background").Bool() || r.Get("conversation").Type != gjson.Null {
+		return "stateless_unconfirmed"
+	}
+	if r.Get("status").Str != "completed" || openAIResponsesCompletedHasError(data) ||
+		r.Get("incomplete_details").Type != gjson.Null {
+		return "completion_unconfirmed"
+	}
+	if usage := r.Get("usage.output_tokens"); usage.Type != gjson.Number || usage.Int() <= 0 {
+		return "usage_unconfirmed"
+	}
+	if s.outputIssue != "" {
+		return s.outputIssue
+	}
+	if s.delivered == 0 {
+		return "missing_delivered_output"
+	}
+	output := r.Get("output")
+	// A rewrite can restore tool names or even replace a short terminal
+	// with the done items. Do not let it hide conflicting upstream evidence.
+	if s.original != nil || !bytes.Equal(upstream, data) {
+		raw := parseRawJSONView(upstream).Get("response.output")
+		if raw.Exists() && (s.original != nil || raw.Raw != output.Raw) && !s.matchesOutput(raw, true) {
+			return "upstream_output_mismatch"
+		}
+	}
+	if !s.matchesOutput(output, false) {
+		return "output_mismatch"
+	}
+	return ""
 }
 
 func sourcesResponsesCompletion(eventType string) bool {
@@ -180,66 +233,151 @@ func (s *sourcesResponsesStreamID) writeHeader(writeString func(string) (int, er
 }
 
 func (s *sourcesResponsesStreamID) observe(eventType string, data []byte) {
+	s.observeWire(eventType, data, data)
+}
+
+func (s *sourcesResponsesStreamID) observeWire(eventType string, data, upstream []byte) {
 	switch eventType {
 	case "response.output_item.done":
-		if s.mode == sourcesRequireResponseID || s.id != "" {
-			return
-		}
-		item := parseRawJSONView(data).Get("item")
-		if item.Get("type").Str != "reasoning" {
-			key, ok := sourcesCodexCompletedOutput(item)
-			if !ok || !gjson.ValidBytes(data) {
-				key = sourcesCodexOutput{}
-			}
-			key.id, key.callID, key.kind = strings.Clone(key.id), strings.Clone(key.callID), strings.Clone(key.kind)
-			key.name, key.namespace = strings.Clone(key.name), strings.Clone(key.namespace)
-			s.done = append(s.done, key)
-		}
+		s.observeDone(data, upstream)
 	case "response.created", "response.queued", "response.in_progress":
-		id := gjson.GetBytes(data, "response.id")
-		if !gjson.ValidBytes(data) || (id.Type != gjson.String && id.Type != gjson.Null) {
-			s.conflict = s.conflict || s.mode != sourcesRequireResponseID
+		id := gjson.GetBytes(upstream, "response.id")
+		if !gjson.ValidBytes(upstream) || (id.Type != gjson.String && id.Type != gjson.Null) {
+			if s.mode != sourcesRequireResponseID {
+				s.reason = "response_id_invalid"
+			}
 			return
 		}
 		if strings.TrimSpace(id.Str) == "" {
 			return
 		}
 		if s.id != "" && id.Str != s.id {
-			s.conflict = true
+			s.reason = "response_id_conflict"
 		} else if s.id == "" {
 			s.id = id.Str
 		}
 	}
 }
 
+func (s *sourcesResponsesStreamID) observeDone(data, upstream []byte) {
+	if s.mode == sourcesRequireResponseID || s.id != "" || s.outputIssue != "" {
+		return
+	}
+	frame := parseRawJSONView(data)
+	item := frame.Get("item")
+	idx := frame.Get("output_index")
+	reasoning := item.Get("type").Str == "reasoning"
+	if reasoning && !idx.Exists() {
+		return
+	}
+	if len(s.done) != 0 && idx.Exists() != s.indexed {
+		s.outputIssue = "invalid_output_index"
+		return
+	}
+	pos := len(s.done)
+	if idx.Exists() {
+		i, err := strconv.Atoi(idx.Raw)
+		if err != nil || i < 0 {
+			s.outputIssue = "invalid_output_index"
+			return
+		}
+		if _, exists := s.done[i]; exists {
+			s.outputIssue = "duplicate_output_index"
+			return
+		}
+		pos, s.indexed = i, true
+	}
+	if s.done == nil {
+		s.done = make(map[int]sourcesCodexOutput)
+	}
+	if reasoning {
+		// Reserve the position but never use reasoning as proof of delivery.
+		s.done[pos] = sourcesCodexOutput{kind: "reasoning"}
+		return
+	}
+	key, ok := sourcesCodexCompletedOutput(item)
+	if !ok || !gjson.ValidBytes(data) {
+		s.outputIssue = "invalid_delivered_output"
+		return
+	}
+	// Keep a second fingerprint only for items whose identity changed.
+	if !bytes.Equal(data, upstream) {
+		raw, valid := sourcesCodexCompletedOutput(parseRawJSONView(upstream).Get("item"))
+		if !valid || !gjson.ValidBytes(upstream) {
+			s.outputIssue = "invalid_upstream_output"
+			return
+		}
+		if raw != key {
+			if s.original == nil {
+				s.original = make(map[int]sourcesCodexOutput)
+			}
+			s.original[pos] = raw.clone()
+		}
+	}
+	s.done[pos] = key.clone()
+	s.delivered++
+}
+
+// The zero-copy JSON view otherwise keeps the entire SSE event alive.
+func (key sourcesCodexOutput) clone() sourcesCodexOutput {
+	key.id, key.callID, key.kind = strings.Clone(key.id), strings.Clone(key.callID), strings.Clone(key.kind)
+	key.name, key.namespace = strings.Clone(key.name), strings.Clone(key.namespace)
+	return key
+}
+
 // complete returns replacement bytes only when the wire needs repair. Preserve
 // opaque upstream ids already present, but only copy canonical response ids.
 func (s *sourcesResponsesStreamID) complete(data []byte) ([]byte, error) {
-	if s.conflict || !gjson.ValidBytes(data) {
+	return s.completeWire(data, data)
+}
+
+func (s *sourcesResponsesStreamID) completeWire(data, upstream []byte) ([]byte, error) {
+	if s.reason != "" {
 		return nil, errSourcesResponseID
 	}
-	// Read the scalar directly; response.output may contain large image payloads.
+	if !gjson.ValidBytes(data) {
+		s.reason = "invalid_terminal"
+		return nil, errSourcesResponseID
+	}
 	id := gjson.GetBytes(data, "response.id")
-	if id.Type == gjson.String && strings.TrimSpace(id.Str) != "" {
-		if (s.id != "" && id.Str != s.id) || IsOpenAIPreviousResponseIDLikelyMessageID(id.Str) {
-			return nil, errSourcesResponseID
+	switch {
+	case (id.Type != gjson.String && id.Type != gjson.Null) || IsOpenAIPreviousResponseIDLikelyMessageID(id.Str):
+		s.reason = "response_id_invalid"
+	case strings.TrimSpace(id.Str) != "":
+		if s.id == "" || id.Str == s.id {
+			s.id = id.Str
+			return nil, nil
 		}
-		s.id = id.Str
-		return nil, nil
+		s.reason = "response_id_conflict"
+	case !id.Exists() && !parseRawJSONView(data).Get("response").IsObject():
+		s.reason = "invalid_terminal"
+	case !openAIResponseIDPattern.MatchString(s.id):
+		s.reason = s.missingIDReason(data, upstream)
 	}
-	// Codex requires a string on ResponseCompleted. An empty string explicitly
-	// disables incremental continuation (codex-rs client.rs: NoPreviousResponseId).
-	// Keep the internal ID empty too, so no account or connection is bound.
-	if (id.Type != gjson.String && id.Type != gjson.Null) ||
-		(!openAIResponseIDPattern.MatchString(s.id) && !s.canFinishWithoutID(data)) ||
-		(!id.Exists() && !gjson.GetBytes(data, "response").IsObject()) {
+	if s.reason != "" {
 		return nil, errSourcesResponseID
 	}
+	// An empty ID disables continuation on the client and in the gateway.
 	fixed, err := sjson.SetBytes(data, "response.id", s.id)
 	if err != nil {
+		s.reason = "invalid_terminal"
 		return nil, errSourcesResponseID
 	}
 	return fixed, nil
+}
+
+// Keep the gateway's 502 for existing reports. The transport status and the
+// fixed reason are safe even when upstream body logging is disabled.
+func (s *sourcesResponsesStreamID) recordFailure(c *gin.Context, account *Account, passthrough bool, requestID string, status int) {
+	detail := fmt.Sprintf(`{"gateway_status":502,"upstream_http_status":%d,"reason":%q}`, status, s.reason)
+	setOpsUpstreamError(c, http.StatusBadGateway, errSourcesResponseID.Error(), detail)
+	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		Platform: account.Platform, AccountID: account.ID, AccountName: account.Name,
+		ProxyID: opsUpstreamProxyID(account), ProxyName: opsUpstreamProxyName(account),
+		Passthrough: passthrough, UpstreamRequestID: requestID, UpstreamStatusCode: http.StatusBadGateway,
+		Kind: sourcesInvalidResponseIDCode, Stage: "response_validation", Reason: s.reason,
+		Message: errSourcesResponseID.Error(), Detail: detail,
+	})
 }
 
 // The upstream has already finished. Do not generate a resumable id, forward

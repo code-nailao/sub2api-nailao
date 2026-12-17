@@ -667,9 +667,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					terminalEventType = "[DONE]"
 				}
 			}
-			if checkResponseID {
-				streamID.observe(eventType, dataBytes)
-			}
+			upstreamData := dataBytes
 			if responseID == "" {
 				responseID = extractOpenAIResponseIDFromJSONBytes(dataBytes)
 			}
@@ -836,13 +834,16 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				data = string(stampedData)
 				line = "data: " + data
 			}
+			if checkResponseID {
+				streamID.observeWire(eventType, dataBytes, upstreamData)
+			}
 			if checkResponseID && sourcesResponsesCompletion(eventType) && !sawFailedEvent {
-				fixed, idErr := streamID.complete(dataBytes)
+				fixed, idErr := streamID.completeWire(dataBytes, upstreamData)
 				if idErr != nil {
 					s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
 					responseID = ""
 					streamEarlyErr = idErr
-					s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, sourcesInvalidResponseIDCode, nil, idErr.Error())
+					streamID.recordFailure(c, account, false, upstreamRequestID, resp.StatusCode)
 					flushPending("Client disconnected before response ID failure")
 					if !clientDisconnected {
 						streamID.writeFailure(c, dataBytes, createdAtStamper.Value())
