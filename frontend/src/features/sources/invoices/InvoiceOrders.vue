@@ -141,5 +141,5 @@ function submitted() {
       :title="copyText('noOrders')" @retry="refresh" />
     <Pagination v-if="total && !failed" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
-  <InvoicePreview v-model:show="preview" :orders="orders" :sum="sum" @submitted="submitted" />
+  <InvoicePreview v-model:show="preview" :orders="orders" :sum="sum" @submitted="submitted" @reselect="selected.clear(); refresh()" />
 </template>

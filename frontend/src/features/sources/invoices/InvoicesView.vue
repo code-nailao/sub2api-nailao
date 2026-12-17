@@ -35,11 +35,16 @@ const tabs = [
   <AppLayout>
     <EmptyState v-if="mode === 'disabled'" :title="copyText('disabled')" />
     <div v-else class="invoice-workspace">
-      <div v-if="admin" class="mb-4 flex items-center justify-between gap-2">
+      <div v-if="admin" class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-base font-semibold text-highlighted">{{ copyText('admin') }}</h2>
-        <RouterLink class="btn btn-ghost text-muted" to="/admin/orders/invoices/credit">
-          {{ copyText('credit') }}
-        </RouterLink>
+        <div class="flex flex-wrap items-center gap-2">
+          <RouterLink class="btn btn-ghost text-muted" to="/admin/orders/invoices/credit">
+            {{ copyText('credit') }}
+          </RouterLink>
+          <RouterLink class="btn btn-secondary gap-1.5" to="/admin/orders/invoices/settings">
+            <Icon name="cog" size="sm" aria-hidden="true" />{{ copyText('settings') }}
+          </RouterLink>
+        </div>
       </div>
       <div v-else-if="paused" class="mb-4">
         <h2 class="text-base font-semibold text-highlighted">{{ copyText('records') }}</h2>
@@ -63,6 +68,7 @@ const tabs = [
       <InvoiceOrders v-else />
     </div>
     <BaseDialog :show="help" :title="copyText('help')" body-class="invoice-dialog" close-on-click-outside @close="help = false">
+      <p class="mb-4 text-sm leading-6 text-muted">{{ copyText('taxHelp') }}</p>
       <section v-for="topic in ['eligibility', 'combine', 'progress']" :key="topic" class="mb-4 last:mb-0">
         <h4 class="mb-1 font-medium text-highlighted">{{ copyText(topic) }}</h4>
         <p class="text-sm leading-6 text-muted">{{ copyText(topic + 'Text') }}</p>

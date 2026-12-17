@@ -70,7 +70,7 @@ export default {
     deposit: 'Deposit',
     withdraw: 'Withdraw',
     currentBalance: 'Current Balance',
-    balanceHistoryTitle: 'User Recharge & Concurrency History',
+    balanceHistoryTitle: 'User Balance & Concurrency History',
     noBalanceHistory: 'No records found for this user',
     allTypes: 'All Types',
     typeBalance: 'Balance (Redeem)',

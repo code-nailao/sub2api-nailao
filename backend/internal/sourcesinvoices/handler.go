@@ -25,8 +25,10 @@ import (
 )
 
 type Handler struct {
-	db      *sql.DB
-	storage invoiceStorage
+	db           *sql.DB
+	storage      invoiceStorage
+	authCache    authInvalidator
+	balanceCache balanceInvalidator
 }
 
 func New(db *sql.DB) *Handler { return &Handler{db: db} }
@@ -40,12 +42,15 @@ func (h *Handler) Register(user, admin *gin.RouterGroup) {
 		g.DELETE("/headers/:id", h.handle(false, h.deleteHeader))
 		g.GET("/orders", h.handle(false, h.orders))
 		g.GET("/:id/attachments/:fileId", h.handle(false, h.download(false)))
+		g.POST("/preview", h.handle(false, h.preview))
 		g.POST("", h.handle(false, h.apply))
 		g.GET("", h.handle(false, h.list))
 	}
 	if admin != nil {
 		g := admin.Group("/invoices")
 		g.GET("", h.handle(true, func(c *gin.Context, _ int64) (any, error) { return h.list(c, 0) }))
+		g.GET("/policy", h.handle(true, h.getPolicy))
+		g.PUT("/policy", h.handle(true, h.putPolicy))
 		g.PATCH("/:id", h.handle(true, h.review))
 		g.POST("/:id/attachments", h.handle(true, h.upload))
 		g.GET("/:id/attachments/:fileId", h.handle(true, h.download(true)))
@@ -92,6 +97,16 @@ func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 			response.ErrorWithDetails(c, http.StatusServiceUnavailable, err.Error(), "INVOICE_STORAGE_UNAVAILABLE", nil)
 		case err == errFileVersion:
 			response.Error(c, http.StatusConflict, err.Error())
+		case err == errConfirmFee:
+			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_FEE_CONFIRMATION_REQUIRED", nil)
+		case err == errLowBalance:
+			response.ErrorWithDetails(c, http.StatusConflict, err.Error(), "INVOICE_INSUFFICIENT_BALANCE", nil)
+		case err == errAlreadySubmitted:
+			response.ErrorWithDetails(c, http.StatusConflict, err.Error(), "INVOICE_ALREADY_SUBMITTED", nil)
+		case err == errPolicyConflict:
+			response.ErrorWithDetails(c, http.StatusConflict, "开票设置已变更，请重新加载", "INVOICE_POLICY_CONFLICT", nil)
+		case err == errPreviewChanged:
+			response.ErrorWithDetails(c, http.StatusConflict, "订单、抬头或开票设置已变更，请重新预览", "INVOICE_PREVIEW_CHANGED", nil)
 		case err == errInput:
 			response.BadRequest(c, errInput.Error())
 		case err == errUnavailable || err == errReviewed:

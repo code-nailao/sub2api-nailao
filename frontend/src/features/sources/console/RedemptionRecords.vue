@@ -5,10 +5,10 @@ import { redeemAPI, type RedeemHistoryItem } from '@/api/redeem'
 import { formatDateTime } from '@/utils/format'
 import Icon from '@/components/icons/Icon.vue'
 import Pagination from '@/components/common/Pagination.vue'
-import { useRedeemHistoryDisplay } from './useRedeemHistoryDisplay'
+import { isInvoiceEntry, useRedeemHistoryDisplay } from './useRedeemHistoryDisplay'
 
 const { t } = useI18n()
-const { getHistoryItemTitle, formatHistoryValue, isAdminAdjustment } = useRedeemHistoryDisplay()
+const { getHistoryItemTitle, formatHistoryValue, isAdminAdjustment, getHistoryColor } = useRedeemHistoryDisplay()
 const items = ref<RedeemHistoryItem[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -45,16 +45,18 @@ onMounted(() => load())
     <template v-else>
       <ul>
         <li v-for="item in items" :key="item.id" class="record-row">
-          <Icon name="gift" size="md" class="shrink-0 text-violet-500 dark:text-violet-400" />
+          <Icon v-if="isInvoiceEntry(item.type)" name="document" size="md" class="shrink-0" :class="getHistoryColor(item)" />
+          <Icon v-else name="gift" size="md" class="shrink-0 text-violet-500 dark:text-violet-400" />
           <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium">{{ getHistoryItemTitle(item) }}</p>
+            <p class="text-sm font-medium [overflow-wrap:anywhere]">{{ getHistoryItemTitle(item) }}</p>
             <p class="record-meta">
               <span v-if="isAdminAdjustment(item.type)">{{ t('redeem.adminAdjustment') }}</span>
-              <span v-else-if="item.code" class="font-mono">{{ item.code.slice(0, 8) }}…</span>
+              <span v-else-if="!isInvoiceEntry(item.type) && item.code" class="font-mono">{{ item.code.slice(0, 8) }}…</span>
               <time>{{ formatDateTime(item.used_at) }}</time>
             </p>
           </div>
-          <span class="max-w-[45%] break-words text-right text-sm font-semibold tabular-nums">{{ formatHistoryValue(item) }}</span>
+          <span class="max-w-[45%] break-words text-right text-sm font-semibold tabular-nums"
+            :class="isInvoiceEntry(item.type) && getHistoryColor(item)">{{ formatHistoryValue(item) }}</span>
         </li>
       </ul>
       <Pagination class="order-pagination" v-if="total" :page="page" :total="total" :page-size="size" @update:page="load" @update:page-size="load(1, $event)" />

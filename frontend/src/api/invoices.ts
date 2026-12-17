@@ -36,7 +36,47 @@ export interface InvoiceAttachment {
   created_at: string
 }
 
+export type InvoiceCategory = 'normal' | 'special'
+
+export interface InvoiceRule {
+  id: string
+  seller: 'default' | 'tech'
+  item: string
+  category: InvoiceCategory
+  // Integer basis points. Exemption (null) is distinct from a zero rate.
+  tax_bps: number | null
+  fee_bps?: number
+  enabled: boolean
+}
+
+export interface InvoicePolicy {
+  revision: string
+  processing_days: number
+  rules: InvoiceRule[]
+}
+
+export interface InvoiceTerms extends Omit<InvoiceRule, 'id' | 'enabled' | 'seller'> {
+  seller: InvoiceRule['seller'] | 'other'
+  rule_id?: string
+  processing_days: number
+  fee_cents?: number
+  fee_refunded?: boolean
+  net_cents: number
+  tax_cents: number
+}
+
+export interface InvoiceQuote {
+  available_cents: number
+  request_id: string
+  amount_cents: number
+  processing_days: number
+  options: Array<InvoiceTerms & { rule_id: string }>
+  headers: (Header & { preview_revision: string })[]
+  lines: { id: number, order_no: string, paid_cents: number }[]
+}
+
 export interface Invoice {
+  terms?: InvoiceTerms | null
   id: number
   attachments?: InvoiceAttachment[]
   header: Header
@@ -61,8 +101,14 @@ export interface Page<T> {
   total: number
 }
 
-type Application = Pick<Invoice, 'order_ids' | 'email' | 'note'> & { header_id: number }
-type Decision = Pick<Invoice, 'number' | 'reason'> & { status: 'issued' | 'rejected' }
+type Application = Pick<Invoice, 'order_ids' | 'email' | 'note'> & {
+  header_id: number
+  preview_revision: string
+  request_id: string
+  confirmed_fee?: boolean
+  rule_id?: string
+}
+type Decision = Pick<Invoice, 'number' | 'reason'> & { status: 'issued' | 'rejected', confirmed_terms?: boolean }
 
 // The shared client otherwise replays a write after refreshing an expired session.
 const writeOnce: AxiosRequestConfig & { _retry: true } = { _retry: true }
@@ -143,6 +189,18 @@ export const invoicesAPI = {
     const { data } = await apiClient.get<Page<Order>>('/invoices/orders', { params })
     return data
   },
+  async policy() {
+    const { data } = await apiClient.get<InvoicePolicy>('/admin/invoices/policy')
+    return data
+  },
+  async savePolicy(policy: InvoicePolicy) {
+    const { data } = await apiClient.put<InvoicePolicy>('/admin/invoices/policy', policy, writeOnce)
+    return data
+  },
+  async preview(orderIDs: number[], signal: AbortSignal) {
+    const { data } = await apiClient.post<InvoiceQuote>('/invoices/preview', { order_ids: orderIDs }, { signal })
+    return data
+  },
   async apply(application: Application) {
     await apiClient.post('/invoices', application, writeOnce)
   },
@@ -159,10 +217,11 @@ export const invoicesAPI = {
   async decide(id: number, decision: Decision) {
     await apiClient.patch(`/admin/invoices/${id}`, decision, writeOnce)
   },
-  async uploadAttachments(invoice: Pick<Invoice, 'id' | 'attachments'>, number: string, files: File[]) {
+  async uploadAttachments(invoice: Pick<Invoice, 'id' | 'attachments'>, number: string, files: File[], confirmedTerms = false) {
     if (!number.trim() || !files.length || validateInvoiceFiles(files)) throw new Error('Invalid invoice files')
     const body = new FormData()
     body.append('number', number.trim())
+    if (confirmedTerms) body.append('confirmed_terms', 'true')
     body.append('revision', (invoice.attachments ?? []).map(file => file.id).sort((a, b) => a - b).join(','))
     for (const file of files) body.append('files', file)
     const { data } = await apiClient.post<{ status: string }>(`/admin/invoices/${invoice.id}/attachments`, body, {

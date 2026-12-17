@@ -6,6 +6,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/ent/predicate"
 	"github.com/Wei-Shaw/sub2api/ent/redeemcode"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
@@ -75,9 +76,15 @@ func (r *redeemCodeRepository) CreateBatch(ctx context.Context, codes []service.
 	return nil
 }
 
+// Invoice entries belong only to account history. Apply this predicate to
+// management reads and writes, including writes that receive only an ID.
+func managedRedeemCode() predicate.RedeemCode {
+	return redeemcode.TypeNotIn(service.RedeemTypeInvoiceFee, service.RedeemTypeInvoiceRefund)
+}
+
 func (r *redeemCodeRepository) GetByID(ctx context.Context, id int64) (*service.RedeemCode, error) {
 	m, err := r.client.RedeemCode.Query().
-		Where(redeemcode.IDEQ(id)).
+		Where(redeemcode.IDEQ(id), managedRedeemCode()).
 		Only(ctx)
 	if err != nil {
 		if dbent.IsNotFound(err) {
@@ -90,7 +97,7 @@ func (r *redeemCodeRepository) GetByID(ctx context.Context, id int64) (*service.
 
 func (r *redeemCodeRepository) GetByCode(ctx context.Context, code string) (*service.RedeemCode, error) {
 	m, err := r.client.RedeemCode.Query().
-		Where(redeemcode.CodeEQ(code)).
+		Where(redeemcode.CodeEQ(code), managedRedeemCode()).
 		Only(ctx)
 	if err != nil {
 		if dbent.IsNotFound(err) {
@@ -102,8 +109,20 @@ func (r *redeemCodeRepository) GetByCode(ctx context.Context, code string) (*ser
 }
 
 func (r *redeemCodeRepository) Delete(ctx context.Context, id int64) error {
-	_, err := r.client.RedeemCode.Delete().Where(redeemcode.IDEQ(id)).Exec(ctx)
-	return err
+	n, err := r.client.RedeemCode.Delete().Where(redeemcode.IDEQ(id), managedRedeemCode()).Exec(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	// Keep deletion idempotent for missing IDs without counting a protected
+	// entry as deleted in BatchDeleteRedeemCodes.
+	exists, err := r.client.RedeemCode.Query().Where(redeemcode.IDEQ(id)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return service.ErrRedeemCodeNotFound
+	}
+	return nil
 }
 
 func (r *redeemCodeRepository) List(ctx context.Context, params pagination.PaginationParams) ([]service.RedeemCode, *pagination.PaginationResult, error) {
@@ -111,7 +130,7 @@ func (r *redeemCodeRepository) List(ctx context.Context, params pagination.Pagin
 }
 
 func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, codeType, status, search string) ([]service.RedeemCode, *pagination.PaginationResult, error) {
-	q := r.client.RedeemCode.Query()
+	q := r.client.RedeemCode.Query().Where(managedRedeemCode())
 
 	if codeType != "" {
 		q = q.Where(redeemcode.TypeEQ(codeType))
@@ -204,7 +223,11 @@ func redeemCodeListOrder(params pagination.PaginationParams) []func(*entsql.Sele
 }
 
 func (r *redeemCodeRepository) Update(ctx context.Context, code *service.RedeemCode) error {
+	if code.IsInvoiceEntry() {
+		return service.ErrRedeemCodeNotFound
+	}
 	up := r.client.RedeemCode.UpdateOneID(code.ID).
+		Where(managedRedeemCode()).
 		SetCode(code.Code).
 		SetType(code.Type).
 		SetValue(code.Value).
@@ -281,7 +304,7 @@ func (r *redeemCodeRepository) BatchUpdate(ctx context.Context, ids []int64, fie
 
 func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Client, ids []int64, fields service.RedeemCodeBatchUpdateFields) (int64, error) {
 	existing, err := client.RedeemCode.Query().
-		Where(redeemcode.IDIn(ids...)).
+		Where(redeemcode.IDIn(ids...), managedRedeemCode()).
 		All(ctx)
 	if err != nil {
 		return 0, err
@@ -297,7 +320,7 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 		}
 	}
 
-	up := client.RedeemCode.Update().Where(redeemcode.IDIn(ids...))
+	up := client.RedeemCode.Update().Where(redeemcode.IDIn(ids...), managedRedeemCode())
 	if fields.Status != nil {
 		up.SetStatus(*fields.Status)
 	}
@@ -333,7 +356,7 @@ func (r *redeemCodeRepository) Use(ctx context.Context, id, userID int64) error 
 	now := time.Now()
 	client := clientFromContext(ctx, r.client)
 	affected, err := client.RedeemCode.Update().
-		Where(redeemcode.IDEQ(id), redeemcode.StatusEQ(service.StatusUnused)).
+		Where(redeemcode.IDEQ(id), redeemcode.StatusEQ(service.StatusUnused), managedRedeemCode()).
 		SetStatus(service.StatusUsed).
 		SetUsedBy(userID).
 		SetUsedAt(now).

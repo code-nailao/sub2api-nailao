@@ -43,6 +43,7 @@ type attachment struct {
 }
 type delivery struct {
 	number, revision string
+	confirmedTerms   bool
 	files            []attachment
 }
 
@@ -65,7 +66,7 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 		}
 		field := part.FormName()
 		switch field {
-		case "number", "revision":
+		case "number", "revision", "confirmed_terms":
 			if seen[field] || part.FileName() != "" {
 				return d, errInput
 			}
@@ -74,9 +75,15 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 			if err != nil || len(raw) > 256 || !utf8.Valid(raw) {
 				return d, errInput
 			}
-			if field == "number" {
+			switch field {
+			case "confirmed_terms":
+				if string(raw) != "true" {
+					return d, errInput
+				}
+				d.confirmedTerms = true
+			case "number":
 				d.number = strings.TrimSpace(string(raw))
-			} else {
+			case "revision":
 				d.revision = string(raw)
 			}
 		case "files":
@@ -135,11 +142,15 @@ func (h *Handler) upload(c *gin.Context, adminID int64) (any, error) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
 	defer cancel()
 	var status, number string
-	if err = h.db.QueryRowContext(ctx, "SELECT status,number FROM sources_invoices WHERE id=$1", id).Scan(&status, &number); err != nil {
+	var configured bool
+	if err = h.db.QueryRowContext(ctx, "SELECT status,number,terms IS NOT NULL FROM sources_invoices WHERE id=$1", id).Scan(&status, &number, &configured); err != nil {
 		return nil, err
 	}
 	if (status != "pending" && status != "issued") || (status == "issued" && number != d.number) {
 		return nil, errFileVersion
+	}
+	if status == "pending" && configured && !d.confirmedTerms {
+		return nil, errInput
 	}
 	store, prefix, err := h.objects(ctx)
 	if err != nil {
@@ -177,7 +188,7 @@ func (h *Handler) upload(c *gin.Context, adminID int64) (any, error) {
 			return errFileVersion
 		}
 		if status == "pending" {
-			if err := finishReview(ctx, tx, id, uid, total, adminID, decision{Status: "issued", Number: d.number}); err != nil {
+			if err := finishReview(ctx, tx, id, uid, total, adminID, decision{Status: "issued", Number: d.number, ConfirmedTerms: d.confirmedTerms}); err != nil {
 				return err
 			}
 		}

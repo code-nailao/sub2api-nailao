@@ -64,11 +64,14 @@ func (s *attachmentBucket) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-func deliveryRequest(t *testing.T, number, revision string, files map[string][]byte) *http.Request {
+func deliveryRequest(t *testing.T, number, revision string, files map[string][]byte, confirmed ...bool) *http.Request {
 	t.Helper()
 	var body bytes.Buffer
 	m := multipart.NewWriter(&body)
 	require.NoError(t, m.WriteField("number", number))
+	if len(confirmed) > 0 && confirmed[0] {
+		require.NoError(t, m.WriteField("confirmed_terms", "true"))
+	}
 	require.NoError(t, m.WriteField("revision", revision))
 	for name, data := range files {
 		part, err := m.CreateFormFile("files", name)

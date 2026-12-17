@@ -70,7 +70,7 @@ export default {
     currentBalance: '当前余额',
     deposit: '充值',
     withdraw: '退款',
-    balanceHistoryTitle: '用户充值和并发变动记录',
+    balanceHistoryTitle: '用户余额和并发变动记录',
     noBalanceHistory: '暂无变动记录',
     allTypes: '全部类型',
     typeBalance: '余额（兑换码）',

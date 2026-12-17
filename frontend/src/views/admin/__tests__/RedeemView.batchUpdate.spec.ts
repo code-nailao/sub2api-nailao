@@ -3,7 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import RedeemView from '../RedeemView.vue'
 
-const { generateCodes, copyCodes } = vi.hoisted(() => ({ generateCodes: vi.fn(), copyCodes: vi.fn() }))
+const { generateCodes, copyCodes, batchDelete } = vi.hoisted(() => ({
+  generateCodes: vi.fn(), copyCodes: vi.fn(), batchDelete: vi.fn(),
+}))
 const { listRedeemCodes, batchUpdateRedeemCodes, getAllGroups, showSuccess, showError, showInfo } =
   vi.hoisted(() => ({
     listRedeemCodes: vi.fn(),
@@ -20,7 +22,7 @@ vi.mock('@/api/admin', () => ({
       list: listRedeemCodes,
       generate: generateCodes,
       delete: vi.fn(),
-      batchDelete: vi.fn(),
+      batchDelete,
       batchUpdate: batchUpdateRedeemCodes,
       exportCodes: vi.fn()
     },
@@ -49,6 +51,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
+      locale: 'en',
       t: (key: string) => key
     })
   }
@@ -108,6 +111,7 @@ describe('admin RedeemView batch operations', () => {
     listRedeemCodes.mockReset()
     generateCodes.mockReset()
     copyCodes.mockReset()
+    batchDelete.mockReset()
     batchUpdateRedeemCodes.mockReset()
     getAllGroups.mockReset()
     showSuccess.mockReset()
@@ -172,6 +176,64 @@ describe('admin RedeemView batch operations', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('keeps invoice entries read-only even when a mixed page is selected in full', async () => {
+    listRedeemCodes.mockResolvedValueOnce({ total: 3, items: [
+      { id: 1, type: 'invoice_fee', status: 'used', code: 'INTERNAL-A', notes: '#42', value: -1.25 },
+      { id: 2, type: 'invoice_refund', status: 'unused', code: 'INTERNAL-B', notes: 'private', value: 1.25 },
+      { id: 3, type: 'balance', status: 'unused', code: 'TEST-CODE', value: 1 },
+    ] })
+    const wrapper = await mountView()
+    const [fee, refund, code] = wrapper.findAll('tbody tr')
+    expect(fee.text()).toContain('common.invoiceFee #42')
+    expect(fee.get('.tabular-nums').text()).toBe('-¥1.25')
+    expect(fee.get('.tabular-nums').classes()).toContain('text-red-600')
+    expect(refund.text()).toContain('common.invoiceRefund')
+    expect(refund.get('.tabular-nums').text()).toBe('+¥1.25')
+    expect(refund.get('.tabular-nums').classes()).toContain('text-emerald-600')
+    for (const row of [fee, refund]) {
+      expect(row.html()).not.toMatch(/INTERNAL|private|redeem.status|redeem.types|neverExpires/)
+      expect(row.find('button, input, code').exists()).toBe(false)
+    }
+    expect(code.text()).toContain('TEST-CODE')
+    await wrapper.get('[data-test="select-all-codes"]').setValue(true)
+    await wrapper.get('[data-test="batch-update-open"]').trigger('click')
+    await wrapper.get('[data-test="batch-field-notes"]').setValue(true)
+    await wrapper.get('[data-test="batch-notes-input"]').setValue('test')
+    await wrapper.get('[data-test="batch-update-form"]').trigger('submit')
+    await flushPromises()
+    expect(batchUpdateRedeemCodes).toHaveBeenCalledWith([3], { notes: 'test' })
+    wrapper.unmount()
+  })
+
+  it('excludes invoice entries from generation and deletion of unused codes', async () => {
+    const items = [
+      { id: 1, type: 'invoice_fee', status: 'unused', value: -1 },
+      { id: 2, type: 'invoice_refund', status: 'unused', value: 1 },
+    ]
+    listRedeemCodes.mockResolvedValue({ items, total: items.length })
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-test="select-all-codes"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('select[aria-label="common.status"]').setValue('unused')
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'admin.redeem.deleteAllUnused')!.trigger('click')
+    listRedeemCodes.mockResolvedValueOnce({ items: [
+      ...items, { id: 3, type: 'balance', status: 'unused', value: 1 },
+    ] })
+    batchDelete.mockResolvedValueOnce({ deleted: 1 })
+    wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(dialog => dialog.props('show'))!.vm.$emit('confirm')
+    await flushPromises()
+    expect(batchDelete).toHaveBeenCalledWith([3])
+    await wrapper.findAll('button').find(b => b.text() === 'admin.redeem.generateCodes')!.trigger('click')
+    expect(wrapper.findAll('form select option').map(option => option.attributes('value')))
+      .toEqual(['balance', 'concurrency', 'subscription', 'invitation'])
+    generateCodes.mockResolvedValueOnce(items)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('admin.redeem.failedToGenerate')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    wrapper.unmount()
+  })
 
   it('validates the batch size and copies all 1000 generated codes', async () => {
     const wrapper = await mountView()

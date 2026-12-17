@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useEventBus } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
-import { invoicesAPI, type Invoice } from '@/api/invoices'
+import { invoicesAPI, type Invoice, type InvoiceTerms } from '@/api/invoices'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -14,11 +14,13 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { formatDateTimeToMinute } from '@/utils/format'
 import { useSupportAccess } from '../console/useSupportAccess'
+import { feeCents, useInvoiceTermsText } from './invoiceTermsText'
 import { useInvoiceI18n } from './messages'
 import { money, useInvoicePage } from './useInvoicePage'
 
 const props = defineProps<{ admin: boolean }>()
 const { t: copyText, locale } = useInvoiceI18n()
+const { termsText, taxRate, feeLabel } = useInvoiceTermsText()
 const app = useAppStore()
 const { handleAccessError } = useSupportAccess()
 const statuses = ['pending', 'issued', 'rejected'] as const
@@ -35,6 +37,11 @@ if (props.admin) useEventBus<number>('sources-invoice-reviewed').on(() => { void
 
 const record = shallowRef<Invoice>()
 const detail = ref<InstanceType<typeof InvoiceDetail>>()
+
+function recordTax(terms: InvoiceTerms) {
+  const rate = taxRate(terms.tax_bps)
+  return feeCents(terms) && terms.tax_bps !== null ? `${termsText.value.rate} ${rate}` : rate
+}
 
 function open(row: Invoice) {
   record.value = row
@@ -93,12 +100,21 @@ function close(reload: boolean) {
         <tr v-for="row in items" :key="row.id">
           <td><strong>#{{ row.id }}</strong><small>{{ formatDateTimeToMinute(row.created_at, locale) }}</small></td>
           <td><strong :title="row.header.name">{{ row.header.name }}</strong>
-            <small>{{ copyText(row.header.kind) }} · {{ copyText('summary') }} {{ row.order_ids.length }}</small>
+            <small>
+              <template v-if="row.terms">{{ termsText.category[row.terms.category] }} · {{ recordTax(row.terms) }}</template>
+              <template v-else>{{ copyText(row.header.kind) }}</template>
+              · {{ copyText('summary') }} {{ row.order_ids.length }}
+            </small>
           </td>
-          <td class="iv-right"><strong>{{ money(row.amount_cents) }}</strong></td>
+          <td class="iv-right">
+            <strong>{{ money(row.amount_cents) }}</strong>
+            <small v-if="feeCents(row.terms)" class="iv-record-fee">
+              {{ feeLabel(row.status, row.terms) }} {{ money(feeCents(row.terms)) }}
+            </small>
+          </td>
           <td><span class="iv-state" :class="'iv-' + row.status">{{ copyText(row.status) }}</span></td>
           <td class="iv-right">
-            <div class="flex items-center justify-end gap-3">
+            <div class="flex flex-wrap items-center justify-end gap-x-3">
               <template v-if="!admin && row.status === 'issued'">
                 <InvoiceDownload v-if="row.attachments?.length" :invoice="row" :admin="false" :disabled="loading" />
                 <span v-else class="text-xs text-muted">{{ copyText('noFiles') }}</span>
@@ -120,3 +136,26 @@ function close(reload: boolean) {
     <InvoiceDetail v-if="record" :key="record.id" ref="detail" :record="record" :admin="admin" @close="close" />
   </BaseDialog>
 </template>
+
+<style scoped>
+.iv-records tr:has(.iv-record-fee) :is(.iv-right strong, td:nth-child(2) small, .iv-record-fee) {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.125rem;
+}
+@container invoices (max-width: 700px) {
+  /* The compact layout normally shares the amount cell with the status. */
+  .iv-records tr:has(.iv-record-fee) {
+    height: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "identity amount" "buyer buyer" "state action";
+  }
+  .iv-records tr:has(.iv-record-fee) td:nth-child(4) {
+    grid-area: state;
+    align-self: center;
+    text-align: left;
+  }
+}
+</style>

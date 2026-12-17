@@ -299,8 +299,8 @@ export default {
     useDepositWithdrawButtons: 'Please use deposit/withdraw buttons to adjust balance',
 
     // Balance History
-    balanceHistory: 'Recharge History',
-    balanceHistoryTip: 'Click to open recharge history',
+    balanceHistory: 'Balance History',
+    balanceHistoryTip: 'Click to open balance history',
     columnAlwaysVisible: 'This column is always visible',
 
     // Per-platform usage breakdown (hover tooltip)

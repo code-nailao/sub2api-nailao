@@ -198,6 +198,8 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 func ProvideHandlers(
 	db *sql.DB,
 	backup *service.BackupService,
+	billingCacheService *service.BillingCacheService,
+	apiKeyService *service.APIKeyService,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
@@ -233,7 +235,7 @@ func ProvideHandlers(
 		OfficialStatus:    sourcesstatus.NewManaged(db, path),
 		Notifications:     sourcesnotifications.New(db),
 		Tickets:           sourcestickets.New(db, backup),
-		Invoices:          sourcesinvoices.NewWithStorage(db, backup),
+		Invoices:          sourcesinvoices.NewWithStorage(db, backup).WithBalanceCaches(billingCacheService, apiKeyService),
 		InvoiceCredits:    sourcescredits.New(db),
 		Auth:              authHandler,
 		User:              userHandler,

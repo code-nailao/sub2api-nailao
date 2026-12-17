@@ -802,6 +802,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { ...adminInvoiceAccess, title: 'Invoice Management', titleKey: 'nav.invoiceManagement' }
   },
   {
+    path: '/admin/orders/invoices/settings',
+    name: 'AdminInvoiceSettings',
+    component: () => import('@/features/sources/invoices/InvoiceSettings.vue'),
+    meta: { ...adminInvoiceAccess, title: 'Invoice Settings', titleKey: 'nav.invoiceSettings' }
+  },
+  {
     path: '/admin/orders/invoices/credit',
     name: 'AdminCreditRegistration',
     component: () => import('@/features/sources/credits/CreditRegistrationView.vue'),

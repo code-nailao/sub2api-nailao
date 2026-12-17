@@ -45,11 +45,13 @@ func postgres(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	for _, name := range []string{
-		"001_init.sql", "005_schema_parity.sql", "092_payment_orders.sql", "096_payment_provider_instances.sql",
-		"102_add_out_trade_no_to_payment_orders.sql", "112_add_payment_order_provider_key_snapshot.sql",
-		"117_add_payment_order_provider_snapshot.sql", "241_add_payment_order_bonus_amount.sql",
+		"001_init.sql", "004_add_redeem_code_notes.sql", "005_schema_parity.sql", "007_add_user_allowed_groups.sql", "092_payment_orders.sql", "096_payment_provider_instances.sql",
+		"102_add_balance_notify_threshold_type.sql", "102_add_out_trade_no_to_payment_orders.sql", "112_add_payment_order_provider_key_snapshot.sql",
+		"117_add_payment_order_provider_snapshot.sql", "160_add_user_frozen_balance.sql", "184_auth_cache_invalidation_outbox.sql", "241_add_payment_order_bonus_amount.sql",
 		"243_payment_verified_receipts.sql", "281_sources_invoices.sql", "281_sources_invoices.sql",
 		"282_sources_invoice_credits.sql", "283_sources_admin_deposits.sql", "284_sources_invoice_attachments.sql",
+		"288_sources_invoice_terms.sql", "288_sources_invoice_terms.sql",
+		"289_sources_invoice_fees.sql", "289_sources_invoice_fees.sql",
 	} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
@@ -213,7 +215,8 @@ func TestInvoiceHeaderOptionalEmail(t *testing.T) {
 	company.Email = ""
 	call(t, user, "PUT", item, company, 200, &saved)
 	require.Empty(t, saved.Email)
-	call(t, user, "POST", "/invoices", application{HeaderID: saved.ID, OrderIDs: []int64{1}}, 400, nil)
+	call(t, user, "POST", "/invoices", application{HeaderID: saved.ID, OrderIDs: []int64{1}, Email: "invalid"}, 400, nil)
+	call(t, user, "POST", "/invoices", application{HeaderID: saved.ID, OrderIDs: []int64{1}}, 200, nil)
 	call(t, user, "POST", path, header{Kind: "person", Name: "个人抬头"}, 200, nil)
 }
 

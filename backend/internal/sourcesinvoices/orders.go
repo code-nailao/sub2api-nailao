@@ -229,10 +229,18 @@ func (b basket) validate(ctx context.Context, tx *sql.Tx, uid, invoiceID int64) 
     ) unique_sources`, credits, len(b.credits)); err != nil {
 		return result, err
 	}
+	return b.readLines(ctx, tx, uid, invoiceID)
+}
+
+// readLines uses the same eligibility and amount rules for a preview and a claim.
+// A preview is read-only. Only validate takes row locks for submission or issuance.
+func (b basket) readLines(ctx context.Context, tx *sql.Tx, uid, invoiceID int64) (lines, error) {
+	var result lines
+	orders, credits := pq.Array(b.payments), pq.Array(b.credits)
 	rows, err := tx.QueryContext(ctx, orderSources+`
         SELECT id,order_no,paid_cents FROM checked WHERE issue='' AND
             (($5::bigint=0 AND invoice_id IS NULL) OR
-             (invoice_id=$5 AND held_cents=paid_cents AND held_no=order_no))`,
+             (invoice_id=$5 AND held_cents=paid_cents AND held_no=order_no)) ORDER BY id`,
 		uid, orders, credits, receiptNetworks, invoiceID)
 	if err != nil {
 		return result, err

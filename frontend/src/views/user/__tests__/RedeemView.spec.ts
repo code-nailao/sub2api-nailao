@@ -27,7 +27,7 @@ vi.mock('@/stores/app', () => ({
 }))
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
-  return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
+  return { ...actual, useI18n: () => ({ t: (key: string) => key, locale: 'zh' }) }
 })
 
 async function submitCode() {
@@ -54,6 +54,26 @@ describe('RedeemView refresh after redemption', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('shows signed invoice fees in CNY without exposing internal codes or free-form notes', async () => {
+    const entry = { used_at: '2026-03-08T00:00:00Z', code: 'INTERNAL-CODE' }
+    getHistory.mockResolvedValueOnce({ total: 2, items: [
+      { ...entry, id: 701, type: 'invoice_fee', value: -1.25, notes: '#42' },
+      { ...entry, id: 702, type: 'invoice_refund', value: 1.25, notes: '#42 extra' },
+    ] })
+    const wrapper = mount(RedeemView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
+    })
+    await flushPromises()
+    const history = wrapper.get('.card-header').element.parentElement!
+    expect(history.textContent).toContain('common.invoiceFee #42')
+    expect(history.textContent).toContain('common.invoiceRefund')
+    expect(history.innerHTML).not.toMatch(/INTERNAL|extra|adminAdjustment|redeem.requests|common.unknown/)
+    expect(history.querySelector('p.text-red-600')?.textContent).toBe('-¥1.25')
+    expect(history.querySelector('p.text-emerald-600')?.textContent).toBe('+¥1.25')
+    expect(history.querySelectorAll('[name="document"]')).toHaveLength(2)
+    wrapper.unmount()
   })
 
   it('distinguishes missing profile figures from a real zero balance and concurrency', async () => {

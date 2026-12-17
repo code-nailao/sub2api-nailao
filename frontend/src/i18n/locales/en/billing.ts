@@ -147,7 +147,7 @@ export default {
       voucherHint: 'Visit the voucher store',
       redeemHint: 'Use an existing code',
       payments: 'Payment history',
-      redemptions: 'Redemption history',
+      redemptions: 'Balance & redemptions',
       orderValue: 'Order value',
       loadError: 'Unable to load records. Try again.',
       allStatus: 'All statuses',

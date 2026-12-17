@@ -2063,7 +2063,7 @@ export interface UsageCleanupTask {
 export interface RedeemCode {
   id: number
   code: string
-  type: RedeemCodeType
+  type: RedeemCodeType | 'admin_balance' | 'admin_concurrency' | 'invoice_fee' | 'invoice_refund'
   value: number
   status: 'active' | 'used' | 'expired' | 'unused' | 'disabled'
   used_by: number | null

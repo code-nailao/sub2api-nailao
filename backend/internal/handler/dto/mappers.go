@@ -664,10 +664,13 @@ func RedeemCodeFromServiceAdmin(rc *service.RedeemCode) *AdminRedeemCode {
 	if rc == nil {
 		return nil
 	}
-	return &AdminRedeemCode{
-		RedeemCode: redeemCodeFromServiceBase(rc),
-		Notes:      rc.Notes,
+	out := redeemCodeFromServiceBase(rc)
+	notes := rc.Notes
+	if rc.IsInvoiceEntry() {
+		// The admin field shadows the embedded notes field in JSON.
+		notes = derefString(out.Notes)
 	}
+	return &AdminRedeemCode{RedeemCode: out, Notes: notes}
 }
 
 func redeemCodeFromServiceBase(rc *service.RedeemCode) RedeemCode {
@@ -690,13 +693,26 @@ func redeemCodeFromServiceBase(rc *service.RedeemCode) RedeemCode {
 		out.Status = service.StatusExpired
 	}
 
-	// For admin_balance/admin_concurrency types, include notes so users can see
-	// why they were charged or credited by admin
-	if (rc.Type == "admin_balance" || rc.Type == "admin_concurrency") && rc.Notes != "" {
+	if rc.IsInvoiceEntry() {
+		out.Code = ""
+		out.Notes = invoiceEntryReference(rc.Notes)
+	} else if (rc.Type == service.AdjustmentTypeAdminBalance || rc.Type == service.AdjustmentTypeAdminConcurrency) && rc.Notes != "" {
 		out.Notes = &rc.Notes
 	}
 
 	return out
+}
+
+func invoiceEntryReference(note string) *string {
+	digits, ok := strings.CutPrefix(note, "#")
+	if !ok {
+		return nil
+	}
+	id, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != digits {
+		return nil
+	}
+	return &note
 }
 
 // AccountSummaryFromService returns a minimal AccountSummary for usage log display.
