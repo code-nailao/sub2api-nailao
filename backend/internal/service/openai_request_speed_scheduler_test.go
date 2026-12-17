@@ -49,22 +49,22 @@ func TestRequestSpeedSchedulerLegacyFiltersPriorityStickyAndFailover(t *testing.
 			ctx := WithRequestSpeed(context.Background(), groupID, "fast")
 			svc := requestSpeedSchedulerService(accounts, batch)
 			require.NoError(t, svc.setStickySessionAccountID(ctx, &group, "same-session", 1, time.Hour))
-			selection, err := svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "same-session", "gpt-6-astra", nil, false, OpenAIEndpointCapabilityResponses, false)
+			selection, err := svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "same-session", "gpt-6-astra", nil, false, OpenAIEndpointCapabilityResponses, false, OpenAIUpstreamTransportAny)
 			require.NoError(t, err)
 			require.NotNil(t, selection)
 			require.Equal(t, int64(2), selection.Account.ID, "a higher-priority or sticky Ultra supplier must not serve a Fast Key")
 			releaseRequestSpeedSelection(selection)
 
-			selection, err = svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "", "gpt-6-astra", map[int64]struct{}{2: {}}, false, OpenAIEndpointCapabilityResponses, false)
+			selection, err = svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "", "gpt-6-astra", map[int64]struct{}{2: {}}, false, OpenAIEndpointCapabilityResponses, false, OpenAIUpstreamTransportAny)
 			require.NoError(t, err)
 			require.Equal(t, int64(3), selection.Account.ID, "failover must remain inside the chosen supplier tier")
 			releaseRequestSpeedSelection(selection)
 
-			selection, err = svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "", "gpt-6-astra", map[int64]struct{}{2: {}, 3: {}}, false, OpenAIEndpointCapabilityResponses, false)
+			selection, err = svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "", "gpt-6-astra", map[int64]struct{}{2: {}, 3: {}}, false, OpenAIEndpointCapabilityResponses, false, OpenAIUpstreamTransportAny)
 			require.ErrorIs(t, err, ErrNoAvailableAccounts)
 			require.Nil(t, selection, "all Fast suppliers unavailable must not fall back to Ultra")
 
-			selection, err = svc.selectAccountWithLoadAwareness(context.Background(), &group, PlatformOpenAI, "", "gpt-6-astra", nil, false, OpenAIEndpointCapabilityResponses, false)
+			selection, err = svc.selectAccountWithLoadAwareness(context.Background(), &group, PlatformOpenAI, "", "gpt-6-astra", nil, false, OpenAIEndpointCapabilityResponses, false, OpenAIUpstreamTransportAny)
 			require.NoError(t, err)
 			require.Equal(t, int64(1), selection.Account.ID, "ordinary groups keep native priority selection")
 			releaseRequestSpeedSelection(selection)
@@ -202,7 +202,7 @@ func TestRequestSpeedSchedulerResolvesAccountModelBeforeTierGuard(t *testing.T) 
 					if mode == "advanced" {
 						selection, _, err = newDefaultOpenAIAccountScheduler(svc, nil).Select(ctx, OpenAIAccountScheduleRequest{GroupID: &group, Platform: PlatformOpenAI, RequestedModel: tc.requested, RequiredTransport: OpenAIUpstreamTransportAny, RequiredCapability: OpenAIEndpointCapabilityResponses, RequireCompact: tc.compact})
 					} else {
-						selection, err = svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "", tc.requested, nil, tc.compact, OpenAIEndpointCapabilityResponses, false)
+						selection, err = svc.selectAccountWithLoadAwareness(ctx, &group, PlatformOpenAI, "", tc.requested, nil, tc.compact, OpenAIEndpointCapabilityResponses, false, OpenAIUpstreamTransportAny)
 					}
 					if tc.want {
 						require.NoError(t, err)

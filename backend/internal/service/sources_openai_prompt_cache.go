@@ -70,28 +70,41 @@ func stopAmbiguousCachePrewarmRetry(c *gin.Context, err error) {
 	stopOpenAIUnknownUpstreamSubmission(c, failure)
 }
 
-// additional_tools can itself have role developer. Only the leading message
-// supplies the base instructions, never a later item in conversation history.
-func hasCodexDeveloperPrefix(input any) bool {
+// Inserting a developer message shifts native audio/video input indexes used
+// for replay and capability errors. Keep the default in instructions for those
+// inputs, empty prefixes and HTTP requests losing their continuation upstream.
+func codexNeedsTopLevelDefault(input any, dropsContinuation bool) bool {
 	items, _ := input.([]any)
-	for _, raw := range items {
+	for pos, raw := range items {
 		item, _ := raw.(map[string]any)
 		switch item["type"] {
-		case openAIAdditionalToolsItemType:
+		case openAIAdditionalToolsItemType, responsesConfigurationUpdate:
 			continue
 		case nil, "", "message":
 		default:
 			return false
 		}
-		// A marked system message stays in input as developer during OAuth conversion.
-		markedSystem := item["role"] == "system" && hasOpenAISystemCacheBreakpoint(item)
-		if item["role"] != "developer" && !markedSystem {
-			return false
+		switch item["role"] {
+		case "developer", "system":
+			text, ok := extractLosslessTextFromContent(item["content"])
+			return ok && strings.TrimSpace(text) == ""
+		case "user":
+			// Later media references also carry indexes relative to the original input.
+			for _, message := range items[pos:] {
+				entry, _ := message.(map[string]any)
+				parts, _ := entry["content"].([]any)
+				for _, rawPart := range parts {
+					part, _ := rawPart.(map[string]any)
+					switch part["type"] {
+					case "input_audio", "input_video_reference":
+						return true
+					}
+				}
+			}
 		}
-		text, ok := extractLosslessTextFromContent(item["content"])
-		return ok && strings.TrimSpace(text) != ""
+		return dropsContinuation
 	}
-	return false
+	return dropsContinuation
 }
 
 func hasOpenAISystemCacheBreakpoint(item map[string]any) bool {

@@ -2,14 +2,14 @@
   <BaseDialog
     :show="pendingCcsRow !== null"
     :title="t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')"
-    width="narrow"
+    :width="ccsClientOptions.length === 3 ? 'normal' : 'narrow'"
     @close="closeCcsClientSelect"
   >
     <div class="space-y-4">
       <p v-if="!selectingCodexTransport" class="text-sm text-gray-600 dark:text-gray-400">
         {{ t('keys.ccsClientSelect.description') }}
       </p>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3" :class="ccsClientOptions.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
         <button
           v-for="option in ccsClientOptions"
           :key="option.clientType"
@@ -52,21 +52,33 @@ const appStore = useAppStore()
 let timer: ReturnType<typeof setTimeout> | undefined
 const pendingCcsRow = ref<ApiKey | null>(null)
 const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
-const ccsClientOptions = computed(() => selectingCodexTransport.value
-  ? [
+const ccsClientOptions = computed(() => {
+  if (selectingCodexTransport.value) {
+    return [
       { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
       { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
     ] as const
-  : [
+  }
+  if (pendingCcsRow.value?.group?.platform === 'composite') {
+    // Composite Responses WebSocket only reaches OpenAI/Grok targets, so Codex
+    // is imported over HTTP (same as the composite Codex config in UseKeyModal).
+    return [
       { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
       { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
-    ] as const)
+    ] as const
+  }
+  return [
+    { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+    { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
+  ] as const
+})
 
 function open(row: ApiKey) {
   if (props.publicSettings?.hide_ccs_import_button) return
   const platform = row.group?.platform || 'anthropic'
 
-  if (platform === 'antigravity' || platform === 'openai') {
+  if (platform === 'antigravity' || platform === 'openai' || platform === 'composite') {
     pendingCcsRow.value = row
     return
   }

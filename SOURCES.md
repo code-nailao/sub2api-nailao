@@ -6,7 +6,7 @@
 
 ## 对照基线与完整性
 
-- 原版基线：[.upstream-sub2api](.upstream-sub2api) 记录固定的原版版本、提交和镜像摘要（当前为 v0.2.29）。本仓库版本见 `backend/cmd/server/VERSION`，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 原版基线：[.upstream-sub2api](.upstream-sub2api) 记录固定的原版版本、提交和镜像摘要（当前为 v0.2.30）。本仓库版本见 `backend/cmd/server/VERSION`，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 - 核心逐文件登记：[CORE-PATCHES.json](docs/sources/CORE-PATCHES.json) 列出 `backend/`、`frontend/`、`Dockerfile` 中每个相对原版有变化的文件、修改后的 sha256 和功能标签；说明见 [CORE-PATCHES.md](docs/sources/CORE-PATCHES.md)。不允许目录级豁免。
 - 全仓路径对照方法见 [UPSTREAM-DIFF.md](docs/sources/UPSTREAM-DIFF.md)。
 - 二开代码按位置分三类：原版文件上的小挂接（受上面的清单约束）、`backend/` 和 `frontend/` 中带 `sources` 前缀或位于 `features/sources/` 的新增文件、`extensions/` 下的独立模块。
@@ -48,9 +48,9 @@
 | 用量缓存列 | 管理员用量表的“性能”列改为缓存比例；普通用户的用量请求列表也默认展示缓存比例，可通过列设置隐藏或恢复，复用原有本人用量数据；缺失或零分母显示为未知；原生 TPS 保留 | `features/sources/usage`、`views/user/UsageView.vue` |
 | 窄屏日期范围弹层 | 仪表盘和用量页面共用的日期弹层会在打开和调整窗口尺寸时避开视口边缘；空间足够时仍对齐按钮，日期范围和提交规则不变 | `components/common/DateRangePicker.vue` |
 | 网关请求处理与调度 | 普通用户和账号并发占槽、释放时同步维护活跃索引，小批负载和组合分组的有效快照版本批量读取。用户与分组分钟计数由 Redis 校验时间，保持原限流顺序和窗口。减少 Anthropic 消息清理和流式透传中的额外复制。OpenAI Responses 普通流与透传按帧只读复用，透传只在改写后重新识别事件类型，保留原有首段刷出和用量记录规则。原生 HTTP Responses 普通流在首次有效输出前按需使用内存，累计暂存超过 512 KiB 才尝试转入临时文件，转存或暂存结束后释放缓冲区引用。首次有效输出前单行上限为 15 MiB 加 64 字节协议余量，累计暂存上限为 16 MiB。此后单行和单个事件最多 128 MiB，更小的配置仍生效。响应超限返回 `response_too_large`，已开始的流以 `response.failed` 结束。保留已确认用量，不自动重发。WebSocket 桥接暂存与透传规则不变。上游连接池直接比较配置，在锁外关闭已移出缓存的空闲连接 | `concurrency_cache.go`、`user_rpm_cache.go`、`scheduler_cache.go`、`gateway_request.go`、`gateway_anthropic_passthrough.go`、`openai_first_output_timeout.go`、`sources_openai_http_stream_limits.go`、`openai_gateway_response_handling.go`、`openai_gateway_passthrough.go`、`http_upstream.go` |
-| Responses 音视频与时钟回放 | 保留视频、时钟调用及回执的独立标识，补齐 WebSocket 转 HTTP 续轮需要的有序历史。Chat 与 Responses 间转换可无损表达的内联 WAV、MP3；媒体、工具或时钟历史无法保留时，发送前跳过不兼容账号。仅转发视频引用及客户端提供的片段，无文件托管。 | [兼容范围](docs/sources/RESPONSES-MEDIA-CACHE.md)、`openai_responses_chat_compatibility.go`、`openai_input_audio.go`、`openai_ws_http_bridge.go` |
+| Responses 音视频与时钟回放 | 保留视频、时钟调用及回执的独立标识，补齐 WebSocket 转 HTTP 续轮需要的有序历史。Chat 与 Responses 间转换可无损表达的内联 WAV、MP3；媒体、工具或时钟历史无法保留时，发送前跳过不兼容账号。默认转发视频引用及客户端片段。按原版选项显式启用视频读取时支持进程内 MP4 暂存。 | [兼容范围](docs/sources/RESPONSES-MEDIA-CACHE.md)、`openai_responses_chat_compatibility.go`、`openai_input_audio.go`、`openai_ws_http_bridge.go` |
 | Astra 持续模式 | 映射到 GPT-6.3 Astra 的原生 Responses 请求按分组策略处理后，HTTP 与 WebSocket 保留客户端的 `disabled` 或显式持续推理参数。API Key 与 OAuth 均不自动添加时钟或截止时间。仅对明确的执行前拒绝，在可安全改派时尝试同组仍映射到 GPT-6.3 Astra 的原生 Responses 账号 | [兼容范围](docs/sources/RESPONSES-MEDIA-CACHE.md)、`sources_astra_persistent.go` |
-| Responses 显式缓存与预热 | 在支持的原生 Responses 模型路径保留缓存选项、断点和预热意图，无法预热时不改发普通生成。GPT-6.2、6.3 的 Codex OAuth 请求已有有效的开发者指令前缀时，不再额外注入默认模板。协议转换保留上游报告的缓存写入时长明细，沿用标准用量与扣费。 | [缓存与核对](docs/sources/RESPONSES-MEDIA-CACHE.md)、`sources_openai_prompt_cache.go` |
+| Responses 显式缓存与预热 | 在支持的原生 Responses 模型路径保留缓存选项、断点和预热意图，无法预热时不改发普通生成。GPT-6.2、6.3 的 Codex OAuth 请求已有有效的开发者指令前缀时，不再额外注入默认模板。普通文本首轮使用可缓存前缀，原生音视频输入保留原索引。协议转换保留上游报告的缓存写入时长明细，沿用标准用量与扣费。 | [缓存与核对](docs/sources/RESPONSES-MEDIA-CACHE.md)、`sources_openai_prompt_cache.go` |
 | Responses 能力拒绝与换号 | 原生 HTTP 入口按账号、实际模型和协议分别记住视频工具、视频引用、音频、普通时钟、缓存选项及断点的明确拒绝。记录在本进程保留 5 分钟。只有确认未执行且无状态绑定的请求可在原预算内同组换号。保留真实限流错误，不降低账号健康度。 | [适用条件](docs/sources/RESPONSES-MEDIA-CACHE.md)、`sources_responses_capability*.go` |
 | 分组与账号非流式请求限制 | 分组和账号可分别开启默认关闭的「不支持非流式请求」；所有已有和新分组默认支持，分组限制优先于账号并在本地拒绝；分组未限制时，调度前过滤不支持的账号，保持现有优先级、负载与同组回退，排队后在同一次查询中复查原分组、实际分组与选中账号的最新限制；未传 `stream` 沿用非流式语义；仅在当前模型没有支持账号时返回明确的本地错误，忙碌、限流与有状态续接另按原规则处理；不从普通上游 400 推断能力或自动重放 | `sources_non_streaming*`、分组与账号创建/编辑、网关调度、迁移 `278_group_disable_non_streaming.sql`；[请求模式](docs/sources/NON-STREAMING-ROUTING.md) |
 | 账号列表负载因子 | 优先级左侧默认展示负载因子，沿用列显隐偏好；支持点击输入和加减调整，空值显示跟随并发并可恢复默认；只复用原生账号更新接口修改负载因子；同一页面对同一账号的普通更新按调用顺序保存，避免负载因子与优先级的快捷修改互相覆盖，失败不重试且后续编辑继续；打开编辑弹窗前先等待已确认快捷保存，再读取详情；跨客户端并发更新不在此保护范围，不改变硬并发上限与调度算法 | `features/sources/accounts/AccountLoadFactorCell.vue`、`views/admin/AccountsView.vue` |
