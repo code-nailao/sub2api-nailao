@@ -71,6 +71,8 @@ export interface InvoiceRule {
 export interface InvoicePolicy {
   revision: string
   processing_days: number
+  // Omitted by older servers. An explicit zero disables the per-request minimum.
+  minimum_amount_cents?: number
   rules: InvoiceRule[]
 }
 
@@ -89,6 +91,8 @@ export interface InvoiceQuote {
   request_id: string
   amount_cents: number
   max_amount_cents?: number
+  minimum_amount_cents?: number
+  below_minimum?: boolean
   processing_days: number
   options: Array<InvoiceTerms & { rule_id: string }>
   headers: (Header & { preview_revision: string })[]
@@ -120,6 +124,10 @@ export interface PageQuery {
 export interface Page<T> {
   items: T[]
   total: number
+}
+
+export interface InvoiceOrderPage extends Page<Order> {
+  minimum_amount_cents?: number
 }
 
 type Application = Pick<Invoice, 'order_ids' | 'email' | 'note'> & {
@@ -208,7 +216,7 @@ export const invoicesAPI = {
     await apiClient.delete(`/invoices/headers/${id}`, writeOnce)
   },
   async orders(params: PageQuery & { eligible?: true }) {
-    const { data } = await apiClient.get<Page<Order>>('/invoices/orders', { params })
+    const { data } = await apiClient.get<InvoiceOrderPage>('/invoices/orders', { params })
     return data
   },
   async adminOrders(params: PageQuery & { eligible?: boolean }) {

@@ -1,6 +1,7 @@
 import type { InvoicePolicy, InvoiceRule } from '@/api/invoices'
 
 export const MAX_RULES = 32
+export const MAX_MINIMUM_CENTS = 99_999_999_999
 export const SELLER_TYPES = ['default', 'tech'] as const satisfies readonly InvoiceRule['seller'][]
 export type RuleEditor = { mode: 'add' } | { mode: 'edit' | 'copy', rule: InvoiceRule }
 export type RuleDraft = Omit<InvoiceRule, 'seller'> & { seller?: InvoiceRule['seller'] }
@@ -18,6 +19,10 @@ export function parseRateBps(percent: string): number | undefined {
 
 export function validFeeBps(value: unknown) {
   return value === undefined || (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10000)
+}
+
+export function validMinimumCents(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_MINIMUM_CENTS
 }
 
 export function validLabel(value: string, max: number) {
@@ -48,6 +53,7 @@ function validRule(rule: InvoiceRule) {
 export function validPolicy(policy: InvoicePolicy) {
   return typeof policy?.revision === 'string' && !!policy.revision.trim() &&
     Number.isInteger(policy.processing_days) && policy.processing_days >= 0 && policy.processing_days <= 90 &&
+    (policy.minimum_amount_cents === undefined || validMinimumCents(policy.minimum_amount_cents)) &&
     Array.isArray(policy.rules) && policy.rules.length <= MAX_RULES &&
     policy.rules.every(validRule) && new Set(policy.rules.map(rule => rule.id)).size === policy.rules.length &&
     !policy.rules.some(rule => duplicateRule(policy.rules, rule)) && hasNormalRule(policy.rules)

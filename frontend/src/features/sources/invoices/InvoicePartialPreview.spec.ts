@@ -27,10 +27,11 @@ const consent = '#invoice-fee-confirm'
 let wrapper: VueWrapper
 let revision = 0
 
-function response(amount: number): { data: InvoiceQuote } {
+function response(amount: number, minimum?: number): { data: InvoiceQuote } {
   const key = 'quote-' + ++revision
   return { data: {
     request_id: key, amount_cents: amount, max_amount_cents: 1001, available_cents: 3500, processing_days: 3,
+    ...(minimum === undefined ? {} : { minimum_amount_cents: minimum, below_minimum: amount < minimum }),
     headers: [{ id: 7, name: '示例抬头', tax: 'A'.repeat(18), email: 'buyer@example.invalid', is_default: true,
       kind: 'company', address: '', phone: '', bank: '', account: '', preview_revision: 'revision-' + key }],
     lines: [{ ...order, allocated_cents: Math.min(600, amount) }, { ...transfer, allocated_cents: Math.max(amount - 600, 0) }],
@@ -42,10 +43,10 @@ function response(amount: number): { data: InvoiceQuote } {
   } }
 }
 
-async function open() {
+async function open(minimum?: number) {
   revision = 0
-  api.get.mockResolvedValue({ data: { items: [transfer, order], total: 2 } })
-  api.post.mockImplementation(async (path, data) => path === '/invoices/preview' ? response(data.amount_cents ?? 1001) : { data: null })
+  api.get.mockResolvedValue({ data: { items: [transfer, order], total: 2, minimum_amount_cents: minimum } })
+  api.post.mockImplementation(async (path, data) => path === '/invoices/preview' ? response(data.amount_cents ?? 1001, minimum) : { data: null })
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: InvoicesView }] })
   await router.push('/invoices')
   const i18n = createI18n({ legacy: false, locale: 'zh', missingWarn: false, fallbackWarn: false })
@@ -70,6 +71,99 @@ afterEach(() => {
 })
 
 describe('Partial invoice confirmation', () => {
+  it('quotes below the combined minimum, shows a single live gap and requires exact coverage before consent', async () => {
+    await open(800)
+    const input = wrapper.get('#invoice-amount')
+    const hint = wrapper.get('#invoice-preview .iv-minimum')
+    const fee = wrapper.get(consent)
+    expect(hint.text()).toContain(money(800))
+    await fee.setValue(true)
+    await input.setValue('7.99')
+    expect(hint.text()).toContain('还差 ' + money(1))
+    expect(fee.element).toHaveProperty('checked', false)
+    await settle()
+    expect(wrapper.get('#invoice-preview .iv-minimum').element).toBe(hint.element)
+    expect(wrapper.get('#invoice-preview').text().match(/还差/g)).toHaveLength(1)
+    expect(wrapper.get('#invoice-amount').element).toBe(input.element)
+    expect(wrapper.get(consent).element).toBe(fee.element)
+    expect(fee.element).toHaveProperty('disabled', true)
+    expect(api.post).toHaveBeenLastCalledWith('/invoices/preview', { order_ids: [-1, 4], amount_cents: 799 }, expect.anything())
+    expect(wrapper.get('.iv-debit').text()).toContain('−$0.40')
+    expect(wrapper.get('.iv-breakdown').text()).toContain(money(199))
+    await wrapper.get('#invoice-preview').trigger('submit')
+    expect(api.post).toHaveBeenCalledTimes(2)
+    await input.setValue('8.00')
+    expect(hint.text()).not.toContain('还差')
+    expect(fee.element).toHaveProperty('disabled', true)
+    await settle()
+    expect(fee.element).toHaveProperty('disabled', false)
+    await fee.setValue(true)
+    expect(wrapper.get(send).attributes('disabled')).toBeUndefined()
+    await wrapper.get('#invoice-preview').trigger('submit')
+    expect(api.post).toHaveBeenLastCalledWith('/invoices', expect.objectContaining({
+      amount_cents: 800, request_id: 'quote-3', confirmed_fee: true
+    }), { _retry: true })
+  })
+
+  it('refreshes only the preview on a raised minimum and returns to the same selection for combining', async () => {
+    await open(0)
+    expect(wrapper.find('.iv-minimum').exists()).toBe(false)
+    const input = wrapper.get('#invoice-amount').element
+    await wrapper.get('textarea').setValue('保留备注')
+    await wrapper.get(consent).setValue(true)
+    api.post.mockRejectedValueOnce({ status: 400, reason: 'INVOICE_BELOW_MINIMUM' })
+      .mockResolvedValueOnce(response(1001, 10_000))
+    await wrapper.get('#invoice-preview').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('#invoice-amount').element).toBe(input)
+    expect(wrapper.get('textarea').element).toHaveProperty('value', '保留备注')
+    expect(wrapper.get(consent).element).toHaveProperty('checked', false)
+    expect(wrapper.get(send).element).toHaveProperty('disabled', true)
+    const hint = wrapper.get('#invoice-preview .iv-minimum')
+    expect(hint.text()).toContain(money(10_000))
+    expect(hint.text()).toContain('还差 ' + money(8999))
+    await wrapper.get('#invoice-preview').trigger('submit')
+    expect(api.post.mock.calls.map(([path]) => path)).toEqual(['/invoices/preview', '/invoices', '/invoices/preview'])
+    expect(refreshUser).not.toHaveBeenCalled()
+    await hint.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#invoice-preview').exists()).toBe(false)
+    expect(wrapper.findAll('tr.iv-selected')).toHaveLength(2)
+    expect(wrapper.get('.iv-batch .iv-minimum').text()).toContain(money(8999))
+    expect(wrapper.get('.iv-sum button').element).toHaveProperty('disabled', true)
+    expect(api.get).toHaveBeenCalledOnce()
+  })
+
+  it('uses the latest quote even for an amount below an earlier minimum, and ignores a late response', async () => {
+    await open(800)
+    let release!: (quote: ReturnType<typeof response>) => void
+    api.post.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+      .mockResolvedValueOnce(response(200, 0))
+    const input = wrapper.get('#invoice-amount')
+    await input.setValue('1')
+    await settle()
+    await input.setValue('2')
+    expect(wrapper.get('#invoice-preview .iv-minimum').text()).toContain(money(600))
+    await settle()
+    release(response(100, 10_000))
+    await flushPromises()
+    expect(wrapper.find('.iv-minimum').exists()).toBe(false)
+    await wrapper.get(consent).setValue(true)
+    expect(wrapper.get(send).element).toHaveProperty('disabled', false)
+  })
+
+  it('honors the server flag for a fee-free request even without a numerical minimum', async () => {
+    const result = response(1001)
+    result.data.options = []
+    result.data.below_minimum = true
+    api.post.mockResolvedValueOnce(result)
+    await open()
+    expect(wrapper.get('.iv-error').text()).toContain('最低开票金额')
+    expect(wrapper.get(send).element).toHaveProperty('disabled', true)
+    await wrapper.get('#invoice-preview').trigger('submit')
+    expect(api.post).toHaveBeenCalledOnce()
+  })
+
   it('uses available cents, server order, stable controls and the confirmed revision for the exact amount', async () => {
     await open()
     const input = wrapper.get('#invoice-amount')

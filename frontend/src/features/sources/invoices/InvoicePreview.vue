@@ -22,7 +22,7 @@ import { money, validEmail } from './useInvoicePage'
 
 const props = defineProps<{ orders: Order[], sum: string }>()
 const show = defineModel<boolean>('show', { required: true })
-const emit = defineEmits<{ submitted: [], reselect: [] }>()
+const emit = defineEmits<{ submitted: [], reselect: [], minimum: [cents: number] }>()
 const { t: copyText } = useInvoiceI18n()
 const { termsText } = useInvoiceTermsText()
 const app = useAppStore()
@@ -30,7 +30,7 @@ const { ticketMode } = useSupportModes()
 const { mode, handleAccessError } = useSupportAccess()
 const {
   quote, loading, error, changed, email, buyer, selected, categories, items, rates, chooseBuyer, select,
-  customItem, amount, cents, maximum, validation, current, edit, useAll, formatAmount, start, load, cancel
+  customItem, amount, cents, maximum, validation, current, belowMinimum, edit, useAll, formatAmount, start, load, cancel
 } = useInvoiceQuote(() => props.orders, copyText)
 const note = ref('')
 const editor = ref<'new' | 'edit'>()
@@ -62,10 +62,13 @@ function credit(cents: number) {
 }
 
 watch([buyer, selected, quote, loading, amount, customItem], () => { confirmed.value = false }, { flush: 'sync' })
+watch(quote, result => {
+  if (result) emit('minimum', result.minimum_amount_cents ?? 0)
+})
 const profiles = computed(() => (quote.value?.headers ?? []).map(h => ({
   value: h.id, label: h.name, tax: h.tax, kind: h.kind, preferred: h.is_default,
 })))
-const canSubmit = computed(() => mode.value === 'enabled' && !busy.value && !customItem.value && current.value &&
+const canSubmit = computed(() => mode.value === 'enabled' && !busy.value && !customItem.value && current.value && !belowMinimum.value &&
   !editor.value && !!quote.value?.request_id && !!buyer.value?.preview_revision && !!props.orders.length &&
   (!quote.value.options.length || !!selected.value) && enough.value && (!feeDue.value || confirmed.value))
 
@@ -108,7 +111,10 @@ async function submit() {
     if (handleAccessError(failure)) return
     confirmed.value = false
     const { status, reason } = failure as { status?: number; reason?: string }
-    if (reason === 'INVOICE_INSUFFICIENT_BALANCE') error.value = 'balanceChanged'
+    if (reason === 'INVOICE_BELOW_MINIMUM') {
+      app.showError(copyText('minimumChanged'))
+      await load()
+    } else if (reason === 'INVOICE_INSUFFICIENT_BALANCE') error.value = 'balanceChanged'
     else if (reason === 'INVOICE_ALREADY_SUBMITTED' || (feeDue.value && (!status || status >= 500))) {
       error.value = 'unknownResult'
     } else if (status === 409 || status === 404) error.value = 'quoteChanged'
@@ -137,7 +143,8 @@ async function submit() {
       </div>
       <template v-else-if="quote">
         <InvoiceAmount :value="amount" :max="maximum" :cents="cents" :validation="validation"
-          :disabled="busy" :lines="quote.lines" @edit="edit" @blur="formatAmount" @all="useAll" />
+          :minimum="quote.minimum_amount_cents" :below-minimum="belowMinimum" :disabled="busy" :lines="quote.lines"
+          @edit="edit" @blur="formatAmount" @all="useAll" @add-orders="show = false" />
         <fieldset class="min-w-0 space-y-3" :disabled="busy">
           <div>
             <div class="flex items-baseline justify-between gap-2">
@@ -255,7 +262,7 @@ async function submit() {
       <div class="iv-preview-actions">
         <label v-if="!customItem && feeDue && enough && !error" class="iv-consent">
           <input v-model="confirmed" id="invoice-fee-confirm" type="checkbox"
-            :disabled="busy || !current" required form="invoice-preview" aria-describedby="iv-deduction" />
+            :disabled="busy || !current || belowMinimum" required form="invoice-preview" aria-describedby="iv-deduction" />
           <span>{{ copyText('feeConsent') }} <b class="font-semibold tabular-nums text-highlighted">{{ validation ? '—' : credit(fee) }}</b></span>
         </label>
         <div class="ml-auto flex items-center gap-2">

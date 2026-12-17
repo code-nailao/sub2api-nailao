@@ -158,6 +158,7 @@ func TestInvoiceModesPostgres(t *testing.T) {
 	h := NewWithStorage(db, &attachmentBucket{objects: map[string][]byte{}})
 	user, other := routes(h, 1, domain.RoleUser), routes(h, 2, domain.RoleUser)
 	admin := routes(h, 3, domain.RoleAdmin)
+	setInitialInvoiceMinimum(t, admin, 0)
 	execSQL(t, db, "INSERT INTO settings (key, value) VALUES ('ticket_mode', 'disabled')")
 	var saved header
 	call(t, user, "POST", "/invoices/headers", header{Kind: "person", Name: "测试"}, 200, &saved)
@@ -202,6 +203,7 @@ func TestInvoiceHeaderOptionalEmail(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := postgres(t)
 	seed(t, db)
+	setInitialInvoiceMinimum(t, routes(New(db), 3, domain.RoleAdmin), 0)
 	user := routes(New(db), 1, domain.RoleUser)
 	const path = "/invoices/headers"
 	company := header{Kind: "company", Name: "企业抬头", Tax: strings.Repeat("B", 18), Email: "  "}
@@ -228,6 +230,7 @@ func TestInvoicePostgres(t *testing.T) {
 	seed(t, db)
 	h := New(db)
 	user, other, admin := routes(h, 1, domain.RoleUser), routes(h, 2, domain.RoleUser), routes(h, 3, domain.RoleAdmin)
+	setInitialInvoiceMinimum(t, admin, 0)
 	const headers = "/invoices/headers"
 	const orders = "/invoices/orders"
 	const mine = "/invoices"
@@ -408,6 +411,7 @@ func TestInvoiceConcurrentClaims(t *testing.T) {
 	h := New(db)
 	user := routes(h, 1, domain.RoleUser)
 	admin := routes(h, 3, domain.RoleAdmin)
+	setInitialInvoiceMinimum(t, admin, 0)
 	buyer := header{Kind: "person", Name: "测试抬头", Email: "owner@example.invalid"}
 	const headers = "/invoices/headers"
 	race := func(action func(int) int) []int {
@@ -475,6 +479,7 @@ func TestInvoiceVerifiedUSDT(t *testing.T) {
 	seed(t, db)
 	h := New(db)
 	user, admin := routes(h, 1, domain.RoleUser), routes(h, 3, domain.RoleAdmin)
+	setInitialInvoiceMinimum(t, admin, 1_000)
 	var buyer header
 	call(t, user, "POST", "/invoices/headers", header{Kind: "person", Name: "测试", Email: "owner@example.invalid"}, 200, &buyer)
 	a := application{HeaderID: buyer.ID, Email: buyer.Email, OrderIDs: []int64{8, 8}}

@@ -25,43 +25,30 @@ env:
 
 jobs:
   changes:
-    # Decides which jobs a pull request needs, so a documentation change does
-    # not wait for the backend suite. A push to main always runs everything.
+    # Main keeps every Linux check. Only the native Apple test is scoped on push.
+    # Only an explicit false can skip a scope. If selection fails, still run
+    # checks unless cancelled, and let ci reject the failed selection.
     runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
     outputs:
       backend: ${{ steps.pick.outputs.backend }}
       frontend: ${{ steps.pick.outputs.frontend }}
       deploy: ${{ steps.pick.outputs.deploy }}
       tooling: ${{ steps.pick.outputs.tooling }}
+      apple: ${{ steps.pick.outputs.apple }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          # Keep history for PR merge bases and multi-commit pushes, without
+          # downloading the whole working tree on the critical path.
+          fetch-depth: 0
+          sparse-checkout: .github/release-tools
+          persist-credentials: false
       - id: pick
         env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          everything() {
-            for key in backend frontend deploy tooling; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
-          }
-          if [ "$EVENT" != pull_request ]; then everything; exit 0; fi
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
-          count=$(grep -c . <<<"$files" || true)
-          # The API stops at 3000 files, and a workflow change can affect any job:
-          # in both cases run everything rather than guess.
-          if [ "$count" -eq 0 ] || [ "$count" -ge 2900 ] || grep -qE '^\.github/' <<<"$files"; then
-            everything; exit 0
-          fi
-          has() { if grep -qE "$1" <<<"$files"; then echo true; else echo false; fi; }
-          {
-            echo "backend=$(has '^(backend/|scripts/sources_validation/|Makefile$)')"
-            echo "frontend=$(has '^(frontend/|docs/legal/|Makefile$)')"
-            echo "deploy=$(has '^deploy/')"
-            echo "tooling=$(has '^(backend/|frontend/|extensions/|scripts/|deploy/|docs/legal/|docs/sources/CORE-PATCHES\.json$|Dockerfile|Makefile$|\.goreleaser|\.sources-identity\.json$|\.upstream-sub2api$)')"
-          } >> "$GITHUB_OUTPUT"
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/release-tools/backend_ci.py >> "$GITHUB_OUTPUT"
 
   tree:
     # Cheap checks that apply to every change, documentation included.
@@ -101,7 +88,7 @@ jobs:
 
   unit:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -151,7 +138,7 @@ jobs:
 
   integration:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -209,7 +196,7 @@ jobs:
 
   golangci-lint:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -247,7 +234,7 @@ jobs:
 
   frontend:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -269,24 +256,30 @@ jobs:
 
   shell:
     needs: changes
-    if: needs.changes.outputs.deploy == 'true'
-    # apple-container.sh reads the Apple `container` CLI's output with plutil,
-    # which exists only on macOS, so this job has to stay on a Mac runner.
-    runs-on: macos-15
+    if: ${{ !cancelled() && needs.changes.outputs.deploy != 'false' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
         run: |
           /bin/bash -n deploy/apple-container.sh
-          /bin/bash deploy/tests/apple-container-test.sh
           /bin/sh deploy/tests/docker-compose-security-test.sh
           /bin/sh deploy/tests/docker-compose-gateway-env-test.sh
           /bin/sh deploy/tests/docker-runtime-resources-test.sh
           /bin/sh deploy/test-caddyfile-cache.sh
 
+  apple:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' }}
+    # The lifecycle test reads the fixture CLI output with native plutil.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - run: /bin/bash deploy/tests/apple-container-test.sh
+
   release-helpers:
     needs: changes
-    if: needs.changes.outputs.tooling == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.tooling != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -295,11 +288,12 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r .github/release-tools/requirements-release.txt
       - run: python -m unittest discover -s .github/release-tools -p 'test_release_matrix.py'
+      - run: python .github/release-tools/test_backend_ci.py
       - run: bash -n .github/release-tools/release-images.sh
 
   sources-extensions:
     needs: changes
-    if: needs.changes.outputs.tooling == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.tooling != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -362,10 +356,9 @@ jobs:
           key: go-${{ runner.os }}-extensions-${{ hashFiles('extensions/*/go.sum') }}-${{ github.sha }}
 
   ci:
-    # The one check to require on main. A job that `changes` skipped counts as
-    # passed; a failed or cancelled job does not.
+    # The single required check must distinguish intentional skips from lost jobs.
     if: always()
-    needs: [changes, tree, issue-link, unit, integration, golangci-lint, frontend, shell, release-helpers, sources-extensions]
+    needs: [changes, tree, issue-link, unit, integration, golangci-lint, frontend, shell, apple, release-helpers, sources-extensions]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped on purpose
@@ -374,8 +367,28 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, sys
-          results = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
-          bad = {name: result for name, result in results.items() if result not in ("success", "skipped")}
+          needs = json.loads(os.environ["RESULTS"])
+          event = os.environ["GITHUB_EVENT_NAME"]
+          results = {name: job["result"] for name, job in needs.items()}
           print(json.dumps(results, indent=2))
-          sys.exit(f"not passed: {bad}" if bad else 0)
+          outputs = needs["changes"]["outputs"]
+          scopes = {
+              "backend": ["unit", "integration", "golangci-lint"],
+              "frontend": ["frontend"],
+              "deploy": ["shell"],
+              "apple": ["apple"],
+              "tooling": ["release-helpers", "sources-extensions"],
+          }
+          required = {"changes", "tree"}
+          if event == "pull_request":
+              required.add("issue-link")
+          for scope, jobs in scopes.items():
+              if outputs.get(scope) not in ("true", "false"):
+                  sys.exit(f"invalid or missing changes output: {scope}")
+              if outputs[scope] == "true" or event == "workflow_dispatch" or (event == "push" and scope != "apple"):
+                  required.update(jobs)
+          bad = {name: results.get(name) for name in required if results.get(name) != "success"}
+          bad.update({name: result for name, result in results.items() if result not in ("success", "skipped")})
+          if bad:
+              sys.exit(f"not passed: {bad}")
           PY

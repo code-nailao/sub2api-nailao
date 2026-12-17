@@ -3,11 +3,13 @@ package sourcesinvoices
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -34,6 +36,29 @@ func request(r http.Handler, method, path string, body any) *httptest.ResponseRe
 	res := httptest.NewRecorder()
 	r.ServeHTTP(res, req)
 	return res
+}
+
+func TestInvoiceOrderSelectionNeedsOnlyPageAndPolicy(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	user := routes(New(db), 1, domain.RoleUser)
+	for _, readFailure := range []bool{false, true} {
+		mock.ExpectQuery("SELECT value FROM settings WHERE key = $1").WithArgs("invoice_mode").
+			WillReturnRows(sqlmock.NewRows([]string{"value"}))
+		mock.ExpectQuery(eligibleOrderPage).WithArgs(1, receiptNetworks, true, "", 20, 0).
+			WillReturnRows(sqlmock.NewRows([]string{"page"}).AddRow([]byte(`{"items":[],"total":0}`)))
+		policy := mock.ExpectQuery(selectInvoicePolicy).WithArgs(invoicePolicyKey)
+		if readFailure {
+			policy.WillReturnError(errors.New("policy unavailable"))
+		} else {
+			policy.WillReturnRows(sqlmock.NewRows([]string{"value"}))
+		}
+		res := request(user, "GET", "/invoices/orders?eligible=true", nil)
+		require.Equal(t, http.StatusOK, res.Code)
+		require.JSONEq(t, `{"code":0,"message":"success","data":{"items":[],"total":0,"minimum_amount_cents":10000}}`, res.Body.String())
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
 }
 
 func TestSubjectRequired(t *testing.T) {

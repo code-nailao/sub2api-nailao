@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { InvoiceQuote } from '@/api/invoices'
 import Icon from '@/components/icons/Icon.vue'
 import Input from '@/components/common/Input.vue'
+import InvoiceMinimum from './InvoiceMinimum.vue'
 import { useInvoiceI18n } from './messages'
 import { money } from './useInvoicePage'
 
@@ -10,11 +11,13 @@ const props = defineProps<{
   value: string
   max: number
   cents?: number
+  minimum?: number
+  belowMinimum: boolean
   validation: string
   disabled: boolean
   lines: InvoiceQuote['lines']
 }>()
-defineEmits<{ edit: [value: string], all: [], blur: [] }>()
+defineEmits<{ edit: [value: string], all: [], blur: [], addOrders: [] }>()
 const { t: copyText } = useInvoiceI18n()
 const expanded = ref(false)
 function shortNumber(number: string) {
@@ -41,7 +44,8 @@ const rows = computed(() => {
         <label for="invoice-amount" class="input-label mb-2 block">{{ copyText('amount') }}</label>
         <div class="relative">
           <Input id="invoice-amount" class="iv-number" :model-value="value" inputmode="decimal"
-            autocomplete="off" :disabled="disabled" :error="validation ? copyText(validation) : undefined"
+            autocomplete="off" :disabled="disabled"
+            :error="validation ? copyText(validation) : belowMinimum ? copyText('belowMinimum') : undefined"
             @update:model-value="$emit('edit', $event)" @blur="$emit('blur')" @focus="($event.target as HTMLInputElement).select()">
             <template #prefix><span class="iv-yuan" aria-hidden="true">¥</span></template>
           </Input>
@@ -55,6 +59,11 @@ const rows = computed(() => {
         <dd>{{ validation || cents === undefined ? '—' : money(max - cents) }}</dd>
       </dl>
     </div>
+    <InvoiceMinimum v-if="minimum" class="mt-2" :minimum="minimum" :amount="validation ? undefined : cents">
+      <button v-if="minimum > max" class="iv-link" type="button" :disabled="disabled" @click="$emit('addOrders')">
+        {{ copyText('addOrders') }}
+      </button>
+    </InvoiceMinimum>
     <div class="iv-orders-toggle">
       <button type="button" :aria-expanded="expanded" aria-controls="invoice-lines" @click="expanded = !expanded">
         <Icon name="document" size="sm" aria-hidden="true" />
@@ -62,6 +71,9 @@ const rows = computed(() => {
         <Icon name="chevronDown" size="sm" class="motion-safe:transition-transform" :class="{ 'rotate-180': expanded }" aria-hidden="true" />
       </button>
       <span v-if="validation" class="iv-error" role="alert">{{ copyText(validation) }}</span>
+      <span v-else-if="belowMinimum && (!minimum || (cents ?? 0) >= minimum)" class="iv-error" role="alert">
+        {{ copyText('belowMinimum') }}
+      </span>
       <span v-else-if="expanded || rows.length > 2" class="iv-rule">{{ copyText('splitOrder') }}</span>
       <div v-else class="iv-chips">
         <span v-for="row in rows" :key="row.id" :title="row.order_no">

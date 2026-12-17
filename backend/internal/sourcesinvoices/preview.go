@@ -42,17 +42,22 @@ type quoteLine struct {
 	reservation    int64
 }
 type invoiceQuote struct {
-	RequestID      string         `json:"request_id"`
-	AvailableCents int64          `json:"available_cents"`
-	AmountCents    int64          `json:"amount_cents"`
-	MaxAmountCents int64          `json:"max_amount_cents"`
-	ProcessingDays int            `json:"processing_days"`
-	Options        []invoiceTerms `json:"options"`
-	Headers        []quoteHeader  `json:"headers"`
-	Lines          []quoteLine    `json:"lines"`
+	RequestID          string         `json:"request_id"`
+	AvailableCents     int64          `json:"available_cents"`
+	AmountCents        int64          `json:"amount_cents"`
+	MaxAmountCents     int64          `json:"max_amount_cents"`
+	MinimumAmountCents int64          `json:"minimum_amount_cents"`
+	BelowMinimum       bool           `json:"below_minimum"`
+	ProcessingDays     int            `json:"processing_days"`
+	Options            []invoiceTerms `json:"options"`
+	Headers            []quoteHeader  `json:"headers"`
+	Lines              []quoteLine    `json:"lines"`
 }
 
-var errPreviewChanged = errors.New("invoice preview changed")
+var (
+	errPreviewChanged = errors.New("invoice preview changed")
+	errBelowMinimum   = errors.New("本次开票合计金额低于开票下限，请增加金额或合并其他订单")
+)
 
 // Round the net once per merged invoice. Divide before multiplying to keep the
 // entire supported range exact, including totals near the JSON safe integer limit.
@@ -133,8 +138,12 @@ func (h *Handler) preview(c *gin.Context, uid int64) (any, error) {
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	result := invoiceQuote{AvailableCents: available, RequestID: uuid.NewString(), AmountCents: items.total, MaxAmountCents: items.maximum, Lines: items.items, ProcessingDays: policy.ProcessingDays,
-		Options: make([]invoiceTerms, 0, len(policy.Rules)), Headers: make([]quoteHeader, 0, len(headers))}
+	result := invoiceQuote{
+		AvailableCents: available, RequestID: uuid.NewString(), Lines: items.items,
+		AmountCents: items.total, MaxAmountCents: items.maximum, ProcessingDays: policy.ProcessingDays,
+		MinimumAmountCents: policy.MinimumAmountCents, BelowMinimum: items.total < policy.MinimumAmountCents,
+		Options: make([]invoiceTerms, 0, len(policy.Rules)), Headers: make([]quoteHeader, 0, len(headers)),
+	}
 	for _, rule := range policy.Rules {
 		if rule.Enabled {
 			terms := priceTerms(items.total, rule, policy.ProcessingDays)
@@ -154,10 +163,26 @@ func (h *Handler) preview(c *gin.Context, uid int64) (any, error) {
 	return result, nil
 }
 
-func verifyApplication(ctx context.Context, tx *sql.Tx, items lines, buyer header, a application) (*invoiceTerms, error) {
+func verifyApplication(ctx context.Context, tx *sql.Tx, uid int64, items lines, buyer header, a application) (*invoiceTerms, error) {
 	policy, err := readInvoicePolicy(ctx, tx, true)
 	if err != nil {
 		return nil, err
+	}
+	if items.total < policy.MinimumAmountCents {
+		// A raised minimum must not turn a retry of an accepted request into
+		// a fresh validation failure, even after rejection released its orders.
+		if id, err := uuid.Parse(a.RequestID); err == nil {
+			var submitted bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT FROM sources_invoices WHERE user_id=$1 AND request_id=$2
+			)`, uid, id).Scan(&submitted); err != nil {
+				return nil, err
+			}
+			if submitted {
+				return nil, errAlreadySubmitted
+			}
+		}
+		return nil, errBelowMinimum
 	}
 	// Existing clients may still submit the original form on unconfigured sites.
 	if a.PreviewRevision == "" && a.RuleID == "" && len(policy.Rules) == 0 {

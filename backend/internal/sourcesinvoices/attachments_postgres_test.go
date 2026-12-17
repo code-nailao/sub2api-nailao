@@ -91,6 +91,7 @@ func TestAttachmentDelivery(t *testing.T) {
 	store := &attachmentBucket{objects: map[string][]byte{}}
 	h := NewWithStorage(db, store)
 	admin := routes(h, 3, domain.RoleAdmin)
+	setInitialInvoiceMinimum(t, admin, 0)
 	user, other := routes(h, 1, domain.RoleUser), routes(h, 2, domain.RoleUser)
 	var saved header
 	call(t, user, "POST", "/invoices/headers", header{Kind: "person", Name: "测试", Email: "test@example.invalid"}, 200, &saved)

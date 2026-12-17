@@ -42,6 +42,29 @@ afterEach(() => {
 })
 
 describe('InvoiceEstimate', () => {
+  it('compares the full receipt to the saved minimum without suppressing a smaller estimate', async () => {
+    render()
+    expect(wrapper.find('.iv-minimum').exists()).toBe(false)
+    await wrapper.setProps({ minimum: 10_000 })
+    await field('total').setValue('118.49')
+    await field('service').setValue('3')
+    const hint = wrapper.get('.iv-minimum')
+    expect(hint.text()).toContain('每次开票最低 ¥100.00')
+    expect(hint.text()).toContain('还差 ¥0.01')
+    expect(amounts(0)[2]).toBe('¥99.99')
+    expect(amounts(1)[1]).toBe('−¥3.00')
+    await choose('线上人民币订单', 'mode')
+    await field('received').setValue('100')
+    expect(hint.text()).not.toContain('还差')
+    await field('received').setValue('1')
+    expect(hint.text()).toContain('还差 ¥99.00')
+    await field('received').setValue('')
+    expect(hint.text()).not.toContain('还差')
+    await wrapper.setProps({ minimum: 0 })
+    expect(wrapper.find('.iv-minimum').exists()).toBe(false)
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it('works without rules, never charges the included tax and only simulates a separately entered fee', async () => {
     const persist = vi.spyOn(Storage.prototype, 'setItem')
     const fetch = vi.fn()

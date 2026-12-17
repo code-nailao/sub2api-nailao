@@ -15,6 +15,7 @@ import (
 // fail before it can expose an issued sibling to refund or another invoice.
 func TestSplitInvoicePreventsLegacyRelease(t *testing.T) {
 	db, user, admin := partialInvoiceFixture(t)
+	setInitialInvoiceMinimum(t, admin, 100)
 	_, first := previewPartialInvoice(t, user, 100, 1)
 	id := submitPartialInvoice(t, db, user, first)
 	_, second := previewPartialInvoice(t, user, 200, 1)

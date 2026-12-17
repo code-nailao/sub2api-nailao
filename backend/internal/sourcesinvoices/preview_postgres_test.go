@@ -17,7 +17,7 @@ func TestInvoicePolicyRateDisplayAndMultipleRates(t *testing.T) {
 	admin := routes(h, 3, domain.RoleAdmin)
 	user := routes(h, 1, domain.RoleUser)
 	rule := invoiceRule{ID: "basic", Seller: "default", Item: "示例", Category: "normal", TaxBPS: new(100), FeeBPS: 500, Enabled: true}
-	p := invoicePolicy{Revision: "initial", Rules: []invoiceRule{rule}}
+	p := invoicePolicy{Revision: "initial", MinimumAmountCents: 0, Rules: []invoiceRule{rule}}
 	preview := func() invoiceQuote {
 		t.Helper()
 		var q invoiceQuote
@@ -55,7 +55,7 @@ func TestPreviewCapturesOnlyCurrentReviewedTerms(t *testing.T) {
 	const policyURL = "/admin/invoices/policy"
 	const previewURL = "/invoices/preview"
 	rate := 600
-	policy := invoicePolicy{Revision: "initial", ProcessingDays: 4, Rules: []invoiceRule{
+	policy := invoicePolicy{Revision: "initial", ProcessingDays: 4, MinimumAmountCents: 0, Rules: []invoiceRule{
 		{ID: "personal", Category: "normal", Seller: "default", Item: "服务", Enabled: true},
 		{ID: "enterprise", Category: "special", Seller: "default", Item: "技术服务", TaxBPS: &rate, Enabled: true},
 		{ID: "inactive", Category: "normal", Seller: "tech", Item: "服务", Enabled: false},

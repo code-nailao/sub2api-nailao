@@ -6,10 +6,14 @@ import Input from '@/components/common/Input.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { extractApiErrorCode } from '@/utils/apiError'
+import { parseCents } from '../estimate/estimate'
 import { useInvoiceTermsText } from '../invoiceTermsText'
 import InvoiceRuleDialog from './InvoiceRuleDialog.vue'
 import { usePolicyI18n } from './messages'
-import { hasNormalRule, MAX_RULES, serviceInvoiceDraft, validFeeBps, validPolicy, validSeller, type RuleEditor } from './rules'
+import {
+  hasNormalRule, MAX_MINIMUM_CENTS, MAX_RULES, serviceInvoiceDraft,
+  validFeeBps, validMinimumCents, validPolicy, validSeller, type RuleEditor
+} from './rules'
 
 const emit = defineEmits<{ loaded: [policy: InvoicePolicy] }>()
 const { t: copyText } = usePolicyI18n()
@@ -17,18 +21,23 @@ const { sellerName } = useInvoiceTermsText()
 const saved = shallowRef<InvoicePolicy>()
 const rules = ref<InvoiceRule[]>([])
 const days = ref('')
+const minimum = ref('')
 const editor = shallowRef<RuleEditor>()
 const removing = shallowRef<InvoiceRule>()
 const confirmReload = ref(false)
 const pending = ref<'load' | 'save'>()
 const loadFailed = ref(false)
-const ruleError = ref<'unknownSeller' | 'invalidFeeConfig'>()
+const ruleError = ref<'unknownSeller' | 'invalidFeeConfig' | 'invalidMinimumConfig'>()
 const result = ref<'saved' | 'conflict' | 'saveError'>()
 
 const locked = computed(() => !!pending.value || !!ruleError.value || result.value === 'conflict')
 const full = computed(() => rules.value.length >= MAX_RULES)
 const validDays = computed(() => /^\d+$/.test(days.value) && Number(days.value) <= 90)
+const minimumCents = computed(() => parseCents(minimum.value))
+const minimumError = computed(() => saved.value?.minimum_amount_cents !== undefined && !validMinimumCents(minimumCents.value)
+  ? copyText('invalidMinimum', { max: MAX_MINIMUM_CENTS / 100 }) : '')
 const dirty = computed(() => saved.value && (!validDays.value || Number(days.value) !== saved.value.processing_days ||
+  minimumCents.value !== saved.value.minimum_amount_cents ||
   JSON.stringify(rules.value) !== JSON.stringify(saved.value.rules)))
 const error = computed(() => {
   if (ruleError.value) return ruleError.value
@@ -39,12 +48,14 @@ const error = computed(() => {
   if (result.value === 'saveError' && dirty.value) return 'saveError'
   return ''
 })
-const canSave = computed(() => dirty.value && !locked.value && validDays.value && hasNormalRule(rules.value))
+const canSave = computed(() => dirty.value && !locked.value && validDays.value && !minimumError.value && hasNormalRule(rules.value))
 
 function accept(policy: InvoicePolicy) {
   if (!validPolicy(policy)) {
     // A stale draft must not overwrite an unsupported rule after a reload or save.
-    if (Array.isArray(policy?.rules)) {
+    if (policy?.minimum_amount_cents !== undefined && !validMinimumCents(policy.minimum_amount_cents)) {
+      ruleError.value = 'invalidMinimumConfig'
+    } else if (Array.isArray(policy?.rules)) {
       if (policy.rules.some(rule => !validSeller(rule?.seller))) ruleError.value = 'unknownSeller'
       else if (policy.rules.some(rule => !validFeeBps(rule.fee_bps))) ruleError.value = 'invalidFeeConfig'
     }
@@ -54,6 +65,7 @@ function accept(policy: InvoicePolicy) {
   saved.value = policy
   rules.value = policy.rules.map(rule => ({ ...rule }))
   days.value = String(policy.processing_days)
+  minimum.value = policy.minimum_amount_cents === undefined ? '' : (policy.minimum_amount_cents / 100).toFixed(2)
   emit('loaded', { ...policy, rules: policy.rules.map(rule => ({ ...rule })) })
 }
 
@@ -77,6 +89,7 @@ async function save() {
   const policy = {
     revision: saved.value.revision,
     processing_days: Number(days.value),
+    ...(saved.value.minimum_amount_cents === undefined ? {} : { minimum_amount_cents: minimumCents.value }),
     rules: rules.value.map(rule => ({ ...rule }))
   }
   if (!validPolicy(policy)) {
@@ -87,7 +100,11 @@ async function save() {
   loadFailed.value = false
   result.value = undefined
   try {
-    accept(await invoicesAPI.savePolicy(policy))
+    const updated = await invoicesAPI.savePolicy(policy)
+    if (policy.minimum_amount_cents !== undefined && updated.minimum_amount_cents === undefined) {
+      throw new Error('Unconfirmed invoice minimum')
+    }
+    accept(updated)
     result.value = 'saved'
   } catch (failure) {
     const apiError = failure as { status?: number, response?: { status?: number } }
@@ -219,6 +236,19 @@ onMounted(load)
       <p v-if="!saved.rules.length && rules.length" class="border-t border-default px-4 py-3 text-[13px] text-muted sm:px-5">
         {{ copyText('verifyDraft') }}
       </p>
+      <div v-if="saved.minimum_amount_cents !== undefined"
+        class="flex flex-wrap items-center justify-between gap-3 border-t border-default px-4 py-4 sm:px-5">
+        <div class="min-w-0 flex-1 basis-64">
+          <label for="invoice-minimum" class="font-medium text-highlighted">{{ copyText('minimum') }}</label>
+          <p class="mt-1 text-xs text-muted">{{ copyText('minimumHint') }}</p>
+        </div>
+        <div class="w-44">
+          <Input id="invoice-minimum" v-model="minimum" inputmode="decimal" autocomplete="off"
+            :disabled="locked" :error="minimumError" class="[&_.input-error-text]:sr-only">
+            <template #prefix><span aria-hidden="true">¥</span></template>
+          </Input>
+        </div>
+      </div>
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-default px-4 py-4 sm:px-5">
         <div>
           <label for="invoice-days" class="font-medium text-highlighted">{{ copyText('days') }}</label>
@@ -233,8 +263,8 @@ onMounted(load)
       </div>
 
       <footer class="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-default bg-default px-4 py-3 sm:px-5">
-        <p v-if="error" role="alert" class="min-w-0 flex-1 basis-56 text-[13px] text-error">
-          {{ copyText(error) }}
+        <p v-if="error || minimumError" role="alert" class="min-w-0 flex-1 basis-56 text-[13px] text-error">
+          {{ error ? copyText(error) : minimumError }}
         </p>
         <p v-else role="status" class="text-[13px] text-muted">
           {{ pending === 'load' ? copyText('loading') : dirty ? copyText('unsaved') : result === 'saved' ? copyText('saved') : '' }}

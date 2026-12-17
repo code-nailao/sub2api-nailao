@@ -12,9 +12,10 @@ export function money(cents: number, currency = 'CNY') {
   return formatCurrency(cents / 100, currency)
 }
 
-export function useInvoicePage<T, F extends string>(
+export function useInvoicePage<T, F extends string, P extends Page<T> = Page<T>>(
   initialFilter: F,
-  request: (query: PageQuery, filter: F) => Promise<Page<T>>
+  request: (query: PageQuery, filter: F) => Promise<P>,
+  onLoaded?: (data: P) => void
 ) {
   const page = ref(1)
   const pageSize = ref(20)
@@ -44,6 +45,7 @@ export function useInvoicePage<T, F extends string>(
       }
       items.value = data.items
       total.value = data.total
+      onLoaded?.(data)
       ready.value = true
     } catch (error) {
       if (ticket === sequence && !handleAccessError(error)) failed.value = true

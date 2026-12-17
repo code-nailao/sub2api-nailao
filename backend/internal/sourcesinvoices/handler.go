@@ -110,6 +110,8 @@ func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 			response.ErrorWithDetails(c, http.StatusConflict, "订单、抬头或开票设置已变更，请重新预览", "INVOICE_PREVIEW_CHANGED", nil)
 		case err == errInvoiceAmount:
 			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_AMOUNT_INVALID", nil)
+		case err == errBelowMinimum:
+			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_BELOW_MINIMUM", nil)
 		case err == errInput:
 			response.BadRequest(c, errInput.Error())
 		case err == errUnavailable || err == errReviewed:
@@ -179,7 +181,7 @@ func (h *Handler) write(ctx context.Context, f func(*sql.Tx) error) error {
 }
 
 // Page and total share a single statement snapshot, even for an empty page.
-func (h *Handler) page(c *gin.Context, query string, args ...any) (any, error) {
+func (h *Handler) page(c *gin.Context, query string, args ...any) (json.RawMessage, error) {
 	q := strings.TrimSpace(c.Query("q"))
 	if !cleanText(q, 128) {
 		return nil, errInput

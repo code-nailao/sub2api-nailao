@@ -34,12 +34,14 @@ func (o partialOrderState) line(cents int64) partialLineResult {
 }
 
 type partialQuoteResult struct {
-	RequestID string `json:"request_id"`
-	Amount    int64  `json:"amount_cents"`
-	Max       int64  `json:"max_amount_cents"`
-	Headers   []quoteHeader
-	Options   []invoiceTerms
-	Lines     []partialLineResult
+	RequestID    string `json:"request_id"`
+	Amount       int64  `json:"amount_cents"`
+	Max          int64  `json:"max_amount_cents"`
+	Minimum      *int64 `json:"minimum_amount_cents"`
+	BelowMinimum *bool  `json:"below_minimum"`
+	Headers      []quoteHeader
+	Options      []invoiceTerms
+	Lines        []partialLineResult
 }
 
 type partialOrderPage struct {
@@ -147,6 +149,7 @@ func partialInvoiceFixture(t *testing.T) (*sql.DB, http.Handler, http.Handler) {
 
 func TestPartialInvoiceMixedOrders(t *testing.T) {
 	db, user, admin := partialInvoiceFixture(t)
+	setInitialInvoiceMinimum(t, admin, 0)
 	// AD-8 predates the whole selection. PAY-14 comes first among selected
 	// orders, then equal timestamps must use signed IDs, not request order.
 	execSQL(t, db, `UPDATE sources_admin_deposits SET created_at='epoch' WHERE id=8;
@@ -234,6 +237,7 @@ func TestPartialInvoiceMixedOrders(t *testing.T) {
 
 func TestPartialInvoiceConfirmationAndOwnership(t *testing.T) {
 	db, user, admin := partialInvoiceFixture(t)
+	setInitialInvoiceMinimum(t, admin, 100)
 	other := routes(New(db), 2, domain.RoleUser)
 	call(t, other, "POST", "/invoices/headers", header{Kind: "person", Name: "示例抬头"}, 200, nil)
 	const preview = "/invoices/preview"
