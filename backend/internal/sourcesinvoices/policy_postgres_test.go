@@ -14,6 +14,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Only fixtures with small synthetic orders opt in to a lower minimum.
+func setInitialInvoiceMinimum(t *testing.T, admin http.Handler, cents int64) {
+	t.Helper()
+	p := invoicePolicy{Revision: initialPolicyRevision, MinimumAmountCents: cents, Rules: []invoiceRule{}}
+	call(t, admin, "PUT", policyPath, p, http.StatusOK, nil)
+}
+
+func TestInvoicePolicyLegacyMinimumPostgres(t *testing.T) {
+	db := postgres(t)
+	admin := routes(New(db), 1, domain.RoleAdmin)
+	legacy := func(revision string) map[string]any {
+		return map[string]any{"revision": revision, "processing_days": 2, "rules": []invoiceRule{}}
+	}
+	var p invoicePolicy
+	call(t, admin, "PUT", policyPath, legacy("initial"), 200, &p)
+	require.EqualValues(t, 10_000, p.MinimumAmountCents)
+	for _, minimum := range []int64{12_345, 0} {
+		stale := legacy(p.Revision)
+		p.MinimumAmountCents, p.ProcessingDays = minimum, 5
+		call(t, admin, "PUT", policyPath, p, 200, &p)
+		call(t, admin, "PUT", policyPath, stale, 409, nil)
+		var saved invoicePolicy
+		call(t, admin, "PUT", policyPath, legacy(p.Revision), 200, &saved)
+		require.NotEqual(t, p.Revision, saved.Revision)
+		require.Equal(t, 2, saved.ProcessingDays)
+		require.Equal(t, minimum, saved.MinimumAmountCents)
+		call(t, admin, "GET", policyPath, nil, 200, &p)
+		require.Equal(t, saved, p)
+	}
+}
+
 func TestInvoicePolicyPostgres(t *testing.T) {
 	db := postgres(t)
 	execSQL(t, db, `INSERT INTO settings (key, value, updated_at) VALUES ('invoice_mode', 'paused', 'epoch')`)
@@ -37,11 +68,11 @@ func TestInvoicePolicyPostgres(t *testing.T) {
 	}
 
 	initial := read()
-	require.Equal(t, invoicePolicy{Revision: "initial", Rules: []invoiceRule{}}, initial)
+	require.Equal(t, invoicePolicy{Revision: "initial", MinimumAmountCents: 10_000, Rules: []invoiceRule{}}, initial)
 	var exists bool
 	require.NoError(t, db.QueryRow("SELECT EXISTS (SELECT FROM settings WHERE key = $1)", invoicePolicyKey).Scan(&exists))
 	require.False(t, exists)
-	next := invoicePolicy{Revision: initial.Revision, ProcessingDays: 7, Rules: []invoiceRule{
+	next := invoicePolicy{Revision: initial.Revision, ProcessingDays: 7, MinimumAmountCents: 99_999_999_999, Rules: []invoiceRule{
 		{ID: "a", Seller: "default", Item: "甲", Category: "normal", TaxBPS: new(0), Enabled: true},
 		{ID: "b", Seller: "default", Item: "甲", Category: "special", TaxBPS: new(1), Enabled: true},
 		{ID: "c", Seller: "default", Item: "乙", Category: "normal", Enabled: false},
@@ -54,7 +85,7 @@ func TestInvoicePolicyPostgres(t *testing.T) {
 	require.Equal(t, saved, read())
 
 	same := save(saved)
-	cleared := save(invoicePolicy{Revision: same.Revision, Rules: []invoiceRule{}})
+	cleared := save(invoicePolicy{Revision: same.Revision, MinimumAmountCents: 0, Rules: []invoiceRule{}})
 	require.NotEqual(t, initial.Revision, cleared.Revision)
 	call(t, admin, "PUT", policyPath, next, http.StatusConflict, nil)
 	require.Equal(t, cleared, read())
@@ -80,6 +111,8 @@ func TestInvoicePolicyCorruptSettingPostgres(t *testing.T) {
 	for _, invalid := range []string{
 		"", "null", `{"revision":"old","processing_days":0}`,
 		`{"revision":"old","processing_days":0,"rules":null}`,
+		`{"revision":"old","processing_days":0,"minimum_amount_cents":null,"rules":[]}`,
+		`{"revision":"old","processing_days":0,"minimum_amount_cents":100000000000,"rules":[]}`,
 		`{"revision":"initial","processing_days":0,"rules":[]}`,
 		`{"revision":"old","processing_days":0,"rules":[{"id":"a","seller":"PRIVATE-REF","item":"甲","category":"normal","enabled":true}]}`,
 	} {
@@ -101,13 +134,22 @@ func TestInvoicePolicyCorruptSettingPostgres(t *testing.T) {
 	}
 }
 
+func waitForInvoicePolicyLocks(t *testing.T, db *sql.DB, count int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := db.QueryRow("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted").Scan(&waiting)
+		return err == nil && waiting == count
+	}, 2*time.Second, 10*time.Millisecond)
+}
+
 func TestInvoicePolicyConcurrentPostgres(t *testing.T) {
 	db := postgres(t)
 	admin := routes(New(db), 1, domain.RoleAdmin)
 	for _, phase := range []string{"first save", "replacement"} {
 		t.Run(phase, func(t *testing.T) {
 			ctx := t.Context()
-			current := invoicePolicy{Revision: "initial", Rules: []invoiceRule{}}
+			current := invoicePolicy{Revision: "initial", MinimumAmountCents: 10_000, Rules: []invoiceRule{}}
 			if phase == "replacement" {
 				// A pre-existing document may have different whitespace and key order.
 				current.Revision = "old"
@@ -135,17 +177,10 @@ func TestInvoicePolicyConcurrentPostgres(t *testing.T) {
 			for i := range 2 {
 				next := current
 				next.ProcessingDays = i + 1
+				next.MinimumAmountCents = int64(i + 1)
 				go func() { results <- request(admin, "PUT", policyPath, next) }()
 			}
-			waitForLocks := func(count int) {
-				t.Helper()
-				require.Eventually(t, func() bool {
-					var waiting int
-					err := db.QueryRow("SELECT count(*) FROM pg_locks WHERE NOT granted").Scan(&waiting)
-					return err == nil && waiting == count
-				}, 2*time.Second, 10*time.Millisecond)
-			}
-			waitForLocks(2)
+			waitForInvoicePolicyLocks(t, db, 2)
 
 			// A submission queued behind the writers must read the new revision,
 			// even if its transaction began before the setting existed.
@@ -159,7 +194,7 @@ func TestInvoicePolicyConcurrentPostgres(t *testing.T) {
 				observed = p
 				done <- err
 			}()
-			waitForLocks(3)
+			waitForInvoicePolicyLocks(t, db, 3)
 			require.NoError(t, submit.Commit())
 			winner, loser := <-results, <-results
 			if winner.Code != http.StatusOK {
@@ -177,6 +212,7 @@ func TestInvoicePolicyConcurrentPostgres(t *testing.T) {
 			var reply struct{ Data invoicePolicy }
 			require.NoError(t, json.Unmarshal(winner.Body.Bytes(), &reply))
 			require.NotEqual(t, current.Revision, reply.Data.Revision)
+			require.EqualValues(t, reply.Data.ProcessingDays, reply.Data.MinimumAmountCents)
 			call(t, admin, "GET", policyPath, nil, http.StatusOK, &current)
 			require.Equal(t, reply.Data, current)
 			require.NoError(t, <-done)

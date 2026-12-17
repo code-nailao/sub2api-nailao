@@ -34,7 +34,7 @@ func feeFixture(t *testing.T) (*sql.DB, http.Handler, http.Handler, *cacheCalls,
 	mine, admin := routes(h, 1, domain.RoleUser), routes(h, 3, domain.RoleAdmin)
 	var buyer header
 	call(t, mine, "POST", "/invoices/headers", header{Kind: "company", Name: "示例抬头", Tax: "123456789012345", Email: "buyer@example.invalid"}, 200, &buyer)
-	policy := invoicePolicy{Revision: "initial", Rules: []invoiceRule{
+	policy := invoicePolicy{Revision: "initial", MinimumAmountCents: 100, Rules: []invoiceRule{
 		{ID: "plain", Category: "normal", Seller: "default", Item: "服务", Enabled: true},
 		{ID: "private_ref", Category: "special", Seller: "tech", Item: "服务", TaxBPS: new(600), FeeBPS: 300, Enabled: true}}}
 	call(t, admin, "PUT", policyPath, policy, 200, &policy)

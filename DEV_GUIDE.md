@@ -112,6 +112,12 @@ PR_BODY="$(cat <正文文件>)" python3 scripts/sources_extensions/check_pr_issu
 - 运行时、资金或迁移相关的变化需要相应的真实验证（真实 PostgreSQL、并发、中断恢复）；失败、跳过和未验证的边界写在 PR 里。
 - 提交前检查 `git diff --check`、暂存范围和敏感信息（见 AGENTS 的“公开仓库的边界”）。
 
+## 部署脚本检查
+
+主线的常规部署检查在 Ubuntu 上执行。Apple 容器生命周期测试依赖原生 `plutil`，改到 Apple 脚本、测试、夹具或相关 CI 判定逻辑时才需要 macOS。无法确定变更范围时执行完整检查。手动触发 CI 也会执行全量测试。
+
+调整判定范围时，先安装 `.github/release-tools/requirements-release.txt` 中的依赖，再运行 `python3 .github/release-tools/test_backend_ci.py`。若新增 Apple 测试依赖，将对应路径及测试用例一起补上。
+
 ## 发布
 
 发布由维护者执行，不是开发步骤。合并到 `main` 不自动发版；版本号、CHANGELOG 和 tag 由发布负责人更新。打 tag 后 CI 构建并发布镜像，部署使用 `deploy/sources/deploy.py`，设计与步骤见[发布与部署](docs/sources/DEPLOY.md)。

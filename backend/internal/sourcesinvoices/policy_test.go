@@ -14,6 +14,32 @@ import (
 
 const policyPath = "/admin/invoices/policy"
 
+func TestInvoicePolicyMinimumAmount(t *testing.T) {
+	const legacy = `{"revision":"initial","processing_days":1,"rules":[]}`
+	p, err := decodeInvoicePolicy([]byte(legacy))
+	require.NoError(t, err)
+	require.EqualValues(t, 10_000, p.MinimumAmountCents)
+
+	doc := func(raw string) []byte {
+		return []byte(strings.TrimSuffix(legacy, "}") + `,"minimum_amount_cents":` + raw + `}`)
+	}
+	for _, cents := range []int64{0, 1, 9_999, 10_000, 99_999_999_999} {
+		p, err := decodeInvoicePolicy(doc(fmt.Sprint(cents)))
+		require.NoError(t, err)
+		require.Equal(t, cents, p.MinimumAmountCents)
+	}
+	admin := routes(New(nil), 1, domain.RoleAdmin)
+	for _, raw := range []string{
+		"null", "-1", "1.5", "1.0", "1e2", "100000000000", "9223372036854775808",
+		`"0"`, "false", "[]", "{}", `1,"minimum_amount_cents":0`,
+	} {
+		_, err := decodeInvoicePolicy(doc(raw))
+		require.ErrorIs(t, err, errInput, raw)
+		res := request(admin, "PUT", policyPath, json.RawMessage(doc(raw)))
+		require.Equal(t, http.StatusBadRequest, res.Code, raw)
+	}
+}
+
 func TestInvoicePolicyRequiresCompleteDocument(t *testing.T) {
 	const normal = `{"id":"A","seller":"default","item":"甲","category":"normal","tax_bps":0,"enabled":true}`
 	const disabled = `{"id":"B","seller":"default","item":"乙","category":"normal","tax_bps":null,"enabled":false}`

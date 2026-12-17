@@ -62,7 +62,7 @@ func (h *Handler) apply(c *gin.Context, uid int64) (any, error) {
 		if err := items.allocate(a.AmountCents); err != nil {
 			return errPreviewChanged
 		}
-		terms, err := verifyApplication(ctx, tx, items, buyer, a)
+		terms, err := verifyApplication(ctx, tx, uid, items, buyer, a)
 		if err != nil {
 			return err
 		}

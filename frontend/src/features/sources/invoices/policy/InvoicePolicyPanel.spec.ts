@@ -24,6 +24,7 @@ const reload = 'footer .btn-ghost'
 const confirm = '[role=dialog] .modal-footer button:last-child'
 const cancel = '[role=dialog] .modal-footer button:first-child'
 const days = '#invoice-days'
+const minimum = '#invoice-minimum'
 const fee = '#invoice-rule-fee'
 let wrapper: VueWrapper
 
@@ -60,6 +61,75 @@ async function choose(field: 'seller' | 'category' | 'rate', label: string) {
 }
 
 describe('Invoice policy drafts', () => {
+  it('loads the per-invoice minimum in yuan and only saves cent changes, including zero', async () => {
+    const policy = { ...saved, minimum_amount_cents: 10_000 }
+    api.policy.mockResolvedValueOnce(policy)
+    await render()
+    expect(wrapper.get(minimum).attributes('inputmode')).toBe('decimal')
+    expect(value(minimum)).toBe('100.00')
+    expect(wrapper.text()).toContain('设为 0 关闭下限')
+    await wrapper.get(minimum).setValue('100')
+    expect(disabled(save)).toBe(true)
+    for (const raw of ['', '-1', '1.234', '1e2', '1,000', '1000000000']) {
+      await wrapper.get(minimum).setValue(raw)
+      expect(wrapper.get(minimum).attributes('aria-invalid')).toBe('true')
+      expect(wrapper.get('[role=alert]').text()).toContain('最多两位小数')
+      expect(disabled(save)).toBe(true)
+    }
+    expect(api.savePolicy).not.toHaveBeenCalled()
+    let revision = policy.revision
+    for (const [raw, cents] of [['999999999.99', 99_999_999_999], ['0.29', 29], ['0', 0]] as const) {
+      await wrapper.get(minimum).setValue(raw)
+      expect(wrapper.get('footer [role=status]').text()).toContain('未保存')
+      expect(disabled(save)).toBe(false)
+      await click(save)
+      await flushPromises()
+      expect(api.savePolicy).toHaveBeenLastCalledWith({ ...policy, revision, minimum_amount_cents: cents })
+      revision = 'r2'
+      expect(value(minimum)).toBe((cents / 100).toFixed(2))
+      expect(disabled(save)).toBe(true)
+    }
+  })
+
+  it('preserves the draft on a missing save result and replaces it only after a confirmed reload', async () => {
+    const policy = { ...initial, minimum_amount_cents: 0 }
+    api.policy.mockResolvedValueOnce(policy).mockResolvedValueOnce({ ...saved, minimum_amount_cents: 1 })
+    api.savePolicy.mockResolvedValueOnce(saved)
+    await render('en')
+    expect(value(minimum)).toBe('0.00')
+    await wrapper.get(minimum).setValue('4.51')
+    await click(save)
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('Save unconfirmed')
+    expect(wrapper.emitted('loaded')).toEqual([[policy]])
+    expect(value(minimum)).toBe('4.51')
+    await click(reload)
+    await click(confirm)
+    await flushPromises()
+    expect(value(minimum)).toBe('0.01')
+    expect(disabled(save)).toBe(true)
+  })
+
+  it('omits the minimum on legacy servers and locks a stale draft on invalid configuration', async () => {
+    await render()
+    expect(wrapper.find(minimum).exists()).toBe(false)
+    await wrapper.get(days).setValue('4')
+    await click(save)
+    await flushPromises()
+    expect(api.savePolicy.mock.calls[0][0]).not.toHaveProperty('minimum_amount_cents')
+    await wrapper.get(days).setValue('5')
+    api.policy.mockResolvedValueOnce({ ...saved, minimum_amount_cents: null })
+    await click(reload)
+    await click(confirm)
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('最低开票金额无效')
+    expect(disabled(save)).toBe(true)
+    expect(value(days)).toBe('5')
+    for (const invalid of [null, '0', -1, 0.01, 100_000_000_000, NaN]) {
+      expect(validPolicy({ ...saved, minimum_amount_cents: invalid } as InvoicePolicy)).toBe(false)
+    }
+  })
+
   it('prepares the service schedule as an editable draft only on a blank site', async () => {
     api.policy.mockResolvedValueOnce(initial)
     await render()

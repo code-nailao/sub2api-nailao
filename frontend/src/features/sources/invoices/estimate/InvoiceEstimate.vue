@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useInvoiceTermsText } from '../invoiceTermsText'
+import InvoiceMinimum from '../InvoiceMinimum.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import type { InvoiceRule } from '@/api/invoices'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -10,7 +11,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { formatPricingAmount } from '@/features/sources/payment-policy/pricingDisplay'
 import { estimateInvoice, parseRateBps } from './estimate'
 
-const props = defineProps<{ rules: InvoiceRule[] }>()
+const props = defineProps<{ rules: InvoiceRule[], minimum?: number }>()
 const zh = {
   local: '仅在本页试算，不提交、不保存、不扣款。', help: '计算方式', reset: '恢复示例',
   mode: '实收口径', credit: '到账减赠送（人工 / U）', direct: '直接输入实收（线上人民币订单）', received: '实收人民币合计',
@@ -166,6 +167,7 @@ const rateUI = {
           <span>{{ copyText('paid') }}</span>
           <output :for="mode === 'direct' ? 'estimate-received' : 'estimate-total estimate-bonus'">{{ money(estimate.paid) }}</output>
         </div>
+        <InvoiceMinimum v-if="minimum" class="col-span-full" :minimum="minimum" :amount="estimate.paid" :format="money" />
       </div>
 
       <div class="estimate-comparison">

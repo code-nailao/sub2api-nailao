@@ -3,7 +3,7 @@ import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
-import type { InvoicePolicy, InvoiceRule } from '@/api/invoices'
+import type { InvoicePolicy } from '@/api/invoices'
 import InvoicePolicyPanel from './policy/InvoicePolicyPanel.vue'
 import InvoiceEstimate from './estimate/InvoiceEstimate.vue'
 import { useInvoiceI18n } from './messages'
@@ -27,10 +27,8 @@ watch(estimating, () => {
   minHeight.value = `calc(100dvh - ${top + bottom}px)`
 })
 
-const rules = shallowRef<InvoiceRule[]>([])
-function updateAvailableRules(policy: InvoicePolicy) {
-  rules.value = policy.rules.filter(rule => rule.enabled)
-}
+const policy = shallowRef<InvoicePolicy>()
+const enabledRules = computed(() => policy.value?.rules.filter(rule => rule.enabled) ?? [])
 </script>
 
 <template>
@@ -49,10 +47,10 @@ function updateAvailableRules(policy: InvoicePolicy) {
       </div>
       <!-- Keep unsaved rule edits and sample inputs separate across tab switches. -->
       <div v-show="!estimating">
-        <InvoicePolicyPanel @loaded="updateAvailableRules" />
+        <InvoicePolicyPanel @loaded="policy = $event" />
       </div>
       <div v-show="estimating">
-        <InvoiceEstimate :rules="rules" />
+        <InvoiceEstimate :rules="enabledRules" :minimum="policy?.minimum_amount_cents" />
       </div>
     </div>
   </AppLayout>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { invoicesAPI, type Order } from '@/api/invoices'
+import { invoicesAPI, type InvoiceOrderPage, type Order } from '@/api/invoices'
 import Select from '@/components/common/Select.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -9,9 +9,11 @@ import Icon from '@/components/icons/Icon.vue'
 import { getLocale } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { formatCurrency, formatDateTimeToMinute } from '@/utils/format'
+import InvoiceMinimum from './InvoiceMinimum.vue'
 import InvoicePreview from './InvoicePreview.vue'
 import { useInvoiceOrdersText } from './invoiceOrdersText'
 import { useInvoiceI18n } from './messages'
+import { validMinimumCents } from './policy/rules'
 import { money, useInvoicePage } from './useInvoicePage'
 
 const app = useAppStore()
@@ -23,9 +25,11 @@ const filterOptions = computed(() => [
   { value: 'eligible', label: copyText('eligible') },
   { value: 'all', label: copyText('all') }
 ])
+const minimum = ref<number>()
 const { page, pageSize, search, find, filter, items, total, loading, failed, ready, refresh } =
-  useInvoicePage('eligible' as 'eligible' | 'all', (query, scope) =>
-    invoicesAPI.orders(scope === 'eligible' ? { ...query, eligible: true } : query))
+  useInvoicePage<Order, 'eligible' | 'all', InvoiceOrderPage>('eligible',
+    (query, scope) => invoicesAPI.orders(scope === 'eligible' ? { ...query, eligible: true } : query),
+    data => { minimum.value = validMinimumCents(data.minimum_amount_cents) ? data.minimum_amount_cents : undefined })
 const preview = ref(false)
 const selected = reactive(new Map<number, Order>())
 const orders = computed(() => [...selected.values()])
@@ -47,7 +51,9 @@ function displayAmount(cents: number | bigint | undefined, unit = 'CNY') {
   return cny.value.formatToParts(value / 100n).map(part => part.type === 'fraction' ? fraction : part.value).join('')
 }
 
-const sum = computed(() => displayAmount(orders.value.reduce((n, o) => n + BigInt(remaining(o)), 0n), currency.value))
+const totalCents = computed(() => orders.value.reduce((n, o) => n + BigInt(remaining(o)), 0n))
+const sum = computed(() => displayAmount(totalCents.value, currency.value))
+const insufficient = computed(() => !!minimum.value && totalCents.value < minimum.value)
 const selectable = computed(() => {
   const unit = currency.value ?? items.value.find(o => remaining(o) > 0)?.currency
   return items.value.filter(o => remaining(o) > 0 && o.currency === unit)
@@ -128,21 +134,26 @@ function submitted() {
   </div>
   <section class="iv-panel iv-list" :aria-label="copyText('orders')" :aria-busy="loading">
     <div class="iv-batch">
-      <div class="iv-selection">
-        <input type="checkbox" :aria-label="copyText('selectAll')" :title="copyText('selectAll')"
-          :checked="all" :indeterminate="checked > 0 && !all"
-          :disabled="loading || failed || !selectable.length" @change="toggleAll" />
-        <span>{{ copyText('selected', { count: selected.size }) }}</span>
-        <button class="iv-link" :class="{ invisible: !selected.size }" :disabled="!selected.size || loading" @click="selected.clear()">
-          {{ copyText('clear') }}
-        </button>
+      <div class="min-w-0">
+        <div class="iv-selection">
+          <input type="checkbox" :aria-label="copyText('selectAll')" :title="copyText('selectAll')"
+            :checked="all" :indeterminate="checked > 0 && !all"
+            :disabled="loading || failed || !selectable.length" @change="toggleAll" />
+          <span>{{ copyText('selected', { count: selected.size }) }}</span>
+          <button class="iv-link" :class="{ invisible: !selected.size }" :disabled="!selected.size || loading" @click="selected.clear()">
+            {{ copyText('clear') }}
+          </button>
+        </div>
+        <InvoiceMinimum v-if="minimum" :minimum="minimum" :amount="selected.size ? totalCents : undefined">
+          <span>{{ copyText('combineOrders') }}</span>
+        </InvoiceMinimum>
       </div>
       <div class="iv-sum">
         <span class="text-muted">{{ labels.total }}</span>
         <strong aria-live="polite" :title="sum">
           <template v-for="(part, i) in sum.split(/(?<=,)/)" :key="i"><wbr v-if="i" />{{ part }}</template>
         </strong>
-        <button class="btn btn-primary" :disabled="!selected.size || loading || failed"
+        <button class="btn btn-primary" :disabled="!selected.size || insufficient || loading || failed"
           :title="!selected.size ? labels.selectFirst : undefined" @click="preview = true">
           {{ copyText('apply') }}
         </button>
@@ -194,7 +205,8 @@ function submitted() {
       :title="copyText('noOrders')" @retry="refresh" />
     <Pagination v-if="total && !failed" v-model:page="page" v-model:page-size="pageSize" :total="total" />
   </section>
-  <InvoicePreview v-model:show="preview" :orders="orders" :sum="sum" @submitted="submitted" @reselect="selected.clear(); refresh()" />
+  <InvoicePreview v-model:show="preview" :orders="orders" :sum="sum" @minimum="minimum = $event"
+    @submitted="submitted" @reselect="selected.clear(); refresh()" />
 </template>
 
 <style scoped>
@@ -202,7 +214,12 @@ function submitted() {
 @container invoices (max-width: 540px) {
   .iv-filter :deep(.select-trigger) { padding-inline: 6px; gap: 4px; }
 }
-.iv-batch { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
+.iv-batch {
+  height: auto;
+  min-height: 62px;
+  padding-block: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(44%, 400px));
+}
 .iv-sum { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; text-align: right; }
 .iv-sum span { font-size: 12px; line-height: 18px; }
 .iv-sum button { grid-area: 1 / 2 / 3; }
@@ -257,7 +274,7 @@ function submitted() {
   .iv-batch {
     height: auto;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 24px minmax(42px, auto);
+    grid-template-rows: auto minmax(42px, auto);
     padding: 10px 14px;
     gap: 8px;
   }

@@ -13946,8 +13946,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "1148744929ff3609d646ba062f6651981661f14627b58ae3879b476885a92b4a",
-      "reason": "Console invoices: authenticate, validate inputs and bind console routes. Register protected uploads and downloads, handling binary responses without a second JSON response. Apply current invoice access policy before personal invoice operations. Add console invoice policy and preview endpoints with actionable business errors. Expose administrator order balances and distinguish invalid requested amounts."
+      "sha256": "6c3d6eafc036926d19b56c5e2eea3b50a07b3af1608c7d6b320a77f4fc80f58a",
+      "reason": "Console invoices: authenticate, validate inputs and bind console routes. Register protected uploads and downloads, handling binary responses without a second JSON response. Apply current invoice access policy before personal invoice operations. Add console invoice policy and preview endpoints with actionable business errors. Expose administrator order balances and distinguish invalid requested amounts. Map submissions below the invoice minimum to a dedicated input error."
     },
     {
       "path": "backend/internal/sourcesinvoices/handler_test.go",
@@ -13956,8 +13956,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "21782b59493785aec14029ecf91b1fd6b7879388baffb76cf05c04077e3ad82d",
-      "reason": "Console invoices: test validation, access and response contracts. Check that invoice preview and policy access require the correct role. Require an authenticated administrator for all-owner order queries."
+      "sha256": "ef366b0a910d63b6a7af8e179bf24531e6a1755dd1d8ccc2d408b603cb8c33c4",
+      "reason": "Console invoices: test validation, access and response contracts. Check that invoice preview and policy access require the correct role. Require an authenticated administrator for all-owner order queries. Verify the public error contract for the minimum."
     },
     {
       "path": "backend/internal/sourcesinvoices/headers.go",
@@ -13975,8 +13975,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "35904a174f20040fcd313228fd8540811de0e8dcd2b9772eddd9ef1f9a25b8ef",
-      "reason": "Console invoices: reserve eligible orders and record offline review decisions atomically. Return only active attachment metadata, filter by exact request ID and share the offline issue transaction. Confirm the current quote and atomically record optional email, request terms, fees and one-time refunds. Expose refund confirmation only when a refund reference exists. Persist only claimed portions, preserve other claims on rejection, return allocations and limit issuer details to staff."
+      "sha256": "3ff19d41d428ec89f280948677c5a085ac26be61c3c78decb099fbd74db73bb8",
+      "reason": "Console invoices: reserve eligible orders and record offline review decisions atomically. Return only active attachment metadata, filter by exact request ID and share the offline issue transaction. Confirm the current quote and atomically record optional email, request terms, fees and one-time refunds. Expose refund confirmation only when a refund reference exists. Persist only claimed portions, preserve other claims on rejection, return allocations and limit issuer details to staff. Include applicant identity in the transactional minimum and retry check."
     },
     {
       "path": "backend/internal/sourcesinvoices/orders.go",
@@ -13985,8 +13985,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "f517c16cbc8bcca359d92e7f80bd55158340c35eba8c9deb330e272aeac0e0fa",
-      "reason": "Console invoices: derive eligibility from payment evidence and verified manual credit sources. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Share eligibility checks and deterministic order evidence across previews, submissions and issuance. Compute per-order issued, pending and remaining principal from verified receipts and active reservations, with scoped search and lock ordering."
+      "sha256": "2614173aa0070165b922227c66bc5e67d9fa690c469968ec43b001670b79bcc2",
+      "reason": "Console invoices: derive eligibility from payment evidence and verified manual credit sources. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Share eligibility checks and deterministic order evidence across previews, submissions and issuance. Compute per-order issued, pending and remaining principal from verified receipts and active reservations, with scoped search and lock ordering. Expose the current minimum alongside user order pages without loading buyer or wallet data."
     },
     {
       "path": "backend/internal/sourcesinvoices/postgres_test.go",
@@ -13996,8 +13996,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "bb8a99b76425631e0d07dfa07f0d0638e1e5b0a256e69cb3ce56885635559baf",
-      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests. Exercise optional header email on creation and update and verify separate application requirements. Exercise paused, disabled and restored invoice access against a database. Validate optional receipt email and include invoice dependencies in isolated fixtures. Run the allocation and review migrations twice in isolated database fixtures."
+      "sha256": "19e8bdd72f295f4c64e6fb60a5b28e307a9124ae601b2c43b759635745db5d73",
+      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests. Exercise optional header email on creation and update and verify separate application requirements. Exercise paused, disabled and restored invoice access against a database. Validate optional receipt email and include invoice dependencies in isolated fixtures. Run the allocation and review migrations twice in isolated database fixtures. Provide fixtures for invoice tests with a configurable minimum."
     },
     {
       "path": "backend/internal/sourcestickets/handler.go",
@@ -14079,8 +14079,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "319a62106e2f92fede9b986216975b599ab5535e7383ea6b8387e67cca8e1493",
-      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests. Represent confirmed fee returns separately from review decisions. Type partial quotes, per-order balances, optional single-rate VAT display, private issuers and administrator order queries."
+      "sha256": "70f381eacef35d83d306217bb05bae133b841bbbeb77d998cf13869e265110a6",
+      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests. Represent confirmed fee returns separately from review decisions. Type partial quotes, per-order balances, optional single-rate VAT display, private issuers and administrator order queries. Type optional minimum fields for quotes, settings and user orders."
     },
     {
       "path": "frontend/src/api/tickets.ts",
@@ -14155,8 +14155,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "18d7f3af08331165d7ab35b3c79f6efa706aefad1ef15fb2feb127bf617f592b",
-      "reason": "Console invoices: select eligible orders across pages without shifting table columns. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Let users clear unavailable selections and reload after a stale combined preview. Select eligible remaining amounts, display principal usage and reconcile paged selections."
+      "sha256": "2306c81be6a415bc1445372b5bffca4d4c970d1f29f58cc7d5efd2a78595a882",
+      "reason": "Console invoices: select eligible orders across pages without shifting table columns. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Let users clear unavailable selections and reload after a stale combined preview. Select eligible remaining amounts, display principal usage and reconcile paged selections. Calculate the selected-order shortfall from list metadata."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicePreview.vue",
@@ -14166,8 +14166,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "3689214cc3a08a4a364a361dbcc6eb871a7eb7de893114ce406837174136425d",
-      "reason": "Console invoices: review selected principal and reusable buyer details before submitting. Guard submission against paused or disabled intake. Combine reusable profiles, typed invoice choices, optional recipient and explicit fee confirmation in the dialog. Keep the preview focused on the gross total and invoice rate. Show the independent fee, site credit equivalence and actual wallet impact. Use the confirmed partial amount, grouped invoice choices and balance preview in a stable, scrollable dialog."
+      "sha256": "0bd1ec6f2765ae8f9310f320fe374098748624eb6a9a5144a817a2ff3c459a32",
+      "reason": "Console invoices: review selected principal and reusable buyer details before submitting. Guard submission against paused or disabled intake. Combine reusable profiles, typed invoice choices, optional recipient and explicit fee confirmation in the dialog. Keep the preview focused on the gross total and invoice rate. Show the independent fee, site credit equivalence and actual wallet impact. Use the confirmed partial amount, grouped invoice choices and balance preview in a stable, scrollable dialog. Prevent confirmation when the quoted amount falls below policy."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceRecords.vue",
@@ -14219,17 +14219,18 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "5553dc0f2ae79ba8ae7b27b4c75431fc18be6a0f8111f368b85c3582c5ac7a6d",
-      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages. Clarify at-par invoice fee deductions in site credits and where to review the tax breakdown. Explain partial requests, recommended type, rate choices, consent and validation in both languages."
+      "sha256": "f86464c9d29ef70f849204f812f27128aac546123472c349e8c82a6eb04ebfa7",
+      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages. Clarify at-par invoice fee deductions in site credits and where to review the tax breakdown. Explain partial requests, recommended type, rate choices, consent and validation in both languages. Localize minimum and remaining amount feedback."
     },
     {
       "path": "frontend/src/features/sources/invoices/useInvoicePage.ts",
       "features": [
         "sources_invoices",
-        "sources_support_modes"
+        "sources_support_modes",
+        "sources_invoice_options"
       ],
-      "sha256": "dbe8bc26bebe38cdb903da52804a9b9417681ebc5ec89acc97e3a9d2283fa12f",
-      "reason": "Console invoices: coordinate paginated reads, filters and stale response cancellation. Resolve stale access before displaying ordinary list failures."
+      "sha256": "20a291c43aca3cb67f3cb0d1bc222d35832b86bf2659b84aafcfebe657cee4cf",
+      "reason": "Console invoices: coordinate paginated reads, filters and stale response cancellation. Resolve stale access before displaying ordinary list failures. Deliver order metadata only for the latest successful query."
     },
     {
       "path": "frontend/src/features/sources/tickets/TicketList.vue",
@@ -14482,8 +14483,8 @@
         "sources_invoices",
         "sources_invoice_options"
       ],
-      "sha256": "12f8464b797c3e2ab941b7edc4ee47e35cb837b0f12fe7a4c61963b79420ea7e",
-      "reason": "Test atomic publication, replacement conflicts, user isolation and archive recovery. Send an explicit staff confirmation in multipart delivery fixtures."
+      "sha256": "7146d8b6e582b6a5ab92f2d784fe324e09b48b5ee9765426d45f053a5dd1c633",
+      "reason": "Test atomic publication, replacement conflicts, user isolation and archive recovery. Send an explicit staff confirmation in multipart delivery fixtures. Isolate delivery fixtures from the configurable invoice floor."
     },
     {
       "path": "backend/internal/sourcesinvoices/file_validation.go",
@@ -14963,32 +14964,32 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "151b73a435a5b759234f176eeb877797c0896fda4d5770c352a977534aa6cfc0",
-      "reason": "Exercise debit, refund, concurrency, rollback, replay protection and cache invalidation. Differentiate confirmed refunds from rejected requests missing transaction evidence."
+      "sha256": "3ade96a4323ea03b5e8cc45a7e14c2addb5279efc6ad5bce056c753a0a5b1942",
+      "reason": "Exercise debit, refund, concurrency, rollback, replay protection and cache invalidation. Differentiate confirmed refunds from rejected requests missing transaction evidence. Keep fee scenarios independent of the default application minimum."
     },
     {
       "path": "backend/internal/sourcesinvoices/policy.go",
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "9afe43ffa7bf3421321ed2476ac443fc3b380c82431378c4c245cb19ce8fc5cb",
-      "reason": "Store and validate approved issuer types, invoice items, VAT treatment, separate fee rates and processing time. Validate distinct fee and VAT combinations for one item and allow optional single-rate VAT display."
+      "sha256": "97f0d92d1ee2f18ec743adab04a50a087d08e9f9748ab9516eec00a0e4023cf0",
+      "reason": "Store and validate approved issuer types, invoice items, VAT treatment, separate fee rates and processing time. Validate distinct fee and VAT combinations for one item and allow optional single-rate VAT display. Validate a whole-cent minimum and preserve it across legacy policy updates."
     },
     {
       "path": "backend/internal/sourcesinvoices/policy_postgres_test.go",
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "753ebbbd585e9ec0a12b7a0cef3ba57dde314b2b78fee296dc852697971def75",
-      "reason": "Cover version conflicts, concurrent edits and invalid persisted policies."
+      "sha256": "9728369793a89a1d162d05a6506eed5af6fd0b407069fce69cf2bb4bbc6ee831",
+      "reason": "Cover version conflicts, concurrent edits and invalid persisted policies. Exercise persistence, disabling and compatibility of the minimum."
     },
     {
       "path": "backend/internal/sourcesinvoices/policy_test.go",
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "e9beac533625f71903366bc5792c4d78423b1f29d95b631c7d8ee07acad9400f",
-      "reason": "Reject incomplete, ambiguous or invalid invoice configuration documents. Check fee tiers, exemption, duplicate normalization and strict display flag validation."
+      "sha256": "4a7524c2b0383563eab09a7bbea1b06f7d2431760840502f02b2f297178f03c2",
+      "reason": "Reject incomplete, ambiguous or invalid invoice configuration documents. Check fee tiers, exemption, duplicate normalization and strict display flag validation. Check minimum input bounds and omitted fields."
     },
     {
       "path": "backend/internal/sourcesinvoices/preview.go",
@@ -14996,8 +14997,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "4caa20d0d15d6168544833e8005164fe9b47072360de5fb0a78bc374bc0bb0b8",
-      "reason": "Return a consistent, non-binding preview and recheck exact amounts, settings and profile before writing. Bind requested cents and allocations to the confirmed revision and send tax display preferences without exposing issuer routing."
+      "sha256": "697adde1a5943dfe23254942a801a191854d30161478287d7fc0f7ab1ad98aea",
+      "reason": "Return a consistent, non-binding preview and recheck exact amounts, settings and profile before writing. Bind requested cents and allocations to the confirmed revision and send tax display preferences without exposing issuer routing. Quote small totals and enforce the current aggregate minimum before reservation or debit."
     },
     {
       "path": "backend/internal/sourcesinvoices/preview_postgres_test.go",
@@ -15005,8 +15006,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "7d60662a65ec2b33c06dbc92a673fe43cff77cb9454aed4791ca789293f4bf74",
-      "reason": "Exercise stale quotes, ownership, special VAT eligibility, immutable snapshots and staff checks. Verify private issuer routing and configurable fee choices without changing amounts when toggling VAT visibility."
+      "sha256": "f76c6376891b2e5b8f54f50269c5a88b88b5410dbdee5a4ff723d58bab45bd42",
+      "reason": "Exercise stale quotes, ownership, special VAT eligibility, immutable snapshots and staff checks. Verify private issuer routing and configurable fee choices without changing amounts when toggling VAT visibility. Exercise quoting under the configurable minimum."
     },
     {
       "path": "backend/internal/sourcesinvoices/preview_test.go",
@@ -15037,8 +15038,8 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "ad3b7200158e2aa4f6e42bfc4570670950b3f035d5a5b2ca602d0f21b28953b4",
-      "reason": "Keep the administrator rule editor and non-posting fee calculator independently mounted. Reserve the currently visible settings area when a shorter tab would clamp the document scroll offset."
+      "sha256": "31b43d401b3f89c7c6883fdc00dac21b6e03eac8fd7114317a3908dabb3c3d06",
+      "reason": "Keep the administrator rule editor and non-posting fee calculator independently mounted. Reserve the currently visible settings area when a shorter tab would clamp the document scroll offset. Carry the editable minimum across policy and estimate tabs."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceTermsReview.spec.ts",
@@ -15063,16 +15064,16 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "aa35d5d370f8fca87a47e339bdd2b04565a47586d5ceac9d8ebd4b8ea62419bb",
-      "reason": "Exercise the responsive calculator with both receipt bases, saved rates and independent scenarios. Check selection of alternative fees for the same issuer, project and tax rate."
+      "sha256": "cfcef30b9bf99a6a635dc1a9107a55a6e4f05738f62e549796535a75104b2da2",
+      "reason": "Exercise the responsive calculator with both receipt bases, saved rates and independent scenarios. Check selection of alternative fees for the same issuer, project and tax rate. Verify the estimate displays shortfalls without blocking calculation."
     },
     {
       "path": "frontend/src/features/sources/invoices/estimate/InvoiceEstimate.vue",
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "17887537d8e2f0161eafed8f9d008c04a6520b08540525ed62e6dab29e547220",
-      "reason": "Preview net, tax and balance effects from the appropriate receipt basis without submitting a request. Include the fee in the rule selector to distinguish identical VAT rates."
+      "sha256": "13bff7e7585fdf5eb7f26b2a12377d517c2f687384a634149ce0c15a53dc3c4d",
+      "reason": "Preview net, tax and balance effects from the appropriate receipt basis without submitting a request. Include the fee in the rule selector to distinguish identical VAT rates. Display the draft minimum when estimating fees."
     },
     {
       "path": "frontend/src/features/sources/invoices/estimate/estimate.css",
@@ -15113,16 +15114,16 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "c1157a1987c4dd62450b881dff57d2233217eef0d3d4cbd4c96d7142ae7a5d71",
-      "reason": "Test validation, concurrent saves, issuer choices, rate controls and preserved drafts. Verify editable template drafts, single-rate visibility, alternative rates and deletion labels."
+      "sha256": "87c5adda6fb855d301bf43f96d148e117964fdf69d9fa6a52f75af0c920d31d4",
+      "reason": "Test validation, concurrent saves, issuer choices, rate controls and preserved drafts. Verify editable template drafts, single-rate visibility, alternative rates and deletion labels. Test editing, disabling and validation of the minimum."
     },
     {
       "path": "frontend/src/features/sources/invoices/policy/InvoicePolicyPanel.vue",
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "7cd01aec3cc3d160d52804867c1d92b7b83b75d36b5299c65ed5f770b48e9cf8",
-      "reason": "Manage invoice options and processing time without overwriting other administrators' changes. Offer an explicit template on empty sites and distinguish alternative rates in actions and deletion prompts."
+      "sha256": "14e81b4e2ebdb094790aebc3fc878c95f35da252373e2ff753ef96ee872fa6d6",
+      "reason": "Manage invoice options and processing time without overwriting other administrators' changes. Offer an explicit template on empty sites and distinguish alternative rates in actions and deletion prompts. Edit the per-application floor in currency units and persist exact cents."
     },
     {
       "path": "frontend/src/features/sources/invoices/policy/InvoiceRuleDialog.vue",
@@ -15137,16 +15138,16 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "c1fd96029e1bd3c7cb197df5beeff562b9017e1b2c338d5db5cf93a4f9efde2a",
-      "reason": "Explain permitted invoice choices, charge timing and draft behavior in both languages. Explain how to add rate tiers, configure visibility and review template rules."
+      "sha256": "258d5ad75adc8e62a68e260194ce5af035408bd6c420bbf06e8428fddf83e8fd",
+      "reason": "Explain permitted invoice choices, charge timing and draft behavior in both languages. Explain how to add rate tiers, configure visibility and review template rules. Localize policy floor guidance."
     },
     {
       "path": "frontend/src/features/sources/invoices/policy/rules.ts",
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "e71a4c92227801335c94996bc0167a8c7d28872c17cb9abb89b2b643507135f5",
-      "reason": "Validate supported combinations and convert percentages to integer basis points. Check distinct tax and fee pairs and provide an editable service template without changing live rules."
+      "sha256": "fc260ad6c62e569b849f23d9e01071ff7bf79ccd048797b392a5622e0db3cade",
+      "reason": "Validate supported combinations and convert percentages to integer basis points. Check distinct tax and fee pairs and provide an editable service template without changing live rules. Validate minimum cents against server limits."
     },
     {
       "path": "frontend/src/features/sources/invoices/useInvoiceQuote.ts",
@@ -15154,8 +15155,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "sha256": "11e0b6cb44ecaab280de9691511498e04d06c28d3d96772c5d7095a4aa85bd7c",
-      "reason": "Preserve selections across revisions, guard stale eligibility and discard late preview responses. Requote edited amounts, ignore stale results and offer recommended standard VAT first with grouped service and fee choices."
+      "sha256": "7ff6000c91f63de4c52ea3b3577a8218b81b1aed86ceb24329c04ca12da80e67",
+      "reason": "Preserve selections across revisions, guard stale eligibility and discard late preview responses. Requote edited amounts, ignore stale results and offer recommended standard VAT first with grouped service and fee choices. Check the quoted minimum against the active draft and reject malformed policy hints."
     },
     {
       "path": "backend/internal/repository/user_repo.go",
@@ -15229,28 +15230,31 @@
       "path": "backend/internal/sourcesinvoices/partial_postgres_test.go",
       "features": [
         "sources_invoices",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "sources_invoice_options"
       ],
-      "reason": "Exercise mixed partial claims, stale confirmation, fees, concurrency, owner separation and administrator search in PostgreSQL.",
-      "sha256": "030f5e896640b89c8e1c45c21f4c847243115a73820db25cd24907caa5326693"
+      "reason": "Exercise mixed partial claims, stale confirmation, fees, concurrency, owner separation and administrator search in PostgreSQL. Keep partial allocation tests independent of the default minimum.",
+      "sha256": "108c279f9310cef6de854cc49dcd190ddf33ba4d73ba1e4a5b11332c9238f122"
     },
     {
       "path": "backend/internal/sourcesinvoices/partial_review_postgres_test.go",
       "features": [
         "sources_invoices",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "sources_invoice_options"
       ],
-      "reason": "Verify a legacy reviewer cannot release an order with another issued portion.",
-      "sha256": "6b1d4c658475db752ae39286046a965dc54e80e3afe584981c925fddfac5bc29"
+      "reason": "Verify a legacy reviewer cannot release an order with another issued portion. Cover review of partial allocations independently of the default minimum.",
+      "sha256": "043c4b5a31600d8446024370c3f69255df517809dec7f1b96466e3c612ba0808"
     },
     {
       "path": "backend/internal/sourcesinvoices/query_postgres_test.go",
       "features": [
         "sources_invoices",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "sources_invoice_options"
       ],
-      "reason": "Check stable order paging, search isolation and parity between targeted and site-wide balance queries.",
-      "sha256": "81ecde65f9d1ba7510e6e5abd862e884a6d0225c72f715a147ab45fe85a65eb5"
+      "reason": "Check stable order paging, search isolation and parity between targeted and site-wide balance queries. Verify policy hints on user order queries and admin separation.",
+      "sha256": "6665b19c5a30a05be4ce9890b66cbf6df4626ead7fc5b7c65bdcc0c1a1ca7189"
     },
     {
       "path": "backend/migrations/290_sources_invoice_order_parts.sql",
@@ -15301,19 +15305,21 @@
       "path": "frontend/src/features/sources/invoices/InvoiceAmount.vue",
       "features": [
         "sources_invoices",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "sources_invoice_options"
       ],
-      "reason": "Provide a decimal input, full-amount shortcut and animated breakdown of selected orders.",
-      "sha256": "e7989a11f0ba1cca4b09ef87ce5900f909421c2d5cb3a978d803445014dfed72"
+      "reason": "Provide a decimal input, full-amount shortcut and animated breakdown of selected orders. Keep the applicable minimum visible while editing the amount.",
+      "sha256": "16bc0bcd20cf87e4b9ab1431f3290c44b73ae8e3418e1bf322bff7588fe7880d"
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceOrders.spec.ts",
       "features": [
         "sources_invoices",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "sources_invoice_options"
       ],
-      "reason": "Check remaining-principal selection, precision, mixed currency prevention and cross-page state.",
-      "sha256": "e27bad88270b533a8228fda170bd5897465768a17979401d6ba9aa9c03cc5fd8"
+      "reason": "Check remaining-principal selection, precision, mixed currency prevention and cross-page state. Verify selection feedback from the user order page minimum.",
+      "sha256": "e772785f61815495f41f5b40b1d593b5ccf826197a2fe2062a4c380b8f09ac02"
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicePartialPreview.spec.ts",
@@ -15322,8 +15328,8 @@
         "sources_invoice_options",
         "sources_invoice_partial"
       ],
-      "reason": "Check stale preview cancellation, custom amounts, VAT display options, recommended type order and explicit fee consent.",
-      "sha256": "a0074c8923b8ef0e937502c925557f1d4a76069f9ea4254dd96517811d0bde7e"
+      "reason": "Check stale preview cancellation, custom amounts, VAT display options, recommended type order and explicit fee consent. Test sub-minimum quotes, amount edits and submission gating.",
+      "sha256": "3e5e025714f5a5efbc10d1bd975a7a1885aafa90441951faa48253de12b661b4"
     },
     {
       "path": "frontend/src/features/sources/invoices/adminInvoiceOrders.css",
@@ -15375,8 +15381,24 @@
       "features": [
         "sources_invoice_options"
       ],
-      "reason": "Verify tab switches preserve the visible area, rule edits and draft estimates without a second policy read.",
-      "sha256": "51c45f538c1005b8d2bac4daae8805ded2a363db1f082529cdd8111737ecb34b"
+      "reason": "Verify tab switches preserve the visible area, rule edits and draft estimates without a second policy read. Verify the policy minimum is shared between settings tabs.",
+      "sha256": "4d9d7b8d8bb1e22822e6dbf4b1e0d8ab102dc83926c0662dd9ac2f59e88d75eb"
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/minimum_postgres_test.go",
+      "features": [
+        "sources_invoice_options"
+      ],
+      "reason": "Check aggregate minimum boundaries, policy changes, retry behavior and absence of financial side effects.",
+      "sha256": "926cd1249af48f2adc4a456b9d7f53c7f1d9db06e541f8f979afd270b2b9eff9"
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceMinimum.vue",
+      "features": [
+        "sources_invoice_options"
+      ],
+      "reason": "Show the minimum and shortfall without moving subsequent rows.",
+      "sha256": "4d8d663bf46fd81fd4592d26b9b0013a1c641ccd5e56ee39ff802d30df260b63"
     }
   ],
   "scope": [

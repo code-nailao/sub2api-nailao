@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import { invoicesAPI, type Order, type Page } from '@/api/invoices'
+import { invoicesAPI, type InvoiceOrderPage, type Order, type Page } from '@/api/invoices'
 import SearchInput from '@/components/common/SearchInput.vue'
 import Select from '@/components/common/Select.vue'
 import InvoiceOrders from './InvoiceOrders.vue'
 import InvoicePreview from './InvoicePreview.vue'
 import { money } from './useInvoicePage'
 
-vi.mock('@/api/invoices', () => ({ invoicesAPI: { orders: vi.fn() } }))
+vi.mock('@/api/invoices', () => ({ invoicesAPI: { orders: vi.fn(), policy: vi.fn(), preview: vi.fn() } }))
 const showError = vi.hoisted(() => vi.fn())
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
 vi.mock('./InvoicePreview.vue', () => ({
@@ -35,10 +35,64 @@ async function render(items: Order[], total = items.length, locale = 'zh') {
 
 afterEach(() => {
   wrapper.unmount()
+  vi.useRealTimers()
   vi.resetAllMocks()
 })
 
 describe('Invoice order selection', () => {
+  it('uses the page minimum and remaining cents across orders, without fetching a quote or policy', async () => {
+    list.mockResolvedValueOnce({ items: [partial, legacy], total: 2, minimum_amount_cents: 1144 })
+    await render([partial, legacy])
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const hint = wrapper.get('.iv-minimum')
+    const button = wrapper.get<HTMLButtonElement>('.iv-sum button')
+    expect(button.text()).toBe('申请开票')
+    expect(hint.text()).toContain(money(1144))
+    expect(hint.text()).toContain('合并')
+    expect(hint.text()).not.toContain('还差')
+    await wrapper.get('tbody tr').trigger('click')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(button.element.disabled).toBe(true)
+    expect(hint.text()).toContain('还差 ' + money(731))
+    await wrapper.findAll('tbody tr')[1].trigger('click')
+    expect(wrapper.get('.iv-minimum').element).toBe(hint.element)
+    expect(hint.text()).not.toContain('还差')
+    expect(button.element.disabled).toBe(false)
+    expect(invoicesAPI.preview).not.toHaveBeenCalled()
+    expect(invoicesAPI.policy).not.toHaveBeenCalled()
+    expect(list).toHaveBeenCalledOnce()
+  })
+
+  it('commits the minimum only with the latest page, including disabled and legacy responses', async () => {
+    list.mockResolvedValueOnce({ items: [partial], total: 1, minimum_amount_cents: 414 })
+    await render([partial], 1, 'en')
+    await wrapper.get('tbody tr').trigger('click')
+    const button = wrapper.get<HTMLButtonElement>('.iv-sum button')
+    expect(wrapper.get('.iv-minimum').text()).toContain('Short by ' + money(1))
+    let release!: (page: InvoiceOrderPage) => void
+    list.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const search = wrapper.getComponent(SearchInput)
+    search.vm.$emit('search', 'stale')
+    await flushPromises()
+    expect(wrapper.get('.iv-minimum').text()).toContain(money(414))
+    list.mockResolvedValueOnce({ items: [partial], total: 1, minimum_amount_cents: 413 })
+    search.vm.$emit('search', 'current')
+    await flushPromises()
+    release({ items: [legacy], total: 1, minimum_amount_cents: 500 })
+    await flushPromises()
+    expect(wrapper.get('.iv-minimum').text()).toContain('Minimum per invoice ' + money(413))
+    expect(button.element.disabled).toBe(false)
+    list.mockResolvedValueOnce({ items: [partial], total: 1, minimum_amount_cents: 0 })
+    search.vm.$emit('search', 'disabled')
+    await flushPromises()
+    expect(wrapper.find('.iv-minimum').exists()).toBe(false)
+    expect(button.element.disabled).toBe(false)
+    search.vm.$emit('search', 'legacy')
+    await flushPromises()
+    expect(wrapper.find('.iv-minimum').exists()).toBe(false)
+    expect(button.element.disabled).toBe(false)
+  })
+
   it('shows the breakdown and previews the available total without changing the original orders', async () => {
     await render([partial, legacy])
     expect(wrapper.findAll('th.iv-right').map(cell => cell.text())).toEqual(['实收本金', '已开票', '待审核', '剩余可开票'])

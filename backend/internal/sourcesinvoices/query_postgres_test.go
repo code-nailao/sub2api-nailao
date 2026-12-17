@@ -3,6 +3,7 @@
 package sourcesinvoices
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"testing"
@@ -11,8 +12,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestInvoiceOrderListMinimumPostgres(t *testing.T) {
+	db, user, admin, _, policy := feeFixture(t)
+	check := func(query string, minimum int64, total, count int) {
+		t.Helper()
+		var page map[string]json.RawMessage
+		call(t, user, "GET", "/invoices/orders"+query, nil, http.StatusOK, &page)
+		require.Len(t, page, 3)
+		require.Equal(t, strconv.FormatInt(minimum, 10), string(page["minimum_amount_cents"]))
+		require.Equal(t, strconv.Itoa(total), string(page["total"]))
+		var items []map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(page["items"], &items))
+		require.NotNil(t, items)
+		require.Len(t, items, count)
+		for _, item := range items {
+			require.Contains(t, item, "remaining_cents")
+			for _, key := range []string{"minimum_amount_cents", "seller", "fee_bps", "tax_bps", "rules", "headers", "available_cents"} {
+				require.NotContains(t, item, key)
+			}
+		}
+	}
+	check("?q=pay-14", 100, 1, 1)
+	check("?eligible=true&q=pay-14&page_size=1&page=2", 100, 1, 0)
+	check("?eligible=false&q=pay-14", 100, 0, 0)
+	var adminPage map[string]json.RawMessage
+	call(t, admin, "GET", "/admin/invoices/orders?eligible=true", nil, http.StatusOK, &adminPage)
+	require.Len(t, adminPage, 2)
+	require.NotContains(t, adminPage, "minimum_amount_cents")
+
+	policy.MinimumAmountCents = 0
+	call(t, admin, "PUT", policyPath, policy, 200, nil)
+	check("?eligible=true&q=pay-14", 0, 1, 1)
+	_, a := paidApplication(t, user, 14)
+	_, err := db.Exec(`UPDATE settings SET value='{"revision":"broken","minimum_amount_cents":null}' WHERE key=$1`, invoicePolicyKey)
+	require.NoError(t, err)
+	check("?q=pay-14", 10_000, 1, 1)
+	check("?eligible=true&q=missing", 10_000, 0, 0)
+	call(t, user, "POST", "/invoices/preview", map[string]any{"order_ids": a.OrderIDs}, 500, nil)
+	call(t, user, "POST", "/invoices", a, 500, nil)
+	requireNoInvoiceClaims(t, db)
+	assertBalanceHistory(t, db, "1.00000001", 0, 0)
+}
+
 func TestInvoiceOrderQueryPages(t *testing.T) {
 	db, other, admin := partialInvoiceFixture(t)
+	setInitialInvoiceMinimum(t, admin, 100)
 	buyer := routes(New(db), 2, domain.RoleUser)
 	call(t, buyer, "POST", "/invoices/headers", header{Kind: "person", Name: "示例抬头"}, 200, nil)
 	// Equal timestamps sort by descending signed ID. Exhaust the first

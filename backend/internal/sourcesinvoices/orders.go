@@ -254,18 +254,40 @@ const eligibleOrderPage = eligibleSources + eligibleTotals + `
 const allEligibleOrderPage = eligibleSources + eligibleTotals + eligiblePageResult
 
 func (h *Handler) orders(c *gin.Context, uid int64) (any, error) {
+	query := orderPage
+	args := []any{uid, receiptNetworks}
 	switch eligible := c.Query("eligible"); eligible {
 	case "":
-		return h.page(c, orderPage, uid, receiptNetworks)
 	case "true", "false":
-		query := eligibleOrderPage
+		query = eligibleOrderPage
 		if uid == 0 && c.Query("q") == "" {
 			query = allEligibleOrderPage
 		}
-		return h.page(c, query, uid, receiptNetworks, eligible == "true")
+		args = append(args, eligible == "true")
 	default:
 		return nil, errInput
 	}
+	raw, err := h.page(c, query, args...)
+	if err != nil || uid == 0 {
+		return raw, err
+	}
+	var page struct {
+		Items              json.RawMessage `json:"items"`
+		Total              int64           `json:"total"`
+		MinimumAmountCents int64           `json:"minimum_amount_cents"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return nil, err
+	}
+	// This hint keeps selection independent of quotes, buyer details and the
+	// wallet. Only the list may fall back if the policy cannot be read.
+	policy, _, err := scanInvoicePolicy(h.db.QueryRowContext(c.Request.Context(), selectInvoicePolicy, invoicePolicyKey))
+	if err != nil {
+		page.MinimumAmountCents = defaultMinimumAmountCents
+	} else {
+		page.MinimumAmountCents = policy.MinimumAmountCents
+	}
+	return page, nil
 }
 
 const maxOrders = 100

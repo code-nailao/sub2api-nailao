@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { invoicesAPI, type InvoiceQuote, type Order } from '@/api/invoices'
 import { useSupportAccess } from '../console/useSupportAccess'
 import { parseCents } from './estimate/estimate'
-import { serviceItems } from './policy/rules'
+import { serviceItems, validMinimumCents } from './policy/rules'
 import { useInvoiceTermsText } from './invoiceTermsText'
 
 type Buyer = InvoiceQuote['headers'][number]
@@ -46,6 +46,10 @@ export function useInvoiceQuote(orders: () => Order[], copyText: (key: string, a
   })
   const current = computed(() => !validation.value && !error.value && !loading.value &&
     quote.value !== undefined && quote.value.amount_cents === cents.value)
+  // A small amount is still quotable. A prior quote's flag only describes its own amount.
+  const belowMinimum = computed(() => cents.value !== undefined && !!quote.value &&
+    (cents.value < (quote.value.minimum_amount_cents ?? 0) ||
+      (quote.value.amount_cents === cents.value && quote.value.below_minimum === true)))
   let preferredId: number | undefined
   let pending: AbortController | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -139,6 +143,11 @@ export function useInvoiceQuote(orders: () => Order[], copyText: (key: string, a
       const result = await invoicesAPI.preview(rows.map(row => row.id), request.signal,
         requested === maximum.value ? undefined : requested)
       if (request.signal.aborted) return
+      if ((result.minimum_amount_cents !== undefined && !validMinimumCents(result.minimum_amount_cents)) ||
+          (result.below_minimum !== undefined && typeof result.below_minimum !== 'boolean')) {
+        error.value = 'loadError'
+        return
+      }
       const byId = new Map(result.lines.map(row => [row.id, row]))
       if (!rows.length || byId.size !== rows.length || result.lines.length !== rows.length ||
           result.amount_cents !== requested || (result.max_amount_cents ?? result.amount_cents) !== maximum.value ||
@@ -196,6 +205,6 @@ export function useInvoiceQuote(orders: () => Order[], copyText: (key: string, a
 
   return {
     quote, loading, error, changed, email, buyer, selected, categories, items, rates, chooseBuyer, select,
-    customItem, amount, cents, maximum, validation, current, edit, useAll, formatAmount, start, load, cancel
+    customItem, amount, cents, maximum, validation, current, belowMinimum, edit, useAll, formatAmount, start, load, cancel
   }
 }
