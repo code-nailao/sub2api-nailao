@@ -1,5 +1,11 @@
-/* Reserve the viewport gutter through filtering, empty states and dialog scroll locks. */
-html:has(.invoice-workspace) { scrollbar-gutter: stable; }
+/* Chromium drops the stable gutter on short panels with a custom WebKit
+   scrollbar. Use the native thin viewport scrollbar only on invoice pages. */
+html:has(.invoice-workspace) {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+/* ConsoleSearch supplies its own measured padding while the document is locked. */
+html:has(.invoice-workspace):has(.nav-search[open]) { scrollbar-gutter: auto; }
 .invoice-workspace {
   container: invoices / inline-size;
   max-width: 1120px;

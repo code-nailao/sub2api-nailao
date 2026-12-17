@@ -4,7 +4,7 @@ import type { Invoice, InvoiceTerms } from '@/api/invoices'
 import { feeCents, useInvoiceTermsText } from './invoiceTermsText'
 import { money } from './useInvoicePage'
 
-const props = defineProps<{ terms: InvoiceTerms, status: Invoice['status'] }>()
+const props = defineProps<{ terms: InvoiceTerms, status: Invoice['status'], admin?: boolean }>()
 const { termsText, taxRate, feeLabel, sellerName } = useInvoiceTermsText()
 const fee = computed(() => feeCents(props.terms))
 </script>
@@ -17,8 +17,10 @@ const fee = computed(() => feeCents(props.terms))
       <span class="iv-tag">{{ termsText.category[terms.category] }}</span>
     </div>
     <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 [overflow-wrap:anywhere]">
-      <dt class="text-muted">{{ termsText.seller }}</dt>
-      <dd>{{ sellerName(terms.seller) }}</dd>
+      <template v-if="admin && terms.seller">
+        <dt class="text-muted">{{ termsText.seller }}</dt>
+        <dd>{{ sellerName(terms.seller) }}</dd>
+      </template>
       <dt class="text-muted">{{ termsText.item }}</dt>
       <dd>{{ terms.item }}</dd>
     </dl>

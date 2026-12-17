@@ -1,0 +1,35 @@
+.iv-admin-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.iv-admin-tabs {
+  justify-self: start;
+  border-radius: var(--su-panel-radius);
+  background: var(--ui-bg-elevated);
+}
+.iv-admin-tabs .tab {
+  padding: 4px 14px;
+  border-radius: var(--su-control-radius);
+  line-height: 20px;
+  color: var(--ui-text-muted);
+  text-align: center;
+  transition: color .16s, background-color .16s, box-shadow .16s;
+}
+.iv-admin-tabs .tab:hover, .iv-admin-tabs .tab-active { color: var(--ui-text-highlighted); }
+.iv-admin-tabs .tab-active { background: var(--ui-bg); }
+.iv-admin-tabs .tab:focus-visible { outline: 2px solid var(--ui-primary); }
+@container invoices (max-width: 480px) {
+  .iv-admin-head { flex-direction: column-reverse; align-items: stretch; gap: 12px; margin-bottom: 12px; }
+  .iv-admin-head > div { justify-content: flex-end; }
+  .iv-admin-head > div .btn { font-size: 13px; padding-inline: 10px; }
+  .iv-admin-tabs .tab { flex: 1; padding: 6px 2px; font-size: 13px; }
+  .iv-admin :deep(.iv-tools > div:first-child) { flex-basis: 100%; }
+  .iv-admin :deep(.iv-tools .iv-filter) { flex: 1; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iv-admin-tabs .tab { transition: none; }
+}

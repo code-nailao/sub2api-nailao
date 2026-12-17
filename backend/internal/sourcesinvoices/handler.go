@@ -49,6 +49,7 @@ func (h *Handler) Register(user, admin *gin.RouterGroup) {
 	if admin != nil {
 		g := admin.Group("/invoices")
 		g.GET("", h.handle(true, func(c *gin.Context, _ int64) (any, error) { return h.list(c, 0) }))
+		g.GET("/orders", h.handle(true, func(c *gin.Context, _ int64) (any, error) { return h.orders(c, 0) }))
 		g.GET("/policy", h.handle(true, h.getPolicy))
 		g.PUT("/policy", h.handle(true, h.putPolicy))
 		g.PATCH("/:id", h.handle(true, h.review))
@@ -107,6 +108,8 @@ func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 			response.ErrorWithDetails(c, http.StatusConflict, "开票设置已变更，请重新加载", "INVOICE_POLICY_CONFLICT", nil)
 		case err == errPreviewChanged:
 			response.ErrorWithDetails(c, http.StatusConflict, "订单、抬头或开票设置已变更，请重新预览", "INVOICE_PREVIEW_CHANGED", nil)
+		case err == errInvoiceAmount:
+			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_AMOUNT_INVALID", nil)
 		case err == errInput:
 			response.BadRequest(c, errInput.Error())
 		case err == errUnavailable || err == errReviewed:

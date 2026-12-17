@@ -14,10 +14,11 @@ import (
 
 // A quote is informational. No reservation or balance operation happens here.
 type invoiceTerms struct {
+	ShowTaxRate    bool   `json:"show_tax_rate,omitempty"`
 	FeeBPS         int    `json:"fee_bps"`
 	FeeCents       int64  `json:"fee_cents"`
 	RuleID         string `json:"rule_id,omitempty"`
-	Seller         string `json:"seller"`
+	Seller         string `json:"seller,omitempty"`
 	Item           string `json:"item"`
 	Category       string `json:"category"`
 	TaxBPS         *int   `json:"tax_bps"`
@@ -31,14 +32,20 @@ type quoteHeader struct {
 	PreviewRevision string `json:"preview_revision"`
 }
 type quoteLine struct {
-	ID        int64  `json:"id"`
-	Number    string `json:"order_no"`
-	PaidCents int64  `json:"paid_cents"`
+	ID             int64  `json:"id"`
+	Number         string `json:"order_no"`
+	PaidCents      int64  `json:"paid_cents"`
+	IssuedCents    int64  `json:"issued_cents"`
+	PendingCents   int64  `json:"pending_cents"`
+	RemainingCents int64  `json:"remaining_cents"`
+	AllocatedCents int64  `json:"allocated_cents"`
+	reservation    int64
 }
 type invoiceQuote struct {
 	RequestID      string         `json:"request_id"`
 	AvailableCents int64          `json:"available_cents"`
 	AmountCents    int64          `json:"amount_cents"`
+	MaxAmountCents int64          `json:"max_amount_cents"`
 	ProcessingDays int            `json:"processing_days"`
 	Options        []invoiceTerms `json:"options"`
 	Headers        []quoteHeader  `json:"headers"`
@@ -61,14 +68,6 @@ func priceTerms(gross int64, rule invoiceRule, days int) invoiceTerms {
 	fee := (gross/10000)*bps + (gross%10000*bps+5000)/10000
 	return invoiceTerms{FeeBPS: rule.FeeBPS, FeeCents: fee, Seller: rule.Seller, Item: rule.Item, Category: rule.Category,
 		TaxBPS: rule.TaxBPS, NetCents: net, TaxCents: gross - net, ProcessingDays: days}
-}
-
-func (items lines) quoteLines() []quoteLine {
-	out := make([]quoteLine, len(items.ids))
-	for i, id := range items.ids {
-		out[i] = quoteLine{id, items.numbers[i], items.cents[i]}
-	}
-	return out
 }
 
 // A site-controlled rule identifier may include private operator notes. Only an
@@ -95,7 +94,8 @@ func previewRevision(version string, items []quoteLine, buyer header) (string, e
 
 func (h *Handler) preview(c *gin.Context, uid int64) (any, error) {
 	var input struct {
-		OrderIDs []int64 `json:"order_ids"`
+		OrderIDs    []int64       `json:"order_ids"`
+		AmountCents invoiceAmount `json:"amount_cents,omitempty"`
 	}
 	if !decode(c, &input) {
 		return nil, errInput
@@ -114,6 +114,9 @@ func (h *Handler) preview(c *gin.Context, uid int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := items.allocate(input.AmountCents); err != nil {
+		return nil, err
+	}
 	policy, err := readInvoicePolicy(ctx, tx, false)
 	if err != nil {
 		return nil, err
@@ -130,11 +133,13 @@ func (h *Handler) preview(c *gin.Context, uid int64) (any, error) {
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	result := invoiceQuote{AvailableCents: available, RequestID: uuid.NewString(), AmountCents: items.total, Lines: items.quoteLines(), ProcessingDays: policy.ProcessingDays,
+	result := invoiceQuote{AvailableCents: available, RequestID: uuid.NewString(), AmountCents: items.total, MaxAmountCents: items.maximum, Lines: items.items, ProcessingDays: policy.ProcessingDays,
 		Options: make([]invoiceTerms, 0, len(policy.Rules)), Headers: make([]quoteHeader, 0, len(headers))}
 	for _, rule := range policy.Rules {
 		if rule.Enabled {
 			terms := priceTerms(items.total, rule, policy.ProcessingDays)
+			terms.ShowTaxRate = rule.ShowTaxRate
+			terms.Seller = "" // Routing is internal. Only the opaque rule reference leaves the service.
 			terms.RuleID = publicRuleID(policy.Revision, rule.ID)
 			result.Options = append(result.Options, terms)
 		}
@@ -161,7 +166,7 @@ func verifyApplication(ctx context.Context, tx *sql.Tx, items lines, buyer heade
 	if id, err := uuid.Parse(a.RequestID); err != nil || id == uuid.Nil || id.String() != a.RequestID {
 		return nil, errPreviewChanged
 	}
-	expected, err := previewRevision(policy.Revision+":"+a.RequestID, items.quoteLines(), buyer)
+	expected, err := previewRevision(policy.Revision+":"+a.RequestID, items.items, buyer)
 	if err != nil {
 		return nil, err
 	}

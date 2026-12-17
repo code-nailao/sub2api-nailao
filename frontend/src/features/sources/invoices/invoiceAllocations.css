@@ -1,0 +1,34 @@
+.iv-allocations { container: allocations / inline-size; }
+.iv-allocations ul {
+  max-height: min(18rem, 40dvh);
+  overflow-y: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.iv-allocations ul:focus-visible { outline: 2px solid var(--ui-primary); }
+.iv-allocations li + li { border-top: 1px solid var(--ui-border); }
+.allocation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  background: var(--ui-bg-muted);
+}
+.allocation-header strong { font-size: 14px; }
+.iv-allocations dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 10px;
+  padding: 10px 12px;
+}
+.iv-allocations dd { margin-top: 2px; }
+.iv-allocations dl > div:last-child { text-align: right; }
+.iv-allocations dl > div:last-child dd { color: var(--ui-text-highlighted); font-weight: 500; }
+
+@container allocations (max-width: 380px) {
+  .iv-allocations dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .iv-allocations dl > div:nth-child(even) { text-align: right; }
+}

@@ -26,7 +26,8 @@ export function validLabel(value: string, max: number) {
 
 export function duplicateRule(rules: InvoiceRule[], candidate: RuleDraft) {
   return rules.some(rule => rule.id !== candidate.id && rule.category === candidate.category &&
-    rule.seller === candidate.seller && rule.item.trim() === candidate.item.trim())
+    rule.seller === candidate.seller && rule.item.trim() === candidate.item.trim() &&
+    rule.tax_bps === candidate.tax_bps && (rule.fee_bps ?? 0) === (candidate.fee_bps ?? 0))
 }
 
 export function hasNormalRule(rules: InvoiceRule[]) {
@@ -36,6 +37,7 @@ export function hasNormalRule(rules: InvoiceRule[]) {
 function validRule(rule: InvoiceRule) {
   if (typeof rule?.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(rule.id) ||
     !validSeller(rule.seller) || !validLabel(rule.item, 60) || typeof rule.enabled !== 'boolean' ||
+    (rule.show_tax_rate !== undefined && typeof rule.show_tax_rate !== 'boolean') ||
     !validFeeBps(rule.fee_bps) || (rule.category !== 'normal' && rule.category !== 'special')) return false
   const rate = rule.tax_bps
   if (rate === null || rate === 0) return rule.category === 'normal'
@@ -49,4 +51,16 @@ export function validPolicy(policy: InvoicePolicy) {
     Array.isArray(policy.rules) && policy.rules.length <= MAX_RULES &&
     policy.rules.every(validRule) && new Set(policy.rules.map(rule => rule.id)).size === policy.rules.length &&
     !policy.rules.some(rule => duplicateRule(policy.rules, rule)) && hasNormalRule(policy.rules)
+}
+
+// Load only into an empty editor, never into live settings. Staff must check
+// the applicable invoice tax and issuer routing before explicitly saving.
+export const serviceItems = ['技术服务费', '软件服务费', '信息技术服务费', '技术咨询费', '软件开发费'] as const
+
+export function serviceInvoiceDraft(): InvoiceRule[] {
+  return serviceItems.flatMap((item, i) => [
+    { id: 'standard-' + i, item, category: 'normal', seller: 'default', tax_bps: 100, fee_bps: 500, enabled: true },
+    { id: 'special-' + i, item, category: 'special', seller: 'tech', tax_bps: 300, fee_bps: 600, enabled: true },
+    { id: 'special-alt-' + i, item, category: 'special', seller: 'tech', tax_bps: 300, fee_bps: 900, enabled: true }
+  ] as InvoiceRule[])
 }

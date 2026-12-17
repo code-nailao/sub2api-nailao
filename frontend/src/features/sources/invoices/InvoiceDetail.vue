@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { invoiceFileFormat, invoicesAPI, type Invoice } from '@/api/invoices'
 import Input from '@/components/common/Input.vue'
 import { useAppStore } from '@/stores/app'
 import { formatDateTimeToMinute } from '@/utils/format'
+import InvoiceAllocationList from './InvoiceAllocationList.vue'
 import InvoiceFiles from './InvoiceFiles.vue'
 import InvoiceTermsSummary from './InvoiceTermsSummary.vue'
 import { feeCents, useInvoiceTermsText } from './invoiceTermsText'
@@ -57,7 +58,8 @@ const fields = computed(() => {
   return [
     ['created', formatDateTimeToMinute(r.created_at, locale.value)], ['name', h.name], ['kind', copyText(h.kind)],
     ['tax', h.tax], ['address', h.address], ['phone', h.phone], ['bank', h.bank], ['account', h.account],
-    ['email', r.email?.trim() || termsText.value.noEmail], ['note', r.note], ['orderIds', r.order_ids.join(', ')],
+    ['email', r.email?.trim() || termsText.value.noEmail], ['note', r.note],
+    ['orderIds', r.lines?.length ? '' : r.order_ids.join(', ')],
     ['number', r.number], ['reason', r.reason]
   ].filter(([, value]) => value)
 })
@@ -66,6 +68,8 @@ function close() {
   if (!busy.value) emit('close', saveError.value === 'conflict')
 }
 
+// A teleported dialog otherwise outlives the cached list when navigating back to orders.
+onDeactivated(close)
 defineExpose({ close, busy })
 
 async function decide() {
@@ -118,13 +122,14 @@ async function decide() {
         </div>
       </div>
       <InvoiceFiles v-if="!admin && record.status === 'issued'" :invoice="record" :admin="false" />
-      <InvoiceTermsSummary v-if="record.terms" :terms="record.terms" :status="record.status" />
+      <InvoiceTermsSummary v-if="record.terms" :terms="record.terms" :status="record.status" :admin="admin" />
       <dl class="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-2 sm:gap-x-5">
         <template v-for="[key, value] in fields" :key="key">
           <dt class="text-muted [overflow-wrap:anywhere]">{{ copyText(key) }}</dt>
           <dd class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ value }}</dd>
         </template>
       </dl>
+      <InvoiceAllocationList v-if="record.lines?.length" :lines="record.lines" :status="record.status" />
       <form v-if="editable" id="invoice-decision" class="space-y-3 border-t border-default pt-4" @submit.prevent="decide">
         <label v-if="reject" class="block">
           <span class="input-label">{{ copyText('reason') }}</span>

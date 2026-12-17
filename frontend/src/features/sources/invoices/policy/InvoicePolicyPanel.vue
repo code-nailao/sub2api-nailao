@@ -9,7 +9,7 @@ import { extractApiErrorCode } from '@/utils/apiError'
 import { useInvoiceTermsText } from '../invoiceTermsText'
 import InvoiceRuleDialog from './InvoiceRuleDialog.vue'
 import { usePolicyI18n } from './messages'
-import { hasNormalRule, MAX_RULES, validFeeBps, validPolicy, validSeller, type RuleEditor } from './rules'
+import { hasNormalRule, MAX_RULES, serviceInvoiceDraft, validFeeBps, validPolicy, validSeller, type RuleEditor } from './rules'
 
 const emit = defineEmits<{ loaded: [policy: InvoicePolicy] }>()
 const { t: copyText } = usePolicyI18n()
@@ -99,6 +99,12 @@ async function save() {
   }
 }
 
+function addServiceDraft() {
+  if (!saved.value || saved.value.rules.length || rules.value.length || locked.value) return
+  rules.value = serviceInvoiceDraft()
+  if (days.value === '0') days.value = '3'
+}
+
 function applyRule(rule: InvoiceRule) {
   if (!editor.value || locked.value || !validSeller(rule.seller) || !validFeeBps(rule.fee_bps)) return
   if (editor.value.mode === 'edit') {
@@ -117,7 +123,13 @@ function removeRule() {
 }
 
 function ruleLabel(rule: InvoiceRule) {
-  return [sellerName(rule.seller), rule.item, copyText(rule.category)].join(' · ')
+  const parts = [sellerName(rule.seller), rule.item, copyText(rule.category)]
+  if (rules.value.some(other => other.id !== rule.id && other.seller === rule.seller &&
+    other.item === rule.item && other.category === rule.category)) {
+    parts.push(rule.tax_bps === null ? copyText('exempt') : copyText('tax') + ' ' + rule.tax_bps / 100 + '%',
+      copyText('fee') + ' ' + (rule.fee_bps ?? 0) / 100 + '%')
+  }
+  return parts.join(' · ')
 }
 
 function actionLabel(action: string, rule: InvoiceRule) {
@@ -200,8 +212,13 @@ onMounted(load)
         <Icon name="document" size="lg" class="mb-1 text-muted" aria-hidden="true" />
         <p class="font-medium text-highlighted">{{ copyText('empty') }}</p>
         <p class="text-[13px] text-muted">{{ copyText(saved.rules.length ? 'restore' : 'fallback') }}</p>
+        <button v-if="!saved.rules.length" type="button" class="btn btn-secondary mt-2" data-service-draft
+          :disabled="locked" @click="addServiceDraft">{{ copyText('serviceDraft') }}</button>
       </div>
 
+      <p v-if="!saved.rules.length && rules.length" class="border-t border-default px-4 py-3 text-[13px] text-muted sm:px-5">
+        {{ copyText('verifyDraft') }}
+      </p>
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-default px-4 py-4 sm:px-5">
         <div>
           <label for="invoice-days" class="font-medium text-highlighted">{{ copyText('days') }}</label>
