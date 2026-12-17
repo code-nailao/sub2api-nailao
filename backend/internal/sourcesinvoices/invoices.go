@@ -108,6 +108,7 @@ const invoicePage = `WITH matches AS (
             'item', i.terms->'item', 'category', i.terms->'category', 'tax_bps', i.terms->'tax_bps',
             'net_cents', i.terms->'net_cents', 'tax_cents', i.terms->'tax_cents',
             'fee_bps', COALESCE(i.terms->'fee_bps','0'::jsonb),'fee_cents', i.fee_cents,
+            'fee_refunded', i.status='rejected' AND i.fee_cents>0 AND i.fee_refund_id IS NOT NULL,
             'processing_days', i.terms->'processing_days') END AS terms,
         ARRAY(SELECT order_id FROM sources_invoice_orders WHERE invoice_id=i.id ORDER BY order_id) AS order_ids,
         i.status,i.email,i.note,i.reason,i.number,i.created_at,

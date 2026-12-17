@@ -10,6 +10,7 @@ const zh = {
   feeRate: '开票费率', feeCharged: '已扣开票费', feeRefunded: '已退回开票费',
   chargedNote: '开票费已从账户余额单独扣除。开票金额仍为含税实收总额。',
   refundedNote: '开票费已全额退回账户余额。含税实收总额不变。',
+  feeUnconfirmed: '开票费退款待核实', refundUnknown: '暂未确认退款，请核对余额明细并联系管理员。',
   rejectFee: (total: string, fee: string) =>
     `原开票金额为 ${total}（含税）。驳回后，仅将已扣的开票费 ${fee} 全额退回用户账户余额。`,
   noEmail: '未填写',
@@ -25,6 +26,7 @@ const en: typeof zh = {
   feeRate: 'Fee rate', feeCharged: 'Fee charged', feeRefunded: 'Fee refunded',
   chargedNote: 'The invoicing fee was deducted separately from the account balance. The invoice still covers the full payment including tax.',
   refundedNote: 'The invoicing fee was returned in full to the account balance. The payment including tax is unchanged.',
+  feeUnconfirmed: 'Refund unconfirmed', refundUnknown: 'Check your balance history and contact support to verify the refund.',
   rejectFee: (total, fee) =>
     `The original invoice total is ${total} including tax. Rejection returns only the ${fee} invoicing fee to the user’s account balance.`,
   noEmail: 'Not provided',
@@ -44,8 +46,9 @@ export function useInvoiceTermsText() {
   function taxRate(bps: InvoiceTerms['tax_bps']) {
     return bps === null ? termsText.value.exempt : `${bps / 100}%`
   }
-  function feeLabel(status: Invoice['status']) {
-    return status === 'rejected' ? termsText.value.feeRefunded : termsText.value.feeCharged
+  function feeLabel(status: Invoice['status'], terms: Invoice['terms']) {
+    if (status !== 'rejected') return termsText.value.feeCharged
+    return terms?.fee_refunded ? termsText.value.feeRefunded : termsText.value.feeUnconfirmed
   }
   function sellerName(kind: string) {
     const cn = locale.value.startsWith('zh')

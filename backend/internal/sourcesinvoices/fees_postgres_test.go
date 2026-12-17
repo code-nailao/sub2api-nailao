@@ -95,6 +95,20 @@ func TestInvoiceBalanceLifecycle(t *testing.T) {
 	call(t, admin, "PATCH", url, reject, 200, nil)
 	call(t, admin, "PATCH", url, reject, 409, nil)
 	assertBalanceHistory(t, db, "-1.54000001", 1, 1)
+	var history struct {
+		Items []struct {
+			Terms struct {
+				Refunded bool `json:"fee_refunded"`
+			}
+		}
+	}
+	call(t, user, "GET", "/invoices", nil, 200, &history)
+	require.Len(t, history.Items, 1)
+	require.True(t, history.Items[0].Terms.Refunded)
+	// A legacy reviewer can reject a request without recording a fee return.
+	execSQL(t, db, "UPDATE sources_invoices SET fee_refund_id=NULL WHERE status='rejected'")
+	call(t, user, "GET", "/invoices", nil, 200, &history)
+	require.False(t, history.Items[0].Terms.Refunded)
 	require.Equal(t, int32(2), cache.balance.Load())
 	require.Equal(t, int32(2), cache.auth.Load())
 	var released int

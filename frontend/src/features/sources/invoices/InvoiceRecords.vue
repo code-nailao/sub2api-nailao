@@ -109,7 +109,7 @@ function close(reload: boolean) {
           <td class="iv-right">
             <strong>{{ money(row.amount_cents) }}</strong>
             <small v-if="feeCents(row.terms)" class="iv-record-fee">
-              {{ feeLabel(row.status) }} {{ money(feeCents(row.terms)) }}
+              {{ feeLabel(row.status, row.terms) }} {{ money(feeCents(row.terms)) }}
             </small>
           </td>
           <td><span class="iv-state" :class="'iv-' + row.status">{{ copyText(row.status) }}</span></td>

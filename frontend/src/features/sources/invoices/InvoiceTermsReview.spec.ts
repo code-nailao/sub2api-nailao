@@ -58,7 +58,7 @@ describe('Invoice terms in history and review', () => {
     ['rejected', 'zh', '已退回开票费', '全额退回账户余额'],
     ['rejected', 'en', 'Fee refunded', 'returned in full to the account balance']
   ] as const)('keeps the saved fee separate from the gross total and tax for %s (%s)', async (status, locale, label, note) => {
-    await open({ ...(status === 'issued' ? issued : pending), status, terms: withFee }, false, locale)
+    await open({ ...(status === 'issued' ? issued : pending), status, terms: { ...withFee, fee_refunded: status === 'rejected' } }, false, locale)
     expect(wrapper.get('tbody').text()).toContain(locale === 'zh' ? '税率 6%' : 'Tax rate 6%')
     expect(wrapper.get('tbody .iv-right strong').text()).toBe(money(pending.amount_cents))
     expect(wrapper.get('tbody .iv-record-fee').text()).toBe(`${label} ${money(withFee.fee_cents)}`)
@@ -70,6 +70,13 @@ describe('Invoice terms in history and review', () => {
       money(terms.net_cents), '6%', money(terms.tax_cents), money(withFee.fee_cents), '2.35%'
     ])
     expect(wrapper.find('#invoice-decision').exists()).toBe(false)
+  })
+
+  it.each([false, undefined])('does not infer a refund from a rejected status without a receipt (%s)', async receipt => {
+    await open({ ...pending, status: 'rejected', terms: { ...withFee, fee_refunded: receipt } }, false)
+    expect(wrapper.get('tbody .iv-record-fee').text()).toContain('开票费退款待核实')
+    expect(wrapper.getComponent(InvoiceTermsSummary).text()).toContain('暂未确认退款')
+    expect(wrapper.text()).not.toContain('已退回开票费')
   })
 
   it.each([undefined, 0, -1])('never infers a charge or refund from a rate alone (fee=%s)', async cents => {

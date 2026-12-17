@@ -60,6 +60,7 @@ export interface InvoiceTerms extends Omit<InvoiceRule, 'id' | 'enabled' | 'sell
   rule_id?: string
   processing_days: number
   fee_cents?: number
+  fee_refunded?: boolean
   net_cents: number
   tax_cents: number
 }

@@ -13960,8 +13960,8 @@
         "sources_invoices",
         "sources_invoice_options"
       ],
-      "sha256": "9a2a5a94bdcfdf0ff8333643cbf9b081c1ffb0c2f86f87f17434359ac38ec582",
-      "reason": "Console invoices: reserve eligible orders and record offline review decisions atomically. Return only active attachment metadata, filter by exact request ID and share the offline issue transaction. Confirm the current quote and atomically record optional email, request terms, fees and one-time refunds."
+      "sha256": "30ff4260183e45725d7ca744c8ccf790a8cd73aeda989e91f61545d932f98d9b",
+      "reason": "Console invoices: reserve eligible orders and record offline review decisions atomically. Return only active attachment metadata, filter by exact request ID and share the offline issue transaction. Confirm the current quote and atomically record optional email, request terms, fees and one-time refunds. Expose refund confirmation only when a refund reference exists."
     },
     {
       "path": "backend/internal/sourcesinvoices/orders.go",
@@ -14061,8 +14061,8 @@
         "sources_invoices",
         "sources_invoice_options"
       ],
-      "sha256": "fb3174bfddcb21eb8a5f018dc047c2de7fdf9e0628273ccd258fb3606351a98b",
-      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests."
+      "sha256": "3e2a672549effd5c3ac945fb59010f8f13025d755f759169654a50ed29b787cf",
+      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests. Represent confirmed fee returns separately from review decisions."
     },
     {
       "path": "frontend/src/api/tickets.ts",
@@ -14157,8 +14157,8 @@
         "sources_support_modes",
         "sources_invoice_options"
       ],
-      "sha256": "d8c3caf5beee96fd064bec7c6fc4ad05979d8590a84a983cee073930d6380bdb",
-      "reason": "Console invoices: review application history and record administrative decisions. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Review and update attached originals and open the exact invoice linked by a notification. Use the shared invoice detail and refresh an open administrative list only after a review or conflict. Refresh access when a selected invoice becomes unavailable. Show the selected invoice category, tax treatment and charged or returned fee without changing the gross value."
+      "sha256": "142a89dafd35b56b6422c3afdd565f644d0833be4406df90c3a824b295dbccae",
+      "reason": "Console invoices: review application history and record administrative decisions. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Review and update attached originals and open the exact invoice linked by a notification. Use the shared invoice detail and refresh an open administrative list only after a review or conflict. Refresh access when a selected invoice becomes unavailable. Show the selected invoice category, tax treatment and charged or returned fee without changing the gross value. Communicate unresolved invoice fee returns in history."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicesView.spec.ts",
@@ -14938,8 +14938,8 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "09ad2a9759d8bd736cdb1a5e6c01124939ecde8418192892ca3744cae5c883da",
-      "reason": "Exercise debit, refund, concurrency, rollback, replay protection and cache invalidation."
+      "sha256": "151b73a435a5b759234f176eeb877797c0896fda4d5770c352a977534aa6cfc0",
+      "reason": "Exercise debit, refund, concurrency, rollback, replay protection and cache invalidation. Differentiate confirmed refunds from rejected requests missing transaction evidence."
     },
     {
       "path": "backend/internal/sourcesinvoices/policy.go",
@@ -15018,16 +15018,16 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "81f2c33b1eaf5c63c25ad8509db0c02c84c5264f12858a4d8d302751b83d395b",
-      "reason": "Verify historical, fee, confirmation, rejection, attachment and translation behavior."
+      "sha256": "1eec60e410e39aff0c28276067155b87c9f45ceaf952dbd63ab99489e172a4bb",
+      "reason": "Verify historical, fee, confirmation, rejection, attachment and translation behavior. Test missing and confirmed fee refund references in both views."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceTermsSummary.vue",
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "74a4d685cd85e94323aa63027794cf8062001babb56def73133f366210dfbf7f",
-      "reason": "Display the requested issuer type, service, net, VAT, service charge and processing time."
+      "sha256": "67642b8adb5681f64ffab3acae884285ce97b136063377575058ef53e21bb52d",
+      "reason": "Display the requested issuer type, service, net, VAT, service charge and processing time. Show pending verification if a rejection lacks evidence of refund."
     },
     {
       "path": "frontend/src/features/sources/invoices/estimate/InvoiceEstimate.spec.ts",
@@ -15074,8 +15074,8 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "b4d82b173a206dfe02931b0c61eb848840c9451e4aad26f2834db1e3e1cc2260",
-      "reason": "Localize issuer categories, snapshot fields and fee status without reflecting private names."
+      "sha256": "17203617bf266c1b3d85281dafe93c4a40307ff2823ddb2c6742811f10d79cf4",
+      "reason": "Localize issuer categories, snapshot fields and fee status without reflecting private names. Localize the fee verification state."
     },
     {
       "path": "frontend/src/features/sources/invoices/policy/InvoicePolicyPanel.spec.ts",
@@ -15124,6 +15124,38 @@
       ],
       "sha256": "83229513164ee9ca39083ffff25431e74902ec5d7100af4fe2f630159533f670",
       "reason": "Preserve selections across revisions, guard stale eligibility and discard late preview responses."
+    },
+    {
+      "path": "backend/internal/repository/user_repo.go",
+      "reason": "Check for open paid invoices inside the user deletion transaction.",
+      "features": [
+        "sources_invoice_options"
+      ],
+      "sha256": "dcc10afe8d2b51cddf2ad20672726b95b1771801eece3cb80072e1a4df922d39"
+    },
+    {
+      "path": "backend/internal/repository/sources_user_invoice_delete.go",
+      "reason": "Serialize account deletion and invoice debits so unsettled applications can still be refunded.",
+      "features": [
+        "sources_invoice_options"
+      ],
+      "sha256": "b88b1cb70faa39161e4cf11db94b2881a4fa512541d98b7a5bce3ee825b57d1b"
+    },
+    {
+      "path": "backend/internal/repository/sources_user_invoice_delete_integration_test.go",
+      "reason": "Exercise the deletion race and rollback of credential removal with an isolated database.",
+      "features": [
+        "sources_invoice_options"
+      ],
+      "sha256": "6d9afc36fd2ce36b3c529c5a698dc53b8a716cad50e3f093013317a2a39011dd"
+    },
+    {
+      "path": "backend/internal/repository/sources_user_invoice_delete_test.go",
+      "reason": "Verify deletion compatibility and reject only unsettled fee-bearing applications.",
+      "features": [
+        "sources_invoice_options"
+      ],
+      "sha256": "c8d923bd68a20748de845d6e1712120ef6c433abe41609958c69057b56b1afa6"
     }
   ],
   "scope": [

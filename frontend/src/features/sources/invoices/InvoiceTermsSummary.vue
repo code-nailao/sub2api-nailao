@@ -39,7 +39,7 @@ const fee = computed(() => feeCents(props.terms))
     <div v-if="fee" class="space-y-1 border-t border-default pt-2 text-xs text-muted [overflow-wrap:anywhere]">
       <dl class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div class="flex flex-wrap items-baseline gap-x-2">
-          <dt>{{ feeLabel(status) }}</dt>
+          <dt>{{ feeLabel(status, terms) }}</dt>
           <dd class="text-sm font-medium tabular-nums text-highlighted">{{ money(fee) }}</dd>
         </div>
         <div v-if="terms.fee_bps && terms.fee_bps > 0" class="flex items-baseline gap-2">
@@ -47,7 +47,7 @@ const fee = computed(() => feeCents(props.terms))
           <dd class="tabular-nums">{{ terms.fee_bps / 100 }}%</dd>
         </div>
       </dl>
-      <p class="leading-5">{{ status === 'rejected' ? termsText.refundedNote : termsText.chargedNote }}</p>
+      <p class="leading-5">{{ status !== 'rejected' ? termsText.chargedNote : terms.fee_refunded ? termsText.refundedNote : termsText.refundUnknown }}</p>
     </div>
     <p v-if="terms.processing_days > 0" class="text-xs leading-5 text-muted">
       {{ termsText.estimate(terms.processing_days) }}
