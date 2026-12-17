@@ -53,6 +53,20 @@ vi.mock('@/api/auth', () => ({
 }))
 
 describe('路由滚动位置', () => {
+  it('开票设置切换页签保留滚动位置，跨页面与历史导航仍按原规则处理', async () => {
+    const { default: router } = await import('@/router')
+    const scroll = router.options.scrollBehavior!
+    const settings = router.resolve('/admin/orders/invoices/settings')
+    const estimate = router.resolve('/admin/orders/invoices/settings?tab=estimate')
+    const list = router.resolve('/admin/orders/invoices')
+    expect(scroll(settings, estimate, null)).toBe(false)
+    expect(scroll(estimate, settings, null)).toBe(false)
+    expect(scroll(estimate, estimate, null)).toBe(false)
+    expect(scroll(estimate, list, null)).toEqual({ top: 0, behavior: 'instant' })
+    expect(scroll(list, settings, null)).toEqual({ top: 0, behavior: 'instant' })
+    expect(scroll(settings, estimate, { left: 0, top: 20 })).toEqual({ left: 0, top: 20, behavior: 'instant' })
+  })
+
   it('站内跳转立即回顶，前进后退立即恢复历史坐标', async () => {
     const { default: router } = await import('@/router')
     const scroll = router.options.scrollBehavior!

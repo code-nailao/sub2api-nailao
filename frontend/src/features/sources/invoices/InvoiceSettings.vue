@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -12,6 +12,21 @@ import './invoices.css'
 const { t: copyText } = useInvoiceI18n()
 const route = useRoute()
 const estimating = computed(() => route.query.tab === 'estimate')
+const workspace = useTemplateRef<HTMLElement>('workspace')
+const minHeight = shallowRef<string>()
+// Before hiding the long panel, keep just enough space for the current scroll
+// offset. Otherwise the browser clamps it to zero when the new panel is short.
+watch(estimating, () => {
+  const panel = workspace.value
+  const top = panel?.getBoundingClientRect().top
+  if (!panel?.parentElement || !window.scrollY || top === undefined || top < 0) {
+    minHeight.value = undefined
+    return
+  }
+  const bottom = parseFloat(getComputedStyle(panel.parentElement).paddingBottom) || 0
+  minHeight.value = `calc(100dvh - ${top + bottom}px)`
+})
+
 const rules = shallowRef<InvoiceRule[]>([])
 function updateAvailableRules(policy: InvoicePolicy) {
   rules.value = policy.rules.filter(rule => rule.enabled)
@@ -20,7 +35,7 @@ function updateAvailableRules(policy: InvoicePolicy) {
 
 <template>
   <AppLayout>
-    <div class="invoice-workspace">
+    <div ref="workspace" class="invoice-workspace" :style="{ minHeight }">
       <div class="iv-nav flex-wrap">
         <nav class="flex gap-5" :aria-label="copyText('settings')">
           <RouterLink replace :to="{ path: route.path }" :class="{ active: !estimating }"

@@ -6937,10 +6937,11 @@
         "account_wallet_overview",
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_invoice_options"
       ],
-      "sha256": "04166550a33a0042a851de571018b96f5803aa1f3d142cfa66166227689afe52",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there. Uses immediate route positioning for new pages and saved history coordinates, independently of document smooth scrolling. Assemble the router with existing history restoration and registration of the extracted navigation lifecycle."
+      "sha256": "54893725a957440bdf0f6c34a941ae43fa4b6992f8370e8efdec9751e3f77f6a",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also routes the read-only upstream balance overview page and redirects the legacy balance route there. Uses immediate route positioning for new pages and saved history coordinates, independently of document smooth scrolling. Assemble the router with existing history restoration and registration of the extracted navigation lifecycle. Preserve the scroll offset within invoice settings while keeping saved browser positions and cross-page resets."
     },
     {
       "path": "frontend/src/stores/__tests__/auth.spec.ts",
@@ -10298,10 +10299,11 @@
       "features": [
         "user_console_navigation_and_keys",
         "admin_console_navigation",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "sources_invoice_options"
       ],
-      "sha256": "5c188d966774f4b838eb08c0820e7f81eb8054aac1706d7b767fb496225d3b76",
-      "reason": "Exercises the actual router scroll policy for navigation and history restoration. Exercise redirects, role and mode checks using the routing modules."
+      "sha256": "911fc94a5e1d5658bcbc3d9af335bdca92693966b8a4391ce64e1bca09038a3e",
+      "reason": "Exercises the actual router scroll policy for navigation and history restoration. Exercise redirects, role and mode checks using the routing modules. Check invoice settings tab switches, repeated clicks, history offsets and cross-page navigation."
     },
     {
       "path": "frontend/src/views/admin/__tests__/UsageView.spec.ts",
@@ -14203,10 +14205,11 @@
     {
       "path": "frontend/src/features/sources/invoices/invoices.css",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "sources_invoice_options"
       ],
-      "sha256": "4a9d207ae26d7bdbe14556742079c5ede224c11cd3defca4536ae8fd3a3eb70a",
-      "reason": "Console invoices: keep selection totals, tables and mobile controls stable. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Provide responsive attachment rows, drop targets and action states. Fit the full-width address and paired contact fields to desktop and mobile invoice dialogs."
+      "sha256": "c3396be0b958315558ec87619d588a2422e5099d4a9030d083cd9f03d327bd24",
+      "reason": "Console invoices: keep selection totals, tables and mobile controls stable. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Provide responsive attachment rows, drop targets and action states. Fit the full-width address and paired contact fields to desktop and mobile invoice dialogs. Keep the invoice viewport width stable with native thin scrollbars and defer to search padding while search is open."
     },
     {
       "path": "frontend/src/features/sources/invoices/messages.ts",
@@ -15034,8 +15037,8 @@
       "features": [
         "sources_invoice_options"
       ],
-      "sha256": "79aa926552cca3cc7a740f995c9a3ac2a8921f8cd5b0897433ce58e8fad7c8ee",
-      "reason": "Keep the administrator rule editor and non-posting fee calculator independently mounted."
+      "sha256": "ad3b7200158e2aa4f6e42bfc4570670950b3f035d5a5b2ca602d0f21b28953b4",
+      "reason": "Keep the administrator rule editor and non-posting fee calculator independently mounted. Reserve the currently visible settings area when a shorter tab would clamp the document scroll offset."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceTermsReview.spec.ts",
@@ -15366,6 +15369,14 @@
       ],
       "reason": "Localize selection totals, remaining principal and gifted-credit guidance.",
       "sha256": "d6ba333dc314542c087740ec76cd1213ff6d87a6e8ccb374cf8397ad34888330"
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceSettings.spec.ts",
+      "features": [
+        "sources_invoice_options"
+      ],
+      "reason": "Verify tab switches preserve the visible area, rule edits and draft estimates without a second policy read.",
+      "sha256": "51c45f538c1005b8d2bac4daae8805ded2a363db1f082529cdd8111737ecb34b"
     }
   ],
   "scope": [

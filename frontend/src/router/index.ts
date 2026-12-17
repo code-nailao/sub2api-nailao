@@ -6,7 +6,9 @@ import { routes } from './records'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior(_to, _from, savedPosition) {
+  scrollBehavior(to, from, savedPosition) {
+    // Changing the invoice settings tab keeps the existing page and its forms.
+    if (!savedPosition && to.name === 'AdminInvoiceSettings' && from.name === to.name) return false
     // Do not inherit the document's smooth scrolling across page changes.
     return { ...(savedPosition ?? { top: 0 }), behavior: 'instant' }
   }
