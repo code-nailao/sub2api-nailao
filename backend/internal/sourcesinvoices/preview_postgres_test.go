@@ -10,6 +10,39 @@ import (
 	"testing"
 )
 
+func TestInvoicePolicyRateDisplayAndMultipleRates(t *testing.T) {
+	db := postgres(t)
+	seed(t, db)
+	h := New(db)
+	admin := routes(h, 3, domain.RoleAdmin)
+	user := routes(h, 1, domain.RoleUser)
+	rule := invoiceRule{ID: "basic", Seller: "default", Item: "示例", Category: "normal", TaxBPS: new(100), FeeBPS: 500, Enabled: true}
+	p := invoicePolicy{Revision: "initial", Rules: []invoiceRule{rule}}
+	preview := func() invoiceQuote {
+		t.Helper()
+		var q invoiceQuote
+		call(t, user, "POST", "/invoices/preview", map[string]any{"order_ids": []int64{1}}, 200, &q)
+		return q
+	}
+	call(t, admin, "PUT", policyPath, p, 200, &p)
+	before := preview()
+	require.Len(t, before.Options, 1)
+	require.False(t, before.Options[0].ShowTaxRate)
+	p.Rules[0].ShowTaxRate = true
+	call(t, admin, "PUT", policyPath, p, 200, &p)
+	after := preview()
+	require.True(t, after.Options[0].ShowTaxRate)
+	require.Equal(t, before.Options[0].FeeCents, after.Options[0].FeeCents)
+	require.Equal(t, before.Options[0].TaxCents, after.Options[0].TaxCents)
+	rule.ID, rule.FeeBPS = "another", 600
+	p.Rules = append(p.Rules, rule)
+	call(t, admin, "PUT", policyPath, p, 200, &p)
+	q := preview()
+	require.Len(t, q.Options, 2)
+	require.NotEqual(t, q.Options[0].RuleID, q.Options[1].RuleID)
+	require.NotEqual(t, q.Options[0].FeeCents, q.Options[1].FeeCents)
+}
+
 func TestPreviewCapturesOnlyCurrentReviewedTerms(t *testing.T) {
 	db := postgres(t)
 	seed(t, db)
@@ -39,6 +72,10 @@ func TestPreviewCapturesOnlyCurrentReviewedTerms(t *testing.T) {
 	require.Len(t, q.Lines, 3)
 	require.Len(t, q.Headers, 2)
 	require.Len(t, q.Options, 2)
+	for _, option := range q.Options {
+		require.Empty(t, option.Seller)
+	}
+	require.NotContains(t, request(user, "POST", previewURL, input).Body.String(), `"seller"`)
 	require.Nil(t, q.Options[0].TaxBPS)
 	require.Equal(t, int64(719+500+301), q.AmountCents)
 	require.Equal(t, int64(1434), q.Options[1].NetCents)
@@ -120,6 +157,10 @@ func TestPreviewCapturesOnlyCurrentReviewedTerms(t *testing.T) {
 		reply := request(endpoint.router, "GET", endpoint.path, nil)
 		require.Equal(t, http.StatusOK, reply.Code)
 		require.NotContains(t, reply.Body.String(), "INTERNAL_")
-		require.Contains(t, reply.Body.String(), "other")
+		if endpoint.path == "/admin/invoices" {
+			require.Contains(t, reply.Body.String(), `"seller":"other"`)
+		} else {
+			require.NotContains(t, reply.Body.String(), `"seller"`)
+		}
 	}
 }

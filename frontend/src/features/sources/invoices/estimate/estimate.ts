@@ -22,6 +22,10 @@ function roundCents(cents: number, multiplier: number, divisor: number) {
   return Number((product + BigInt(divisor) / 2n) / BigInt(divisor))
 }
 
+export function estimateFeeCents(cents: number, bps: number) {
+  return roundCents(cents, bps, basis)
+}
+
 export type EstimateInput = {
   balance: string
   serviceRate: string
@@ -56,7 +60,7 @@ export function estimateInvoice(input: EstimateInput) {
   const tax = paid !== undefined && net !== undefined ? paid - net : undefined
 
   const fee = paid !== undefined && serviceBps !== undefined
-    ? roundCents(paid, serviceBps, basis) : undefined
+    ? estimateFeeCents(paid, serviceBps) : undefined
   const remaining = balance !== undefined && fee !== undefined ? balance - fee : undefined
   const shortfall = remaining !== undefined && remaining < 0 ? -remaining : 0
 

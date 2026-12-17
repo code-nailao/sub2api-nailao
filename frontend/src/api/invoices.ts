@@ -19,11 +19,29 @@ export interface Order {
   id: number
   order_no: string
   paid_cents: number
+  issued_cents?: number
+  pending_cents?: number
+  remaining_cents?: number
   bonus: number // CNY-equivalent credit, already excluded from paid_cents
   currency: string
   eligible: boolean
   reason: '' | 'unavailable' | 'refund' | 'unpaid' | 'occupied' | 'issued' | 'currency'
   created_at: string
+}
+
+export interface AdminInvoiceOrder extends Order {
+  user_id: number
+  user_email: string
+}
+
+export interface InvoiceAllocation {
+  id: number
+  order_no: string
+  paid_cents: number
+  allocated_cents: number
+  issued_cents: number
+  pending_cents: number
+  remaining_cents: number
 }
 
 export const invoiceFormats = ['pdf', 'ofd', 'xml'] as const
@@ -45,6 +63,7 @@ export interface InvoiceRule {
   category: InvoiceCategory
   // Integer basis points. Exemption (null) is distinct from a zero rate.
   tax_bps: number | null
+  show_tax_rate?: boolean
   fee_bps?: number
   enabled: boolean
 }
@@ -56,7 +75,7 @@ export interface InvoicePolicy {
 }
 
 export interface InvoiceTerms extends Omit<InvoiceRule, 'id' | 'enabled' | 'seller'> {
-  seller: InvoiceRule['seller'] | 'other'
+  seller?: InvoiceRule['seller'] | 'other'
   rule_id?: string
   processing_days: number
   fee_cents?: number
@@ -69,10 +88,11 @@ export interface InvoiceQuote {
   available_cents: number
   request_id: string
   amount_cents: number
+  max_amount_cents?: number
   processing_days: number
   options: Array<InvoiceTerms & { rule_id: string }>
   headers: (Header & { preview_revision: string })[]
-  lines: { id: number, order_no: string, paid_cents: number }[]
+  lines: (Pick<InvoiceAllocation, 'id' | 'order_no' | 'paid_cents'> & Partial<InvoiceAllocation>)[]
 }
 
 export interface Invoice {
@@ -82,6 +102,7 @@ export interface Invoice {
   header: Header
   amount_cents: number
   order_ids: number[]
+  lines?: InvoiceAllocation[]
   status: 'pending' | 'issued' | 'rejected'
   email: string
   note: string
@@ -103,6 +124,7 @@ export interface Page<T> {
 
 type Application = Pick<Invoice, 'order_ids' | 'email' | 'note'> & {
   header_id: number
+  amount_cents?: number
   preview_revision: string
   request_id: string
   confirmed_fee?: boolean
@@ -189,6 +211,10 @@ export const invoicesAPI = {
     const { data } = await apiClient.get<Page<Order>>('/invoices/orders', { params })
     return data
   },
+  async adminOrders(params: PageQuery & { eligible?: boolean }) {
+    const { data } = await apiClient.get<Page<AdminInvoiceOrder>>('/admin/invoices/orders', { params })
+    return data
+  },
   async policy() {
     const { data } = await apiClient.get<InvoicePolicy>('/admin/invoices/policy')
     return data
@@ -197,8 +223,10 @@ export const invoicesAPI = {
     const { data } = await apiClient.put<InvoicePolicy>('/admin/invoices/policy', policy, writeOnce)
     return data
   },
-  async preview(orderIDs: number[], signal: AbortSignal) {
-    const { data } = await apiClient.post<InvoiceQuote>('/invoices/preview', { order_ids: orderIDs }, { signal })
+  async preview(orderIDs: number[], signal: AbortSignal, amountCents?: number) {
+    const { data } = await apiClient.post<InvoiceQuote>('/invoices/preview', {
+      order_ids: orderIDs, ...(amountCents === undefined ? {} : { amount_cents: amountCents })
+    }, { signal })
     return data
   },
   async apply(application: Application) {

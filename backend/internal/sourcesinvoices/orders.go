@@ -21,12 +21,36 @@ var receiptNetworks = func() string {
 	return string(data)
 }()
 
+// All queries use $1 for the authenticated owner (zero only for admins) and
+// $2 for receipt networks. Keep the source keys and search labels identical
+// for the lightweight page, eligibility filtering and selected-order reads.
+const orderCatalog = `payment_catalog AS NOT MATERIALIZED (
+    SELECT p.*,p.out_trade_no AS invoice_no FROM payment_orders p
+    WHERE p.id>0 AND ($1::bigint=0 OR p.user_id=$1)
+), credit_catalog AS NOT MATERIALIZED (
+    SELECT c.*,(CASE WHEN c.source='transfer' THEN 'TR-' ELSE 'CR-' END)||c.id AS invoice_no
+    FROM sources_invoice_credits c WHERE c.id>0 AND ($1=0 OR c.user_id=$1)
+), deposit_catalog AS NOT MATERIALIZED (
+    SELECT d.*,'AD-'||d.id AS invoice_no FROM sources_admin_deposits d
+    WHERE d.id>0 AND ($1=0 OR d.user_id=$1)
+)`
+
+// A bounded scope always has two non-null arrays. Inlining it lets PostgreSQL
+// use each source's primary key, including when the IDs come from a page CTE.
+const selectedOrders = `, picked_payments AS (
+    SELECT p.* FROM payment_catalog p CROSS JOIN scope WHERE p.id=ANY(scope.payments)
+), picked_credits AS (
+    SELECT c.* FROM credit_catalog c CROSS JOIN scope WHERE c.id=ANY(scope.credits)
+), picked_deposits AS (
+    SELECT d.* FROM deposit_catalog d CROSS JOIN scope WHERE d.id=ANY(scope.credits)
+)`
+
 // paymentEvidence persists the verified receipt even when an interrupted
 // creation left no crypto_payment snapshot. Match it to the original binding,
 // never to live provider settings. The fiat quote only verifies the payment.
 // For native USDT the invoice basis is the credited principal, in CNY.
-const orderSources = `WITH payments AS (
-    SELECT p.id,p.out_trade_no AS order_no,p.created_at,p.order_type,p.status,p.amount,p.pay_amount,
+const orderBasis = `, payments AS (
+    SELECT p.id,p.user_id,p.invoice_no AS order_no,p.created_at,p.order_type,p.status,p.amount,p.pay_amount,
         p.bonus_amount,p.paid_at,p.completed_at,p.payment_trade_no,p.payment_type,
         p.refund_amount,p.refund_at,p.refund_requested_at,p.force_refund,
         p.refund_reason,p.refund_request_reason,p.refund_requested_by,
@@ -50,7 +74,7 @@ const orderSources = `WITH payments AS (
             AND starts_with(p.out_trade_no,'MAIN_USDT_')
             AND r.evidence->>'asset'='USDT' AND btrim(r.evidence->>'transaction_hash')<>''
             AND btrim(r.evidence->>'address')<>'' AND btrim(r.evidence->>'chain_amount')<>''
-            AND r.evidence->>'network'=($4::jsonb->>p.payment_type)
+            AND r.evidence->>'network'=($2::jsonb->>p.payment_type)
             AND r.evidence->>'trade_id'=r.trade_id AND r.evidence->>'currency'=r.currency
             AND r.evidence->>'amount'=r.amount
             AND (p.provider_instance_id IS NULL OR p.provider_snapshot->>'provider_instance_id' IS NULL
@@ -66,13 +90,12 @@ const orderSources = `WITH payments AS (
                 AND p.provider_snapshot#>>'{crypto_payment,chain_amount}'=r.evidence->>'chain_amount'
                 AND p.provider_snapshot#>>'{crypto_payment,address}'=r.evidence->>'address'))
             AS native_receipt
-    FROM payment_orders p LEFT JOIN payment_receipts r ON r.order_id=p.id
-    WHERE p.user_id=$1 AND p.id>0 AND ($2::bigint[] IS NULL OR p.id=ANY($2))
+    FROM picked_payments p LEFT JOIN payment_receipts r ON r.order_id=p.id
 ), priced AS (
     SELECT payments.*, (CASE WHEN provider='bepusdt' THEN amount-bonus_amount ELSE pay_amount END)*100 AS cents
     FROM payments
 ), sources AS (
-    SELECT id,order_no,created_at,
+    SELECT id,user_id,order_no,created_at,
         CASE WHEN paid_at IS NOT NULL AND cents BETWEEN 1 AND 9007199254740991 THEN cents::bigint ELSE 0 END AS paid_cents,
         CASE WHEN bonus_amount='NaN' THEN 0 ELSE bonus_amount END AS bonus, currency,
         CASE
@@ -101,7 +124,7 @@ const orderSources = `WITH payments AS (
     -- A legacy writer could have registered an automatic deposit. A conflict
     -- must block both IDs, even if one has already been claimed.
     UNION ALL
-    SELECT -c.id, (CASE WHEN c.source='transfer' THEN 'TR-' ELSE 'CR-' END)||c.id, c.created_at,
+    SELECT -c.id, c.user_id, c.invoice_no, c.created_at,
         CASE WHEN c.source='u' THEN c.principal_cents ELSE c.paid_cents END, c.bonus_cents::numeric/100,
         CASE WHEN c.source IN ('transfer','u') THEN 'CNY' ELSE '' END,
         CASE WHEN EXISTS (SELECT 1 FROM sources_admin_deposits d WHERE d.adjustment_id=c.adjustment_id)
@@ -109,45 +132,140 @@ const orderSources = `WITH payments AS (
              WHEN c.source='u' AND c.principal_cents BETWEEN 1 AND 9007199254740991 THEN ''
              WHEN c.source='transfer' AND c.paid_cents BETWEEN 1 AND 9007199254740991 THEN ''
              ELSE 'unavailable' END
-    FROM sources_invoice_credits c
-    WHERE c.user_id=$1 AND c.id>0 AND ($3::bigint[] IS NULL OR c.id=ANY($3))
+    FROM picked_credits c
     UNION ALL
-    SELECT -d.id, 'AD-'||d.id, d.created_at, d.principal_cents, d.bonus_cents::numeric/100, 'CNY',
+    SELECT -d.id, d.user_id, d.invoice_no, d.created_at, d.principal_cents, d.bonus_cents::numeric/100, 'CNY',
         CASE WHEN d.principal_cents BETWEEN 1 AND 9007199254740991
                  AND NOT EXISTS (SELECT 1 FROM sources_invoice_credits c WHERE c.adjustment_id=d.adjustment_id)
              THEN '' ELSE 'unavailable' END
-    FROM sources_admin_deposits d
-    WHERE d.user_id=$1 AND d.id>0 AND ($3::bigint[] IS NULL OR d.id=ANY($3))
-), checked AS (
-    SELECT s.*, l.invoice_id, l.paid_cents AS held_cents, l.order_no AS held_no,
-        CASE WHEN i.status='issued' THEN 'issued'
-             WHEN l.invoice_id IS NOT NULL THEN 'occupied' ELSE s.issue END AS reason
-    FROM sources s
-    LEFT JOIN sources_invoice_orders l ON l.order_id=s.id AND l.released_at IS NULL
-    LEFT JOIN sources_invoices i ON i.id=l.invoice_id
+    FROM picked_deposits d
 )`
 
-const orderPage = orderSources + `, matches AS (
-    SELECT id,order_no,paid_cents,bonus,currency,reason='' AS eligible,reason,created_at FROM checked
-    WHERE ($5::boolean IS NULL OR (reason='')=$5)
-        AND ($6='' OR strpos(lower(order_no),lower($6))>0)
+// On bounded reads start at the active reservation index. The per-reservation
+// aggregate then runs only for selected orders that actually have a claim.
+const selectedTotals = `, totals AS (
+    SELECT l.invoice_id,l.order_id,l.paid_cents,l.order_no,a.*
+    FROM sources_invoice_orders l
+    CROSS JOIN LATERAL (
+        SELECT min(i.user_id) AS first_owner,max(i.user_id) AS last_owner,
+            COALESCE(sum(f.allocated_cents) FILTER (WHERE i.status='issued'),0)::bigint AS issued,
+            COALESCE(sum(f.allocated_cents) FILTER (WHERE i.status='pending'),0)::bigint AS pending
+        FROM invoice_lines f JOIN sources_invoices i ON i.id=f.invoice_id
+        WHERE f.reservation_id=l.invoice_id AND f.order_id=l.order_id
+    ) a
+    WHERE l.released_at IS NULL AND l.order_id=ANY(ARRAY(SELECT id FROM sources))
+)`
+
+// Both extremes must match the owner, including on rejected parts.
+const orderBalances = `, balances AS (
+    SELECT s.*, a.invoice_id AS reservation_id, COALESCE(a.issued,0) AS issued_cents,
+        COALESCE(a.pending,0) AS pending_cents,
+        CASE WHEN s.issue<>'' THEN s.issue
+             WHEN a.invoice_id IS NOT NULL AND (a.paid_cents<>s.paid_cents OR a.order_no<>s.order_no
+               OR a.first_owner<>s.user_id OR a.last_owner<>s.user_id OR a.issued+a.pending NOT BETWEEN 1 AND s.paid_cents)
+             THEN 'unavailable' ELSE '' END AS blocked
+    FROM sources s LEFT JOIN totals a ON a.order_id=s.id
+), checked AS (
+    SELECT b.*,
+        CASE WHEN blocked='' THEN paid_cents-issued_cents-pending_cents ELSE 0 END AS remaining_cents,
+        CASE WHEN blocked<>'' THEN blocked
+             WHEN paid_cents>issued_cents+pending_cents THEN ''
+             WHEN pending_cents>0 THEN 'occupied' ELSE 'issued' END AS reason
+    FROM balances b
+)`
+
+const orderSources = `WITH ` + invoiceLines + `, ` + orderCatalog + `, scope AS NOT MATERIALIZED (
+    SELECT $3::bigint[] AS payments, $4::bigint[] AS credits
+)` + selectedOrders + orderBasis + selectedTotals + orderBalances
+
+const orderSearchUsers = `, matching_users AS (
+    SELECT id FROM users CROSS JOIN search WHERE $1=0 AND q<>'' AND strpos(lower(email),q)>0
+)`
+
+const orderSearch = `(q='' OR strpos(lower(s.invoice_no),q)>0 OR s.user_id IN (SELECT id FROM matching_users))`
+
+const orderPageResult = `, page AS (
+    SELECT s.id,s.order_no,s.paid_cents,s.bonus,s.currency,s.reason='' AS eligible,s.reason,s.created_at,
+        s.issued_cents,s.pending_cents,s.remaining_cents,
+        CASE WHEN $1=0 THEN s.user_id END AS user_id,
+        CASE WHEN $1=0 THEN COALESCE(u.email,'') END AS user_email
+    FROM page_rows s LEFT JOIN users u ON $1=0 AND u.id=s.user_id
 )
-SELECT json_build_object('items',COALESCE(json_agg(page ORDER BY created_at DESC,id DESC),'[]'),
+SELECT json_build_object('items',COALESCE(json_agg(json_strip_nulls(row_to_json(page)) ORDER BY created_at DESC,id DESC),'[]'),
     'total',(SELECT count(*) FROM matches))
-FROM (SELECT * FROM matches ORDER BY created_at DESC,id DESC LIMIT $7 OFFSET $8) page`
+FROM page`
+
+// Without an eligibility filter, count and sort only the keys. Receipt
+// validation and live balances are needed for the current page alone.
+const orderPage = `WITH ` + invoiceLines + `, ` + orderCatalog + `, search AS NOT MATERIALIZED (
+    SELECT lower($3) AS q
+)` + orderSearchUsers + `, matches AS (
+    SELECT s.id,s.created_at FROM (
+        SELECT id,user_id,invoice_no,created_at FROM payment_catalog
+        UNION ALL SELECT -id,user_id,invoice_no,created_at FROM credit_catalog
+        UNION ALL SELECT -id,user_id,invoice_no,created_at FROM deposit_catalog
+    ) s CROSS JOIN search WHERE ` + orderSearch + `
+), subset AS (
+    SELECT id FROM matches ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5
+), scope AS NOT MATERIALIZED (
+    SELECT ARRAY(SELECT id FROM subset WHERE id>0) AS payments,
+           ARRAY(SELECT -id FROM subset WHERE id<0) AS credits
+)` + selectedOrders + orderBasis + selectedTotals + orderBalances + `, page_rows AS (
+    SELECT * FROM checked
+)` + orderPageResult
+
+// Eligibility changes both the page and the total. Push the search into
+// each source before checking the evidence and aggregating reservations.
+const eligibleSources = `WITH ` + orderCatalog + `, search AS NOT MATERIALIZED (
+    SELECT lower($4) AS q
+)` + orderSearchUsers + `, picked_payments AS (
+    SELECT s.* FROM payment_catalog s CROSS JOIN search WHERE ` + orderSearch + `
+), picked_credits AS (
+    SELECT s.* FROM credit_catalog s CROSS JOIN search WHERE ` + orderSearch + `
+), picked_deposits AS (
+    SELECT s.* FROM deposit_catalog s CROSS JOIN search WHERE ` + orderSearch + `
+)` + orderBasis
+
+// Eligibility searches may match the entire catalog. Aggregate as a set
+// without building an unbounded ID array. The left join follows invoiceLines:
+// a whole-order reservation contributes its principal only if it has no parts.
+const eligibleTotals = `, totals AS (
+    SELECT l.invoice_id,l.order_id,l.paid_cents,l.order_no,
+        min(i.user_id) AS first_owner,max(i.user_id) AS last_owner,
+        COALESCE(sum(COALESCE(p.allocated_cents,l.paid_cents)) FILTER (WHERE i.status='issued'),0)::bigint AS issued,
+        COALESCE(sum(COALESCE(p.allocated_cents,l.paid_cents)) FILTER (WHERE i.status='pending'),0)::bigint AS pending
+    FROM sources_invoice_orders l
+    LEFT JOIN sources_invoice_order_parts p ON p.reservation_id=l.invoice_id AND p.order_id=l.order_id
+    JOIN sources_invoices i ON i.id=COALESCE(p.invoice_id,l.invoice_id)
+    WHERE l.released_at IS NULL`
+
+const eligiblePageResult = `
+    GROUP BY l.invoice_id,l.order_id
+)` + orderBalances + `, matches AS (
+    SELECT * FROM checked WHERE (reason='')=$3::boolean
+), page_rows AS (
+    SELECT * FROM matches ORDER BY created_at DESC,id DESC LIMIT $5 OFFSET $6
+)` + orderPageResult
+
+// The unfiltered admin query can skip the membership check, so PostgreSQL
+// need not materialize or re-read all sources to find live reservations.
+const eligibleOrderPage = eligibleSources + eligibleTotals + `
+        AND l.order_id IN (SELECT id FROM sources)` + eligiblePageResult
+const allEligibleOrderPage = eligibleSources + eligibleTotals + eligiblePageResult
 
 func (h *Handler) orders(c *gin.Context, uid int64) (any, error) {
-	var eligible any
-	switch c.Query("eligible") {
+	switch eligible := c.Query("eligible"); eligible {
 	case "":
-	case "true":
-		eligible = true
-	case "false":
-		eligible = false
+		return h.page(c, orderPage, uid, receiptNetworks)
+	case "true", "false":
+		query := eligibleOrderPage
+		if uid == 0 && c.Query("q") == "" {
+			query = allEligibleOrderPage
+		}
+		return h.page(c, query, uid, receiptNetworks, eligible == "true")
 	default:
 		return nil, errInput
 	}
-	return h.page(c, orderPage, uid, nil, nil, receiptNetworks, eligible)
 }
 
 const maxOrders = 100
@@ -185,10 +303,9 @@ func splitOrders(ids []int64) (basket, error) {
 }
 
 type lines struct {
-	ids     []int64
-	numbers []string
-	cents   []int64
+	items   []quoteLine
 	total   int64
+	maximum int64
 }
 
 // Lock all sources in a fixed order. The following separate READ COMMITTED
@@ -229,6 +346,11 @@ func (b basket) validate(ctx context.Context, tx *sql.Tx, uid, invoiceID int64) 
     ) unique_sources`, credits, len(b.credits)); err != nil {
 		return result, err
 	}
+	// Reviewers release a reservation without requiring a still-valid payment.
+	// Lock it after the sources and before reading amounts or charging the wallet.
+	if err := lockReservations(ctx, tx, append(append([]int64{}, b.payments...), negativeIDs(b.credits)...)); err != nil {
+		return result, err
+	}
 	return b.readLines(ctx, tx, uid, invoiceID)
 }
 
@@ -238,33 +360,36 @@ func (b basket) readLines(ctx context.Context, tx *sql.Tx, uid, invoiceID int64)
 	var result lines
 	orders, credits := pq.Array(b.payments), pq.Array(b.credits)
 	rows, err := tx.QueryContext(ctx, orderSources+`
-        SELECT id,order_no,paid_cents FROM checked WHERE issue='' AND
-            (($5::bigint=0 AND invoice_id IS NULL) OR
-             (invoice_id=$5 AND held_cents=paid_cents AND held_no=order_no)) ORDER BY id`,
-		uid, orders, credits, receiptNetworks, invoiceID)
+        SELECT c.id,c.order_no,c.paid_cents,c.issued_cents,c.pending_cents,c.remaining_cents,
+               COALESCE(c.reservation_id,0),
+               CASE WHEN $5::bigint=0 THEN c.remaining_cents ELSE f.allocated_cents END
+        FROM checked c LEFT JOIN invoice_lines f
+            ON f.invoice_id=$5 AND f.order_id=c.id AND f.reservation_id=c.reservation_id
+        WHERE c.blocked='' AND (($5=0 AND c.remaining_cents>0) OR
+                ($5<>0 AND f.invoice_id=$5 AND f.allocated_cents<=c.pending_cents))
+        ORDER BY c.created_at,c.id`, uid, receiptNetworks, orders, credits, invoiceID)
 	if err != nil {
 		return result, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var id, cents int64
-		var no string
-		if err := rows.Scan(&id, &no, &cents); err != nil {
+		var line quoteLine
+		if err := rows.Scan(&line.ID, &line.Number, &line.PaidCents, &line.IssuedCents, &line.PendingCents,
+			&line.RemainingCents, &line.reservation, &line.AllocatedCents); err != nil {
 			return result, err
 		}
-		if cents <= 0 || cents > maxSafeInteger-result.total {
+		if line.AllocatedCents <= 0 || line.AllocatedCents > maxSafeInteger-result.total {
 			return result, errUnavailable
 		}
-		result.ids = append(result.ids, id)
-		result.numbers = append(result.numbers, no)
-		result.cents = append(result.cents, cents)
-		result.total += cents
+		result.items = append(result.items, line)
+		result.total += line.AllocatedCents
 	}
 	if err := rows.Err(); err != nil {
 		return result, err
 	}
-	if len(result.ids) != len(b.payments)+len(b.credits) {
+	if len(result.items) != len(b.payments)+len(b.credits) {
 		return result, errUnavailable
 	}
+	result.maximum = result.total
 	return result, nil
 }

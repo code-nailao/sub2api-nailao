@@ -1,0 +1,39 @@
+.iv-admin-orders td {
+  padding-block: 9px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.iv-admin-orders .iv-partial::before { background: var(--ui-primary); }
+.iv-admin-orders small { white-space: normal; }
+.iv-admin-orders :is(th, td).iv-right { padding-left: 4px; text-wrap: balance; }
+.iv-admin-orders td:last-child .iv-value { color: var(--ui-text-highlighted); font-size: 14px; font-weight: 600; }
+.iv-admin-orders tbody tr { transition: background-color .15s; }
+
+@container invoices (max-width: 700px) {
+  .iv-admin-orders tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px 12px;
+    align-items: start;
+  }
+  .iv-table.iv-admin-orders tbody tr > td { padding: 0; }
+  .iv-admin-orders td:not(.iv-right) { grid-column: span 2; }
+  .iv-admin-orders td:nth-child(2) { text-align: right; }
+  .iv-admin-orders .iv-mobile { display: block; }
+  .iv-admin-orders td.iv-right:not(:last-child) { text-align: left; }
+}
+@container invoices (max-width: 460px) {
+  .iv-admin-orders tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  .iv-admin-orders td:not(.iv-right) {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+  }
+  .iv-admin-orders small { flex: none; max-width: 52%; margin: 0; text-align: right; }
+  .iv-admin-orders tbody tr > td.iv-right { padding-top: 4px; }
+  .iv-admin-orders td.iv-right:nth-child(even) { text-align: right; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iv-admin-orders tbody tr { transition: none; }
+}

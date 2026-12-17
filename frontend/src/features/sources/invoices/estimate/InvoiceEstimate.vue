@@ -65,14 +65,15 @@ function rateLabel(bps: number | null) {
   return bps === 0 ? '0% · ' + copyText('zero') : bps / 100 + '%'
 }
 
-const { sellerName } = useInvoiceTermsText()
+const { termsText, sellerName } = useInvoiceTermsText()
 const sources = computed(() => [
   { value: 'manual', label: copyText('manual'), bps: undefined, feeBps: undefined },
   { value: 'zero', label: rateLabel(0), bps: 0, feeBps: undefined },
   { value: 'exempt', label: copyText('exempt'), bps: null, feeBps: undefined },
   ...props.rules.filter(rule => rule.enabled).map(rule => ({
     value: 'rule:' + rule.id,
-    label: [sellerName(rule.seller), rule.item, copyText(rule.category), rateLabel(rule.tax_bps)].join(' · '),
+    label: [sellerName(rule.seller), rule.item, copyText(rule.category), rateLabel(rule.tax_bps),
+      termsText.value.feeRate + ' ' + (rule.fee_bps ?? 0) / 100 + '%'].join(' · '),
     bps: rule.tax_bps,
     feeBps: rule.fee_bps ?? 0
   }))

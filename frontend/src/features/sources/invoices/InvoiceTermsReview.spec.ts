@@ -66,7 +66,7 @@ describe('Invoice terms in history and review', () => {
     const summary = wrapper.getComponent(InvoiceTermsSummary)
     expect(summary.text()).toContain(label)
     expect(summary.text()).toContain(note)
-    expect(summary.findAll('dd').slice(2).map(el => el.text())).toEqual([
+    expect(summary.findAll('dd').slice(1).map(el => el.text())).toEqual([
       money(terms.net_cents), '6%', money(terms.tax_cents), money(withFee.fee_cents), '2.35%'
     ])
     expect(wrapper.find('#invoice-decision').exists()).toBe(false)
@@ -93,7 +93,8 @@ describe('Invoice terms in history and review', () => {
       net_cents: pending.amount_cents, fee_cents: withFee.fee_cents
     } }, false)
     const summary = wrapper.getComponent(InvoiceTermsSummary)
-    expect(summary.get('dd').text()).toBe('普通开票主体')
+    expect(summary.text()).not.toContain('开票主体')
+    expect(summary.get('dd').text()).toBe(terms.item)
     expect(wrapper.get('tbody').text()).toContain('普通发票 · 免税')
     expect(summary.text()).toContain('免税')
     expect(summary.text()).toContain('已扣开票费')
@@ -146,9 +147,10 @@ describe('Invoice terms in history and review', () => {
     expect(wrapper.get('tbody').text()).toContain(`普通发票 · ${rate}`)
     const summary = wrapper.getComponent(InvoiceTermsSummary)
     expect(summary.text()).toContain('申请时快照')
+    expect(summary.text()).not.toContain('开票主体')
     expect(summary.text()).toContain('普通发票')
     expect(summary.findAll('dd').map(el => el.text())).toEqual([
-      '科技开票主体', snapshot.item, money(snapshot.net_cents), rate, money(snapshot.tax_cents)
+      snapshot.item, money(snapshot.net_cents), rate, money(snapshot.tax_cents)
     ])
     expect(summary.text()).toContain('受理后预计 1 个工作日')
     expect(wrapper.get('.invoice-dialog').text()).toContain('价税合计')

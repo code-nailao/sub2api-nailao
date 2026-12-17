@@ -52,6 +52,8 @@ func postgres(t *testing.T) *sql.DB {
 		"282_sources_invoice_credits.sql", "283_sources_admin_deposits.sql", "284_sources_invoice_attachments.sql",
 		"288_sources_invoice_terms.sql", "288_sources_invoice_terms.sql",
 		"289_sources_invoice_fees.sql", "289_sources_invoice_fees.sql",
+		"290_sources_invoice_order_parts.sql", "290_sources_invoice_order_parts.sql",
+		"291_sources_invoice_split_reviews.sql", "291_sources_invoice_split_reviews.sql",
 	} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)

@@ -59,7 +59,8 @@ const rateError = computed(() => {
 })
 const showRateError = computed(() => !!rateError.value && (submitted.value || taxBps.value !== undefined))
 const showFeeError = computed(() => submitted.value && feeBps.value === undefined)
-const duplicate = computed(() => !!form.value && duplicateRule(props.rules, form.value))
+const duplicate = computed(() => !!form.value && taxBps.value !== undefined && feeBps.value !== undefined &&
+  duplicateRule(props.rules, { ...form.value, tax_bps: taxBps.value, fee_bps: feeBps.value }))
 
 function apply() {
   const draft = form.value
@@ -69,6 +70,7 @@ function apply() {
     taxBps.value === undefined || rateError.value || feeBps.value === undefined || duplicate.value) return
   // Keep an unchanged legacy rule free without marking it as edited.
   if (draft.fee_bps !== undefined || feeBps.value !== 0) draft.fee_bps = feeBps.value
+  if (special.value || !draft.show_tax_rate) delete draft.show_tax_rate
   emit('apply', {
     ...draft, id: draft.id || crypto.randomUUID(),
     seller: draft.seller, item: draft.item.trim(), tax_bps: taxBps.value
@@ -135,6 +137,11 @@ function apply() {
           {{ copyText('invalidRate') }}
         </p>
         <p id="invoice-rule-fee-hint" class="text-[13px] leading-5 text-muted">{{ copyText('feeHint') }}</p>
+      </div>
+      <div v-if="!special" class="flex items-center justify-between gap-2">
+        <label class="text-sm font-medium text-default" for="invoice-rule-show-tax">{{ copyText('showTax') }}</label>
+        <Toggle id="invoice-rule-show-tax" :model-value="!!form.show_tax_rate" :aria-label="copyText('showTax')"
+          @update:model-value="form.show_tax_rate = $event" />
       </div>
       <div class="flex items-center justify-between gap-2">
         <label class="text-sm font-medium text-default" for="invoice-rule-enabled">{{ copyText('enabled') }}</label>

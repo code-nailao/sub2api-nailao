@@ -35,13 +35,14 @@ type invoicePolicy struct {
 }
 
 type invoiceRule struct {
-	ID       string `json:"id"`
-	Seller   string `json:"seller"`
-	Item     string `json:"item"`
-	Category string `json:"category"`
-	TaxBPS   *int   `json:"tax_bps"`
-	FeeBPS   int    `json:"fee_bps"`
-	Enabled  bool   `json:"enabled"`
+	ID          string `json:"id"`
+	Seller      string `json:"seller"`
+	Item        string `json:"item"`
+	Category    string `json:"category"`
+	TaxBPS      *int   `json:"tax_bps"`
+	FeeBPS      int    `json:"fee_bps"`
+	Enabled     bool   `json:"enabled"`
+	ShowTaxRate bool   `json:"show_tax_rate,omitzero"`
 }
 
 func (r *invoiceRule) normalize() bool {
@@ -63,9 +64,10 @@ func decodeInvoicePolicy(raw []byte) (invoicePolicy, error) {
 		ProcessingDays *int   `json:"processing_days"`
 		Rules          []struct {
 			invoiceRule
-			TaxBPS  jsontext.Value `json:"tax_bps"`
-			FeeBPS  jsontext.Value `json:"fee_bps"`
-			Enabled *bool          `json:"enabled"`
+			TaxBPS      jsontext.Value `json:"tax_bps"`
+			FeeBPS      jsontext.Value `json:"fee_bps"`
+			ShowTaxRate jsontext.Value `json:"show_tax_rate"`
+			Enabled     *bool          `json:"enabled"`
 		} `json:"rules"`
 	}
 	if len(raw) > maxInvoicePolicyBytes || json.Unmarshal(raw, &doc, json.RejectUnknownMembers(true)) != nil ||
@@ -77,7 +79,11 @@ func decodeInvoicePolicy(raw []byte) (invoicePolicy, error) {
 
 	rules := make([]invoiceRule, len(doc.Rules))
 	ids := make(map[string]bool, len(rules))
-	combinations := make(map[[3]string]bool, len(rules))
+	type rateKey struct {
+		seller, item, category string
+		tax, fee               int
+	}
+	combinations := make(map[rateKey]bool, len(rules))
 	hasNormal := false
 	for i, src := range doc.Rules {
 		r := src.invoiceRule
@@ -89,11 +95,21 @@ func decodeInvoicePolicy(raw []byte) (invoicePolicy, error) {
 		if len(src.FeeBPS) != 0 && (src.FeeBPS.Kind() != '0' || json.Unmarshal(src.FeeBPS, &r.FeeBPS) != nil) {
 			return invoicePolicy{}, errInput
 		}
+		if len(src.ShowTaxRate) != 0 {
+			if src.ShowTaxRate.Kind() != 't' && src.ShowTaxRate.Kind() != 'f' {
+				return invoicePolicy{}, errInput
+			}
+			r.ShowTaxRate = src.ShowTaxRate.Kind() == 't'
+		}
 		r.Enabled = *src.Enabled
 		if !r.normalize() {
 			return invoicePolicy{}, errInput
 		}
-		key := [3]string{r.Seller, r.Item, r.Category}
+		// Exempt and zero-rated invoices are distinct choices.
+		key := rateKey{r.Seller, r.Item, r.Category, -1, r.FeeBPS}
+		if r.TaxBPS != nil {
+			key.tax = *r.TaxBPS
+		}
 		if ids[r.ID] || combinations[key] {
 			return invoicePolicy{}, errInput
 		}

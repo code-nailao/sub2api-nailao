@@ -8,8 +8,8 @@ const zh = {
   category: { normal: '普通发票', special: '专用发票' },
   net: '不含税金额', rate: '税率', exempt: '免税', tax: '税额',
   feeRate: '开票费率', feeCharged: '已扣开票费', feeRefunded: '已退回开票费',
-  chargedNote: '开票费已从账户余额单独扣除。开票金额仍为含税实收总额。',
-  refundedNote: '开票费已全额退回账户余额。含税实收总额不变。',
+  chargedNote: '开票费已从账户余额单独扣除。开票金额不变。',
+  refundedNote: '开票费已全额退回账户余额。本次订单额度已释放。',
   feeUnconfirmed: '开票费退款待核实', refundUnknown: '暂未确认退款，请核对余额明细并联系管理员。',
   rejectFee: (total: string, fee: string) =>
     `原开票金额为 ${total}（含税）。驳回后，仅将已扣的开票费 ${fee} 全额退回用户账户余额。`,
@@ -24,8 +24,8 @@ const en: typeof zh = {
   category: { normal: 'Standard', special: 'Special VAT' },
   net: 'Net amount', rate: 'Tax rate', exempt: 'Exempt', tax: 'Tax amount',
   feeRate: 'Fee rate', feeCharged: 'Fee charged', feeRefunded: 'Fee refunded',
-  chargedNote: 'The invoicing fee was deducted separately from the account balance. The invoice still covers the full payment including tax.',
-  refundedNote: 'The invoicing fee was returned in full to the account balance. The payment including tax is unchanged.',
+  chargedNote: 'The invoicing fee was deducted separately from the account balance. The invoice amount is unchanged.',
+  refundedNote: 'The invoicing fee was returned in full to the account balance. The reserved amount is available again.',
   feeUnconfirmed: 'Refund unconfirmed', refundUnknown: 'Check your balance history and contact support to verify the refund.',
   rejectFee: (total, fee) =>
     `The original invoice total is ${total} including tax. Rejection returns only the ${fee} invoicing fee to the user’s account balance.`,

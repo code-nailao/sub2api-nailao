@@ -8,6 +8,7 @@
       :id="inputId"
       ref="field"
       :type="type"
+      :inputmode="inputmode"
       :model-value="String(modelValue ?? '')"
       :disabled="disabled"
       :required="required"
@@ -49,6 +50,7 @@ import UInput from '@nuxt/ui/components/Input.vue'
 interface Props {
   modelValue: string | number | null | undefined
   type?: string
+  inputmode?: 'decimal' | 'numeric' | 'text' | 'email' | 'tel' | 'url' | 'search' | 'none'
   label?: string
   placeholder?: string
   disabled?: boolean

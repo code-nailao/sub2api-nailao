@@ -74,6 +74,14 @@ describe('InvoiceEstimate', () => {
     expect(persist).not.toHaveBeenCalled()
   })
 
+  it('distinguishes two fees on the same project and tax rate', async () => {
+    render([feeRule, { ...feeRule, id: 'another', fee_bps: 325 }])
+    await choose('开票费率 3.25%')
+    expect(field('service').element.value).toBe('3.25')
+    await choose('开票费率 2.5%')
+    expect(field('service').element.value).toBe('2.5')
+  })
+
   it('identifies rules by ID, follows updates and restores manual input if a rule disappears', async () => {
     render([rule])
     await field('tax').setValue('1.25')

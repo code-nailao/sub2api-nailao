@@ -60,6 +60,24 @@ async function choose(field: 'seller' | 'category' | 'rate', label: string) {
 }
 
 describe('Invoice policy drafts', () => {
+  it('prepares the service schedule as an editable draft only on a blank site', async () => {
+    api.policy.mockResolvedValueOnce(initial)
+    await render()
+    await click('[data-service-draft]')
+    expect(api.savePolicy).not.toHaveBeenCalled()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(15)
+    expect(wrapper.find('[data-service-draft]').exists()).toBe(false)
+    expect(value(days)).toBe('3')
+    await click(save)
+    await flushPromises()
+    expect(api.savePolicy).toHaveBeenCalledOnce()
+    const policy: InvoicePolicy = api.savePolicy.mock.calls[0][0]
+    expect(validPolicy(policy)).toBe(true)
+    expect(policy.rules[0]).toMatchObject({ item: '技术服务费', category: 'normal', fee_bps: 500 })
+    expect(policy.rules.filter(rule => rule.category === 'normal').every(rule => rule.fee_bps === 500)).toBe(true)
+    expect(policy.rules.slice(1, 3).map(rule => [rule.fee_bps, rule.tax_bps])).toEqual([[600, 300], [900, 300]])
+  })
+
   it('only enables editing and publishes a snapshot after a complete read', async () => {
     api.policy.mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ revision: 'r1', rules: [] })
     await render()
@@ -121,7 +139,7 @@ describe('Invoice policy drafts', () => {
     expect(value(fee)).toBe('0')
     expect(wrapper.get('#invoice-rule-fee-zero').text()).toContain('0% 不收费')
     const hint = wrapper.get('#invoice-rule-fee-hint').text()
-    expect(hint).toContain('实收合计 × 扣费率')
+    expect(hint).toContain('本次开票金额 × 扣费率')
     expect(hint).toContain('从账户余额扣费，开票金额不变')
     expect(hint).toContain('驳回后，费用全额退回余额')
     expect(wrapper.get('[role=dialog]').text()).toContain('实际交易')
@@ -256,7 +274,7 @@ describe('Invoice policy drafts', () => {
     expect(wrapper.get('thead').text()).toContain('Fee rate')
     expect(wrapper.get('tbody .fee').text()).toContain('100%')
     await click('button[title="Copy rule"]')
-    expect(wrapper.get('#invoice-rule-fee-hint').text()).toContain('total paid × fee rate')
+    expect(wrapper.get('#invoice-rule-fee-hint').text()).toContain('requested amount × fee rate')
     expect(value(fee)).toBe('100')
     expect(wrapper.get('.input-hint').text()).toContain('Users can see this item')
     expect(wrapper.get('#invoice-rule-seller').text()).toBe('Standard issuer')
@@ -280,15 +298,36 @@ describe('Invoice policy drafts', () => {
     })
   })
 
+  it('allows another rate for the same issuer and project and toggles single-rate VAT separately', async () => {
+    await render()
+    await click('button[title="编辑规则"]')
+    await click('#invoice-rule-show-tax')
+    await apply()
+    await click('button[title="复制规则"]')
+    await apply()
+    expect(wrapper.get('[role=alert]').text()).toContain('已有相同')
+    await wrapper.get(fee).setValue('2.33')
+    await click('#invoice-rule-show-tax')
+    await apply()
+    await click(save)
+    await flushPromises()
+    const [first, second] = api.savePolicy.mock.calls[0][0].rules
+    expect(first).toEqual({ ...normal, show_tax_rate: true })
+    expect(second).toEqual({ ...normal, id: expect.any(String), fee_bps: 233 })
+    await wrapper.findAll('button[title="删除规则"]')[1].trigger('click')
+    expect(wrapper.get('[role=dialog]').text()).toContain('税率 6% · 扣费率 2.33%')
+    expect(validPolicy({ ...saved, rules: [first, { ...second, tax_bps: 0, fee_bps: 0 }] })).toBe(true)
+  })
+
   it('requires a distinct combination on copy and a positive rate for special VAT', async () => {
     await render('en')
     await click('button[title="Copy rule"]')
     expect(value(fee)).toBe('0')
-    await wrapper.get(fee).setValue('0.01')
-    await choose('rate', 'Exempt')
     await click('#invoice-rule-enabled')
     await apply()
-    expect(wrapper.get('[role=alert]').text()).toContain('already exists')
+    expect(wrapper.get('[role=alert]').text()).toContain('already have the same')
+    await wrapper.get(fee).setValue('0.01')
+    await choose('rate', 'Exempt')
     await choose('category', 'Special VAT')
     await apply()
     expect(wrapper.get('[role=alert]').text()).toContain('above 0%')
@@ -450,7 +489,7 @@ describe('Invoice policy validation', () => {
       { id: 'a '.repeat(2) }, { id: 'x'.repeat(65) }, { id: normal.id },
       { seller: unknownSeller }, { seller: 'other' }, { seller: ' tech ' }, { seller: 'Default' },
       { seller: '' }, { seller: undefined }, { seller: null }, { item: 'a\tb' },
-      { item: ' ' + normal.item + ' ', tax_bps: null },
+      { item: ' ' + normal.item + ' ', fee_bps: 0 }, { show_tax_rate: null }, { show_tax_rate: 'true' },
       { category: 'special', tax_bps: null }, { category: 'special', tax_bps: 0 },
       { tax_bps: 1.5 }, { tax_bps: 10001 }, { tax_bps: -1 },
       { fee_bps: 1.5 }, { fee_bps: 10001 }, { fee_bps: -1 }, { fee_bps: NaN },
