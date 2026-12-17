@@ -26,11 +26,13 @@ func TestOpenAIWSHTTPBridgeRejectsUnresolvedPreviousResponseID(t *testing.T) {
 		priorPayload string
 		terminal     string
 		responseID   string
+		verifyID     bool
 	}{
 		{name: "fresh_connection"},
 		{name: "mismatching_parent", priorPayload: `{"input":[{"role":"user","content":"first"}]}`, terminal: "response.completed", responseID: "resp_other"},
 		{name: "empty_history", priorPayload: `{}`, terminal: "response.completed", responseID: "resp_parent"},
 		{name: "missing_response_id", priorPayload: `{"input":[{"role":"user","content":"first"}]}`, terminal: "response.completed"},
+		{name: "persistent_missing_response_id", priorPayload: `{"reasoning":{"effort":"disabled"},"input":[{"role":"user","content":"first"}]}`, terminal: "response.completed", verifyID: true},
 		{name: "failed_parent", priorPayload: `{"input":[{"role":"user","content":"first"}]}`, terminal: "response.failed", responseID: "resp_parent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,13 +93,16 @@ func TestOpenAIWSHTTPBridgeRejectsUnresolvedPreviousResponseID(t *testing.T) {
 			if tc.priorPayload != "" {
 				priorTurns = 1
 				priorFrame := `{"type":"response.create","model":"gpt-6.1-sol",` + strings.TrimPrefix(tc.priorPayload, "{")
+				if tc.verifyID {
+					priorFrame = strings.Replace(priorFrame, "gpt-6.1-sol", "gpt-6.3-astra", 1)
+				}
 				if tc.priorPayload == `{}` {
 					priorFrame = `{"type":"response.create","model":"gpt-6.1-sol"}`
 				}
 				require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(priorFrame)))
 				_, event, err := client.Read(ctx)
 				require.NoError(t, err)
-				if tc.terminal == "response.completed" && tc.responseID == "" {
+				if tc.verifyID {
 					require.Equal(t, "response.failed", gjson.GetBytes(event, "type").String())
 					require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(event, "response.error.code").String())
 				} else {

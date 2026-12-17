@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -383,7 +384,12 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
-	turnID := sourcesResponsesWSID{stream: newSourcesResponsesStreamID(ctx)}
+	var turnID sourcesResponsesWSID
+	turnID.stream.mode = sourcesSkipResponseID
+	// Avoid re-encoding large non-Astra payloads just to decide the scope.
+	if model := openAIWSPayloadString(payload, "model"); reqStream && account.IsOpenAI() && openai.GPT63ModelID(model) != "" {
+		turnID.stream.mode = sourcesWSResponseMode(model, payloadAsJSONBytes(payload), newSourcesResponsesStreamID(ctx).mode)
+	}
 	responseID := ""
 	var finalResponse []byte
 	wroteDownstream := false

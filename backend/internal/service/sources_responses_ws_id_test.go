@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	wsIDStart = `{"type":"response.created","id":"evt_wrong","response":{"id":"resp_real","created_at":1700000000}}`
-	wsIDEnd   = `{"type":"response.completed","sequence_number":7,"response":{"status":"completed","model":"gpt-5.1","service_tier":"default","usage":{"input_tokens":11,"output_tokens":2,"total_tokens":13}}}`
-	wsIDInput = `{"type":"response.create","model":"gpt-5.1","stream":true,"input":"test"}`
+	wsIDStart  = `{"type":"response.created","id":"evt_wrong","response":{"id":"resp_real","created_at":1700000000}}`
+	wsIDEnd    = `{"type":"response.completed","sequence_number":7,"response":{"status":"completed","model":"gpt-6.3-astra","service_tier":"default","usage":{"input_tokens":11,"output_tokens":2,"total_tokens":13}}}`
+	wsIDFields = `"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"},"stream":true,"input":"test"`
+	wsIDInput  = `{"type":"response.create",` + wsIDFields + `}`
 )
 
 func sourcesIDPoolService(conn *openAIWSCaptureConn) (*OpenAIGatewayService, *Account) {
@@ -40,7 +41,7 @@ func sourcesIDPoolService(conn *openAIWSCaptureConn) (*OpenAIGatewayService, *Ac
 func requireSourcesWSTerminal(t *testing.T, data []byte, result *OpenAIForwardResult, id string) {
 	t.Helper()
 	require.NotNil(t, result)
-	require.Equal(t, "gpt-5.1", result.UpstreamResponseModel)
+	require.Equal(t, astraPersistentModel, result.UpstreamResponseModel)
 	require.Equal(t, 11, result.Usage.InputTokens)
 	require.Equal(t, 2, result.Usage.OutputTokens)
 	require.Equal(t, id, result.RequestID)
@@ -74,7 +75,7 @@ func TestSourcesResponsesWSIDHTTPTransports(t *testing.T) {
 					wire := "data: " + strings.Join(events, "\n\ndata: ") + "\n\n"
 					up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(wire))}}
 					svc := newOpenAIImageGenerationControlTestService(up)
-					result, err = svc.proxyOpenAIWSHTTPBridgeTurn(t.Context(), c, newOpenAIImageGenerationControlTestAccount(), "fixture", []byte(wsIDInput), len(wsIDInput), "gpt-5.1", "", "", "", "", 1, nil, func(b []byte) error { frames = append(frames, b); return nil })
+					result, err = svc.proxyOpenAIWSHTTPBridgeTurn(t.Context(), c, newOpenAIImageGenerationControlTestAccount(), "fixture", []byte(wsIDInput), len(wsIDInput), astraPersistentModel, "", "", "", "", 1, nil, func(b []byte) error { frames = append(frames, b); return nil })
 					require.Len(t, up.requests, 1)
 				} else {
 					up := &openAIWSCaptureConn{}
@@ -82,7 +83,7 @@ func TestSourcesResponsesWSIDHTTPTransports(t *testing.T) {
 						up.events = append(up.events, []byte(evt))
 					}
 					svc, a := sourcesIDPoolService(up)
-					result, err = svc.Forward(t.Context(), c, a, []byte(`{"model":"gpt-5.1","stream":true,"input":"test"}`))
+					result, err = svc.Forward(t.Context(), c, a, []byte(`{`+wsIDFields+`}`))
 					require.Len(t, up.writes, 1)
 					for _, ln := range strings.Split(w.Body.String(), "\n") {
 						if data, ok := extractOpenAISSEDataLine(ln); ok {
@@ -98,6 +99,201 @@ func TestSourcesResponsesWSIDHTTPTransports(t *testing.T) {
 				requireSourcesWSTerminal(t, frames[len(frames)-1], result, tc.id)
 			})
 		}
+	}
+}
+
+func TestSourcesResponsesWSIDForwardScope(t *testing.T) {
+	const sol = "gpt-6.2-sol"
+	for _, tc := range []struct {
+		name, model, upstream, fields string
+		verify, missing               bool
+	}{
+		{"sol-conflict", sol, sol, "", false, false},
+		{"sol-valid", sol, sol, "", false, false},
+		{"sol-missing", sol, sol, "", false, true},
+		{"mapped-away", astraPersistentModel, sol, `"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}},`, false, false},
+		{"astra-regular", astraPersistentModel, astraPersistentModel, `"reasoning":{"effort":"high"},`, false, false},
+		{"astra-omitted", astraPersistentModel, astraPersistentModel, "", false, true},
+		{"mapped-to-astra", "fixture-alias", astraPersistentModel, `"reasoning":{"effort":"disabled"},`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			end := strings.Replace(wsIDEnd, astraPersistentModel, tc.upstream, 1)
+			wantID := ""
+			if tc.name == "sol-valid" {
+				wantID = "resp_real"
+				end = strings.Replace(end, `"status"`, `"id":"resp_real","status"`, 1)
+			} else if tc.missing {
+				end = strings.Replace(end, `"sequence_number"`, `"id":"resp_event","response_id":"resp_event","sequence_number"`, 1)
+			} else {
+				end = strings.Replace(end, `"status"`, `"id":"resp_final","status"`, 1)
+			}
+			up := &openAIWSCaptureConn{events: [][]byte{[]byte(wsIDStart), []byte(end)}}
+			svc, a := sourcesIDPoolService(up)
+			a.Credentials["model_mapping"] = map[string]any{tc.model: tc.upstream}
+			c, w := newOpenAIImageGenerationControlTestContext(true, "OpenAI/Python")
+			body := []byte(`{"model":"` + tc.model + `",` + tc.fields + `"stream":true,"input":"test"}`)
+			r, err := svc.Forward(t.Context(), c, a, body)
+			require.NoError(t, err)
+			require.Len(t, up.writes, 1)
+			require.Equal(t, tc.upstream, gjson.Get(requestToJSONString(up.writes[0]), "model").Str)
+			require.NotNil(t, r)
+			require.Equal(t, 2, r.Usage.OutputTokens)
+			require.Equal(t, tc.verify, strings.Contains(w.Body.String(), sourcesInvalidResponseIDCode))
+			if tc.verify {
+				require.Equal(t, "response.failed", r.UpstreamTerminalEvent)
+			} else {
+				require.Equal(t, "response.completed", r.UpstreamTerminalEvent)
+				require.Contains(t, w.Body.String(), `"type":"response.completed"`)
+				if !tc.missing && wantID == "" {
+					require.Contains(t, w.Body.String(), `"id":"resp_final"`)
+				}
+			}
+			require.Equal(t, wantID, r.RequestID)
+			require.Equal(t, wantID, r.ResponseID)
+			require.Equal(t, wantID == "", r.wsFallbackBillingID != "")
+			groupID := getOpenAIGroupIDFromContext(c)
+			for _, id := range []string{"resp_real", "resp_event", "resp_final"} {
+				require.Equal(t, id == wantID, svc.HasPreviousResponseBinding(t.Context(), &groupID, id), id)
+			}
+		})
+	}
+}
+
+func TestSourcesResponsesWSIDScopeByTurn(t *testing.T) {
+	const sol = "gpt-6.2-sol"
+	const alias = "fixture-alias"
+	const missing = `{"type":"response.done","id":"resp_event","response_id":"resp_event","response":{"status":"completed","usage":{"input_tokens":11,"output_tokens":2}}}`
+	const conflict = `{"type":"response.completed","response":{"id":"resp_final","status":"completed","usage":{"input_tokens":11,"output_tokens":2}}}`
+	turns := []struct {
+		name, fields, upstream, end, wantID string
+		verify                              bool
+	}{
+		{"fixed", `"model":"fixture-alias","reasoning":{"effort":"high"},"input":"test"`, astraPersistentModel, conflict, "", false},
+		{"inherited-persistent", `"reasoning":{"effort":"disabled"},"input":"test"`, astraPersistentModel, conflict, "", true},
+		{"inherited-omitted", `"input":"test"`, astraPersistentModel, missing, "", false},
+		{"sol", `"model":"gpt-6.2-sol","input":"test"`, sol, conflict, "", false},
+		{"mapped-away", `"model":"gpt-6.3-astra","reasoning":{"experimental":{"persistent":{"deadline":"24h"}}},"input":"test"`, sol, missing, "", false},
+		{"override", `"model":"fixture-alias","reasoning":{"effort":"disabled"},"input":[{"type":"configuration_update","reasoning":{"effort":"low"}}]`, astraPersistentModel, conflict, "", false},
+		{"persistent-update", `"model":"fixture-alias","input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}},{"role":"user","content":"test"}]`, astraPersistentModel, missing, "resp_real", true},
+		{"replayed-update", `"previous_response_id":"resp_real","input":[{"role":"user","content":"next"}]`, astraPersistentModel, missing, "", false},
+		{"explicit", `"model":"fixture-alias","reasoning":{"experimental":{"persistent":{"deadline":"24h"}}},"input":"test"`, astraPersistentModel, conflict, "", true},
+	}
+	for _, mode := range []string{"ctx-pool", "passthrough", "bridge"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			staged := newStagedPassthroughConn()
+			capture := &openAIWSCaptureConn{}
+			recorder := &httpUpstreamRecorder{}
+			svc, a := sourcesIDPoolService(capture)
+			switch mode {
+			case "passthrough":
+				svc = newPassthroughLifecycleService(passthroughLifecycleConfig(), staged)
+				a = passthroughLifecycleAccount()
+			case "bridge":
+				svc.cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true
+				a.Extra = map[string]any{"openai_apikey_responses_websockets_v2_mode": OpenAIWSIngressModeHTTPBridge}
+				svc.httpUpstream = recorder
+			}
+			for _, tc := range turns {
+				capture.events = append(capture.events, []byte(wsIDStart), []byte(tc.end))
+				wire := "data: " + wsIDStart + "\n\ndata: " + tc.end + "\n\n"
+				recorder.responses = append(recorder.responses, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(wire))})
+			}
+			results := make(chan *OpenAIForwardResult, len(turns)+1)
+			server, finished := startPassthroughLifecycleServerWithHooks(t, ctx, svc, a, func(c *gin.Context) *OpenAIWSIngressHooks {
+				return &OpenAIWSIngressHooks{
+					MapRequestModel: func(_ int, model string) (string, error) {
+						switch model {
+						case alias:
+							return astraPersistentModel, nil
+						case astraPersistentModel:
+							return sol, nil
+						}
+						return model, nil
+					},
+					AfterTurn: func(_ int, r *OpenAIForwardResult, _ error) { results <- r },
+				}
+			})
+			defer server.Close()
+			frame := func(fields string) string { return `{"type":"response.create",` + fields + `}` }
+			conn := dialPassthroughLifecycleClientWithPayload(t, server, frame(turns[0].fields))
+			defer func() { _ = conn.CloseNow() }()
+			var unbound []*OpenAIForwardResult
+			var writes [][]byte
+			for i, tc := range turns {
+				if i > 0 {
+					require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(frame(tc.fields))))
+				}
+				if mode == "passthrough" {
+					writes = append(writes, requirePassthroughUpstreamWrite(t, staged, 2*time.Second))
+					staged.Send(wsIDStart)
+					staged.Send(tc.end)
+				}
+				_, err := readPassthroughLifecycleFrame(t, conn, 2*time.Second)
+				require.NoError(t, err, tc.name)
+				last, err := readPassthroughLifecycleFrame(t, conn, 2*time.Second)
+				require.NoError(t, err, tc.name)
+				var r *OpenAIForwardResult
+				select {
+				case r = <-results:
+					require.NotNil(t, r, tc.name)
+				case <-time.After(2 * time.Second):
+					t.Fatalf("missing result for %s", tc.name)
+				}
+				require.Equal(t, 11, r.Usage.InputTokens, tc.name)
+				require.Equal(t, 2, r.Usage.OutputTokens, tc.name)
+				require.Equal(t, tc.wantID, r.RequestID, tc.name)
+				wireID := tc.wantID
+				if !tc.verify {
+					wireID = gjson.Get(tc.end, "response.id").Str
+				}
+				require.Equal(t, wireID, gjson.GetBytes(last, "response.id").Str, tc.name)
+				require.Equal(t, r.UpstreamTerminalEvent, gjson.GetBytes(last, "type").Str, tc.name)
+				if tc.verify && tc.wantID == "" {
+					require.Equal(t, "response.failed", r.UpstreamTerminalEvent, tc.name)
+					require.Equal(t, sourcesInvalidResponseIDCode, gjson.GetBytes(last, "response.error.code").Str, tc.name)
+				} else {
+					require.Equal(t, gjson.Get(tc.end, "type").Str, r.UpstreamTerminalEvent, tc.name)
+					require.True(t, r.SucceededForScheduling(), tc.name)
+					if !tc.verify {
+						require.Equal(t, gjson.Get(tc.end, "response.id").Exists(), gjson.GetBytes(last, "response.id").Exists(), tc.name)
+						require.Equal(t, gjson.Get(tc.end, "id").Str, gjson.GetBytes(last, "id").Str, tc.name)
+					}
+				}
+				if tc.wantID == "" {
+					unbound = append(unbound, r)
+				} else {
+					require.Empty(t, r.wsFallbackBillingID)
+				}
+			}
+			_ = conn.Close(coderws.StatusNormalClosure, "done")
+			select {
+			case err := <-finished:
+				require.NoError(t, err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			require.Empty(t, results)
+			requireSourcesWSBillingKeys(t, unbound)
+			switch mode {
+			case "ctx-pool":
+				for _, write := range capture.writes {
+					writes = append(writes, []byte(requestToJSONString(write)))
+				}
+			case "bridge":
+				writes = recorder.bodies
+			case "passthrough":
+				require.Empty(t, staged.writes)
+			}
+			require.Len(t, writes, len(turns))
+			for i, tc := range turns {
+				require.Equal(t, tc.upstream, gjson.GetBytes(writes[i], "model").Str, tc.name)
+				if mode == "bridge" && tc.name == "replayed-update" {
+					require.Equal(t, "disabled", gjson.GetBytes(writes[i], `input.#(type=="configuration_update").reasoning.effort`).Str)
+				}
+			}
+		})
 	}
 }
 
@@ -190,7 +386,7 @@ func testSourcesResponsesWSIDMultipleTurns(t *testing.T, ua, failure string) {
 						require.Empty(t, r.RequestID)
 						require.Equal(t, 11, r.Usage.InputTokens)
 						require.Equal(t, 2, r.Usage.OutputTokens)
-						require.Equal(t, "gpt-5.1", r.UpstreamResponseModel)
+						require.Equal(t, astraPersistentModel, r.UpstreamResponseModel)
 						require.Equal(t, i != 10, r.SucceededForScheduling())
 						require.Equal(t, r.UpstreamTerminalEvent, gjson.GetBytes(last, "type").Str)
 						if i == 10 {
@@ -271,7 +467,7 @@ func TestSourcesResponsesWSIDPrewarmIsolation(t *testing.T) {
 		svc, acct := sourcesIDPoolService(up)
 		svc.cfg.Gateway.OpenAIWS.PrewarmGenerateEnabled = true
 		c, w := newOpenAIImageGenerationControlTestContext(true, "codex_cli_rs/0.166.0")
-		result, err := svc.Forward(t.Context(), c, acct, []byte(`{"model":"gpt-5.1","stream":true,"input":"test"}`))
+		result, err := svc.Forward(t.Context(), c, acct, []byte(`{`+wsIDFields+`}`))
 		require.NoError(t, err)
 		require.Len(t, up.writes, 2)
 		require.Equal(t, "false", gjson.Get(requestToJSONString(up.writes[0]), "generate").Raw)
@@ -342,7 +538,7 @@ func TestSourcesResponsesCodexBridgePrewarm(t *testing.T) {
 	require.Equal(t, "response.completed", gjson.GetBytes(ready, "type").Str)
 	require.Equal(t, `""`, gjson.GetBytes(ready, "response.id").Raw)
 	require.False(t, gjson.GetBytes(ready, "response.usage").Exists())
-	require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","store":false,"input":"test"}`)))
+	require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","store":false,`+wsIDFields+`}`)))
 	_, err = readPassthroughLifecycleFrame(t, conn, 2*time.Second)
 	require.NoError(t, err)
 	last, err := readPassthroughLifecycleFrame(t, conn, 2*time.Second)

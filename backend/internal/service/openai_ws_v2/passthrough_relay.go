@@ -814,17 +814,16 @@ func observeUpstreamMessage(
 		}
 	}
 	var turnTiming *relayTurnTiming
-	if observed.completionWithoutID {
-		// The adapter permits only one active response.create. Discard all
-		// candidate IDs together while retaining timing for this turn.
+	if state.normalizeResponseEvent != nil && state.activeTurn != nil && (responseID != "" || observed.completionWithoutID) {
+		// The adapter permits only one active response.create. A changed or
+		// missing terminal ID still belongs to the same turn. Keep its timing
+		// and model observations, without leaving an old ID for the next turn.
 		turnTiming = state.activeTurn
-		clear(state.turnTimingByID)
-		if turnTiming == nil {
-			turnTiming = openAIWSRelayGetOrInitTurnTiming(state, "", now)
-		} else {
-			state.turnTimingByID[""] = turnTiming
+		if state.turnTimingByID[responseID] != turnTiming {
+			clear(state.turnTimingByID)
+			state.turnTimingByID[responseID] = turnTiming
 		}
-	} else if responseID != "" {
+	} else if responseID != "" || observed.completionWithoutID {
 		turnTiming = openAIWSRelayGetOrInitTurnTiming(state, responseID, now)
 	} else {
 		// delta 等 token 事件不携带 response.id，归属当前活跃 turn。

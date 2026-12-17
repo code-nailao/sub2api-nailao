@@ -987,7 +987,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	turnLifecycle := newOpenAIWSPassthroughTurnLifecycle(true)
 	var acceptedTurnStartedAt atomic.Pointer[time.Time]
 	var responseMode atomic.Uint32
-	responseMode.Store(uint32(sourcesResponseRequestMode(c, originalFirstClientMessage)))
+	responseMode.Store(uint32(sourcesWSResponseMode(initialUpstreamModel, firstClientMessage, sourcesResponseRequestMode(c, originalFirstClientMessage))))
 	clientFrameConn := &openAIWSClientFrameConn{
 		conn:                 clientConn,
 		controlCtx:           ctx,
@@ -1185,7 +1185,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				_, actualModel := usageMeta.turnModels(requestModelForThisFrame)
 				SetOpsUpstreamModel(c, actualModel)
 				responseCreateAtCopy := responseCreateAt
-				responseMode.Store(uint32(mode))
+				responseMode.Store(uint32(sourcesWSResponseMode(actualModel, out, mode)))
 				acceptedTurnStartedAt.Store(&responseCreateAtCopy)
 				acceptedTurn = true
 			}

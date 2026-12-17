@@ -1446,7 +1446,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		searchCount := 0
 		var imageOutputSizes []string
 		if reqStream {
-			streamResult, err := s.handleStreamingResponseWithReasoning(ctx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
+			streamCtx := withSourcesAstraStreamScope(ctx, upstreamModel, body)
+			streamResult, err := s.handleStreamingResponseWithReasoning(streamCtx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
 			tooLarge := err != nil && IsOpenAIResponseTooLarge(err)
 			if tooLarge && (streamResult == nil || (!openAIUsageHasTokens(streamResult.usage) && streamResult.imageCount == 0)) {
 				return nil, err

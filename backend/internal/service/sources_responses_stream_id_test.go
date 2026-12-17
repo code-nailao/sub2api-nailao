@@ -13,6 +13,13 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func sourcesAstraStreamBody(fields string) []byte {
+	if fields != "" {
+		fields = "," + fields
+	}
+	return []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"},"stream":true,"input":"test"` + fields + `}`)
+}
+
 // Exercise Forward, not only the stream writer: the caller must retain metered
 // usage even when the terminal event cannot be delivered as a success.
 func TestSourcesResponsesStreamID(t *testing.T) {
@@ -63,7 +70,7 @@ func TestSourcesResponsesStreamID(t *testing.T) {
 				c, w := newOpenAIImageGenerationControlTestContext(true, "codex_cli_rs/0.166.0")
 				acct := newOpenAIImageGenerationControlTestAccount()
 				acct.Extra = map[string]any{"openai_passthrough": mode == "passthrough"}
-				result, err := svc.Forward(t.Context(), c, acct, []byte(`{"model":"gpt-5.4","stream":true,"input":"test"}`))
+				result, err := svc.Forward(t.Context(), c, acct, sourcesAstraStreamBody(""))
 				require.Len(t, upstream.requests, 1)
 				require.NotNil(t, result)
 				require.Equal(t, 11, result.Usage.InputTokens)
@@ -186,7 +193,7 @@ func TestSourcesResponsesStatelessCodex(t *testing.T) {
 				c, w := newOpenAIImageGenerationControlTestContext(true, tc.ua)
 				a := newOpenAIImageGenerationControlTestAccount()
 				a.Extra = map[string]any{"openai_passthrough": pass}
-				result, err := svc.Forward(t.Context(), c, a, []byte(`{"model":"gpt-5.1","input":"hello","stream":true,`+tc.fields+`}`))
+				result, err := svc.Forward(t.Context(), c, a, sourcesAstraStreamBody(tc.fields))
 				require.Len(t, up.requests, 1)
 				require.NotNil(t, result)
 				require.Equal(t, tc.id, result.ResponseID)
@@ -227,7 +234,7 @@ func forwardSourcesNoIDTools(t *testing.T, account *Account, fields, done, outpu
 	}}
 	svc := newOpenAIImageGenerationControlTestService(up)
 	c, w := newOpenAIImageGenerationControlTestContext(true, "test-client/1.0")
-	body := []byte(`{"model":"gpt-5.1","stream":true,"input":"test","instructions":"test",` + fields + `}`)
+	body := sourcesAstraStreamBody(`"instructions":"test",` + fields)
 	result, err := svc.Forward(t.Context(), c, account, body)
 	require.Len(t, up.requests, 1)
 	require.NotNil(t, result)
@@ -372,7 +379,7 @@ func TestSourcesResponsesStreamValidationDiagnostics(t *testing.T) {
 				case "requires-id":
 					fields = `"store":true`
 				}
-				_, err := svc.Forward(t.Context(), c, a, []byte(`{"model":"gpt-5.1","stream":true,"input":"test",`+fields+`}`))
+				_, err := svc.Forward(t.Context(), c, a, sourcesAstraStreamBody(fields))
 				require.ErrorIs(t, err, errSourcesResponseID)
 				require.Len(t, up.requests, 1)
 				require.Equal(t, http.StatusOK, w.Code)

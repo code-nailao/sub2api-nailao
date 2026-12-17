@@ -28,7 +28,62 @@ const (
 	sourcesConfirmStatelessSDK
 	sourcesStatelessSDK
 	sourcesStatelessCodex
+	sourcesSkipResponseID
 )
+
+// Evaluate the final upstream request after model mapping, policy and retry
+// rewrites. Codex pins the initial effort and appends changes to input, so the
+// last recognized update wins. Tools, prompt text and storage are not signals.
+func sourcesVerifyAstraStreamID(model string, body []byte) bool {
+	if openai.GPT63ModelID(model) == "" {
+		return false
+	}
+	req := parseRawJSONView(body)
+	// The public API's explicit 24h deadline is distinct from a clock
+	// tool or a historical reasoning_deadline item. Fixed effort wins.
+	persistent := false
+	apply := func(reasoning gjson.Result) {
+		effort := reasoning.Get("effort")
+		switch {
+		case isGPT63PersistentEffort(model, effort.Str):
+			persistent = true
+		case normalizeReasoningEffortMappingSource(effort.Str) != "":
+			persistent = false
+		case effort.Type == gjson.Null && reasoning.Get("experimental.persistent.deadline").Str == "24h":
+			persistent = true
+		}
+	}
+	apply(req.Get("reasoning"))
+	if !bytes.Contains(body, []byte(responsesConfigurationUpdate)) && !JSONMayEscapePlainASCII(body) {
+		return persistent
+	}
+	input := req.Get("input")
+	if input.IsArray() {
+		input.ForEach(func(_, item gjson.Result) bool {
+			if item.Get("type").Str == responsesConfigurationUpdate {
+				apply(item.Get("reasoning"))
+			}
+			return true
+		})
+	}
+	return persistent
+}
+
+type sourcesAstraHTTPStreamKey struct{}
+
+// Scope one attempt only. Never retain the request body in a stream context.
+func withSourcesAstraStreamScope(ctx context.Context, model string, body []byte) context.Context {
+	verify := sourcesVerifyAstraStreamID(model, body)
+	if current, _ := ctx.Value(sourcesAstraHTTPStreamKey{}).(bool); current == verify {
+		return ctx
+	}
+	return context.WithValue(ctx, sourcesAstraHTTPStreamKey{}, verify)
+}
+
+func sourcesHTTPStreamChecksID(ctx context.Context, account *Account) bool {
+	verify, _ := ctx.Value(sourcesAstraHTTPStreamKey{}).(bool)
+	return verify && account != nil && account.IsOpenAI()
+}
 
 // Check the original request before account policies can override storage.
 // A previous_response_id on a Codex request can refer to an input prewarm.
@@ -66,7 +121,7 @@ func withSourcesResponseMode(ctx context.Context, c *gin.Context, body []byte) c
 
 func newSourcesResponsesStreamID(ctx context.Context) sourcesResponsesStreamID {
 	mode, _ := ctx.Value(sourcesResponseModeKey{}).(sourcesResponseMode)
-	if openAICachePrewarm(ctx) {
+	if mode != sourcesSkipResponseID && openAICachePrewarm(ctx) {
 		mode = sourcesRequireResponseID
 	}
 	return sourcesResponsesStreamID{mode: mode}
@@ -230,6 +285,44 @@ func (s *sourcesResponsesStreamID) writeHeader(writeString func(string) (int, er
 	_, err := writeString(s.header + "\n")
 	s.header = ""
 	return err
+}
+
+// Ordinary streams are never rewritten or rejected here. Only a consistent
+// terminal response.id can establish local continuation affinity. Never use
+// the envelope id, a tool id or an earlier id missing from the terminal.
+func (s *sourcesResponsesStreamID) observeBinding(eventType string, raw []byte) string {
+	if s.reason != "" {
+		return ""
+	}
+	switch eventType {
+	case "response.created", "response.queued", "response.in_progress", "response.completed", "response.done":
+		id := gjson.GetBytes(raw, "response.id")
+		if (id.Type != gjson.String && id.Type != gjson.Null) || IsOpenAIPreviousResponseIDLikelyMessageID(id.Str) {
+			s.reason = "response_id_invalid"
+			return ""
+		}
+		if strings.TrimSpace(id.Str) == "" {
+			return ""
+		}
+		if s.id != "" && id.Str != s.id {
+			s.reason = "response_id_conflict"
+			return ""
+		}
+		s.id = id.Str
+		if sourcesResponsesCompletion(eventType) {
+			return s.id
+		}
+	}
+	return ""
+}
+
+// An error frame may identify the partial stream even though the ID must
+// never become a continuation target without a successful terminal.
+func (s *sourcesResponsesStreamID) errorFrameID(responseID string) string {
+	if responseID == "" && s.reason == "" {
+		return s.id
+	}
+	return responseID
 }
 
 func (s *sourcesResponsesStreamID) observe(eventType string, data []byte) {

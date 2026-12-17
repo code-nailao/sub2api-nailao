@@ -492,7 +492,8 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 
 		if reqStream && !upstreamRejectionJSONResponse(account, resp) {
-			result, handleErr := s.handleStreamingResponsePassthrough(ctx, resp, c, account, startTime, reqModel, actualModel)
+			streamCtx := withSourcesAstraStreamScope(ctx, actualModel, body)
+			result, handleErr := s.handleStreamingResponsePassthrough(streamCtx, resp, c, account, startTime, reqModel, actualModel)
 			if result != nil && result.upstreamRejection != nil {
 				upstreamRejection = result.upstreamRejection
 				if handleErr != nil {
@@ -2368,7 +2369,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
 	responseID := ""
-	checkResponseID := account != nil && account.IsOpenAI()
+	checkResponseID := sourcesHTTPStreamChecksID(ctx, account)
+	bindingOnly := !checkResponseID && account != nil && account.IsOpenAI()
 	streamID := newSourcesResponsesStreamID(ctx)
 	ttftMode := s.openAITTFTMode(ctx)
 	clientDisconnected := false
@@ -2473,7 +2475,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if clientDisconnected || !writePendingLines() {
 			return
 		}
-		if _, err := fmt.Fprint(w, buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtTracker.Value(), bareErrorPayload, failedMessage)); err != nil {
+		if _, err := fmt.Fprint(w, buildOpenAIResponseFailedSSE(streamID.errorFrameID(responseID), originalModel, createdAtTracker.Value(), bareErrorPayload, failedMessage)); err != nil {
 			clientDisconnected = true
 			return
 		}
@@ -2670,7 +2672,11 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					terminalEventType = eventType
 				}
 			}
-			if responseID == "" {
+			if bindingOnly {
+				if id := streamID.observeBinding(eventType, upstreamData); sourcesResponsesCompletion(eventType) {
+					responseID = id
+				}
+			} else if responseID == "" {
 				responseID = extractOpenAIResponseIDFromJSONBytes(dataBytes)
 			}
 			imageCounter.AddSSEData(dataBytes)
