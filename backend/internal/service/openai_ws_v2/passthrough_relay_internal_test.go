@@ -711,6 +711,38 @@ func TestObserveUpstreamMessage_ResponseModelIsTurnLocalAndTerminalWins(t *testi
 	require.False(t, second.responseConflict, "the previous turn must not contaminate this turn")
 }
 
+func TestObserveUpstreamMessage_ChangedTerminalIDKeepsOneTurn(t *testing.T) {
+	t.Parallel()
+	state := &relayState{normalizeResponseEvent: func(typ string, data []byte, id string) (string, []byte, string) {
+		return typ, data, id
+	}}
+	start := time.Unix(100, 0)
+	now := start
+	next := func(message string) observedUpstreamEvent {
+		now = now.Add(time.Second)
+		return observeUpstreamMessage(state, []byte(message), start, func() time.Time { return now }, nil)
+	}
+	state.setPendingTurnStartedAt(start)
+	next(`{"type":"response.created","response":{"id":"resp_early","model":"gpt-6.2-sol"}}`)
+	next(`{"type":"response.output_text.delta","delta":"test"}`)
+	end := next(`{"type":"response.completed","response":{"id":"resp_final","usage":{"input_tokens":5,"output_tokens":2}}}`)
+	require.Equal(t, "resp_final", end.responseID)
+	require.Equal(t, "gpt-6.2-sol", end.responseModel)
+	require.Equal(t, start, end.startedAt)
+	require.Equal(t, 3*time.Second, end.duration)
+	require.NotNil(t, end.firstToken)
+	require.Equal(t, 2000, *end.firstToken)
+	require.Equal(t, 2, end.usage.OutputTokens)
+	require.Empty(t, state.turnTimingByID)
+	require.Nil(t, state.activeTurn)
+
+	state.setPendingTurnStartedAt(now)
+	end = next(`{"type":"response.completed","response":{"id":"resp_early"}}`)
+	require.Empty(t, end.responseModel)
+	require.Nil(t, end.firstToken)
+	require.Equal(t, time.Second, end.duration)
+}
+
 func TestObserveUpstreamMessage_ResponseIDFallbackPolicy(t *testing.T) {
 	t.Parallel()
 

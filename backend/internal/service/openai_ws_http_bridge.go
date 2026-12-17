@@ -837,6 +837,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 
 	turnID := sourcesResponsesWSID{stream: newSourcesResponsesStreamID(ctx)}
+	turnID.stream.mode = sourcesWSResponseMode(actualModel, body, turnID.stream.mode)
 	responseID := ""
 	usage := OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()

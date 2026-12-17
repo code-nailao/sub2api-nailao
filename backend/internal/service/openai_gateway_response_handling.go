@@ -196,7 +196,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	responseID := ""
-	checkResponseID := account != nil && account.IsOpenAI()
+	checkResponseID := sourcesHTTPStreamChecksID(ctx, account)
+	bindingOnly := !checkResponseID && account != nil && account.IsOpenAI()
 	streamID := newSourcesResponsesStreamID(ctx)
 	var firstOutputScanGuard atomic.Bool
 	firstOutputScanGuard.Store(stageFirstOutput)
@@ -317,7 +318,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		_ = resp.Body.Close()
 		// A partial response is not a valid continuation target. If only
 		// heartbeats were written, the handler still owns the error envelope.
-		id := responseID
+		id := streamID.errorFrameID(responseID)
 		responseID = ""
 		if failureDelivered || errorEventSent || clientDisconnected {
 			MarkResponseCommitted(c)
@@ -473,7 +474,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		}
 		if codexFailureTerminal && sawBareError && !sawResponseFailed && !clientDisconnected {
 			applyAttemptResponseHeaders()
-			if _, err := writePendingString(buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtStamper.Value(), bareErrorPayload, failedMessage)); err != nil {
+			if _, err := writePendingString(buildOpenAIResponseFailedSSE(streamID.errorFrameID(responseID), originalModel, createdAtStamper.Value(), bareErrorPayload, failedMessage)); err != nil {
 				handlePendingWriteError(err)
 				if streamEarlyErr != nil {
 					return resultWithUsage(), streamEarlyErr
@@ -668,7 +669,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 			}
 			upstreamData := dataBytes
-			if responseID == "" {
+			if bindingOnly {
+				if id := streamID.observeBinding(eventType, upstreamData); sourcesResponsesCompletion(eventType) {
+					responseID = id
+				}
+			} else if responseID == "" {
 				responseID = extractOpenAIResponseIDFromJSONBytes(dataBytes)
 			}
 			forceFlushFailedEvent := false

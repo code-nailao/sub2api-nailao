@@ -22,6 +22,16 @@ func sourcesCodexBridgePrewarm(c *gin.Context, body []byte) bool {
 
 const sourcesCodexBridgeReady = `{"type":"response.completed","sequence_number":0,"response":{"object":"response","id":"","status":"completed","output":[]}}`
 
+// The storage policy comes from the client. Only the effective upstream
+// request can opt a turn into ID verification. A replayed configuration_update
+// must never opt in a turn that didn't request persistent mode itself.
+func sourcesWSResponseMode(model string, body []byte, mode sourcesResponseMode) sourcesResponseMode {
+	if mode == sourcesSkipResponseID || !sourcesVerifyAstraStreamID(model, body) {
+		return sourcesSkipResponseID
+	}
+	return mode
+}
+
 // Owned by the upstream reader. Only passthrough reuses the reader across turns.
 type sourcesResponsesWSID struct {
 	stream    sourcesResponsesStreamID
@@ -33,6 +43,18 @@ type sourcesResponsesWSID struct {
 // client or storing a continuation. A malformed success is already submitted.
 func (s *sourcesResponsesWSID) normalize(eventType string, data []byte, responseID string) (string, []byte, string) {
 	s.withoutID = false
+	if s.stream.mode == sourcesSkipResponseID {
+		id := s.stream.observeBinding(eventType, data)
+		if isOpenAIWSTerminalEvent(eventType) || eventType == "error" {
+			s.stream = sourcesResponsesStreamID{mode: sourcesSkipResponseID}
+			if data != nil && sourcesResponsesCompletion(eventType) {
+				// Leave the client frame intact even when local affinity is unsafe.
+				responseID = id
+				s.withoutID = id == ""
+			}
+		}
+		return eventType, data, responseID
+	}
 	if !isOpenAIWSTerminalEvent(eventType) && eventType != "error" {
 		s.stream.observe(eventType, data)
 		switch eventType {
