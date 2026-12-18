@@ -547,13 +547,14 @@
     },
     {
       "path": "backend/internal/handler/admin/account_handler.go",
-      "sha256": "b5aea3aa12e9510691dca407e80588595701dff2289db12cbc14f885b5976c8e",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field.",
+      "sha256": "ccb25f1f27da487b69e33228ee2501cec5f66a5c0b2e4c049e0a5819319648de",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field. Dispatches manual capability checks before the existing connectivity test and account recovery.",
       "features": [
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_data",
         "account_wallet_overview",
-        "account_non_streaming_routing"
+        "account_non_streaming_routing",
+        "admin_account_capability_checks"
       ]
     },
     {
@@ -2562,10 +2563,11 @@
         "model_plaza_reference_prices",
         "monitor_v1_ordering",
         "admin_dashboard_activity",
-        "sources_support"
+        "sources_support",
+        "admin_account_capability_checks"
       ],
-      "sha256": "68254c258556925c5af3ac59b12870fc6207660331d1342ab1ee041b854d54f3",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks."
+      "sha256": "ee3c775a7c641c3ef07a30742c560a224c239b9c2a24682530705501cdb3c8c2",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -6608,10 +6610,11 @@
         "group_non_streaming_restriction",
         "admin_list_toolbar",
         "sources_ui_v2",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "admin_account_capability_checks"
       ],
-      "sha256": "93d1fe180868a15c04a4fc9986925cb7d23d91bf96f9b0673abd7faec2ad24b1",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels."
+      "sha256": "e1222e7235a1b671acce6c89681e130105b2bf893273a6cf09e15397ee9e27f5",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes check scope, cost, limitations and outcomes in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
@@ -6800,10 +6803,11 @@
         "group_non_streaming_restriction",
         "admin_list_toolbar",
         "sources_ui_v2",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "admin_account_capability_checks"
       ],
-      "sha256": "be9d4d28bab57cfba57785f555d574f505a82c0e0f0a1df02a282073ae222196",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels."
+      "sha256": "4904491a2b5cb8d1bda5d45f489e355ce9f018a83b5e55e4c95a22587d155849",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes check scope, cost, limitations and outcomes in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -16106,6 +16110,94 @@
       ],
       "sha256": "602bbd1929e60e6ea605661613a9766f5adfb0f90b62c00410764f193ad2311e",
       "reason": "Exercises both offline bridges, shared-account isolation, explicit settings, native Messages parity, deferred tools, changing questions, follow-ups and disconnect draining."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_account_capabilities.go",
+      "sha256": "050bbf039fdff2ab5fbaae69a6aa7efed2335e0cb3db99a6d7118f6c390f1307",
+      "reason": "Restricts capability previews and submissions to interactive administrators, validates the selected check and rejects mixed or ambiguous payloads.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_account_capabilities_test.go",
+      "sha256": "616c300402951c6c21c25de434b070f7f7afdb94a511980fb3be843ddbedf714",
+      "reason": "Covers administrator authorization, explicit consent, invalid fields, read-only previews, cooldown and legacy connectivity requests.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/account_test_service.go",
+      "sha256": "57a1e448ba820b8cb19d39e166cb203031ecd5298ca2113ee4994c2341a20d0c",
+      "reason": "Keeps capability state local to the account test service and shares the PCM WAV header builder with the existing silent fixture.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities.go",
+      "sha256": "9c19cc05b23a4a8cdac589290b1f8eff8413a8334841b387e31c6bc2fa3225b1",
+      "reason": "Binds bounded in-memory observations to the resolved account, target model, protocol and route. Limits concurrency, duration and response size and sends one non-replayable request without changing scheduler state.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities_challenge.go",
+      "sha256": "2e183e3612a671a2d38c9b6b219f9c1712e4b2e3efbdbee89e8b4f1ad6202070",
+      "reason": "Creates randomized synthetic image, audio and mixed questions plus isolated native clock and client video invocation checks.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities_grade.go",
+      "sha256": "53d9b2a203c8e8957deec7ae070f162b0c6ab8504830cec26ed59984e5cd2baf",
+      "reason": "Validates SSE completion, matching content or tool calls and narrowly attributed structured rejections separately for Responses and Chat Completions.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities_grade_test.go",
+      "sha256": "7a536661cb9d511eead7c3e7d25a28977330cb8b78346d76f8a3a05721319077",
+      "reason": "Decodes generated media independently and covers wrong answers, truncated or contradictory streams, error attribution and call evidence.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities_test.go",
+      "sha256": "b4b186b4a7764fb1a7d428e8cb84cf3e9ef08fa52062525a8ce19aff38a36dfd",
+      "reason": "Exercises route isolation, configuration changes, single dispatch, cancellation, expiration, bounded history and concurrency with simulated accounts and upstream responses.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "frontend/src/components/admin/account/AccountTestModal.vue",
+      "sha256": "70606a9db5636f3676775a16643b67aae056421facbe5112d6efe389a7fb260a",
+      "reason": "Adds an opt-in capability mode to the account test dialog and isolates it from existing prompts, uploads and connectivity actions.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/AccountCapabilityChecks.vue",
+      "sha256": "3e9712e93cd212faaaf37f1d10cdd3f6891c559e9f1442386ecc5372cc35fba0",
+      "reason": "Shows route-specific observations, timing, untested limits and cost consent for a single manual check. Cancels stale reads and prevents client replay.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/__tests__/AccountCapabilityChecks.spec.ts",
+      "sha256": "de231e73ffcecdb6c2144e77082d547bcc384649a71cca814a5735cb2c0ed22d",
+      "reason": "Verifies manual selection, cost consent, error handling, cooldown, stale reads and cancellation in the existing dialog with mocked responses.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
     }
   ],
   "scope": [
