@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, reactive, ref } from 'vue'
 
 import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import UsageView from '../UsageView.vue'
@@ -113,10 +113,11 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
+const replaceRoute = vi.fn()
+let currentRoute = reactive({ path: '/admin/usage', query: routeQuery, hash: '' })
 vi.mock('vue-router', () => ({
-  useRoute: () => ({
-    query: routeQuery
-  })
+  useRoute: () => currentRoute,
+  useRouter: () => ({ replace: replaceRoute })
 }))
 
 const AppLayoutStub = { template: '<div><slot /></div>' }
@@ -169,7 +170,7 @@ const GroupDistributionChartStub = {
 
 const mountRouteFilteredUsageView = () => mount(UsageView, {
   global: { stubs: {
-    AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+    AppLayout: AppLayoutStub, RouterLink: true, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
     UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
     UserBalanceHistoryModal: true, Pagination: true, Select: true,
     DateRangePicker: true, Icon: true, TokenUsageTrend: true,
@@ -182,6 +183,8 @@ describe('admin UsageView route filters', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     Object.keys(routeQuery).forEach((key) => delete routeQuery[key])
+    currentRoute = reactive({ path: '/admin/usage', query: routeQuery, hash: '' })
+    replaceRoute.mockReset().mockImplementation(async ({ query }) => { currentRoute.query = query })
     list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
     getStats.mockReset().mockResolvedValue({
       total_requests: 0,
@@ -213,6 +216,124 @@ describe('admin UsageView route filters', () => {
     expect(getById).toHaveBeenCalledWith(42, true)
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ user_id: 42 }), expect.anything())
     expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('route-user@test.com')
+  })
+
+  it('replaces route filters, page and labels together, then clears them when returning to the bare URL', async () => {
+    Object.assign(routeQuery, {
+      user_id: '42', account_id: '7', group_id: '6', api_key_id: '8',
+      start_date: '2025-01-01', end_date: '2025-01-05'
+    })
+    let resolveOld!: (user: { email: string }) => void
+    getById.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
+      .mockResolvedValueOnce({ email: 'current' })
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    const initial = { user_id: 42, account_id: 7, group_id: 6, api_key_id: 8, start_date: '2025-01-01', end_date: '2025-01-05' }
+    for (const api of [list, getStats, getModelStats, getSnapshotV2]) {
+      expect(api.mock.calls[0][0]).toMatchObject(initial)
+    }
+    expect(getSnapshotV2.mock.calls[0][0].granularity).toBe('day')
+    const vm = wrapper.vm as any
+    vm.pagination.page = 3
+    vm.filters.model = 'previous'
+    vm.filters.billing_mode = 'image'
+    currentRoute.query = { user_id: '84' }
+    await flushPromises()
+    resolveOld({ email: 'outdated' })
+    await flushPromises()
+    expect(wrapper.get('[data-test="user-filter-label"]').text()).toBe('current')
+    expect(list.mock.calls[1][0].page).toBe(1)
+    for (const api of [list, getStats, getModelStats, getSnapshotV2]) {
+      const params = api.mock.calls[1][0]
+      expect(params.user_id).toBe(84)
+      for (const field of ['account_id', 'api_key_id', 'group_id', 'model', 'billing_mode']) {
+        expect(params[field]).toBeUndefined()
+      }
+      expect(params.start_date).toBe(formatLocalDate(new Date(Date.now() - 86400000)))
+      expect(params.end_date).toBe(formatLocalDate(new Date()))
+    }
+    currentRoute.query = {}
+    await flushPromises()
+    expect(wrapper.get('[data-test="user-filter-label"]').text()).toBe('')
+    expect(vm.breakdownFilters).toEqual({})
+    for (const api of [list, getStats, getModelStats, getSnapshotV2]) {
+      expect(api).toHaveBeenCalledTimes(3)
+      expect(api.mock.calls[2][0].user_id).toBeUndefined()
+    }
+    expect(replaceRoute).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('clears displayed amounts immediately and rejects old responses after a second switch', async () => {
+    routeQuery.user_id = '1'
+    list.mockResolvedValueOnce({ items: [{ id: 1 }], total: 1 })
+    getStats.mockResolvedValueOnce({ total_actual_cost: 1 })
+    getSnapshotV2.mockResolvedValueOnce({ trend: [{ date: 'previous' }] })
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    const vm = wrapper.vm as any
+    expect(vm.usageStats.total_actual_cost).toBe(1)
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    list.mockReturnValueOnce(pending.then(() => ({ items: [{ id: 2 }], total: 1 })))
+    getStats.mockReturnValueOnce(pending.then(() => ({ total_actual_cost: 2 })))
+    getSnapshotV2.mockReturnValueOnce(pending.then(() => ({ trend: [{ date: 'stale' }] })))
+    currentRoute.query = { user_id: '2' }
+    await flushPromises()
+    expect(vm.usageStats).toBeNull()
+    expect(vm.usageLogs).toEqual([])
+    expect(vm.trendData).toEqual([])
+    currentRoute.query = {}
+    await flushPromises()
+    finish()
+    await flushPromises()
+    expect(list.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(vm.usageStats.total_actual_cost).toBe(0)
+    expect(vm.usageLogs).toEqual([])
+    expect(vm.trendData).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('clears superseded link fields without dropping local filters or repeating requests', async () => {
+    Object.assign(routeQuery, { user_id: '42', api_key_id: '10', start_date: '2025-01-01', other: 'keep' })
+    currentRoute.hash = '#details'
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.filters.user_id = undefined
+    vm.filters.api_key_id = undefined
+    vm.filters.model = 'chosen'
+    wrapper.getComponent(UsageFiltersStub).vm.$emit('change')
+    await flushPromises()
+    expect(currentRoute.query).toEqual({ start_date: '2025-01-01', other: 'keep' })
+    expect(vm.filters.model).toBe('chosen')
+    expect(list).toHaveBeenCalledTimes(2)
+    wrapper.getComponent(UsageFiltersStub).vm.$emit('reset')
+    await flushPromises()
+    expect(replaceRoute).toHaveBeenLastCalledWith({ query: { other: 'keep' }, hash: '#details' })
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(list.mock.calls[2][0].model).toBeUndefined()
+    expect(wrapper.get('[data-test="user-filter-label"]').text()).toBe('')
+    wrapper.unmount()
+  })
+
+  it('ignores invalid IDs and dates and does not refetch on navigation away', async () => {
+    Object.assign(routeQuery, {
+      user_id: '1e2', account_id: '0', group_id: '-2', api_key_id: '9007199254740993',
+      start_date: '2025-02-29', end_date: 'invalid'
+    })
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(getById).not.toHaveBeenCalled()
+    expect((wrapper.vm as any).breakdownFilters).toEqual({})
+    expect(list.mock.calls[0][0].start_date).toBe(formatLocalDate(new Date(Date.now() - 86400000)))
+    currentRoute.path = '/admin/users'
+    currentRoute.query = {}
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
   })
 
   it('does not apply a stale routed user label after user_id changes', async () => {
@@ -492,7 +613,7 @@ describe('admin UsageView charts', () => {
     const wrapper = mount(UsageView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
+          AppLayout: AppLayoutStub, RouterLink: true,
           UsageStatsCards: true,
           UsageFilters: UsageFiltersStub,
           UsageTable: true,
@@ -567,7 +688,7 @@ describe('admin UsageView request ID column visibility', () => {
     const wrapper = mount(UsageView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
+          AppLayout: AppLayoutStub, RouterLink: true,
           UsageStatsCards: true,
           UsageFilters: UsageFiltersStub,
           UsageTable: UsageTableStub,
@@ -612,7 +733,7 @@ describe('admin UsageView request ID column visibility', () => {
     const wrapper = mount(UsageView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
+          AppLayout: AppLayoutStub, RouterLink: true,
           UsageStatsCards: true,
           UsageFilters: UsageFiltersStub,
           UsageTable: UsageTableStub,
@@ -653,7 +774,7 @@ describe('admin UsageView request ID column visibility', () => {
     const wrapper = mount(UsageView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
+          AppLayout: AppLayoutStub, RouterLink: true,
           UsageStatsCards: true,
           UsageFilters: UsageFiltersStub,
           UsageTable: UsageTableStub,
@@ -716,7 +837,7 @@ describe('admin UsageView handleUserClick', () => {
     const wrapper = mount(UsageView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
+          AppLayout: AppLayoutStub, RouterLink: true,
           UsageStatsCards: true,
           UsageFilters: UsageFiltersStub,
           UsageTable: UsageTableStub,
@@ -809,7 +930,7 @@ describe('admin UsageView errors tab filter forwarding', () => {
   it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
     const wrapper = mount(UsageView, {
       global: { stubs: {
-        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+        AppLayout: AppLayoutStub, RouterLink: true, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
         UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
         UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
         DateRangePicker: true, Icon: true, TokenUsageTrend: true,
@@ -865,7 +986,7 @@ describe('admin UsageView ranking tab', () => {
   it('mounts ranking lazily and drill-down sets user filter then jumps back to usage tab', async () => {
     const wrapper = mount(UsageView, {
       global: { stubs: {
-        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+        AppLayout: AppLayoutStub, RouterLink: true, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
         UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
         UserBalanceHistoryModal: true, Pagination: true, Select: true,
         DateRangePicker: true, Icon: true, TokenUsageTrend: true,

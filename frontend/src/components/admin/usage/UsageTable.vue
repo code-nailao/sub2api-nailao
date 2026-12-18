@@ -285,9 +285,11 @@
 
         <template #cell-request_id="{ row }">
           <div v-if="row.request_id" class="flex max-w-[160px] items-center gap-1.5">
-            <span class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="row.request_id">
-              {{ row.request_id }}
-            </span>
+            <slot name="request-id" :request-id="row.request_id">
+              <span class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="row.request_id">
+                {{ row.request_id }}
+              </span>
+            </slot>
             <button
               type="button"
               class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"

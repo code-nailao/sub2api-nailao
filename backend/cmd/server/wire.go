@@ -140,6 +140,7 @@ func provideCleanup(
 	openAIAutoReset *service.OpenAIQuotaAutoResetService,
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
+	handlers *handler.Handlers,
 ) *applicationCleanup {
 	return newApplicationCleanup(func(phase cleanupPhase) {
 		ctx := context.Background()
@@ -192,6 +193,12 @@ func provideCleanup(
 			{"OpenAIQuotaAutoResetService", func() error {
 				if openAIAutoReset != nil {
 					openAIAutoReset.Stop()
+				}
+				return nil
+			}},
+			{"RequestDiagnostics", func() error {
+				if handlers != nil {
+					handlers.Diagnostics.Stop()
 				}
 				return nil
 			}},
@@ -500,7 +507,7 @@ func provideCleanup(
 			"OAuthService", "OpenAIOAuthService", "GeminiOAuthService", "AntigravityOAuthService", "GrokOAuthService", "OpenAIWSPool",
 			"UsageRecordWorkerPool", "UsageBillingLaneCombiner", "BalanceNotifyService", "BillingCacheService", "EmailQueueService", "DigestSessionStore",
 			"AuthCacheInvalidationSubscriber", "OpsRuntimeSettingsRefresh", "OpsIngressRejectAggregator",
-			"AuditLogService", "OpsSystemLogSink",
+			"RequestDiagnostics", "AuditLogService", "OpsSystemLogSink",
 		}
 		local := make(map[string]cleanupStep, len(localOrder))
 		for _, name := range localOrder {

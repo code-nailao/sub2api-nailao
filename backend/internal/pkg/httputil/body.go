@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -113,6 +114,7 @@ func readRequestBodyWithBudget(req *http.Request) (requestBodyBuffer, error) {
 
 	startedAt := time.Now()
 	raw, err := readRequestBodyChunksWithBudget(req.Context(), req.Body, capHint, req.ContentLength)
+	timing.From(req.Context()).BodyRead(startedAt)
 	if err != nil {
 		var readErr *RequestBodyReadError
 		if errors.As(err, &readErr) {

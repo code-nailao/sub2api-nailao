@@ -119,7 +119,7 @@ describe('SidebarOrderEditor', () => {
     expect(wrapper.find(item('/custom/a')).exists()).toBe(false)
     expect(wrapper.get(child('/admin/orders')).text()).toContain('当前隐藏')
     expect(wrapper.get(child('/admin/orders/invoices')).text()).toContain('当前隐藏')
-    expect(wrapper.get(item('/admin/tickets')).text()).toContain('工单收件箱')
+    expect(wrapper.get(item('/admin/tickets')).text()).toContain('工单管理')
     expect(wrapper.get(item('/keys')).text()).toContain('仅简单模式')
     await wrapper.get(child('/admin/orders')).trigger('keydown', { key: 'ArrowUp' })
     await wrapper.get(child('/admin/orders')).trigger('keydown', { key: 'ArrowRight' })

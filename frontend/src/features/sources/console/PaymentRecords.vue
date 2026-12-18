@@ -12,7 +12,7 @@ defineProps<{ orders: PaymentOrder[]; loading: boolean; failed: boolean }>()
 
 <template>
   <div :aria-busy="loading" data-test="payment-history">
-    <p v-if="loading" class="record-message">{{ t('common.loading') }}</p>
+    <p v-if="loading && !orders.length" class="record-message">{{ t('common.loading') }}</p>
     <p v-else-if="failed" role="alert" class="record-message">{{ t('payment.orders.loadError') }}</p>
     <p v-else-if="!orders.length" class="record-message">{{ t('payment.orders.empty') }}</p>
     <ul v-else>

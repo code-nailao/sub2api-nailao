@@ -1,0 +1,153 @@
+//go:build unit
+
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httptrace"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+type timingKeys struct{ *wsGroupPricingAPIKeyRepoStub }
+
+func (*timingKeys) UpdateLastUsed(context.Context, int64, time.Time) error { return nil }
+
+type timingUpstream struct {
+	*openAIPassthroughKeepaliveUpstream
+}
+
+func (u timingUpstream) Do(req *http.Request, proxy string, accountID int64, limit int) (*http.Response, error) {
+	if trace := httptrace.ContextClientTrace(req.Context()); trace != nil {
+		trace.GetConn("")
+		trace.GotConn(httptrace.GotConnInfo{Reused: true})
+		trace.GotFirstResponseByte()
+	}
+	return u.openAIPassthroughKeepaliveUpstream.Do(req, proxy, accountID, limit)
+}
+
+type delayedTimingBody struct {
+	io.Reader
+	delayed bool
+}
+
+func (b *delayedTimingBody) Read(p []byte) (int, error) {
+	if !b.delayed {
+		b.delayed = true
+		time.Sleep(8 * time.Millisecond)
+	}
+	return b.Reader.Read(p)
+}
+
+// Exercise the real middleware order. RejectConflictingRequestFields consumes
+// the network body. Responses itself only sees the cached PrereadBody.
+func TestSourcesResponsesTimingGateway(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, pass := range []bool{false, true} {
+		name := "native"
+		if pass {
+			name = "passthrough"
+		}
+		t.Run(name, func(t *testing.T) {
+			var snapshots []timing.Snapshot
+			defer timing.Register(func(s timing.Snapshot) { snapshots = append(snapshots, s) })()
+			upstream := timingUpstream{&openAIPassthroughKeepaliveUpstream{responses: []*http.Response{
+				{StatusCode: 529, Header: http.Header{"X-Request-Id": {"attempt-a"}}, Body: io.NopCloser(strings.NewReader("synthetic-error"))},
+				{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"attempt-b"}, "Set-Cookie": {"synthetic-private-header"}}, Body: io.NopCloser(strings.NewReader(openAIPassthroughKeepaliveSuccessSSE))},
+			}}}
+			var h *OpenAIGatewayHandler
+			if pass {
+				h = newOpenAIPassthroughKeepaliveHandler(t, upstream)
+			} else {
+				h = newOpenAIResponsesFailoverTestHandler(t, upstream)
+			}
+			repo := &timingKeys{newWSGroupPricingAPIKeyRepoStub(1)}
+			repo.apiKey.User.Concurrency = 0
+			cfg := &config.Config{RunMode: config.RunModeSimple}
+			keys := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+			router := gin.New()
+			router.Use(middleware.RequestLogger(), middleware.RequestBodyLimit(4096), middleware.ClientRequestID(), OpsErrorLoggerMiddleware(nil), InboundEndpointMiddleware(),
+				gin.HandlerFunc(middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)), middleware.GroupModelAllowlist(), middleware.RejectConflictingRequestFields())
+			router.POST(EndpointResponses, h.Responses)
+			body := &delayedTimingBody{Reader: strings.NewReader(`{"model":"gpt-5.1","input":"synthetic-private-input","stream":true}`)}
+			req := httptest.NewRequest(http.MethodPost, EndpointResponses, body)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Request-ID", "request-local")
+			req.Header.Set("X-API-Key", repo.apiKey.Key)
+			resp := httptest.NewRecorder()
+			router.ServeHTTP(resp, req)
+			require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+			require.Contains(t, resp.Body.String(), "response.completed")
+			require.Len(t, snapshots, 1)
+			s := snapshots[0]
+			require.Equal(t, timing.Completed, s.Outcome)
+			require.Equal(t, "request-local", s.RequestID)
+			require.NotEmpty(t, s.ClientRequestID)
+			require.Equal(t, "client:"+s.ClientRequestID, s.UsageRequestID)
+			require.Equal(t, "attempt-b", s.UpstreamRequestID)
+			require.Equal(t, repo.apiKey.ID, s.APIKeyID)
+			require.Equal(t, repo.apiKey.User.ID, s.UserID)
+			require.True(t, s.Stream)
+			require.Equal(t, http.StatusOK, s.StatusCode)
+			require.Equal(t, new(false), s.ZeroOutput)
+			require.Equal(t, 2, s.AttemptCount)
+			require.Len(t, s.Attempts, 2)
+			require.Equal(t, []int64{s.Attempts[0].AccountID, s.Attempts[1].AccountID}, upstream.callIDs())
+			require.Equal(t, "attempt-a", s.Attempts[0].UpstreamRequestID)
+			require.Equal(t, 529, s.Attempts[0].StatusCode)
+			require.Equal(t, timing.Failed, s.Attempts[0].Outcome)
+			require.Nil(t, s.Attempts[0].FirstVisibleMs)
+			require.Equal(t, s.AccountID, s.Attempts[1].AccountID)
+			require.NotNil(t, s.ReadBodyMs)
+			require.GreaterOrEqual(t, *s.ReadBodyMs, int64(8))
+			for label, ms := range map[string]*int64{"auth": s.AuthMs, "routing": s.RoutingMs, "connect": s.ConnectMs, "first_byte": s.FirstByteMs, "upstream": s.UpstreamMs, "first_token": s.FirstTokenMs, "visible": s.FirstVisibleMs, "forward": s.ForwardMs, "response": s.ResponseMs, "total": s.TotalMs} {
+				require.NotNil(t, ms, label)
+				require.GreaterOrEqual(t, *ms, int64(0), label)
+			}
+			encoded, err := json.Marshal(s)
+			require.NoError(t, err)
+			for _, private := range []string{repo.apiKey.Key, "synthetic-private-header", "synthetic-private-input", "synthetic-error", "resp_passthrough_ok"} {
+				require.NotContains(t, string(encoded), private)
+			}
+		})
+	}
+}
+
+func TestSourcesResponsesTimingAdmission(t *testing.T) {
+	var snapshots []timing.Snapshot
+	defer timing.Register(func(s timing.Snapshot) { snapshots = append(snapshots, s) })()
+	repo := &timingKeys{newWSGroupPricingAPIKeyRepoStub(1)}
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	keys := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+	router := gin.New()
+	router.Use(middleware.ClientRequestID(), InboundEndpointMiddleware(), gin.HandlerFunc(middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)), middleware.RejectConflictingRequestFields())
+	for _, path := range []string{"/responses", "/backend-api/codex/responses", "/v1/responses/compact", EndpointResponsesInputTokens, EndpointChatCompletions} {
+		router.POST(path, func(c *gin.Context) { t.Error("conflicting request reached handler") })
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"a","model":"b"}`))
+		req.Header.Set("X-API-Key", repo.apiKey.Key)
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		require.Equal(t, http.StatusBadRequest, resp.Code)
+	}
+	require.Len(t, snapshots, 3)
+	for _, s := range snapshots {
+		require.NotNil(t, s.AuthMs)
+		require.NotNil(t, s.ReadBodyMs)
+		require.Nil(t, s.RoutingMs)
+		require.Zero(t, s.AttemptCount)
+		require.Nil(t, s.ZeroOutput)
+		require.Equal(t, timing.Failed, s.Outcome)
+	}
+}

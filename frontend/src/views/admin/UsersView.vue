@@ -262,6 +262,12 @@
       <!-- Users Table -->
       <template #table>
         <SourcesAdminLoadError v-if="showLoadError" :message="t('admin.users.failedToLoad')" @retry="loadUsers" />
+        <template v-else-if="showCumulativeSpend && users.length">
+          <SourcesAdminLoadError v-if="spendFailed" :message="t('admin.users.spendLoadFailed')" @retry="loadSpend" />
+          <p v-else class="shrink-0 px-4 py-2 text-xs text-muted" role="status">
+            {{ spendCoverage }}
+          </p>
+        </template>
         <DataTable
           v-show="!showLoadError"
           :columns="columns"
@@ -292,8 +298,13 @@
             </div>
           </template>
 
-          <template #cell-username="{ value }">
-            <span class="text-sm text-gray-700 dark:text-gray-300">{{ value || '-' }}</span>
+          <template #cell-username="{ value, row }">
+            <RouterLink
+              :to="{ path: '/admin/usage', query: { user_id: String(row.id) } }"
+              :title="t('admin.users.viewUsageTip')"
+              class="inline-block max-w-[12rem] truncate rounded text-sm text-primary-600 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-400"
+              @click.stop
+            >{{ value?.trim() || `#${row.id}` }}</RouterLink>
           </template>
 
           <template #cell-notes="{ value }">
@@ -444,6 +455,18 @@
                 {{ t('admin.users.deposit') }}
               </button>
             </div>
+          </template>
+
+          <template #cell-total_recharged="{ value }">
+            <span class="whitespace-nowrap font-medium tabular-nums">
+              {{ formatUserTotal(value) }}
+            </span>
+          </template>
+
+          <template #cell-total_spent="{ row }">
+            <span class="whitespace-nowrap font-medium tabular-nums" :title="spendCoverage">
+              {{ spend?.covered_days ? formatUserTotal(spend.cumulative_actual_cost?.[row.id]) : '—' }}
+            </span>
           </template>
 
           <template #cell-balance_platform_quota="{ row }">
@@ -783,7 +806,8 @@
 
 <script setup lang="ts">
 import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useSourcesAdminList } from './useSourcesAdminList'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
@@ -794,7 +818,7 @@ import Icon from '@/components/icons/Icon.vue'
 const { t } = useI18n()
 import { adminAPI } from '@/api/admin'
 import type { AdminUser, AdminGroup, UserAttributeDefinition } from '@/types'
-import type { BatchUserUsageStats } from '@/api/admin/dashboard'
+import type { BatchUserUsageStats, BatchUserCumulativeSpend } from '@/api/admin/dashboard'
 import type { PlatformQuotaItem } from '@/api/admin/users'
 import type { Column } from '@/components/common/types'
 import type { SelectOption } from '@/components/common/Select.vue'
@@ -885,6 +909,8 @@ const allColumns = computed<Column[]>(() => [
   { key: 'groups', label: t('admin.users.columns.groups'), sortable: false },
   { key: 'subscriptions', label: t('admin.users.columns.subscriptions'), sortable: false },
   { key: 'balance', label: t('admin.users.columns.balance'), sortable: true },
+  { key: 'total_recharged', label: t('admin.users.totalRecharged'), sortable: false },
+  { key: 'total_spent', label: t('admin.users.columns.totalSpent'), sortable: false },
   { key: 'balance_platform_quota', label: t('admin.users.columns.balancePlatformQuota'), sortable: false },
   { key: 'usage', label: t('admin.users.columns.usage'), sortable: false },
   { key: 'usage_anthropic', label: t('admin.users.columns.usageAnthropic'), sortable: false },
@@ -925,7 +951,7 @@ const HIDDEN_COLUMNS_KEY = 'user-hidden-columns'
 // 并在 VERSION_NEW_HIDDEN_COLUMNS 中登记该版本新增的 key。
 // 这样老用户升级后这些新列会被自动隐藏一次，而不会影响他们对其它老列的偏好。
 const COLUMN_SETTINGS_VERSION_KEY = 'user-column-settings-version'
-const COLUMN_SETTINGS_VERSION = 3
+const COLUMN_SETTINGS_VERSION = 4
 const VERSION_NEW_HIDDEN_COLUMNS: Record<number, string[]> = {
   2: ['usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity'],
   3: ['balance_platform_quota']
@@ -1197,6 +1223,36 @@ const getAttributeDefinition = (attrId: number): UserAttributeDefinition | undef
   return attributeDefinitions.value.find(d => d.id === attrId)
 }
 const usageStats = ref<Record<string, BatchUserUsageStats>>({})
+
+// Keep this independent of rolling and platform usage. Only the visible page
+// needs a daily rollup, and hiding the column cancels its outstanding request.
+const showCumulativeSpend = computed(() => isColumnVisible('total_spent'))
+const spend = ref<BatchUserCumulativeSpend | null>(null)
+const { failed: spendFailed, load: loadSpend, cancel: cancelSpend } = useSourcesAdminList({
+  request: signal => adminAPI.dashboard.getBatchUserCumulativeSpend(users.value.map(user => user.id), signal),
+  apply: data => { spend.value = data }
+})
+watch([users, showCumulativeSpend], ([rows, visible]) => {
+  cancelSpend()
+  spend.value = null
+  if (visible && rows.length) void loadSpend()
+})
+
+const spendCoverage = computed(() => {
+  if (spendFailed.value) return t('admin.users.spendLoadFailed')
+  const summary = spend.value
+  if (!summary) return t('common.loading')
+  if (!summary.covered_days || !summary.start_date || !summary.end_date) return t('admin.users.spendUnavailable')
+  return t('admin.users.spendCoverage', {
+    start: summary.start_date, end: summary.end_date, zone: summary.zone, days: summary.covered_days
+  })
+})
+
+function formatUserTotal(amount: unknown): string {
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return '—'
+  if (amount > 0 && amount < 0.01) return '<$0.01'
+  return `$${amount.toFixed(2)}`
+}
 const platformQuotaStats = ref<Record<number, PlatformQuotaItem[]>>({})
 
 const getPlatformUsage = (userId: number, platform: string) =>

@@ -301,7 +301,13 @@ func InboundEndpointMiddleware() gin.HandlerFunc {
 		if path == "" {
 			path = c.FullPath()
 		}
-		c.Set(ctxKeyInboundEndpoint, NormalizeInboundEndpoint(path))
+		endpoint := NormalizeInboundEndpoint(path)
+		c.Set(ctxKeyInboundEndpoint, endpoint)
+		if endpoint == EndpointResponses || endpoint == EndpointResponsesCompact {
+			if recorder := beginResponsesTiming(c); recorder != nil {
+				defer finishResponsesTiming(c, recorder)
+			}
+		}
 		c.Next()
 	}
 }

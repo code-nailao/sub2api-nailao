@@ -456,9 +456,18 @@ func (s *AffiliateService) listInvitees(ctx context.Context, inviterID int64) ([
 		return nil, err
 	}
 	for i := range invitees {
-		invitees[i].Email = maskEmail(invitees[i].Email)
+		invitees[i].Email, invitees[i].Username = MaskAffiliateInvitee(invitees[i].Email, invitees[i].Username)
 	}
 	return invitees, nil
+}
+
+// MaskAffiliateInvitee keeps the same public identity on the invitation and rebate lists.
+func MaskAffiliateInvitee(email, username string) (string, string) {
+	username = strings.TrimSpace(username)
+	if username != "" {
+		username = maskSegment(username)
+	}
+	return maskEmail(email), username
 }
 
 func roundTo(v float64, scale int) float64 {

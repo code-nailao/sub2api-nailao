@@ -141,6 +141,10 @@ export default {
     passwordCopied: '密码已复制',
     creating: '创建中...',
     updating: '更新中...',
+    viewUsageTip: '查看该用户的使用记录',
+    spendCoverage: '累计实际消费仅统计 {zone} 时区 {start} 至 {end} 期间已汇总的 {days} 天，不含今天和未汇总的日期。',
+    spendUnavailable: '暂无可用的日汇总，无法显示累计实际消费。',
+    spendLoadFailed: '累计实际消费加载失败',
     columns: {
       user: '用户',
       id: 'ID',
@@ -150,6 +154,7 @@ export default {
       subscriptions: '订阅分组',
       balance: '余额',
       balancePlatformQuota: '余额(平台配额)',
+      totalSpent: '累计实际消费',
       usage: '用量',
       usageAnthropic: '用量 (Claude)',
       usageOpenAI: '用量 (OpenAI)',

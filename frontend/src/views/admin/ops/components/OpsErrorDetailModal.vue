@@ -19,6 +19,14 @@
           <div class="mt-1 break-all font-mono text-sm font-medium text-gray-900 dark:text-white">
             {{ requestId || '—' }}
           </div>
+          <RouterLink
+            v-if="diagnosticId"
+            :to="{ path: '/admin/connections', query: { request_id: diagnosticId } }"
+            class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary-700 hover:underline dark:text-primary-300"
+          >
+            {{ t('nav.requestDiagnostics') }}
+            <Icon name="arrowRight" size="sm" aria-hidden="true" />
+          </RouterLink>
         </div>
 
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
@@ -275,6 +283,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
+import { diagnosticRequestId } from '@/features/sources/diagnostics/requestId'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
@@ -306,7 +316,8 @@ const detail = ref<OpsErrorDetail | null>(null)
 
 const showUpstreamList = computed(() => props.errorType === 'request')
 
-const requestId = computed(() => detail.value?.request_id || detail.value?.client_request_id || '')
+const requestId = computed(() => detail.value?.request_id?.trim() || detail.value?.client_request_id?.trim() || '')
+const diagnosticId = computed(() => diagnosticRequestId(requestId.value))
 
 type DiagnosticPayloadKey = 'client' | 'upstream_message' | 'upstream_detail' | 'upstream_events'
 

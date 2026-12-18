@@ -51,8 +51,23 @@ function render() {
   return wrapper
 }
 function paths(section?: string) {
+  if (state.auth.isAdmin && section && !section.startsWith('admin')) {
+    return wrapper.get('[data-module=adminPersonal]').findAllComponents(RouterLinkStub)
+      .filter(link => link.attributes('data-personal-section') === section)
+      .map(link => String(link.props('to')))
+  }
   return wrapper.get(section ? `[data-section=${section}]` : '.sidebar-nav')
     .findAllComponents(RouterLinkStub).map(link => String(link.props('to')))
+}
+function moduleButton(name: string) {
+  return wrapper.get(`button[aria-label="nav.sections.${name}"]`)
+}
+async function expand(name: string) {
+  const button = moduleButton(name)
+  if (button.attributes('aria-expanded') === 'false') await button.trigger('click')
+}
+function modulePaths(name: string) {
+  return wrapper.get(`[data-module=${name}]`).findAllComponents(RouterLinkStub).map(link => String(link.props('to')))
 }
 async function openSearch() {
   const dialog = wrapper.get('dialog').element as HTMLDialogElement
@@ -152,20 +167,32 @@ describe('administrator navigation', () => {
     expect(wrapper.find('sidebar-balance-stub').exists()).toBe(true)
   })
 
-  it('links directly to ops after the dashboard and highlights image review under resources', () => {
-    state.route.path = '/admin/image-tasks'
+  it('keeps just seven direct destinations and four admin modules, with no extra billing link', async () => {
+    state.auth.isSimpleMode = false
+    state.admin.paymentEnabled = true
     render()
-    expect(paths('adminCore').slice(0, 2)).toEqual(['/admin/dashboard', '/admin/ops'])
-    expect(wrapper.get('[data-section=adminCore] > a[aria-label="nav.ops"]').text()).toBe('nav.ops')
-    expect(paths('adminResources')).toContain('/admin/image-tasks')
-    expect(wrapper.get('[data-section=adminResources] > .sidebar-link-active').text()).toBe('nav.imageTaskReview')
+    expect(paths('adminCore')).toEqual(['/admin/dashboard', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/admin/settings'])
+    expect(wrapper.findAll('.console-section-title').map(el => el.text())).toEqual(['nav.sections.adminCore', 'nav.sections.adminModules'])
+    expect(wrapper.findAll('button[aria-expanded].sidebar-link').map(el => el.text())).toEqual(
+      ['adminResources', 'adminBusiness', 'adminSystem', 'adminPersonal'].map(name => 'nav.sections.' + name))
+    expect(paths('adminModules')).toEqual([])
+    await expand('adminBusiness')
+    expect(wrapper.findAll('[data-module=adminBusiness] h3').map(el => el.text())).toEqual([
+      'nav.moduleGroups.payments', 'nav.moduleGroups.marketing', 'nav.affiliateManagement',
+    ])
+    state.route.path = '/admin/connections'
+    await nextTick()
+    expect(modulePaths('adminResources')).toContain('/admin/ops')
+    expect(wrapper.get('[data-module=adminResources] .sidebar-link-active').text()).toBe('nav.requestDiagnostics')
+    expect(wrapper.get('[data-module=adminResources]').text()).toContain('nav.moduleGroups.diagnostics')
   })
 
   it('keeps image review and keys in simple mode when ops monitoring is off', async () => {
     state.admin.opsMonitoringEnabled = false
     render()
     expect(paths()).not.toContain('/admin/ops')
-    expect(paths('adminResources')).toContain('/admin/image-tasks')
+    await expand('adminResources')
+    expect(modulePaths('adminResources')).toContain('/admin/image-tasks')
     expect(paths('adminCore')).toContain('/keys')
     expect(wrapper.find('[data-section=adminPersonal]').exists()).toBe(false)
     expect(wrapper.find('.console-balance').exists()).toBe(false)
@@ -188,24 +215,25 @@ describe('administrator navigation', () => {
 })
 
 describe('security audit', () => {
-  const audit = 'button[aria-label="nav.securityAudit"]'
+  const audit = 'button[aria-label="nav.sections.adminSystem"]'
 
   it('hides the group and its search results with risk control disabled', async () => {
     state.auth.isSimpleMode = false
     render()
-    expect(wrapper.find(audit).exists()).toBe(false)
+    await expand('adminSystem')
+    expect(modulePaths('adminSystem')).not.toContain('/admin/risk-control')
     await openSearch()
     expect(wrapper.get('[role=listbox]').text()).not.toMatch(/nav\.(securityAudit|contentModeration|promptAudit)/)
   })
 
-  it('matches the closed group title to just its two destinations', async () => {
+  it('finds the audit tools and audit log inside the closed security module', async () => {
     state.auth.isSimpleMode = false
     state.app.cachedPublicSettings.risk_control_enabled = true
     render()
     expect(wrapper.get(audit).attributes('aria-expanded')).toBe('false')
     await openSearch()
     await wrapper.get('[role=combobox]').setValue('nav.securityAudit')
-    expect(wrapper.findAll('[role=option] .truncate').map(el => el.text())).toEqual(['nav.contentModeration', 'nav.promptAudit'])
+    expect(wrapper.findAll('[role=option] .truncate').map(el => el.text())).toEqual(['nav.contentModeration', 'nav.promptAudit', 'nav.auditLogs'])
   })
 
   it.each(['/admin/dashboard', '/admin/prompt-audit'])('expands audit from the collapsed rail on %s', async path => {
@@ -219,18 +247,19 @@ describe('security audit', () => {
     expect(group.attributes('aria-expanded')).toBe('false')
     await group.trigger('click')
     expect(group.attributes('aria-expanded')).toBe('true')
-    expect(paths('adminSystem')).toEqual(['/admin/risk-control', '/admin/prompt-audit'])
+    expect(modulePaths('adminSystem')).toEqual(expect.arrayContaining(['/admin/risk-control', '/admin/prompt-audit']))
     if (active) expect(wrapper.get('.admin-children .sidebar-link-active').text()).toBe('nav.promptAudit')
   })
 })
 
 describe('personal navigation', () => {
-  it.each([true, false])('keeps user section and billing order under flat headings (admin=%s)', admin => {
+  it.each([true, false])('keeps user section and billing order under flat headings (admin=%s)', async admin => {
     state.auth.isAdmin = admin
     state.auth.isSimpleMode = false
     render()
-    const workspace = admin ? 'adminPersonal' : 'workspace'
-    expect(wrapper.findAll('.console-section-title').slice(-4).map(el => el.text())).toEqual([
+    if (admin) await expand('adminPersonal')
+    const workspace = 'workspace'
+    expect(wrapper.findAll(admin ? '[data-module=adminPersonal] h3' : '.console-section-title').slice(-4).map(el => el.text())).toEqual([
       `nav.sections.${workspace}`, 'nav.sections.tools', 'nav.sections.billing', 'nav.sections.personal',
     ])
     expect(wrapper.find(`[data-section=${workspace}] button`).exists()).toBe(false)
@@ -239,8 +268,8 @@ describe('personal navigation', () => {
     expect(paths('billing')).toEqual(['/orders', '/invoices', '/redeem', '/purchase', '/subscriptions'])
     expect(paths('personal')).toEqual(['/affiliate', '/profile', '/tickets'])
     if (admin) {
-      expect(wrapper.get('[data-section=adminMore] h2').text()).toBe('nav.sections.adminMore')
-      expect(paths('adminMore')).toEqual(['/custom/help'])
+      await expand('adminSystem')
+      expect(modulePaths('adminSystem')).toContain('/custom/help')
     }
   })
 
@@ -324,6 +353,8 @@ describe('invoices and tickets', () => {
     state.app.cachedPublicSettings.payment_enabled = false
     await nextTick()
     expect(paths()).not.toContain('/invoices')
+    expect(paths()).not.toContain('/billing')
+    expect(paths()).not.toContain('/admin/connections')
     expect(results()).toEqual([])
     await wrapper.get('[role=combobox]').setValue('客服')
     expect(results()).toEqual(['nav.myTickets'])
@@ -333,7 +364,7 @@ describe('invoices and tickets', () => {
     state.auth.isAdmin = true
     state.route.path = '/admin/tickets/7'
     await nextTick()
-    expect(wrapper.get('[data-section=adminBusiness] .sidebar-link-active').text()).toBe('nav.ticketInbox')
+    expect(wrapper.get('[data-section=adminCore] .sidebar-link-active').text()).toBe('nav.ticketInbox')
     expect(results()).toEqual(['nav.ticketInbox', 'nav.myTickets'])
   })
 })
@@ -348,6 +379,7 @@ describe('sidebar artwork', () => {
       { id: 'canvas', label: 'Canvas', url: window.location.origin + '/canvas', visibility: 'user', icon_svg: ' ', sort_order: 1 },
     ]
     render()
+    if (admin) await expand('adminPersonal')
     const link = (path: string) => wrapper.findAllComponents(RouterLinkStub).find(item => item.props('to') === path)!
     expect(link('/keys').get('icon-stub').attributes('name')).toBe('key')
     expect(link('/usage').get('icon-stub').attributes('name')).toBe('chart')
@@ -361,7 +393,12 @@ describe('sidebar artwork', () => {
     expect(link('/custom/canvas').get('svg').attributes('viewBox')).toBe('0 0 64 64')
     state.app.sidebarCollapsed = true
     await nextTick()
-    expect(link('/custom/studio').get('path').attributes('d')).toBe(studio)
+    if (admin) {
+      expect(moduleButton('adminPersonal').attributes('aria-expanded')).toBe('false')
+      expect(wrapper.find('[data-module=adminPersonal]').exists()).toBe(false)
+    } else {
+      expect(link('/custom/studio').get('path').attributes('d')).toBe(studio)
+    }
     await openSearch()
     await wrapper.get('[role=combobox]').setValue('Canvas')
     expect(wrapper.get('[role=listbox] svg path').attributes('d')).toBe(canvas)
@@ -393,7 +430,7 @@ describe('sidebar artwork', () => {
     expect(wrapper.get('[role=option] circle').attributes('r')).toBe('8')
   })
 
-  it('matches extension artwork by destination while unrelated links keep the generic fallback', () => {
+  it('matches extension artwork by destination while unrelated links keep the generic fallback', async () => {
     state.auth.isSimpleMode = false
     state.app.cachedPublicSettings.custom_menu_items = [
       { ...customMenuItems[0], id: 'gifts', label: 'Gifts', url: 'https://example.org/me/main-entry' },
@@ -405,6 +442,8 @@ describe('sidebar artwork', () => {
       { ...customMenuItems[1], id: 'other', label: 'Other', url: 'https://example.org/admin/home' },
     ]
     render()
+    await expand('adminSystem')
+    await expand('adminPersonal')
     expect(wrapper.get('[aria-label="Gifts"] path').attributes('d')).toMatch(/^M4 5h16/)
     expect(wrapper.get('[aria-label="兑换码购买"] path').attributes('d')).toMatch(/^M3 9l1\.5-5/)
     expect(wrapper.get('[aria-label="Editor"] icon-stub').attributes('name')).toBe('home')
@@ -461,8 +500,9 @@ describe('configured sidebar order', () => {
       },
     }
     render()
-    const workspace = admin ? 'adminPersonal' : 'workspace'
-    expect(wrapper.findAll('[data-section]').slice(-4).map(el => el.attributes('data-section')))
+    if (admin) await expand('adminPersonal')
+    const workspace = 'workspace'
+    expect(wrapper.findAll(admin ? '[data-module=adminPersonal] h3' : '[data-section]').slice(-4).map(el => admin ? el.text().split('.').at(-1) : el.attributes('data-section')))
       .toEqual(['personal', workspace, 'tools', 'billing'])
     expect(paths('personal')).toEqual([...(admin ? [] : ['/dashboard']), '/custom/studio', '/orders', '/affiliate', '/profile', '/tickets'])
     expect(paths('tools')).toEqual(['/usage'])
@@ -494,14 +534,14 @@ describe('configured sidebar order', () => {
       },
     }
     render()
-    expect(wrapper.get('[data-section]').attributes('data-section')).toBe('adminMore')
-    expect(paths('adminMore')).toEqual(['/custom/help', '/admin/orders/plans', '/admin/orders', '/admin/orders/dashboard', '/admin/orders/invoices'])
-    expect(wrapper.get('[data-section=adminMore] .sidebar-link-active').text()).toBe('nav.paymentPlans')
-    await wrapper.get('button[aria-label="nav.orderManagement"]').trigger('click')
-    expect(paths('adminMore')).toEqual(['/custom/help'])
+    expect(modulePaths('adminSystem').slice(0, 5)).toEqual(['/custom/help', '/admin/orders/plans', '/admin/orders', '/admin/orders/dashboard', '/admin/orders/invoices'])
+    expect(wrapper.get('[data-module=adminSystem] .sidebar-link-active').text()).toBe('nav.paymentPlans')
+    await moduleButton('adminSystem').trigger('click')
+    expect(wrapper.find('[data-module=adminSystem]').exists()).toBe(false)
     await openSearch()
     const results = () => wrapper.findAll('[role=option] .truncate').map(el => el.text())
-    expect(results().slice(0, 4)).toEqual(['Help', 'nav.paymentPlans', 'nav.orderManagement', 'nav.paymentDashboard'])
+    expect(results().slice(results().indexOf('Help'), results().indexOf('Help') + 4))
+      .toEqual(['Help', 'nav.paymentPlans', 'nav.orderManagement', 'nav.paymentDashboard'])
     expect(results()).not.toContain('nav.channelMonitor')
     expect(results()).not.toContain('nav.promptAudit')
     state.admin.adminSidebarOrder = { children: { '/admin/orders': ['/admin/orders'] } }
@@ -512,16 +552,17 @@ describe('configured sidebar order', () => {
     expect(results()).toEqual([])
   })
 
-  it('only orders permitted simple-mode keys in the admin area and hides empty sections', () => {
+  it('only orders permitted simple-mode keys in the admin area and hides empty sections', async () => {
     state.admin.adminSidebarOrder = { items: {
       adminSystem: ['/settings/mcp', '/keys', '/admin/users', '/custom/studio'], adminCore: ['/admin/announcements', '/admin/tickets'],
     } }
     state.app.cachedPublicSettings.user_sidebar_order = { items: { personal: ['/keys', '/settings/mcp'] } }
     render()
-    expect(paths('adminSystem')).toEqual(['/settings/mcp', '/keys'])
+    await expand('adminSystem')
+    expect(modulePaths('adminSystem').slice(0, 2)).toEqual(['/settings/mcp', '/keys'])
     expect(paths('adminCore')[0]).toBe('/admin/announcements')
     expect(wrapper.find('[data-section=personal]').exists()).toBe(false)
-    expect(wrapper.find('[data-section=adminBusiness]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="nav.sections.adminBusiness"]').exists()).toBe(false)
     expect(paths().filter(path => path === '/keys')).toHaveLength(1)
   })
 
@@ -533,14 +574,9 @@ describe('configured sidebar order', () => {
     const editor = (role: 'admin' | 'user') => sidebarDraft(role, customMenuItems, window.location.origin)
       .flatMap(group => group.items).filter(item => !item.simpleOnly)
     const admin = editor('admin')
-    const parents = admin.filter(item => item.children)
-    expect(wrapper.findAll('button[aria-expanded].sidebar-link').map(el => el.attributes('aria-label'))).toEqual(parents.map(item => item.label))
-    for (const item of parents) {
-      await wrapper.get(`button[aria-label="${item.label}"]`).trigger('click')
-    }
-    const management = wrapper.findAll('[data-section^=admin]:not([data-section=adminPersonal])')
-      .flatMap(group => group.findAllComponents(RouterLinkStub).map(link => link.props('to')))
-    expect(management).toEqual(admin.flatMap(item => item.children?.map(child => child.path) ?? [item.path]))
+    for (const key of ['adminResources', 'adminBusiness', 'adminSystem']) await expand(key)
+    const management = [...paths('adminCore'), ...paths('adminModules')]
+    expect(management.sort()).toEqual(admin.flatMap(item => item.children?.map(child => child.path) ?? [item.path]).sort())
     state.auth.isAdmin = false
     await nextTick()
     expect(paths().map(path => path.split('?')[0]).sort()).toEqual(editor('user').map(item => item.path).sort())

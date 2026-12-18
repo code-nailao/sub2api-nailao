@@ -22,6 +22,7 @@ type DashboardHandler struct {
 	dashboardService   *service.DashboardService
 	aggregationService *service.DashboardAggregationService
 	activityCache      *snapshotCache
+	userSpendCache     *snapshotCache
 	startTime          time.Time // Server start time for uptime calculation
 }
 
@@ -31,6 +32,7 @@ func NewDashboardHandler(dashboardService *service.DashboardService, aggregation
 		dashboardService:   dashboardService,
 		aggregationService: aggregationService,
 		activityCache:      newSnapshotCache(2 * time.Minute),
+		userSpendCache:     newSnapshotCache(30 * time.Second),
 		startTime:          time.Now(),
 	}
 }
@@ -555,7 +557,8 @@ func (h *DashboardHandler) GetUserUsageTrend(c *gin.Context) {
 
 // BatchUsersUsageRequest represents the request body for batch user usage stats
 type BatchUsersUsageRequest struct {
-	UserIDs []int64 `json:"user_ids" binding:"required"`
+	UserIDs        []int64 `json:"user_ids" binding:"required"`
+	CumulativeOnly bool    `json:"cumulative_only"`
 }
 
 var dashboardBatchUsersUsageCache = newSnapshotCache(30 * time.Second)
@@ -618,6 +621,31 @@ func (h *DashboardHandler) GetBatchUsersUsage(c *gin.Context) {
 	}
 
 	userIDs := normalizeInt64IDList(req.UserIDs)
+	if req.CumulativeOnly {
+		// The page can request this column independently of the rolling usage columns.
+		// Do not run the standard 30-day query, even if no days are published yet.
+		if len(userIDs) > 1000 {
+			response.BadRequest(c, "Too many users for one page")
+			return
+		}
+		today := service.GroupUsageTodayStart(timezone.Now())
+		key := mustMarshalDashboardCacheKey(struct {
+			Zone            string
+			Before          time.Time
+			CumulativeUsers []int64
+		}{timezone.Name(), today, userIDs})
+		entry, hit, err := h.userSpendCache.GetOrLoadContext(c.Request.Context(), key, 3*time.Second, func(ctx context.Context) (any, error) {
+			h.userSpendCache.pruneExpired()
+			return h.dashboardService.GetBatchUserCumulativeSpend(ctx, userIDs, today)
+		})
+		if err != nil {
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Daily usage is unavailable", "USER_DAILY_USAGE_UNAVAILABLE", nil)
+			return
+		}
+		c.Header("X-Snapshot-Cache", cacheStatusValue(hit))
+		response.Success(c, entry.Payload)
+		return
+	}
 	if len(userIDs) == 0 {
 		response.Success(c, gin.H{"stats": map[string]any{}})
 		return

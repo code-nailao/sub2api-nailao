@@ -141,6 +141,10 @@ export default {
     passwordCopied: 'Password copied',
     creating: 'Creating...',
     updating: 'Updating...',
+    viewUsageTip: 'View usage records for this user',
+    spendCoverage: 'Cumulative actual spend covers {days} published days from {start} to {end} ({zone}). Today and days without a summary are excluded.',
+    spendUnavailable: 'Cumulative actual spend is unavailable until daily summaries are published.',
+    spendLoadFailed: 'Could not load cumulative actual spend',
     form: {
       emailLabel: 'Email',
       emailPlaceholder: 'Enter email',
@@ -172,6 +176,7 @@ export default {
       subscriptions: 'Subscriptions',
       balance: 'Balance',
       balancePlatformQuota: 'Balance (Platform Quota)',
+      totalSpent: 'Cumulative actual spend',
       usage: 'Usage',
       usageAnthropic: 'Usage (Claude)',
       usageOpenAI: 'Usage (OpenAI)',

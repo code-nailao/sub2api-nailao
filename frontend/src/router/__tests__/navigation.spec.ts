@@ -88,8 +88,10 @@ afterEach(() => {
   sessionStorage.removeItem('chunk_reload_attempted')
 })
 
-describe('工单和发票导航', () => {
+describe('控制台业务导航', () => {
   it.each([
+    ['/billing', 'BalanceHistory'],
+    ['/admin/connections', 'AdminConnections'],
     ['/tickets', 'Tickets'],
     ['/tickets/new', 'NewTicket'],
     ['/tickets/7', 'TicketDetail'],

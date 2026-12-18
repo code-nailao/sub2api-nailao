@@ -37,6 +37,7 @@ const adminEntries: SidebarEntry[] = [
   { path: '/admin/groups', label: 'nav.groups' },
   { path: '/admin/accounts', label: 'nav.accounts' },
   { path: '/admin/usage', label: 'nav.usage' },
+  { path: '/admin/connections', label: 'nav.requestDiagnostics' },
   { path: '/keys', label: 'nav.apiKeys', simpleOnly: true },
   { path: '/settings/mcp', label: 'mcp.title', flag: 'mcp', simpleOnly: true },
   { path: '/admin/settings', label: 'nav.settings' },

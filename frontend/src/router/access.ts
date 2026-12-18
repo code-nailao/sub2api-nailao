@@ -27,7 +27,7 @@ const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/wechat/payment/callback',
 ]
 const BACKEND_MODE_PENDING_AUTH_PATHS = ['/register', '/email-verify']
-const SIMPLE_MODE_RESTRICTED_PATHS = ['/admin/subscriptions', '/admin/redeem', '/subscriptions', '/redeem']
+const SIMPLE_MODE_RESTRICTED_PATHS = ['/admin/subscriptions', '/admin/redeem', '/subscriptions', '/redeem', '/billing']
 
 function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: boolean): boolean {
   return (

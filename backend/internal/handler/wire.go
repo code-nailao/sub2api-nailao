@@ -9,9 +9,12 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesbilling"
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesrebates"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesstatus"
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 
@@ -232,6 +235,9 @@ func ProvideHandlers(
 		path = filepath.Join(root, "official-status.json")
 	}
 	return &Handlers{
+		Billing:           sourcesbilling.New(db),
+		Diagnostics:       sourcesdiagnostics.New(db),
+		Rebates:           sourcesrebates.New(db),
 		OfficialStatus:    sourcesstatus.NewManaged(db, path),
 		Notifications:     sourcesnotifications.New(db),
 		Tickets:           sourcestickets.New(db, backup),

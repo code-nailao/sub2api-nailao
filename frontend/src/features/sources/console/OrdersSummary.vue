@@ -35,7 +35,7 @@ const stores = computed(() => (settings.value?.custom_menu_items ?? [])
         <div class="ml-auto text-right tabular-nums">
           <p class="font-mono text-3xl font-semibold tracking-tight sm:text-4xl">{{ balance == null ? '—' : formatHeaderMoney(balance) }}</p>
           <p v-if="!auth.isSimpleMode" class="mt-1 text-[13px] text-gray-500 dark:text-dark-300">
-            {{ t('nav.todayUsed') }} <span class="inline-block min-w-[10ch]">{{ today == null ? '—' : `$${today.toFixed(4)}` }}</span>
+            {{ t('nav.todayUsed') }} <span class="inline-block min-w-[10ch]">{{ today == null ? '—' : `$${today.toFixed(2)}` }}</span>
           </p>
         </div>
       </div>

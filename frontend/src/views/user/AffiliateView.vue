@@ -95,9 +95,15 @@
           </p>
         </div>
 
-        <div class="card card-body">
-          <h3 id="invitees-title" class="text-base font-semibold text-highlighted">{{ t('affiliate.invitees.title') }}</h3>
-          <div v-if="detail.invitees.length === 0" class="mt-4 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-dark-400">
+        <div ref="history" class="card card-body scroll-mt-20">
+          <div class="tabs w-fit max-w-full" role="group" :aria-label="t('affiliate.title')">
+            <button ref="recordsTab" type="button" class="tab" :class="{ 'tab-active': showRecords }" :aria-pressed="showRecords"
+              @click="showRecords = true">{{ t('affiliate.records.title') }}</button>
+            <button id="invitees-title" type="button" class="tab" :class="{ 'tab-active': !showRecords }"
+              :aria-pressed="!showRecords" @click="showRecords = false; selectedInvitee = null">{{ t('affiliate.invitees.title') }}</button>
+          </div>
+          <RebateRecords v-if="showRecords" ref="records" :invitee="selectedInvitee" @clear="selectedInvitee = null" />
+          <div v-else-if="detail.invitees.length === 0" class="mt-4 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-dark-400">
             {{ t('affiliate.invitees.empty') }}
           </div>
           <div v-else class="mt-4">
@@ -121,6 +127,11 @@
                   <td class="text-right font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
                     <span class="block text-xs text-muted sm:hidden" aria-hidden="true">{{ t('affiliate.invitees.columns.rebate') }}</span>
                     {{ formatCurrency(item.total_rebate) }}
+                    <button type="button" class="ml-auto mt-1 flex items-center rounded text-xs text-primary hover:underline"
+                      @click="viewRebates(item)">
+                      {{ t('affiliate.records.view') }}
+                      <Icon name="chevronRight" size="sm" aria-hidden="true" />
+                    </button>
                   </td>
                   <td class="text-muted">{{ formatDateTime(item.created_at) || '-' }}</td>
                 </tr>
@@ -140,14 +151,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
+import RebateRecords from '@/features/sources/rebates/RebateRecords.vue'
 import userAPI from '@/api/user'
-import type { UserAffiliateDetail } from '@/types'
+import type { AffiliateInvitee, UserAffiliateDetail } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
@@ -162,6 +174,20 @@ const { copyToClipboard } = useClipboard()
 const loading = ref(true)
 const transferring = ref(false)
 const detail = ref<UserAffiliateDetail | null>(null)
+const showRecords = ref(true)
+const selectedInvitee = ref<AffiliateInvitee | null>(null)
+const history = ref<HTMLElement>()
+const recordsTab = ref<HTMLButtonElement>()
+const records = ref<InstanceType<typeof RebateRecords>>()
+let detailRequest = 0
+
+async function viewRebates(invitee: AffiliateInvitee) {
+  selectedInvitee.value = invitee
+  showRecords.value = true
+  await nextTick()
+  recordsTab.value?.focus({ preventScroll: true })
+  history.value?.scrollIntoView?.({ block: 'start' })
+}
 
 const inviteLink = computed(() => {
   if (!detail.value) return ''
@@ -177,15 +203,19 @@ const formattedRebateRate = computed(() => {
 })
 
 async function loadAffiliateDetail(silent = false): Promise<void> {
+  const request = ++detailRequest
   if (!silent) {
     loading.value = true
   }
   try {
-    detail.value = await userAPI.getAffiliateDetail()
+    const result = await userAPI.getAffiliateDetail()
+    if (request !== detailRequest) return
+    if (result.user_id !== authStore.user?.id) return
+    detail.value = result
   } catch (error) {
-    appStore.showError(extractApiErrorMessage(error, t('affiliate.loadFailed')))
+    if (request === detailRequest) appStore.showError(extractApiErrorMessage(error, t('affiliate.loadFailed')))
   } finally {
-    if (!silent) {
+    if (!silent && request === detailRequest) {
       loading.value = false
     }
   }
@@ -204,9 +234,12 @@ async function copyInviteLink(): Promise<void> {
 async function transferQuota(): Promise<void> {
   if (!detail.value || detail.value.aff_quota <= 0 || transferring.value) return
   transferring.value = true
+  const owner = detail.value.user_id
   try {
     const resp = await userAPI.transferAffiliateQuota()
+    if (detail.value?.user_id !== owner) return
     appStore.showSuccess(t('affiliate.transfer.success', { amount: formatCurrency(resp.transferred_quota) }))
+    records.value?.refresh()
     await Promise.all([
       loadAffiliateDetail(true),
       authStore.refreshUser().catch(() => undefined),
@@ -218,9 +251,17 @@ async function transferQuota(): Promise<void> {
   }
 }
 
-onMounted(() => {
+watch(() => authStore.user?.id, (userID) => {
+  detail.value = null
+  selectedInvitee.value = null
+  showRecords.value = true
+  if (!userID) {
+    ++detailRequest
+    loading.value = true
+    return
+  }
   void loadAffiliateDetail()
-})
+}, { immediate: true })
 </script>
 
 <style scoped>

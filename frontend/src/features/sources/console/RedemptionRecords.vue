@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { redeemAPI, type RedeemHistoryItem } from '@/api/redeem'
 import { formatDateTime } from '@/utils/format'
@@ -7,6 +7,7 @@ import Icon from '@/components/icons/Icon.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import { isInvoiceEntry, useRedeemHistoryDisplay } from './useRedeemHistoryDisplay'
 
+const emit = defineEmits<{ ready: [] }>()
 const { t } = useI18n()
 const { getHistoryItemTitle, formatHistoryValue, isAdminAdjustment, getHistoryColor } = useRedeemHistoryDisplay()
 const items = ref<RedeemHistoryItem[]>([])
@@ -30,16 +31,19 @@ async function load(next = page.value, pageSize = size.value) {
   } catch {
     if (current === request) failed.value = true
   } finally {
-    if (current === request) loading.value = false
+    if (current === request) {
+      loading.value = false
+      emit('ready')
+    }
   }
 }
-defineExpose({ load })
+defineExpose({ load, loading, total: computed(() => failed.value ? undefined : total.value) })
 onMounted(() => load())
 </script>
 
 <template>
   <div :aria-busy="loading" data-test="redeem-history">
-    <p v-if="loading" class="record-message">{{ t('common.loading') }}</p>
+    <p v-if="loading && !items.length" class="record-message">{{ t('common.loading') }}</p>
     <p v-else-if="failed" role="alert" class="record-message">{{ t('redeem.historyLoadFailed') }}</p>
     <p v-else-if="!items.length" class="record-message">{{ t('redeem.historyWillAppear') }}</p>
     <template v-else>
