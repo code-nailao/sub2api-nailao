@@ -623,12 +623,13 @@ func (h *DashboardHandler) GetBatchUsersUsage(c *gin.Context) {
 	userIDs := normalizeInt64IDList(req.UserIDs)
 	if req.CumulativeOnly {
 		// The page can request this column independently of the rolling usage columns.
-		// Do not run the standard 30-day query, even if no days are published yet.
+		// The rolling usage query has a different time window.
 		if len(userIDs) > 1000 {
 			response.BadRequest(c, "Too many users for one page")
 			return
 		}
-		today := service.GroupUsageTodayStart(timezone.Now())
+		now := timezone.Now()
+		today := service.GroupUsageTodayStart(now)
 		key := mustMarshalDashboardCacheKey(struct {
 			Zone            string
 			Before          time.Time
@@ -636,10 +637,10 @@ func (h *DashboardHandler) GetBatchUsersUsage(c *gin.Context) {
 		}{timezone.Name(), today, userIDs})
 		entry, hit, err := h.userSpendCache.GetOrLoadContext(c.Request.Context(), key, 3*time.Second, func(ctx context.Context) (any, error) {
 			h.userSpendCache.pruneExpired()
-			return h.dashboardService.GetBatchUserCumulativeSpend(ctx, userIDs, today)
+			return h.dashboardService.GetBatchUserCumulativeSpend(ctx, userIDs, now)
 		})
 		if err != nil {
-			response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Daily usage is unavailable", "USER_DAILY_USAGE_UNAVAILABLE", nil)
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Cumulative usage is unavailable", "USER_DAILY_USAGE_UNAVAILABLE", nil)
 			return
 		}
 		c.Header("X-Snapshot-Cache", cacheStatusValue(hit))

@@ -433,9 +433,10 @@ func (s *DashboardService) GetUserBreakdownStats(ctx context.Context, startTime,
 	return stats, nil
 }
 
-// BatchUserCumulativeSpend only includes retained, published days. The dates
-// are inclusive site dates and can span gaps during historical backfill.
+// BatchUserCumulativeSpend includes all available usage before AsOf.
+// The date fields retain their legacy meaning of published daily coverage.
 type BatchUserCumulativeSpend struct {
+	AsOf        time.Time         `json:"as_of"`
 	Zone        string            `json:"zone"`
 	StartDate   string            `json:"start_date,omitempty"`
 	EndDate     string            `json:"end_date,omitempty"`

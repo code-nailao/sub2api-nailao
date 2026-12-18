@@ -247,6 +247,20 @@ describe('admin UsersView', () => {
     wrapper.unmount()
   })
 
+  it('shows unaggregated usage even with no published days, without inserting a banner', async () => {
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser(), createAdminUser({ id: 8 }), createAdminUser({ id: 9 })], total: 3, pages: 1 })
+    getBatchUserCumulativeSpend.mockResolvedValueOnce({
+      as_of: '2025-02-01T10:12:43Z', zone: 'UTC', covered_days: 0,
+      cumulative_actual_cost: { 42: 0.125, 8: 0 }
+    })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="spent"]').map(cell => cell.text())).toEqual(['$0.13', '$0.00', '—'])
+    expect(wrapper.get('[data-test="spent"] span').attributes('title')).toBe('admin.users.spendAllAvailable')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows native recharge and published spend next to balance by default, without local sorting', async () => {
     const rows = [
       { ...createAdminUser(), total_recharged: 1.25 },
@@ -263,13 +277,43 @@ describe('admin UsersView', () => {
     const columns = wrapper.getComponent(DataTableStub).props('columns')
     const balance = columns.findIndex((col: { key: string }) => col.key === 'balance')
     expect(columns.slice(balance + 1, balance + 3)).toEqual([
-      { key: 'total_recharged', label: 'admin.users.totalRecharged', sortable: false },
-      { key: 'total_spent', label: 'admin.users.columns.totalSpent', sortable: false }
+      { key: 'total_recharged', label: 'admin.users.totalRecharged', sortable: true },
+      { key: 'total_spent', label: 'admin.users.columns.totalSpent', sortable: true }
     ])
     expect(wrapper.findAll('[data-test="recharged"]').map(cell => cell.text())).toEqual(['$1.25', '$0.00', '—'])
     expect(wrapper.findAll('[data-test="spent"]').map(cell => cell.text())).toEqual(['$0.13', '$0.00', '<$0.01'])
     expect(listUsers).toHaveBeenCalledTimes(1)
     expect(getBatchUserCumulativeSpend).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it.each(['total_recharged', 'total_spent'])('restores and pages by %s on the server, resetting the page when direction changes', async key => {
+    localStorage.setItem('admin-users-table-sort', JSON.stringify({ key, order: 'desc' }))
+    listUsers.mockResolvedValue({ items: [createAdminUser()], total: 45, page: 1, page_size: 20, pages: 3 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const sorted = (page: number, order: string) => expect(listUsers).toHaveBeenLastCalledWith(
+      page, 20, expect.objectContaining({ sort_by: key, sort_order: order }), expect.any(Object)
+    )
+    sorted(1, 'desc')
+    await wrapper.get('[data-test="next-page"]').trigger('click')
+    await flushPromises()
+    sorted(2, 'desc')
+    wrapper.getComponent(DataTableStub).vm.$emit('sort', key, 'asc')
+    await flushPromises()
+    sorted(1, 'asc')
+    wrapper.unmount()
+  })
+
+  it('ignores a hidden amount column when restoring sorting', async () => {
+    localStorage.setItem('admin-users-table-sort', JSON.stringify({ key: 'total_spent', order: 'asc' }))
+    localStorage.setItem('user-hidden-columns', JSON.stringify(['total_spent']))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(listUsers).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({
+      sort_by: 'created_at', sort_order: 'desc'
+    }), expect.any(Object))
+    expect(getBatchUserCumulativeSpend).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

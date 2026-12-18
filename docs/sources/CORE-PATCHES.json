@@ -8864,8 +8864,8 @@
         "admin_dashboard_activity",
         "admin_cumulative_usage"
       ],
-      "sha256": "54a708bdd5270c8e9132f0631de14badd61517a38d6f729fbbd332913863913d",
-      "reason": "Passes optional AbortSignal values through existing dashboard requests so obsolete charts and leaving-page loads can be cancelled. Uses a two-minute timeout only for the five heavy statistics endpoints while retaining the overview and shared client default. Accepts server generation times for model statistics and user trends. Reads the fixed administrator activity calendar with an abort signal and a separate timeout. Displays recharge and actual spend to cents with published-day coverage and links users to the filtered administrator usage table."
+      "sha256": "8dc7d7eff577403443cf0af9500711f92199dee16fa6a0d0002d6c6affca37a3",
+      "reason": "Passes optional AbortSignal values through existing dashboard requests so obsolete charts and leaving-page loads can be cancelled. Uses a two-minute timeout only for the five heavy statistics endpoints while retaining the overview and shared client default. Accepts server generation times for model statistics and user trends. Reads the fixed administrator activity calendar with an abort signal and a separate timeout. Show both amounts to cents, distinguish retained history including today from legacy daily-only results, and link users to the filtered usage table."
     },
     {
       "path": "frontend/src/components/charts/ModelDistributionChart.vue",
@@ -8930,8 +8930,8 @@
         "admin_dashboard_activity",
         "admin_cumulative_usage"
       ],
-      "sha256": "ed27c6ad4ff0bb8189e2b9e7c786b58663e75dd8eafd8013121dd5844bfc1fb4",
-      "reason": "Coalesces ranking reads by date range and normalized limit, keeps all ranking totals, and returns generation times for the three heavy statistics responses. Serves the fixed site calendar from retained daily totals with a day-keyed two-minute cache and a three-second shared query budget. Returns coverage dates and actual cost from published site-day summaries for requested users only."
+      "sha256": "ffff0e166c51a8fc2e4f67bc0fff0ab27fb3b5756ecac13def4af2d2dfb975a1",
+      "reason": "Coalesces ranking reads by date range and normalized limit, keeps all ranking totals, and returns generation times for the three heavy statistics responses. Serves the fixed site calendar from retained daily totals with a day-keyed two-minute cache and a three-second shared query budget. Returns a dated snapshot of available actual spend including today, retaining daily coverage metadata for older clients."
     },
     {
       "path": "backend/internal/handler/admin/dashboard_handler_cache_test.go",
@@ -10541,20 +10541,22 @@
       "features": [
         "admin_list_toolbar",
         "sources_ui_v2",
-        "admin_cumulative_usage"
+        "admin_cumulative_usage",
+        "admin_amount_sort"
       ],
-      "sha256": "84808f699e6d7a4600ffdb2e16d70fb26244732b12873311c831766497c58792",
-      "reason": "Keeps selection actions in the space occupied by the normal toolbar and adds a clear action. Shares filter and column menu placement and Escape behavior. Use shared user search and list feedback, preserve cross-page selection, and block bulk edits and deletions until the latest user list read succeeds. Displays recharge and actual spend to cents with published-day coverage and links users to the filtered administrator usage table."
+      "sha256": "964a853e505aaa025db57f3a2af70dccfb3c3db07663739949b000e57b736cb3",
+      "reason": "Keeps selection actions in the space occupied by the normal toolbar and adds a clear action. Shares filter and column menu placement and Escape behavior. Use shared user search and list feedback, preserve cross-page selection, and block bulk edits and deletions until the latest user list read succeeds. Show both amounts to cents, distinguish retained history including today from legacy daily-only results, and link users to the filtered usage table. Enable both amount headers, restore only visible sort keys and keep the headers accessible alongside pinned actions on narrower tables."
     },
     {
       "path": "frontend/src/views/admin/__tests__/UsersView.spec.ts",
       "features": [
         "admin_list_toolbar",
         "sources_ui_v2",
-        "admin_cumulative_usage"
+        "admin_cumulative_usage",
+        "admin_amount_sort"
       ],
-      "sha256": "3880b77bef2d30933c80d2f9145a9d452ff4293de2bd2a6edcf99206656cdf3c",
-      "reason": "Checks the normal controls become inert during selection and clearing the selection restores them without deleting users. Verify keyboard and pointer restrictions after failed user searches, stale dialog invalidation, selection recovery, canceled retries and IME input. Tests the following behavior. Displays recharge and actual spend to cents with published-day coverage and links users to the filtered administrator usage table."
+      "sha256": "5f46566c12ecfbd269474d69287a3ebcd34f07c2fc05480bb0499cf2366f8d5b",
+      "reason": "Checks the normal controls become inert during selection and clearing the selection restores them without deleting users. Verify keyboard and pointer restrictions after failed user searches, stale dialog invalidation, selection recovery, canceled retries and IME input. Tests the following behavior. Show both amounts to cents, distinguish retained history including today from legacy daily-only results, and link users to the filtered usage table. Check persistent server-side amount ordering, pagination, changes of direction and hidden columns."
     },
     {
       "path": "backend/internal/handler/admin/sources_console_settings.go",
@@ -10788,8 +10790,8 @@
         "admin_dashboard_activity",
         "admin_cumulative_usage"
       ],
-      "sha256": "d64bde3e202c0802901dc25f7b7adc12693b58ad9a64b6ec0a936867b710917d",
-      "reason": "Exposes the daily-only aggregate reader and returns unavailable for disabled or unsupported aggregation. Returns coverage dates and actual cost from published site-day summaries for requested users only."
+      "sha256": "df656cfd5f1272f166ff4b6a2391cbc4a2762a980b8bf0434a5286e8f7f1180d",
+      "reason": "Exposes a cumulative spend reader with its cutoff time and returns unavailable for disabled or unsupported aggregation. Returns a dated snapshot of available actual spend including today, retaining daily coverage metadata for older clients."
     },
     {
       "path": "frontend/src/features/sources/console/SidebarSummary.vue",
@@ -13631,8 +13633,8 @@
         "sources_invoice_options",
         "admin_cumulative_usage"
       ],
-      "sha256": "51e686a9a8be265e7f10b57d166c3b9ff69127526631de5b4684a6191dade06f",
-      "reason": "Organize English messages for admin/users so routes load their required strings and complete dictionary consumers keep existing keys. Provide precise, retry-safe deposits with an included gift and a single balance increment. Explain invoice adjustments in balance history. Displays recharge and actual spend to cents with published-day coverage and links users to the filtered administrator usage table."
+      "sha256": "3a5ac0eb65d9a57f1a3322297b9c908ea8473ca857749d54a2512a6fe328cdc6",
+      "reason": "Organize English messages for admin/users so routes load their required strings and complete dictionary consumers keep existing keys. Provide precise, retry-safe deposits with an included gift and a single balance increment. Explain invoice adjustments in balance history. Show both amounts to cents, distinguish retained history including today from legacy daily-only results, and link users to the filtered usage table."
     },
     {
       "path": "frontend/src/i18n/locales/en/billing.ts",
@@ -13835,8 +13837,8 @@
         "sources_invoice_options",
         "admin_cumulative_usage"
       ],
-      "sha256": "5a657a3fe9e384ab0ae22ca891c181af52183a5ef94632dac13238a4c3e00f80",
-      "reason": "Organize Chinese messages for admin/users so routes load their required strings and complete dictionary consumers keep existing keys. Provide precise, retry-safe deposits with an included gift and a single balance increment. Explain invoice adjustments in balance history. Displays recharge and actual spend to cents with published-day coverage and links users to the filtered administrator usage table."
+      "sha256": "9f93dca9f818b30b5057db0241ba9f3a282c58d610a3f6f975ca612f7bbd4df7",
+      "reason": "Organize Chinese messages for admin/users so routes load their required strings and complete dictionary consumers keep existing keys. Provide precise, retry-safe deposits with an included gift and a single balance increment. Explain invoice adjustments in balance history. Show both amounts to cents, distinguish retained history including today from legacy daily-only results, and link users to the filtered usage table."
     },
     {
       "path": "frontend/src/i18n/locales/zh/billing.ts",
@@ -15299,11 +15301,12 @@
     },
     {
       "path": "backend/internal/repository/user_repo.go",
-      "reason": "Check for open paid invoices inside the user deletion transaction.",
+      "reason": "Check for open paid invoices inside the user deletion transaction. Accept both administrator amount sort keys in the existing filtered user list before pagination.",
       "features": [
-        "sources_invoice_options"
+        "sources_invoice_options",
+        "admin_amount_sort"
       ],
-      "sha256": "dcc10afe8d2b51cddf2ad20672726b95b1771801eece3cb80072e1a4df922d39"
+      "sha256": "bc57be765e6979cb7ef17a1e1e7e982a37868220d94993818e5e313e8093388f"
     },
     {
       "path": "backend/internal/repository/sources_user_invoice_delete.go",
@@ -15600,24 +15603,26 @@
       "features": [
         "admin_cumulative_usage"
       ],
-      "sha256": "7d11a83b4019cb8e28bc403459044f049f1a96ba83c2bf84d8e8495833d3600a",
-      "reason": "Tests the following behavior. Returns coverage dates and actual cost from published site-day summaries for requested users only."
+      "sha256": "0caa0d1c27661d76eb2086be33e8a442cecdb2f24505f48ee9a1aee958f8077d",
+      "reason": "Test page scope, snapshot cutoff, cache isolation, request limits and failure behavior for cumulative spend."
     },
     {
       "path": "backend/internal/repository/sources_user_cumulative_spend.go",
       "features": [
-        "admin_cumulative_usage"
+        "admin_cumulative_usage",
+        "admin_amount_sort"
       ],
-      "sha256": "e10abfedec1bc500ca6dd89918a18b220d98251b5b7de57eb55cecc2b9b4b688",
-      "reason": "Returns coverage dates and actual cost from published site-day summaries for requested users only. Ensures rows are released on scan errors and checks iteration errors."
+      "sha256": "659965920503b1b7eaea2cdda6301d329b00e415e75cb77d57f39129bebd1e8e",
+      "reason": "Share a read-only SQL snapshot definition for page totals and global ordering. Use disjoint published days, hours and indexed uncovered intervals, exact numeric sums and a stable user ID tie-breaker."
     },
     {
       "path": "backend/internal/repository/sources_user_cumulative_spend_pg_test.go",
       "features": [
-        "admin_cumulative_usage"
+        "admin_cumulative_usage",
+        "admin_amount_sort"
       ],
-      "sha256": "15cf407c22e52963f6ea6a79f6b5f5ddcf3c074df62cf819c5ba8e8f760076bf",
-      "reason": "Tests the following behavior. Returns coverage dates and actual cost from published site-day summaries for requested users only."
+      "sha256": "1eab9bee10cc8339c4c02d4ea174638416852e548b2796e318ac7b3bb66feb17",
+      "reason": "Exercise sorting and pagination in isolated PostgreSQL with tied totals, older history, dirty windows, mixed-grain overlap, no coverage, and the current partial hour."
     },
     {
       "path": "backend/internal/service/affiliate_service.go",

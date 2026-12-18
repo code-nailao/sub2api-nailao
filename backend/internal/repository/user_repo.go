@@ -670,6 +670,9 @@ func userListOrder(params pagination.PaginationParams) []func(*entsql.Selector) 
 	if sortBy == "last_used_at" {
 		return userLastUsedAtOrder(sortOrder)
 	}
+	if sortBy == "total_spent" {
+		return sourcesCumulativeSpendOrder(sortOrder, timezone.Now())
+	}
 	if platform, metric, ok := parseUserUsageSort(sortBy); ok {
 		return userUsageOrder(platform, metric, sortOrder, time.Now())
 	}
@@ -689,6 +692,9 @@ func userListOrder(params pagination.PaginationParams) []func(*entsql.Selector) 
 		defaultField = false
 	case "balance":
 		field = dbuser.FieldBalance
+		defaultField = false
+	case "total_recharged":
+		field = dbuser.FieldTotalRecharged
 		defaultField = false
 	case "concurrency":
 		field = dbuser.FieldConcurrency
