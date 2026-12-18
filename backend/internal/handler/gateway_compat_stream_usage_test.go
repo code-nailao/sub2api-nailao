@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -24,10 +25,16 @@ type compatStreamUsageUpstream struct {
 	service.HTTPUpstream
 	response *http.Response
 	calls    int
+	wire     []byte
 }
 
-func (u *compatStreamUsageUpstream) DoWithTLS(*http.Request, string, int64, int, *tlsfingerprint.Profile) (*http.Response, error) {
+func (u *compatStreamUsageUpstream) DoWithTLS(req *http.Request, _ string, _ int64, _ int, _ *tlsfingerprint.Profile) (*http.Response, error) {
 	u.calls++
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	u.wire = body
 	return u.response, nil
 }
 
@@ -69,8 +76,18 @@ type compatStreamUsageRun struct {
 // closeUpstream 为 false 时保持连接不再发送数据。
 func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, closeUpstream bool) compatStreamUsageRun {
 	t.Helper()
+	return runCompatUsageRequest(t, endpoint, upstreamStream, closeUpstream, "")
+}
+
+// A custom request exercises the opt-in group with the same scheduler,
+// quota checks, forwarding, usage logger and billing repository as the control.
+func runCompatUsageRequest(t *testing.T, endpoint, upstreamStream string, closeUpstream bool, request string) compatStreamUsageRun {
+	t.Helper()
 	cfg := &config.Config{Gateway: config.GatewayConfig{StreamDataIntervalTimeout: 1}}
 	groupID := int64(9300)
+	if request != "" {
+		cfg.Gateway.ClaudeOpenAICacheGroupIDs = []int64{groupID}
+	}
 	group := &service.Group{ID: groupID, Hydrated: true, Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 1}
 	account := &service.Account{
 		ID: 9301, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey,
@@ -113,9 +130,15 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 	if endpoint == "chat/completions" {
 		body = `{"model":"claude-sonnet-4.5","stream":true,"messages":[{"role":"user","content":"hello"}]}`
 	}
+	if request != "" {
+		body = request
+	}
 	c, _ := gin.CreateTestContext(run.rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/"+endpoint, bytes.NewBufferString(body))
 	c.Request.Header.Set("Content-Type", "application/json")
+	if request != "" {
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkey.Group, group))
+	}
 	apiKey := &service.APIKey{ID: 9302, UserID: 9303, GroupID: &groupID, Group: group, User: &service.User{ID: 9303, Balance: 100}}
 	c.Set(string(middleware.ContextKeyAPIKey), apiKey)
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9303})

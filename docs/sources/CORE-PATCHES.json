@@ -498,10 +498,11 @@
       "path": "backend/internal/config/config.go",
       "features": [
         "grok_content_rejection_billing",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "claude_openai_prompt_cache"
       ],
-      "sha256": "3b9c882ae1daa0678aa7714150c0a963805075dc2163e5612ef1baa53b05d2b1",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file reads an optional legacy profile id from private configuration. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Keep upstream opt-in video and non-stream disconnect configuration alongside local request budgets."
+      "sha256": "d1c3cd1ad0582fce40d9f57f9637cf9f0f2ab6c1c54f862e82a00d661e3463f0",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file reads an optional legacy profile id from private configuration. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Keep upstream opt-in video and non-stream disconnect configuration alongside local request budgets. Loads a default-empty list of positive Anthropic group IDs for the two OpenAI prompt cache bridges without coercing unrelated values."
     },
     {
       "path": "backend/internal/config/media_engine_legacy_name_test.go",
@@ -3523,18 +3524,20 @@
       "path": "backend/internal/service/gateway_forward_as_chat_completions.go",
       "features": [
         "key_anthropic_cache_ttl",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "claude_openai_prompt_cache"
       ],
-      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Chat Completions usage billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keep the local streaming and usage contracts with upstream idle and terminal handling.",
-      "sha256": "3e3300d51813acadff6fbdc4dba22a1da58829afaaf871514bfd9d9abb93cb5c"
+      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Chat Completions usage billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keep the local streaming and usage contracts with upstream idle and terminal handling. Uses the group policy after account model mapping, rejects unsupported prewarm and keeps the existing Chat cache path outside the selected groups.",
+      "sha256": "87b7c572233d14fe334906dd3e060efd84a8adea36c7dd15e56c58b5e68d93c4"
     },
     {
       "path": "backend/internal/service/gateway_forward_as_responses.go",
       "features": [
-        "key_anthropic_cache_ttl"
+        "key_anthropic_cache_ttl",
+        "claude_openai_prompt_cache"
       ],
-      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Responses usage billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior.",
-      "sha256": "4aa6f053587d045bc218624bfb393d6bf6ef9f5dde4c52053a304d8e3ece4705"
+      "reason": "Carries the effective cache TTL target from the accepted Anthropic request into Responses usage billing. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Applies the same policy to the mapped Messages request, passing namespace mappings and rejecting unsupported prewarm before dispatch.",
+      "sha256": "d09abbf6c35dd8e68b4107a7f897d5271aef1d497f283ff1289273f1cacb00fc"
     },
     {
       "path": "backend/internal/service/gateway_service.go",
@@ -8510,10 +8513,11 @@
     },
     {
       "path": "backend/internal/service/chat_completions_cache_control.go",
-      "sha256": "367e9cbeec35ee042af890637008f91e232b6e52954d75aef245b2c962b459b2",
-      "reason": "Preserves reviewed credential isolation, safe replay and unit-consistent wallet calculations during the upstream update. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety.",
+      "sha256": "77f03f629f3ea77f2b0eced697ef58dcfae99e9f84a9e3c8e91407faa8e644d3",
+      "reason": "Preserves reviewed credential isolation, safe replay and unit-consistent wallet calculations during the upstream update. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Shares the existing top-level cache opt-out and ephemeral marker parser with opted-in Claude requests while retaining legacy Chat defaults.",
       "features": [
-        "upstream_028_compatibility"
+        "upstream_028_compatibility",
+        "claude_openai_prompt_cache"
       ]
     },
     {
@@ -10975,10 +10979,11 @@
       "path": "backend/internal/pkg/apicompat/chatcompletions_to_responses.go",
       "features": [
         "responses_audio_compat",
-        "responses_prompt_cache"
+        "responses_prompt_cache",
+        "claude_openai_prompt_cache"
       ],
-      "sha256": "f36c1866e866999a9b5c744472874d8fadf361b6fe548840ddd153f6ee08a499",
-      "reason": "Converts valid inline WAV and MP3 user parts to Responses audio data URLs in order and preserves explicit breakpoints. Shares the Chat tool conversion, including legacy functions and implicit web search, with automatic cache key derivation."
+      "sha256": "261135b3d525e70f5e52dfebf68ef244cf123db40d776d050ec36b4b8e2bd1d9",
+      "reason": "Converts valid inline WAV and MP3 user parts to Responses audio data URLs in order and preserves explicit breakpoints. Shares the Chat tool conversion, including legacy functions and implicit web search, with automatic cache key derivation. Tracks optional Claude cache boundaries across Chat content filtering, assistant text flattening, tool calls and results while preserving audio validation."
     },
     {
       "path": "backend/internal/pkg/apicompat/openai_input_audio.go",
@@ -16037,6 +16042,70 @@
       ],
       "sha256": "69b5f43c0444ee4289e576781a6668b90b91d31af0462883143ce583480c09af",
       "reason": "Tests the following behavior. Shows scoped request lookups, nullable stage measurements, attempts, zero-output evidence, operations links and billing context."
+    },
+    {
+      "path": "backend/internal/config/claude_openai_cache_config_test.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "e143aa3d699ffdade135bf28751c543f49b58676938f536bca58bb750356c295",
+      "reason": "Tests the empty default, file and environment precedence, and rejection of invalid cache group identifiers."
+    },
+    {
+      "path": "backend/internal/handler/gateway_compat_stream_usage_test.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "c1353c01d5e2d62aa78fd5b9909fd74010f8c203376ab4172d4602adfe4c8000",
+      "reason": "Lets the existing offline handler fixture send requests for an opted-in group and inspect the outgoing Messages body."
+    },
+    {
+      "path": "backend/internal/handler/sources_claude_openai_cache_test.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "de30bc36d238bfa892ec3eb072dc02b42857efcfa2d79cce8733c312cd4f208b",
+      "reason": "Compares synthetic upstream cache reads, writes, misses, incomplete streams and errors with client usage, logs and balance billing commands."
+    },
+    {
+      "path": "backend/internal/pkg/apicompat/responses_to_anthropic_request.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "3755eee7251d0302dc0869cbf55d6bd0a635ead6a34ec5a9588a0c4888a44a00",
+      "reason": "Transfers opted-in explicit cache boundaries during Messages conversion, retaining text, tool pairing and signed thinking semantics."
+    },
+    {
+      "path": "backend/internal/pkg/apicompat/sources_claude_breakpoints.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "cd75107219b7bc260e468b9f53c48b7bb596747a3bef4a479d8a92563c2f44a1",
+      "reason": "Keeps explicit Chat and Responses markers local to one Claude conversion, resolves block lifetimes and preserves stable text boundaries without changing shared wire types."
+    },
+    {
+      "path": "backend/internal/pkg/apicompat/sources_claude_breakpoints_test.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "d78e13ce6894c0b3ca5dd9fffd56af3c7c82409109a6ad45e4356baee1ee13c9",
+      "reason": "Checks explicit boundaries against the original converted text, media eligibility, thinking signatures, history and paired tool results."
+    },
+    {
+      "path": "backend/internal/service/sources_claude_openai_cache.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "612cfa7a02310f023e30fb4b163e3326e569ea1f2d50840bb5c60ae57a91a015",
+      "reason": "Scopes prefix caching to matching Anthropic groups, API key accounts and mapped Claude models. Reserves explicit markers and selects stable tool, system and conversation boundaries within the shared limit."
+    },
+    {
+      "path": "backend/internal/service/sources_claude_openai_cache_test.go",
+      "features": [
+        "claude_openai_prompt_cache"
+      ],
+      "sha256": "602bbd1929e60e6ea605661613a9766f5adfb0f90b62c00410764f193ad2311e",
+      "reason": "Exercises both offline bridges, shared-account isolation, explicit settings, native Messages parity, deferred tools, changing questions, follow-ups and disconnect draining."
     }
   ],
   "scope": [

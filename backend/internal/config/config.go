@@ -1058,11 +1058,16 @@ const (
 	ImageConcurrencyOverflowModeWait   = "wait"
 )
 
+const claudeOpenAICacheGroupIDsKey = "gateway.claude_openai_cache_group_ids"
+
 // GatewayConfig API网关相关配置
 type GatewayConfig struct {
 	// MinOutputTokens is the minimum max_output_tokens used when
 	// converting Chat Completions or Anthropic requests to Responses.
 	MinOutputTokens int `mapstructure:"min_output_tokens"`
+	// ClaudeOpenAICacheGroupIDs enables OpenAI-to-Claude prompt caching for selected groups.
+	// Loaded explicitly so invalid values cannot be coerced to group IDs.
+	ClaudeOpenAICacheGroupIDs []int64 `mapstructure:"-"`
 	// 等待上游响应头的超时时间（秒），0表示无超时
 	// 注意：这不影响流式数据传输，只控制等待响应头的时间
 	ResponseHeaderTimeout int `mapstructure:"response_header_timeout"`
@@ -2005,6 +2010,11 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	if err := viper.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unmarshal config error: %w", err)
 	}
+	cacheGroupIDs, err := loadClaudeOpenAICacheGroupIDs()
+	if err != nil {
+		return nil, err
+	}
+	cfg.Gateway.ClaudeOpenAICacheGroupIDs = cacheGroupIDs
 	if trustedProxiesEnvConfigured {
 		cfg.Server.TrustedProxies = normalizeStringSlice(strings.Split(trustedProxiesEnv, ","))
 	}
@@ -2172,6 +2182,44 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	return &cfg, nil
 }
 
+func loadClaudeOpenAICacheGroupIDs() ([]int64, error) {
+	const env = "GATEWAY_CLAUDE_OPENAI_CACHE_GROUP_IDS"
+	if raw := os.Getenv(env); raw != "" {
+		entries := strings.Split(raw, ",")
+		ids := make([]int64, len(entries))
+		for i, entry := range entries {
+			id, err := strconv.ParseInt(strings.TrimSpace(entry), 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("%s must be a comma-separated list of positive integer group IDs", env)
+			}
+			ids[i] = id
+		}
+		return ids, nil
+	}
+
+	switch entries := viper.Get(claudeOpenAICacheGroupIDsKey).(type) {
+	case nil:
+		return nil, nil
+	case []int64:
+		return entries, nil
+	case []any:
+		ids := make([]int64, len(entries))
+		for i, entry := range entries {
+			switch id := entry.(type) {
+			case int:
+				ids[i] = int64(id)
+			case int64:
+				ids[i] = id
+			default:
+				return nil, fmt.Errorf("%s[%d] must be a positive integer group ID", claudeOpenAICacheGroupIDsKey, i)
+			}
+		}
+		return ids, nil
+	default:
+		return nil, fmt.Errorf("%s must be a list of positive integer group IDs", claudeOpenAICacheGroupIDsKey)
+	}
+}
+
 func configureConfigSource(setConfigFile, addConfigPath func(string)) {
 	if configFile := strings.TrimSpace(os.Getenv("CONFIG_FILE")); configFile != "" {
 		setConfigFile(configFile)
@@ -2191,6 +2239,7 @@ func configureConfigSource(setConfigFile, addConfigPath func(string)) {
 func setDefaults() {
 	viper.SetDefault("run_mode", RunModeStandard)
 	viper.SetDefault("gateway.min_output_tokens", 128)
+	viper.SetDefault(claudeOpenAICacheGroupIDsKey, []int64{})
 	viper.SetDefault("simple_mode.auto_create_default_groups", true)
 	viper.SetDefault("simple_mode.group_isolation", false)
 	viper.SetDefault("simple_mode_key_rate_limit_enabled", false)
@@ -2928,6 +2977,11 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.MinOutputTokens < 16 {
 		return fmt.Errorf("gateway.min_output_tokens must be at least 16")
+	}
+	for _, groupID := range c.Gateway.ClaudeOpenAICacheGroupIDs {
+		if groupID <= 0 {
+			return fmt.Errorf("%s must contain only positive integer group IDs", claudeOpenAICacheGroupIDsKey)
+		}
 	}
 	forwardedClientIPHeaders, err := NormalizeForwardedClientIPHeaders(c.Security.ForwardedClientIPHeaders)
 	if err != nil {
