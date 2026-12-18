@@ -1155,6 +1155,15 @@ func getOpenAIReasoningEffortFromReqBody(reqBody map[string]any, requestedModel 
 		return "", false
 	}
 
+	astraModel := requestedModel
+	if astraModel == "" {
+		astraModel, _ = reqBody["model"].(string)
+	}
+	if openai.GPT63ModelID(astraModel) != "" {
+		if effort := sourcesAstraMapConfiguration(reqBody).effort; effort != "" {
+			return effort, true
+		}
+	}
 	if effort := latestResponsesInputEffortFromMap(reqBody, recognizedResponsesEffort(requestedModel)); effort != "" {
 		return normalizeOpenAIReasoningEffortForModel(effort, requestedModel), true
 	}
@@ -2204,6 +2213,9 @@ func isOpenAICodexModel(model string) bool {
 
 func extractOpenAIReasoningEffortFromView(view openAIRequestView, modelCandidates ...string) *string {
 	model := firstNonEmpty(modelCandidates...)
+	if effort := sourcesAstraEffort(view.body, model); effort != nil {
+		return effort
+	}
 	_, reasoningEffort := latestResponsesInputEffort(view.body, recognizedResponsesEffort(model))
 	if reasoningEffort == "" {
 		reasoningEffort = view.ReasoningEffort
@@ -2232,6 +2244,9 @@ func extractOpenAIReasoningEffortFromView(view openAIRequestView, modelCandidate
 // normalizeCodexModel 会剥掉 upstreamModel 的 effort 后缀，只有原始模型名还留着。
 func extractOpenAIReasoningEffortFromBody(body []byte, modelCandidates ...string) *string {
 	model := firstNonEmpty(modelCandidates...)
+	if effort := sourcesAstraEffort(body, model); effort != nil {
+		return effort
+	}
 	_, reasoningEffort := latestResponsesInputEffort(body, recognizedResponsesEffort(model))
 	if reasoningEffort == "" {
 		reasoningEffort = strings.TrimSpace(gjson.GetBytes(body, "reasoning.effort").String())
@@ -2349,6 +2364,9 @@ func explicitRequestedReasoningEffortFromBody(body []byte) string {
 // CanonicalRequestedReasoningEffortWithFields 与 CanonicalRequestedReasoningEffort 语义一致，
 // 直接消费入口单次扫描已提取的顶层 effort 字段与模型名，避免对大请求体重复扫描。
 func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, reasoningEffortTop, outputConfigEffort string, modelCandidates ...string) *string {
+	if effort := sourcesAstraEffort(body, firstNonEmpty(modelCandidates...)); effort != nil {
+		return effort
+	}
 	_, raw := latestResponsesInputEffort(body, nil)
 	if raw == "" {
 		raw = strings.TrimSpace(reasoningEffort)
@@ -2375,6 +2393,9 @@ func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, r
 // Empty or unknown values return nil. "max" is preserved even for models that
 // later persist "xhigh".
 func CanonicalRequestedReasoningEffort(body []byte, modelCandidates ...string) *string {
+	if effort := sourcesAstraEffort(body, firstNonEmpty(modelCandidates...)); effort != nil {
+		return effort
+	}
 	if raw := explicitRequestedReasoningEffortFromBody(body); raw != "" {
 		return optionalTrimmedStringPtr(normalizeReasoningEffortMappingSource(raw))
 	}
@@ -3243,6 +3264,15 @@ func extractOpenAIReasoningEffort(reqBody map[string]any, modelCandidates ...str
 func CanonicalRequestedReasoningEffortFromReqBody(reqBody map[string]any, modelCandidates ...string) *string {
 	if reqBody == nil {
 		return CanonicalRequestedReasoningEffort(nil, modelCandidates...)
+	}
+	model := firstNonEmpty(modelCandidates...)
+	if model == "" {
+		model, _ = reqBody["model"].(string)
+	}
+	if openai.GPT63ModelID(model) != "" {
+		if effort := sourcesAstraMapConfiguration(reqBody).effort; effort != "" {
+			return &effort
+		}
 	}
 	raw := ""
 	if reasoning, ok := reqBody["reasoning"].(map[string]any); ok {

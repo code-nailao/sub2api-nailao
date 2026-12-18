@@ -35,38 +35,7 @@ const (
 // rewrites. Codex pins the initial effort and appends changes to input, so the
 // last recognized update wins. Tools, prompt text and storage are not signals.
 func sourcesVerifyAstraStreamID(model string, body []byte) bool {
-	if openai.GPT63ModelID(model) == "" {
-		return false
-	}
-	req := parseRawJSONView(body)
-	// The public API's explicit 24h deadline is distinct from a clock
-	// tool or a historical reasoning_deadline item. Fixed effort wins.
-	persistent := false
-	apply := func(reasoning gjson.Result) {
-		effort := reasoning.Get("effort")
-		switch {
-		case isGPT63PersistentEffort(model, effort.Str):
-			persistent = true
-		case normalizeReasoningEffortMappingSource(effort.Str) != "":
-			persistent = false
-		case effort.Type == gjson.Null && reasoning.Get("experimental.persistent.deadline").Str == "24h":
-			persistent = true
-		}
-	}
-	apply(req.Get("reasoning"))
-	if !bytes.Contains(body, []byte(responsesConfigurationUpdate)) && !JSONMayEscapePlainASCII(body) {
-		return persistent
-	}
-	input := req.Get("input")
-	if input.IsArray() {
-		input.ForEach(func(_, item gjson.Result) bool {
-			if item.Get("type").Str == responsesConfigurationUpdate {
-				apply(item.Get("reasoning"))
-			}
-			return true
-		})
-	}
-	return persistent
+	return openai.GPT63ModelID(model) != "" && sourcesAstraConfiguration(body).effort == sourcesPersistentEffort
 }
 
 type sourcesAstraHTTPStreamKey struct{}

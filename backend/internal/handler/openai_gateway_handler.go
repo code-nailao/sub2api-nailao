@@ -513,15 +513,19 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 	ingressBodyChanged := false
-	if cappedBody, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(
-		c, apiKey, body, reqModel,
-		ingressFields.ReasoningEffort, ingressFields.ReasoningEffortTop, ingressFields.OutputConfigEffort,
-	); err != nil {
-		respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
-		return
-	} else if changed {
-		body = cappedBody
-		ingressBodyChanged = true
+	// A public alias can map to or away from Astra on each attempt.
+	deferEffort := deferResponsesEffortPolicy(c, apiKey, body)
+	if !deferEffort {
+		if cappedBody, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(
+			c, apiKey, body, reqModel,
+			ingressFields.ReasoningEffort, ingressFields.ReasoningEffortTop, ingressFields.OutputConfigEffort,
+		); err != nil {
+			respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
+			return
+		} else if changed {
+			body = cappedBody
+			ingressBodyChanged = true
+		}
 	}
 	if normalizedBody, changed := normalizeCodexUntrustedContext(body); changed {
 		body = normalizedBody
@@ -988,14 +992,16 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		// 放在槽位获取前，deny/over-limit 可直接终止而不占槽。canonical
 		// forwardBody 保持不可变，策略结果只用于本次尝试的派生。
 		poolPolicyBody := forwardBody
-		if cappedBody, changed, err := applyCompositePoolReasoningEffortPolicyForSelectedAccount(c, apiKey, account, forwardBody); err != nil {
-			releaseCompositePoolSelection(selection)
-			respondOpenAIReasoningEffortPolicyError(c, err, func(cc *gin.Context, status int, code, message string) {
-				h.handleStreamingAwareError(cc, status, code, message, streamStarted)
-			})
-			return
-		} else if changed {
-			poolPolicyBody = cappedBody
+		if !deferEffort {
+			if cappedBody, changed, err := applyCompositePoolReasoningEffortPolicyForSelectedAccount(c, apiKey, account, forwardBody); err != nil {
+				releaseCompositePoolSelection(selection)
+				respondOpenAIReasoningEffortPolicyError(c, err, func(cc *gin.Context, status int, code, message string) {
+					h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+				})
+				return
+			} else if changed {
+				poolPolicyBody = cappedBody
+			}
 		}
 
 		// composite 账号池 per-attempt 平台策略：对实际选中平台补做 user×platform
@@ -1037,6 +1043,23 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				}
 				selectionCtx = retryCtx
 				continue
+			}
+		}
+
+		var requestedEffort *string
+		if deferEffort {
+			channelModel := reqModel
+			if attemptPolicy.Mapping.Mapped {
+				channelModel = attemptPolicy.Mapping.MappedModel
+			}
+			var policyErr error
+			poolPolicyBody, requestedEffort, policyErr = applyMappedResponsesEffort(c, apiKey, account, forwardBody, reqModel, channelModel, requireCompact)
+			if policyErr != nil {
+				releaseCompositePoolSelection(selection)
+				respondOpenAIReasoningEffortPolicyError(c, policyErr, func(cc *gin.Context, status int, code, message string) {
+					h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+				})
+				return
 			}
 		}
 
@@ -1136,8 +1159,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			if requestTiming != nil {
 				requestTiming.BeginForward(account.ID, forwardStart, getContextLatencyMs(c, service.OpsRoutingLatencyMsKey))
 			}
+			if requestedEffort != nil {
+				forwardCtx = service.WithRequestedReasoningEffort(forwardCtx, *requestedEffort)
+			}
 			return h.gatewayService.Forward(forwardCtx, c, account, attemptBody)
 		}()
+		if result != nil && deferEffort {
+			result.RequestedReasoningEffort = requestedEffort
+		}
 		err = h.gatewayService.FinishUpstreamRejectionBillingAttempt(c.Request.Context(), rejectionAttempt, result, err)
 		if requestTiming != nil && videoSlotErr == nil {
 			service.ObserveResponsesForward(c.Request.Context(), requestTiming, result, err)

@@ -101,6 +101,18 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if persistentRetry && astraPersistentRetryMismatch(c, account, resolvedModel) {
 			return nil, astraPersistentFailure(NextAccountRetry)
 		}
+		if openai.GPT63ModelID(resolvedModel) != "" {
+			requestedEffort := RequestedReasoningEffortFromContext(ctx)
+			if requestedEffort == nil {
+				requestedEffort = sourcesAstraEffort(body, resolvedModel)
+			}
+			// Handlers that already applied policy retain the pre-policy value.
+			defer func() {
+				if out != nil && out.RequestedReasoningEffort == nil && openai.GPT63ModelID(firstNonEmpty(out.UpstreamModel, out.Model)) != "" {
+					out.RequestedReasoningEffort = requestedEffort
+				}
+			}()
+		}
 		normalized, err := normalizeGPT63ResponsesRequest(body, resolvedModel)
 		if err != nil {
 			if StopOpenAICompactSSEKeepaliveCommitted(c) || (c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")) {
@@ -1208,18 +1220,6 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, wsErr
 	}
 
-	reasoningEffort := extractOpenAIReasoningEffortFromView(requestView, upstreamModel, billingModel, originalModel)
-	// 国产模型默认 effort 补充：此处 reqModel 已被 mapping 重写为 billingModel。
-	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, reqModel)
-	reasoningEffortValue := ""
-	if reasoningEffort != nil {
-		reasoningEffortValue = *reasoningEffort
-	}
-	firstOutputTimeout := time.Duration(0)
-	if reqStream && account.Platform == PlatformOpenAI {
-		firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
-	}
-
 	httpInvalidEncryptedContentRetryTried := false
 	compactModelFallbackRetried := false
 	agentTaskRecoveryTried := false
@@ -1228,8 +1228,23 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	connectionResetRetryUsed := false
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	for {
-		// Build upstream request
+		// A compact fallback or an accepted field correction can change the
+		// outgoing attempt. History and pre-policy effort never govern retries.
+		reasoningEffort := extractOpenAIReasoningEffortFromView(requestView, upstreamModel, billingModel, originalModel)
+		reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, reqModel)
+		reasoningEffortValue := optionalStringValue(reasoningEffort)
+		persistent := sourcesAstraPersistentTurn(account, upstreamModel, reasoningEffort)
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		firstOutputTimeout := time.Duration(0)
+		if persistent {
+			// The ordinary detached stream only starts draining on client
+			// cancellation. A long-running turn must also stop at its deadline.
+			var cancel context.CancelFunc
+			upstreamCtx, cancel = sourcesAstraWaitContext(ctx, startTime)
+			defer cancel()
+		} else if reqStream && account.Platform == PlatformOpenAI {
+			firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
+		}
 		var headerGuard *openAIFirstOutputHeaderGuard
 		if firstOutputTimeout > 0 {
 			upstreamCtx, headerGuard = newOpenAIFirstOutputHeaderGuard(
@@ -1414,7 +1429,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				})
 
 				shouldDisable := s.handleFailoverSideEffects(ctx, resp, account, respBody, upstreamModel)
-				return nil, s.newOpenAIAccountFailoverError(
+				failure := s.newOpenAIAccountFailoverError(
 					account,
 					resp.StatusCode,
 					resp.Header,
@@ -1423,6 +1438,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					shouldDisable,
 					!shouldDisable && account.IsPoolMode() && (account.IsPoolModeRetryableStatus(resp.StatusCode) || isOpenAITransientProcessingError(resp.StatusCode, upstreamMsg, respBody)),
 				)
+				if persistent {
+					sourcesStopAstraTimeoutReplay(c, failure)
+				}
+				return nil, failure
 			}
 			return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 		}
