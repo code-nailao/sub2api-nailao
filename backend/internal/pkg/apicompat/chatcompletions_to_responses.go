@@ -89,13 +89,7 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 		out.Text.Format = format
 	}
 
-	// tools[] and legacy functions[] → ResponsesTool[]
-	if len(req.Tools) > 0 || len(req.Functions) > 0 {
-		out.Tools = convertChatToolsToResponses(req.Tools, req.Functions)
-	}
-	if hasChatWebSearchOptions(req.WebSearchOptions) && !hasResponsesWebSearchTool(out.Tools) {
-		out.Tools = append(out.Tools, ResponsesTool{Type: "web_search"})
-	}
+	out.Tools = req.ResponsesTools()
 
 	// tool_choice: strings and Responses-shaped objects pass through; a named
 	// Chat choice nests the name under "function" and must be flattened.
@@ -530,6 +524,16 @@ func flattenChatContentParts(parts []ChatContentPart) string {
 
 func stringPtr(s string) *string {
 	return &s
+}
+
+// ResponsesTools returns the effective tool definitions for both the Responses
+// request and its automatic cache key. Tool selection is specific to a turn.
+func (req *ChatCompletionsRequest) ResponsesTools() []ResponsesTool {
+	tools := convertChatToolsToResponses(req.Tools, req.Functions)
+	if hasChatWebSearchOptions(req.WebSearchOptions) && !hasResponsesWebSearchTool(tools) {
+		tools = append(tools, ResponsesTool{Type: "web_search"})
+	}
+	return tools
 }
 
 // convertChatToolsToResponses maps Chat Completions tool definitions and legacy

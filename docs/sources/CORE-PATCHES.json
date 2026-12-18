@@ -10956,10 +10956,11 @@
     {
       "path": "backend/internal/pkg/apicompat/chatcompletions_to_responses.go",
       "features": [
-        "responses_audio_compat"
+        "responses_audio_compat",
+        "responses_prompt_cache"
       ],
-      "sha256": "67ef54eb9db8ab8b1d0a2e4dacf6de07d809be7b8c4f4862a839e62ebd0b2e96",
-      "reason": "Converts valid inline WAV and MP3 user parts to Responses audio data URLs in order and preserves explicit breakpoints."
+      "sha256": "f36c1866e866999a9b5c744472874d8fadf361b6fe548840ddd153f6ee08a499",
+      "reason": "Converts valid inline WAV and MP3 user parts to Responses audio data URLs in order and preserves explicit breakpoints. Shares the Chat tool conversion, including legacy functions and implicit web search, with automatic cache key derivation."
     },
     {
       "path": "backend/internal/pkg/apicompat/openai_input_audio.go",
@@ -11021,6 +11022,14 @@
       ],
       "sha256": "6cff79d6bb3b39d8ac379806832137f77fdc2e1847b850c455b690199558f53c",
       "reason": "Keeps native clock and video identifiers and their matching references opaque and keeps marked system prompts in developer input rather than flattening cache boundaries. Preserve local protocol handling with cacheable developer prefixes and the original payload fallback."
+    },
+    {
+      "path": "backend/internal/service/openai_compat_prompt_cache_key.go",
+      "features": [
+        "responses_prompt_cache"
+      ],
+      "sha256": "eb5fce40282e0f3e3dc737c197dd3a95da833171a8153378ec571e7a60011a6a",
+      "reason": "Derives automatic Chat-to-Responses keys from the mapped model, reasoning effort, effective tools, leading system and developer instructions and first user content. Ignores per-turn tool selection and later prompts."
     },
     {
       "path": "backend/internal/service/openai_gateway_count_tokens.go",
@@ -11132,6 +11141,14 @@
       ],
       "sha256": "a038dab642b278b383c5e061634a874c1359ac5144a191b8026a27207c3a810d",
       "reason": "Handles native history prefixes, late results, encrypted terminal enrichment and mixed tool pair coverage while keeping unsatisfied calls off the outgoing wire."
+    },
+    {
+      "path": "backend/internal/service/sources_chat_prompt_cache_key_test.go",
+      "features": [
+        "responses_prompt_cache"
+      ],
+      "sha256": "ab121394fbc7ac2c145692b879b98382cebc80d75f300358966dc09bd3f52ad0",
+      "reason": "Checks instruction boundaries, tool equivalence and changes, caller isolation, explicit keys and protocol gating with synthetic Chat requests and recorded upstream bodies."
     },
     {
       "path": "backend/internal/service/sources_openai_prompt_cache.go",
