@@ -15610,12 +15610,12 @@
       "reason": "Uses consistent masked invitee identity on both list and history views."
     },
     {
-      "path": "backend/internal/service/affiliate_service_test.go",
+      "path": "backend/internal/service/sources_affiliate_mask_test.go",
       "features": [
         "affiliate_records"
       ],
-      "sha256": "d7b9cfdcdcbf69ba15d995ba390ba666b5751b13f76bf84a9b014edfc7235e17",
-      "reason": "Tests the following behavior. Uses consistent masked invitee identity on both list and history views."
+      "sha256": "08dc4b575cc8fbe3f1237a182956833e2628769cfc1e937e7f2eb26af18d93a7",
+      "reason": "Verifies that invitation listings mask both email and username before exposing personal rebate attribution."
     },
     {
       "path": "backend/internal/sourcesrebates/handler.go",
