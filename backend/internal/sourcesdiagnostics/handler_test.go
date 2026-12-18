@@ -79,7 +79,10 @@ func TestFilterValidation(t *testing.T) {
 func TestDatabaseErrorsArePrivate(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() {
+		mock.ExpectClose()
+		require.NoError(t, db.Close())
+	})
 	h := New(db)
 	defer h.Stop()
 	mock.ExpectBegin()
@@ -98,7 +101,10 @@ func TestDatabaseErrorsArePrivate(t *testing.T) {
 func TestBoundedQueueAndShutdown(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() {
+		mock.ExpectClose()
+		require.NoError(t, db.Close())
+	})
 	h := &Handler{db: db, queue: make(chan timing.Snapshot, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
@@ -150,21 +156,26 @@ func TestCorrelationScope(t *testing.T) {
 		r := reader{f: filter{detail: "t1"}, rows: map[string]*record{"t1": obs, "u2": bill}}
 		data, err := r.render()
 		require.NoError(t, err)
-		require.Equal(t, tt.joined, data.(detail).Cost != nil)
+		view, ok := data.(detail)
+		require.True(t, ok)
+		require.Equal(t, tt.joined, view.Cost != nil)
 		duplicate := *obs
 		duplicate.ID = 3
 		duplicate.seed = false
 		r.rows["t3"] = &duplicate
 		data, err = r.render()
 		require.NoError(t, err)
-		require.Nil(t, data.(detail).Cost)
+		view, ok = data.(detail)
+		require.True(t, ok)
+		require.Nil(t, view.Cost)
 	}
 }
 
 func TestQueryTimeout(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	// Context expiry can let the driver roll the transaction back on a separate goroutine.
+	defer func() { _ = db.Close() }()
 	h := New(db)
 	defer h.Stop()
 	mock.ExpectBegin()

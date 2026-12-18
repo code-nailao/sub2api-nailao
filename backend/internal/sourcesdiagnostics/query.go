@@ -88,7 +88,7 @@ func (r *record) key() string { return r.source[:1] + strconv.FormatInt(r.ID, 10
 
 // The cap applies before expanding event arrays. All times in a read use the
 // same database clock and the same repeatable-read snapshot.
-func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit int, seed bool, nested string) error {
+func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit int, seed bool, nested string) (err error) {
 	fields := projection[src]
 	if src == ops {
 		if r.f.detail != "" {
@@ -123,7 +123,11 @@ func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() {
+		if closeErr := rows.Close(); err == nil {
+			err = closeErr
+		}
+	}()
 	for n := 0; rows.Next(); n++ {
 		if n == limit {
 			// Normal paging needs only a look-ahead. Flag an incomplete

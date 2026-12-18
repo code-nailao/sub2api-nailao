@@ -15590,8 +15590,8 @@
       "features": [
         "admin_cumulative_usage"
       ],
-      "sha256": "fcd20f6be5cb101ce09e1bf9d1b220c88346d0a35702c64a271d2412e0c7a90f",
-      "reason": "Returns coverage dates and actual cost from published site-day summaries for requested users only."
+      "sha256": "e10abfedec1bc500ca6dd89918a18b220d98251b5b7de57eb55cecc2b9b4b688",
+      "reason": "Returns coverage dates and actual cost from published site-day summaries for requested users only. Ensures rows are released on scan errors and checks iteration errors."
     },
     {
       "path": "backend/internal/repository/sources_user_cumulative_spend_pg_test.go",
@@ -15782,8 +15782,8 @@
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "01014855526246aed74deb010155b104de529cc58549894fe57d585fdc36baa3",
-      "reason": "Tests the following behavior. Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence."
+      "sha256": "bc9eb35532ed7ec8aa350f3fec3413e0517508e929e9e3b13cde8bbfaca56b06",
+      "reason": "Tests the following behavior. Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence. Checks result types and mock database teardown."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/postgres_integration_test.go",
@@ -15798,8 +15798,8 @@
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "dc3bd848cabb16684a8f1aebad5b1b88ca981850b181e366607e5dd947d127a4",
-      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence."
+      "sha256": "18130fef276ecc26b5bbfa6d57a777cb008b5c3b538434e1602010178b2dbc0e",
+      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence. Propagates row closure errors when a bounded read stops early."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/store.go",
@@ -15814,8 +15814,8 @@
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "099f3e5336e8113c0b9288b7bee7caa8bbda25275e68ab15dda3f38fe9ef3e9e",
-      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence."
+      "sha256": "037bd2f98d04a0c8120c2ed2fc689b5c0c35c1e0edb3589b939819c924478eb6",
+      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence. Keeps the final attempt identifier separate from historical errors."
     },
     {
       "path": "frontend/src/features/sources/billing/BillingView.vue",

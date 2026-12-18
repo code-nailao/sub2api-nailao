@@ -50,7 +50,7 @@ func (r *usageLogRepository) GetBatchUserCumulativeSpend(ctx context.Context, us
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id int64
 		var cost float64

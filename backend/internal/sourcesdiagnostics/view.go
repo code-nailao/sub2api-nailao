@@ -165,7 +165,7 @@ func (d *detail) add(r *record, full bool) {
 	if d.UsageID == nil {
 		d.UsageID = idPtr(r.UsageRequestID)
 	}
-	if d.UpstreamID == nil && !(r.source == ops && d.Count != nil) {
+	if d.UpstreamID == nil && (r.source != ops || d.Count == nil) {
 		d.UpstreamID = idPtr(r.UpstreamRequestID)
 	}
 	if d.Status == nil {
