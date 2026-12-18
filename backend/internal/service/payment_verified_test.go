@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/payment/proof"
 	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
 
@@ -130,6 +131,83 @@ func TestVerifiedNativeReceiptCanonicalizesTransactionHash(t *testing.T) {
 			q.CryptoPayment.TransactionHash = "invalid"
 			_, err = f.svc.paymentEvidence(f.order, p, q)
 			require.ErrorIs(t, err, proof.ErrConflict)
+		})
+	}
+}
+
+func TestVerifiedNativeMissingTradeCancel(t *testing.T) {
+	ctx := context.Background()
+	for _, actor := range []string{"user", "admin"} {
+		t.Run(actor, func(t *testing.T) {
+			f := newVerifiedFixture(t, "usdt_arbitrum")
+			client := f.svc.entClient
+			snapshot := buildPaymentOrderProviderSnapshot(f.selection, CreateOrderRequest{})
+			require.NoError(t, f.svc.pinVerifiedProvider(ctx, client, f.selection, snapshot))
+			order, err := client.PaymentOrder.UpdateOneID(f.order.ID).
+				SetProviderSnapshot(snapshot).SetPaymentTradeNo("").Save(ctx)
+			require.NoError(t, err)
+
+			var outcome string
+			if actor == "user" {
+				outcome, err = f.svc.CancelOrder(ctx, order.ID, order.UserID)
+			} else {
+				outcome, err = f.svc.AdminCancelOrder(ctx, order.ID)
+			}
+			require.Equal(t, paymentVerificationPending, outcome)
+			require.Equal(t, http.StatusConflict, infraerrors.Code(err))
+			require.Equal(t, "PAYMENT_VERIFICATION_PENDING", infraerrors.Reason(err))
+			require.Zero(t, f.calls.Load())
+			require.Zero(t, f.credits.Load())
+			saved, err := client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, OrderStatusPending, saved.Status)
+			require.Empty(t, saved.PaymentTradeNo)
+			require.Nil(t, saved.PaidAt)
+			require.Nil(t, saved.CompletedAt)
+			_, err = proof.Load(ctx, client, order.ID)
+			require.ErrorIs(t, err, sql.ErrNoRows)
+		})
+	}
+}
+
+func TestVerifiedNativeCheckoutUsesFinalPayableForSingleMax(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, limits string
+		blocked      bool
+	}{
+		{"fee-crosses-limit", `{"usdt_arbitrum":{"singleMax":101.49}}`, true},
+		{"exact-limit", `{"usdt_arbitrum":{"singleMax":101.50}}`, false},
+		{"no-limit", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newPaymentConfigServiceTestClient(t)
+			svc, req, user, sel := rechargeCheckoutFixture(t, client)
+			req.PaymentType = "usdt_arbitrum"
+			sel.ProviderKey, sel.SupportedTypes = payment.TypeBEPusdt, req.PaymentType
+			n, err := client.PaymentProviderInstance.Update().SetProviderKey(sel.ProviderKey).
+				SetSupportedTypes(req.PaymentType).SetLimits(tc.limits).Save(ctx)
+			require.NoError(t, err)
+			require.Equal(t, 1, n)
+			cfg, err := svc.configService.GetPaymentConfig(ctx)
+			require.NoError(t, err)
+			req.rechargePricing, err = QuoteRechargePricing(cfg, req.Amount, req.PaymentType, "CNY", []string{sel.ProviderKey})
+			require.NoError(t, err)
+			credit, base, bonus, fee, payable, err := rechargePricingAmounts(req.rechargePricing)
+			require.NoError(t, err)
+			require.Equal(t, 101.5, payable)
+			order, err := svc.createOrderInTx(ctx, req, user, nil, cfg, credit, base, fee, payable, bonus, sel)
+			if tc.blocked {
+				require.Equal(t, "NO_AVAILABLE_INSTANCE", infraerrors.Reason(err))
+				require.Nil(t, order)
+				count, err := client.PaymentOrder.Query().Count(ctx)
+				require.NoError(t, err)
+				require.Zero(t, count)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, payable, order.PayAmount)
+			require.Equal(t, OrderStatusPending, order.Status)
 		})
 	}
 }

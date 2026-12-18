@@ -4412,8 +4412,8 @@
         "verified_native_payment",
         "easypay_v1_verified_settlement"
       ],
-      "sha256": "5381f3da45dfc84913d896a13fc9e4918bb34bb4e69a982df0eb90e80de20718",
-      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Removes an unused wrapper while keeping production provider selection and verification unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "9f6d69c589d41c066a70dbeea98d2f2c978ee68313b30aaca92d3b808a0940f6",
+      "reason": "Reads payment provider configuration from shared storage so any serving instance can handle webhooks and resume orders created on another instance. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Removes an unused wrapper while keeping production provider selection and verification unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Maps unconfirmed cancellation and concurrent state changes to explicit conflicts while preserving payment verification and expiry rules."
     },
     {
       "path": "backend/internal/service/payment_order_lifecycle_test.go",
@@ -4490,8 +4490,8 @@
         "easypay_v1_verified_settlement",
         "payment_evidence_hardening"
       ],
-      "sha256": "efba9cf9486ebdbd383b5226bf99afdd8d0c63a338c9630a7bb4d82a716eb05a",
-      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Covers Ethereum settlement, canonical hash identity, unbound native historical orders, and provider namespace conflicts."
+      "sha256": "44f1d2515c1c31f15286b1a111855652beb43f1f59b940aaf3f82f4787c094b7",
+      "reason": "Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Tests for this behaviour. Resolves the original payment binding and verifies V1 order evidence before existing receipt and balance fulfillment, preserving frozen quote amounts and legacy recovery; tests cover strict protocol parsing and duplicate or failed settlement. Covers Ethereum settlement, canonical hash identity, unbound native historical orders, and provider namespace conflicts. Exercises both cancellation callers with no gateway reference and verifies checkout against configured limits on the final payable amount."
     },
     {
       "path": "backend/internal/service/payment_webhook_provider.go",
@@ -13575,10 +13575,11 @@
       "features": [
         "sources_ui_v2",
         "sources_invoice_options",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "verified_native_payment"
       ],
-      "sha256": "da9d4a59a1c6e3b10a2675672a74d1e2ceef728b35842775f75a1e6337100724",
-      "reason": "Organize English messages for billing so routes load their required strings and complete dictionary consumers keep existing keys. Include invoice-related balance entries in order history descriptions. Use a status-neutral result title in the split payment locale and route records."
+      "sha256": "6bc687358ed259a8005e135a71481fc5b11fbd1edf5b2319cbc6e7038b5232fe",
+      "reason": "Organize English messages for billing so routes load their required strings and complete dictionary consumers keep existing keys. Include invoice-related balance entries in order history descriptions. Use a status-neutral result title in the split payment locale and route records. Explains that cancellation is pending verification and warns against duplicate payment."
     },
     {
       "path": "frontend/src/i18n/locales/en/catalog.ts",
@@ -13775,10 +13776,11 @@
       "features": [
         "sources_ui_v2",
         "sources_invoice_options",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "verified_native_payment"
       ],
-      "sha256": "c8f89117bbed104e2be2b3bd898a73a1f1a402d7a13d752038c6119aa1ed629d",
-      "reason": "Organize Chinese messages for billing so routes load their required strings and complete dictionary consumers keep existing keys. Include invoice-related balance entries in order history descriptions. Use a status-neutral result title in the split payment locale and route records."
+      "sha256": "b6659f0605e2786f40b9fc1b84130b3d244c5d05860fac1eef2ffcf55021448e",
+      "reason": "Organize Chinese messages for billing so routes load their required strings and complete dictionary consumers keep existing keys. Include invoice-related balance entries in order history descriptions. Use a status-neutral result title in the split payment locale and route records. Explains that cancellation is pending verification and warns against duplicate payment."
     },
     {
       "path": "frontend/src/i18n/locales/zh/catalog.ts",

@@ -132,10 +132,14 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
 	return s.cancelCore(ctx, o, OrderStatusCancelled, "admin", "admin cancelled order")
 }
 
+func paymentCancellationPending() error {
+	return infraerrors.Conflict("PAYMENT_VERIFICATION_PENDING", "Payment status is unconfirmed. The order was not cancelled. Do not pay again.")
+}
+
 func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
 	switch outcome := s.checkPaid(ctx, o); outcome {
 	case paymentVerificationPending:
-		return outcome, fmt.Errorf("payment outcome is unknown; retry verification")
+		return outcome, paymentCancellationPending()
 	case checkPaidResultAlreadyPaid:
 		return outcome, nil
 	case checkPaidResultQueryFailed:
@@ -160,13 +164,13 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 			return paymentVerificationPending, err
 		}
 		if fresh.Status == OrderStatusPaymentReview {
-			return paymentVerificationPending, fmt.Errorf("payment requires review")
+			return paymentVerificationPending, paymentCancellationPending()
 		}
 		if fresh.PaidAt != nil || fresh.Status == OrderStatusCompleted {
 			return checkPaidResultAlreadyPaid, nil
 		}
 		if fresh.Status != OrderStatusCancelled && fresh.Status != OrderStatusExpired {
-			return paymentVerificationPending, fmt.Errorf("payment state changed during cancellation")
+			return paymentVerificationPending, infraerrors.Conflict("CONFLICT", "Order status changed. Refresh the order.")
 		}
 	}
 	return checkPaidResultCancelled, nil
