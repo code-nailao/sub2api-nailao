@@ -302,6 +302,9 @@ func paymentOrderQueryReference(order *dbent.PaymentOrder, prov payment.Provider
 	}
 
 	switch payment.GetBasePaymentType(providerKey) {
+	case payment.TypeBEPusdt:
+		// Native queries require a gateway trade ID, never a merchant order ID.
+		return strings.TrimSpace(order.PaymentTradeNo)
 	case payment.TypeAlipay, payment.TypeEasyPay, payment.TypeWxpay:
 		return paymentBusinessOrderID(order)
 	default:

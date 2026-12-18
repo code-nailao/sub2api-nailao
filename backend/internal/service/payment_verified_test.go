@@ -24,12 +24,15 @@ import (
 )
 
 type verifiedFixture struct {
-	svc       *PaymentService
-	order     *dbent.PaymentOrder
-	selection *payment.InstanceSelection
-	state     atomic.Int32
-	calls     atomic.Int32
-	credits   atomic.Int64
+	svc              *PaymentService
+	order            *dbent.PaymentOrder
+	selection        *payment.InstanceSelection
+	state            atomic.Int32
+	calls            atomic.Int32
+	cancelCalls      atomic.Int32
+	afterCancel      atomic.Int32
+	wrongOrderOnCall atomic.Int32
+	credits          atomic.Int64
 }
 
 func newVerifiedFixture(t *testing.T, method string) *verifiedFixture {
@@ -43,6 +46,7 @@ func newVerifiedFixtureWithClient(t *testing.T, method string, client *dbent.Cli
 	installPaymentProofTestSchema(t, client)
 	f := &verifiedFixture{}
 	f.state.Store(1)
+	f.afterCancel.Store(4)
 	n, ok := payment.BEPusdtNetworkByMethod(method)
 	require.True(t, ok)
 	addr := "0x1111111111111111111111111111111111111111"
@@ -54,7 +58,7 @@ func newVerifiedFixtureWithClient(t *testing.T, method string, client *dbent.Cli
 		txURL = "https://tronscan.org/#/transaction/" + hash
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.calls.Add(1)
+		call := f.calls.Add(1)
 		if r.URL.Path == "/api/v1/pay/info" {
 			var body map[string]any
 			if json.NewDecoder(r.Body).Decode(&body) != nil || body["trade_id"] != "native_test" {
@@ -67,9 +71,18 @@ func newVerifiedFixtureWithClient(t *testing.T, method string, client *dbent.Cli
 			return
 		}
 		if r.URL.Path == "/api/v1/order/cancel-transaction" {
-			f.state.Store(4)
+			f.cancelCalls.Add(1)
+			if f.afterCancel.Load() == 0 {
+				http.Error(w, "cancellation unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			f.state.Store(f.afterCancel.Load())
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "data": map[string]any{"trade_id": "native_test", "order_id": "MAIN_USDT_verified", "trade_type": n.TradeType, "fiat": "CNY", "money": "100.00", "amount": "100.00", "actual_amount": "14.250000000000000001", "token": addr, "status": f.state.Load(), "expired_at": time.Now().Add(9 * time.Minute).Unix(), "expiration_time": 599, "payment_url": "/pay/checkout/native_test", "trade_url": txURL}})
+		orderID := "MAIN_USDT_verified"
+		if call == f.wrongOrderOnCall.Load() {
+			orderID = "MAIN_USDT_other"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "data": map[string]any{"trade_id": "native_test", "order_id": orderID, "trade_type": n.TradeType, "fiat": "CNY", "money": "100.00", "amount": "100.00", "actual_amount": "14.250000000000000001", "token": addr, "status": f.state.Load(), "expired_at": time.Now().Add(9 * time.Minute).Unix(), "expiration_time": 599, "payment_url": "/pay/checkout/native_test", "trade_url": txURL}})
 	}))
 	t.Cleanup(server.Close)
 	cfg := map[string]string{"apiBase": server.URL, "apiToken": "test-only", "notifyUrl": "https://main.example/api/v1/payment/webhook/bepusdt", "returnUrl": "https://main.example/payment/result"}
@@ -136,35 +149,51 @@ func TestVerifiedNativeReceiptCanonicalizesTransactionHash(t *testing.T) {
 }
 
 func TestVerifiedNativeMissingTradeCancel(t *testing.T) {
+	for _, tc := range []struct{ name, trade string }{
+		{"missing", ""}, {"blank", " \t "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVerifiedFixture(t, "usdt_arbitrum")
+			ctx := context.Background()
+			snapshot := buildPaymentOrderProviderSnapshot(f.selection, CreateOrderRequest{})
+			require.NoError(t, f.svc.pinVerifiedProvider(ctx, f.svc.entClient, f.selection, snapshot))
+			order, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).
+				SetProviderSnapshot(snapshot).SetPaymentTradeNo(tc.trade).Save(ctx)
+			require.NoError(t, err)
+			f.order = order
+			assertNativeCancelPending(t, f, 0)
+		})
+	}
+}
+
+func assertNativeCancelPending(t *testing.T, f *verifiedFixture, calls int32) {
+	t.Helper()
 	ctx := context.Background()
 	for _, actor := range []string{"user", "admin"} {
 		t.Run(actor, func(t *testing.T) {
-			f := newVerifiedFixture(t, "usdt_arbitrum")
-			client := f.svc.entClient
-			snapshot := buildPaymentOrderProviderSnapshot(f.selection, CreateOrderRequest{})
-			require.NoError(t, f.svc.pinVerifiedProvider(ctx, client, f.selection, snapshot))
-			order, err := client.PaymentOrder.UpdateOneID(f.order.ID).
-				SetProviderSnapshot(snapshot).SetPaymentTradeNo("").Save(ctx)
-			require.NoError(t, err)
-
+			before := f.calls.Load()
 			var outcome string
+			var err error
 			if actor == "user" {
-				outcome, err = f.svc.CancelOrder(ctx, order.ID, order.UserID)
+				outcome, err = f.svc.CancelOrder(ctx, f.order.ID, f.order.UserID)
 			} else {
-				outcome, err = f.svc.AdminCancelOrder(ctx, order.ID)
+				outcome, err = f.svc.AdminCancelOrder(ctx, f.order.ID)
 			}
 			require.Equal(t, paymentVerificationPending, outcome)
 			require.Equal(t, http.StatusConflict, infraerrors.Code(err))
 			require.Equal(t, "PAYMENT_VERIFICATION_PENDING", infraerrors.Reason(err))
-			require.Zero(t, f.calls.Load())
+			require.Equal(t, calls, f.calls.Load()-before)
+			require.Zero(t, f.cancelCalls.Load())
 			require.Zero(t, f.credits.Load())
-			saved, err := client.PaymentOrder.Get(ctx, order.ID)
+			client := f.svc.entClient
+			saved, err := client.PaymentOrder.Get(ctx, f.order.ID)
 			require.NoError(t, err)
 			require.Equal(t, OrderStatusPending, saved.Status)
-			require.Empty(t, saved.PaymentTradeNo)
+			require.Equal(t, f.order.PaymentTradeNo, saved.PaymentTradeNo)
 			require.Nil(t, saved.PaidAt)
 			require.Nil(t, saved.CompletedAt)
-			_, err = proof.Load(ctx, client, order.ID)
+			require.False(t, f.svc.hasAuditLog(ctx, saved.ID, "ORDER_CANCELLED"))
+			_, err = proof.Load(ctx, client, saved.ID)
 			require.ErrorIs(t, err, sql.ErrNoRows)
 		})
 	}
@@ -179,34 +208,70 @@ func TestVerifiedNativeCheckoutUsesFinalPayableForSingleMax(t *testing.T) {
 		{"fee-crosses-limit", `{"usdt_arbitrum":{"singleMax":101.49}}`, true},
 		{"exact-limit", `{"usdt_arbitrum":{"singleMax":101.50}}`, false},
 		{"no-limit", "", false},
+		{"other-network-limit", `{"usdt_bsc":{"singleMax":1}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newPaymentConfigServiceTestClient(t)
-			svc, req, user, sel := rechargeCheckoutFixture(t, client)
-			req.PaymentType = "usdt_arbitrum"
-			sel.ProviderKey, sel.SupportedTypes = payment.TypeBEPusdt, req.PaymentType
-			n, err := client.PaymentProviderInstance.Update().SetProviderKey(sel.ProviderKey).
-				SetSupportedTypes(req.PaymentType).SetLimits(tc.limits).Save(ctx)
+			fixture, req, user, sel := rechargeCheckoutFixture(t, client)
+			req.PaymentType, req.rechargePricing = "usdt_arbitrum", nil
+			user.Status = StatusActive
+			svc := NewPaymentService(client, payment.NewRegistry(), payment.NewDefaultLoadBalancer(client, nil),
+				nil, nil, fixture.configService, &mockUserRepo{getByIDUser: user}, nil, nil)
+
+			var calls atomic.Int32
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var body map[string]any
+				decoder := json.NewDecoder(r.Body)
+				decoder.UseNumber()
+				if r.URL.Path != "/api/v1/order/create-transaction" || decoder.Decode(&body) != nil || body["amount"] != json.Number("101.50") {
+					http.Error(w, "unexpected checkout", http.StatusBadRequest)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "data": map[string]any{
+					"trade_id": "checkout_test", "order_id": body["order_id"], "trade_type": body["trade_type"],
+					"fiat": body["fiat"], "amount": body["amount"], "actual_amount": "14.25", "status": 1,
+					"token": "0x1111111111111111111111111111111111111111", "expiration_time": body["timeout"],
+					"payment_url": "/pay/checkout/checkout_test",
+				}})
+			}))
+			t.Cleanup(gateway.Close)
+			config, err := json.Marshal(map[string]string{
+				"apiBase": gateway.URL, "apiToken": "test-only", "notifyUrl": "https://main.example/api/v1/payment/webhook/bepusdt",
+				"returnUrl": "https://main.example/payment/result",
+			})
+			require.NoError(t, err)
+			n, err := client.PaymentProviderInstance.Update().SetProviderKey(payment.TypeBEPusdt).
+				SetSupportedTypes(req.PaymentType).SetConfig(string(config)).SetLimits(tc.limits).Save(ctx)
 			require.NoError(t, err)
 			require.Equal(t, 1, n)
-			cfg, err := svc.configService.GetPaymentConfig(ctx)
+			quote, err := svc.QuoteBalanceRecharge(ctx, req)
 			require.NoError(t, err)
-			req.rechargePricing, err = QuoteRechargePricing(cfg, req.Amount, req.PaymentType, "CNY", []string{sel.ProviderKey})
-			require.NoError(t, err)
-			credit, base, bonus, fee, payable, err := rechargePricingAmounts(req.rechargePricing)
-			require.NoError(t, err)
-			require.Equal(t, 101.5, payable)
-			order, err := svc.createOrderInTx(ctx, req, user, nil, cfg, credit, base, fee, payable, bonus, sel)
+			require.Equal(t, "101.50", quote.PayAmount)
+			req.QuoteFingerprint = quote.Fingerprint
+			require.Zero(t, calls.Load())
+
+			// Exercise the real selector, including its fallback when every candidate exceeds the limit.
+			result, err := svc.CreateOrder(ctx, req)
 			if tc.blocked {
+				require.Equal(t, http.StatusTooManyRequests, infraerrors.Code(err))
 				require.Equal(t, "NO_AVAILABLE_INSTANCE", infraerrors.Reason(err))
-				require.Nil(t, order)
+				require.Nil(t, result)
+				require.Zero(t, calls.Load())
 				count, err := client.PaymentOrder.Query().Count(ctx)
 				require.NoError(t, err)
 				require.Zero(t, count)
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, payable, order.PayAmount)
+			require.False(t, result.VerificationPending)
+			require.Equal(t, int32(1), calls.Load())
+			order, err := client.PaymentOrder.Query().Only(ctx)
+			require.NoError(t, err)
+			require.Equal(t, result.OrderID, order.ID)
+			require.Equal(t, sel.InstanceID, psStringValue(order.ProviderInstanceID))
+			require.Equal(t, "checkout_test", order.PaymentTradeNo)
+			require.Equal(t, 101.5, order.PayAmount)
 			require.Equal(t, OrderStatusPending, order.Status)
 		})
 	}
@@ -217,13 +282,81 @@ func TestVerifiedNativeUnknownAndCancel(t *testing.T) {
 		t.Run(fmt.Sprint(state), func(t *testing.T) {
 			f := newVerifiedFixture(t, "usdt_bsc")
 			f.state.Store(state)
-			result, err := f.svc.CancelOrder(context.Background(), f.order.ID, f.order.UserID)
-			require.Error(t, err)
-			require.Equal(t, paymentVerificationPending, result)
-			require.Zero(t, f.credits.Load())
-			o, err := f.svc.entClient.PaymentOrder.Get(context.Background(), f.order.ID)
+			assertNativeCancelPending(t, f, 1)
+		})
+	}
+}
+
+func TestVerifiedNativeCancelChecksBothQueries(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		wrongOrderOnCall, afterCancel int32
+		wantOutcome, wantStatus       string
+		wantCalls, wantCancels        int32
+	}{
+		{"different-order-before", 1, 4, paymentVerificationPending, OrderStatusPending, 1, 0},
+		{"different-order-after", 3, 4, paymentVerificationPending, OrderStatusPending, 3, 1},
+		{"cancel-unconfirmed", 0, 0, paymentVerificationPending, OrderStatusPending, 2, 1},
+		{"still-pending", 0, 1, paymentVerificationPending, OrderStatusPending, 3, 1},
+		{"still-confirming", 0, 5, paymentVerificationPending, OrderStatusPending, 3, 1},
+		{"recheck-failed", 0, 99, paymentVerificationPending, OrderStatusPending, 3, 1},
+		{"cancelled", 0, 4, checkPaidResultCancelled, OrderStatusCancelled, 3, 1},
+		{"paid-during-cancellation", 0, 2, checkPaidResultAlreadyPaid, OrderStatusCompleted, 3, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVerifiedFixture(t, "usdt_bsc")
+			f.wrongOrderOnCall.Store(tc.wrongOrderOnCall)
+			f.afterCancel.Store(tc.afterCancel)
+			ctx := context.Background()
+			result, err := f.svc.AdminCancelOrder(ctx, f.order.ID)
+			if tc.wantOutcome == paymentVerificationPending {
+				require.Equal(t, http.StatusConflict, infraerrors.Code(err))
+				require.Equal(t, "PAYMENT_VERIFICATION_PENDING", infraerrors.Reason(err))
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantOutcome, result)
+			require.Equal(t, tc.wantCalls, f.calls.Load())
+			require.Equal(t, tc.wantCancels, f.cancelCalls.Load())
+			order, err := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
 			require.NoError(t, err)
-			require.Equal(t, OrderStatusPending, o.Status)
+			require.Equal(t, tc.wantStatus, order.Status)
+			require.Equal(t, tc.wantStatus == OrderStatusCancelled, f.svc.hasAuditLog(ctx, order.ID, "ORDER_CANCELLED"))
+			_, err = proof.Load(ctx, f.svc.entClient, order.ID)
+			if tc.wantStatus == OrderStatusCompleted {
+				require.NoError(t, err)
+				require.NoError(t, f.notify())
+				require.Equal(t, int64(order.Amount), f.credits.Load())
+			} else {
+				require.ErrorIs(t, err, sql.ErrNoRows)
+				require.Zero(t, f.credits.Load())
+			}
+		})
+	}
+}
+
+func TestVerifiedNativeCancelRechecksConcurrentStatus(t *testing.T) {
+	for _, tc := range []struct{ status, reason string }{
+		{OrderStatusPaymentReview, "PAYMENT_VERIFICATION_PENDING"},
+		{OrderStatusFailed, "CONFLICT"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			ctx := context.Background()
+			f := newVerifiedFixture(t, "usdt_bsc")
+			f.state.Store(4)
+			// The caller read PENDING, but another writer won the conditional update.
+			_, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetStatus(tc.status).Save(ctx)
+			require.NoError(t, err)
+			outcome, err := f.svc.cancelCore(ctx, f.order, OrderStatusCancelled, "admin", "cancel")
+			require.Equal(t, paymentVerificationPending, outcome)
+			require.Equal(t, http.StatusConflict, infraerrors.Code(err))
+			require.Equal(t, tc.reason, infraerrors.Reason(err))
+			saved, err := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
+			require.NoError(t, err)
+			require.Equal(t, tc.status, saved.Status)
+			require.False(t, f.svc.hasAuditLog(ctx, saved.ID, "ORDER_CANCELLED"))
+			require.Zero(t, f.cancelCalls.Load())
+			require.Zero(t, f.credits.Load())
 		})
 	}
 }
