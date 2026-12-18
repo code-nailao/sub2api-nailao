@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -15,6 +16,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Use the production administrator view to exercise retention, not a mock
+// that treats the remaining raw rows as the entire history.
+func sourcesSpendPostgres(t *testing.T) *sql.DB {
+	t.Helper()
+	db := sourcesDashboardPostgres(t)
+	_, err := db.Exec(`ALTER TABLE usage_logs ADD COLUMN account_stats_cost numeric, ADD COLUMN account_rate_multiplier numeric,
+  ADD COLUMN requested_model text, ADD COLUMN upstream_model text, ADD COLUMN model text`)
+	require.NoError(t, err)
+	schema, err := migrations.FS.ReadFile("248_usage_cleanup_statistics.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(schema))
+	require.NoError(t, err)
+	return db
+}
+
 func TestSourcesUserCumulativeSpendPublishedDays(t *testing.T) {
 	if timezone.Name() == "Local" {
 		previous := time.Local
@@ -25,7 +41,7 @@ func TestSourcesUserCumulativeSpendPublishedDays(t *testing.T) {
 		})
 	}
 	ctx := t.Context()
-	db := sourcesDashboardPostgres(t)
+	db := sourcesSpendPostgres(t)
 	exec := func(q string, args ...any) {
 		t.Helper()
 		_, err := db.ExecContext(ctx, q, args...)
@@ -82,7 +98,7 @@ func TestSourcesUserCumulativeSpendPublishedDays(t *testing.T) {
 }
 
 func TestSourcesUserAmountSortBeforePagination(t *testing.T) {
-	db := sourcesDashboardPostgres(t)
+	db := sourcesSpendPostgres(t)
 	ctx := t.Context()
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -165,12 +181,17 @@ func TestSourcesUserAmountSortBeforePagination(t *testing.T) {
 	costs, err := reader.GetBatchUserCumulativeSpend(ctx, []int64{4, 6, 3, 2, 1}, timezone.Now())
 	require.NoError(t, err)
 	require.Equal(t, map[int64]float64{4: 7, 6: 6.999, 3: 5, 2: 5, 1: 1}, costs.ActualCost)
+	exec(`INSERT INTO usage_cleanup_user_hourly(bucket_start,sub_bucket_start,user_id,actual_cost)
+		VALUES($1,$1,1,20)`, day(-900))
+	require.Equal(t, []int64{1, 4}, page("total_spent", "desc", 0))
+	require.Equal(t, []int64{2, 3}, page("total_spent", "asc", 0))
+
 }
 
 // A complete day takes precedence over its still-present hours. Unpublished,
 // withdrawn, and current intervals fall back only to the uncovered raw range.
 func TestSourcesUserCumulativeSpendAllAvailable(t *testing.T) {
-	db := sourcesDashboardPostgres(t)
+	db := sourcesSpendPostgres(t)
 	ctx := t.Context()
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -234,4 +255,68 @@ func TestSourcesUserCumulativeSpendAllAvailable(t *testing.T) {
 	exec("DELETE FROM usage_logs WHERE created_at = $1 OR created_at=$2", prev, day)
 	raw(day.Add(2*time.Hour+time.Second), 128)
 	require.Equal(t, map[int64]float64{1: 191, 2: 0}, load().ActualCost)
+}
+
+// Match the administrator's canonical source as a cleanup moves only some
+// records and then the rest, even while a stale complete day is still visible.
+func TestSourcesUserCumulativeSpendCleanup(t *testing.T) {
+	db := sourcesSpendPostgres(t)
+	ctx := t.Context()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, q, args...)
+		require.NoError(t, err)
+	}
+	schema, err := migrations.FS.ReadFile("286_sources_user_dashboard.sql")
+	require.NoError(t, err)
+	exec(string(schema))
+	zone := sourcesDashboardZone()
+	loc, err := time.LoadLocation(zone)
+	require.NoError(t, err)
+	day := time.Date(2025, 5, 5, 0, 0, 0, 0, loc)
+	until := day.AddDate(0, 0, 1).Add(2 * time.Hour)
+	old := day.AddDate(-2, 0, 0)
+	h := day.AddDate(0, 0, 1)
+	reader := newUsageLogRepositoryWithSQL(nil, db)
+	check := func(want map[int64]float64) {
+		t.Helper()
+		page, err := reader.GetBatchUserCumulativeSpend(ctx, []int64{1, 2, 3}, until)
+		require.NoError(t, err)
+		require.Equal(t, want, page.ActualCost)
+		rows, err := db.Query("SELECT user_id,SUM(actual_cost) FROM usage_cleanup_admin_source WHERE created_at<$1 GROUP BY user_id", until)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id int64
+			var amount float64
+			require.NoError(t, rows.Scan(&id, &amount))
+			require.Equal(t, amount, page.ActualCost[id])
+		}
+		require.NoError(t, rows.Err())
+	}
+	exec("INSERT INTO usage_logs(user_id,created_at,actual_cost) VALUES(1,$1,2),(1,$2,3),(2,$1,4),(2,$3,5)", day, day.Add(time.Hour), h)
+	exec(sourcesUserDashboardCoveredSQL, zone, "day", day, h)
+	exec(sourcesUserDashboardCoveredSQL, zone, "hour", h, h.Add(time.Hour))
+	exec("INSERT INTO sources_user_usage_daily "+sourcesUserDashboardColumns+" VALUES($1,$2,1,1,1,2,0,0,0,0,5,5,0,0,0,0,0,0),($1,$2,2,1,1,1,0,0,0,0,4,4,0,0,0,0,0,0)", zone, day)
+	exec("INSERT INTO sources_user_usage_hourly "+sourcesUserDashboardColumns+" VALUES($1,$2,2,1,1,1,0,0,0,0,5,5,0,0,0,0,0,0)", zone, h)
+	check(map[int64]float64{1: 5, 2: 9, 3: 0})
+	exec("INSERT INTO usage_cleanup_user_hourly(bucket_start,sub_bucket_start,user_id,actual_cost) VALUES($1,$1,1,16),($1,$1,3,32),($2,$2,1,99)", old, until)
+	move := func(uid int, at time.Time) {
+		t.Helper()
+		exec(`WITH moved AS (DELETE FROM usage_logs WHERE user_id=$1 AND created_at=$2 RETURNING *)
+ INSERT INTO usage_cleanup_user_hourly(bucket_start,sub_bucket_start,user_id,actual_cost)
+ SELECT date_trunc('hour',created_at),created_at,user_id,actual_cost FROM moved`, uid, at)
+	}
+	want := map[int64]float64{1: 21, 2: 9, 3: 32}
+	move(1, day)
+	check(want)
+	// Rebuilding the user rollup from live rows excludes its archived part.
+	exec("UPDATE sources_user_usage_daily SET actual_cost=3 WHERE user_id=1")
+	check(want)
+	move(1, day.Add(time.Hour))
+	move(2, day)
+	move(2, h)
+	check(want)
+	exec("TRUNCATE sources_user_usage_coverage,sources_user_usage_daily,sources_user_usage_hourly")
+	check(want)
 }

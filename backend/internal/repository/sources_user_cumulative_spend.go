@@ -15,26 +15,37 @@ import (
 // Each source owns disjoint half-open intervals in a single SQL snapshot.
 // During compaction a published day can coexist with its hours. During repair
 // either can be stale, so ignore both until the repair marker is cleared.
+// The personal rollups are derived from live rows. A rollup that overlaps
+// cleanup can include some archived requests, or none after a rebuild. For
+// those intervals always use the canonical live + archived view exactly once.
 // Keep the leading gap even if history predates the first published day.
 const sourcesSpendParts = `
-, days AS MATERIALIZED (
-	SELECT c.bucket_start, c.bucket_end
+, eligible AS NOT MATERIALIZED (
+	SELECT c.bucket_start, c.bucket_end, c.grain, c.zone
 	FROM sources_user_usage_coverage c CROSS JOIN scope p
-	WHERE c.zone = p.zone AND c.grain = 'day' AND c.bucket_end <= p.until
+	WHERE c.zone = p.zone AND c.bucket_end <= p.until
+	  AND NOT EXISTS (
+	    SELECT 1 FROM usage_cleanup_user_hourly a
+	    WHERE a.sub_bucket_start >= c.bucket_start AND a.sub_bucket_start < c.bucket_end
+	  )
+), days AS MATERIALIZED (
+	SELECT c.bucket_start, c.bucket_end
+	FROM eligible c
+	WHERE c.grain = 'day'
 	  AND NOT EXISTS (
 	    SELECT 1 FROM sources_user_usage_dirty x
 	    WHERE x.zone = c.zone AND x.bucket_start = c.bucket_start
 	  )
 ), hours AS MATERIALIZED (
 	SELECT c.bucket_start, c.bucket_end
-	FROM sources_user_usage_coverage c CROSS JOIN scope p
-	WHERE c.zone = p.zone AND c.grain = 'hour' AND c.bucket_end <= p.until
+	FROM eligible c
+	WHERE c.grain = 'hour'
 	  AND NOT EXISTS (
-	    SELECT 1 FROM days d WHERE d.bucket_start = date_trunc('day', c.bucket_start, p.zone)
+	    SELECT 1 FROM days d WHERE d.bucket_start = date_trunc('day', c.bucket_start, c.zone)
 	  )
 	  AND NOT EXISTS (
 	    SELECT 1 FROM sources_user_usage_dirty x
-	    WHERE x.zone = c.zone AND x.bucket_start = date_trunc('day', c.bucket_start, p.zone)
+	    WHERE x.zone = c.zone AND x.bucket_start = date_trunc('day', c.bucket_start, c.zone)
 	  )
 ), gaps AS (
 	SELECT lag(bucket_end, 1, '-infinity'::timestamptz) OVER (ORDER BY bucket_start) AS lo,
@@ -57,7 +68,7 @@ const sourcesSpendParts = `
 	FROM gaps g CROSS JOIN scope p
 	CROSS JOIN LATERAL (
 		SELECT u.user_id, SUM(u.actual_cost) AS actual_cost
-		FROM usage_logs u
+		FROM usage_cleanup_admin_source u
 		WHERE u.created_at >= g.lo AND u.created_at < g.hi
 		  AND (p.ids IS NULL OR u.user_id = ANY(p.ids))
 		GROUP BY u.user_id
