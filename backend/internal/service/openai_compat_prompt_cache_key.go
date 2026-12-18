@@ -44,30 +44,25 @@ func deriveCompatPromptCacheKey(req *apicompat.ChatCompletionsRequest, mappedMod
 	if req.ReasoningEffort != "" {
 		seedParts = append(seedParts, "reasoning_effort="+strings.TrimSpace(req.ReasoningEffort))
 	}
-	if len(req.ToolChoice) > 0 {
-		seedParts = append(seedParts, "tool_choice="+normalizeCompatSeedJSON(req.ToolChoice))
-	}
-	if len(req.Tools) > 0 {
-		if raw, err := json.Marshal(req.Tools); err == nil {
+	if tools := req.ResponsesTools(); len(tools) > 0 {
+		if raw, err := json.Marshal(tools); err == nil {
 			seedParts = append(seedParts, "tools="+normalizeCompatSeedJSON(raw))
 		}
 	}
-	if len(req.Functions) > 0 {
-		if raw, err := json.Marshal(req.Functions); err == nil {
-			seedParts = append(seedParts, "functions="+normalizeCompatSeedJSON(raw))
-		}
-	}
 
-	firstUserCaptured := false
+	// Only contiguous leading instructions belong to the prefix. A history
+	// starting with another role can still contain a first user message.
+	inPrefix := true
 	for _, msg := range req.Messages {
-		switch strings.TrimSpace(msg.Role) {
-		case "system":
+		role := strings.TrimSpace(msg.Role)
+		if inPrefix && (role == "system" || role == "developer") {
 			seedParts = append(seedParts, "system="+normalizeCompatSeedJSON(msg.Content))
-		case "user":
-			if !firstUserCaptured {
-				seedParts = append(seedParts, "first_user="+normalizeCompatSeedJSON(msg.Content))
-				firstUserCaptured = true
-			}
+			continue
+		}
+		inPrefix = false
+		if role == "user" {
+			seedParts = append(seedParts, "first_user="+normalizeCompatSeedJSON(msg.Content))
+			break
 		}
 	}
 
