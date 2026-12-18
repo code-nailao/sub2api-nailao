@@ -337,6 +337,8 @@ export interface BatchUsersUsageResponse {
 }
 
 export interface BatchUserCumulativeSpend {
+  // Older servers publish closed days only and omit this timestamp.
+  as_of?: string
   zone: string
   start_date?: string
   end_date?: string

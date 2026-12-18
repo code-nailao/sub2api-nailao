@@ -30,7 +30,7 @@ func (r *cumulativeSpendRepo) GetBatchUserCumulativeSpend(_ context.Context, ids
 	r.ids, r.before = ids, before
 	r.daily++
 	return &service.BatchUserCumulativeSpend{
-		Zone: "UTC", StartDate: "2025-01-01", EndDate: "2025-01-01", CoveredDays: 1,
+		AsOf: before.UTC(), Zone: "UTC", StartDate: "2025-01-01", EndDate: "2025-01-01", CoveredDays: 1,
 		ActualCost: map[int64]float64{1: 0, 2: 0.125},
 	}, nil
 }
@@ -58,13 +58,15 @@ func TestSourcesUserCumulativeSpendBatch(t *testing.T) {
 		return rec
 	}
 	ids := []int64{1, 2}
-	day := service.GroupUsageTodayStart(timezone.Now())
+	earliest := timezone.Now()
 	rec := request([]int64{2, 1, -1, 2}, true)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, ids, repo.ids)
-	require.Equal(t, day, repo.before)
+	require.False(t, repo.before.Before(earliest))
+	require.False(t, repo.before.After(timezone.Now()))
 	data := gjson.Get(rec.Body.String(), "data")
 	require.Equal(t, "UTC", data.Get("zone").String())
+	require.Equal(t, repo.before.UTC().Format(time.RFC3339Nano), data.Get("as_of").String())
 	require.Equal(t, "2025-01-01", data.Get("start_date").String())
 	require.Equal(t, "2025-01-01", data.Get("end_date").String())
 	require.Equal(t, int64(1), data.Get("covered_days").Int())

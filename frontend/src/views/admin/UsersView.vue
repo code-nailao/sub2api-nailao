@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <TablePageLayout class="admin-user-list">
       <!-- Single Row: Search, Filters, and Actions -->
       <template #filters>
         <div class="console-toolbar flex min-w-0 flex-wrap items-center gap-3">
@@ -264,7 +264,7 @@
         <SourcesAdminLoadError v-if="showLoadError" :message="t('admin.users.failedToLoad')" @retry="loadUsers" />
         <template v-else-if="showCumulativeSpend && users.length">
           <SourcesAdminLoadError v-if="spendFailed" :message="t('admin.users.spendLoadFailed')" @retry="loadSpend" />
-          <p v-else class="shrink-0 px-4 py-2 text-xs text-muted" role="status">
+          <p v-else-if="spend && !spend.as_of" class="shrink-0 px-4 py-2 text-xs text-muted" role="status">
             {{ spendCoverage }}
           </p>
         </template>
@@ -279,8 +279,8 @@
           :selection-label="getUserSelectionLabel"
           :actions-count="7"
           :server-side-sort="true"
-          default-sort-key="created_at"
-          default-sort-order="desc"
+          :default-sort-key="defaultSort.sort_by"
+          :default-sort-order="defaultSort.sort_order"
           :sort-storage-key="USER_SORT_STORAGE_KEY"
           @sort="handleSort"
           @update:selected-keys="handleSelectedKeysUpdate"
@@ -294,7 +294,7 @@
                   {{ value.charAt(0).toUpperCase() }}
                 </span>
               </div>
-              <span class="min-w-0 [overflow-wrap:anywhere] font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <span :title="value" class="user-email min-w-0 [overflow-wrap:anywhere] font-medium text-gray-900 dark:text-white">{{ value }}</span>
             </div>
           </template>
 
@@ -302,7 +302,7 @@
             <RouterLink
               :to="{ path: '/admin/usage', query: { user_id: String(row.id) } }"
               :title="t('admin.users.viewUsageTip')"
-              class="inline-block max-w-[12rem] truncate rounded text-sm text-primary-600 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-400"
+              class="user-name inline-block max-w-[12rem] truncate rounded text-sm text-primary-600 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-400"
               @click.stop
             >{{ value?.trim() || `#${row.id}` }}</RouterLink>
           </template>
@@ -465,7 +465,7 @@
 
           <template #cell-total_spent="{ row }">
             <span class="whitespace-nowrap font-medium tabular-nums" :title="spendCoverage">
-              {{ spend?.covered_days ? formatUserTotal(spend.cumulative_actual_cost?.[row.id]) : '—' }}
+              {{ spend?.as_of || spend?.covered_days ? formatUserTotal(spend.cumulative_actual_cost?.[row.id]) : '—' }}
             </span>
           </template>
 
@@ -909,8 +909,8 @@ const allColumns = computed<Column[]>(() => [
   { key: 'groups', label: t('admin.users.columns.groups'), sortable: false },
   { key: 'subscriptions', label: t('admin.users.columns.subscriptions'), sortable: false },
   { key: 'balance', label: t('admin.users.columns.balance'), sortable: true },
-  { key: 'total_recharged', label: t('admin.users.totalRecharged'), sortable: false },
-  { key: 'total_spent', label: t('admin.users.columns.totalSpent'), sortable: false },
+  { key: 'total_recharged', label: t('admin.users.totalRecharged'), sortable: true },
+  { key: 'total_spent', label: t('admin.users.columns.totalSpent'), sortable: true },
   { key: 'balance_platform_quota', label: t('admin.users.columns.balancePlatformQuota'), sortable: false },
   { key: 'usage', label: t('admin.users.columns.usage'), sortable: false },
   { key: 'usage_anthropic', label: t('admin.users.columns.usageAnthropic'), sortable: false },
@@ -1020,6 +1020,14 @@ const toggleColumn = (key: string) => {
   if (wasHidden && (key === 'usage' || key.startsWith('usage_') || key.startsWith('attr_') || key === 'balance_platform_quota')) {
     refreshCurrentPageSecondaryData()
   }
+  // DataTable also restores the default arrow when its active column disappears.
+  if (!wasHidden && key === sortState.sort_by) {
+    Object.assign(sortState, defaultSort)
+    if (!usageSort.value) {
+      pagination.page = 1
+      loadUsers()
+    }
+  }
   if (key === 'subscriptions') {
     loadUsers()
   }
@@ -1058,24 +1066,23 @@ const loadFailed = ref(false)
 const showLoadError = computed(() => loadFailed.value && !loading.value)
 const searchQuery = ref('')
 const USER_SORT_STORAGE_KEY = 'admin-users-table-sort'
-const loadInitialSortState = (): { sort_by: string; sort_order: 'asc' | 'desc' } => {
-  const fallback = { sort_by: 'created_at', sort_order: 'desc' as 'asc' | 'desc' }
-  const sortable = new Set(['email', 'id', 'username', 'role', 'balance', 'concurrency', 'status', 'last_used_at', 'last_active_at', 'created_at'])
+const defaultSort = { sort_by: 'created_at', sort_order: 'desc' } as const
+const sortState = reactive<{ sort_by: string; sort_order: 'asc' | 'desc' }>({ ...defaultSort })
+const loadInitialSortState = () => {
   try {
     const raw = localStorage.getItem(USER_SORT_STORAGE_KEY)
-    if (!raw) return fallback
+    if (!raw) return defaultSort
     const parsed = JSON.parse(raw) as { key?: string; order?: string }
     const key = typeof parsed.key === 'string' ? parsed.key : ''
-    if (!sortable.has(key)) return fallback
+    if (!columns.value.some(column => column.key === key && column.sortable)) return defaultSort
     return {
       sort_by: key,
       sort_order: parsed.order === 'asc' ? 'asc' : 'desc'
     }
   } catch {
-    return fallback
+    return defaultSort
   }
 }
-const sortState = reactive(loadInitialSortState())
 
 // Groups data for the groups column and the existing "authorised group" filter (active only)
 const allGroups = ref<AdminGroup[]>([])
@@ -1225,7 +1232,7 @@ const getAttributeDefinition = (attrId: number): UserAttributeDefinition | undef
 const usageStats = ref<Record<string, BatchUserUsageStats>>({})
 
 // Keep this independent of rolling and platform usage. Only the visible page
-// needs a daily rollup, and hiding the column cancels its outstanding request.
+// needs a spend snapshot, and hiding the column cancels its outstanding request.
 const showCumulativeSpend = computed(() => isColumnVisible('total_spent'))
 const spend = ref<BatchUserCumulativeSpend | null>(null)
 const { failed: spendFailed, load: loadSpend, cancel: cancelSpend } = useSourcesAdminList({
@@ -1242,6 +1249,7 @@ const spendCoverage = computed(() => {
   if (spendFailed.value) return t('admin.users.spendLoadFailed')
   const summary = spend.value
   if (!summary) return t('common.loading')
+  if (summary.as_of) return t('admin.users.spendAllAvailable')
   if (!summary.covered_days || !summary.start_date || !summary.end_date) return t('admin.users.spendUnavailable')
   return t('admin.users.spendCoverage', {
     start: summary.start_date, end: summary.end_date, zone: summary.zone, days: summary.covered_days
@@ -1912,6 +1920,7 @@ onMounted(async () => {
   await loadAttributeDefinitions()
   loadSavedFilters()
   loadSavedColumns()
+  Object.assign(sortState, loadInitialSortState())
   loadUsers()
   if (hasVisibleGroupsColumn.value || visibleFilters.has('group')) {
     loadAllGroups()
@@ -1929,3 +1938,20 @@ onUnmounted(() => {
   abortController?.abort()
 })
 </script>
+
+<style scoped>
+/* Leave room for the amount headers alongside the pinned action buttons. */
+.admin-user-list :deep(.table-scroll-container) { container: user-list / inline-size; }
+.admin-user-list :deep(.table-wrapper) { scroll-padding-inline-end: 10rem; }
+
+@container user-list (max-width: 72rem) {
+  .admin-user-list :deep(.table-wrapper :is(th, td)) { padding-inline: .5rem; }
+  .admin-user-list :deep(.table-wrapper .user-email) {
+    max-width: clamp(8rem, 15cqi, 11rem);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .admin-user-list :deep(.table-wrapper .user-name) { max-width: 6rem; }
+}
+</style>
