@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bytes"
+	"context"
 	"net/http"
 	"strconv"
 
@@ -10,6 +12,56 @@ import (
 
 const OpenAIResponsesCapabilityUnsupported GatewayFailureReason = "openai_responses_capability_unsupported"
 const responsesRetryMaskKey = "sources_responses_retry_capabilities"
+
+// Only a structured audio declaration on the native HTTP attempt qualifies.
+// The byte probes avoid parsing normal text requests and tool schemas.
+func nativeResponsesAudioAttempt(c *gin.Context, account *Account, wire []byte) bool {
+	if !bytes.Contains(wire, []byte(`"input_audio"`)) && !bytes.Contains(wire, []byte(`\u`)) {
+		return false
+	}
+	if account == nil || !account.IsOpenAI() || c == nil || c.Request == nil ||
+		GetOpenAIClientTransport(c) != OpenAIClientTransportHTTP || openAIResponsesRequestPathSuffix(c) != "" ||
+		isOpenAICompatMessagesBridgeContext(c) {
+		return false
+	}
+	_, managed := openAIForwardModelFromContext(c.Request.Context())
+	return managed && declaredResponsesCapabilities(wire)&capAudioInput != 0
+}
+
+// This code can veto replay. It never identifies the unsupported feature or
+// establishes that execution has not started.
+func responsesCodexCapabilityError(payload []byte) bool {
+	const code = "codex_unsupported_capability"
+	return openAIStreamFailedEventErrorCode(payload) == code || gjson.GetBytes(payload, "code").Str == code
+}
+
+// Called after the strict pre-execution check. Pool retry settings and
+// transient message fragments must not override an inconclusive rejection.
+func stopResponsesAudioRetry(c *gin.Context, account *Account, stream bool, status int, complete bool, payload, wire []byte) bool {
+	if !stream || status != http.StatusBadRequest || (complete && !responsesCodexCapabilityError(payload)) ||
+		!nativeResponsesAudioAttempt(c, account, wire) {
+		return false
+	}
+	c.Header("X-Should-Retry", "false")
+	return true
+}
+
+type responsesAudioStreamKey struct{}
+
+// Carry just the flag for this attempt, never the request or its audio.
+func withResponsesAudioStream(ctx context.Context, c *gin.Context, account *Account, wire []byte) context.Context {
+	audio := nativeResponsesAudioAttempt(c, account, wire)
+	if current, _ := ctx.Value(responsesAudioStreamKey{}).(bool); current == audio {
+		return ctx
+	}
+	return context.WithValue(ctx, responsesAudioStreamKey{}, audio)
+}
+
+// An in-band failure can follow execution even before visible output.
+// Missing error.type must not turn it into a retryable server error.
+func responsesAudioStreamRejection(ctx context.Context, payload []byte) bool {
+	return ctx.Value(responsesAudioStreamKey{}) == true && responsesCodexCapabilityError(payload)
+}
 
 func responsesRetryCapabilities(c *gin.Context) responsesCapability {
 	if c == nil {

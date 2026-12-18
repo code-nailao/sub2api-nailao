@@ -1319,6 +1319,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					return nil, rejected
 				}
 			}
+			if stopResponsesAudioRetry(c, account, reqStream, resp.StatusCode, complete, respBody, body) {
+				result, err := s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
+				stopOpenAIUnknownUpstreamSubmission(c, err)
+				return result, err
+			}
 			upstreamCode := extractUpstreamErrorCode(respBody)
 			if !agentTaskRecoveryTried && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 				agentTaskRecoveryTried = true
@@ -1453,6 +1458,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		var imageOutputSizes []string
 		if reqStream {
 			streamCtx := withSourcesAstraStreamScope(ctx, upstreamModel, body)
+			streamCtx = withResponsesAudioStream(streamCtx, c, account, body)
 			streamResult, err := s.handleStreamingResponseWithReasoning(streamCtx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
 			tooLarge := err != nil && IsOpenAIResponseTooLarge(err)
 			if tooLarge && (streamResult == nil || (!openAIUsageHasTokens(streamResult.usage) && streamResult.imageCount == 0)) {
