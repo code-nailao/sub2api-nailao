@@ -1306,7 +1306,8 @@ type PreviewFromCRSRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
-// Test handles testing account connectivity with SSE streaming
+// Test handles SSE connectivity tests and isolated JSON capability checks.
+// GET /api/v1/admin/accounts/:id/test?model_id=... reads only local records.
 // POST /api/v1/admin/accounts/:id/test
 func (h *AccountHandler) Test(c *gin.Context) {
 	accountID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1316,8 +1317,9 @@ func (h *AccountHandler) Test(c *gin.Context) {
 	}
 
 	var req TestAccountRequest
-	// Allow empty body, model_id is optional
-	_ = c.ShouldBindJSON(&req)
+	if !h.bindAccountTest(c, accountID, &req) {
+		return
+	}
 
 	opts := service.AccountTestOptions{
 		ImageDataURL: req.ImageDataURL,

@@ -63,7 +63,7 @@
         <Select
           v-model="selectedModelId"
           :options="modelOptionsForMode"
-          :disabled="loadingModels || status === 'connecting'"
+          :disabled="loadingModels || status === 'connecting' || capabilityRunning"
           value-key="id"
           label-key="display_name"
           :placeholder="loadingModels ? t('common.loading') + '...' : t('admin.accounts.selectTestModel')"
@@ -77,11 +77,19 @@
         <Select
           v-model="testMode"
           :options="openAITestModeOptions"
-          :disabled="status === 'connecting'"
+          :disabled="status === 'connecting' || capabilityRunning"
         />
       </div>
 
-      <div v-if="supportsPromptInput" class="space-y-1.5">
+      <AccountCapabilityChecks
+        v-if="capabilityMode && show && account"
+        :key="account.id"
+        :account-id="account.id"
+        :model-id="selectedModelId"
+        @running="capabilityRunning = $event"
+      />
+
+      <div v-if="!capabilityMode && supportsPromptInput" class="space-y-1.5">
         <TextArea
           v-model="testPrompt"
           :label="promptInputLabel"
@@ -171,7 +179,7 @@
       </div>
 
       <!-- Terminal Output -->
-      <div class="group relative">
+      <div v-if="!capabilityMode" class="group relative">
         <div
           ref="terminalRef"
           class="max-h-[240px] min-h-[120px] overflow-y-auto rounded-xl border border-gray-700 bg-gray-900 p-4 font-mono text-sm dark:border-gray-800 dark:bg-black"
@@ -224,7 +232,7 @@
         </button>
       </div>
 
-      <div v-if="generatedImages.length > 0" class="space-y-2">
+      <div v-if="!capabilityMode && generatedImages.length > 0" class="space-y-2">
         <div class="text-xs font-medium text-gray-600 dark:text-gray-300">
           {{ t('admin.accounts.imagePreview') }}
         </div>
@@ -304,7 +312,7 @@
       </Teleport>
 
       <!-- Test Info -->
-      <div class="flex items-center justify-between px-1 text-xs text-gray-500 dark:text-gray-400">
+      <div v-if="!capabilityMode" class="flex items-center justify-between px-1 text-xs text-gray-500 dark:text-gray-400">
         <div class="flex items-center gap-3">
           <span class="flex items-center gap-1">
             <Icon name="grid" size="sm" :stroke-width="2" />
@@ -327,6 +335,7 @@
           {{ t('common.close') }}
         </button>
         <button
+          v-if="!capabilityMode"
           @click="startTest"
           :disabled="!canStartTest"
           :class="[
@@ -368,6 +377,7 @@
 import { computed, ref, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import AccountCapabilityChecks from '@/features/sources/accounts/AccountCapabilityChecks.vue'
 import Select from '@/components/common/Select.vue'
 import TextArea from '@/components/common/TextArea.vue'
 import { Icon } from '@/components/icons'
@@ -413,7 +423,8 @@ const generatedImages = ref<PreviewMedia[]>([])
 const generatedAudios = ref<PreviewMedia[]>([])
 const generatedVideos = ref<PreviewMedia[]>([])
 const previewImageUrl = ref('')
-const testMode = ref<'default' | 'compact'>('default')
+const testMode = ref<'default' | 'compact' | 'capability'>('default')
+const capabilityRunning = ref(false)
 const grokTestMode = ref<'text' | 'image' | 'video' | 'search' | 'tts' | 'stt' | 'realtime'>('text')
 const uploadImageDataURL = ref('')
 const uploadImagePreview = ref('')
@@ -424,9 +435,11 @@ const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
 const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
+const capabilityMode = computed(() => isOpenAIAccount.value && testMode.value === 'capability')
 const openAITestModeOptions = computed(() => [
   { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
-  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
+  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') },
+  { value: 'capability', label: t('admin.accounts.capability.mode') }
 ])
 const grokTestModeOptions = computed(() => [
   { value: 'text', label: t('admin.accounts.grok.testModeText') },
@@ -674,7 +687,7 @@ const testModeSummary = computed(() => {
 })
 
 const canStartTest = computed(() => {
-  if (status.value === 'connecting') return false
+  if (capabilityMode.value || status.value === 'connecting') return false
   if (isGrokAccount.value) {
     if (
       grokTestMode.value === 'search' ||
@@ -734,8 +747,8 @@ const pickDefaultModelForMode = () => {
 }
 
 watch(
-  () => props.show,
-  async (newVal) => {
+  [() => props.show, () => props.account?.id],
+  async ([newVal]) => {
     if (newVal && props.account) {
       testPrompt.value = ''
       testMode.value = 'default'
@@ -760,13 +773,16 @@ watch(grokTestMode, () => {
   applyDefaultPromptForMode()
 })
 
+let modelLoad = 0
 const loadAvailableModels = async () => {
   if (!props.account) return
+  const load = ++modelLoad
 
   loadingModels.value = true
   selectedModelId.value = '' // Reset selection before loading
   try {
     const models = await adminAPI.accounts.getAvailableModels(props.account.id)
+    if (load !== modelLoad || !props.show || !props.account) return
     availableModels.value = props.account.platform === 'gemini' || props.account.platform === 'antigravity'
       ? sortTestModels(models)
       : models
@@ -781,12 +797,13 @@ const loadAvailableModels = async () => {
       }
     }
   } catch (error) {
+    if (load !== modelLoad) return
     console.error('Failed to load available models:', error)
     // Fallback to empty list
     availableModels.value = []
     selectedModelId.value = ''
   } finally {
-    loadingModels.value = false
+    if (load === modelLoad) loadingModels.value = false
   }
 }
 

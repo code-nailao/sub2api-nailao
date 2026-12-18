@@ -138,6 +138,7 @@ func normalizeGrokAccountTestMode(mode string) string {
 
 // AccountTestService handles account testing operations
 type AccountTestService struct {
+	capabilityChecks          accountCapabilityChecks
 	accountRepo               AccountRepository
 	geminiTokenProvider       *GeminiTokenProvider
 	claudeTokenProvider       *ClaudeTokenProvider
@@ -2170,9 +2171,10 @@ func redactGrokRealtimeURLForLog(raw string) string {
 
 // minimalSilentWAV returns a valid tiny mono 8kHz 16-bit PCM WAV (~0.05s silence).
 func minimalSilentWAV() []byte {
-	// 400 samples * 2 bytes = 800 data bytes
-	const sampleRate = 8000
-	const numSamples = 400
+	return silentMonoPCM16WAV(8000, 400)
+}
+
+func silentMonoPCM16WAV(sampleRate uint32, numSamples int) []byte {
 	dataSize := numSamples * 2
 	buf := make([]byte, 44+dataSize)
 	copy(buf[0:], []byte("RIFF"))

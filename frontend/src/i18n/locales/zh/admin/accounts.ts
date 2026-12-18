@@ -4,6 +4,45 @@ import quota from '../quota'
 export default {
     accounts: {
       ...shared.accounts,
+      capability: {
+        mode: '能力验证（手动）',
+        target: '实际模型 · 目标协议 · 路由标识',
+        refresh: '刷新记录',
+        choose: '选择一项合成测试',
+        scope: '按当前账号配置直测上游。仅代表本次合成题，工具只检查调用，不影响调度。记录在本进程保留 30 分钟，同项冷却 5 分钟。',
+        cost: '每次只发一题，最多请求 96 个输出 Token。上游可能收费，超时或关闭窗口也可能产生费用。金额未知，以对方账单为准。本站不扣用户余额。',
+        consent: '我已了解可能产生费用',
+        run: '验证所选项',
+        expired: '记录已过期',
+        timeout: '超时，结果不确定',
+        cooling: '可再次验证时间 {time}',
+        changed: '路由已变更或该项不可用。若已发出，仍可能收费。请刷新记录并核对账单。',
+        limited: '正在冷却或并发已满。请稍后手动刷新记录。',
+        interrupted: '本次结果不确定，可能已产生费用。请刷新记录并核对账单，系统不会重试。',
+        loadError: '未能读取记录。请检查管理员登录状态和模型选择。',
+        limitations: '未测项目与限制',
+        status: {
+          untested: '未测', passed: '本题通过', wrong_answer: '答错', rejected: '明确拒绝',
+          error: '请求错误', unknown: '不确定'
+        },
+        kind: {
+          image: '图片 · 色块顺序', audio_wav: 'WAV · 音调顺序', audio_pcm: 'PCM · 音调顺序',
+          image_wav: '图片 + WAV · 两项顺序', clock_call: '时钟 · 仅调用', video_read_call: '视频读取 · 仅调用',
+          audio_mp3: 'MP3', clock: '时钟读数', video: '视频理解', persistent: '持续模式'
+        },
+        limit: {
+          synthetic: '演示账号不向上游发送请求。',
+          account: '仅支持非影子 API Key 账号，避免刷新或借用凭据。',
+          model: '当前映射或账号不适用对话验证。',
+          configuration: '请检查账号凭据、地址或代理。',
+          binding: '需要会话、项目或动态请求头，无法隔离。',
+          responses_only: '需要原生 Responses，当前路由使用 Chat Completions。',
+          audio_mp3: '没有可用的合成编码器。',
+          clock: '单轮不提交工具回执，无法核对读数。',
+          video: '不上传视频或回传画面和音轨。',
+          persistent: '单轮无法验证长时运行与续接。'
+        }
+      },
       title: '账号管理',
       description: '管理 AI 平台账号和 Cookie',
       createAccount: '添加账号',
