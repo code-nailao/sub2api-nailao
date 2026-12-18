@@ -2,15 +2,165 @@
 import copy
 import datetime as dt
 import hashlib
-import importlib
+import ipaddress
 import json
+import struct
 import subprocess
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from unittest import mock
 
 import deploy
+import serving_retirement
 import test_deploy
+
+
+# Synthetic /proc rows use native-endian 32-bit words, including in tcp6.
+def socket_row(local, port, peer, remote, state="01"):
+    def endpoint(address, number):
+        words = struct.iter_unpack("=I", ipaddress.ip_address(address).packed)
+        return "".join(f"{word:08X}" for word, in words) + f":{number:04X}"
+
+    return f"  0: {endpoint(local, port)} {endpoint(peer, remote)} {state} 00000000:00000000"
+
+
+HOST_ADDRESSES = [
+    {"addr_info": [{"family": "inet", "local": "127.0.0.1"}, {"family": "inet6", "local": "::1"}]},
+    {"addr_info": [{"family": "inet", "local": "192.0.2.1"}, {"family": "inet6", "local": "2001:db8::1"}]},
+    {"addr_info": [{"family": "inet", "local": "192.0.2.2"}, {"family": "inet6", "local": "2001:db8::2"}]},
+]
+
+
+def probe_tcp(ports, *, tcp=(), tcp6=(), addresses=HOST_ADDRESSES):
+    """Exercise the actual embedded probe without host files, commands or sockets."""
+    class Proc(PurePosixPath):
+        def iterdir(self):
+            return iter([self / "100", self / "101"])
+
+        def read_bytes(self):
+            role = "master" if self.parent.name == "100" else "worker"
+            return f"nginx: {role} process".encode()
+
+        def read_text(self):
+            if self.name == "stat":
+                return f"{self.parent.name} (nginx) S 100 " + "0 " * 17 + "1000"
+            if self.name == "boot_id":
+                return "fixture-boot"
+            lines = {"tcp": tcp, "tcp6": tcp6}[self.name]
+            return "sl local_address rem_address st\n" + "\n".join(lines)
+
+    ip = mock.Mock()
+    if isinstance(addresses, Exception):
+        ip.side_effect = addresses
+    elif isinstance(addresses, subprocess.CompletedProcess):
+        ip.return_value = addresses
+    else:
+        ip.return_value = subprocess.CompletedProcess([], 0, json.dumps(addresses), "")
+    output = mock.Mock()
+    with (mock.patch("pathlib.Path", Proc), mock.patch("os.stat", return_value=SimpleNamespace(st_ino=42)),
+          mock.patch("sys.argv", ["-c", json.dumps(ports)]), mock.patch("subprocess.run", ip)):
+        exec(serving_retirement.PROBE, {"print": output})
+    if ip.called:
+        ip.assert_called_once_with(["ip", "-j", "address", "show"], capture_output=True, check=True, timeout=2)
+    value = json.loads(output.call_args.args[0])
+    serving_retirement.validate_observation(value)
+    return value["tcp"]
+
+
+class RetirementTCPTest(unittest.TestCase):
+    target = 54321
+    ingress = 443
+    reference = [{"port": target, "state": "01"}]
+
+    def test_only_remote_port_on_unrelated_inbound_connections_is_ignored(self):
+        for table, local, peer, bind, any_ip in (
+            ("tcp", "192.0.2.1", "198.51.100.7", "0.0.0.0", "0.0.0.0"),
+            ("tcp6", "2001:db8::1", "2001:db8:1::7", "2001:db8::1", "::"),
+            ("tcp6", "::ffff:192.0.2.1", "::ffff:198.51.100.7", "::", "::"),
+        ):
+            with self.subTest(table=table, local=local):
+                connection = socket_row(local, self.ingress, peer, self.target)
+                listener = socket_row(bind, self.ingress, any_ip, 0, "0A")
+                self.assertEqual([], probe_tcp([self.target], **{table: [connection, listener]}))
+
+    def test_loopback_and_host_aliases_are_still_references_even_with_an_ingress_listener(self):
+        for table, local, any_ip, peers in (
+            ("tcp", "192.0.2.1", "0.0.0.0", ("127.0.0.1", "127.0.0.9", "192.0.2.1", "192.0.2.2")),
+            ("tcp6", "2001:db8::1", "::", ("::1", "2001:db8::2")),
+            ("tcp6", "::ffff:192.0.2.1", "::", ("::ffff:127.0.0.1", "::ffff:192.0.2.2")),
+        ):
+            listener = socket_row(any_ip, self.ingress, any_ip, 0, "0A")
+            for peer in peers:
+                with self.subTest(peer=peer):
+                    row = socket_row(local, self.ingress, peer, self.target)
+                    self.assertEqual(self.reference, probe_tcp([self.target], **{table: [listener, row]}))
+
+    def test_target_local_port_and_outbound_connections_are_preserved(self):
+        for table, local, peer in (("tcp", "127.0.0.1", "127.0.0.1"), ("tcp6", "::1", "::1")):
+            for source, dest in ((self.target, 60000), (60000, self.target), (self.target, self.target)):
+                with self.subTest(table=table, source=source, dest=dest):
+                    row = socket_row(local, source, peer, dest)
+                    self.assertEqual(self.reference, probe_tcp([self.target], **{table: [row]}))
+        row = socket_row("192.0.2.1", self.target, "198.51.100.7", self.ingress)
+        self.assertEqual(self.reference, probe_tcp([self.target], tcp=[row]))
+
+    def test_listener_must_match_the_local_address_port_and_family(self):
+        row = socket_row("192.0.2.1", self.ingress, "198.51.100.7", self.target)
+        other_address = socket_row("192.0.2.2", self.ingress, "0.0.0.0", 0, "0A")
+        other_port = socket_row("0.0.0.0", 8443, "0.0.0.0", 0, "0A")
+        other_family = socket_row("::", self.ingress, "::", 0, "0A")
+        self.assertEqual(self.reference, probe_tcp([self.target], tcp=[row, other_address, other_port],
+                                                   tcp6=[other_family]))
+
+    def test_unknown_direction_or_address_keeps_the_reference(self):
+        listener = socket_row("0.0.0.0", self.ingress, "0.0.0.0", 0, "0A")
+        row = socket_row("192.0.2.1", self.ingress, "198.51.100.7", self.target)
+        self.assertEqual(self.reference, probe_tcp([self.target], tcp=[row]))
+        for addresses in ([], HOST_ADDRESSES[:1], HOST_ADDRESSES + [{}], HOST_ADDRESSES + [{"addr_info": {}}],
+                          HOST_ADDRESSES + [{"addr_info": [{"family": "inet6", "local": "192.0.2.2"}]}],
+                          FileNotFoundError(), subprocess.TimeoutExpired("ip", 1), subprocess.CalledProcessError(1, "ip"),
+                          subprocess.CompletedProcess([], 0, "invalid", ""),
+                          subprocess.CompletedProcess([], 0, json.dumps(HOST_ADDRESSES), "incomplete dump")):
+            with self.subTest(addresses=addresses):
+                self.assertEqual(self.reference, probe_tcp([self.target], tcp=[listener, row], addresses=addresses))
+        for local, peer in (("0.0.0.0", "198.51.100.7"), ("192.0.2.1", "0.0.0.0"),
+                            ("192.0.2.1", "169.254.1.1"), ("192.0.2.9", "198.51.100.7")):
+            with self.subTest(local=local, peer=peer):
+                row = socket_row(local, self.ingress, peer, self.target)
+                self.assertEqual(self.reference, probe_tcp([self.target], tcp=[listener, row]))
+
+    def test_invalid_or_ambiguous_peer_and_outbound_state_are_never_discounted(self):
+        listener = socket_row("::", self.ingress, "::", 0, "0A")
+        row = socket_row("2001:db8::1", self.ingress, "2001:db8:1::7", self.target)
+        peer = row.split()[2].split(":")[0]
+        for raw in ("F" * 8, "Z" * 32, "0" * 32):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.reference, probe_tcp([self.target], tcp6=[listener, row.replace(peer, raw)]))
+        for address in ("fe80::7", "ff02::1", "::ffff:198.51.100.7"):
+            connection = socket_row("2001:db8::1", self.ingress, address, self.target)
+            self.assertEqual(self.reference, probe_tcp([self.target], tcp6=[listener, connection]))
+        for state in ("02", "FF"):
+            connection = socket_row("2001:db8::1", self.ingress, "2001:db8:1::7", self.target, state)
+            self.assertEqual([{"port": self.target, "state": state}],
+                             probe_tcp([self.target], tcp6=[listener, connection]))
+
+    def test_local_match_survives_peer_collision_and_host_snapshot_is_shared(self):
+        tcp = [socket_row("0.0.0.0", self.ingress, "0.0.0.0", 0, "0A"),
+               socket_row("192.0.2.1", self.ingress, "198.51.100.7", self.target)]
+        tcp6 = [socket_row("::", self.ingress, "::", 0, "0A"),
+                socket_row("2001:db8::1", self.ingress, "2001:db8:1::7", self.target)]
+        self.assertEqual([{"port": self.ingress, "state": "01"}] * 2,
+                         probe_tcp([self.target, self.ingress], tcp=tcp, tcp6=tcp6))
+
+    def test_terminal_states_do_not_hide_live_references_on_other_ports_or_families(self):
+        tcp = [socket_row("0.0.0.0", self.target, "0.0.0.0", 0, "0A"),
+               socket_row("127.0.0.1", self.target, "127.0.0.1", 60000, "06"),
+               socket_row("0.0.0.0", self.ingress, "0.0.0.0", 0, "0A"),
+               socket_row("192.0.2.1", self.ingress, "198.51.100.7", self.target)]
+        tcp6 = [socket_row("::1", 60000, "::1", 54322, "02"), socket_row("::1", self.target, "::1", 60001, "08")]
+        self.assertEqual([{"port": 54322, "state": "02"}, {"port": self.target, "state": "08"}],
+                         probe_tcp([self.target, 54322], tcp=tcp, tcp6=tcp6))
 
 
 class DeferredServingRetirementTest(unittest.TestCase):
@@ -27,7 +177,7 @@ class DeferredServingRetirementTest(unittest.TestCase):
             value["Image"] = "sha256:old-fixture"
             for endpoint in value["NetworkSettings"]["Networks"].values():
                 endpoint["Aliases"] = []
-        self.module = importlib.import_module("serving_retirement")
+        self.module = serving_retirement
         self.master = {"pid": 100, "start": 1000}
         self.workers = [{"pid": 101, "start": 1001, "exiting": False}]
         self.tcp = []
@@ -414,6 +564,28 @@ class DeferredServingRetirementTest(unittest.TestCase):
         with self.assertRaises(deploy.DeployError):
             self.finalize(entry, path)
         self.assert_preserved(old)
+
+    def test_remote_collision_cannot_mask_a_real_reference_or_bypass_retirement_checks(self):
+        old, entry, path, evidence = self.prepared_retirement()
+        port = entry["port"]
+        inbound = [socket_row("0.0.0.0", 443, "0.0.0.0", 0, "0A"),
+                   socket_row("192.0.2.1", 443, "198.51.100.7", port)]
+        actual = socket_row("::1", 60000, "::1", port)
+        for refs in (probe_tcp([port], tcp=inbound, tcp6=[actual]), probe_tcp([port], tcp=inbound, addresses=[])):
+            self.tcp = refs
+            with self.assertRaisesRegex(deploy.DeployError, "TCP references remain"):
+                self.finalize(entry, path)
+            self.assert_preserved(old)
+
+        self.tcp = probe_tcp([port], tcp=inbound)
+        stale = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=6)
+        path.write_text(json.dumps(evidence | {"checked_at": stale.isoformat()}))
+        with self.assertRaisesRegex(deploy.DeployError, "stale"):
+            self.finalize(entry, path)
+        self.assert_preserved(old)
+        path.write_text(json.dumps(evidence))
+        self.finalize(entry, path)
+        self.assertEqual("retired", self.pending_for(old)["phase"])
 
     def test_finalize_requires_current_internal_client_evidence(self):
         old, entry, path, evidence = self.prepared_retirement()

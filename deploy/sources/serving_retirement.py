@@ -25,7 +25,7 @@ def _now() -> str:
 # Run in the Nginx host's PID/network namespace. Only identities, port states
 # and process start ticks leave this probe; no request data or environment.
 PROBE = r'''
-import json, os, pathlib, sys
+import functools, ipaddress, json, os, pathlib, re, subprocess, sys
 P=pathlib.Path
 ports=set(json.loads(sys.argv[1])); rows=[]
 selfnet=os.stat('/proc/self/ns/net').st_ino
@@ -43,13 +43,75 @@ masters=[r for r in rows if r['master']]
 if len(masters)!=1:raise RuntimeError('cannot identify one host Nginx master')
 m=masters[0]; workers=[r for r in rows if not r['master']]
 if not workers or any(r['parent']!=m['pid'] for r in workers):raise RuntimeError('cannot identify host Nginx workers')
-tcp=[]
-for f in ('tcp','tcp6'):
- for line in (P('/proc/net')/f).read_text().splitlines()[1:]:
-  v=line.split(); local=int(v[1].rsplit(':',1)[1],16);remote=int(v[2].rsplit(':',1)[1],16)
-  # LISTEN and TIME_WAIT do not represent an in-flight endpoint reference.
-  if v[3] in ('0A','06'):continue
-  for port in sorted(ports & {local,remote}):tcp.append({'port':port,'state':v[3]})
+
+def normalize(address):
+    return getattr(address, 'ipv4_mapped', None) or address
+
+def proc_address(raw, width):
+    # Linux prints native-endian 32-bit words, including all four in tcp6.
+    if len(raw) != width or not re.fullmatch('[0-9A-Fa-f]+', raw):
+        return None
+    packed = b''.join(int(raw[i:i+8], 16).to_bytes(4, sys.byteorder) for i in range(0, width, 8))
+    return normalize(ipaddress.ip_address(packed))
+
+@functools.lru_cache(maxsize=1)
+def host_addresses():
+    # Include secondary addresses in this network namespace. An incomplete
+    # dump must never turn an unknown peer into a confirmed off-host client.
+    try:
+        result = subprocess.run(['ip', '-j', 'address', 'show'], capture_output=True, check=True, timeout=2)
+        if result.stderr:
+            return set()
+        addresses = set()
+        for interface in json.loads(result.stdout):
+            if not isinstance(interface['addr_info'], list):
+                return set()
+            for entry in interface['addr_info']:
+                if not isinstance(entry['local'], str) or '%' in entry['local']:
+                    return set()
+                address = ipaddress.ip_address(entry['local'])
+                if entry['family'] != ('inet' if address.version == 4 else 'inet6'):
+                    return set()
+                addresses.add(normalize(address))
+        return addresses
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
+        return set()
+
+def unrelated_inbound(local, peer, port, state, listeners, width):
+    # Only discount a peer-side match on another listening endpoint. A
+    # missing listener, SYN_SENT or unknown state leaves direction uncertain.
+    if not port or state not in ('01', '03', '04', '05', '08', '09', '0B', '0C'):
+        return False
+    if (local, port) not in listeners and ('0' * width, port) not in listeners:
+        return False
+    server, client = proc_address(local, width), proc_address(peer, width)
+    if not server or not client or server.version != client.version:
+        return False
+    if any(a.is_loopback or a.is_unspecified or a.is_link_local or a.is_multicast or a.is_reserved
+           or (a.version == 4 and a.packed[0] == 0) for a in (server, client)):
+        return False
+    addresses = host_addresses()
+    return server in addresses and client not in addresses
+
+tcp = []
+for table, width in (('tcp', 8), ('tcp6', 32)):
+    listeners, candidates = set(), []
+    for line in (P('/proc/net') / table).read_text().splitlines()[1:]:
+        local, peer, state = line.split(None, 4)[1:4]
+        local, port = local.rsplit(':', 1)
+        peer, remote = peer.rsplit(':', 1)
+        port, remote = int(port, 16), int(remote, 16)
+        # LISTEN establishes direction only. TIME_WAIT has no in-flight work.
+        if state == '0A':
+            listeners.add((local, port))
+        elif state != '06' and (port in ports or remote in ports):
+            candidates.append((local, port, peer, remote, state))
+    for local, port, peer, remote, state in candidates:
+        if port in ports:
+            tcp.append({'port': port, 'state': state})
+        if remote in ports and remote != port:
+            if not unrelated_inbound(local, peer, port, state, listeners, width):
+                tcp.append({'port': remote, 'state': state})
 print(json.dumps({'verified':True,'boot_id':P('/proc/sys/kernel/random/boot_id').read_text().strip(),'master':{'pid':m['pid'],'start':m['start']},'workers':[{'pid':r['pid'],'start':r['start'],'exiting':r['exiting']}for r in workers],'tcp':tcp}))
 '''
 
