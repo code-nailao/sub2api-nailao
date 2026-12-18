@@ -521,7 +521,7 @@ func (s *PaymentService) checkVerifiedPayment(ctx context.Context, o *dbent.Paym
 		return paymentVerificationPending
 	}
 	ref := paymentOrderQueryReference(o, p)
-	if ref == "" || p.ProviderKey() == payment.TypeBEPusdt && o.PaymentTradeNo == "" {
+	if ref == "" {
 		return paymentVerificationPending
 	}
 	q, err := queryVerifiedPayment(ctx, p, ref)
@@ -541,7 +541,7 @@ func (s *PaymentService) checkVerifiedPayment(ctx context.Context, o *dbent.Paym
 		return ""
 	}
 	if p.ProviderKey() == payment.TypeBEPusdt {
-		if validateNativePayment(o, q.CryptoPayment) != nil || q.Status == payment.ProviderStatusConfirming {
+		if q.OrderID != paymentBusinessOrderID(o) || validateNativePayment(o, q.CryptoPayment) != nil || q.Status == payment.ProviderStatusConfirming {
 			return paymentVerificationPending
 		}
 		if cancel && q.Status == payment.ProviderStatusPending {
@@ -550,7 +550,7 @@ func (s *PaymentService) checkVerifiedPayment(ctx context.Context, o *dbent.Paym
 				return paymentVerificationPending
 			}
 			after, err := queryVerifiedPayment(ctx, p, ref)
-			if err != nil || after == nil {
+			if err != nil || after == nil || after.OrderID != q.OrderID {
 				return paymentVerificationPending
 			}
 			if after.Status == payment.ProviderStatusPaid {
