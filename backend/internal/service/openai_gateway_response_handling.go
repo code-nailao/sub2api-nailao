@@ -745,7 +745,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 				if !outputStarted {
 					shouldFailover := false
-					if !cyberHit && rejectionObserver.Evidence() == nil {
+					if !cyberHit && rejectionObserver.Evidence() == nil && !responsesAudioStreamRejection(ctx, dataBytes) {
 						if eventType == "error" {
 							shouldFailover = openAIStreamErrorEventShouldFailover(dataBytes, failedMessage)
 						} else {

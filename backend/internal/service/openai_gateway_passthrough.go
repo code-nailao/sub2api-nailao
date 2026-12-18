@@ -428,6 +428,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					return nil, rejected
 				}
 			}
+			if stopResponsesAudioRetry(c, account, reqStream, resp.StatusCode, complete, probeBody, body) {
+				return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, body, probeBody)
+			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize passthrough rejected Responses field retry body: %w", retryErr)
 			} else if changed && complete && account.GetUpstreamRejectionProfile() == "" && rejectedFieldRetryState.Allow(retryBody) {
@@ -493,6 +496,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 
 		if reqStream && !upstreamRejectionJSONResponse(account, resp) {
 			streamCtx := withSourcesAstraStreamScope(ctx, actualModel, body)
+			streamCtx = withResponsesAudioStream(streamCtx, c, account, body)
 			result, handleErr := s.handleStreamingResponsePassthrough(streamCtx, resp, c, account, startTime, reqModel, actualModel)
 			if result != nil && result.upstreamRejection != nil {
 				upstreamRejection = result.upstreamRejection
@@ -2672,7 +2676,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				}
 				if !outputStarted {
 					shouldFailover := false
-					if !cyberHit && rejectionObserver.Evidence() == nil {
+					if !cyberHit && rejectionObserver.Evidence() == nil && !responsesAudioStreamRejection(ctx, dataBytes) {
 						if eventType == "error" {
 							shouldFailover = openAIStreamErrorEventShouldFailover(dataBytes, failedMessage)
 						} else {
