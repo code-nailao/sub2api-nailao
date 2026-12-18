@@ -24,10 +24,14 @@ func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest,
 // ChatCompletionsToResponsesWithMinOutputTokens converts a Chat Completions
 // request using the supplied max_output_tokens floor.
 func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
+	return chatCompletionsToResponses(req, minOutputTokens, nil)
+}
+
+func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, cache *ClaudeCacheBreakpoints) (*ResponsesRequest, error) {
 	if err := openai.ValidateGPT61ReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
 		return nil, err
 	}
-	input, err := convertChatMessagesToResponsesInput(req.Messages)
+	input, err := convertChatMessagesToResponsesInput(req.Messages, cache)
 	if err != nil {
 		return nil, err
 	}
@@ -115,10 +119,10 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 
 // convertChatMessagesToResponsesInput converts the Chat Completions messages
 // array into a Responses API input items array.
-func convertChatMessagesToResponsesInput(msgs []ChatMessage) ([]ResponsesInputItem, error) {
+func convertChatMessagesToResponsesInput(msgs []ChatMessage, cache *ClaudeCacheBreakpoints) ([]ResponsesInputItem, error) {
 	var out []ResponsesInputItem
 	legacyIDs := legacyFunctionCallIDs{msgs: msgs}
-	for _, m := range msgs {
+	for i, m := range msgs {
 		switch {
 		case m.Role == "assistant" && m.FunctionCall != nil && len(m.ToolCalls) == 0:
 			m.ToolCalls = []ChatToolCall{{
@@ -129,9 +133,17 @@ func convertChatMessagesToResponsesInput(msgs []ChatMessage) ([]ResponsesInputIt
 		case m.Role == "function" && m.ToolCallID == "":
 			m.ToolCallID = legacyIDs.claim(m.Name)
 		}
-		items, err := chatMessageToResponsesItems(m)
+		var marks *claudeCacheItem
+		if cache != nil && i < len(cache.chat) {
+			item := cache.item(cache.chat[i])
+			marks = &item
+		}
+		items, err := chatMessageToResponsesItems(m, marks)
 		if err != nil {
 			return nil, err
+		}
+		if marks != nil {
+			cache.recordChat(i, len(out), items, *marks)
 		}
 		out = append(out, items...)
 	}
@@ -192,7 +204,7 @@ func (ids *legacyFunctionCallIDs) claim(name string) string {
 
 // chatMessageToResponsesItems converts a single ChatMessage into one or more
 // ResponsesInputItem values.
-func chatMessageToResponsesItems(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatMessageToResponsesItems(m ChatMessage, marks *claudeCacheItem) ([]ResponsesInputItem, error) {
 	if mayContainInputAudio(m.Content) {
 		if _, err := inspectChatAudioContent(audioJSONView(m.Content), m.Role); err != nil {
 			return nil, err
@@ -200,29 +212,29 @@ func chatMessageToResponsesItems(m ChatMessage) ([]ResponsesInputItem, error) {
 	}
 	switch m.Role {
 	case "system", "developer":
-		return chatSystemToResponses(m)
+		return chatSystemToResponses(m, marks)
 	case "user":
-		return chatUserToResponses(m)
+		return chatUserToResponses(m, marks)
 	case "assistant":
-		return chatAssistantToResponses(m)
+		return chatAssistantToResponses(m, marks)
 	case "tool":
-		return chatToolToResponses(m)
+		return chatToolToResponses(m, marks)
 	case "function":
-		return chatFunctionToResponses(m)
+		return chatFunctionToResponses(m, marks)
 	default:
-		return chatUserToResponses(m)
+		return chatUserToResponses(m, marks)
 	}
 }
 
 // chatSystemToResponses converts a system or developer message, keeping its
 // role: the Responses API accepts both, and developer must not be demoted to
 // a user turn.
-func chatSystemToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatSystemToResponses(m ChatMessage, marks *claudeCacheItem) ([]ResponsesInputItem, error) {
 	parsed, err := parseChatMessageContent(m.Content)
 	if err != nil {
 		return nil, err
 	}
-	content, err := marshalChatInputContent(parsed)
+	content, err := marshalChatInputContent(parsed, marks)
 	if err != nil {
 		return nil, err
 	}
@@ -231,12 +243,12 @@ func chatSystemToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 
 // chatUserToResponses converts a user message, handling both plain strings and
 // multi-modal content arrays.
-func chatUserToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatUserToResponses(m ChatMessage, marks *claudeCacheItem) ([]ResponsesInputItem, error) {
 	parsed, err := parseChatMessageContent(m.Content)
 	if err != nil {
 		return nil, fmt.Errorf("parse user content: %w", err)
 	}
-	content, err := marshalChatInputContent(parsed)
+	content, err := marshalChatInputContent(parsed, marks)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +259,7 @@ func chatUserToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 // text content and tool_calls, the text is emitted as an assistant message
 // first, then each tool_call becomes a function_call item. If the content is
 // empty/nil and there are tool_calls, only function_call items are emitted.
-func chatAssistantToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+func chatAssistantToResponses(m ChatMessage, marks *claudeCacheItem) ([]ResponsesInputItem, error) {
 	var items []ResponsesInputItem
 	content := ""
 
@@ -257,13 +269,18 @@ func chatAssistantToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 
 	// Emit assistant message with output_text if content is non-empty.
 	if len(m.Content) > 0 {
-		s, err := parseAssistantContent(m.Content)
+		s, err := parseAssistantContent(m.Content, marks)
 		if err != nil {
 			return nil, err
 		}
 		if s != "" {
 			if content != "" {
 				content += "\n"
+				if marks != nil {
+					for i := range marks.textEnds {
+						marks.textEnds[i].end += len(content)
+					}
+				}
 			}
 			content += s
 		}
@@ -303,7 +320,7 @@ func chatAssistantToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 //
 // For structured thinking/reasoning parts, it preserves semantics by wrapping
 // the text in explicit tags so downstream can still distinguish it from normal text.
-func parseAssistantContent(raw json.RawMessage) (string, error) {
+func parseAssistantContent(raw json.RawMessage, marks *claudeCacheItem) (string, error) {
 	if len(raw) == 0 {
 		return "", nil
 	}
@@ -325,7 +342,7 @@ func parseAssistantContent(raw json.RawMessage) (string, error) {
 		_, err := b.WriteString(v)
 		return err
 	}
-	for _, p := range parts {
+	for i, p := range parts {
 		typ, _ := p["type"].(string)
 		text, _ := p["text"].(string)
 		thinking, _ := p["thinking"].(string)
@@ -358,6 +375,9 @@ func parseAssistantContent(raw json.RawMessage) (string, error) {
 				if err := write(text); err != nil {
 					return "", err
 				}
+				if marks != nil && typ == "text" && strings.TrimSpace(text) != "" && marks.parts[i] != nil {
+					marks.textEnds = append(marks.textEnds, claudeTextEnd{b.Len(), marks.parts[i]})
+				}
 			}
 		}
 	}
@@ -367,8 +387,8 @@ func parseAssistantContent(raw json.RawMessage) (string, error) {
 
 // chatToolToResponses converts a tool result message (role=tool) into a
 // function_call_output item.
-func chatToolToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
-	output, err := parseChatContent(m.Content)
+func chatToolToResponses(m ChatMessage, marks *claudeCacheItem) ([]ResponsesInputItem, error) {
+	output, err := parseChatContent(m.Content, marks)
 	if err != nil {
 		return nil, err
 	}
@@ -386,8 +406,8 @@ func chatToolToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 // (role=function) into a function_call_output item. ToolCallID holds the ID
 // assigned to the matching legacy call (see legacyFunctionCallIDs); without a
 // matching call the Name field is used as call_id.
-func chatFunctionToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
-	output, err := parseChatContent(m.Content)
+func chatFunctionToResponses(m ChatMessage, marks *claudeCacheItem) ([]ResponsesInputItem, error) {
+	output, err := parseChatContent(m.Content, marks)
 	if err != nil {
 		return nil, err
 	}
@@ -405,16 +425,29 @@ func chatFunctionToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 	}}, nil
 }
 
-// parseChatContent returns the string value of a ChatMessage Content field.
-// Content can be a JSON string or an array of typed parts. Array content is
-// flattened to text by concatenating text parts and ignoring non-text parts.
-func parseChatContent(raw json.RawMessage) (string, error) {
+// parseChatContent flattens the text parts of a ChatMessage Content field.
+// When requested, it also checks whether the final text ends at a breakpoint.
+func parseChatContent(raw json.RawMessage, marks *claudeCacheItem) (string, error) {
 	parsed, err := parseChatMessageContent(raw)
 	if err != nil {
 		return "", err
 	}
 	if parsed.Text != nil {
 		return *parsed.Text, nil
+	}
+	if marks != nil && marks.end == nil {
+		for i := len(parsed.Parts) - 1; i >= 0; i-- {
+			part := parsed.Parts[i]
+			if part.Type != "text" {
+				break
+			}
+			if part.Text != "" {
+				if strings.TrimSpace(part.Text) != "" {
+					marks.end = marks.parts[i]
+				}
+				break
+			}
+		}
 	}
 	return flattenChatContentParts(parsed.Parts), nil
 }
@@ -437,11 +470,11 @@ func parseChatMessageContent(raw json.RawMessage) (chatMessageContent, error) {
 	return chatMessageContent{}, fmt.Errorf("parse content as string or parts array")
 }
 
-func marshalChatInputContent(content chatMessageContent) (json.RawMessage, error) {
+func marshalChatInputContent(content chatMessageContent, marks *claudeCacheItem) (json.RawMessage, error) {
 	if content.Text != nil {
 		return json.Marshal(*content.Text)
 	}
-	parts, err := convertChatContentPartsToResponses(content.Parts)
+	parts, err := convertChatContentPartsToResponses(content.Parts, marks)
 	if err != nil {
 		return nil, err
 	}
@@ -454,9 +487,10 @@ func marshalChatInputContent(content chatMessageContent) (json.RawMessage, error
 	return json.Marshal(parts)
 }
 
-func convertChatContentPartsToResponses(parts []ChatContentPart) ([]ResponsesContentPart, error) {
+func convertChatContentPartsToResponses(parts []ChatContentPart, marks *claudeCacheItem) ([]ResponsesContentPart, error) {
 	var responseParts []ResponsesContentPart
-	for _, p := range parts {
+	for i, p := range parts {
+		pos := len(responseParts)
 		switch p.Type {
 		case "text":
 			if p.Text != "" || len(p.PromptCacheBreakpoint) > 0 {
@@ -496,6 +530,14 @@ func convertChatContentPartsToResponses(parts []ChatContentPart) ([]ResponsesCon
 					FileData:              p.File.FileData,
 					FileID:                p.File.FileID,
 				})
+			}
+		}
+		// Keep marker indexes aligned when a previous part was dropped.
+		if marks != nil && marks.parts[i] != nil {
+			cc := marks.parts[i]
+			delete(marks.parts, i)
+			if len(responseParts) > pos {
+				marks.parts[pos] = cc
 			}
 		}
 	}

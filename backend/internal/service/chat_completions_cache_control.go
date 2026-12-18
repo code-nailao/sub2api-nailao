@@ -39,27 +39,33 @@ func applyChatCompletionsAnthropicAutoCache(
 		return
 	}
 
-	if rawCC := gjson.GetBytes(chatBody, "cache_control"); rawCC.Exists() {
-		if rawCC.Type == gjson.Null || rawCC.Type == gjson.False {
-			return
-		}
-		if rawCC.IsObject() {
-			var cc apicompat.AnthropicCacheControl
-			if err := json.Unmarshal([]byte(rawCC.Raw), &cc); err == nil {
-				cc.Type = strings.TrimSpace(cc.Type)
-				cc.TTL = strings.TrimSpace(cc.TTL)
-				if cc.Type == "ephemeral" {
-					anthropicReq.CacheControl = &cc
-					return
-				}
-			}
-		}
+	if control, explicit := explicitAnthropicCacheControl(gjson.GetBytes(chatBody, "cache_control")); explicit {
+		anthropicReq.CacheControl = control
+		return
 	}
-
 	if cacheTTLMode == anthropicCacheTTLOff {
 		return
 	}
 	anthropicReq.CacheControl = &apicompat.AnthropicCacheControl{
 		Type: "ephemeral",
 	}
+}
+
+// A present null or false is an explicit opt-out, distinct from omission.
+func explicitAnthropicCacheControl(raw gjson.Result) (*apicompat.AnthropicCacheControl, bool) {
+	if !raw.Exists() {
+		return nil, false
+	}
+	if raw.Type == gjson.Null || raw.Type == gjson.False {
+		return nil, true
+	}
+	var cc apicompat.AnthropicCacheControl
+	if raw.IsObject() && json.Unmarshal([]byte(raw.Raw), &cc) == nil {
+		cc.Type = strings.TrimSpace(cc.Type)
+		cc.TTL = strings.TrimSpace(cc.TTL)
+		if cc.Type == "ephemeral" {
+			return &cc, true
+		}
+	}
+	return nil, false
 }

@@ -17,6 +17,7 @@
 - [EXTENSIONS.md](EXTENSIONS.md)：从旧私有分支迁移时的保留与退出范围。
 - [MODEL-PLAZA-PRICING.md](MODEL-PLAZA-PRICING.md)：独立币种参考价、管理员维护和完整价格下载。
 - [MEDIA-ENGINE.md](MEDIA-ENGINE.md)：媒体引擎持久图片任务的状态机、资金边界与运行配置。
+- [CLAUDE-OPENAI-CACHE.md](CLAUDE-OPENAI-CACHE.md)：按 Anthropic 分组启用两种 OpenAI 入口的提示前缀缓存、显式断点与用量核对。
 - [RESPONSES-MEDIA-CACHE.md](RESPONSES-MEDIA-CACHE.md)：音频转换、视频与时钟多轮回放、显式缓存和仅预热的协议边界。
 - [NON-STREAMING-ROUTING.md](NON-STREAMING-ROUTING.md)：分组与账号的非流式限制、默认兼容、组内调度和错误语义。
 - [PARITY.md](PARITY.md)：保留能力的逐项验收场景。
