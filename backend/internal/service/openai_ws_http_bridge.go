@@ -700,8 +700,17 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		return nil, fmt.Errorf("normalize http bridge additional_tools ids: %w", err)
 	}
 
+	// When called from ingress, trust the current frame captured before
+	// bridge history was prepended. A standalone turn has no replay prefix.
+	persistent, scoped := ctx.Value(sourcesAstraHTTPStreamKey{}).(bool)
+	if !scoped {
+		persistent = account.IsOpenAI() && sourcesVerifyAstraStreamID(firstNonEmpty(gjson.GetBytes(body, "model").Str, originalModel), body)
+	}
 	buildUpstreamRequest := func(requestBody []byte) (*http.Request, error) {
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		if persistent {
+			upstreamCtx = ctx
+		}
 		defer releaseUpstreamCtx()
 		var upstreamReq *http.Request
 		var buildErr error
@@ -753,6 +762,11 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 
 	turnStart := time.Now()
+	if persistent {
+		var cancel context.CancelFunc
+		ctx, cancel = sourcesAstraWaitContext(ctx, turnStart)
+		defer cancel()
+	}
 	rejectedFieldRetryState := newOpenAIResponsesRejectedFieldRetryState(body)
 	var resp *http.Response
 	for {
@@ -760,10 +774,19 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if buildErr != nil {
 			return nil, buildErr
 		}
+		var delivery *httpUpstreamDelivery
+		if persistent {
+			upstreamReq.GetBody = nil
+			upstreamReq, delivery = traceHTTPUpstreamDelivery(upstreamReq)
+		}
 		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 		if err != nil {
 			if turn == 1 {
-				return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
+				transportErr := s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
+				if persistent && (resp != nil || !openAIUpstreamAttemptDefinitelyUnsent(delivery, err)) {
+					stopOpenAIUnknownUpstreamSubmission(c, transportErr)
+				}
+				return nil, transportErr
 			}
 			safeErr := sanitizeUpstreamErrorMessage(err.Error())
 			clientError := buildOpenAIWSHTTPBridgeErrorEvent(http.StatusBadGateway, "Upstream request failed")
@@ -821,7 +844,11 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				return nil, newOpenAIUpstreamFailoverError(resp.StatusCode, resp.Header, respBody, upstreamMsg, false)
 			}
 		} else if shouldFailover && (turn == 1 || resp.StatusCode == http.StatusTooManyRequests) {
-			return nil, s.handleFailoverErrorResponsePassthrough(ctx, resp, c, account, body, respBody)
+			failure := s.handleFailoverErrorResponsePassthrough(ctx, resp, c, account, body, respBody)
+			if persistent {
+				sourcesStopAstraTimeoutReplay(c, failure)
+			}
+			return nil, failure
 		}
 		if account.Platform != PlatformGrok && (shouldFailover || shouldCooldownOpenAITransientUpstreamError(resp.StatusCode, respBody)) {
 			s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, actualModel)
@@ -1148,6 +1175,10 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 					if err := writeClientMessage(message); err != nil {
 						if isOpenAIWSClientDisconnectError(err) {
 							clientDisconnected = true
+							if persistent {
+								drain := time.AfterFunc(s.openAIWSReadTimeout(), func() { _ = resp.Body.Close() })
+								defer drain.Stop()
+							}
 							closeStatus, closeReason := summarizeOpenAIWSReadCloseError(err)
 							logOpenAIWSModeInfo(
 								"ingress_ws_http_bridge_client_disconnected_drain account_id=%d turn=%d close_status=%s close_reason=%s",
@@ -1217,7 +1248,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	if err := scanner.Err(); err != nil {
 		streamErr := fmt.Errorf("read upstream http bridge stream: %w", err)
-		if turn == 1 && !clientDisconnected && !wroteDownstream {
+		if turn == 1 && !persistent && !clientDisconnected && !wroteDownstream {
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, streamErr, true)
 		}
 		return resultWithUsage(), streamErr
@@ -1226,7 +1257,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	if sawDone {
 		terminalErr = errors.New("upstream http bridge stream sent [DONE] before terminal event")
 	}
-	if turn == 1 && !clientDisconnected && !wroteDownstream {
+	if turn == 1 && !persistent && !clientDisconnected && !wroteDownstream {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, terminalErr, true)
 	}
 	return resultWithUsage(), terminalErr

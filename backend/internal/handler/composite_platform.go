@@ -225,6 +225,25 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
 }
 
+// Only native Responses can carry a persistent turn. Keep the normal
+// admission path for unrelated requests and resolve aliases per account.
+func deferResponsesEffortPolicy(c *gin.Context, key *service.APIKey, body []byte) bool {
+	return (effectiveAPIKeyPlatform(c, key) == service.PlatformOpenAI || compositePoolAttemptPolicyApplies(c, key)) &&
+		service.HasAstraPersistentSetting(body)
+}
+
+func applyMappedResponsesEffort(c *gin.Context, key *service.APIKey, account *service.Account, body []byte, publicModel, channelModel string, compact bool) ([]byte, *string, error) {
+	if !account.IsOpenAI() {
+		out, _, err := applyCompositePoolReasoningEffortPolicyForSelectedAccount(c, key, account, body)
+		return out, service.CanonicalRequestedReasoningEffort(body, publicModel), err
+	}
+	model := service.ResolveOpenAIAccountUpstreamModelForRequest(account, channelModel, compact)
+	requested := service.CanonicalRequestedReasoningEffort(body, model, publicModel)
+	maxEffort, mappings, overLimit, _ := openAIWSReasoningEffortPolicyForAccount(c, key, account)
+	out, _, err := service.ApplyMappedResponsesEffortPolicy(body, publicModel, model, maxEffort, mappings, overLimit)
+	return out, requested, err
+}
+
 func respondOpenAIReasoningEffortPolicyError(c *gin.Context, err error, write func(*gin.Context, int, string, string)) {
 	if c == nil || err == nil || write == nil {
 		return
