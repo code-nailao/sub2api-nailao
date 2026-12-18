@@ -9,9 +9,12 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesbilling"
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesrebates"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesstatus"
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 	"github.com/gin-gonic/gin"
@@ -19,7 +22,9 @@ import (
 )
 
 func TestConsoleSupportRoutes(t *testing.T) {
-	h := &handler.Handlers{OfficialStatus: sourcesstatus.New(""), Notifications: sourcesnotifications.New(nil), Tickets: sourcestickets.New(nil), Invoices: sourcesinvoices.New(nil), InvoiceCredits: sourcescredits.New(nil)}
+	h := &handler.Handlers{
+		Billing: sourcesbilling.New(nil), Diagnostics: sourcesdiagnostics.New(nil), Rebates: sourcesrebates.New(nil),
+		OfficialStatus: sourcesstatus.New(""), Notifications: sourcesnotifications.New(nil), Tickets: sourcestickets.New(nil), Invoices: sourcesinvoices.New(nil), InvoiceCredits: sourcescredits.New(nil)}
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
@@ -27,11 +32,16 @@ func TestConsoleSupportRoutes(t *testing.T) {
 	})
 	registerConsoleSupport(h, r.Group("/api/v1"), false)
 	registerConsoleSupport(h, r.Group("/api/v1/admin"), true)
-	for _, path := range []string{"/official-status", "/admin/official-status", "/tickets", "/tickets/1", "/tickets/1/attachments/1", "/admin/tickets/1/attachments/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
+	for _, path := range []string{"/billing", "/user/aff/records", "/admin/connections", "/admin/connections/test", "/official-status", "/admin/official-status", "/tickets", "/tickets/1", "/tickets/1/attachments/1", "/admin/tickets/1/attachments/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1"+path, nil))
 		require.Equal(t, http.StatusForbidden, w.Code, path)
 		require.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+	}
+	for _, misplaced := range []string{"/connections", "/connections/test", "/admin/billing", "/admin/user/aff/records"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1"+misplaced, nil))
+		require.Equal(t, http.StatusNotFound, w.Code, misplaced)
 	}
 }
 

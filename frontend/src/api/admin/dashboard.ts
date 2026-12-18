@@ -336,6 +336,22 @@ export interface BatchUsersUsageResponse {
   stats: Record<string, BatchUserUsageStats>
 }
 
+export interface BatchUserCumulativeSpend {
+  zone: string
+  start_date?: string
+  end_date?: string
+  covered_days: number
+  cumulative_actual_cost: Record<string, number>
+}
+
+export async function getBatchUserCumulativeSpend(userIds: number[], signal: AbortSignal): Promise<BatchUserCumulativeSpend> {
+  const { data } = await apiClient.post<BatchUserCumulativeSpend>('/admin/dashboard/users-usage', {
+    user_ids: userIds,
+    cumulative_only: true
+  }, { signal })
+  return data
+}
+
 /**
  * Get batch usage stats for multiple users
  * @param userIds - Array of user IDs
@@ -386,6 +402,7 @@ export const dashboardAPI = {
   getApiKeyUsageTrend,
   getUserUsageTrend,
   getUserSpendingRanking,
+  getBatchUserCumulativeSpend,
   getBatchUsersUsage,
   getBatchApiKeysUsage
 }

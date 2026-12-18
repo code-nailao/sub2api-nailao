@@ -86,20 +86,31 @@
                 />
               </span>
             </button>
-            <!-- Children -->
-            <div v-if="!sidebarCollapsed && isGroupExpanded(item)" class="admin-children">
-              <router-link
-                v-for="child in item.children"
-                :key="child.path"
-                :to="child.path"
-                class="sidebar-link mb-0.5 py-1.5 text-sm"
-                :class="{ 'sidebar-link-active': isNavigationActive(route.path, child.path) }"
-                @click="handleMenuItemClick(child.path)"
-              >
-                <component :is="child.icon" class="size-4! flex-shrink-0" />
-                <span class="truncate">{{ child.label }}</span>
-              </router-link>
-            </div>
+            <Transition name="module" @after-enter="revealActiveLink">
+              <div v-if="!sidebarCollapsed && isGroupExpanded(item)" class="admin-children" :data-module="item.section">
+                <div class="module-links">
+                  <template v-for="child in item.children" :key="child.path">
+                    <h3 v-if="child.heading" class="module-title">{{ t(child.heading) }}</h3>
+                    <router-link
+                      :to="child.path"
+                      :aria-label="child.label"
+                      :data-personal-section="item.section === 'adminPersonal' ? child.section : undefined"
+                      :aria-current="isNavigationActive(route.path, child.path) ? 'page' : undefined"
+                      :data-tour="child.path === '/keys' ? 'sidebar-my-keys' : undefined"
+                      :id="tourId(child.path)"
+                      class="sidebar-link"
+                      :class="{ 'sidebar-link-active': isNavigationActive(route.path, child.path) }"
+                      @click="handleMenuItemClick(child.path)"
+                    >
+                      <span v-if="child.iconSvg" class="size-4 shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(child.iconSvg)"></span>
+                      <component v-else-if="child.icon" :is="child.icon" class="size-4! shrink-0" />
+                      <Icon v-else name="link" size="sm" />
+                      <span class="truncate">{{ child.label }}</span>
+                    </router-link>
+                  </template>
+                </div>
+              </div>
+            </Transition>
           </template>
           <!-- Normal item (no children) -->
           <router-link
@@ -110,15 +121,7 @@
             class="sidebar-link mb-1"
             :class="{ 'sidebar-link-active': isNavigationActive(route.path, item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
-            :id="
-              item.path === '/admin/accounts'
-                ? 'sidebar-channel-manage'
-                : item.path === '/admin/groups'
-                  ? 'sidebar-group-manage'
-                  : item.path === '/admin/redeem'
-                    ? 'sidebar-wallet'
-                    : undefined
-            "
+            :id="tourId(item.path)"
             @click="handleMenuItemClick(item.path)"
           >
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
@@ -178,7 +181,7 @@ import {
   ChevronDownIcon, FolderIcon, IntelligenceIcon, OrderIcon, OrderListIcon, PlazaTagIcon, RechargeSubscriptionIcon,
   SignalIcon, StudioIcon, TicketIcon, UsersIcon, VoucherShopIcon, WelfareIcon, consoleIcon,
 } from '@/features/sources/console/sidebarIcons'
-import { adminSections, customMenuDestination, isNavigationActive, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
+import { adminSections, moduleLinks, customMenuDestination, isNavigationActive, sidebarCustomItems, userSections } from '@/features/sources/console/navigation'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
@@ -190,6 +193,10 @@ interface NavItem {
   path: string
   label: string
   icon: unknown
+  parentLabel?: string
+  heading?: string
+  titleKey?: string
+  section?: string
   iconSvg?: string
   hideInSimpleMode?: boolean
   children?: NavItem[]
@@ -277,7 +284,13 @@ const ShieldIcon = consoleIcon('shield')
 const InvoiceIcon = navIcon('i-lucide-receipt-text')
 const SupportIcon = navIcon('i-lucide-messages-square')
 const InvoiceManagementIcon = navIcon('i-lucide-file-check-2')
-const TicketInboxIcon = navIcon('i-lucide-inbox')
+const TicketInboxIcon = navIcon('i-lucide-message-circle')
+const moduleIcons: Record<string, unknown> = {
+  adminResources: navIcon('i-lucide-gauge'),
+  adminBusiness: navIcon('i-lucide-landmark'),
+  adminSystem: ShieldIcon,
+  adminPersonal: navIcon('i-lucide-user-round-cog'),
+}
 const MCPIcon = {
   render: () => h(Icon, { name: 'mcp' })
 }
@@ -439,6 +452,7 @@ const adminNavItems = computed((): NavItem[] => {
     },
     { path: '/admin/tickets', label: t('nav.ticketInbox'), icon: TicketInboxIcon },
     { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
+    { path: '/admin/connections', label: t('nav.requestDiagnostics'), icon: navIcon('i-lucide-activity') },
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: { render: () => h(Icon, { name: 'document' }) }, hideInSimpleMode: true }
   ]
 
@@ -463,26 +477,53 @@ const adminNavItems = computed((): NavItem[] => {
   return visible
 })
 
-// Render personal destinations at the same level for both roles. Simple admins
-// already have their permitted personal entries in the management section.
-const sections = computed(() => {
+const tourIds: Record<string, string> = {
+  '/admin/accounts': 'sidebar-channel-manage',
+  '/admin/groups': 'sidebar-group-manage',
+  '/admin/redeem': 'sidebar-wallet',
+}
+const tourId = (path: string) => tourIds[path]
+
+type Section = { name: string; items: NavItem[] }
+function moduleItem(name: string, groups: Section[]): NavItem {
+  return {
+    path: '#' + name, section: name, expandOnly: true,
+    icon: moduleIcons[name], label: t(`nav.sections.${name}`),
+    children: moduleLinks(groups, name === 'adminPersonal'),
+  }
+}
+
+const sections = computed<Section[]>(() => {
   if (!isAdmin.value && appStore.backendModeEnabled) return []
-  const management = isAdmin.value ? adminSections(adminNavItems.value, adminSettingsStore.adminSidebarOrder) : []
-  if (isAdmin.value && authStore.isSimpleMode) return management
   const personal = userSections(
     userNavItems.value, customMenuItemsForUser.value, window.location.origin,
     appStore.cachedPublicSettings?.billing_menu_order, appStore.cachedPublicSettings?.user_sidebar_order,
   )
-  return [...management, ...personal.map(section => ({
-    ...section,
-    name: isAdmin.value && section.name === 'workspace' ? 'adminPersonal' : section.name,
-  }))]
+  if (!isAdmin.value) return personal
+  const management = adminSections(adminNavItems.value, adminSettingsStore.adminSidebarOrder)
+  const core = management.find(group => group.name === 'adminCore')
+  const buckets = new Map<string, Section[]>()
+  for (const group of management) {
+    if (group === core) continue
+    const name = group.name === 'adminMore' ? 'adminSystem' : group.name
+    if (!buckets.has(name)) buckets.set(name, [])
+    buckets.get(name)!.push(group)
+  }
+  if (!authStore.isSimpleMode && personal.length) buckets.set('adminPersonal', personal)
+  const modules = Array.from(buckets, ([name, groups]) => moduleItem(name, groups))
+    .filter(item => item.children?.length)
+  const output: Section[] = core ? [core] : []
+  if (modules.length) output.push({ name: 'adminModules', items: modules })
+  return output
 })
 
-// Match a group name to its authorized children without linking the parent itself.
+// Search includes collapsed entries without granting access to hidden routes.
 const searchSections = computed(() => sections.value.map(section => ({
   name: section.name,
-  items: section.items.flatMap(item => item.children?.map(child => ({ ...child, parentLabel: item.label })) ?? [item]),
+  items: section.items.flatMap(item => item.children?.map(child => ({
+    ...child,
+    parentLabel: [item.label, child.titleKey && t(child.titleKey), child.parentLabel].filter(Boolean).join(' '),
+  })) ?? [item]),
 })))
 
 function toggleSidebar() {
@@ -545,9 +586,9 @@ async function handleGroupClick(item: NavItem, event: MouseEvent) {
   const top = trigger.getBoundingClientRect().top
   // A long group needs only its first few rows revealed. Keeping the header near
   // the middle also allows for the height change when the compact search expands.
-  const first = children.firstElementChild
+  const first = children.querySelector('.sidebar-link')
   if (!first) return
-  const bottom = Math.min(children.getBoundingClientRect().bottom,
+  const bottom = Math.min(children.getBoundingClientRect().top + children.scrollHeight,
     first.getBoundingClientRect().bottom + nav.clientHeight / 3)
   const offset = Math.min(top - bounds.top - 8, bottom - bounds.bottom + 8)
   if (offset > 0) nav.scrollTop += offset
@@ -610,6 +651,24 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.admin-children { display: grid; grid-template-rows: 1fr; }
+.module-links { min-height: 0; overflow: hidden; }
+.module-title {
+  margin: 12px 12px 5px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--console-muted);
+  font-weight: 500;
+}
+.module-title:first-child { margin-top: 6px; }
+.module-links .sidebar-svg-icon :deep(svg) { width: 1rem; height: 1rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .module-enter-active, .module-leave-active {
+    transition: grid-template-rows 190ms ease, opacity 150ms ease;
+  }
+  .module-enter-from, .module-leave-to { grid-template-rows: 0fr; opacity: 0; }
+}
+
 .sidebar-logo {
   flex: 0 0 2.25rem;
   min-width: 2.25rem;

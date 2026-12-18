@@ -224,6 +224,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/usage',
     name: 'Usage',
     component: () => import('@/views/user/UsageView.vue'),
+    props: route => ({ billingDate: typeof route.query.date === 'string' ? route.query.date : undefined }),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -341,6 +342,12 @@ export const routes: RouteRecordRaw[] = [
       descriptionKey: 'purchase.description',
       requiresPayment: true
     }
+  },
+  {
+    path: '/billing',
+    name: 'BalanceHistory',
+    component: () => import('@/views/user/UserOrdersView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Balance history', titleKey: 'nav.balanceHistory' }
   },
   {
     path: '/orders',
@@ -646,7 +653,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/admin/tickets',
     name: 'AdminTickets',
     component: ticketsView,
-    meta: { requiresAuth: true, requiresAdmin: true, title: 'Ticket Inbox', titleKey: 'nav.ticketInbox' }
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Ticket management', titleKey: 'nav.ticketInbox' }
   },
   {
     path: '/admin/tickets/:id',
@@ -715,6 +722,12 @@ export const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.promptAudit.description',
       requiresRiskControl: true
     }
+  },
+  {
+    path: '/admin/connections',
+    name: 'AdminConnections',
+    component: () => import('@/features/sources/diagnostics/ConnectionDiagnosticsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Connection diagnostics', titleKey: 'nav.requestDiagnostics' }
   },
   {
     path: '/admin/usage',

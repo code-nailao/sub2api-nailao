@@ -29,6 +29,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
@@ -671,6 +672,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
 	routingStart := time.Now()
+	requestTiming := timing.From(c.Request.Context())
+	requestTiming.Routing(routingStart)
 
 	userReleaseFunc, acquired := h.acquireResponsesUserSlot(c, subject.UserID, subject.Concurrency, reqStream, &streamStarted, reqLog)
 	if !acquired {
@@ -1130,9 +1133,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				defer workingLease.ReleaseAll()
 				forwardCtx = openaivideo.WithWorkingLease(forwardCtx, workingLease)
 			}
+			if requestTiming != nil {
+				requestTiming.BeginForward(account.ID, forwardStart, getContextLatencyMs(c, service.OpsRoutingLatencyMsKey))
+			}
 			return h.gatewayService.Forward(forwardCtx, c, account, attemptBody)
 		}()
 		err = h.gatewayService.FinishUpstreamRejectionBillingAttempt(c.Request.Context(), rejectionAttempt, result, err)
+		if requestTiming != nil && videoSlotErr == nil {
+			service.ObserveResponsesForward(c.Request.Context(), requestTiming, result, err)
+		}
 		if videoSlotErr != nil {
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
 			return

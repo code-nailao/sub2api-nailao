@@ -20,6 +20,9 @@ func registerConsoleSupport(h *handler.Handlers, group *gin.RouterGroup, admin b
 		}
 	}
 	if admin {
+		if h.Diagnostics != nil {
+			h.Diagnostics.Register(scoped)
+		}
 		if h.OfficialStatus != nil {
 			scoped.GET("/official-status", h.OfficialStatus.GetConfig)
 			scoped.PUT("/official-status", h.OfficialStatus.PutConfig)
@@ -34,6 +37,12 @@ func registerConsoleSupport(h *handler.Handlers, group *gin.RouterGroup, admin b
 			h.InvoiceCredits.Register(nil, scoped)
 		}
 		return
+	}
+	if h.Billing != nil {
+		h.Billing.Register(scoped)
+	}
+	if h.Rebates != nil {
+		h.Rebates.Register(scoped.Group("/user"))
 	}
 	if h.OfficialStatus != nil {
 		scoped.GET("/official-status", h.OfficialStatus.List)

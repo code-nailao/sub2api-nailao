@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../client'
 import {
+  getBatchUserCumulativeSpend,
+  getBatchUsersUsage,
   getModelStats,
   getSiteActivity,
   getSnapshotV2,
@@ -20,6 +22,18 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('admin dashboard request timeout', () => {
+  it('requests only published totals with cancellation and keeps the rolling payload unchanged', async () => {
+    const { signal } = new AbortController()
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} })
+    const ids = [1, 2]
+    await getBatchUserCumulativeSpend(ids, signal)
+    await getBatchUsersUsage(ids)
+    expect(post).toHaveBeenNthCalledWith(1, '/admin/dashboard/users-usage', {
+      user_ids: ids, cumulative_only: true
+    }, { signal })
+    expect(post).toHaveBeenNthCalledWith(2, '/admin/dashboard/users-usage', { user_ids: ids })
+  })
+
   it.each([
     ['trend', getUsageTrend],
     ['models', getModelStats],

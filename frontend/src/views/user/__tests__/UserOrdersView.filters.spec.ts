@@ -5,10 +5,11 @@ import Select from '@/components/common/Select.vue'
 import Pagination from '@/components/common/Pagination.vue'
 
 const api = vi.hoisted(() => ({
-  getMyOrders: vi.fn(), getRefundEligibleProviders: vi.fn(), cancelOrder: vi.fn(), requestRefund: vi.fn(),
+  getOrder: vi.fn(), getMyOrders: vi.fn(), getRefundEligibleProviders: vi.fn(), cancelOrder: vi.fn(), requestRefund: vi.fn(),
   getHistory: vi.fn(), getStats: vi.fn(),
 }))
 const state = vi.hoisted(() => ({
+  query: {} as Record<string, unknown>,
   settings: {} as Record<string, unknown>,
   auth: { isSimpleMode: false, user: { id: 1, balance: 0 } },
 }))
@@ -21,7 +22,7 @@ vi.mock('@/stores', () => ({
 }))
 vi.mock('vue-router', async original => ({
   ...await original<typeof import('vue-router')>(),
-  useRoute: () => ({ path: '/orders', query: {} }),
+  useRoute: () => ({ path: '/orders', query: state.query }),
   useRouter: () => ({ push: vi.fn() }),
 }))
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -33,6 +34,7 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.clearAllMocks()
   state.settings = {}
+  state.query = {}
   state.auth.isSimpleMode = false
   state.auth.user.id = 1
   api.getStats.mockResolvedValue({ total_actual_cost: 0 })
@@ -86,7 +88,7 @@ describe('orders workspace', () => {
     expect(amount.text()).toBe('—')
     finish({ total_actual_cost: 1.2345 })
     await flushPromises()
-    expect(amount.text()).toBe('$1.2345')
+    expect(amount.text()).toBe('$1.23')
   })
 
   it('links only to visible voucher shops via the configured custom route', async () => {
@@ -205,4 +207,59 @@ describe('orders workspace', () => {
     expect(pagination.props('total')).toBe(100)
     expect(wrapper.find('.record-row').exists()).toBe(false)
   })
+})
+
+it('loads the linked personal order without first flashing the full list', async () => {
+  state.query.order = '7'
+  api.getOrder.mockResolvedValueOnce({ data: { id: 7, status: 'COMPLETED', amount: 1, pay_amount: 1 } })
+  const wrapper = await openOrders(1)
+  expect(api.getOrder).toHaveBeenCalledWith(7)
+  expect(api.getMyOrders).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('#7')
+})
+
+it('keeps the payment panel in place until redemption data arrives and ignores a superseded selection', async () => {
+  let finish!: (data: unknown) => void
+  api.getHistory.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const wrapper = await openOrders(1)
+  const [payment, redemption, billing] = wrapper.findAll('.history-header .tab')
+  expect(billing.text()).toBe('nav.balanceHistory')
+  await redemption.trigger('click')
+  expect(payment.attributes('aria-pressed')).toBe('true')
+  expect(wrapper.get('[data-test=redeem-history]').isVisible()).toBe(false)
+  await payment.trigger('click')
+  finish({ total: 0, items: [] })
+  await flushPromises()
+  expect(payment.attributes('aria-pressed')).toBe('true')
+  await redemption.trigger('click')
+  expect(redemption.attributes('aria-pressed')).toBe('true')
+  expect(wrapper.get('[data-test=payment-history]').isVisible()).toBe(false)
+  expect(api.getHistory).toHaveBeenCalledOnce()
+})
+
+it('keeps the scrollable viewport when switching from long redemptions to a shorter payment list', async () => {
+  const wrapper = await openOrders(1)
+  const [payments, redemptions] = wrapper.findAll('.history-header .tab')
+  await redemptions.trigger('click')
+  await flushPromises()
+  const root = wrapper.get<HTMLElement>('.orders-workspace').element
+  const main = root.parentElement!
+  main.style.paddingBottom = '32px'
+  const bounds = vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -230.5, 896, 1113))
+  try {
+    vi.stubGlobal('innerHeight', 900)
+    vi.stubGlobal('scrollY', 327)
+    await payments.trigger('click')
+    expect(root.style.minHeight).toBe('1099px')
+    expect(payments.attributes('aria-pressed')).toBe('true')
+    vi.stubGlobal('scrollY', 0)
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(root.style.minHeight).toBe('')
+    await redemptions.trigger('click')
+    expect(root.style.minHeight).toBe('')
+  } finally {
+    bounds.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })

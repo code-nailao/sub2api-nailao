@@ -28,14 +28,41 @@ export default {
       success: '{amount} has been transferred to your balance'
     },
     invitees: {
-      title: 'Invited Users',
+      title: 'Invitations',
       empty: 'No invited users yet',
       columns: {
         email: 'Email',
         username: 'Username',
-        rebate: 'Rebate',
+        rebate: 'Total rebates',
         joinedAt: 'Joined At'
       }
+    },
+    records: {
+      title: 'Rebate history',
+      view: 'View rebates',
+      invitee: 'Invitee',
+      clearInvitee: 'Clear invitee filter',
+      allStatuses: 'All statuses',
+      allSources: 'All sources',
+      source: 'Rebate source',
+      statuses: {
+        credited: 'Credited',
+        frozen: 'Frozen',
+        transferred: 'Transferred',
+        withdrawn: 'Withdrawn'
+      },
+      sources: {
+        order: 'Top-up order',
+        unknown: 'Source unrecorded',
+        transfer: 'Transfer to balance',
+        withdraw: 'Offline withdrawal'
+      },
+      unattributed: 'Invitee unknown',
+      hint: 'Amounts show changes to your rebate quota. Transfers and withdrawals apply to the whole account.',
+      release: 'Expected release on {time}',
+      empty: 'No matching rebate records',
+      failed: 'Could not load rebate history',
+      stale: 'Could not refresh. Showing the previous results.'
     },
     tips: {
       title: 'How It Works',

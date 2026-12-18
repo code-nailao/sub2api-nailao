@@ -28,14 +28,41 @@ export default {
       success: '已转入余额：{amount}'
     },
     invitees: {
-      title: '已邀请用户',
+      title: '邀请记录',
       empty: '暂无邀请记录',
       columns: {
         email: '邮箱',
         username: '用户名',
-        rebate: '返利明细',
+        rebate: '累计返利',
         joinedAt: '注册时间'
       }
+    },
+    records: {
+      title: '返利明细',
+      view: '查看返利',
+      invitee: '被邀请人',
+      clearInvitee: '清除被邀请人筛选',
+      allStatuses: '全部状态',
+      allSources: '全部来源',
+      source: '返利来源',
+      statuses: {
+        credited: '已入账',
+        frozen: '冻结中',
+        transferred: '已转入',
+        withdrawn: '已提现'
+      },
+      sources: {
+        order: '充值订单',
+        unknown: '来源未记录',
+        transfer: '转入余额',
+        withdraw: '线下提现'
+      },
+      unattributed: '无法确认被邀请人',
+      hint: '金额为返利额度变动。转入余额和提现按账户记录，无法分摊到个人。',
+      release: '预计 {time} 解冻',
+      empty: '没有符合条件的返利记录',
+      failed: '返利明细加载失败',
+      stale: '加载失败，仍显示上次结果。'
     },
     tips: {
       title: '使用说明',

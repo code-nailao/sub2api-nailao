@@ -1264,8 +1264,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// the HTTP transport independently replay a paid POST after writing it.
 		upstreamReq.GetBody = nil
 		upstreamReq, delivery := traceHTTPUpstreamDelivery(upstreamReq)
-		resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
-		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+		resp, err := s.doTimedResponsesUpstream(c, upstreamReq, proxyURL, account, upstreamStart)
 		if headerGuard != nil && headerGuard.stopHeaderWait() {
 			if resp != nil && resp.Body != nil {
 				_ = resp.Body.Close()

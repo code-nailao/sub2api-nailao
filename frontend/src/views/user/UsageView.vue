@@ -237,6 +237,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { validBillingRange } from '@/features/sources/billing/api'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
@@ -366,7 +367,11 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
   return Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24)) <= 1 ? 'hour' : 'day'
 }
 
-const defaultRange = getLast24HoursRangeDates()
+const props = defineProps<{ billingDate?: string }>()
+function initialRange(date?: string) {
+  return date && validBillingRange(date, date) ? { start: date, end: date } : getLast24HoursRangeDates()
+}
+const defaultRange = initialRange(props.billingDate)
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
@@ -610,6 +615,11 @@ const onDateRangeChange = (range: { startDate: string; endDate: string; preset: 
   granularity.value = getGranularityForRange(range.startDate, range.endDate)
   applyFilters()
 }
+
+watch(() => props.billingDate, date => {
+  const { start, end } = initialRange(date)
+  onDateRangeChange({ startDate: start, endDate: end, preset: null })
+})
 
 const handlePageChange = (page: number) => {
   pagination.page = page

@@ -29,8 +29,8 @@ describe('shared UI integration', () => {
     app.mount(root)
     try {
       await nextTick()
-      // Only the new invoice and ticket entries require Iconify in the rail.
-      for (const icon of ['receipt-text', 'messages-square', 'file-check-2', 'inbox']) {
+      // New sidebar glyphs must be available without a runtime icon service.
+      for (const icon of ['receipt-text', 'messages-square', 'file-check-2', 'message-circle', 'gauge', 'landmark', 'user-round-cog', 'activity']) {
         expect(iconLoaded('lucide:' + icon), icon).toBe(true)
       }
       const button = root.querySelector('button')!

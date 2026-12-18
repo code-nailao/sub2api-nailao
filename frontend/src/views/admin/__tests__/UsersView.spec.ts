@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 
 import { routeLocationKey, START_LOCATION } from 'vue-router'
 import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
@@ -15,6 +15,7 @@ const {
   showSuccess,
   getAllGroups,
   getBatchUsersUsage,
+  getBatchUserCumulativeSpend,
   listEnabledDefinitions,
   getBatchUserAttributes
 } = vi.hoisted(() => ({
@@ -26,6 +27,7 @@ const {
   showSuccess: vi.fn(),
   getAllGroups: vi.fn(),
   getBatchUsersUsage: vi.fn(),
+  getBatchUserCumulativeSpend: vi.fn(),
   listEnabledDefinitions: vi.fn(),
   getBatchUserAttributes: vi.fn()
 }))
@@ -42,6 +44,7 @@ vi.mock('@/api/admin', () => ({
       getAll: getAllGroups
     },
     dashboard: {
+      getBatchUserCumulativeSpend,
       getBatchUsersUsage
     },
     userAttributes: {
@@ -63,8 +66,10 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string, params?: { count?: number }) =>
-        params?.count === undefined ? key : `${key}:${params.count}`
+      t: (key: string, params?: { count?: number }) => {
+        if (key === 'admin.users.spendCoverage') return JSON.stringify(params)
+        return params?.count === undefined ? key : `${key}:${params.count}`
+      }
     })
   }
 })
@@ -112,6 +117,13 @@ const DataTableStub = {
         <slot :name="'header-' + col.key" :column="col" />
       </template>
       <div v-for="row in data" :key="row.id">
+        <slot name="cell-username" :value="row.username" :row="row" />
+        <div v-if="columns.some(c => c.key === 'total_recharged')" data-test="recharged">
+          <slot name="cell-total_recharged" :value="row.total_recharged" :row="row" />
+        </div>
+        <div v-if="columns.some(c => c.key === 'total_spent')" data-test="spent">
+          <slot name="cell-total_spent" :row="row" />
+        </div>
         <slot name="cell-last_used_at" :value="row.last_used_at" :row="row" />
         <div :data-test="'actions-' + row.id"><slot name="cell-actions" :row="row" /></div>
       </div>
@@ -140,6 +152,7 @@ const mountBulkDeleteView = () => mount(UsersView, {
   global: {
     provide: { [routeLocationKey]: START_LOCATION },
     stubs: {
+      RouterLink: RouterLinkStub,
       AppLayout: { template: '<div><slot /></div>' },
       TablePageLayout: {
         template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
@@ -200,6 +213,7 @@ describe('admin UsersView', () => {
     showSuccess.mockReset()
     getAllGroups.mockReset()
     getBatchUsersUsage.mockReset()
+    getBatchUserCumulativeSpend.mockReset().mockResolvedValue({ zone: 'UTC', covered_days: 0, cumulative_actual_cost: {} })
     listEnabledDefinitions.mockReset()
     getBatchUserAttributes.mockReset()
 
@@ -218,6 +232,127 @@ describe('admin UsersView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('links names and unnamed users to their own usage without putting labels in the URL', async () => {
+    const rows = [createAdminUser(), createAdminUser({ id: 8, username: '  ' })]
+    listUsers.mockResolvedValueOnce({ items: rows, total: rows.length, pages: 1 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const links = wrapper.findAllComponents(RouterLinkStub)
+    expect(links.map(link => link.text())).toEqual([rows[0].username, '#8'])
+    expect(links.map(link => link.props('to'))).toEqual(rows.map(row => ({
+      path: '/admin/usage', query: { user_id: String(row.id) }
+    })))
+    wrapper.unmount()
+  })
+
+  it('shows native recharge and published spend next to balance by default, without local sorting', async () => {
+    const rows = [
+      { ...createAdminUser(), total_recharged: 1.25 },
+      { ...createAdminUser({ id: 8 }), total_recharged: 0 },
+      createAdminUser({ id: 9 })
+    ]
+    listUsers.mockResolvedValueOnce({ items: rows, total: rows.length, pages: 1 })
+    getBatchUserCumulativeSpend.mockResolvedValueOnce({
+      start_date: '2025-02-01', end_date: '2025-02-01', zone: 'UTC', covered_days: 1,
+      cumulative_actual_cost: { 42: 0.125, 8: 0, 9: 0.001 }
+    })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const columns = wrapper.getComponent(DataTableStub).props('columns')
+    const balance = columns.findIndex((col: { key: string }) => col.key === 'balance')
+    expect(columns.slice(balance + 1, balance + 3)).toEqual([
+      { key: 'total_recharged', label: 'admin.users.totalRecharged', sortable: false },
+      { key: 'total_spent', label: 'admin.users.columns.totalSpent', sortable: false }
+    ])
+    expect(wrapper.findAll('[data-test="recharged"]').map(cell => cell.text())).toEqual(['$1.25', '$0.00', '—'])
+    expect(wrapper.findAll('[data-test="spent"]').map(cell => cell.text())).toEqual(['$0.13', '$0.00', '<$0.01'])
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    expect(getBatchUserCumulativeSpend).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('shows both totals on upgrade without changing existing column preferences', async () => {
+    vi.useFakeTimers()
+    const hidden = ['status', 'usage', 'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity', 'balance_platform_quota']
+    localStorage.setItem('user-column-settings-version', '3')
+    localStorage.setItem('user-hidden-columns', JSON.stringify(hidden))
+    const rows = [createAdminUser(), createAdminUser({ id: 8 }), createAdminUser({ id: 9 })]
+    listUsers.mockResolvedValue({ items: rows, total: rows.length, pages: 1 })
+    getBatchUserCumulativeSpend.mockResolvedValue({
+      start_date: '2025-02-01', end_date: '2025-04-01', zone: 'UTC', covered_days: 3,
+      cumulative_actual_cost: { 42: 0.125, 8: 0 }
+    })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(60)
+    await flushPromises()
+    expect(getBatchUserCumulativeSpend).toHaveBeenCalledTimes(1)
+    expect(getBatchUserCumulativeSpend).toHaveBeenCalledWith(rows.map(row => row.id), expect.any(AbortSignal))
+    expect(getBatchUsersUsage).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="recharged"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test="spent"]').map(cell => cell.text())).toEqual(['$0.13', '$0.00', '—'])
+    expect(JSON.parse(wrapper.get('[role="status"]').text())).toEqual({
+      start: '2025-02-01', end: '2025-04-01', zone: 'UTC', days: 3
+    })
+    expect(JSON.parse(localStorage.getItem('user-hidden-columns')!)).toEqual(hidden)
+    wrapper.unmount()
+    const restored = mountBulkDeleteView()
+    await flushPromises()
+    expect(restored.get('[data-test="spent"]').text()).toBe('$0.13')
+    expect(restored.get('[data-test="columns"]').text().split(',')).not.toContain('status')
+    restored.unmount()
+  })
+
+  it('remembers each explicit hide and only requests cumulative spend when it becomes visible', async () => {
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await wrapper.get('button[title="admin.users.columnSettings"]').trigger('click')
+    for (const label of ['admin.users.totalRecharged', 'admin.users.columns.totalSpent']) {
+      await wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
+    }
+    expect(JSON.parse(localStorage.getItem('user-hidden-columns')!)).toEqual(
+      expect.arrayContaining(['total_recharged', 'total_spent'])
+    )
+    wrapper.unmount()
+
+    getBatchUserCumulativeSpend.mockClear()
+    const restored = mountBulkDeleteView()
+    await flushPromises()
+    expect(restored.find('[data-test="recharged"]').exists()).toBe(false)
+    expect(restored.find('[data-test="spent"]').exists()).toBe(false)
+    await restored.get('button[title="admin.users.columnSettings"]').trigger('click')
+    await restored.findAll('button').find(button => button.text() === 'admin.users.totalRecharged')!.trigger('click')
+    expect(restored.find('[data-test="recharged"]').exists()).toBe(true)
+    expect(getBatchUserCumulativeSpend).not.toHaveBeenCalled()
+    await restored.findAll('button').find(button => button.text() === 'admin.users.columns.totalSpent')!.trigger('click')
+    expect(getBatchUserCumulativeSpend).toHaveBeenCalledTimes(1)
+    restored.unmount()
+  })
+
+  it('does not treat missing coverage, a late page or a failed read as zero', async () => {
+    let finish!: (value: unknown) => void
+    getBatchUserCumulativeSpend.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce({ zone: 'UTC', covered_days: 0, cumulative_actual_cost: {} })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="spent"]').text()).toBe('—')
+    const signal = getBatchUserCumulativeSpend.mock.calls[0][1]
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 9 })], total: 2, pages: 2 })
+    await wrapper.get('[data-test="next-page"]').trigger('click')
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    expect(getBatchUserCumulativeSpend).toHaveBeenLastCalledWith([9], expect.any(AbortSignal))
+    expect(wrapper.get('[role="alert"]').text()).toBe('admin.users.spendLoadFailed')
+    await wrapper.getComponent(SourcesAdminLoadError).get('button').trigger('click')
+    finish({ covered_days: 1, cumulative_actual_cost: { 9: 1 } })
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe('admin.users.spendUnavailable')
+    expect(wrapper.get('[data-test="spent"]').text()).toBe('—')
+    expect(listUsers).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('keeps the normal toolbar mounted and inactive until the user clears the selection', async () => {
@@ -535,6 +670,7 @@ describe('admin UsersView', () => {
     const wrapper = mount(UsersView, {
       global: {
         stubs: {
+          RouterLink: RouterLinkStub,
           AppLayout: { template: '<div><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
@@ -621,6 +757,7 @@ describe('admin UsersView', () => {
     const wrapper = mount(UsersView, {
       global: {
         stubs: {
+          RouterLink: RouterLinkStub,
           AppLayout: { template: '<div><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
@@ -730,6 +867,7 @@ describe('admin UsersView', () => {
     const wrapper = mount(UsersView, {
       global: {
         stubs: {
+          RouterLink: RouterLinkStub,
           AppLayout: { template: '<div><slot /></div>' },
           TablePageLayout: {
             template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'

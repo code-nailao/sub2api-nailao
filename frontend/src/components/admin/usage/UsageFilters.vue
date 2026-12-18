@@ -260,6 +260,7 @@ const apiKeyKeyword = ref('')
 const apiKeyResults = ref<SimpleApiKey[]>([])
 const showApiKeyDropdown = ref(false)
 let apiKeySearchTimeout: ReturnType<typeof setTimeout> | null = null
+let apiKeySearchSequence = 0
 
 interface SimpleAccount {
   id: number
@@ -269,12 +270,23 @@ const accountKeyword = ref('')
 const accountResults = ref<SimpleAccount[]>([])
 const showAccountDropdown = ref(false)
 let accountSearchTimeout: ReturnType<typeof setTimeout> | null = null
+let accountSearchSequence = 0
 
-const modelOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('admin.usage.allModels') },
-  ...(props.modelOptions ?? []).map((m) => ({ value: m, label: m })),
-])
-const groupOptions = ref<SelectOption[]>([{ value: null, label: t('admin.usage.allGroups') }])
+const modelOptions = computed<SelectOption[]>(() => {
+  const names = new Set(props.modelOptions)
+  if (filters.value.model) names.add(filters.value.model)
+  return [
+    { value: null, label: t('admin.usage.allModels') },
+    ...Array.from(names, name => ({ value: name, label: name }))
+  ]
+})
+const groups = ref<SelectOption[]>([])
+const groupOptions = computed<SelectOption[]>(() => {
+  const options = [{ value: null, label: t('admin.usage.allGroups') }, ...groups.value]
+  const id = filters.value.group_id
+  if (id && !options.some(option => option.value === id)) options.push({ value: id, label: `#${id}` })
+  return options
+})
 
 const requestTypeOptions = ref<SelectOption[]>([
   { value: null, label: t('admin.usage.allTypes') },
@@ -368,34 +380,34 @@ const debounceUserSearch = () => {
   }, 300)
 }
 
-const debounceApiKeySearch = () => {
+const cancelApiKeySearch = () => {
   if (apiKeySearchTimeout) clearTimeout(apiKeySearchTimeout)
-  apiKeySearchTimeout = setTimeout(async () => {
-    try {
-      apiKeyResults.value = await adminAPI.usage.searchApiKeys(
-        filters.value.user_id,
-        apiKeyKeyword.value || ''
-      )
-    } catch {
-      apiKeyResults.value = []
-    }
-  }, 300)
+  apiKeySearchSequence++
 }
 
-const selectUser = async (u: SimpleUser) => {
+const searchApiKeys = async () => {
+  const sequence = apiKeySearchSequence
+  try {
+    const results = await adminAPI.usage.searchApiKeys(filters.value.user_id, apiKeyKeyword.value)
+    if (sequence === apiKeySearchSequence) apiKeyResults.value = results
+  } catch {
+    if (sequence === apiKeySearchSequence) apiKeyResults.value = []
+  }
+}
+
+const debounceApiKeySearch = () => {
+  cancelApiKeySearch()
+  apiKeySearchTimeout = setTimeout(searchApiKeys, 300)
+}
+
+const selectUser = (u: SimpleUser) => {
   clearPendingUserSearch()
   userKeyword.value = u.email
   showUserDropdown.value = false
   filters.value.user_id = u.id
   clearApiKey()
 
-  // Auto-load API keys for this user
-  try {
-    apiKeyResults.value = await adminAPI.usage.searchApiKeys(u.id, '')
-  } catch {
-    apiKeyResults.value = []
-  }
-
+  void searchApiKeys()
   emitChange()
 }
 
@@ -417,6 +429,7 @@ const selectApiKey = (k: SimpleApiKey) => {
 }
 
 const clearApiKey = () => {
+  cancelApiKeySearch()
   apiKeyKeyword.value = ''
   apiKeyResults.value = []
   showApiKeyDropdown.value = false
@@ -428,8 +441,14 @@ const onClearApiKey = () => {
   emitChange()
 }
 
-const debounceAccountSearch = () => {
+const cancelAccountSearch = () => {
   if (accountSearchTimeout) clearTimeout(accountSearchTimeout)
+  accountSearchSequence++
+}
+
+const debounceAccountSearch = () => {
+  cancelAccountSearch()
+  const sequence = accountSearchSequence
   accountSearchTimeout = setTimeout(async () => {
     if (!accountKeyword.value) {
       accountResults.value = []
@@ -437,9 +456,9 @@ const debounceAccountSearch = () => {
     }
     try {
       const res = await adminAPI.accounts.list(1, 20, { search: accountKeyword.value })
-      accountResults.value = res.items.map((a) => ({ id: a.id, name: a.name }))
+      if (sequence === accountSearchSequence) accountResults.value = res.items.map((a) => ({ id: a.id, name: a.name }))
     } catch {
-      accountResults.value = []
+      if (sequence === accountSearchSequence) accountResults.value = []
     }
   }, 300)
 }
@@ -452,6 +471,7 @@ const selectAccount = (a: SimpleAccount) => {
 }
 
 const clearAccount = () => {
+  cancelAccountSearch()
   accountKeyword.value = ''
   accountResults.value = []
   showAccountDropdown.value = false
@@ -531,7 +551,7 @@ onMounted(async () => {
   document.addEventListener('click', onDocumentClick)
   try {
     const gs = await adminAPI.groups.list(1, 1000)
-    groupOptions.value.push(...gs.items.map((g: any) => ({ value: g.id, label: g.name })))
+    groups.value = gs.items.map(g => ({ value: g.id, label: g.name }))
   } catch {
     // Ignore filter option loading errors (page still usable)
   }
@@ -539,8 +559,23 @@ onMounted(async () => {
 
 onUnmounted(() => {
   clearPendingUserSearch()
+  cancelApiKeySearch()
+  cancelAccountSearch()
   document.removeEventListener('click', onDocumentClick)
 })
+
+// A route can change while an unselected search is still in progress.
+// Only reset display state here. The parent owns the incoming IDs.
+const setRouteSearchIds = ({ account_id, api_key_id }: { account_id?: number; api_key_id?: number }) => {
+  cancelApiKeySearch()
+  apiKeyKeyword.value = api_key_id ? `#${api_key_id}` : ''
+  apiKeyResults.value = []
+  showApiKeyDropdown.value = false
+  cancelAccountSearch()
+  accountKeyword.value = account_id ? `#${account_id}` : ''
+  accountResults.value = []
+  showAccountDropdown.value = false
+}
 
 // 供外部(如用户排行下钻)在程序化设置 user_id 后回显选中的用户邮箱
 const setUserKeyword = (email: string) => {
@@ -552,5 +587,5 @@ const setUserKeyword = (email: string) => {
 
 const getUserSearchRevision = () => userSearchSequence
 
-defineExpose({ getUserSearchRevision, setUserKeyword })
+defineExpose({ getUserSearchRevision, setUserKeyword, setRouteSearchIds, clearApiKey })
 </script>

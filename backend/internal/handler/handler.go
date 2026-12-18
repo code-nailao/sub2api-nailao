@@ -3,9 +3,12 @@ package handler
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesbilling"
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesrebates"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesstatus"
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 )
@@ -52,6 +55,9 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Billing           *sourcesbilling.Handler
+	Diagnostics       *sourcesdiagnostics.Handler
+	Rebates           *sourcesrebates.Handler
 	OfficialStatus    *sourcesstatus.Handler
 	Notifications     *sourcesnotifications.Handler
 	Tickets           *sourcestickets.Handler

@@ -1,17 +1,24 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
+import Pagination from '@/components/common/Pagination.vue'
+import Select from '@/components/common/Select.vue'
 import MetricGrid from '@/features/sources/console/metrics/MetricGrid.vue'
 import MetricCell from '@/features/sources/console/metrics/MetricCell.vue'
 import { formatCurrency } from '@/utils/format'
 import AffiliateView from '../AffiliateView.vue'
 
-const { copyToClipboard, getAffiliateDetail, transferAffiliateQuota, refreshUser } = vi.hoisted(() => ({
+const { copyToClipboard, getAffiliateDetail, transferAffiliateQuota, refreshUser, get } = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   getAffiliateDetail: vi.fn(),
   transferAffiliateQuota: vi.fn(),
   refreshUser: vi.fn(),
+  get: vi.fn(),
 }))
+
+vi.mock('@/api/client', () => ({ apiClient: { get } }))
 
 vi.mock('@/api/user', () => ({
   default: {
@@ -27,11 +34,8 @@ vi.mock('@/stores/app', () => ({
   }),
 }))
 
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({
-    refreshUser,
-  }),
-}))
+const auth = reactive({ user: { id: 1 } as { id: number } | null, refreshUser })
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 
 vi.mock('@/composables/useClipboard', () => ({
   useClipboard: () => ({ copyToClipboard }),
@@ -48,6 +52,15 @@ vi.mock('vue-i18n', async (importOriginal) => {
 })
 
 describe('AffiliateView', () => {
+  enableAutoUnmount(afterEach)
+  const empty = { items: [], total: 0, page: 1, page_size: 20, pages: 1 }
+  const item = {
+    created_at: '2026-01-02T08:00:00Z',
+    source_type: 'unknown',
+    status: 'credited',
+    amount: '0.00000001',
+  }
+  const page = { ...empty, items: [item], total: 21, pages: 2 }
   const affiliateCode = 'affiliate-code-that-is-long-enough-to-overflow-a-mobile-viewport'
   const detail = {
     user_id: 1,
@@ -63,6 +76,8 @@ describe('AffiliateView', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    auth.user = { id: 1 }
+    get.mockReset().mockResolvedValue({ data: empty })
     copyToClipboard.mockResolvedValue(true)
     getAffiliateDetail.mockResolvedValue(detail)
   })
@@ -73,6 +88,9 @@ describe('AffiliateView', () => {
         stubs: {
           AppLayout: { template: '<main><slot /></main>' },
           Icon: true,
+          Pagination: true,
+          DateRangePicker: true,
+          Select: true,
         },
       },
     })
@@ -93,6 +111,8 @@ describe('AffiliateView', () => {
       .toEqual(['0%', '0', formatCurrency(0), formatCurrency(0)])
     expect(wrapper.text()).not.toContain('affiliate.stats.frozenQuota')
     expect(wrapper.text()).not.toContain('affiliate.tips.line4')
+    expect(wrapper.text()).toContain('affiliate.records.empty')
+    await wrapper.get('#invitees-title').trigger('click')
     expect(wrapper.text()).toContain('affiliate.invitees.empty')
     expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
   })
@@ -132,6 +152,7 @@ describe('AffiliateView', () => {
     expect(transferAffiliateQuota).toHaveBeenCalledOnce()
     expect(refreshUser).toHaveBeenCalledOnce()
     expect(getAffiliateDetail).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenCalledTimes(2)
     expect(cells[2].text()).toContain(formatCurrency(0))
     expect(cells[3].text()).toContain(formatCurrency(earned.aff_history_quota))
     expect(transfer.attributes('disabled')).toBeDefined()
@@ -155,13 +176,14 @@ describe('AffiliateView', () => {
   })
 
   it('keeps the invitee and their own rebate together in a single responsive row', async () => {
-    const email = 'test-invitee@example.invalid'
-    const username = 'long-display-name'.repeat(4)
+    const email = 't***@e***.invalid'
+    const username = '名***'
     getAffiliateDetail.mockResolvedValueOnce({ ...detail, invitees: [
       { user_id: 2, email, username, total_rebate: 0, created_at: '2026-01-01T00:00:00Z' },
     ] })
     const wrapper = render()
     await flushPromises()
+    await wrapper.get('#invitees-title').trigger('click')
     const list = wrapper.get('table[aria-labelledby="invitees-title"]')
     expect(list.findAll('th[scope="col"]')).toHaveLength(4)
     const cells = list.get('tbody tr').findAll('td')
@@ -169,6 +191,122 @@ describe('AffiliateView', () => {
     expect(cells[1].text()).toBe(username)
     expect(cells[2].text()).toContain(formatCurrency(0))
     expect(cells[3].text()).not.toBe('-')
+
+    get.mockResolvedValueOnce({ data: page })
+    await cells[2].get('button').trigger('click')
+    await flushPromises()
+    expect(get).toHaveBeenLastCalledWith('/user/aff/records', expect.objectContaining({
+      params: expect.objectContaining({ source_user_id: 2, page: 1 })
+    }))
+    expect(wrapper.get('section[aria-busy]').text()).toContain(email)
+    const [status, source] = wrapper.findAllComponents(Select)
+    expect(source.props('options').map(option => option.value)).toEqual(['', 'order', 'unknown'])
+    expect(status.props('options').map(option => option.value)).toEqual(['', 'credited', 'frozen'])
+    get.mockResolvedValueOnce({ data: { ...page, page: 2 } })
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toMatchObject({ page: 2, source_user_id: 2 })
+    status.vm.$emit('update:modelValue', 'frozen')
+    source.vm.$emit('update:modelValue', 'order')
+    const picker = wrapper.getComponent(DateRangePicker)
+    picker.vm.$emit('update:startDate', '2026-01-01')
+    picker.vm.$emit('update:endDate', '2026-01-02')
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toMatchObject({
+      page: 1, status: 'frozen', source_type: 'order', source_user_id: 2,
+      start_at: '2026-01-01', end_at: '2026-01-02',
+    })
+    await wrapper.findAll('button').find(btn => btn.text() === 'affiliate.records.clearInvitee')!.trigger('click')
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toMatchObject({ page: 1, source_user_id: undefined, status: 'frozen' })
+    expect(wrapper.text()).not.toContain(email)
+    await wrapper.findAll('button').find(btn => btn.text() === 'common.reset')!.trigger('click')
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toMatchObject({
+      page: 1, source_user_id: undefined, status: undefined, source_type: undefined, start_at: undefined, end_at: undefined,
+    })
+  })
+
+  it('returns to the last page if results shrink during pagination', async () => {
+    get.mockResolvedValueOnce({ data: page })
+      .mockResolvedValueOnce({ data: { ...empty, page: 2, total: 1 } })
+      .mockResolvedValueOnce({ data: { ...page, total: 1, pages: 1 } })
+    const wrapper = render()
+    await flushPromises()
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(get.mock.calls.map(call => call[1].params.page)).toEqual([1, 2, 1])
+    expect(wrapper.getComponent(Pagination).props('page')).toBe(1)
+  })
+
+  it('shows precise quota changes, unassigned history and release times without exposing unrelated fields', async () => {
+    get.mockResolvedValueOnce({ data: { ...page, items: [
+      { ...item, source_order_id: 'PRIVATE', payment_type: 'PRIVATE' },
+      { ...item, status: 'frozen', source_type: 'order', frozen_until: '2026-01-04T08:00:00Z', invitee_email: 'n***@d***.invalid' },
+      { ...item, status: 'transferred', source_type: 'transfer', amount: '1.00000000' },
+      { ...item, status: 'withdrawn', source_type: 'withdraw', amount: '0.12345678' },
+    ] } })
+    const wrapper = render()
+    await flushPromises()
+    expect(get.mock.calls[0][1].params.source_user_id).toBeUndefined()
+    const rows = wrapper.findAll('section li')
+    expect(rows).toHaveLength(4)
+    expect(rows[0].text()).toContain('affiliate.records.unattributed')
+    expect(rows[0].text()).toContain('+$0.00000001')
+    expect(rows[1].text()).toContain('affiliate.records.release')
+    expect(rows[1].text()).toContain('n***@d***.invalid')
+    expect(rows[2].text()).toContain('−$1.00')
+    expect(rows[3].text()).toContain('−$0.12345678')
+    expect(wrapper.html()).not.toContain('PRIVATE')
+    wrapper.getComponent(Pagination).vm.$emit('update:pageSize', 50)
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toMatchObject({ page_size: 50, page: 1 })
+  })
+
+  it('cancels superseded reads and retries without mixing filters or accounts', async () => {
+    let finish!: (response: unknown) => void
+    get.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('PRIVATE'))
+      .mockResolvedValueOnce({ data: page })
+    const wrapper = render()
+    await flushPromises()
+    const signal = get.mock.calls[0][1].signal
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'credited')
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toContain('affiliate.records.failed')
+    expect(wrapper.text()).not.toContain('PRIVATE')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('+$0.00000001')
+    finish({ data: empty })
+    await flushPromises()
+    expect(wrapper.text()).toContain('+$0.00000001')
+    get.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('section button[aria-label="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('affiliate.records.stale')
+    expect(wrapper.text()).toContain('+$0.00000001')
+    auth.user = { id: 2 }
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('+$0.00000001')
+    expect(wrapper.find('code').exists()).toBe(false)
+  })
+
+  it('clears a pending account read on logout without starting another request', async () => {
+    let finish!: (response: unknown) => void
+    get.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = render()
+    await flushPromises()
+    const signal = get.mock.calls[0][1].signal
+    auth.user = null
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    finish({ data: page })
+    await flushPromises()
+    expect(getAffiliateDetail).toHaveBeenCalledOnce()
+    expect(wrapper.text()).not.toContain('+$0.00000001')
+    expect(wrapper.find('code').exists()).toBe(false)
   })
 
   it('stacks long values and copy controls on mobile while retaining desktop rows', async () => {
