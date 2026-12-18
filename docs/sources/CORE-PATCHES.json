@@ -15634,6 +15634,24 @@
       "sha256": "27a9940c31c2a0c3e9d774df57c90aaa6f74c0a7c29e1fb22b51e7cfc9268fbe"
     },
     {
+      "path": "backend/internal/pkg/openaivideo/sources_files_expiry_test.go",
+      "features": [
+        "upstream_030_compatibility"
+      ],
+      "sha256": "b7aa045106ca5ce96348ff8b90bf89b245b1824e578e7510062dc24d964a2032",
+      "reason": "Tests MP4 expiry at the exact deadline, deletion after expiry and quota release after the last in-flight read."
+    },
+    {
+      "path": "backend/internal/server/routes/sources_responses_files_test.go",
+      "features": [
+        "responses_audio_compat",
+        "responses_capability_routing",
+        "upstream_030_compatibility"
+      ],
+      "sha256": "c714da087fe334c567f079e5e2c2290621378182c15cf1cbef0400ab043734ac",
+      "reason": "Tests local video staging across instances and key group changes, frame replay, usage and deletion. Compares native audio and video references across simulated projects and account failover."
+    },
+    {
       "path": "backend/internal/handler/sources_video_read_test.go",
       "features": [
         "upstream_030_compatibility"
