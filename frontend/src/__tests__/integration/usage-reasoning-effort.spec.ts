@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import UserUsageView from '@/views/user/UsageView.vue'
 import AdminUsageView from '@/views/admin/UsageView.vue'
@@ -95,6 +96,7 @@ vi.mock('@/api', () => ({
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
+    groups: { list: vi.fn().mockResolvedValue({ items: [] }) },
     usage: {
       list: adminList,
       getStats: adminGetStats,
@@ -137,10 +139,6 @@ vi.mock('vue-i18n', async () => {
     }),
   }
 })
-
-vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
-}))
 
 const layoutStub = { template: '<div><slot /></div>' }
 const chartStub = { template: '<div />' }
@@ -200,6 +198,7 @@ const adminMappedLog = {
 
 const sharedPageStubs = {
   AppLayout: layoutStub,
+  PendingChargesNotice: true,
   Pagination: true,
   Select: true,
   DateRangePicker: true,
@@ -218,7 +217,15 @@ function reasoningCellText(wrapper: ReturnType<typeof mount>): string {
 }
 
 describe('usage reasoning effort page display', () => {
+  let router: Router
   beforeEach(() => {
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/admin/usage', component: AdminUsageView },
+        { path: '/admin/connections', component: layoutStub }
+      ]
+    })
     localStorage.clear()
     userQuery.mockReset().mockResolvedValue({ items: [userMappedLog], total: 1, pages: 1 })
     userGetStats.mockReset().mockResolvedValue(emptyStats)
@@ -257,11 +264,83 @@ describe('usage reasoning effort page display', () => {
     expect(cell).not.toContain('XHigh')
     expect(cell).not.toContain('↳')
     expect(wrapper.text()).not.toContain('XHigh')
+    expect(wrapper.find('a[href^="/admin/connections"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('uses the current URL when reusing the view, going back and clearing the user', async () => {
+    adminGetById.mockImplementation(async (id: number) => ({ id, email: `label-${id}` }))
+    await router.push('/admin/usage?user_id=1&api_key_id=2&account_id=3')
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: { plugins: [router], stubs: {
+        ...sharedPageStubs, UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
+        UserBalanceHistoryModal: true, UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true
+      } }
+    })
+    await flushPromises()
+    const input = (id: string) => wrapper.get<HTMLInputElement>(`#usage-${id}`).element.value
+    expect(input('user')).toBe('label-1')
+    expect(input('key')).toBe('#2')
+    expect(input('account')).toBe('#3')
+    await router.push('/admin/usage?user_id=4')
+    await flushPromises()
+    expect(input('user')).toBe('label-4')
+    expect(input('key')).toBe('')
+    expect(input('account')).toBe('')
+    router.back()
+    await flushPromises()
+    expect(input('user')).toBe('label-1')
+    expect(input('key')).toBe('#2')
+    await wrapper.get('#usage-user + button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ account_id: '3' })
+    expect(input('user')).toBe('')
+    expect(input('key')).toBe('')
+    expect(adminList).toHaveBeenCalledTimes(4)
+    expect(adminList.mock.calls[3][0]).toMatchObject({ page: 1, user_id: undefined, api_key_id: undefined, account_id: 3 })
+    wrapper.unmount()
+  })
+
+  it('links only valid admin request IDs and keeps upstream IDs and copy controls separate', async () => {
+    await router.push('/admin/usage')
+    adminList.mockResolvedValueOnce({
+      items: [
+        { ...adminMappedLog, upstream_request_id: 'upstream-only' },
+        { ...adminMappedLog, id: 2, request_id: 'invalid/query' },
+        { ...adminMappedLog, id: 3, request_id: '' }
+      ],
+      total: 3, pages: 1
+    })
+    const wrapper = mount(AdminUsageView, {
+      global: { plugins: [router], stubs: {
+        ...sharedPageStubs, UsageFilters: adminFiltersStub, UsageExportProgress: true,
+        UsageCleanupDialog: true, UserBalanceHistoryModal: true, UserTokenRanking: true,
+        OpsErrorLogTable: true, OpsErrorDetailModal: true
+      } }
+    })
+    await flushPromises()
+    expect(wrapper.find('a[href^="/admin/connections"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="usage-column-settings"]').trigger('click')
+    await wrapper.get('[data-testid="usage-column-toggle-request_id"]').trigger('click')
+    await wrapper.get('[data-testid="usage-column-toggle-upstream_request_id"]').trigger('click')
+    const links = wrapper.findAll('a[href^="/admin/connections"]')
+    expect(links).toHaveLength(1)
+    expect(links[0].attributes('href')).toBe(`/admin/connections?request_id=${adminMappedLog.request_id}`)
+    expect(links[0].text()).toBe(adminMappedLog.request_id)
+    expect(links[0].element.parentElement?.querySelector('button')).toBeTruthy()
+    expect(wrapper.text()).toContain('upstream-only')
+    expect(wrapper.text()).toContain('invalid/query')
+    await links[0].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ request_id: adminMappedLog.request_id })
+    wrapper.unmount()
   })
 
   it('admin usage page shows requested and mapped effort after the column is enabled', async () => {
+    await router.push('/admin/usage')
     const wrapper = mount(AdminUsageView, {
       global: {
+        plugins: [router],
         stubs: {
           ...sharedPageStubs,
           UsageFilters: adminFiltersStub,
@@ -289,6 +368,7 @@ describe('usage reasoning effort page display', () => {
   })
 
   it('admin usage page shows a single value when reasoning effort was not mapped', async () => {
+    await router.push('/admin/usage')
     adminList.mockResolvedValue({
       items: [{ ...adminMappedLog, request_id: 'req-admin-plain', reasoning_effort: 'high', upstream_reasoning_effort: null }],
       total: 1,
@@ -297,6 +377,7 @@ describe('usage reasoning effort page display', () => {
 
     const wrapper = mount(AdminUsageView, {
       global: {
+        plugins: [router],
         stubs: {
           ...sharedPageStubs,
           UsageFilters: adminFiltersStub,

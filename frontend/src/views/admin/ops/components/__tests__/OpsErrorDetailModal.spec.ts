@@ -1,4 +1,4 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, RouterLinkStub, shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import OpsErrorDetailModal from '../OpsErrorDetailModal.vue'
 
@@ -37,6 +37,27 @@ describe('OpsErrorDetailModal', () => {
     mocks.getRequestErrorDetail.mockReset()
     mocks.listRequestErrorUpstreamErrors.mockReset()
     mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
+  })
+
+  it.each([
+    ['  gateway:test  ', 'client:test', 'gateway:test'],
+    ['  ', 'client:test', 'client:test'],
+    ['', '', null],
+    ['malformed/value', '', null],
+    ['client:authorization', '', null]
+  ])('only links a valid diagnostic ID (%s, %s)', async (request_id, client_request_id, expected) => {
+    mocks.getRequestErrorDetail.mockResolvedValue({ id: 1, request_id, client_request_id })
+    const wrapper = shallowMount(OpsErrorDetailModal, {
+      props: { show: true, errorId: 1, errorType: 'request' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    const link = wrapper.findComponent(RouterLinkStub)
+    if (expected) {
+      expect(link.props('to')).toEqual({ path: '/admin/connections', query: { request_id: expected } })
+      expect(link.text()).toContain('nav.requestDiagnostics')
+    } else expect(link.exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('prioritizes upstream root cause and deduplicates diagnostic payloads', async () => {

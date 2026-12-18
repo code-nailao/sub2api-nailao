@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import type { TicketCategory, TicketQuota, TicketStatus } from '@/api/tickets'
 
 const zh = {
-  mine: '我的工单', inbox: '工单收件箱', create: '新建工单', submit: '提交工单', cancel: '取消',
+  mine: '我的工单', inbox: '工单管理', create: '新建工单', submit: '提交工单', cancel: '取消',
   paused: '暂时无法新建工单，仍可查看和回复已有工单。', disabled: '工单服务已关闭',
   views: '工单视图', search: '搜索工单', reset: '清除筛选', refresh: '刷新', retry: '重试',
   readPage: '本页标为已读', readFailed: '部分工单未能标为已读', unread: '未读',
@@ -46,7 +46,7 @@ const zh = {
 }
 
 const en: typeof zh = {
-  mine: 'My tickets', inbox: 'Ticket inbox', create: 'New ticket', submit: 'Submit ticket', cancel: 'Cancel',
+  mine: 'My tickets', inbox: 'Ticket management', create: 'New ticket', submit: 'Submit ticket', cancel: 'Cancel',
   paused: 'New tickets are paused. You can still view and reply to existing tickets.', disabled: 'Ticket support is disabled',
   views: 'Ticket views', search: 'Search tickets', reset: 'Clear filters', refresh: 'Refresh', retry: 'Retry',
   readPage: 'Mark page as read', readFailed: 'Some tickets could not be marked as read', unread: 'Unread',

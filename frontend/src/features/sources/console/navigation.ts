@@ -48,6 +48,7 @@ export function isNavigationActive(current: string, path: string) {
   const target = path.split('?')[0]
   const page = current.replace(/\/+$/, '')
   // The order list shares its path with the group, so it never owns the other children.
+  if (page === '/billing') return target === '/orders'
   return page === target || (target !== '/admin/orders' && page.startsWith(target + '/'))
 }
 
@@ -112,15 +113,19 @@ export function userSections<T extends Link>(
     billing: [...billing, '/subscriptions'],
     personal: ['welfare', '/affiliate', '/profile', '/tickets'],
   }, 'more', item => destinations.get(pathKey(item)) ?? pathKey(item))
-  // Older saved billing lists can already rank every other link. Insert the
-  // new default beside orders unless invoices have an explicit position.
-  const ranked = strings(order?.items?.billing)
-  const orders = ranked.indexOf('/orders')
-  if (orders >= 0 && !defaults.some(({ name }) => strings(order?.items?.[name]).includes('/invoices'))) {
-    ranked.splice(orders + 1, 0, '/invoices')
-    order = { ...order, items: { ...order?.items, billing: ranked } }
-  }
-  return applyOrder(defaults, order, includeEmpty)
+  return applyOrder(defaults, withNewLinks(order, 'billing', '/orders', ['/invoices']), includeEmpty)
+}
+
+// Keep older fully ranked menus useful without moving explicitly placed links.
+function withNewLinks(order: SidebarOrder | undefined, section: string, anchor: string, links: string[]) {
+  const ranked = strings(order?.items?.[section])
+  const index = ranked.indexOf(anchor)
+  if (index < 0) return order
+  const placed = new Set(Object.values(order?.items ?? {}).flatMap(strings))
+  const missing = links.filter(link => !placed.has(link))
+  if (!missing.length) return order
+  ranked.splice(index + 1, 0, ...missing)
+  return { ...order, items: { ...order?.items, [section]: ranked } }
 }
 
 export function formatHeaderMoney(value: number) {
@@ -128,10 +133,42 @@ export function formatHeaderMoney(value: number) {
 }
 
 const adminOrder = {
-  adminCore: ['/admin/dashboard', '/admin/ops', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/keys', '/settings/mcp', '/admin/settings'],
-  adminResources: ['/admin/channels', '/admin/upstream-balances', '/admin/image-tasks', '/admin/proxies'],
-  adminBusiness: ['/admin/orders', '/admin/tickets', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates', '/admin/announcements'],
-  adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/plugins'],
+  adminCore: ['/admin/dashboard', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/keys', '/settings/mcp', '/admin/settings'],
+  adminResources: ['/admin/upstream-balances', '/admin/channels', '/admin/ops', '/admin/connections', '/admin/image-tasks', '/admin/proxies'],
+  adminBusiness: ['/admin/orders', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates'],
+  adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/announcements', '/admin/plugins'],
+}
+
+// Group only the links left after permission filtering and the existing order editor.
+// A moved link keeps its position and never creates another navigable parent.
+const subheadings: Record<string, string> = {
+  '/admin/upstream-balances': 'nav.moduleGroups.accounts',
+  '/admin/channels': 'nav.moduleGroups.channels',
+  '/admin/ops': 'nav.moduleGroups.diagnostics',
+  '/admin/connections': 'nav.moduleGroups.diagnostics',
+  '/admin/image-tasks': 'nav.moduleGroups.diagnostics',
+  '/admin/proxies': 'nav.moduleGroups.infrastructure',
+  '/admin/orders': 'nav.moduleGroups.payments',
+  '/admin/redeem': 'nav.moduleGroups.marketing',
+  '/admin/promo-codes': 'nav.moduleGroups.marketing',
+  '/admin/subscriptions': 'nav.moduleGroups.marketing',
+  '/admin/affiliates': 'nav.affiliateManagement',
+  '/admin/security-audit': 'nav.securityAudit',
+  '/admin/audit-logs': 'nav.securityAudit',
+  '/admin/announcements': 'nav.moduleGroups.governance',
+  '/admin/plugins': 'nav.moduleGroups.governance',
+}
+
+export function moduleLinks<T extends Link & { label: string; children?: T[] }>(groups: Section<T>[], personal = false) {
+  let previous = ''
+  return groups.flatMap(group => group.items.flatMap(item => {
+    const titleKey = (!personal && subheadings[pathKey(item)]) || `nav.sections.${group.name}`
+    return (item.children ?? [item]).map(link => {
+      const heading = previous !== titleKey ? titleKey : undefined
+      previous = titleKey
+      return { ...link, heading, section: group.name, titleKey, parentLabel: item.children ? item.label : undefined }
+    })
+  }))
 }
 
 export function adminSections<T extends Link & { children?: Link[] }>(visible: T[], order?: SidebarOrder, includeEmpty = false) {
@@ -142,5 +179,6 @@ export function adminSections<T extends Link & { children?: Link[] }>(visible: T
     const first = take(children, strings(order?.children?.[pathKey(item)]))
     return { ...item, children: [...first, ...children.values()] }
   })
-  return applyOrder(groupLinks(items, adminOrder, 'adminMore', pathKey), order, includeEmpty)
+  const ranked = withNewLinks(order, 'adminResources', '/admin/ops', ['/admin/connections'])
+  return applyOrder(groupLinks(items, adminOrder, 'adminMore', pathKey), ranked, includeEmpty)
 }

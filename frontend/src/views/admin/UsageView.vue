@@ -161,7 +161,17 @@
               @sort="handleSort"
               @userClick="handleUserClick"
               @ipGeoBatchFailed="handleIpGeoBatchFailed"
-            />
+            >
+              <template #request-id="{ requestId }">
+                <RouterLink
+                  v-if="diagnosticRequestId(requestId)"
+                  :to="{ path: '/admin/connections', query: { request_id: diagnosticRequestId(requestId) } }"
+                  :title="`${t('nav.requestDiagnostics')} · ${requestId}`"
+                  class="truncate rounded font-mono text-xs text-primary-600 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-400"
+                >{{ requestId }}</RouterLink>
+                <span v-else class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="requestId">{{ requestId }}</span>
+              </template>
+            </UsageTable>
             <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
           </div>
         </div>
@@ -219,7 +229,8 @@ import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter, type LocationQuery } from 'vue-router'
+import { diagnosticRequestId } from '@/features/sources/diagnostics/requestId'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
@@ -247,6 +258,7 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
 const route = useRoute()
+const router = useRouter()
 const usageStats = ref<AdminUsageStatsResponse | null>(null)
 const usageLogs = ref<AdminUsageLog[]>([])
 const exporting = ref(false)
@@ -303,19 +315,23 @@ const modelNameOptions = computed(() =>
   Array.from(new Set(requestedModelStats.value.map((m) => m.model).filter(Boolean))).sort()
 )
 
+let balanceLookup = 0
 const handleUserClick = async (userId: number) => {
+  const lookup = ++balanceLookup
   try {
     const user = await adminAPI.users.getById(userId, true)
+    if (lookup !== balanceLookup) return
     balanceHistoryUser.value = user
     showBalanceHistoryModal.value = true
   } catch {
-    appStore.showError(t('admin.usage.failedToLoadUser'))
+    if (lookup === balanceLookup) appStore.showError(t('admin.usage.failedToLoadUser'))
   }
 }
 
 // Drill down from the per-user token ranking: scope the whole usage view to
 // that user and jump to the usage-detail tab so the drill-down is visible.
 const handleRankingSelectUser = (userId: number, email: string) => {
+  if (filters.value.user_id && filters.value.user_id !== userId) usageFiltersRef.value?.clearApiKey?.()
   filters.value = { ...filters.value, user_id: userId }
   usageFiltersRef.value?.setUserKeyword?.(email || '')
   activeTab.value = 'usage'
@@ -346,44 +362,77 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
 }
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
-const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
+const filters = ref<AdminUsageQueryParams>({ start_date: startDate.value, end_date: endDate.value })
 const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
 const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
 })
 
-const getSingleQueryValue = (value: string | null | Array<string | null> | undefined): string | undefined => {
-  if (Array.isArray(value)) return value.find((item): item is string => typeof item === 'string' && item.length > 0)
-  return typeof value === 'string' && value.length > 0 ? value : undefined
+const routeFilterKeys = ['user_id', 'account_id', 'api_key_id', 'group_id', 'start_date', 'end_date'] as const
+const routeFilterKey = (query: LocationQuery) => JSON.stringify(routeFilterKeys.map(key => query[key]))
+
+function queryId(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return undefined
+  const id = Number(value)
+  return Number.isSafeInteger(id) ? id : undefined
 }
 
-const getNumericQueryValue = (value: string | null | Array<string | null> | undefined): number | undefined => {
-  const raw = getSingleQueryValue(value)
-  if (!raw) return undefined
-  const parsed = Number(raw)
-  return Number.isFinite(parsed) ? parsed : undefined
+function queryDate(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
+  return formatLD(new Date(value + 'T00:00:00')) === value ? value : undefined
 }
 
-const applyRouteQueryFilters = () => {
-  const queryStartDate = getSingleQueryValue(route.query.start_date)
-  const queryEndDate = getSingleQueryValue(route.query.end_date)
-  const queryUserId = getNumericQueryValue(route.query.user_id)
-
-  if (queryStartDate) {
-    startDate.value = queryStartDate
-  }
-  if (queryEndDate) {
-    endDate.value = queryEndDate
-  }
-
+// A route is a fresh drill-down. Never carry over a previous user's key,
+// local search terms or date range when the incoming URL omits them.
+const applyRouteQueryFilters = (query: LocationQuery) => {
+  const range = getLast24HoursRangeDates()
+  const start = queryDate(query.start_date) ?? range.start
+  const end = queryDate(query.end_date) ?? range.end
+  startDate.value = start <= end ? start : range.start
+  endDate.value = start <= end ? end : range.end
   filters.value = {
-    ...filters.value,
-    user_id: queryUserId,
+    user_id: queryId(query.user_id),
+    account_id: queryId(query.account_id),
+    api_key_id: queryId(query.api_key_id),
+    group_id: queryId(query.group_id),
+    native_compaction_v2: null,
+    billing_type: null,
     start_date: startDate.value,
     end_date: endDate.value
   }
   granularity.value = getGranularityForRange(startDate.value, endDate.value)
+  usageFiltersRef.value?.setRouteSearchIds?.(filters.value)
+  usageFiltersRef.value?.setUserKeyword?.(filters.value.user_id ? String(filters.value.user_id) : '')
+  void loadRouteUserFilterLabel()
+}
+
+// Remove superseded link parameters without serializing manual searches.
+// A local replace must not clear the filters that triggered it or run them twice.
+let localRouteKey: string | undefined
+async function clearStaleLinkParams(reset = false) {
+  const query = { ...route.query }
+  const dateChanged = ('start_date' in query && query.start_date !== startDate.value)
+    || ('end_date' in query && query.end_date !== endDate.value)
+  let changed = false
+  for (const key of routeFilterKeys) {
+    if (!(key in query)) continue
+    const stale = key === 'start_date' || key === 'end_date'
+      ? dateChanged
+      : !filters.value[key] || query[key] !== String(filters.value[key])
+    if (reset || stale) {
+      delete query[key]
+      changed = true
+    }
+  }
+  if (!changed) return
+  const target = routeFilterKey(query)
+  localRouteKey = target
+  try {
+    await router.replace({ query, hash: route.hash })
+  } finally {
+    if (localRouteKey === target) localRouteKey = undefined
+  }
 }
 
 const loadRouteUserFilterLabel = async () => {
@@ -478,7 +527,6 @@ const loadStats = async (force = false) => {
   }
 }
 
-// 失效模型统计缓存:仅标记需要重取,保留旧数据直到新数据到达(避免刷新时图表闪空)。
 const invalidateModelStatsCache = () => {
   loadedModelSources.requested = false
   loadedModelSources.upstream = false
@@ -588,6 +636,25 @@ const loadChartData = async (refresh = false) => {
   }
 }
 const applyFilters = () => {
+  void clearStaleLinkParams()
+  reloadFilteredData()
+}
+const reloadFilteredData = () => {
+  // Only a same-filter refresh may retain the previous amounts and rows.
+  cancelExport()
+  usageStats.value = null
+  usageLogs.value = []
+  pagination.total = 0
+  errRows.value = []
+  errTotal.value = 0
+  trendData.value = []
+  groupStats.value = []
+  requestedModelStats.value = []
+  upstreamModelStats.value = []
+  mappingModelStats.value = []
+  inboundEndpointStats.value = []
+  upstreamEndpointStats.value = []
+  endpointPathStats.value = []
   pagination.page = 1
   invalidateModelStatsCache()
   loadLogs()
@@ -599,7 +666,6 @@ const applyFilters = () => {
     loadAdminErrors()
   } else {
     cancelErrors()
-    errRows.value = []
   }
 }
 const refreshData = () => {
@@ -612,12 +678,9 @@ const refreshData = () => {
   if (rankingMounted.value) rankingRef.value?.reload()
 }
 const resetFilters = () => {
-  const range = getLast24HoursRangeDates()
-  startDate.value = range.start
-  endDate.value = range.end
-  filters.value = { start_date: startDate.value, end_date: endDate.value, request_type: undefined, native_compaction_v2: null, billing_type: null, billing_mode: undefined }
-  granularity.value = getGranularityForRange(startDate.value, endDate.value)
-  applyFilters()
+  applyRouteQueryFilters({})
+  void clearStaleLinkParams(true)
+  reloadFilteredData()
 }
 const handlePageChange = (p: number) => { pagination.page = p; loadLogs() }
 const handlePageSizeChange = (s: number) => { pagination.page_size = s; pagination.page = 1; loadLogs() }
@@ -697,7 +760,9 @@ const exportToExcel = async () => {
       saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${filters.value.start_date}_to_${filters.value.end_date}.xlsx`)
       appStore.showSuccess(t('usage.exportSuccess'))
     }
-  } catch (error) { console.error('Failed to export:', error); appStore.showError('Export Failed') }
+  } catch (error) {
+    if (!c.signal.aborted) { console.error('Failed to export:', error); appStore.showError('Export Failed') }
+  }
   finally { if(exportAbortController === c) { exportAbortController = null; exporting.value = false; exportProgress.show = false } }
 }
 
@@ -929,8 +994,7 @@ const openError = (id: number) => { selectedErrorId.value = id; showErrorModal.v
 const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyle } = useToolbarMenu(192)
 
 onMounted(() => {
-  applyRouteQueryFilters()
-  void loadRouteUserFilterLabel()
+  applyRouteQueryFilters(route.query)
   loadLogs()
   loadStats()
   loadModelStats(modelDistributionSource.value)
@@ -939,6 +1003,19 @@ onMounted(() => {
   }, 120)
   loadSavedColumns()
   loadSavedErrColumns()
+})
+
+watch(() => routeFilterKey(route.query), key => {
+  if (route.path.replace(/\/$/, '') !== '/admin/usage' || key === localRouteKey) return
+  applyRouteQueryFilters(route.query)
+  activeTab.value = 'usage'
+  rankingMounted.value = false
+  cleanupDialogVisible.value = false
+  showErrorModal.value = false
+  balanceLookup++
+  showBalanceHistoryModal.value = false
+  balanceHistoryUser.value = null
+  reloadFilteredData()
 })
 onUnmounted(() => {
   window.clearTimeout(initialChartTimer)

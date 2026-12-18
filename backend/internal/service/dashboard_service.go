@@ -433,6 +433,27 @@ func (s *DashboardService) GetUserBreakdownStats(ctx context.Context, startTime,
 	return stats, nil
 }
 
+// BatchUserCumulativeSpend only includes retained, published days. The dates
+// are inclusive site dates and can span gaps during historical backfill.
+type BatchUserCumulativeSpend struct {
+	Zone        string            `json:"zone"`
+	StartDate   string            `json:"start_date,omitempty"`
+	EndDate     string            `json:"end_date,omitempty"`
+	CoveredDays int               `json:"covered_days"`
+	ActualCost  map[int64]float64 `json:"cumulative_actual_cost"`
+}
+
+func (s *DashboardService) GetBatchUserCumulativeSpend(ctx context.Context, userIDs []int64, before time.Time) (*BatchUserCumulativeSpend, error) {
+	type dailySpendReader interface {
+		GetBatchUserCumulativeSpend(context.Context, []int64, time.Time) (*BatchUserCumulativeSpend, error)
+	}
+	repo, ok := s.usageRepo.(dailySpendReader)
+	if !s.aggEnabled || !ok {
+		return nil, errors.New("daily user aggregates unavailable")
+	}
+	return repo.GetBatchUserCumulativeSpend(ctx, userIDs, before)
+}
+
 func (s *DashboardService) GetBatchUserUsageStats(ctx context.Context, userIDs []int64, startTime, endTime time.Time) (map[int64]*usagestats.BatchUserUsageStats, error) {
 	stats, err := s.usageRepo.GetBatchUserUsageStats(ctx, userIDs, startTime, endTime)
 	if err != nil {

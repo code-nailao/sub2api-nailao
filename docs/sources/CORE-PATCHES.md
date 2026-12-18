@@ -25,6 +25,13 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### 个人账单、用量联动与请求诊断
+
+- `balance_history` 和 `affiliate_records` 通过登录用户身份只读查询现有凭证，统一流水展示和被邀请人脱敏。日消费汇总沿用原版用户时间索引，保持原有扣费链路。
+- `admin_cumulative_usage` 和 `admin_usage_navigation` 复用日汇总与用量接口，按当前页和显示列取数，保留用户筛选与请求 ID 的上下文。
+- `request_diagnostics` 通过 HTTP Responses 的小型采集点、短期样本表和只读查询提供请求阶段分析。计时不可用时不改变原响应。后台独占清理，接流进程退出时先排空队列。
+- `console_history_access` 对齐路由、登录会话、角色和侧栏排序。数据保留、适用范围与回退见[专项说明](USAGE-BILLING.md)。
+
 ### Responses 音视频、时钟与显式缓存
 
 标签：`responses_native_replay`、`responses_audio_compat`、`responses_prompt_cache`、`responses_capability_routing`、`astra_persistent_responses`。

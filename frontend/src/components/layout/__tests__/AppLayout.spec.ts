@@ -378,7 +378,7 @@ describe('persistent console', () => {
   it('reveals a newly active link when navigating into a previously collapsed admin group', async () => {
     state.auth.user!.role = 'admin'
     const { wrapper, router } = await render('/admin/prompt-audit')
-    const button = wrapper.get('[aria-label="nav.securityAudit"]')
+    const button = wrapper.get('[aria-label="nav.sections.adminSystem"]')
     await button.trigger('click')
     expect(button.attributes('aria-expanded')).toBe('false')
     const nav = wrapper.get('.sidebar-nav').element

@@ -20,6 +20,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -395,8 +396,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 
 		upstreamStart := time.Now()
-		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
-		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+		resp, err = s.doTimedResponsesUpstream(c, upstreamReq, proxyURL, account, upstreamStart)
 		if err != nil {
 			// Transport-level failure (proxy/DNS/TCP/TLS — no HTTP response). Convert to
 			// a failover so the handler switches to a healthy account.
@@ -2410,7 +2410,12 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	bindingOnly := !checkResponseID && account != nil && account.IsOpenAI()
 	streamID := newSourcesResponsesStreamID(ctx)
 	ttftMode := s.openAITTFTMode(ctx)
+	requestTiming := timing.From(ctx)
+	prewarm := openAICachePrewarm(ctx)
 	clientDisconnected := false
+	if requestTiming != nil {
+		defer func() { requestTiming.StreamEnd(firstTokenMs, clientDisconnected) }()
+	}
 	sawDone := false
 	sawTerminalEvent := false
 	sawFailedEvent := false
@@ -2748,6 +2753,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					line = "data: " + trimmedData
 				}
 			}
+			observeUnclassifiedResponsesEvent(requestTiming, eventType, upstreamData, prewarm)
 			lineStartsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(trimmedData, eventType)
 			if lineStartsClientOutput && trimmedData != "[DONE]" && !openAIStreamEventTypeIsTerminal(eventType) {
 				semanticOutputSeen = true
@@ -2915,11 +2921,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	if bodyHasSSEFraming(body) {
-		observeOpenAISSEBody(observer, string(body))
-	} else {
-		observer.ObserveOpenAI(body, strings.TrimSpace(gjson.GetBytes(body, "type").String()))
-	}
+	observeBufferedResponses(ctx, observer, body)
 
 	// Detect SSE responses from upstream and convert to JSON.
 	// Some upstreams (e.g. other sub2api instances) may return SSE even when

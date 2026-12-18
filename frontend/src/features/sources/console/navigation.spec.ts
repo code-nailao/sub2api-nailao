@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CustomMenuItem } from '@/types'
-import { adminSections, userSections } from './navigation'
+import { adminSections, isNavigationActive, userSections } from './navigation'
 
 const origin = 'https://main.example'
 function custom(id: string, url: string, label = id): CustomMenuItem {
@@ -67,15 +67,15 @@ describe('customer billing order', () => {
 })
 
 describe('administrator sections', () => {
-  it('places ops after the dashboard and keeps unmatched routes in adminMore', () => {
+  it('places diagnostics under operations and keeps unmatched routes in adminMore', () => {
     const paths = [
       '/custom/help', '/admin/image-tasks', '/admin/accounts', '/admin/security-audit',
       '/admin/ops', '/admin/new', '/admin/dashboard', '/admin/usage',
     ]
     const sections = adminSections(paths.map(path => ({ path })))
     expect(sections.map(({ name, items }) => [name, items.map(item => item.path)])).toEqual([
-      ['adminCore', ['/admin/dashboard', '/admin/ops', '/admin/accounts', '/admin/usage']],
-      ['adminResources', ['/admin/image-tasks']],
+      ['adminCore', ['/admin/dashboard', '/admin/accounts', '/admin/usage']],
+      ['adminResources', ['/admin/ops', '/admin/image-tasks']],
       ['adminSystem', ['/admin/security-audit']],
       ['adminMore', ['/custom/help', '/admin/new']],
     ])
@@ -145,5 +145,22 @@ describe('site sidebar ordering', () => {
     ])
     expect(orders.children[0].path).toBe('/admin/orders/dashboard')
     expect(audit.children[0].path).toBe('/admin/risk-control')
+  })
+})
+
+describe('history and diagnostics shortcuts', () => {
+  const links = (...paths: string[]) => paths.map(path => ({ path }))
+  it('inserts new destinations next to their context without rewriting saved preferences', () => {
+    const billing = ['/orders', '/invoices', '/redeem']
+    const user = userSections(links(...billing), [], origin, [], { items: { billing: [...billing, '/billing'] } })
+    expect(user[0].items).toEqual(links(...billing))
+    expect(isNavigationActive('/billing', '/orders')).toBe(true)
+    expect(billing).toEqual(['/orders', '/invoices', '/redeem'])
+    const adminResources = ['/admin/ops', '/admin/proxies']
+    const visible = links(...adminResources, '/admin/connections')
+    expect(adminSections(visible, { items: { adminResources } })[0].items)
+      .toEqual(links('/admin/ops', '/admin/connections', '/admin/proxies'))
+    expect(adminSections(visible, { items: { adminResources, adminSystem: ['/admin/connections'] } })
+      .map(section => section.items)).toEqual([links(...adminResources), links('/admin/connections')])
   })
 })

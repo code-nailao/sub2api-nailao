@@ -149,8 +149,9 @@ const usageLog = {
   native_compaction_v2: false,
 }
 
-function mountUsageView(attachTo?: HTMLElement) {
+function mountUsageView(attachTo?: HTMLElement, billingDate?: string) {
   return mount(UsageView, {
+    props: { billingDate },
     attachTo,
     global: {
       stubs: {
@@ -216,6 +217,16 @@ describe('user UsageView', () => {
     listMyErrorRequests.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     list.mockResolvedValue({ items: [{ id: 1, name: 'demo-key' }], total: 1, page: 1, page_size: 100, pages: 1 })
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
+  })
+
+  it('loads the billing day on the first query and updates it in place', async () => {
+    const wrapper = mountUsageView(undefined, '2026-03-08')
+    await flushPromises()
+    expect(query.mock.calls[0][0]).toMatchObject({ start_date: '2026-03-08', end_date: '2026-03-08' })
+    await wrapper.setProps({ billingDate: '2026-03-09' })
+    await flushPromises()
+    expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: '2026-03-09', end_date: '2026-03-09' })
+    wrapper.unmount()
   })
 
   it('keeps the current figures on a same-filter refresh until the new values arrive', async () => {
