@@ -3813,10 +3813,11 @@
         "upstream_022_request_speed_gateway",
         "account_non_streaming_routing",
         "group_non_streaming_restriction",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "openai_sticky_transport"
       ],
-      "sha256": "e092557ee79eddc2f69580a5dccfcff9c8f21f5878b0f75f319a246a2e919a8c",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Defer sticky binding to a compatible candidate while retaining local selection and pricing checks."
+      "sha256": "499b53565b551dd6b811a13d817bd6e69510691e64cce000a1c308e4d086188e",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Defer sticky binding to a compatible candidate while retaining local selection and pricing checks. Keep valid HTTP bindings when only the requested WebSocket transport is incompatible at either sticky check. Retain group and account invalidation and allow compatible replacements."
     },
     {
       "path": "backend/internal/service/openai_alpha_search.go",
@@ -4815,6 +4816,14 @@
         "image_result_confirmation"
       ],
       "reason": "Covers successful HTTP error envelopes, accepted and empty results, malformed image fields, valid images without token usage, URL backfill, error sanitization, heartbeat responses and confirmed streaming partial output."
+    },
+    {
+      "path": "backend/internal/service/sources_openai_sticky_transport_test.go",
+      "features": [
+        "openai_sticky_transport"
+      ],
+      "sha256": "54c098bf5dc79c7d407601c2b2e52816ddb4540bff6489696b91af24e079af9c",
+      "reason": "Exercises HTTP fallback and valid WebSocket rebinding across all scheduler modes with batch loading on and off. Checks rejected writes, invalid accounts, group and model access, stale snapshots, slot release and waiting."
     },
     {
       "path": "backend/internal/service/sources_payment_contract_test.go",
