@@ -15687,8 +15687,8 @@
         "admin_cumulative_usage",
         "admin_amount_sort"
       ],
-      "sha256": "659965920503b1b7eaea2cdda6301d329b00e415e75cb77d57f39129bebd1e8e",
-      "reason": "Share a read-only SQL snapshot definition for page totals and global ordering. Use disjoint published days, hours and indexed uncovered intervals, exact numeric sums and a stable user ID tie-breaker."
+      "sha256": "00540e5b3ad00cfb985f0015b3fd1e28260c8d85cbaeaa7b471f5fa527c11090",
+      "reason": "Share a read-only SQL snapshot definition for page totals and global ordering. Use disjoint published days, hours and indexed uncovered intervals, exact numeric sums and a stable user ID tie-breaker. Read cleanup-affected intervals once from the canonical live and archived administrator source."
     },
     {
       "path": "backend/internal/repository/sources_user_cumulative_spend_pg_test.go",
@@ -15696,8 +15696,8 @@
         "admin_cumulative_usage",
         "admin_amount_sort"
       ],
-      "sha256": "1eab9bee10cc8339c4c02d4ea174638416852e548b2796e318ac7b3bb66feb17",
-      "reason": "Exercise sorting and pagination in isolated PostgreSQL with tied totals, older history, dirty windows, mixed-grain overlap, no coverage, and the current partial hour."
+      "sha256": "4491f4a1d632713844e8ec2de649d68e4238a00ab47831768af88e0c5944e920",
+      "reason": "Exercise sorting and pagination in isolated PostgreSQL with tied totals, older history, dirty windows, mixed-grain overlap, no coverage, and the current partial hour. Compare totals with the canonical view before, during and after cleanup and after a rollup rebuild."
     },
     {
       "path": "backend/internal/service/affiliate_service.go",
