@@ -18,11 +18,12 @@
       <fieldset :disabled="submitting" class="space-y-5">
         <div class="space-y-2">
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.group_id" type="checkbox" class="checkbox" data-test="enable-group" />
+            <input v-model="enabled.group_id" type="checkbox" class="checkbox" data-test="enable-group" :disabled="hasSmartKey" />
             {{ t('keys.groupLabel') }}
           </label>
+          <p v-if="hasSmartKey" class="input-hint">{{ t('keys.routing.bulk') }}</p>
           <Select
-            v-if="enabled.group_id"
+            v-else-if="enabled.group_id"
             v-model="groupId"
             :options="groupOptions"
             :placeholder="t('keys.selectGroup')"
@@ -155,9 +156,10 @@ import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
+import { isSmartRouting } from '@/features/sources/keys/keyRouting'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
 
-type SelectedKey = Pick<ApiKey, 'id' | 'name'>
+type SelectedKey = Pick<ApiKey, 'id' | 'name' | 'route_mode' | 'group_ids'>
 type LimitField = 'quota' | 'rate_limit_5h' | 'rate_limit_1d' | 'rate_limit_7d'
 type IPField = 'ip_whitelist' | 'ip_blacklist'
 type EditableField = LimitField | IPField | 'group_id' | 'status' | 'expires_at'
@@ -176,6 +178,7 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const submitting = ref(false)
 const pendingKeys = ref<SelectedKey[]>([])
+const hasSmartKey = computed(() => pendingKeys.value.some(isSmartRouting))
 const failures = ref<Array<{ id: number; name: string; message: string }>>([])
 const enabled = reactive<Record<EditableField, boolean>>({
   group_id: false,
@@ -213,6 +216,7 @@ const statusOptions = computed(() => [
 ])
 
 const validationError = computed(() => {
+  if (enabled.group_id && hasSmartKey.value) return t('keys.routing.bulk')
   if (enabled.group_id && !props.groups.some((group) => group.id === groupId.value)) {
     return t('keys.groupRequired')
   }
@@ -235,7 +239,7 @@ const canSubmit = computed(() =>
 
 watch(() => props.show, (show) => {
   if (!show) return
-  pendingKeys.value = props.selectedKeys.map(({ id, name }) => ({ id, name }))
+  pendingKeys.value = props.selectedKeys.map(({ id, name, route_mode, group_ids }) => ({ id, name, route_mode, group_ids }))
   failures.value = []
   for (const field of Object.keys(enabled) as EditableField[]) enabled[field] = false
   for (const { key } of limitFields) limits[key] = ''

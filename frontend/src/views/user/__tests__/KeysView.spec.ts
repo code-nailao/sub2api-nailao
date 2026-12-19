@@ -1531,6 +1531,33 @@ describe('user KeysView column settings', () => {
   describe('table, keyboard and mobile interactions', () => {
     afterEach(() => vi.unstubAllGlobals())
 
+    it.each([false, true])('opens the full editor from a smart key group without writing (mobile: %s)', async mobile => {
+      const media = window.matchMedia('(min-width: 1024px)')
+      vi.stubGlobal('matchMedia', () => ({ ...media, matches: !mobile }))
+      vi.stubGlobal('innerWidth', mobile ? 320 : 1200)
+      const groups = [7, 8, 9].map(id => ({
+        id, name: `Group ${id}`, platform: 'anthropic', status: 'active', subscription_type: 'standard'
+      }))
+      getAvailableGroups.mockResolvedValue(groups)
+      listKeys.mockResolvedValue({ items: [{ ...createApiKey(), group_id: 7, group_ids: [7, 9, 8] }], total: 1 })
+      const wrapper = await mountView({ realTable: true })
+      try {
+        const trigger = wrapper.get('button[title="keys.routing.edit"]')
+        expect(trigger.get('[data-test="key-smart-routing-count"]').text()).toContain('+2')
+        expect(trigger.get('group-badge-stub').attributes('name')).toBe('Group 7')
+        if (mobile) await trigger.trigger('click')
+        else await trigger.trigger('keydown', { key: 'ArrowDown' })
+        expect(wrapper.get('[data-test="key-smart-routing"]').attributes('aria-checked')).toBe('true')
+        expect(wrapper.get('[data-test="smart-routes-toggle"]').attributes('aria-expanded')).toBe('false')
+        expect(wrapper.findAll('[data-test="smart-route-item"] group-badge-stub').map(item => item.attributes('name')))
+          .toEqual(['Group 9', 'Group 8'])
+        expect(document.querySelector('[role="listbox"]')).toBeNull()
+        expect(updateKey).not.toHaveBeenCalled()
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
     it('uses the shared mobile cards for selection, copying, editing and group search', async () => {
       const media = window.matchMedia('(min-width: 1024px)')
       vi.stubGlobal('matchMedia', () => ({ ...media, matches: false }))

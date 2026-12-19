@@ -25,6 +25,10 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### API 密钥智能路由
+
+- `api_key_smart_routing` 将主组和候选顺序原子保存，按授权、适配性、价格、监控质量和已有会话，在提交前选择请求分组。复用原调度、授权、预留及用量管线。详见[智能路由](KEY-SMART-ROUTING.md)。
+
 ### 个人账单、用量联动与请求诊断
 
 - `balance_history` 和 `affiliate_records` 通过登录用户身份只读查询现有凭证，统一流水展示和被邀请人脱敏。日消费汇总沿用原版用户时间索引，保持原有扣费链路。

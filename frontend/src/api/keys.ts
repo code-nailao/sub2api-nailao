@@ -68,7 +68,8 @@ export async function create(
   rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
   deepSeekToolMode?: CreateApiKeyRequest['deepseek_tool_mode'],
   requestSpeedTier?: CreateApiKeyRequest['request_speed_tier'],
-  anthropicCacheTtlMode?: CreateApiKeyRequest['anthropic_cache_ttl_mode']
+  anthropicCacheTtlMode?: CreateApiKeyRequest['anthropic_cache_ttl_mode'],
+  groupIds?: CreateApiKeyRequest['group_ids']
 ): Promise<ApiKey> {
   const payload: CreateApiKeyRequest = { name, ...(deepSeekToolMode ? { deepseek_tool_mode: deepSeekToolMode } : {}) }
   if (anthropicCacheTtlMode !== undefined) {
@@ -79,6 +80,9 @@ export async function create(
   }
   if (groupId !== undefined) {
     payload.group_id = groupId
+  }
+  if (groupIds !== undefined) {
+    payload.group_ids = groupIds
   }
   if (customKey) {
     payload.custom_key = customKey

@@ -90,6 +90,8 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 		DeepSeekToolMode:      k.DeepSeekToolMode,
 		AnthropicCacheTTLMode: k.AnthropicCacheTTLMode,
 		GroupID:               k.GroupID,
+		GroupIDs:              k.CandidateGroupIDs(),
+		RouteMode:             k.RouteMode(),
 		Status:                k.Status,
 		IPWhitelist:           k.IPWhitelist,
 		IPBlacklist:           k.IPBlacklist,
@@ -112,6 +114,9 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 		Window7dStart:         k.Window7dStart,
 		User:                  UserFromServiceShallow(k.User),
 		Group:                 GroupFromServiceShallow(k.Group),
+	}
+	if out.GroupIDs == nil {
+		out.GroupIDs = []int64{}
 	}
 	if k.Window5hStart != nil && !service.IsWindowExpired(k.Window5hStart, service.RateLimitWindow5h) {
 		t := k.Window5hStart.Add(service.RateLimitWindow5h)

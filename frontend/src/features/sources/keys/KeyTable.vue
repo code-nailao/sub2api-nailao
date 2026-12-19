@@ -76,6 +76,7 @@
         :rates="userGroupRates"
         :disabled="busyIds.has(row.id)"
         @change="emit('changeGroup', row, $event)"
+        @edit="emit('edit', row)"
       />
     </template>
 

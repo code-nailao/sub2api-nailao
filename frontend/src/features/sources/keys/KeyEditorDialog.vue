@@ -23,8 +23,9 @@
       </div>
 
       <KeyGroupFields
-        v-model="draft.group_id"
+        v-model="draft.routing"
         :editing="!!selectedKey"
+        :route-error="routeError"
         :groups="groups"
         :rates="rates"
         :public-settings="publicSettings"
@@ -110,7 +111,7 @@
         <UButton
           form="key-form"
           type="submit"
-          :disabled="submitting || busy"
+          :disabled="submitting || busy || !!routeError"
           :aria-busy="submitting"
           class="su-button su-button-solid btn btn-primary"
           data-tour="key-form-submit"
@@ -138,6 +139,7 @@ import { useAppStore } from '@/stores/app'
 import { useOnboardingStore } from '@/stores/onboarding'
 import type { ApiKey, Group, PublicSettings, RequestSpeedTier } from '@/types'
 import KeyGroupFields from './KeyGroupFields.vue'
+import { MAX_ROUTE_GROUPS, routingError } from './keyRouting'
 import KeyLimitFields from './KeyLimitFields.vue'
 import {
   customKeyError, editableStatus, hasAdvancedSettings, initialTier, keyDraft,
@@ -177,9 +179,11 @@ const statusOptions = computed(() => [
   { value: 'inactive', label: t('common.inactive') }
 ])
 
-const availableGroup = computed(() => props.groups.find(group => group.id === draft.value.group_id))
+const routeError = computed(() => routingError(draft.value.routing, props.groups, selectedKey.value))
+const primaryId = computed(() => draft.value.routing.ids[0] ?? null)
+const availableGroup = computed(() => props.groups.find(group => group.id === primaryId.value))
 const selectedGroup = computed(() => availableGroup.value ??
-  (selectedKey.value?.group?.id === draft.value.group_id ? selectedKey.value.group : undefined))
+  (selectedKey.value?.group?.id === primaryId.value ? selectedKey.value.group : undefined))
 const deepSeekGroup = computed(() => selectedGroup.value?.platform === 'deepseek' ? selectedGroup.value : undefined)
 const deepSeekToolInjection = computed({
   get: () => {
@@ -210,7 +214,7 @@ watch(() => selectedKey.value?.status, status => {
   if (status) draft.value.status = editableStatus(status)
 })
 
-watch([() => props.editor, () => draft.value.group_id, () => speedGroup.value?.request_speed_selection_enabled], () => {
+watch([() => props.editor, primaryId, () => speedGroup.value?.request_speed_selection_enabled], () => {
   requestSpeedError.value = ''
   requestSpeedTier.value = initialTier(speedGroup.value, selectedKey.value)
 }, { immediate: true })
@@ -223,7 +227,11 @@ async function handleSubmit() {
   if (!props.editor || submitting.value || props.busy) return
   const key = selectedKey.value
   requestSpeedError.value = ''
-  if (draft.value.group_id === null) {
+  if (routeError.value) {
+    appStore.showError(t(routeError.value, { max: MAX_ROUTE_GROUPS }))
+    return
+  }
+  if (primaryId.value === null) {
     appStore.showError(t('keys.groupRequired'))
     return
   }
@@ -260,7 +268,12 @@ async function handleSubmit() {
     const failure = error as (Failure & { response?: { data?: Failure } }) | null
     const data = failure?.response?.data
     const detail = data ?? failure
-    const speedFailure = typeof detail?.reason === 'string' && detail.reason.startsWith('REQUEST_SPEED_')
+    const reason = typeof detail?.reason === 'string' ? detail.reason : ''
+    if (reason === 'GROUP_NOT_ALLOWED' || reason.startsWith('API_KEY_GROUP_')) {
+      appStore.showError(t('keys.routing.denied'))
+      return
+    }
+    const speedFailure = reason.startsWith('REQUEST_SPEED_')
     const message = speedFailure && detail?.message ? detail.message : data?.detail || t('keys.failedToSave')
     if (speedFailure) requestSpeedError.value = message
     appStore.showError(message)

@@ -1,6 +1,7 @@
 import { keysAPI } from '@/api'
 import type { ApiKey, Group, RequestSpeedTier, UpdateApiKeyRequest } from '@/types'
 import { hasRateLimits } from './keyLimits'
+import { routingDraft, routingUpdate } from './keyRouting'
 
 export interface KeyEditor {
   key: ApiKey | null
@@ -22,7 +23,7 @@ export function keyDraft(editor: KeyEditor | null) {
   const cache: NonNullable<ApiKey['anthropic_cache_ttl_mode']> = key?.anthropic_cache_ttl_mode || 'inherit'
   return {
     name: key?.name ?? '',
-    group_id: editor?.groupId ?? null,
+    routing: routingDraft(key ?? null, editor?.groupId ?? null),
     status: editableStatus(key?.status ?? 'active'),
     deepseek_tool_mode: tools,
     anthropic_cache_ttl_mode: cache,
@@ -100,14 +101,15 @@ export function saveKey(
     // Create takes whole days. The update endpoint takes a timestamp or an explicit clear.
     const days = expiry ? Math.max(1, Math.ceil((expiry.getTime() - Date.now()) / 86_400_000)) : undefined
     return keysAPI.create(
-      draft.name, draft.group_id, draft.use_custom_key ? draft.custom_key : undefined,
-      whitelist, blacklist, limit(draft.quota), days, limits, tools, tier, cache
+      draft.name, draft.routing.ids[0], draft.use_custom_key ? draft.custom_key : undefined,
+      whitelist, blacklist, limit(draft.quota), days, limits, tools, tier, cache,
+      ...(draft.routing.smart ? [draft.routing.ids] : [])
     )
   }
 
   const updates: UpdateApiKeyRequest = {
     name: draft.name,
-    group_id: draft.group_id,
+    ...routingUpdate(draft.routing, key),
     ip_whitelist: whitelist,
     ip_blacklist: blacklist,
     quota: limit(draft.quota),

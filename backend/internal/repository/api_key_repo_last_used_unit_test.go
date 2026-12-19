@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/enttest"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 
 	"entgo.io/ent/dialect"
@@ -31,6 +32,16 @@ func newAPIKeyRepoSQLite(t *testing.T) (*apiKeyRepository, *dbent.Client) {
 	drv := entsql.OpenDB(dialect.SQLite, db)
 	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
 	t.Cleanup(func() { _ = client.Close() })
+
+	// Handwritten tables are outside the generated Ent schema.
+	routes, err := migrations.FS.ReadFile("293_sources_api_key_routes.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS user_group_rate_multipliers (
+		user_id INTEGER NOT NULL, group_id INTEGER NOT NULL, rate_multiplier NUMERIC, rpm_override INTEGER,
+		PRIMARY KEY (user_id, group_id))`)
+	require.NoError(t, err)
+	_, err = db.Exec(string(routes))
+	require.NoError(t, err)
 
 	return &apiKeyRepository{client: client, sql: db}, client
 }

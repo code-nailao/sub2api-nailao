@@ -77,6 +77,22 @@ describe('BulkEditKeysModal', () => {
     expect(wrapper.get('[data-test="submit"]').attributes('disabled')).toBeDefined()
   })
 
+  it.each([{ route_mode: 'smart' as const }, { group_ids: [7, 8] }])(
+    'protects mixed selections from a bulk group change while allowing other fields (%j)', async route => {
+      const wrapper = mountModal()
+      await wrapper.setProps({ show: false })
+      await wrapper.setProps({ show: true, selectedKeys: [
+        { id: 1, name: 'First' }, { id: 2, name: 'Second', ...route }
+      ] })
+      expect(wrapper.get<HTMLInputElement>('[data-test="enable-group"]').element.disabled).toBe(true)
+      expect(wrapper.text()).toContain('keys.routing.bulk')
+      await wrapper.get('[data-test="enable-status"]').setValue(true)
+      await wrapper.get('form').trigger('submit')
+      expect(bulkUpdate).toHaveBeenCalledWith([1, 2], { status: 'active' })
+      wrapper.unmount()
+    }
+  )
+
   it('requires an available group when changing group', async () => {
     const wrapper = mountModal()
     await wrapper.get('[data-test="enable-group"]').setValue(true)

@@ -255,7 +255,7 @@ func (s *OpenAIGatewayService) resolveOpenAIProfitControlGate(ctx context.Contex
 	}
 	downstream := billingGroup.RateMultiplier
 	if userID, _ := ctx.Value(ctxkey.UserID).(int64); userID > 0 {
-		downstream = s.ResolveUserGroupRateMultiplier(ctx, userID, billingGroup.ID, billingGroup.RateMultiplier)
+		downstream = groupRateForRequest(ctx, userID, billingGroup.ID, billingGroup, s.ResolveUserGroupRateMultiplier)
 	}
 	downstream *= billingGroup.PeakMultiplierAt(pricingAt)
 
