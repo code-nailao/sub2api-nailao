@@ -86,9 +86,7 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 		return nil, s.writeGoogleError(c, http.StatusNotFound, "Unsupported action: "+action)
 	}
 
-	// 裸模型名（gemini-3.8-flash）按 thinkingConfig 解析到 -low/-medium/-high 变体；
-	// 裸名有显式映射时保持原行为。
-	mappedModel := s.getMappedModelForThinkingLevel(account, originalModel, geminiThinkingLevelFromBody(body))
+	mappedModel := s.resolveForwardModel(ctx, account, originalModel, geminiThinkingLevelFromBody(body), nil)
 	if mappedModel != "" && mappedModel != originalModel {
 		logger.LegacyPrintf("service.antigravity_gateway", "%s mapped Gemini model %s to %s", prefix, originalModel, mappedModel)
 	}
@@ -140,8 +138,10 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 	}
 
 	// Antigravity v1internal rejects built-in + functionDeclarations mixes (#6464).
-	if reconciled, err := enableMixedGeminiToolInvocations(injectedBody); err == nil {
+	if reconciled, err := enableMixedGeminiToolInvocations(ctx, injectedBody); err == nil {
 		injectedBody = reconciled
+	} else if IsSmartModelSelection(ctx) {
+		return nil, s.writeGoogleError(c, http.StatusBadRequest, antigravityTransformErrorMessage(err))
 	}
 
 	injectedBody = ensureGeminiFunctionCallThoughtSignatures(injectedBody)
@@ -201,7 +201,7 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
 		// 模型兜底：模型不存在且开启 fallback 时，自动用 fallback 模型重试一次
-		if s.settingService != nil && s.settingService.IsModelFallbackEnabled(ctx) &&
+		if !IsSmartModelSelection(ctx) && s.settingService != nil && s.settingService.IsModelFallbackEnabled(ctx) &&
 			isModelNotFoundError(resp.StatusCode, respBody) {
 			fallbackModel := s.settingService.GetFallbackModel(ctx, PlatformAntigravity)
 			if fallbackModel != "" && fallbackModel != mappedModel {

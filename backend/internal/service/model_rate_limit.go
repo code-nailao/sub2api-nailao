@@ -245,7 +245,7 @@ func resolveFinalAntigravityModelKey(ctx context.Context, account *Account, requ
 		return ""
 	}
 	// thinking 会影响 Antigravity 最终模型名（例如 claude-sonnet-4-5 -> claude-sonnet-4-5-thinking）
-	if enabled, ok := ThinkingEnabledFromContext(ctx); ok {
+	if enabled, ok := ThinkingEnabledFromContext(ctx); ok && !IsSmartModelSelection(ctx) {
 		modelKey = applyThinkingModelSuffix(modelKey, enabled)
 	}
 	return modelKey

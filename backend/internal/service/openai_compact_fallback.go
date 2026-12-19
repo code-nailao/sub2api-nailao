@@ -50,6 +50,53 @@ func isExplicitOpenAICompactRequest(c *gin.Context, body []byte) bool {
 	return isOpenAIResponsesCompactPath(c) || HasCompactionTriggerInInput(body)
 }
 
+// The attempt context carries smart routing through Forward. Helpers that
+// only receive Gin must also honor the original authenticated request.
+func smartOpenAIRequest(c *gin.Context) bool {
+	return c != nil && c.Request != nil && IsSmartModelSelection(c.Request.Context())
+}
+
+// Check the actual Responses target. A compact mapping is sent verbatim,
+// even when its name would trigger a fallback on the ordinary Codex path.
+func smartOpenAIResponsesModelAllowed(a *Account, requested, upstream string, compact bool) bool {
+	requested = strings.TrimSpace(requested)
+	if requested == "" || upstream == "" {
+		return false
+	}
+	if compact {
+		if isRetiredOpenAISubscriptionModel(a, upstream) {
+			return false
+		}
+		if smartExactAlias(a, "compact_model_mapping", requested, upstream) {
+			return true
+		}
+	}
+	if a.IsOpenAIPassthroughEnabled() && !shouldForwardOpenAIResponsesViaRawChatCompletions(a) {
+		return sameSmartModel(requested, upstream)
+	}
+	mapped := strings.TrimSpace(a.GetMappedModel(requested))
+	if !sameSmartModel(requested, mapped) && !smartExactAlias(a, "model_mapping", requested, mapped) {
+		return false
+	}
+	return sameSmartCodexModel(mapped, upstream) ||
+		(compact && smartExactAlias(a, "compact_model_mapping", mapped, upstream))
+}
+
+// Smart requests already resolved their account mapping during selection.
+// Passthrough sends the public name unless an exact compact alias overrides it.
+func (s *OpenAIGatewayService) initialPassthroughCompactModel(account *Account, model string, smart bool) string {
+	if !smart {
+		return s.resolveOpenAICompactFallbackModel(account, model)
+	}
+	model = strings.TrimSpace(model)
+	mapped, ok := account.ResolveCompactMappedModel(model)
+	mapped = strings.TrimSpace(mapped)
+	if !ok || !smartExactAlias(account, "compact_model_mapping", model, mapped) || isRetiredOpenAISubscriptionModel(account, mapped) {
+		return ""
+	}
+	return mapped
+}
+
 // resolveOpenAICompactFallbackModel prefers the account's compact-only rule
 // for the client-visible model. The process-wide fallback is used only when
 // that account has no matching compact rule.
@@ -271,9 +318,9 @@ func (s *OpenAIGatewayService) prepareOpenAICompactFallbackRetry(
 	statusCode int,
 	upstreamMsg string,
 	upstreamBody []byte,
-	alreadyRetried bool,
+	fallbackDisabled bool,
 ) ([]byte, string, bool) {
-	if alreadyRetried || !isExplicitOpenAICompactRequest(c, currentBody) ||
+	if fallbackDisabled || smartOpenAIRequest(c) || !isExplicitOpenAICompactRequest(c, currentBody) ||
 		!isOpenAICompactModelFailure(statusCode, upstreamMsg, upstreamBody) {
 		return currentBody, "", false
 	}
@@ -314,15 +361,15 @@ func (s *OpenAIGatewayService) applyOpenAIPassthroughCompactFallbackFromSignal(
 	requestedModel string,
 	body []byte,
 	err error,
-	alreadyRetried bool,
+	fallbackDisabled bool,
 	resp *http.Response,
 ) ([]byte, string, bool, error) {
 	signal, ok := asOpenAICompactFallbackSignal(err)
-	if !ok {
+	if !ok || IsSmartModelSelection(ctx) {
 		return body, "", false, nil
 	}
 	retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
-		c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, alreadyRetried,
+		c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, fallbackDisabled,
 	)
 	if !retry {
 		return body, "", false, nil

@@ -284,6 +284,12 @@ func evaluateCompositePoolAttemptPolicyForBillingGroup(
 		platformRestricted, accountRestricted := gateway.CompositePoolAttemptChannelRestriction(result.AttemptCtx, schedAPIKey.GroupID, account, requestedModel, requireCompact)
 		result.Failure.ChannelRestricted = platformRestricted || accountRestricted
 		result.Failure.AccountChannelRestricted = accountRestricted && !platformRestricted
+		if !result.Failure.ChannelRestricted && !gateway.SmartModelForwardAllowed(result.AttemptCtx, *schedAPIKey.GroupID, account, requestedModel, result.Mapping, requireCompact) {
+			// Reject this attempt before writing anything upstream. Other
+			// members of the pool may still preserve the requested model.
+			result.Failure.ChannelRestricted = true
+			result.Failure.AccountChannelRestricted = true
+		}
 	}
 	return result
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand"
@@ -47,6 +48,9 @@ type TransformOptions struct {
 	// 为空时使用默认模板（包含 [IDENTITY_PATCH] 及 SYSTEM_PROMPT_BEGIN 标记）。
 	IdentityPatch string
 	EnableMCPXML  bool
+	// PreserveMappedModel keeps hosted search on the selected model and
+	// rejects tool combinations that would silently remove the search.
+	PreserveMappedModel bool
 }
 
 func DefaultTransformOptions() TransformOptions {
@@ -58,6 +62,9 @@ func DefaultTransformOptions() TransformOptions {
 
 // webSearchFallbackModel web_search 请求使用的降级模型
 const webSearchFallbackModel = "gemini-2.5-flash"
+
+// ErrMixedWebSearchTools is safe to return through the caller's API protocol.
+var ErrMixedWebSearchTools = errors.New("web search cannot be combined with client function tools on this route")
 
 // MaxTokensBudgetPadding max_tokens 自动调整时在 budget_tokens 基础上增加的额度
 // Claude API 要求 max_tokens > thinking.budget_tokens，否则返回 400 错误
@@ -94,12 +101,16 @@ func TransformClaudeToGeminiWithOptions(claudeReq *ClaudeRequest, projectID, map
 	// Antigravity v1internal 不支持内置工具与 functionDeclarations 混用（即使设置
 	// includeServerSideToolInvocations 仍会 400，见 issue #6464），混用时会丢弃内置搜索，
 	// 因此不能再强制切到 gemini-2.5-flash，否则 Codex 等带 shell 工具的请求会整单失败。
-	useWebSearchRequest := hasWebSearchTool(claudeReq.Tools) && !hasClientFunctionTools(claudeReq.Tools)
+	hasSearch := hasWebSearchTool(claudeReq.Tools)
+	useWebSearchRequest := hasSearch && !hasClientFunctionTools(claudeReq.Tools)
+	if opts.PreserveMappedModel && hasSearch && !useWebSearchRequest {
+		return nil, ErrMixedWebSearchTools
+	}
 	requestType := "agent"
 	targetModel := mappedModel
 	if useWebSearchRequest {
 		requestType = "web_search"
-		if targetModel != webSearchFallbackModel {
+		if !opts.PreserveMappedModel {
 			targetModel = webSearchFallbackModel
 		}
 	}

@@ -9,7 +9,7 @@
       </div>
     </div>
 
-    <!-- fallback (error / empty) -->
+    <!-- fallback (unavailable or invalid response) -->
     <slot v-else-if="state === 'fallback'" name="fallback" />
 
     <!-- ready -->
@@ -56,7 +56,8 @@ async function fetchPlaza() {
     const res = await fetch("/api/v1/model-plaza", { credentials: "omit", signal: controller.signal });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const parsed = unwrapPlaza(await res.json());
-    if (!parsed || parsed.groups.length === 0) {
+    // 准入过滤后可能没有可见分组，空数组交给共享广场显示空状态。
+    if (!parsed) {
       state.value = "fallback";
       return;
     }

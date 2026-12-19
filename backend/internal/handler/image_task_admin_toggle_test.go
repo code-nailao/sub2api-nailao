@@ -80,7 +80,7 @@ func TestAsyncImageEnablesWithoutRestart(t *testing.T) {
 
 	h := &AsyncImageHandler{tasks: tasks}
 	h.execute = func(_ string, c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"created": 1, "data": []gin.H{{"url": "https://upstream.test/i.png"}}})
+		c.JSON(http.StatusOK, gin.H{"created": 1, "data": []gin.H{{"b64_json": "aW1hZ2U="}}})
 	}
 
 	router := gin.New()

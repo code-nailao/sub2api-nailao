@@ -156,7 +156,7 @@ func TestSourcesSmartKeyModelsChannelRestrictions(t *testing.T) {
 	empty := smartModelsGroup(3, service.PlatformOpenAI)
 	accounts := &gatewayModelsAccountRepoStub{byGroup: map[int64][]service.Account{
 		1: {smartModelsAccount(first.Platform, "alias", "shared", "blocked")},
-		2: {smartModelsAccount(second.Platform, "shared", "exp*", "denied")},
+		2: {smartModelsAccount(second.Platform, "shared", "expanded", "exp*", "denied")},
 		3: {smartModelsAccount(empty.Platform, "restricted")},
 	}}
 	repo := &poolAttemptFakeChannelRepo{
@@ -177,8 +177,8 @@ func TestSourcesSmartKeyModelsChannelRestrictions(t *testing.T) {
 	key := service.APIKey{Group: first, GroupID: &first.ID, RouteGroupIDs: []int64{1, 2, 3}}
 	groups := []*service.Group{first, second, empty}
 	smartModelsList(t, smartModelsRequest(h, key, groups, "/models"), "alias", "shared", "expanded")
-	// Ordinary single-group discovery keeps its existing channel behavior.
-	smartModelsList(t, requestModelForTest(h, first, "", ""), "alias", "shared", "blocked")
+	// A single group must not reveal entries hidden in the multi-group view.
+	smartModelsList(t, requestModelForTest(h, first, "", ""), "alias")
 	require.Equal(t, http.StatusNotFound, smartModelsRequest(h, key, groups, "/models/blocked").Code)
 	smartModelsList(t, smartModelsRequest(h, key, groups[2:], "/models"))
 	// Updated pricing takes effect independently of the account mapping cache.
@@ -250,7 +250,7 @@ func TestSourcesSmartKeyModelsPlatformCatalogues(t *testing.T) {
 	h := newGatewayModelsHandlerForTest(&gatewayModelsAccountRepoStub{byGroup: map[int64][]service.Account{
 		1: {account},
 		3: {smartModelsAccount(service.PlatformOpenAI, "mapped", "hidden")},
-		4: {smartModelsAccount(deep.Platform, "*")},
+		4: {smartModelsAccount(deep.Platform, "chat", "*")},
 		5: {{Platform: retired.Platform, Type: service.AccountTypeOAuth, Credentials: map[string]any{"model_mapping": map[string]any{"retired": "gpt-5.5"}}}},
 		6: {smartModelsAccount(pinned.Platform, "unpinned")},
 	}}, &gatewayModelsRouteRepoStub{routes: []service.CompositeModelRoute{
@@ -308,4 +308,28 @@ func TestSourcesSmartKeyModelsEmptyAndLegacy(t *testing.T) {
 	setSmartModelGroups(c, []*service.Group{first, second})
 	h.Models(c)
 	smartModelsList(t, rec, "forced")
+}
+
+func TestSourcesSmartKeyModelsNoImplicitSubstitutions(t *testing.T) {
+	g := smartModelsGroup(1, service.PlatformOpenAI, "blocked-name", "alias", "allowed", "team-name")
+	other := smartModelsGroup(2, service.PlatformOpenAI)
+	accounts := &gatewayModelsAccountRepoStub{byGroup: map[int64][]service.Account{
+		1: {smartModelsAccount(g.Platform, "blocked-*", "alias", "allowed", "team-name"), smartModelsAccount(g.Platform, "*")},
+		2: {smartModelsAccount(g.Platform, "*")},
+	}}
+	repo := &poolAttemptFakeChannelRepo{platforms: map[int64]string{1: g.Platform, 2: g.Platform}, channels: []service.Channel{
+		{ID: 7, GroupIDs: []int64{1}, Status: service.StatusActive, ModelMapping: map[string]map[string]string{g.Platform: {"team-*": "other-model"}}},
+	}}
+	h, _ := smartModelsChannelHandler(accounts, repo)
+	key := service.APIKey{Group: g, GroupID: &g.ID, RouteGroupIDs: []int64{1, 2}}
+	for range 2 {
+		// Warm caches in both directions. Normal discovery continues to
+		// honor a wildcard origin, while smart routes require an exact alias.
+		smartModelsList(t, requestModelForTest(h, g, "", ""), "blocked-name", "alias", "allowed", "team-name")
+		smartModelsList(t, smartModelsRequest(h, key, []*service.Group{g, other}, "/v1/models"), "alias", "allowed")
+		smartModelsList(t, smartModelsRequest(h, key, []*service.Group{other}, "/v1/models"))
+		for _, name := range []string{"blocked-name", "team-name"} {
+			require.Equal(t, http.StatusNotFound, smartModelsRequest(h, key, []*service.Group{g, other}, "/v1/models/"+name).Code)
+		}
+	}
 }

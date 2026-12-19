@@ -182,8 +182,9 @@ func newCompositePoolMessagesHarness(t *testing.T, accounts []*service.Account) 
 		nil, // concurrencyService：负载感知降级
 		billingService,
 		nil, nil, nil, // rateLimitService / billingCacheService / identityService
-		gwUpstream, // httpUpstream：generic Forward / CountTokens 假上游
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		gwUpstream,                              // httpUpstream：generic Forward / CountTokens 假上游
+		service.NewDeferredService(nil, nil, 0), // SIMPLE 模式记录用量后会登记 last_used
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 
 	openAIGatewayService := service.NewOpenAIGatewayService(

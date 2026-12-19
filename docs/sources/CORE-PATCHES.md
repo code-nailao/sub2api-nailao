@@ -27,7 +27,14 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ### API 密钥智能路由
 
-- `api_key_smart_routing` 将主组和候选顺序原子保存，按授权、适配性、价格、监控质量和已有会话，在提交前选择请求分组。复用原调度、授权、预留及用量管线。详见[智能路由](KEY-SMART-ROUTING.md)。
+- `api_key_smart_routing` 支持搜索多选和手柄排序。主组与候选顺序原子保存。智能密钥优先使用请求模型，只有管理员配置的逐名别名允许改写。预选与实际转发检查映射，保持旧密钥兼容。按授权、适配性、价格、监控质量和已有会话，在提交前选择请求分组。复用原调度、授权、预留及用量管线。详见[智能路由](KEY-SMART-ROUTING.md)。
+
+### 目录和网关可靠性
+
+- `channel_model_catalog` 复用网关映射和价格索引，按授权组过滤广场、可用渠道、模型清单和详情。客户端缓存标记以最终可见内容为准。
+- `chat_first_output_heartbeat` 保留首段内容缓冲和超时语义。心跳只维持传输连接，普通与混合池处理器以有效输出判断是否还能安全换号。
+- `channel_history_rollups` 依据连续分钟覆盖范围更新已结束的粗粒度统计，保存监控配置前隔离共享切片。
+- `image_task_terminal_cas` 对网关执行、结果转存和终态提交做条件更新。继续使用既有用量管线。操作边界及回归方法见[可靠性说明](GATEWAY-RELIABILITY.md)。
 
 ### 个人账单、用量联动与请求诊断
 

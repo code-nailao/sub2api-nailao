@@ -242,7 +242,7 @@ func (r *SmartKeyRouter) Select(ctx context.Context, key *APIKey, groups []*Grou
 		if err != nil {
 			continue
 		}
-		if !g.ModelAllowlist.Allows(req.Model) || g.ClaudeCodeOnly && !req.ClaudeCode {
+		if !g.ModelAllowlist.AllowsRequestModel(req.Model, true) || g.ClaudeCodeOnly && !req.ClaudeCode {
 			continue
 		}
 		if req.Image && !GroupAllowsImageGeneration(g) {
@@ -264,31 +264,36 @@ func (r *SmartKeyRouter) Select(ctx context.Context, key *APIKey, groups []*Grou
 	}
 	var fallback *APIKey
 	var unavailable bool
-	for _, g := range r.ranker.Rank(ctx, choices, req.Model, rates, bound) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		routed, err := key.ForSmartRoute(g)
-		if err != nil {
-			continue
-		}
-		fit, err := r.checkCandidate(ctx, routed, req)
-		if err != nil {
-			if errors.Is(err, ErrNoAvailableAccounts) || errors.Is(err, ErrSchedulerCacheNotReady) || errors.Is(err, ErrGroupNotFound) || errors.Is(err, ErrNoAvailableCompactAccounts) {
-				unavailable = true
+	// Filter by model family before fetching unrelated account pools. A
+	// direct match always beats an alias, regardless of price or stickiness.
+	for _, tier := range smartRouteTiers(choices, req.Model) {
+		for _, g := range r.ranker.Rank(ctx, tier, req.Model, rates, bound) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			routed, err := key.ForSmartRoute(g)
+			if err != nil {
 				continue
 			}
-			return nil, err
-		}
-		switch fit {
-		case routeExact:
-			return routed, nil
-		case routePossible:
-			if fallback == nil {
-				fallback = routed
+			fit, err := r.checkCandidate(ctx, routed, req)
+			if err != nil {
+				if errors.Is(err, ErrNoAvailableAccounts) || errors.Is(err, ErrSchedulerCacheNotReady) || errors.Is(err, ErrGroupNotFound) || errors.Is(err, ErrNoAvailableCompactAccounts) {
+					unavailable = true
+					continue
+				}
+				return nil, err
 			}
-		case routeUnavailable:
-			unavailable = true
+			routed.smartModelSelection = req.selection(fit)
+			switch fit {
+			case routeExact:
+				return routed, nil
+			case routeAlias, routePossible:
+				if fallback == nil || fit > fallback.smartModelSelection.tier {
+					fallback = routed
+				}
+			case routeUnavailable:
+				unavailable = true
+			}
 		}
 	}
 	if fallback != nil {
@@ -309,11 +314,15 @@ const (
 	routeMismatch smartRouteMatch = iota
 	routeUnavailable
 	routePossible
+	routeAlias
 	routeExact
 )
 
 func (r *SmartKeyRouter) checkCandidate(ctx context.Context, key *APIKey, req SmartRouteRequest) (smartRouteMatch, error) {
 	group := key.Group
+	// Eligibility can consider direct matches and exact aliases. The final
+	// scheduler is narrowed to the tier actually selected for this request.
+	ctx = context.WithValue(ctx, smartModelContextKey{}, req.selection(routeAlias))
 	ctx = context.WithValue(ctx, ctxkey.Group, group)
 	ctx = context.WithValue(ctx, ctxkey.UserID, key.UserID)
 	speed, err := ResolveAPIKeyRequestSpeed(key)
@@ -340,7 +349,10 @@ func (r *SmartKeyRouter) checkCandidate(ctx context.Context, key *APIKey, req Sm
 			platforms = decision.CandidatePlatforms
 		} else {
 			platforms = []string{decision.TargetPlatform}
-			if decision.UpstreamModel != "" {
+			if decision.UpstreamModel != "" && !sameSmartModel(model, decision.UpstreamModel) {
+				if decision.Route == nil || normalizeCompositeRouteMatchType(decision.Route.MatchType) != CompositeRouteMatchExact || strings.Contains(decision.Route.PublicModel, "*") {
+					return routeMismatch, nil
+				}
 				model = decision.UpstreamModel
 			}
 		}
@@ -380,23 +392,40 @@ func (r *SmartKeyRouter) checkPlatform(ctx context.Context, g *Group, platform, 
 		if platform == PlatformOpenAI && !g.AllowMessagesDispatch {
 			return routeMismatch, nil
 		}
-		if openai {
-			if mapped := g.ResolveMessagesDispatchModel(model); mapped != "" && !(g.Platform == PlatformComposite && platform != PlatformOpenAI) {
-				model = mapped
-				explicit = true
+	}
+	channel, err := r.gateway.ModelCatalogPolicy(ctx, g.ID)
+	if err != nil {
+		return routeUnavailable, err
+	}
+	if platform == PlatformAnthropic {
+		// [1m] selects a context length, not a different public model.
+		model = normalizeClaudeCodeLongContextModel(model)
+		req.Model = normalizeClaudeCodeLongContextModel(req.Model)
+	}
+	target, ok := channel.ForSmartKey().resolve(platform, model)
+	if !ok {
+		return routeMismatch, nil
+	}
+	if !sameSmartModel(target, model) {
+		model, explicit = target, true
+	}
+	if platform == PlatformOpenAI && (req.Endpoint == CompositeRouteEndpointMessages || req.Endpoint == CompositeRouteEndpointCountTokens) {
+		if mapped := g.SmartMessagesAlias(req.Model); mapped != "" {
+			if !sameSmartModel(model, req.Model) && !sameSmartModel(model, mapped) {
+				return routeMismatch, nil
 			}
+			if !channel.ForSmartKey().Allows(platform, mapped) {
+				return routeMismatch, nil
+			}
+			model, explicit = mapped, true
 		}
-	}
-	if r.gateway.checkChannelPricingRestriction(ctx, &g.ID, model) {
-		return routeMismatch, nil
-	}
-	mapping, restricted := r.gateway.ResolveChannelMappingAndRestrict(ctx, &g.ID, model)
-	if restricted {
-		return routeMismatch, nil
-	}
-	if mapping.Mapped && strings.TrimSpace(mapping.MappedModel) != "" {
-		model = mapping.MappedModel
-		explicit = true
+		// Normalizing a supported effort suffix is still a direct match.
+		if sameSmartModel(model, req.Model) {
+			model = smartMessagesModel(model)
+			req.Model = model
+		} else {
+			model = smartMessagesModel(model)
+		}
 	}
 	if openai && r.openai != nil {
 		if r.openai.schedulerSnapshot == nil && r.openai.accountRepo == nil {
@@ -460,10 +489,20 @@ func (r *SmartKeyRouter) matchAccounts(ctx context.Context, accounts []Account, 
 		if !a.matchesSchedulingGroup(&g.ID) {
 			continue
 		}
-		native := recognized && (family == platform || a.Platform == PlatformAntigravity && (family == PlatformAnthropic || family == PlatformGemini))
-		claimed := CompositeAccountClaimsModel(a, model)
-		if !claimed && !explicit && !native && recognized {
+		native := recognized && smartNativePlatform(a.Platform, family)
+		claimed := CompositeAccountClaimStrength(a, model) == CompositeClaimExplicit
+		if recognized && !native && !claimed && !explicit {
 			continue
+		}
+		fit := req.selection(routeAlias).accountMatch(a, model, req.Compact)
+		if fit == routeMismatch {
+			continue
+		}
+		if !sameSmartModel(model, req.Model) {
+			fit = routeAlias
+		}
+		if fit == routeExact && !explicit && !claimed && !native {
+			fit = routePossible
 		}
 		if domain.UsesOpenAIGateway(platform) {
 			if !a.IsOpenAICompatible() || !openAISchedulingPlatformMatchesAccount(ctx, a, platform) {
@@ -496,12 +535,12 @@ func (r *SmartKeyRouter) matchAccounts(ctx context.Context, accounts []Account, 
 				continue
 			}
 		}
-		if explicit || claimed || native {
-			return routeExact
+		if fit == routeExact {
+			return fit
 		}
-		// An unconfigured account is not evidence that a model belongs here.
-		// Keep it only when no candidate can explicitly serve the alias.
-		best = routePossible
+		if fit > best {
+			best = fit
+		}
 	}
 	return best
 }

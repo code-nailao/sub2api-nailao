@@ -70,8 +70,14 @@ test("loads the anonymous catalog and public settings for the shared view", asyn
   assert.equal(state.serverUtcOffset.value, "+08:00");
 });
 
-test("falls back to static pricing on empty, malformed or unavailable catalogs", async (t) => {
-  for (const scenario of [{ groups: [] }, { groups: null }, { modelStatus: 404 }]) {
+test("keeps an empty public catalog ready even when settings fail", async (t) => {
+  const state = await mountPlaza(t, { groups: [], settingsStatus: 503 });
+  assert.equal(state.state.value, "ready");
+  assert.deepEqual(state.data.value.groups, []);
+});
+
+test("falls back to static pricing on malformed or unavailable catalogs", async (t) => {
+  for (const scenario of [{ groups: null }, { modelStatus: 404 }, { modelStatus: 503 }]) {
     await t.test(JSON.stringify(scenario), async (t) => {
       const state = await mountPlaza(t, scenario);
       assert.equal(state.state.value, "fallback");

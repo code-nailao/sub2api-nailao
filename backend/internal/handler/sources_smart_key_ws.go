@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
@@ -12,7 +13,40 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
+
+// Only the frame reader updates this binding. Keep it across proxy attempts:
+// a replay of the current turn must not pick up a different alias target.
+type smartWSModelBinding struct {
+	client   string
+	channel  string
+	upstream string
+	switched bool
+	resolve  func(string) string
+}
+
+func (b *smartWSModelBinding) check(ctx context.Context, gateway *service.OpenAIGatewayService, groupID int64, account *service.Account, client, route string, mapping service.ChannelMappingResult) error {
+	if !service.IsSmartModelSelection(ctx) || !gateway.SmartModelForwardAllowed(ctx, groupID, account, route, mapping, false) || b.resolve == nil {
+		return newOpenAIWSUnsupportedModelSwitchError(client)
+	}
+	target := strings.TrimSpace(mapping.MappedModel)
+	if target == "" || !account.IsModelSupported(target) {
+		return newOpenAIWSUnsupportedModelSwitchError(client)
+	}
+	// A cached connection is not a new route selection. An unknown name or
+	// an allow-all account cannot establish a new model binding by itself.
+	switched := b.switched || client != b.client
+	if switched && target == route && (strings.Contains(target, "*") || strings.TrimSpace(account.GetModelMapping()[target]) == "") {
+		return newOpenAIWSUnsupportedModelSwitchError(client)
+	}
+	upstream := b.resolve(target)
+	if client == b.client && (b.channel != "" && b.channel != target || b.upstream != "" && b.upstream != upstream) {
+		return newOpenAIWSUnsupportedModelSwitchError(client)
+	}
+	b.client, b.channel, b.upstream, b.switched = client, target, upstream, switched
+	return nil
+}
 
 // The bridge may apply these policies before BeforeRequest and keeps the
 // selected credential for the connection. Reconnect if they change instead
@@ -66,6 +100,21 @@ func (h *OpenAIGatewayHandler) checkSmartWSFrame(ctx context.Context, c *gin.Con
 	if err := checkWSFrameAllowlist(c, key, models); err != nil {
 		return smartWSFrame{}, err
 	}
+	// The effective model may come from an earlier session.update. Do not
+	// let a second, inconsistent declaration hide it on the next create.
+	for _, candidate := range models[1:] {
+		if strings.TrimSpace(candidate) != model {
+			return smartWSFrame{}, newOpenAIWSUnsupportedModelSwitchError(model)
+		}
+	}
+	if nested := strings.TrimSpace(gjson.GetBytes(payload, "session.model").String()); nested != "" && nested != model {
+		return smartWSFrame{}, newOpenAIWSUnsupportedModelSwitchError(model)
+	}
+	if turn == 1 {
+		if event := strings.TrimSpace(gjson.GetBytes(payload, "type").String()); event != "" && event != "response.create" {
+			return smartWSFrame{}, newOpenAIWSUnsupportedModelSwitchError(model)
+		}
+	}
 	if !service.GroupAllowsImageGeneration(key.Group) && service.IsExplicitImageGenerationIntent("/v1/responses", model, payload) {
 		return smartWSFrame{}, service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, service.ImageGenerationPermissionMessage(), nil)
 	}
@@ -73,7 +122,7 @@ func (h *OpenAIGatewayHandler) checkSmartWSFrame(ctx context.Context, c *gin.Con
 }
 
 func (h *OpenAIGatewayHandler) confirmSmartWSFrame(ctx context.Context, c *gin.Context, frame smartWSFrame, turn int) (*service.APIKey, error) {
-	if frame.key == nil || frame.turn != turn {
+	if frame.key == nil || frame.turn != turn || len(frame.models) == 0 {
 		return nil, service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "missing selected group for turn", nil)
 	}
 	// The initial attempt is already checked after acquiring both slots.
@@ -101,7 +150,7 @@ func wsFrameModelCandidates(model string, payload []byte) []string {
 }
 
 func checkWSFrameAllowlist(c *gin.Context, key *service.APIKey, candidates []string) error {
-	if blocked := blockedModelAllowlistCandidate(key.Group, candidates); blocked != "" {
+	if blocked := blockedModelAllowlistCandidate(key, candidates); blocked != "" {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 		middleware.MarkIngressRejected(c, middleware.IngressRejectModelNotAllowed)
 		return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("Model %q is not available for this group", blocked), nil)

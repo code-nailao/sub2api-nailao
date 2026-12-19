@@ -157,6 +157,7 @@ func (p *smartKeyPicker) pick(c *gin.Context, key *service.APIKey, frame []byte)
 	if err != nil {
 		return nil, nil, err
 	}
+	c.Request = c.Request.WithContext(service.WithSmartModelSelection(c.Request.Context(), selected))
 	if ws {
 		// The socket can outlive its first frame by hours. Never retain a
 		// request body through a model or prompt_cache_key substring.

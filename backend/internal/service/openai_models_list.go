@@ -14,6 +14,21 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
+// ErrOpenAIModelCatalogUnavailable prevents scheduler or default-catalog
+// fallback when the group policy could not be applied.
+var ErrOpenAIModelCatalogUnavailable = infraerrors.New(http.StatusServiceUnavailable, "OPENAI_MODEL_CATALOG_UNAVAILABLE", "Model catalog is temporarily unavailable")
+
+func (s *OpenAIGatewayService) openAIModelsCatalogPolicy(ctx context.Context, group *Group) (ModelCatalogPolicy, error) {
+	if s == nil || group == nil {
+		return ModelCatalogPolicy{}, nil
+	}
+	policy, err := s.channelService.modelCatalogPolicy(ctx, group.ID)
+	if err != nil {
+		return ModelCatalogPolicy{}, ErrOpenAIModelCatalogUnavailable.WithCause(err)
+	}
+	return policy, nil
+}
+
 // FetchOpenAIModelsList discovers a single account's raw public model catalog.
 // API keys use the standard endpoint; OAuth reuses the authenticated, cached
 // Codex source. Account mappings and group policy are applied after this cache.
@@ -320,7 +335,6 @@ func (s *OpenAIGatewayService) FetchPinnedOpenAIModelsList(ctx context.Context, 
 	if err != nil {
 		return nil, nil, err
 	}
-	models := make([]json.RawMessage, 0)
 	modelIDs := make([]string, 0)
 	byID := make(map[string]json.RawMessage)
 	for _, result := range results {
@@ -338,7 +352,6 @@ func (s *OpenAIGatewayService) FetchPinnedOpenAIModelsList(ctx context.Context, 
 			if _, exists := byID[model.ID]; !exists {
 				byID[model.ID] = raw
 				modelIDs = append(modelIDs, model.ID)
-				models = append(models, raw)
 			}
 		}
 	}
@@ -355,13 +368,19 @@ func (s *OpenAIGatewayService) FetchPinnedOpenAIModelsList(ctx context.Context, 
 				}
 				byID[model.ID] = raw
 				modelIDs = append(modelIDs, model.ID)
-				models = append(models, raw)
 			}
 		}
 	}
+	// Apply group order and channel restrictions to public IDs, including
+	// OAuth image supplements, after both pinned and scheduled discovery.
 	if group.ModelAllowlistEnabled() {
-		models = selectModelCatalogEntries(byID, group.ModelAllowlist.FilterForListing(modelIDs))
+		modelIDs = group.ModelAllowlist.FilterForListing(modelIDs)
 	}
+	policy, err := s.openAIModelsCatalogPolicy(ctx, group)
+	if err != nil {
+		return nil, nil, err
+	}
+	models := selectModelCatalogEntries(byID, policy.Filter(PlatformOpenAI, modelIDs))
 	body, err := json.Marshal(struct {
 		Object string            `json:"object"`
 		Data   []json.RawMessage `json:"data"`

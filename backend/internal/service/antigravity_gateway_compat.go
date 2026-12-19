@@ -256,19 +256,15 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request body")
 	}
 
-	mappedModel := s.getMappedModelForThinkingLevel(
-		account,
-		request.originalModel,
-		geminiThinkingLevelFromClaudeBody(request.claudeBody, claudeRequest.Thinking),
+	mappedModel := s.resolveForwardModel(
+		ctx, account, request.originalModel,
+		geminiThinkingLevelFromClaudeBody(request.claudeBody, claudeRequest.Thinking), claudeRequest.Thinking,
 	)
 	if mappedModel == "" {
 		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalFeatureGate)
 		message := fmt.Sprintf("model %s not in whitelist", request.originalModel)
 		return nil, s.writeAntigravityCompatError(c, http.StatusForbidden, "permission_error", message)
 	}
-	thinkingEnabled := claudeRequest.Thinking != nil &&
-		(claudeRequest.Thinking.Type == "enabled" || claudeRequest.Thinking.Type == "adaptive")
-	mappedModel = applyThinkingModelSuffix(mappedModel, thinkingEnabled)
 	if geminiImageGenerationDenied(c, nil, request.originalModel, mappedModel) {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", ImageGenerationPermissionMessage())
 	}
@@ -291,7 +287,7 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 	}
 	geminiBody, err := s.buildAntigravityCompatGeminiBody(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel)
 	if err != nil {
-		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request")
+		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", antigravityTransformErrorMessage(err))
 	}
 
 	request.reasoningEffort = ApplyThinkingEnabledFallback(request.reasoningEffort, request.originalBody, mappedModel)
@@ -317,7 +313,7 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 		if err != nil {
 			return nil, err
 		}
-		body, err = enableMixedGeminiToolInvocations(body)
+		body, err = enableMixedGeminiToolInvocations(ctx, body)
 		if err != nil {
 			return nil, err
 		}
@@ -347,8 +343,8 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 // Antigravity's cloudcode-pa v1internal endpoint rejects mixing built-in tools
 // (googleSearch / codeExecution) with client functionDeclarations — even when
 // includeServerSideToolInvocations is set (issue #6464). Prefer client function
-// tools (Codex/agent workflows) and drop the incompatible built-ins.
-func enableMixedGeminiToolInvocations(body []byte) ([]byte, error) {
+// tools for ordinary keys. Smart requests cannot silently lose hosted search.
+func enableMixedGeminiToolInvocations(ctx context.Context, body []byte) ([]byte, error) {
 	var request map[string]any
 	if err := json.Unmarshal(body, &request); err != nil {
 		return nil, err
@@ -359,15 +355,29 @@ func enableMixedGeminiToolInvocations(body []byte) ([]byte, error) {
 		return body, nil
 	}
 
+	preserveSearch := IsSmartModelSelection(ctx)
 	hasFunctionDeclarations := false
+	hasSnakeFunctions, hasSearch := false, false
 	for _, rawTool := range tools {
 		tool, ok := rawTool.(map[string]any)
 		if !ok {
 			continue
 		}
-		declarations, hasFunctions := tool["functionDeclarations"].([]any)
-		if hasFunctions && len(declarations) > 0 {
-			hasFunctionDeclarations = true
+		declarations, _ := tool["functionDeclarations"].([]any)
+		hasFunctionDeclarations = hasFunctionDeclarations || len(declarations) > 0
+		if preserveSearch {
+			snake, _ := tool["function_declarations"].([]any)
+			hasSnakeFunctions = hasSnakeFunctions || len(snake) > 0
+			for _, name := range []string{"googleSearch", "google_search", "googleSearchRetrieval", "google_search_retrieval"} {
+				if _, found := tool[name]; found {
+					hasSearch = true
+					break
+				}
+			}
+			if hasSearch && (hasFunctionDeclarations || hasSnakeFunctions) {
+				return nil, antigravity.ErrMixedWebSearchTools
+			}
+		} else if hasFunctionDeclarations {
 			break
 		}
 	}

@@ -1261,6 +1261,32 @@ func normalizeOpenAIResponsesImageOnlyModel(reqBody map[string]any) bool {
 	return modified
 }
 
+// smartCodexModelAllowed checks the target *after* explicit account mapping.
+// Never normalize both sides through the Codex fallback table: that would
+// make a removed model such as gpt-5-mini indistinguishable from gpt-5.4.
+func smartCodexModelAllowed(a *Account, model string) bool {
+	if a == nil || !a.IsOpenAI() || !a.UsesOpenAICodexProtocol() {
+		return true
+	}
+	return sameSmartCodexModel(model, normalizeOpenAIModelForUpstream(a, model))
+}
+
+func sameSmartCodexModel(model, upstream string) bool {
+	if sameSmartModel(model, upstream) {
+		return true
+	}
+	name := canonicalizeOpenAIModelAliasSpelling(model)
+	target := canonicalizeOpenAIModelAliasSpelling(upstream)
+	if name == "" || target == "" {
+		return false
+	}
+	if name == target {
+		return true
+	}
+	suffix, ok := strings.CutPrefix(name, target+"-")
+	return ok && (suffix == "openai-compact" || isKnownCodexModelSuffix(suffix) || NormalizeMaxReasoningEffort(suffix) != "")
+}
+
 func normalizeOpenAIModelForUpstream(account *Account, model string) string {
 	if account == nil || account.UsesOpenAICodexProtocol() {
 		if openai.GPT63ModelID(model) != "" {

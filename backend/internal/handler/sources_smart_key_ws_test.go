@@ -102,6 +102,7 @@ func (p *smartWSPolicy) IncrementUserGroupRPM(_ context.Context, _, id int64) (i
 }
 
 type smartWSCase struct {
+	models      *smartWSModelCase
 	cachedRate  bool
 	override    bool
 	beforeFirst func(*smartWSStore)
@@ -125,6 +126,7 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 		RouteGroupIDs: []int64{1, 2},
 	}, backup: backup}
 	var sent atomic.Int32
+	wire := make(chan string, 8)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := coderws.Accept(w, r, &coderws.AcceptOptions{CompressionMode: coderws.CompressionContextTakeover})
 		if err != nil {
@@ -136,6 +138,13 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 			if err != nil {
 				return
 			}
+			if gjson.GetBytes(payload, "type").String() == "session.update" {
+				if err := ws.Write(r.Context(), coderws.MessageText, []byte(`{"type":"session.updated"}`)); err != nil {
+					return
+				}
+				continue
+			}
+			wire <- gjson.GetBytes(payload, "model").String()
 			n := sent.Add(1)
 			if n == 1 && tc.inFlight != nil {
 				store.mu.Lock()
@@ -173,17 +182,34 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 		Extra:       map[string]any{"openai_apikey_responses_websockets_v2_enabled": true, "openai_apikey_responses_websockets_v2_mode": mode},
 	}}
 	usage := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
+	var accountRepo service.AccountRepository = accounts
+	var channels *service.ChannelService
+	var bridge service.HTTPUpstream
+	generic := &GatewayHandler{gatewayService: newKeyBillingGatewayService(rates)}
+	if tc.models != nil {
+		accountRepo, generic, channels = tc.models.configure(accounts.account, backup.ID)
+		bridge = &smartWSModelBridge{sent: &sent, wire: wire, failover: tc.models.retryMapping != nil}
+	}
 	ledger := &compatStreamUsageBillingRepo{}
 	cache := service.NewBillingCacheService(&imageResultBillingCache{handlerInflightCache: newHandlerInflightCache(100)}, nil, nil, nil, policy, rates, cfg, nil)
 	t.Cleanup(cache.Stop)
 	pool := newUsageRecordTestPool(t)
-	oa := service.NewOpenAIGatewayService(accounts, usage, ledger, nil, nil, rates, nil, cfg, nil, nil, service.NewBillingService(cfg, nil), nil, cache,
-		nil, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
+	oa := service.NewOpenAIGatewayService(accountRepo, usage, ledger, nil, nil, rates, nil, cfg, nil, nil, service.NewBillingService(cfg, nil), nil, cache,
+		bridge, &service.DeferredService{}, nil, nil, nil, channels, nil, nil, nil)
 	t.Cleanup(oa.CloseOpenAIWSPool)
 	var attempts atomic.Int32
 	slots := service.NewConcurrencyService(&concurrencyCacheMock{
-		acquireUserSlotFn: func(context.Context, int64, int, string) (bool, error) {
-			if attempts.Add(1) == 2 && tc.queued != nil {
+		acquireUserSlotFn: func(ctx context.Context, _ int64, _ int, _ string) (bool, error) {
+			attempt := attempts.Add(1)
+			if tc.models != nil && attempt == tc.models.updateOnSlot {
+				_, err := channels.Update(ctx, 1, &service.UpdateChannelInput{
+					ModelMapping: map[string]map[string]string{service.PlatformOpenAI: tc.models.newRules},
+				})
+				if err != nil {
+					return false, err
+				}
+			}
+			if attempt == 2 && tc.queued != nil {
 				store.mu.Lock()
 				tc.queued(store)
 				store.mu.Unlock()
@@ -194,7 +220,7 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 		acquireAccountSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil },
 	})
 	gateway := NewOpenAIGatewayHandler(oa, slots, cache, keys, pool, nil, nil, nil, cfg)
-	picker := NewSmartKeyPicker(&Handlers{Gateway: &GatewayHandler{gatewayService: newKeyBillingGatewayService(rates)}, OpenAIGateway: gateway}, keys, nil)
+	picker := NewSmartKeyPicker(&Handlers{Gateway: generic, OpenAIGateway: gateway}, keys, nil)
 	router := gin.New()
 	done := make(chan struct{})
 	auth := middleware.WithSmartKeyRouting(gin.HandlerFunc(middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)), picker)
@@ -208,6 +234,9 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 	require.NoError(t, err)
 	defer conn.CloseNow()
 	frames := []string{wsGroupPricingFirst, wsGroupPricingSecond}
+	if tc.models != nil {
+		frames = tc.models.frames
+	}
 	if tc.beforeFirst != nil {
 		store.mu.Lock()
 		tc.beforeFirst(store)
@@ -215,6 +244,12 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 		frames = frames[:1]
 	}
 	for i, frame := range frames {
+		if i == 1 && tc.models != nil && tc.models.update != "" {
+			require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(tc.models.update)))
+			_, msg, err := conn.Read(ctx)
+			require.NoError(t, err)
+			require.Equal(t, "session.updated", gjson.GetBytes(msg, "type").String())
+		}
 		require.NoError(t, conn.Write(ctx, coderws.MessageText, []byte(frame)))
 		_, msg, err := conn.Read(ctx)
 		if i == len(frames)-1 && tc.wantClose != 0 {
@@ -238,10 +273,21 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 	if tc.wantClose != 0 {
 		wantTurns--
 	}
+	if tc.models != nil {
+		require.Len(t, tc.models.wantRequested, wantTurns)
+		require.Len(t, wire, len(tc.models.wantWire))
+		for _, expected := range tc.models.wantWire {
+			require.Equal(t, expected, <-wire)
+		}
+	}
 	require.EqualValues(t, wantTurns, sent.Load())
 	require.Len(t, ledger.commands, wantTurns)
 	require.Len(t, usage.created, wantTurns)
-	if tc.wantReason == "billing check failed" {
+	if tc.models != nil && tc.models.retryMapping != nil {
+		require.Equal(t, []int64{backup.ID, backup.ID}, policy.rpmGroups)
+	} else if tc.models != nil && wantTurns == 0 {
+		require.Equal(t, []int64{backup.ID}, policy.rpmGroups)
+	} else if tc.wantReason == "billing check failed" {
 		require.Equal(t, []int64{backup.ID, backup.ID}, policy.rpmGroups)
 	} else {
 		require.Len(t, policy.rpmGroups, wantTurns)
@@ -252,6 +298,9 @@ func runSmartWSCase(t *testing.T, mode string, tc smartWSCase) {
 	for i := 0; i < wantTurns; i++ {
 		log := <-usage.created
 		require.Equal(t, &backup.ID, log.GroupID)
+		if tc.models != nil {
+			require.Equal(t, tc.models.wantRequested[i], log.RequestedModel)
+		}
 		wantRate := []float64{3, 0.5}[i]
 		if tc.override {
 			wantRate = *policy.override

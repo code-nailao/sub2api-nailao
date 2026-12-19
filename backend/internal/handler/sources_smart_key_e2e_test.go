@@ -302,7 +302,14 @@ func TestSourcesSmartKeyE2EResponses(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			require.Equal(t, "resp_fixture", gjson.GetBytes(rec.Body.Bytes(), "id").String())
 			require.GreaterOrEqual(t, len(f.accountRepo.lookups), 2)
-			require.Equal(t, []int64{1, 2}, f.accountRepo.lookups[:2])
+			if platform == service.PlatformAnthropic {
+				// The GPT request can be resolved without opening a foreign
+				// account pool, even if the first group is cheaper.
+				require.NotContains(t, f.accountRepo.lookups, int64(1))
+				require.Equal(t, []int64{2, 2}, f.accountRepo.lookups[:2])
+			} else {
+				require.Equal(t, []int64{1, 2}, f.accountRepo.lookups[:2])
+			}
 			f.requireCharge(t, 2, 102, 2.5)
 		})
 	}
@@ -434,4 +441,83 @@ func TestSourcesSmartKeyE2EAdmission(t *testing.T) {
 		require.Empty(t, f.upstream.accountIDs)
 		f.requireNoCharge(t)
 	})
+}
+
+func TestSourcesSmartKeyE2EProtectsModelDuringAccountSelection(t *testing.T) {
+	for _, pattern := range []string{"*", "gpt-*", smartKeyE2EModel} {
+		t.Run(pattern, func(t *testing.T) {
+			f := newSmartKeyE2E()
+			// The high-priority account translates this model. Preflight can
+			// see a direct alternative in the same group, and the actual
+			// scheduler must not downgrade to a different model.
+			first := &f.accountRepo.accounts[0]
+			first.Priority = 10
+			shadow := *first
+			shadow.ID = 299
+			shadow.Priority = 1
+			shadow.Credentials = map[string]any{"api_key": "synthetic-other", "model_mapping": map[string]any{pattern: "gpt-5.2"}}
+			f.accountRepo.accounts = append([]service.Account{shadow}, f.accountRepo.accounts...)
+			rec := f.serve(t)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Equal(t, []int64{101}, f.upstream.accountIDs)
+			f.requireCharge(t, 1, 101, 1.25)
+		})
+	}
+}
+
+func TestSourcesSmartKeyMessagesAliasOnly(t *testing.T) {
+	g := &service.Group{ID: 1, Platform: service.PlatformOpenAI, AllowMessagesDispatch: true}
+	key := &service.APIKey{GroupID: &g.ID, Group: g}
+	const name = "claude-opus-4-6"
+	require.Equal(t, "gpt-5.4", resolveOpenAIMessagesDispatchMappedModel(nil, key, name))
+	key.SmartRoutePrimaryID = g.ID
+	require.Empty(t, resolveOpenAIMessagesDispatchMappedModel(nil, key, name))
+	g.MessagesDispatchModelConfig.OpusMappedModel = "gpt-5.2"
+	require.Empty(t, resolveOpenAIMessagesDispatchMappedModel(nil, key, name))
+	g.MessagesDispatchModelConfig.ExactModelMappings = map[string]string{name: "gpt-5.4"}
+	require.Equal(t, "gpt-5.4", resolveOpenAIMessagesDispatchMappedModel(nil, key, name))
+	require.Empty(t, resolveOpenAIMessagesDispatchMappedModel(nil, key, "claude-opus-4-5"))
+}
+
+func TestSmartKeyExactDispatchSurvivesAccountWildcard(t *testing.T) {
+	const public, alias = "claude-opus-4-6", "gpt-5.4"
+	g := &service.Group{ID: 1, Platform: service.PlatformOpenAI, AllowMessagesDispatch: true}
+	g.MessagesDispatchModelConfig.ExactModelMappings = map[string]string{public: alias}
+	key := &service.APIKey{Group: g, GroupID: &g.ID, SmartRoutePrimaryID: g.ID}
+	original := []byte(`{"model":"claude-opus-4-6","messages":[]}`)
+	mapBody := newOpenAIModelMappedBodyCache(original, service.ReplaceModelInBody)
+	a := &service.Account{Platform: g.Platform, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
+		"model_mapping": map[string]any{"claude-*": "gpt-5.2", alias: alias},
+	}}
+	channel := service.ChannelMappingResult{MappedModel: public}
+	selected := resolveOpenAIMessagesDispatchMappedModel(nil, key, public)
+	body := mapBody(messagesForwardMapping(key, channel, selected))
+	require.Equal(t, alias, a.GetMappedModel(gjson.GetBytes(body, "model").String()))
+	require.Equal(t, public, gjson.GetBytes(original, "model").String())
+	key.SmartRoutePrimaryID = 0
+	legacy := mapBody(messagesForwardMapping(key, channel, selected))
+	require.Equal(t, "gpt-5.2", a.GetMappedModel(gjson.GetBytes(legacy, "model").String()))
+}
+
+func TestSmartKeyCompositePoolRejectsLateWildcard(t *testing.T) {
+	id := int64(9)
+	channel := service.NewChannelService(&poolAttemptFakeChannelRepo{
+		channels: []service.Channel{{ID: 1, Status: service.StatusActive, GroupIDs: []int64{id},
+			ModelMapping: map[string]map[string]string{service.PlatformOpenAI: {"gpt-*": "gpt-5.2"}},
+		}},
+		platforms: map[int64]string{id: service.PlatformComposite},
+	}, nil, nil, nil, nil)
+	gateway := service.NewOpenAIGatewayService(
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, channel, nil, nil, nil,
+	)
+	k := &service.APIKey{GroupID: &id, Group: &service.Group{ID: id, Platform: service.PlatformComposite}, SmartRoutePrimaryID: id}
+	a := &service.Account{ID: 7, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey}
+	base := service.WithCompositeCandidatePlatforms(t.Context(), []string{service.PlatformOpenAI, service.PlatformDeepseek})
+	legacy := evaluateCompositePoolAttemptPolicy(base, nil, gateway, k, nil, a, "gpt-5.4", false)
+	require.False(t, legacy.Failure.denied())
+	require.Equal(t, "gpt-5.2", legacy.Mapping.MappedModel)
+	guarded := evaluateCompositePoolAttemptPolicy(service.WithSmartModelSelection(base, k), nil, gateway, k, nil, a, "gpt-5.4", false)
+	require.True(t, guarded.Failure.denied())
+	require.True(t, guarded.Failure.AccountChannelRestricted)
 }

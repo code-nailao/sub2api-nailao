@@ -88,12 +88,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
 	}
+	smartSelection := IsSmartModelSelection(ctx) || smartOpenAIRequest(c)
 	var resolvedModel string
 	if account.IsOpenAI() {
 		requested := gjson.GetBytes(body, "model").String()
 		compact := isOpenAIResponsesCompactPath(c) && !shouldForwardOpenAIResponsesViaRawChatCompletions(account)
 		resolvedModel = resolveOpenAIAccountUpstreamModelForRequest(account, requested, compact)
-		if compact {
+		if smartSelection && !smartOpenAIResponsesModelAllowed(account, requested, resolvedModel, compact) {
+			return nil, s.rejectOpenAIRequestCompatibility(c, "smart_model_substitution", "The requested model is unavailable on this account")
+		}
+		if compact && !smartSelection {
 			if fallback := s.resolveOpenAICompactFallbackModel(account, requested); fallback != "" {
 				resolvedModel = fallback
 			}
@@ -560,7 +564,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	isCompactRequest := compactPath
 	requestedModel := reqModel
 	billingModel, upstreamModel := resolveOpenAIForwardMappedModels(account, requestedModel, isCompactRequest)
-	if isCompactRequest {
+	if isCompactRequest && !smartSelection {
 		if compactModel := s.resolveOpenAICompactFallbackModel(account, requestedModel); compactModel != "" {
 			upstreamModel = compactModel
 		}
@@ -1221,7 +1225,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 
 	httpInvalidEncryptedContentRetryTried := false
-	compactModelFallbackRetried := false
+	compactModelFallbackDisabled := smartSelection
 	agentTaskRecoveryTried := false
 	// Allow one retry after a reset only if the transport proves that the
 	// original submission never reached the upstream.
@@ -1390,7 +1394,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				continue
 			}
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
-				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, respBody, compactModelFallbackRetried,
+				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, respBody, compactModelFallbackDisabled,
 			); retry {
 				retryBody, policyErr := s.applyOpenAICompactFallbackTierPolicy(ctx, c, account, fallbackModel, retryBody)
 				if policyErr != nil {
@@ -1402,7 +1406,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				requestView = newOpenAIRequestView(body)
 				reqBody = nil
 				upstreamModel = fallbackModel
-				compactModelFallbackRetried = true
+				compactModelFallbackDisabled = true
 				SetOpsUpstreamModel(c, fallbackModel)
 				logger.LegacyPrintf(
 					"service.openai_gateway",
@@ -1490,7 +1494,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			if err != nil {
 				if signal, ok := asOpenAICompactFallbackSignal(err); ok {
 					if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
-						c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, compactModelFallbackRetried,
+						c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, compactModelFallbackDisabled,
 					); retry {
 						retryBody, policyErr := s.applyOpenAICompactFallbackTierPolicy(ctx, c, account, fallbackModel, retryBody)
 						if policyErr != nil {
@@ -1500,7 +1504,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 						body = retryBody
 						requestView = newOpenAIRequestView(body)
 						upstreamModel = fallbackModel
-						compactModelFallbackRetried = true
+						compactModelFallbackDisabled = true
 						SetOpsUpstreamModel(c, fallbackModel)
 						continue
 					}
@@ -1541,7 +1545,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			if err != nil {
 				if signal, ok := asOpenAICompactFallbackSignal(err); ok {
 					if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
-						c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, compactModelFallbackRetried,
+						c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, compactModelFallbackDisabled,
 					); retry {
 						retryBody, policyErr := s.applyOpenAICompactFallbackTierPolicy(ctx, c, account, fallbackModel, retryBody)
 						if policyErr != nil {
@@ -1551,7 +1555,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 						body = retryBody
 						requestView = newOpenAIRequestView(body)
 						upstreamModel = fallbackModel
-						compactModelFallbackRetried = true
+						compactModelFallbackDisabled = true
 						SetOpsUpstreamModel(c, fallbackModel)
 						continue
 					}

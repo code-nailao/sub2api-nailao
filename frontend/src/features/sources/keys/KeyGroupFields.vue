@@ -124,25 +124,33 @@
         </div>
       </div>
     </Transition>
+    <KeyRoutingPicker
+      v-if="routing.smart && primaryId !== null"
+      :key="createProvider"
+      :ids="routing.ids"
+      :groups="visibleGroups"
+      :rates="rates"
+      @change="setIds"
+    />
     <Select
+      v-else
       :key="editing && !routing.smart ? 'edit' : createProvider"
       id="key-form-group"
-      :aria-label="routing.smart ? addLabel : t('keys.groupLabel')"
+      :aria-label="routing.smart ? t('keys.routing.addPrimary') : t('keys.groupLabel')"
       :aria-describedby="routing.smart || routeError ? 'key-routing-status' : undefined"
       :model-value="routing.smart ? null : primaryId"
       :options="formGroupOptions"
-      :placeholder="routing.smart ? addLabel : t('keys.selectGroup')"
+      :placeholder="routing.smart ? t('keys.routing.addPrimary') : t('keys.selectGroup')"
       :empty-text="t('common.noGroupsAvailable')"
-      :disabled="atLimit"
       :searchable="true"
       :search-placeholder="t('keys.searchGroup')"
       data-tour="key-form-group"
-      :data-test="routing.smart ? 'smart-route-add' : undefined"
+      :data-test="routing.smart ? 'smart-route-pick-primary' : undefined"
       @update:model-value="selectGroup"
     >
       <template #selected="{ option }">
         <GroupBadge v-if="option" v-bind="(option as GroupOption).badge" class="max-w-full" />
-        <span v-else class="text-muted">{{ routing.smart ? addLabel : t('keys.selectGroup') }}</span>
+        <span v-else class="text-muted">{{ routing.smart ? t('keys.routing.addPrimary') : t('keys.selectGroup') }}</span>
       </template>
       <template #option="{ option, selected }">
         <GroupOptionItem
@@ -186,6 +194,7 @@ import {
 } from '@/utils/recommendedGroups'
 import { groupBadge } from './keyGroups'
 import KeyRoutingList from './KeyRoutingList.vue'
+import KeyRoutingPicker from './KeyRoutingPicker.vue'
 import { canRoute, MAX_ROUTE_GROUPS, type KeyRouting } from './keyRouting'
 
 const props = defineProps<{
@@ -201,7 +210,6 @@ const primaryId = computed(() => routing.value.ids[0] ?? null)
 const primaryGroup = computed(() => props.groups.find(group => group.id === primaryId.value))
 const eligible = computed(() => props.groups.filter(canRoute))
 const groupPool = computed(() => routing.value.smart ? eligible.value : props.groups)
-const atLimit = computed(() => routing.value.smart && routing.value.ids.length >= MAX_ROUTE_GROUPS)
 const { t } = useI18n()
 
 // Recommendations only narrow creation choices within the user's available groups.
@@ -228,13 +236,8 @@ const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map(value => ({
 })))
 const visibleGroups = computed(() => props.editing && !routing.value.smart ? props.groups : createScopedGroups.value.filter(
   group => getKeyGroupProvider(group.platform) === createProvider.value &&
-    (!routing.value.smart || !routing.value.ids.includes(group.id))
+    (!routing.value.smart || group.id !== primaryId.value)
 ))
-const addLabel = computed(() => {
-  if (atLimit.value) return t('keys.routing.limit', { max: MAX_ROUTE_GROUPS })
-  if (!visibleGroups.value.length) return t('keys.routing.empty')
-  return t(primaryId.value === null ? 'keys.routing.addPrimary' : 'keys.routing.add')
-})
 const formGroupOptions = computed(() => visibleGroups.value.map(group => ({
   value: group.id,
   label: group.name,
@@ -254,14 +257,14 @@ function setIds(ids: number[]) {
 }
 
 async function selectGroup(value: number | string | boolean | null) {
-  if (typeof value !== 'number' || atLimit.value || !visibleGroups.value.some(group => group.id === value)) return
-  if (!routing.value.smart) return setIds([value])
-  setIds([...routing.value.ids, value])
-  // Select restores focus before the list grows. Keep it in view, and hand
-  // focus to the count when the eighth selection disables the trigger.
+  if (typeof value !== 'number' || !visibleGroups.value.some(group => group.id === value)) return
+  if (routing.value.smart && primaryId.value !== null) return
+  setIds([value])
+  if (!routing.value.smart) return
+  // The primary selector is replaced by the candidate picker.
   await nextTick()
-  const target = field.value?.querySelector<HTMLElement>(atLimit.value ? '#key-routing-status' : '#key-form-group')
-  if (atLimit.value) target?.focus({ preventScroll: true })
+  const target = field.value?.querySelector<HTMLElement>('#key-form-group')
+  target?.focus({ preventScroll: true })
   target?.scrollIntoView?.({ block: 'nearest' })
 }
 

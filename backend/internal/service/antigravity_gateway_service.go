@@ -338,13 +338,28 @@ func (s *AntigravityGatewayService) getMappedModel(account *Account, requestedMo
 // getMappedModelForThinkingLevel 在常规映射之前先把裸 Gemini 模型名
 // （gemini-3.x-flash）解析到上游目录里真实存在的 -low/-medium/-high/-tiered 变体。
 // Antigravity 目录只登记带后缀的变体，裸名直接转发会被上游以
-// 404 "Requested entity was not found." 拒绝，因此所有转发入口都必须经过这一步。
+// 404 "Requested entity was not found." 拒绝。普通密钥沿用这一步，智能密钥由 resolveForwardModel 限定。
 // thinkingLevel 为空时按 high 兜底；调用方可按自身协议传入推导出的档位。
 func (s *AntigravityGatewayService) getMappedModelForThinkingLevel(account *Account, requestedModel string, thinkingLevel string) string {
 	if mapped, ok := resolveGeminiThinkingVariantForLevel(account, requestedModel, thinkingLevel); ok {
 		return mapped
 	}
 	return mapAntigravityModel(account, requestedModel)
+}
+
+// Smart selection has already chosen a model. Neither a provider default
+// nor a reasoning setting authorizes picking a different outbound name.
+func (s *AntigravityGatewayService) resolveForwardModel(ctx context.Context, account *Account, requestedModel, level string, thinking *antigravity.ThinkingConfig) string {
+	if IsSmartModelSelection(ctx) {
+		source := strings.TrimPrefix(requestedModel, "models/")
+		mapped := strings.TrimSpace(mapAntigravityModel(account, requestedModel))
+		if sameSmartModel(source, mapped) || smartExactAlias(account, "model_mapping", source, mapped) {
+			return mapped
+		}
+		return ""
+	}
+	mapped := s.getMappedModelForThinkingLevel(account, requestedModel, level)
+	return applyThinkingModelSuffix(mapped, thinking != nil && (thinking.Type == "enabled" || thinking.Type == "adaptive"))
 }
 
 func resolveAntigravityProjectID(account *Account) (string, error) {
@@ -589,6 +604,7 @@ func (s *AntigravityGatewayService) buildClaudeTestRequest(projectID, mappedMode
 
 func (s *AntigravityGatewayService) getClaudeTransformOptions(ctx context.Context) antigravity.TransformOptions {
 	opts := antigravity.DefaultTransformOptions()
+	opts.PreserveMappedModel = IsSmartModelSelection(ctx)
 	if group, ok := ctx.Value(ctxkey.Group).(*Group); ok && group != nil {
 		opts.EnableMCPXML = group.MCPXMLInject
 	}
@@ -598,6 +614,13 @@ func (s *AntigravityGatewayService) getClaudeTransformOptions(ctx context.Contex
 	opts.EnableIdentityPatch = s.settingService.IsIdentityPatchEnabled(ctx)
 	opts.IdentityPatch = s.settingService.GetIdentityPatchPrompt(ctx)
 	return opts
+}
+
+func antigravityTransformErrorMessage(err error) string {
+	if errors.Is(err, antigravity.ErrMixedWebSearchTools) {
+		return antigravity.ErrMixedWebSearchTools.Error()
+	}
+	return "Invalid request"
 }
 
 // antigravityTestMaxOutputTokens leaves a thinking model room to think and still answer a short

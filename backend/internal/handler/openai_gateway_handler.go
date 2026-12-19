@@ -224,6 +224,9 @@ func resolveOpenAIMessagesDispatchMappedModel(c *gin.Context, apiKey *service.AP
 			}
 		}
 	}
+	if apiKey.SmartRoutePrimaryID != 0 {
+		return apiKey.Group.SmartMessagesAlias(requestedModel)
+	}
 	return strings.TrimSpace(apiKey.Group.ResolveMessagesDispatchModel(requestedModel))
 }
 
@@ -242,6 +245,16 @@ func seedOpenAIForwardImageIntentHint(c *gin.Context, channelMapped bool, imageI
 		return
 	}
 	service.SetOpenAIImageIntentHint(c, imageIntent)
+}
+
+// Apply the smart key's exact dispatch alias before account mapping.
+// A wildcard on the original name must not override the name we scheduled.
+// Keep the original body and channel mapping for usage attribution.
+func messagesForwardMapping(key *service.APIKey, channel service.ChannelMappingResult, dispatch string) (bool, string) {
+	if key != nil && key.SmartRoutePrimaryID != 0 && dispatch != "" {
+		return true, dispatch
+	}
+	return channel.Mapped, channel.MappedModel
 }
 
 func newOpenAIModelMappedBodyCache(body []byte, replace openAIModelBodyReplaceFunc) func(bool, string) []byte {
@@ -1677,7 +1690,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	// Schedule by the channel-mapped model, as the Responses and Chat Completions
 	// paths do: the forwarded body carries that model, so account model filters
 	// must judge it rather than the client's alias.
-	routingModel := service.NormalizeOpenAICompatRequestedModel(openAIChannelForwardModel(channelMappingMsg, reqModel))
+	routingModel := service.MessagesRoutingModel(c.Request.Context(), openAIChannelForwardModel(channelMappingMsg, reqModel))
 
 	// 绑定错误透传服务，允许 service 层在非 failover 错误场景复用规则。
 	if h.errorPassthroughService != nil {
@@ -1909,7 +1922,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		defaultMappedModel := strings.TrimSpace(effectiveMappedModel)
 		// 应用渠道模型映射到请求体；池请求按选中平台的渠道映射从 canonical body
 		// 派生本次 attempt 的 body：公开模型 → 选中平台渠道映射 → 账号 model_mapping。
-		forwardBody := mappedBodyForMessages(attemptPolicyMsg.Mapping.Mapped, attemptPolicyMsg.Mapping.MappedModel)
+		forwardBody := mappedBodyForMessages(messagesForwardMapping(apiKey, attemptPolicyMsg.Mapping, defaultMappedModel))
 		writerSizeBeforeForward := service.OpenAICompactKeepaliveAdjustedWrittenSize(c)
 		rejectionAttempt, beginErr := h.gatewayService.BeginUpstreamRejectionBilling(c.Request.Context(), apiKey, account, reqModel, body)
 		if beginErr != nil {
@@ -3406,7 +3419,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 与 HTTP 准入一致：帧内重复 model 键/大小写变体可能被上游按末值绑定，
 	// 全部候选值逐一校验，任一未命中即拒绝。
 	firstModelCandidates := requestmodel.FromBodyCandidates("", "application/json", firstMessage)
-	if blocked := blockedModelAllowlistCandidate(apiKey.Group, firstModelCandidates); blocked != "" {
+	if blocked := blockedModelAllowlistCandidate(apiKey, firstModelCandidates); blocked != "" {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 		middleware2.MarkIngressRejected(c, middleware2.IngressRejectModelNotAllowed)
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, fmt.Sprintf("Model %q is not available for this group", blocked))
@@ -3462,6 +3475,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			}
 			c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), decision))
 			if upstreamModel := strings.TrimSpace(decision.UpstreamModel); upstreamModel != "" {
+				if smart && upstreamModel != reqModel && (decision.Route == nil || decision.Route.MatchType != service.CompositeRouteMatchExact || strings.Contains(reqModel, "*")) {
+					closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "model switch requires reconnect")
+					return
+				}
 				wsRouteModel = upstreamModel
 			}
 		}
@@ -3537,10 +3554,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 
 	// 解析渠道级模型映射
 	channelMappingWS, _ := h.gatewayService.ResolveChannelMappingAndRestrict(ctx, apiKey.GroupID, wsRouteModel)
-	if compositePoolAttemptPolicyApplies(c, apiKey) {
+	wsPool := compositePoolAttemptPolicyApplies(c, apiKey)
+	if wsPool {
 		channelMappingWS = service.ChannelMappingResult{MappedModel: wsRouteModel}
 	}
 	wsForwardModel := openAIChannelForwardModel(channelMappingWS, wsRouteModel)
+	smartBinding := smartWSModelBinding{client: reqModel}
+	if smart && !wsPool {
+		smartBinding.channel = wsForwardModel
+	}
 
 	var currentUserRelease func()
 	var currentAccountRelease func()
@@ -3769,7 +3791,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 
 		account := selection.Account
 		wsAttemptCtx := ctx
-		if compositePoolAttemptPolicyApplies(c, apiKey) {
+		attemptMappingWS := channelMappingWS
+		if wsPool {
 			attemptPolicyWS := evaluateCompositePoolAttemptPolicy(
 				ctx, h.billingCacheService, h.gatewayService, apiKey, subscription, account, wsRouteModel, false)
 			wsAttemptCtx = attemptPolicyWS.AttemptCtx
@@ -3790,6 +3813,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				wsSelectionCtx = retryCtx
 				continue
+			}
+			if smart {
+				attemptMappingWS = attemptPolicyWS.Mapping
 			}
 		}
 		if strictPreviousResponseAffinity && !scheduleDecision.StickyPreviousHit {
@@ -3933,12 +3959,33 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		// Passthrough rejects overlapping response.create frames, so one immutable
 		// turn-tagged slot preserves the exact mapping used for the in-flight request.
 		var turnChannelMapping atomic.Pointer[openAIWSTurnChannelMappingSnapshot]
-		turnChannelMapping.Store(&openAIWSTurnChannelMappingSnapshot{turn: 1, mapping: channelMappingWS})
+		turnChannelMapping.Store(&openAIWSTurnChannelMappingSnapshot{turn: 1, mapping: attemptMappingWS})
+		if smart && smartBinding.channel == "" {
+			smartBinding.channel = openAIChannelForwardModel(attemptMappingWS, wsRouteModel)
+		}
 		// turn 级定价：首轮回退到 TurnStarted 的所属 turn 时刻；后续 turn 由
 		// BeforeTurn 重新冻结 pricingAt 并按最新门复核当前账号。
 		var turnPricing openAIWSTurnPricing
 		var turnBillingAPIKeys openAIWSTurnBillingAPIKeys
 		var smartFrame smartWSFrame
+		attemptModel := reqModel
+		resolveTurnMapping := func(model string) (service.ChannelMappingResult, error) {
+			routeModel := model
+			if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
+				// Composite resolution and its target platform belong to the connection.
+				if model != reqModel {
+					return service.ChannelMappingResult{}, newOpenAIWSUnsupportedModelSwitchError(model)
+				}
+				routeModel = wsRouteModel
+			}
+			mapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(wsAttemptCtx, apiKey.GroupID, routeModel)
+			if smart {
+				if err := smartBinding.check(wsAttemptCtx, h.gatewayService, apiKey.Group.ID, account, model, routeModel, mapping); err != nil {
+					return service.ChannelMappingResult{}, err
+				}
+			}
+			return mapping, nil
+		}
 		admitTurn := func(turn int) error {
 			// 长连接跨峰谷/倍率刷新防护：每个 turn 按当前时刻重装门并复核
 			// 当前账号，越线即要求客户端重连重选（连接绑定单一上游账号，
@@ -3947,9 +3994,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			var turnKey *service.APIKey
 			if smart {
 				var err error
-				turnKey, err = h.confirmSmartWSFrame(wsAttemptCtx, c, smartFrame, turn)
+				frame := smartFrame
 				smartFrame = smartWSFrame{}
+				turnKey, err = h.confirmSmartWSFrame(wsAttemptCtx, c, frame, turn)
 				if err != nil {
+					return err
+				}
+				// Native ingress maps before the slot wait, passthrough afterwards.
+				// Recheck the same binding at admission before charging this turn's RPM.
+				if _, err := resolveTurnMapping(frame.models[0]); err != nil {
 					return err
 				}
 				turnBillingCtx = context.WithValue(wsAttemptCtx, ctxkey.Group, turnKey.Group)
@@ -4016,7 +4069,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					model = strings.TrimSpace(gjson.GetBytes(payload, "model").String())
 				}
 				if model == "" {
-					model = reqModel
+					model = attemptModel
 				}
 				// 分组级模型白名单：后续 turn 同样校验客户端模型（省略 model 时
 				// 沿用会话实际生效模型，含 session.update 轮换后的模型），不通过
@@ -4048,19 +4101,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			MapRequestModel: func(turn int, originalModel string) (string, error) {
 				model := strings.TrimSpace(originalModel)
 				if model == "" {
-					model = reqModel
+					model = attemptModel
 				}
 				setOpsRequestContext(c, model, true)
-				routeModel := model
-				if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
-					// The account, target platform and route context are connection-scoped.
-					// A different public model needs a new connection and fresh resolution.
-					if model != reqModel {
-						return "", newOpenAIWSUnsupportedModelSwitchError(model)
-					}
-					routeModel = wsRouteModel
+				mapping, err := resolveTurnMapping(model)
+				if err != nil {
+					return "", err
 				}
-				mapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(wsAttemptCtx, apiKey.GroupID, routeModel)
 				mappedModelUnchanged := false
 				if previous := turnChannelMapping.Load(); previous != nil && previous.turn < turn {
 					mappedModelUnchanged = strings.TrimSpace(previous.mapping.MappedModel) == strings.TrimSpace(mapping.MappedModel)
@@ -4138,7 +4185,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					clearCyberPolicyAttemptState(c, !cyberBlockPendingAfterFailover)
 				}()
 				releaseTurnSlots()
-				turnRequestedModel := reqModel
+				turnRequestedModel := attemptModel
 				turnUpstreamModel := ""
 				if result != nil && turn > 1 {
 					if model := strings.TrimSpace(result.Model); model != "" {
@@ -4262,9 +4309,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			var err error
 			if smart {
 				model := strings.TrimSpace(gjson.GetBytes(wsFirstMessage, "model").String())
-				if model == "" {
-					model = reqModel
+				if model == "" || model != smartBinding.client {
+					closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "model switch requires reconnect")
+					return
 				}
+				attemptModel = model
+				hooks.InitialRequestModel = model
+				smartBinding.resolve = h.gatewayService.SmartWSUpstreamModelResolver(account, wsFirstMessage)
 				smartFrame, err = h.checkSmartWSFrame(wsAttemptCtx, c, apiKey, 1, model, wsFirstMessage)
 				if err == nil {
 					err = admitTurn(1)
@@ -4298,6 +4349,17 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						retryModPayload = wsAttemptMessage
 					}
 					retryModModel := strings.TrimSpace(gjson.GetBytes(retryModPayload, "model").String())
+					if smart {
+						// Bridge failover rebuilds the current turn as a new first frame.
+						// Its original client name and approved channel target travel together.
+						if retryModModel == "" || retryModModel != smartBinding.client || smartBinding.channel == "" {
+							closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "model switch requires reconnect")
+							return
+						}
+						if apiKey.Group.Platform != service.PlatformComposite {
+							wsForwardModel = smartBinding.channel
+						}
+					}
 					if retryModModel == "" {
 						retryModModel = reqModel
 					}
@@ -5106,12 +5168,12 @@ func isOpenAIWSUpgradeRequest(r *http.Request) bool {
 // blockedModelAllowlistCandidate 对全部候选模型逐一校验分组白名单，返回第一个
 // 未命中的值（全部命中或白名单未开启返回空串）。WS 帧与 HTTP 请求体共用该
 // 规则：重复 model 键/大小写变体可能被上游按末值绑定，任一未命中即拒绝。
-func blockedModelAllowlistCandidate(group *service.Group, candidates []string) string {
-	if group == nil || !group.ModelAllowlistEnabled() {
+func blockedModelAllowlistCandidate(key *service.APIKey, candidates []string) string {
+	if key == nil || key.Group == nil || !key.Group.ModelAllowlistEnabled() {
 		return ""
 	}
 	for _, candidate := range candidates {
-		if !group.ModelAllowlist.Allows(candidate) {
+		if !key.Group.ModelAllowlist.AllowsRequestModel(candidate, key.SmartRoutePrimaryID != 0) {
 			return candidate
 		}
 	}

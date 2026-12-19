@@ -57,15 +57,9 @@ func (s *OpenAIGatewayService) BuildLocalCodexModelsFallbackManifest(
 	if CodexModelsManifestIsEmpty(body) {
 		return nil, false, nil
 	}
-	manifest := &OpenAIModelsResponse{
-		Body: body,
-		ETag: codexModelsManifestBodyETag(body),
-	}
-	if codexModelsManifestETagMatches(ifNoneMatch, manifest.ETag) {
-		manifest.Body = nil
-		manifest.NotModified = true
-	}
-	return manifest, true, nil
+	// The local source exists. An empty intersection with the channel is an
+	// authoritative empty manifest, never a reason to try another source.
+	return s.localCodexModelsResponse(ctx, group, body, ifNoneMatch)
 }
 
 // localCodexFallbackModelIDs resolves the local model list in the same priority

@@ -40,6 +40,7 @@ type APIKey struct {
 	// SmartRoutePrimaryID is set only on a routed copy. Never persist it or use
 	// it to calculate costs. GroupID always identifies the effective group.
 	SmartRoutePrimaryID int64 `json:"-"`
+	smartModelSelection smartModelSelection
 	Status              string
 	IPWhitelist         []string
 	IPBlacklist         []string

@@ -52,6 +52,10 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 			if c.Request.Context().Err() != nil {
 				return
 			}
+			if errors.Is(pinnedErr, service.ErrOpenAIModelCatalogUnavailable) {
+				writeCatalogUnavailable(c)
+				return
+			}
 			if !apiKey.Group.CodexModelsManifestConfig.FallbackToScheduler {
 				if errors.Is(pinnedErr, service.ErrNoPinnedCodexModelsAccounts) {
 					h.errorResponse(c, http.StatusServiceUnavailable, "upstream_error", "No available pinned OpenAI accounts")
@@ -64,10 +68,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		} else {
 			// 让 ops 错误日志携带实际拉取成功的首个固定账号。
 			setOpsSelectedAccount(c, pinnedAccount.ID, pinnedAccount.Platform)
-			if err := h.gatewayService.MergeGroupConfiguredCodexModels(c.Request.Context(), apiKey.Group, pinnedManifest, ifNoneMatch); err != nil {
-				h.errorResponse(c, http.StatusInternalServerError, "api_error", "Failed to build Codex models manifest")
-				return
-			}
+			pinnedManifest.ApplyIfNoneMatch(ifNoneMatch)
 			if c.Request.Context().Err() != nil {
 				return
 			}
@@ -86,7 +87,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 			if c.Request.Context().Err() != nil {
 				return
 			}
-			h.errorResponse(c, http.StatusInternalServerError, "api_error", "Failed to build Codex models manifest")
+			h.writeCodexModelsBuildError(c, err)
 			return
 		}
 		if configured {
@@ -161,7 +162,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 			return
 		}
 		if err := h.gatewayService.MergeGroupConfiguredCodexModels(c.Request.Context(), apiKey.Group, manifest, ifNoneMatch); err != nil {
-			h.errorResponse(c, http.StatusInternalServerError, "api_error", "Failed to build Codex models manifest")
+			h.writeCodexModelsBuildError(c, err)
 			return
 		}
 		if c.Request.Context().Err() != nil {
@@ -171,6 +172,14 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		h.writeCodexModelsResponse(c, apiKey.Group, manifest)
 		return
 	}
+}
+
+func (h *OpenAIGatewayHandler) writeCodexModelsBuildError(c *gin.Context, err error) {
+	if errors.Is(err, service.ErrOpenAIModelCatalogUnavailable) {
+		writeCatalogUnavailable(c)
+		return
+	}
+	h.errorResponse(c, http.StatusInternalServerError, "api_error", "Failed to build Codex models manifest")
 }
 
 // writeLocalCodexModelsFallback writes a locally generated Codex manifest when
@@ -192,6 +201,10 @@ func (h *OpenAIGatewayHandler) writeLocalCodexModelsFallback(c *gin.Context, gro
 	)
 	if err != nil {
 		reqLog.Warn("openai.codex_models_local_fallback_failed", zap.Error(err), zap.NamedError("upstream_error", upstreamErr))
+		if errors.Is(err, service.ErrOpenAIModelCatalogUnavailable) {
+			writeCatalogUnavailable(c)
+			return true
+		}
 		return false
 	}
 	if !configured || manifest == nil {

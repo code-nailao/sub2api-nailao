@@ -1,5 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { VueDraggable } from 'vue-draggable-plus'
 import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiKey, Group, PublicSettings } from '@/types'
@@ -8,6 +9,7 @@ import GroupBadge from '@/components/common/GroupBadge.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Select from '@/components/common/Select.vue'
 import KeyEditorDialog from './KeyEditorDialog.vue'
+import KeyRoutingPicker from './KeyRoutingPicker.vue'
 import { routingError } from './keyRouting'
 
 const { post, put, showError } = vi.hoisted(() => ({
@@ -53,27 +55,43 @@ function render(key: ApiKey | null = null, available = groups, recommended: numb
     },
     global: {
       plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })],
-      stubs: { Teleport: true }
+      renderStubDefaultSlot: true,
+      stubs: { Teleport: true, transition: false }
     }
   })
   const select = () => wrapper.getComponent(Select)
   const click = (name: string) => wrapper.get(byTest(name)).trigger('click')
   const badges = () => wrapper.findAllComponents(GroupBadge).map(badge => badge.props('name'))
-  const options = () => select().props('options').map(option => option.value)
+  const options = () => wrapper.findComponent(KeyRoutingPicker).exists()
+    ? wrapper.getComponent(KeyRoutingPicker).props('groups').map(group => group.id)
+    : select().props('options').map(option => option.value)
+  const openPicker = async () => {
+    await click('smart-route-add')
+    await flushPromises()
+  }
+  const order = () => wrapper.findAll('[data-route-id]').map(item => Number(item.attributes('data-route-id')))
+  const checkbox = (id: number) => wrapper.get<HTMLInputElement>(`input[type="checkbox"][value="${id}"]`)
   const add = async (id: number) => {
-    select().vm.$emit('update:modelValue', id)
-    await nextTick()
+    if (wrapper.findComponent(KeyRoutingPicker).exists()) {
+      await openPicker()
+      await checkbox(id).setValue(true)
+      await click('smart-route-done')
+      await flushPromises()
+    } else {
+      select().vm.$emit('update:modelValue', id)
+      await nextTick()
+    }
   }
   const submit = async () => {
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
   }
-  return { wrapper, add, badges, click, options, submit }
+  return { wrapper, add, badges, click, options, submit, openPicker, checkbox, order }
 }
 
 describe('smart routing in the key editor', () => {
   it('keeps the primary across scope and provider changes and sends exactly one ordered create', async () => {
-    const { wrapper, add, badges, click, options, submit } = render(null, groups, [1, 3, 99])
+    const { wrapper, add, badges, click, options, submit, openPicker } = render(null, groups, [1, 3, 99])
     await wrapper.get('#key-form-name').setValue('Example')
     expect(options()).toEqual([1, 3])
     await add(1)
@@ -81,12 +99,15 @@ describe('smart routing in the key editor', () => {
     expect(options()).toEqual([])
     expect(wrapper.get(byTest('smart-route-primary')).text()).toContain('0.75x')
     expect(wrapper.getComponent(GroupBadge).getComponent(PlatformIcon).props('platform')).toBe('anthropic')
-    expect(wrapper.get('#key-routing-hint').text()).toContain('有效倍率、近期表现和分组顺序')
+    expect(wrapper.get('#key-routing-hint').text()).toContain('优先使用原模型，找不到时只匹配已配置的精确别名')
+    expect(wrapper.get('#key-routing-hint').text()).toContain('新会话按倍率和近期表现择优')
     expect(wrapper.get('#key-routing-hint').text()).toContain('按实际使用的分组计费')
     expect(wrapper.get(byTest('key-more-settings-toggle')).attributes('aria-expanded')).toBe('false')
     await click('key-group-scope-all')
     expect(options()).toEqual([6])
-    for (const id of [1, 3, 4, 99]) await add(id)
+    await openPicker()
+    for (const id of [1, 3, 4, 99]) expect(wrapper.find(`input[type="checkbox"][value="${id}"]`).exists()).toBe(false)
+    await click('smart-route-cancel')
     await submit()
     expect(post).not.toHaveBeenCalled()
     expect(showError).toHaveBeenCalledWith(zh.keys.routing.minimum)
@@ -121,6 +142,103 @@ describe('smart routing in the key editor', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('keeps the panel and list stable across checks, searches and cancellation until Done', async () => {
+    const key = smart([1, 6, 2])
+    const { wrapper, click, checkbox, openPicker, order, submit } = render(key, [
+      ...groups, group(7, { description: 'Sample description' }), group(8)
+    ])
+    await openPicker()
+    const search = wrapper.get(byTest('smart-route-search'))
+    expect(checkbox(6).element.checked).toBe(true)
+    expect(wrapper.find('input[type="checkbox"][value="1"]').exists()).toBe(false)
+    expect(wrapper.find('input[type="checkbox"][value="2"]').exists()).toBe(false)
+    await checkbox(6).setValue(false)
+    await search.setValue('SAMPLE')
+    expect(wrapper.find('input[type="checkbox"][value="8"]').exists()).toBe(false)
+    await checkbox(7).setValue(true)
+    await search.setValue('Group 8')
+    await checkbox(8).setValue(true)
+    expect(wrapper.get(byTest('smart-route-search')).element).toBe(search.element)
+    expect(wrapper.get('#key-form-group').attributes('aria-expanded')).toBe('true')
+    expect(order()).toEqual([1, 6, 2])
+    await click('smart-route-cancel')
+    await openPicker()
+    expect(checkbox(6).element.checked).toBe(true)
+    expect(checkbox(7).element.checked).toBe(false)
+    expect(checkbox(8).element.checked).toBe(false)
+    await checkbox(6).setValue(false)
+    await checkbox(8).setValue(true)
+    await checkbox(7).setValue(true)
+    await checkbox(6).setValue(true)
+    await click('smart-route-done')
+    expect(order()).toEqual([1, 6, 2, 8, 7])
+    await wrapper.get('[data-provider="openai"]').trigger('click')
+    await openPicker()
+    expect(checkbox(2).element.checked).toBe(true)
+    await checkbox(2).setValue(false)
+    await click('smart-route-done')
+    expect(order()).toEqual([1, 6, 8, 7])
+    expect(put).not.toHaveBeenCalled()
+    await submit()
+    expect(put).toHaveBeenCalledWith('/keys/9', expect.objectContaining({ group_id: 1, group_ids: [1, 6, 8, 7] }))
+    expect(key.group_ids).toEqual([1, 6, 2])
+  })
+
+  it('navigates checkboxes with the keyboard and lets Escape discard just the candidate draft', async () => {
+    const { wrapper, order, checkbox, openPicker } = render(smart(), [...groups, group(7)])
+    await wrapper.get('#key-form-group').trigger('keydown', { key: 'ArrowDown' })
+    await flushPromises()
+    const search = wrapper.get(byTest('smart-route-search'))
+    expect(document.activeElement).toBe(search.element)
+    await search.trigger('compositionstart')
+    await search.trigger('keydown', { key: 'Enter' })
+    await search.trigger('compositionend')
+    await search.trigger('keydown', { key: 'Enter', keyCode: 229 })
+    expect(checkbox(6).element.checked).toBe(false)
+    await search.trigger('keydown', { key: 'Enter' })
+    expect(checkbox(6).element.checked).toBe(true)
+    await search.trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(checkbox(6).element)
+    await checkbox(6).trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(checkbox(7).element)
+    await checkbox(7).trigger('keydown', { key: 'Enter' })
+    expect(checkbox(7).element.checked).toBe(true)
+    await checkbox(7).trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(wrapper.find(byTest('smart-route-search')).exists()).toBe(false)
+    expect(order()).toEqual([1, 2])
+    await openPicker()
+    expect(checkbox(6).element.checked).toBe(false)
+    expect(checkbox(7).element.checked).toBe(false)
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('keeps a pending speed setting and other editor fields when only candidates change', async () => {
+    const available = [
+      group(1), group(6),
+      group(2, { platform: 'openai', request_speed_selection_enabled: true, available_request_speed_tiers: ['fast', 'ultrafast'] })
+    ]
+    const { wrapper, add, submit } = render({ ...smart([2, 1]), quota: 7, rate_limit_1d: 4 }, available)
+    await wrapper.get('#key-form-name').setValue('Updated')
+    await wrapper.get('input[name="request-speed"][value="fast"]').setValue()
+    await wrapper.get('[data-provider="anthropic"]').trigger('click')
+    await add(6)
+    await submit()
+    expect(put).toHaveBeenCalledWith('/keys/9', expect.objectContaining({
+      name: 'Updated', group_id: 2, group_ids: [2, 1, 6], request_speed_tier: 'fast', quota: 7, rate_limit_1d: 4
+    }))
+  })
+
+  it('does not add a newly revoked selection when availability changes while the picker is open', async () => {
+    const { wrapper, click, openPicker, checkbox, order } = render(smart())
+    await openPicker()
+    await checkbox(6).setValue(true)
+    await wrapper.setProps({ groups: groups.filter(item => item.id !== 6) })
+    await click('smart-route-done')
+    expect(order()).toEqual([1, 2])
+  })
+
   it('keeps candidates collapsed on open, then follows keyboard reordering, removal and a cross-platform add', async () => {
     const key = smart([1, 2, 6])
     const { wrapper, badges, click, add, submit } = render(key)
@@ -142,6 +260,79 @@ describe('smart routing in the key editor', () => {
     expect(key.group_ids).toEqual([1, 2, 6])
     await submit()
     expect(put).toHaveBeenCalledWith('/keys/9', expect.objectContaining({ group_id: 2, group_ids: [2, 5, 6] }))
+  })
+
+  it.each(['mouse', 'touch'])('reorders the primary by %s handle and keeps the committed order through rerenders', async input => {
+    const key = smart([1, 2, 6])
+    const { wrapper, click, order, submit } = render(key)
+    expect(wrapper.find(byTest('smart-route-handle')).exists()).toBe(false)
+    await click('smart-routes-toggle')
+    const list = wrapper.getComponent(VueDraggable)
+    expect(list.props('animation')).toBe(0) // The test environment prefers reduced motion.
+    expect(list.element.contains(wrapper.get(byTest('smart-routes-toggle')).element)).toBe(false)
+    const rows = wrapper.findAll('ol > li')
+    const handle = rows[0].get(byTest('smart-route-handle')).element
+    // jsdom has no layout or hit testing. Supply just the geometry and dispatch
+    // the native events through vue-draggable-plus, including the release.
+    const original = document.elementFromPoint
+    document.elementFromPoint = () => rows[1].element
+    rows.forEach((row, index) => {
+      row.element.getBoundingClientRect = () => new DOMRect(0, 100 + index * 50, 320, 50)
+    })
+    function dispatch(phase: 'start' | 'move' | 'end', clientY: number) {
+      const point = { target: handle, clientX: 16, clientY }
+      const init = { bubbles: true, cancelable: true }
+      const mouse = { start: 'mousedown', move: 'mousemove', end: 'mouseup' }
+      const event = input === 'touch'
+        ? new TouchEvent(`touch${phase}`, { ...init, touches: phase === 'end' ? [] : [point as Touch], changedTouches: [point as Touch] })
+        : new MouseEvent(mouse[phase], { ...init, ...point })
+      handle.dispatchEvent(event)
+    }
+    vi.useFakeTimers()
+    try {
+      dispatch('start', 125)
+      dispatch('move', 135)
+      await vi.advanceTimersByTimeAsync(5)
+      dispatch('move', 175)
+      await vi.advanceTimersByTimeAsync(60)
+      dispatch('end', 175)
+      await vi.runOnlyPendingTimersAsync()
+      expect(order()).toEqual([2, 1, 6])
+      expect(wrapper.get(byTest('smart-route-primary')).text()).toContain('Group 2')
+      expect(wrapper.findAll('ol > li')[1].element).toBe(rows[0].element)
+    } finally {
+      document.elementFromPoint = original
+      vi.useRealTimers()
+    }
+    const pointerClick = () => new MouseEvent('click', { detail: 1, bubbles: true, cancelable: true })
+    wrapper.get(byTest('smart-route-remove')).element.dispatchEvent(pointerClick())
+    await nextTick()
+    expect(order()).toEqual([2, 1, 6])
+    await wrapper.setProps({ rates: { 2: 0.5 } })
+    const toggle = wrapper.get(byTest('smart-routes-toggle'))
+    await toggle.trigger('pointerdown')
+    toggle.element.dispatchEvent(pointerClick())
+    await nextTick()
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await click('smart-routes-toggle')
+    expect(order()).toEqual([2, 1, 6])
+    expect(key.group_ids).toEqual([1, 2, 6])
+    await submit()
+    expect(put).toHaveBeenCalledWith('/keys/9', expect.objectContaining({ group_id: 2, group_ids: [2, 1, 6] }))
+  })
+
+  it('follows the same group from its grip across the primary boundary with Alt and arrows', async () => {
+    const { wrapper, click, order } = render(smart([1, 2, 6]))
+    await click('smart-routes-toggle')
+    const grip = wrapper.findAll(byTest('smart-route-handle'))[1]
+    await grip.trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await nextTick()
+    expect(order()).toEqual([2, 1, 6])
+    expect(document.activeElement).toBe(grip.element)
+    await grip.trigger('keydown', { key: 'ArrowDown', altKey: true })
+    await nextTick()
+    expect(order()).toEqual([1, 2, 6])
+    expect(document.activeElement).toBe(grip.element)
   })
 
   it('returns focus to the group selector when the last group is removed', async () => {
@@ -244,14 +435,26 @@ describe('smart routing in the key editor', () => {
 
   it('caps all providers combined at eight and rejects stale, duplicate or oversized candidate sets', async () => {
     const available = Array.from({ length: 9 }, (_, index) => group(index + 1))
-    const { wrapper, add, click, submit } = render(null, available)
+    const { wrapper, add, click, submit, openPicker, checkbox } = render(null, available)
     await wrapper.get('#key-form-name').setValue('Example')
     await click('key-smart-routing')
-    for (const item of available) await add(item.id)
-    expect(wrapper.get<HTMLButtonElement>('#key-form-group').element.disabled).toBe(true)
-    expect(document.activeElement).toBe(wrapper.get('#key-routing-status').element)
+    await add(1)
+    await openPicker()
+    for (let id = 2; id <= 8; id++) await checkbox(id).setValue(true)
+    expect(checkbox(9).element.disabled).toBe(true)
+    expect(checkbox(8).element.disabled).toBe(false)
+    expect(wrapper.find(byTest('smart-route-item')).exists()).toBe(false)
+    await click('smart-route-done')
+    expect(wrapper.get<HTMLButtonElement>('#key-form-group').element.disabled).toBe(false)
+    expect(wrapper.findAll(byTest('smart-route-item'))).toHaveLength(7)
+    await openPicker()
+    expect(checkbox(9).element.disabled).toBe(true)
+    await checkbox(3).setValue(false)
+    expect(checkbox(9).element.disabled).toBe(false)
+    await checkbox(9).setValue(true)
+    await click('smart-route-done')
     await submit()
-    expect(post.mock.calls[0][1].group_ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+    expect(post.mock.calls[0][1].group_ids).toEqual([1, 2, 4, 5, 6, 7, 8, 9])
     expect(routingError({ smart: true, ids: [1, 1] }, groups)).toBe('keys.routing.duplicate')
     expect(routingError({ smart: true, ids: [1, 3] }, groups)).toBe('keys.routing.invalid')
     expect(routingError({ smart: true, ids: available.map(item => item.id) }, available)).toBe('keys.routing.limit')

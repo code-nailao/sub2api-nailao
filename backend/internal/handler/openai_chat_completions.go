@@ -363,7 +363,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		if isPoolAttempt {
 			forwardBody = openAIModelMappedBody(poolPolicyBody, attemptPolicy.Mapping.Mapped, attemptPolicy.Mapping.MappedModel, h.gatewayService.ReplaceModelInBody)
 		}
-		writerSizeBeforeForward := c.Writer.Size()
+		writerSizeBeforeForward := chatForwardWrittenSize(c, reqStream)
 		rejectionAttempt, beginErr := h.gatewayService.BeginUpstreamRejectionBilling(c.Request.Context(), apiKey, account, reqModel, body)
 		if beginErr != nil {
 			if accountReleaseFunc != nil {
@@ -485,7 +485,10 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 						)
 						return
 					}
-					if c.Writer.Size() != writerSizeBeforeForward {
+					// A heartbeat commits the HTTP status, but only real output
+					// prevents an otherwise eligible pre-output failover.
+					streamStarted = streamStarted || (reqStream && c.Writer.Written())
+					if !chatForwardMayFailover(c, writerSizeBeforeForward, reqStream) {
 						h.gatewayService.ObserveOpenAIAccountHealthFailure(c.Request.Context(), account, err)
 						h.handleFailoverExhausted(c, failoverErr, true)
 						return
@@ -578,6 +581,27 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		)
 		return
 	}
+}
+
+// Only the OpenAI stream bridge accounts for its own and the request
+// manager's SSE comments. Native attempts retain the raw writer guard.
+func chatForwardWrittenSize(c *gin.Context, openAIStream bool) int {
+	if openAIStream {
+		return service.OpenAICompactKeepaliveAdjustedWrittenSize(c)
+	}
+	return c.Writer.Size()
+}
+
+// This checks output only. The caller still needs an explicit failover error
+// and the original retry policy. Ignore only known slot-wait heartbeats that
+// were already present before this attempt.
+func chatForwardMayFailover(c *gin.Context, before int, openAIStream bool) bool {
+	after := chatForwardWrittenSize(c, openAIStream)
+	return after == before && (!openAIStream || !chatStreamHasOutput(c, after))
+}
+
+func chatStreamHasOutput(c *gin.Context, adjustedSize int) bool {
+	return service.IsResponseCommitted(c) || (adjustedSize > 0 && adjustedSize != c.GetInt(gatewayStreamHeartbeatBytesKey))
 }
 
 // resolveOpenAIUpstreamEndpoint returns the actual upstream endpoint for an

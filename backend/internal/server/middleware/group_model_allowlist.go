@@ -81,7 +81,7 @@ func GroupModelAllowlist() gin.HandlerFunc {
 
 		blocked := ""
 		for _, candidate := range models {
-			if !allowlist.Allows(candidate) {
+			if !allowlist.AllowsRequestModel(candidate, apiKey.SmartRoutePrimaryID != 0) {
 				blocked = candidate
 				break
 			}

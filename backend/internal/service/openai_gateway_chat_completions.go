@@ -139,12 +139,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	logCodexCLIOnlyDetection(ctx, c, account, getAPIKeyIDFromContext(c), restrictionResult, body)
 	if restrictionResult.Enabled && !restrictionResult.Matched {
 		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalPolicyDenied)
-		c.JSON(http.StatusForbidden, gin.H{
-			"error": gin.H{
-				"type":    "forbidden_error",
-				"message": "This account only allows Codex official clients",
-			},
-		})
+		writeChatCompletionsError(c, http.StatusForbidden, "forbidden_error", "This account only allows Codex official clients")
 		return nil, errors.New("codex_cli_only restriction: only codex official clients are allowed")
 	}
 
@@ -370,7 +365,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			OmitPromotedSystemMessagesFromInput: !isResponsesShape && !isJSONObjectFormat,
 		})
 		if codexResult.Error != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": codexResult.Error.Error()}})
+			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", codexResult.Error.Error())
 			return nil, codexResult.Error
 		}
 		setCodexToolNameReverse(c, codexResult.ToolNameReverse)
@@ -1177,10 +1172,13 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 					"message": defaultMsg,
 				},
 			})
-			if c != nil && c.Writer != nil && !c.Writer.Written() {
+			if c != nil && c.Writer != nil && !clientDisconnected && !c.Writer.Written() {
 				writeChatCompletionsError(c, defaultStatus, defaultErrType, defaultMsg)
 				clientOutputStarted = true
 			} else if c != nil && c.Writer != nil && !clientDisconnected {
+				if !clientOutputStarted {
+					MarkOpsStreamError(c, defaultErrType, defaultMsg, defaultStatus)
+				}
 				if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", errorPayload); err != nil {
 					clientDisconnected = true
 					logger.L().Info("openai chat_completions stream: client disconnected while writing upstream error",
@@ -1244,8 +1242,17 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	}
 
 	finalizeStream := func() (*OpenAIForwardResult, error) {
+		// A failed comment write can precede cancellation of the request
+		// context. Drain confirmed usage, but never switch for a gone client.
+		if clientDisconnected && !clientOutputStarted && (streamFailoverErr != nil || refusalDetector.IsSilentRefusal()) {
+			err := fmt.Errorf("stream ended after client disconnect")
+			if !openAIUsageHasTokens(&usage) && searchCount == 0 {
+				return nil, err
+			}
+			return resultWithUsage(), err
+		}
 		if streamFailoverErr != nil {
-			if c == nil || c.Writer == nil || !c.Writer.Written() {
+			if !openAIStreamClientOutputStarted(c, clientOutputStarted) {
 				return nil, streamFailoverErr
 			}
 			return resultWithUsage(), streamFailoverErr
@@ -1487,18 +1494,28 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			return resultWithUsage(), fmt.Errorf("stream data interval timeout")
 
 		case <-keepaliveCh:
+			if c.Request != nil && c.Request.Context().Err() != nil {
+				clientDisconnected = true
+			}
 			if clientDisconnected {
 				continue
 			}
-			if refusalDetector.Enabled() && !clientOutputStarted {
+			// Buffered role and progress frames do not reset downstream idle time.
+			holding := refusalDetector.Enabled() && !clientOutputStarted
+			if !holding && time.Since(lastDataAt) < keepaliveInterval {
 				continue
 			}
-			if time.Since(lastDataAt) < keepaliveInterval {
-				continue
+			if !clientOutputStarted {
+				if chatStreamKeepaliveManaged(c) {
+					continue
+				}
+				if !c.Writer.Written() {
+					setSSEHeaders(c) // Keep attempt-specific headers private.
+				}
 			}
-			// Send SSE comment as keepalive
-			writeStreamHeaders()
-			if _, err := fmt.Fprint(c.Writer, ":\n\n"); err != nil {
+			n, err := c.Writer.Write([]byte(":\n\n"))
+			recordOpenAIStreamKeepaliveBytes(c, n)
+			if err != nil {
 				logger.L().Info("openai chat_completions stream: client disconnected during keepalive",
 					zap.String("request_id", requestID),
 				)
@@ -1510,15 +1527,32 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	}
 }
 
-// writeChatCompletionsError writes an error response in OpenAI Chat Completions format.
+func chatStreamKeepaliveManaged(c *gin.Context) bool {
+	// Header and Write would suspend the existing heartbeat manager. Leave
+	// it as the sole writer until real output takes over, even across retries.
+	value, _ := c.Get(openAICompactSSEKeepaliveKey)
+	manager, _ := value.(*openAICompactSSEKeepalive)
+	if manager == nil {
+		return false
+	}
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	return !manager.stopped
+}
+
+// A previous attempt may already have committed SSE headers with a comment.
 func writeChatCompletionsError(c *gin.Context, statusCode int, errType, message string) {
 	MarkResponseCommitted(c)
-	c.JSON(statusCode, gin.H{
-		"error": gin.H{
-			"type":    errType,
-			"message": message,
-		},
-	})
+	payload := gin.H{"error": gin.H{"type": errType, "message": message}}
+	if StopOpenAICompactSSEKeepaliveCommitted(c) || gatewaySSEStarted(c) {
+		MarkOpsStreamError(c, errType, message, statusCode)
+		data, _ := json.Marshal(payload)
+		if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", data); err == nil {
+			c.Writer.Flush()
+		}
+		return
+	}
+	c.JSON(statusCode, payload)
 }
 
 // buildChatStreamErrorSSE builds one SSE data frame carrying an OpenAI chat

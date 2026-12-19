@@ -26,8 +26,9 @@ func (s *channelMonitorV2RepoStub) GetConfig(context.Context) (*ChannelMonitorV2
 	cfg := ChannelMonitorV2Config(s.config)
 	return &cfg, nil
 }
-func (s *channelMonitorV2RepoStub) UpdateConfig(context.Context, ChannelMonitorV2Config, int) (*ChannelMonitorV2Config, error) {
-	return nil, nil
+func (s *channelMonitorV2RepoStub) UpdateConfig(_ context.Context, cfg ChannelMonitorV2Config, _ int) (*ChannelMonitorV2Config, error) {
+	// Return the service's value directly so storage cannot hide shared inputs.
+	return &cfg, nil
 }
 func (s *channelMonitorV2RepoStub) GetDimensions(context.Context, ChannelMonitorV2Filter, ChannelMonitorV2Config) (*ChannelMonitorV2Dimensions, error) {
 	return nil, nil
@@ -179,6 +180,71 @@ func TestChannelMonitorV2ConfigValidation(t *testing.T) {
 	cfg.RefreshIntervalSeconds = 60
 	cfg.GroupIDs = []int64{0}
 	require.ErrorIs(t, normalizeChannelMonitorV2Config(&cfg), ErrChannelMonitorV2InvalidConfig)
+}
+
+func TestChannelMonitorV2UpdateConfigIsolatesSharedInput(t *testing.T) {
+	newInput := func() ChannelMonitorV2Config {
+		actor := int64(1)
+		return ChannelMonitorV2Config{
+			Platforms: []ChannelMonitorV2PlatformConfig{
+				{Platform: " Beta ", Enabled: true, Models: []string{"b"}},
+				{Platform: " Alpha ", Models: []string{"z", " a ", "z"}},
+			},
+			GroupIDs:               []int64{3, 1, 3},
+			IgnoredErrorCategories: []string{" Timeout "},
+			DisplayOrder: &ChannelMonitorV2DisplayOrder{
+				Categories:      []string{"image"},
+				Groups:          map[string][]int64{"image": {3, 1}},
+				GroupCategories: map[string]string{"3": "image"},
+			},
+			UpdatedBy: &actor,
+		}
+	}
+	svc := NewChannelMonitorV2Service(&channelMonitorV2RepoStub{})
+	input := newInput()
+	type result struct {
+		cfg *ChannelMonitorV2Config
+		err error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			<-start
+			cfg, err := svc.UpdateConfig(t.Context(), input, input.Version, 2)
+			results <- result{cfg, err}
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	require.NoError(t, first.err)
+	require.NoError(t, second.err)
+	require.Equal(t, newInput(), input)
+	require.Equal(t, first.cfg, second.cfg)
+
+	// Mutating one normalized result must reach neither the other editor
+	// nor the original snapshot, including slices nested in display maps.
+	first.cfg.Platforms[0].Platform = "changed"
+	first.cfg.Platforms[0].Models[0] = "changed"
+	first.cfg.GroupIDs[0] = 9
+	first.cfg.IgnoredErrorCategories[0] = "other"
+	first.cfg.DisplayOrder.Categories[0] = "other"
+	first.cfg.DisplayOrder.Groups["image"][0] = 9
+	delete(first.cfg.DisplayOrder.Groups, "image")
+	first.cfg.DisplayOrder.GroupCategories["3"] = "other"
+	*first.cfg.UpdatedBy = 9
+	require.Equal(t, newInput(), input)
+	require.Equal(t, "alpha", second.cfg.Platforms[0].Platform)
+	require.Equal(t, []string{"a", "z"}, second.cfg.Platforms[0].Models)
+	require.Equal(t, []int64{1, 3}, second.cfg.GroupIDs)
+	require.Equal(t, []string{"timeout"}, second.cfg.IgnoredErrorCategories)
+	require.Equal(t, newInput().DisplayOrder, second.cfg.DisplayOrder)
+	require.EqualValues(t, 2, *second.cfg.UpdatedBy)
+
+	input.Platforms[1].Platform = "beta"
+	_, err := svc.UpdateConfig(t.Context(), input, input.Version, 2)
+	require.ErrorIs(t, err, ErrChannelMonitorV2InvalidConfig)
+	require.Equal(t, newInput().Platforms[0], input.Platforms[0], "failed validation must not modify earlier entries")
 }
 
 func TestChannelMonitorV2ErrorTaxonomyPriority(t *testing.T) {

@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -37,30 +36,40 @@ func smartRouteModels(c *gin.Context, h *GatewayHandler, groups []*service.Group
 		if platform == "" {
 			platform = group.Platform
 		}
-		models = append(models, smartGroupModelIDs(ctx, h.gatewayService, group)...)
+		policy, err := h.gatewayService.ModelCatalogPolicy(ctx, group.ID)
+		if err != nil {
+			writeCatalogUnavailable(c)
+			return
+		}
+		ids, err := smartGroupModelIDs(ctx, h.gatewayService, group, policy.ForSmartKey())
+		if err != nil {
+			writeCatalogUnavailable(c)
+			return
+		}
+		models = append(models, ids...)
 	}
 	writeModelsList(c, platform, mergeModelIDs(models, nil))
 }
 
-func smartGroupModelIDs(ctx context.Context, gateway *service.GatewayService, group *service.Group) []string {
+func smartGroupModelIDs(ctx context.Context, gateway *service.GatewayService, group *service.Group, policy service.ModelCatalogPolicy) ([]string, error) {
 	if gateway == nil {
-		return nil
+		return nil, nil
 	}
 	platform := group.Platform
 	var models []string
 	switch {
 	case platform == service.PlatformOpenAI && group.CodexModelsManifestConfig.Enabled:
 		// Live pinned catalogues cannot be replaced by other accounts' mappings.
-		return nil
+		return nil, nil
 	case platform == service.PlatformComposite:
-		return smartCompositeModelIDs(ctx, gateway, group)
+		return compositeCatalogIDs(ctx, gateway, group, policy, "")
 	case platform == service.PlatformDeepseek:
-		models = deepSeekDiscoveryModelIDs(group, gateway.GetAvailableDeepSeekModels(ctx, &group.ID))
+		models = deepSeekDiscoveryModelIDs(group, policy.AccountModels(ctx, gateway, group, platform))
 	default:
-		models = gateway.GetAvailableModels(ctx, &group.ID, platform)
+		models = policy.AccountModels(ctx, gateway, group, platform)
 		// Apply defaults before permission filters. A filtered-empty catalogue
 		// must stay empty, including when OpenAI explicitly retired every ID.
-		if len(models) == 0 || (platform == service.PlatformAnthropic && group.ModelAllowlistEnabled()) {
+		if models == nil || (len(models) > 0 && platform == service.PlatformAnthropic && group.ModelAllowlistEnabled()) {
 			models = modelListingSource(platform, models, defaultModelIDsForPlatform(platform))
 		}
 		if platform == service.PlatformAnthropic {
@@ -69,14 +78,16 @@ func smartGroupModelIDs(ctx context.Context, gateway *service.GatewayService, gr
 		models = group.ModelAllowlist.FilterForListing(models)
 	}
 
-	return slices.DeleteFunc(models, func(model string) bool {
-		return !smartChannelAllowsModel(ctx, gateway, group.ID, platform, model)
-	})
+	return policy.Filter(platform, models), nil
 }
 
-// The ordinary composite catalogue flattens platforms. Keep each source
-// separate until its expanded public names pass that platform's pricing rules.
-func smartCompositeModelIDs(ctx context.Context, gateway *service.GatewayService, group *service.Group) []string {
+// Keep platform ownership until after allowlist expansion and channel checks.
+// Return an authoritative empty slice if every candidate was rejected.
+func compositeCatalogIDs(ctx context.Context, gateway *service.GatewayService, group *service.Group, policy service.ModelCatalogPolicy, endpoint string) ([]string, error) {
+	routes, err := gateway.CompositeCatalog(ctx, group.ID, endpoint)
+	if err != nil && policy.Restricted() {
+		return nil, err
+	}
 	var source []string
 	visible := make(map[string]bool)
 	add := func(platform string, ids []string) {
@@ -84,63 +95,44 @@ func smartCompositeModelIDs(ctx context.Context, gateway *service.GatewayService
 			return
 		}
 		source = append(source, ids...)
-		target := service.WithResolvedTargetPlatform(ctx, platform)
 		for _, id := range group.ModelAllowlist.FilterForListing(ids) {
-			if smartChannelAllowsModel(target, gateway, group.ID, platform, id) {
+			if routes.Allows(policy, platform, id) {
 				visible[id] = true
 			}
 		}
 	}
-
 	linked := gateway.GetSchedulablePlatforms(ctx, &group.ID)
 	_, mixed := linked[service.PlatformAntigravity]
 	for _, platform := range domain.CompositePrecedencePlatformIDs() {
+		if endpoint == service.CompositeRouteEndpointResponses && platform == service.PlatformTypeSafe {
+			continue
+		}
 		_, present := linked[platform]
 		if !present && !(platform == service.PlatformGemini && mixed) {
 			continue
 		}
-		ids := gateway.GetAvailableModels(ctx, &group.ID, platform)
+		ids := policy.AccountModels(ctx, gateway, group, platform)
 		if ids == nil && present && !service.IsMultiProtocolAPIKeyProvider(platform) {
 			ids = defaultModelIDsForPlatform(platform)
 		}
 		add(platform, ids)
 	}
-	if routes, err := gateway.GetCompositeRouteModels(ctx, &group.ID, "", true); err == nil {
-		add(service.PlatformComposite, routes)
-	}
-	// Linked accounts can have an explicitly empty catalogue (for example,
-	// all mapped targets retired). Only an unconfigured group needs the full fallback.
+	add(service.PlatformComposite, routes.PublicModels())
 	if len(linked) == 0 && len(source) == 0 {
-		add(service.PlatformComposite, defaultModelIDsForPlatform(service.PlatformComposite))
+		for _, platform := range domain.CompositePrecedencePlatformIDs() {
+			if platform != service.PlatformTypeSafe {
+				add(platform, defaultModelIDsForPlatform(platform))
+			}
+		}
 	}
-	// Restore configured order without letting another platform's price
-	// authorize a name or an unpriced wildcard expansion.
-	return slices.DeleteFunc(group.ModelAllowlist.FilterForListing(source), func(id string) bool {
-		return !visible[id]
-	})
+	ordered := group.ModelAllowlist.FilterForListing(source)
+	out := slices.DeleteFunc(ordered, func(id string) bool { return !visible[id] })
+	return mergeModelIDs(out, nil), nil
 }
 
-func smartChannelAllowsModel(ctx context.Context, gateway *service.GatewayService, groupID int64, platform, model string) bool {
-	model = strings.TrimSpace(model)
-	if platform == service.PlatformAnthropic {
-		// Dispatch strips the context selector before resolving channel prices.
-		const suffix = "[1m]"
-		for len(model) > len(suffix) && strings.EqualFold(model[len(model)-len(suffix):], suffix) {
-			model = model[:len(model)-len(suffix)]
-		}
+func (h *GatewayHandler) nativeModelCatalog(c *gin.Context, key *service.APIKey) (service.ModelCatalogPolicy, error) {
+	if key == nil || key.Group == nil {
+		return service.ModelCatalogPolicy{}, nil
 	}
-	mapping := gateway.ResolveChannelMapping(ctx, groupID, model)
-	switch mapping.BillingModelSource {
-	case service.BillingModelSourceUpstream:
-		// Only the scheduler knows the account-specific target of this alias.
-		return true
-	case service.BillingModelSourceRequested:
-		return !gateway.IsModelRestricted(ctx, groupID, model)
-	default:
-		// Response-based billing uses the mapped name for admission too.
-		if mapping.Mapped && strings.TrimSpace(mapping.MappedModel) != "" {
-			model = mapping.MappedModel
-		}
-		return !gateway.IsModelRestricted(ctx, groupID, model)
-	}
+	return h.gatewayService.ModelCatalogPolicy(c.Request.Context(), key.Group.ID)
 }
