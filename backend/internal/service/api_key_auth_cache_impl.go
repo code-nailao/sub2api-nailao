@@ -8,13 +8,14 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 31 // v31: Key-level Anthropic cache TTL mode
+const apiKeyAuthSnapshotVersion = 32 // v32: ordered API key route group IDs
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -328,19 +329,24 @@ func (s *APIKeyService) applyAuthCacheEntry(key string, entry *APIKeyAuthCacheEn
 	if entry.Snapshot.Version != apiKeyAuthSnapshotVersion {
 		return nil, false, nil
 	}
-	return s.snapshotToAPIKey(key, entry.Snapshot), true, nil
+	apiKey := s.snapshotToAPIKey(key, entry.Snapshot)
+	if len(apiKey.RouteGroupIDs) != 0 && !apiKey.IsSmartRouting() {
+		return nil, true, ErrGroupNotAllowed
+	}
+	return apiKey, true, nil
 }
 
 func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) *APIKeyAuthSnapshot {
-	if apiKey == nil || apiKey.User == nil {
+	if apiKey == nil || apiKey.User == nil || apiKey.User.DeletedAt != nil {
 		return nil
 	}
 	snapshot := &APIKeyAuthSnapshot{
 		Version:               apiKeyAuthSnapshotVersion,
-		RequestSpeedTier:      apiKey.RequestSpeedTier,
+		RequestSpeedTier:      cloneGroupValuePointer(apiKey.RequestSpeedTier),
 		APIKeyID:              apiKey.ID,
 		UserID:                apiKey.UserID,
-		GroupID:               apiKey.GroupID,
+		GroupID:               cloneGroupValuePointer(apiKey.GroupID),
+		RouteGroupIDs:         slices.Clone(apiKey.RouteGroupIDs),
 		DeepSeekToolMode:      apiKey.DeepSeekToolMode,
 		AnthropicCacheTTLMode: apiKey.AnthropicCacheTTLMode,
 		Name:                  apiKey.Name,
@@ -359,7 +365,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			Role:                       apiKey.User.Role,
 			Balance:                    apiKey.User.Balance,
 			Concurrency:                apiKey.User.Concurrency,
-			AllowedGroups:              apiKey.User.AllowedGroups,
+			AllowedGroups:              slices.Clone(apiKey.User.AllowedGroups),
 			Email:                      apiKey.User.Email,
 			Username:                   apiKey.User.Username,
 			BalanceNotifyEnabled:       apiKey.User.BalanceNotifyEnabled,
@@ -459,10 +465,11 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		return nil
 	}
 	apiKey := &APIKey{
-		RequestSpeedTier:      snapshot.RequestSpeedTier,
+		RequestSpeedTier:      cloneGroupValuePointer(snapshot.RequestSpeedTier),
 		ID:                    snapshot.APIKeyID,
 		UserID:                snapshot.UserID,
-		GroupID:               snapshot.GroupID,
+		GroupID:               cloneGroupValuePointer(snapshot.GroupID),
+		RouteGroupIDs:         slices.Clone(snapshot.RouteGroupIDs),
 		Key:                   key,
 		DeepSeekToolMode:      snapshot.DeepSeekToolMode,
 		AnthropicCacheTTLMode: snapshot.AnthropicCacheTTLMode,
@@ -482,7 +489,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			Role:                        snapshot.User.Role,
 			Balance:                     snapshot.User.Balance,
 			Concurrency:                 snapshot.User.Concurrency,
-			AllowedGroups:               snapshot.User.AllowedGroups,
+			AllowedGroups:               slices.Clone(snapshot.User.AllowedGroups),
 			Email:                       snapshot.User.Email,
 			Username:                    snapshot.User.Username,
 			BalanceNotifyEnabled:        snapshot.User.BalanceNotifyEnabled,

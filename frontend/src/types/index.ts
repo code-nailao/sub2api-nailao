@@ -801,6 +801,9 @@ export interface ApiKey {
   key: string
   name: string
   group_id: number | null
+  /** Ordered candidates, including the primary group at index zero. */
+  group_ids?: number[]
+  route_mode?: 'none' | 'single' | 'smart'
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
   ip_whitelist: string[]
   ip_blacklist: string[]
@@ -833,6 +836,7 @@ export interface CreateApiKeyRequest {
   deepseek_tool_mode?: 'inherit' | 'enabled' | 'disabled'
   name: string
   group_id?: number | null
+  group_ids?: number[]
   custom_key?: string // Optional custom API Key
   ip_whitelist?: string[]
   ip_blacklist?: string[]
@@ -849,6 +853,8 @@ export interface UpdateApiKeyRequest {
   deepseek_tool_mode?: 'inherit' | 'enabled' | 'disabled'
   name?: string
   group_id?: number | null
+  /** Omit to preserve candidate groups, send [group_id] to turn off smart routing. */
+  group_ids?: number[]
   status?: 'active' | 'inactive'
   ip_whitelist?: string[]
   ip_blacklist?: string[]

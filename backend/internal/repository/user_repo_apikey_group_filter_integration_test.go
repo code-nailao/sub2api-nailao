@@ -172,3 +172,28 @@ func (s *UserRepoAPIKeyGroupFilterSuite) TestZeroGroupIDNoFilter() {
 	s.Require().NoError(err)
 	s.Require().ElementsMatch([]int64{u1.ID, u2.ID}, s.ids(users))
 }
+
+func (s *UserRepoAPIKeyGroupFilterSuite) TestSmartCandidateDeduplicatesAndSkipsRetiredBindings() {
+	primary := s.mustCreateGroup("filter-primary")
+	candidate := s.mustCreateGroup("filter-candidate")
+	owner := s.mustCreateUser("filter-owner@example.test")
+	other := s.mustCreateUser("filter-other@example.test")
+	keys := NewAPIKeyRepository(s.client, integrationDB)
+	bind := func(userID int64, name string) *service.APIKey {
+		key := &service.APIKey{UserID: userID, Key: "fixture-" + name, Name: name, Status: service.StatusActive,
+			GroupID: &primary.ID, RouteGroupIDs: []int64{primary.ID, candidate.ID}}
+		s.Require().NoError(keys.Create(s.ctx, key))
+		return key
+	}
+	first := bind(owner.ID, "one")
+	second := bind(owner.ID, "two")
+	retired := bind(other.ID, "retired")
+	// Direct soft deletion leaves the old route rows behind.
+	s.Require().NoError(s.client.APIKey.DeleteOneID(retired.ID).Exec(s.ctx))
+	s.Require().Equal([]int64{owner.ID}, s.ids(s.listByAPIKeyGroup(candidate.ID)))
+	s.Require().NoError(keys.Delete(s.ctx, first.ID))
+	s.Require().Equal([]int64{owner.ID}, s.ids(s.listByAPIKeyGroup(candidate.ID)))
+	s.Require().NoError(s.client.Group.DeleteOneID(candidate.ID).Exec(s.ctx))
+	s.Require().Empty(s.listByAPIKeyGroup(candidate.ID))
+	s.Require().Equal([]int64{owner.ID}, s.ids(s.listByAPIKeyGroup(*second.GroupID)))
+}

@@ -84,6 +84,7 @@ type APIKeyUpdateFields struct {
 	Status                     bool
 	Quota                      bool
 	GroupID                    bool
+	RouteGroupIDs              bool
 	ExpiresAt                  bool
 	// QuotaUsed 仅供"重置配额用量"路径声明；常规计费走 IncrementQuotaUsed。
 	QuotaUsed bool
@@ -235,6 +236,7 @@ type CreateAPIKeyRequest struct {
 	AnthropicCacheTTLMode string   `json:"anthropic_cache_ttl_mode"`
 	Name                  string   `json:"name"`
 	GroupID               *int64   `json:"group_id"`
+	GroupIDs              []int64  `json:"group_ids,omitempty"`
 	CustomKey             *string  `json:"custom_key"`   // 可选的自定义key
 	IPWhitelist           []string `json:"ip_whitelist"` // IP 白名单
 	IPBlacklist           []string `json:"ip_blacklist"` // IP 黑名单
@@ -257,6 +259,7 @@ type UpdateAPIKeyRequest struct {
 	AnthropicCacheTTLMode *string   `json:"anthropic_cache_ttl_mode"`
 	Name                  *string   `json:"name"`
 	GroupID               *int64    `json:"group_id"`
+	GroupIDs              *[]int64  `json:"group_ids"`
 	Status                *string   `json:"status"`
 	IPWhitelist           *[]string `json:"ip_whitelist"` // IP 白名单（nil 不修改，空数组清空）
 	IPBlacklist           *[]string `json:"ip_blacklist"` // IP 黑名单（nil 不修改，空数组清空）
@@ -293,7 +296,7 @@ func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
 	if req.ExpiresInDays != nil && *req.ExpiresInDays <= 0 {
 		return infraerrors.BadRequest("API_KEY_EXPIRY_INVALID", "expires_in_days must be greater than zero")
 	}
-	return nil
+	return validateAPIKeyGroupIDs(req.GroupID, req.GroupIDs)
 }
 
 func validateUpdateAPIKeyRequest(req UpdateAPIKeyRequest) error {
@@ -307,7 +310,13 @@ func validateUpdateAPIKeyRequest(req UpdateAPIKeyRequest) error {
 			}
 		}
 	}
-	return nil
+	if req.GroupIDs == nil {
+		return validateAPIKeyGroupIDs(req.GroupID, nil)
+	}
+	if len(*req.GroupIDs) == 0 && req.GroupID == nil {
+		return infraerrors.BadRequest("API_KEY_GROUP_ID_REQUIRED", "group_id is required when group_ids is empty")
+	}
+	return validateAPIKeyGroupIDs(req.GroupID, *req.GroupIDs)
 }
 
 // APIKeyService API Key服务
@@ -512,11 +521,14 @@ func (s *APIKeyService) incrementAPIKeyErrorCount(ctx context.Context, userID in
 func (s *APIKeyService) canUserBindGroup(ctx context.Context, user *User, group *Group) bool {
 	// 订阅类型分组：需要有效订阅
 	if group.IsSubscriptionType() {
-		_, err := s.userSubRepo.GetActiveByUserIDAndGroupID(ctx, user.ID, group.ID)
-		return err == nil // 有有效订阅则允许
+		if s.userSubRepo == nil {
+			return false
+		}
+		sub, err := s.userSubRepo.GetActiveByUserIDAndGroupID(ctx, user.ID, group.ID)
+		return err == nil && sub != nil && sub.UserID == user.ID && sub.GroupID == group.ID && sub.IsActive()
 	}
 	// 标准类型分组：使用原有逻辑
-	return user.CanBindGroup(group.ID, group.IsExclusive)
+	return group.SubscriptionType == SubscriptionTypeStandard && user.CanBindGroup(group.ID, group.IsExclusive)
 }
 
 // Create 创建API Key
@@ -544,22 +556,27 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		}
 	}
 
-	var selectedGroup *Group
-	// 验证分组权限（如果指定了分组）
-	if req.GroupID != nil {
-		group, err := s.groupRepo.GetByID(ctx, *req.GroupID)
-		if err != nil {
-			return nil, fmt.Errorf("get group: %w", err)
-		}
-
-		selectedGroup = group
-		// 检查用户是否可以绑定该分组
-		if !s.canUserBindGroup(ctx, user, group) {
-			return nil, ErrGroupNotAllowed
-		}
+	// 创建API Key记录
+	apiKey := &APIKey{
+		UserID:                userID,
+		Name:                  html.EscapeString(req.Name),
+		DeepSeekToolMode:      normalizeDeepSeekToolMode(req.DeepSeekToolMode),
+		AnthropicCacheTTLMode: normalizeAnthropicCacheTTLMode(req.AnthropicCacheTTLMode),
+		RequestSpeedTier:      req.RequestSpeedTier,
+		Status:                StatusActive,
+		IPWhitelist:           req.IPWhitelist,
+		IPBlacklist:           req.IPBlacklist,
+		Quota:                 req.Quota,
+		QuotaUsed:             0,
+		RateLimit5h:           req.RateLimit5h,
+		RateLimit1d:           req.RateLimit1d,
+		RateLimit7d:           req.RateLimit7d,
 	}
 
-	if req.RequestSpeedTier != nil && (selectedGroup == nil || !selectedGroup.RequestSpeedSelectionEnabled || selectedGroup.Platform != PlatformOpenAI) {
+	if err := s.bindAPIKeyGroups(ctx, apiKey, user, req.GroupID, req.GroupIDs); err != nil {
+		return nil, err
+	}
+	if req.RequestSpeedTier != nil && (apiKey.Group == nil || !apiKey.Group.RequestSpeedSelectionEnabled || apiKey.Group.Platform != PlatformOpenAI) {
 		return nil, ErrRequestSpeedDisabled
 	}
 
@@ -613,25 +630,7 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	if err := validateAnthropicCacheTTLMode(req.AnthropicCacheTTLMode); err != nil {
 		return nil, err
 	}
-	// 创建API Key记录
-	apiKey := &APIKey{
-		UserID:                userID,
-		Key:                   key,
-		Name:                  html.EscapeString(req.Name),
-		DeepSeekToolMode:      normalizeDeepSeekToolMode(req.DeepSeekToolMode),
-		AnthropicCacheTTLMode: normalizeAnthropicCacheTTLMode(req.AnthropicCacheTTLMode),
-		GroupID:               req.GroupID,
-		Group:                 selectedGroup,
-		RequestSpeedTier:      req.RequestSpeedTier,
-		Status:                StatusActive,
-		IPWhitelist:           req.IPWhitelist,
-		IPBlacklist:           req.IPBlacklist,
-		Quota:                 req.Quota,
-		QuotaUsed:             0,
-		RateLimit5h:           req.RateLimit5h,
-		RateLimit1d:           req.RateLimit1d,
-		RateLimit7d:           req.RateLimit7d,
-	}
+	apiKey.Key = key
 
 	// Set expiration time if specified
 	if req.ExpiresInDays != nil && *req.ExpiresInDays > 0 {
@@ -904,25 +903,22 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 		fields.Name = true
 	}
 
-	if req.GroupID != nil {
-		// 验证分组权限
+	// 旧客户端编辑时会回传原主组。未明确改绑时不要触碰任何分组列。
+	changePrimary := req.GroupID != nil && (originalGroupID == nil || *originalGroupID != *req.GroupID)
+	if req.GroupIDs != nil || changePrimary {
 		user, err := s.userRepo.GetByID(ctx, userID)
 		if err != nil {
 			return nil, fmt.Errorf("get user: %w", err)
 		}
-
-		group, err := s.groupRepo.GetByID(ctx, *req.GroupID)
-		if err != nil {
-			return nil, fmt.Errorf("get group: %w", err)
+		var ids []int64
+		if req.GroupIDs != nil {
+			ids = *req.GroupIDs
 		}
-
-		if !s.canUserBindGroup(ctx, user, group) {
-			return nil, ErrGroupNotAllowed
+		if err := s.bindAPIKeyGroups(ctx, apiKey, user, req.GroupID, ids); err != nil {
+			return nil, err
 		}
-
-		apiKey.GroupID = req.GroupID
-		apiKey.Group = group
 		fields.GroupID = true
+		fields.RouteGroupIDs = true
 	}
 
 	if req.RequestSpeedTierSet || req.RequestSpeedTier != nil {

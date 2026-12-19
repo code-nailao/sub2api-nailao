@@ -36,9 +36,13 @@ type APIKey struct {
 	Key                   string
 	Name                  string
 	GroupID               *int64
-	Status                string
-	IPWhitelist           []string
-	IPBlacklist           []string
+	RouteGroupIDs         []int64 // Ordered, primary first. Nil for single or unbound keys.
+	// SmartRoutePrimaryID is set only on a routed copy. Never persist it or use
+	// it to calculate costs. GroupID always identifies the effective group.
+	SmartRoutePrimaryID int64 `json:"-"`
+	Status              string
+	IPWhitelist         []string
+	IPBlacklist         []string
 	// 预编译的 IP 规则，用于认证热路径避免重复 ParseIP/ParseCIDR。
 	CompiledIPWhitelist *ip.CompiledIPRules `json:"-"`
 	CompiledIPBlacklist *ip.CompiledIPRules `json:"-"`

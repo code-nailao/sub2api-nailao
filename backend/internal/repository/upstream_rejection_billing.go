@@ -275,7 +275,9 @@ func rejectionKeyAdmission(ctx context.Context, tx *sql.Tx, keyID, groupID int64
 		return err
 	}
 	if !ownsGroup {
-		return service.ErrUpstreamRejectionConflict
+		if err := admitRejectionRoute(ctx, tx, keyID, groupID, price); err != nil {
+			return err
+		}
 	}
 	if !quotaOK {
 		return service.ErrAPIKeyQuotaExhausted
@@ -288,6 +290,44 @@ func rejectionKeyAdmission(ctx context.Context, tx *sql.Tx, keyID, groupID int64
 	}
 	if !d7OK {
 		return service.ErrAPIKeyRateLimit7dExceeded
+	}
+	return nil
+}
+
+// Only a fresh reservation can extend the primary binding to a fallback.
+// lockRejectionOwner already holds the user and key locks. Route writers take
+// group/grant locks first, so never wait on those locks in the reverse order.
+// A concurrent policy change makes this candidate unavailable for admission.
+func admitRejectionRoute(ctx context.Context, tx *sql.Tx, keyID, groupID int64, price float64) error {
+	var allowed bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1
+		FROM api_keys k
+		JOIN users u ON u.id = k.user_id
+		JOIN sources_api_key_routes head ON head.api_key_id = k.id
+			AND head.position = 1 AND head.group_id = k.group_id
+		JOIN sources_api_key_routes route ON route.api_key_id = k.id
+			AND route.position > 1 AND route.group_id = $2
+		JOIN groups original ON original.id = head.group_id
+		JOIN groups target ON target.id = route.group_id
+		WHERE k.id = $1 AND (k.expires_at IS NULL OR k.expires_at > statement_timestamp())
+		  AND original.deleted_at IS NULL AND original.status IN ('active', 'inactive', 'disabled')
+		  AND original.subscription_type = 'standard'
+		  AND target.deleted_at IS NULL AND target.status = 'active'
+		  AND target.platform = $4 AND target.subscription_type = 'standard'
+		  AND target.upstream_rejection_billing_enabled AND target.upstream_rejection_price = $3
+		  AND ((NOT target.is_exclusive AND NOT u.restrict_public_groups) OR EXISTS (
+			  SELECT 1 FROM user_allowed_groups ug
+			  WHERE ug.user_id = u.id AND ug.group_id = target.id
+			  FOR SHARE OF ug SKIP LOCKED
+		  ))
+		FOR SHARE OF head, route, original, target SKIP LOCKED
+	)`, keyID, groupID, price, service.PlatformGrok).Scan(&allowed)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return service.ErrUpstreamRejectionConflict
 	}
 	return nil
 }

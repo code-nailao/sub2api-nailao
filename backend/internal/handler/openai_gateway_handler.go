@@ -2951,7 +2951,7 @@ type openAIWSTurnAPIKeyLookup interface {
 // 在客户端重连前一直按旧价计费、按旧售价过利润门，而 HTTP 请求每次都经认证缓存
 // 取快照，缓存失效后即生效。
 //
-// 因此后续 turn 在 BeforeTurn（与 HTTP 请求进入认证中间件同位）经同一认证缓存
+// 普通 Key 的后续 turn 在 BeforeTurn（与 HTTP 请求进入认证中间件同位）经同一认证缓存
 // 重取快照，只采用其中的分组，作为该 turn 利润门准入与用量计费共同的分组；用户、
 // Key 限额、订阅仍沿用建连快照。只在同一把 Key、同一分组且平台与订阅类型未变时
 // 采用：Key 换组或分组改平台/订阅类型不是调价，该连接按建连分组调度，继续按建连
@@ -2960,9 +2960,15 @@ type openAIWSTurnAPIKeyLookup interface {
 // 首轮沿用刚经认证中间件取得的建连快照；没有经过 BeforeTurn 的 turn 回退建连
 // 快照。只保留当前与上一个 turn：下一 turn 的 BeforeTurn 先于上一 turn 的
 // AfterTurn 执行时，上一 turn 仍取到自己的快照。
+// 智能路由按选中组逐轮重验，并把该轮的定价时刻与分组一同保留。
 type openAIWSTurnBillingAPIKeys struct {
 	mu   sync.Mutex
-	keys map[int]*service.APIKey
+	keys map[int]openAIWSTurnBillingSnapshot
+}
+
+type openAIWSTurnBillingSnapshot struct {
+	key       *service.APIKey
+	pricingAt time.Time
 }
 
 // begin 在 BeforeTurn 重装利润门前调用：后续 turn 重取计费分组并按 turn 记下，
@@ -2977,23 +2983,31 @@ func (k *openAIWSTurnBillingAPIKeys) begin(ctx context.Context, apiKeyService *s
 }
 
 func (k *openAIWSTurnBillingAPIKeys) set(turn int, key *service.APIKey) {
+	k.freeze(turn, key, time.Time{})
+}
+
+func (k *openAIWSTurnBillingAPIKeys) freeze(turn int, key *service.APIKey, at time.Time) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.keys == nil {
-		k.keys = make(map[int]*service.APIKey, 2)
+		k.keys = make(map[int]openAIWSTurnBillingSnapshot, 2)
 	}
 	for t := range k.keys {
 		if t < turn-1 {
 			delete(k.keys, t)
 		}
 	}
-	k.keys[turn] = key
+	k.keys[turn] = openAIWSTurnBillingSnapshot{key: key, pricingAt: at}
+}
+
+func (k *openAIWSTurnBillingAPIKeys) snapshot(turn int) openAIWSTurnBillingSnapshot {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.keys[turn]
 }
 
 func (k *openAIWSTurnBillingAPIKeys) forTurn(turn int, conn *service.APIKey) *service.APIKey {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if key := k.keys[turn]; key != nil {
+	if key := k.snapshot(turn).key; key != nil {
 		return key
 	}
 	return conn
@@ -3374,6 +3388,19 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "model is required in first response.create payload")
 		return
 	}
+	apiKey, finishRoute, routeErr := middleware2.PickSmartWebSocketKey(c, apiKey, firstMessage)
+	if routeErr != nil {
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "No eligible group for this model or continuation")
+		return
+	}
+	if finishRoute != nil {
+		defer finishRoute()
+	}
+	smart := apiKey.SmartRoutePrimaryID != 0
+	if smart {
+		subject.Concurrency = apiKey.User.Concurrency
+	}
+	ctx = c.Request.Context()
 	// 分组级模型白名单：首帧校验客户端模型，不通过则关闭连接并标记运维原因。
 	// 必须在合成路由解析和上游模型映射之前执行。
 	// 与 HTTP 准入一致：帧内重复 model 键/大小写变体可能被上游按末值绑定，
@@ -3910,9 +3937,51 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		// turn 级定价：首轮回退到 TurnStarted 的所属 turn 时刻；后续 turn 由
 		// BeforeTurn 重新冻结 pricingAt 并按最新门复核当前账号。
 		var turnPricing openAIWSTurnPricing
-		// 后续 turn 的计费分组同样在 BeforeTurn 经认证缓存重取，使分组调价对
-		// 已打开的连接生效。
 		var turnBillingAPIKeys openAIWSTurnBillingAPIKeys
+		var smartFrame smartWSFrame
+		admitTurn := func(turn int) error {
+			// 长连接跨峰谷/倍率刷新防护：每个 turn 按当前时刻重装门并复核
+			// 当前账号，越线即要求客户端重连重选（连接绑定单一上游账号，
+			// 无法中途换号）。本 turn 的准入与计费共用同一 pricingAt。
+			var turnBillingCtx context.Context
+			var turnKey *service.APIKey
+			if smart {
+				var err error
+				turnKey, err = h.confirmSmartWSFrame(wsAttemptCtx, c, smartFrame, turn)
+				smartFrame = smartWSFrame{}
+				if err != nil {
+					return err
+				}
+				turnBillingCtx = context.WithValue(wsAttemptCtx, ctxkey.Group, turnKey.Group)
+			} else {
+				turnBillingCtx = turnBillingAPIKeys.begin(wsAttemptCtx, h.apiKeyService, turn, apiKey)
+				turnKey = turnBillingAPIKeys.forTurn(turn, apiKey)
+			}
+			if requiresUpstreamRejectionHTTP(turnKey) {
+				return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "Use HTTP with stream=true for this group; WebSocket is not supported", nil)
+			}
+			turnCtx, turnAt := h.gatewayService.WithOpenAITurnPricingContext(turnBillingCtx, apiKey.GroupID)
+			if _, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(turnCtx, account); vetoed {
+				reqLog.Info("openai.websocket_turn_profit_vetoed",
+					zap.Int("turn", turn),
+					zap.Int64("account_id", account.ID),
+					zap.String("reason", reason))
+				return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "account is no longer eligible for this connection, please reconnect", nil)
+			}
+			if smart {
+				// First-turn eligibility (including RPM) was already checked
+				// once before selection. A retry is also numbered as turn 1.
+				if turn > 1 {
+					if err := h.billingCacheService.CheckBillingEligibility(turnCtx, turnKey.User, turnKey, turnKey.Group, nil, service.QuotaPlatform(turnCtx, turnKey)); err != nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "billing check failed", err)
+					}
+				}
+				turnBillingAPIKeys.freeze(turn, turnKey, turnAt)
+			} else {
+				turnPricing.freeze(turnAt)
+			}
+			return nil
+		}
 		// Passthrough ingress does not invoke BeforeTurn for the first frame.
 		if err := checkSimpleModeTurnBilling(wsAttemptCtx); err != nil {
 			closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "billing check failed")
@@ -3954,12 +4023,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				// 则关闭整条连接，与推理强度 deny 一致。实际生效模型始终参与校验；
 				// 帧内重复 model 键/大小写变体/嵌套 session.model 额外逐一校验，
 				// 防止候选集非空时掩盖被轮换掉的禁用模型。
-				frameModelCandidates := requestmodel.FromBodyCandidates("", "application/json", payload)
-				candidates := append([]string{model}, frameModelCandidates...)
-				if blocked := blockedModelAllowlistCandidate(apiKey.Group, candidates); blocked != "" {
-					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
-					middleware2.MarkIngressRejected(c, middleware2.IngressRejectModelNotAllowed)
-					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("Model %q is not available for this group", blocked), nil)
+				turnKey := apiKey
+				if smart {
+					frame, err := h.checkSmartWSFrame(wsAttemptCtx, c, apiKey, turn, model, payload)
+					if err != nil {
+						return err
+					}
+					smartFrame, turnKey = frame, frame.key
+				} else if err := checkWSFrameAllowlist(c, turnKey, wsFrameModelCandidates(model, payload)); err != nil {
+					return err
 				}
 				// 后续 turn 同首帧：帧内有重复字段即关闭连接，避免计费/策略读到的
 				// 值与上游实际绑定的值分叉。
@@ -3967,7 +4039,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					middleware2.MarkIngressRejected(c, middleware2.IngressRejectConflictingRequestFields)
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("websocket request payload declares field %.64q more than once", field), nil)
 				}
-				if decision := h.checkSecurityAuditStage(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, model, payload, "subsequent_turn"); decision != nil && !decision.AllowNextStage {
+				if decision := h.checkSecurityAuditStage(c, reqLog, turnKey, subject, service.ContentModerationProtocolOpenAIResponses, model, payload, "subsequent_turn"); decision != nil && !decision.AllowNextStage {
 					writeSecurityAuditWSError(ctx, wsConn, decision)
 					return service.NewOpenAIWSClientCloseError(securityAuditWSCloseStatus(decision), securityAuditWSCloseReason(decision), nil)
 				}
@@ -4004,29 +4076,27 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				if cyberBlockedThisConn && !h.cyberPolicyLogOnly(c, apiKey) {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, cyberSessionBlockedClientMsg, nil)
 				}
-				// 长连接跨峰谷/倍率刷新防护：每个 turn 按当前时刻重装门并复核
-				// 当前账号，越线即要求客户端重连重选（连接绑定单一上游账号，
-				// 无法中途换号）。本 turn 的准入与计费共用同一 pricingAt。
-				turnBillingCtx := turnBillingAPIKeys.begin(wsAttemptCtx, h.apiKeyService, turn, apiKey)
-				if requiresUpstreamRejectionHTTP(turnBillingAPIKeys.forTurn(turn, apiKey)) {
-					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "Use HTTP with stream=true for this group; WebSocket is not supported", nil)
+				// Smart keys are admitted after the slot wait. The first
+				// frame was already admitted before entering the proxy.
+				if !smart {
+					if err := admitTurn(turn); err != nil {
+						return err
+					}
 				}
-				turnCtx, turnAt := h.gatewayService.WithOpenAITurnPricingContext(turnBillingCtx, apiKey.GroupID)
-				if _, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(turnCtx, account); vetoed {
-					reqLog.Info("openai.websocket_turn_profit_vetoed",
-						zap.Int("turn", turn),
-						zap.Int64("account_id", account.ID),
-						zap.String("reason", reason))
-					return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "account is no longer eligible for this connection, please reconnect", nil)
-				}
-				turnPricing.freeze(turnAt)
 				if turn == 1 {
 					return nil
 				}
 				// 防御式清理：避免异常路径下旧槽位覆盖导致泄漏。
 				releaseTurnSlots()
 				// 非首轮 turn 需要重新抢占并发槽位，避免长连接空闲占槽。
-				userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(ctx, subject, apiKey.ID)
+				turnSubject := subject
+				if smart {
+					if smartFrame.key == nil || smartFrame.turn != turn {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "missing selected group for turn", nil)
+					}
+					turnSubject.Concurrency = smartFrame.key.User.Concurrency
+				}
+				userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(ctx, turnSubject, apiKey.ID)
 				if err != nil {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusInternalError, "failed to acquire user concurrency slot", err)
 				}
@@ -4048,10 +4118,18 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				currentUserRelease = wrapReleaseOnDone(ctx, userReleaseFunc)
 				currentAccountRelease = wrapReleaseOnDone(ctx, accountReleaseFunc)
+				if smart {
+					return admitTurn(turn)
+				}
 				return checkSimpleModeTurnBilling(wsAttemptCtx)
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
 				turnStart := getTurnStart(turn)
+				// Capture key and pricing time together before releasing slots.
+				bill := turnBillingAPIKeys.snapshot(turn)
+				if bill.key == nil {
+					bill.key = apiKey
+				}
 				cyberBlockBody := takeCyberTurnBody(turn)
 				// 每次 attempt 都清 cyber mark；failover 链结束前保留 recorded guard，
 				// 避免同一逻辑 turn 换号后重复落风控。CyberBlocked 必须在 submit 前
@@ -4079,9 +4157,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				if turnUpstreamModel == "" {
 					turnUpstreamModel = turnRequestedModel
 				}
+				observeSmartSocketTurn(c, apiKey, turnRequestedModel, result, turnErr)
 				turnUsageFields := turnMapping.ToUsageFields(turnRequestedModel, turnUpstreamModel)
 				cyberMarked := service.GetOpsCyberPolicy(c) != nil
-				h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, turnRequestedModel, turnErr != nil, cyberBlockBody, turnUsageFields, requestPayloadHash)
+				policyKey := apiKey
+				if smart {
+					policyKey = bill.key
+				}
+				h.recordCyberPolicyIfMarked(c, policyKey, account, subscription, turnRequestedModel, turnErr != nil, cyberBlockBody, turnUsageFields, requestPayloadHash, bill.pricingAt)
 				cyberBlockedThisConn, cyberBlockPendingAfterFailover = advanceOpenAIWSCyberBlockState(
 					cyberBlockedThisConn,
 					cyberBlockPendingAfterFailover,
@@ -4126,15 +4209,16 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				upstreamEndpoint := resolveOpenAIUpstreamEndpoint(c, account, result)
 				quotaPlatform := service.QuotaPlatform(wsAttemptCtx, apiKey)
 				sessionID := service.ExtractClientSessionID(c)
-				turnRecordPricingAt := turnPricing.currentOr(turnStart)
-				turnBillingAPIKey := turnBillingAPIKeys.forTurn(turn, apiKey)
+				if bill.pricingAt.IsZero() {
+					bill.pricingAt = turnPricing.currentOr(turnStart)
+				}
 				cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 				nativeV2 := service.HasCompactionTriggerInInput(cyberBlockBody)
 				h.submitOpenAIUsageRecordTask(ctx, result, func(taskCtx context.Context) {
 					if err := h.gatewayService.RecordUsage(taskCtx, &service.OpenAIRecordUsageInput{
 						Result:             result,
-						APIKey:             turnBillingAPIKey,
-						User:               apiKey.User,
+						APIKey:             bill.key,
+						User:               bill.key.User,
 						Account:            account,
 						Subscription:       subscription,
 						InboundEndpoint:    inboundEndpoint,
@@ -4147,7 +4231,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						SessionID:          sessionID,
 						ChannelUsageFields: turnUsageFields,
 						NativeCompactionV2: nativeV2,
-						PricingAt:          turnRecordPricingAt,
+						PricingAt:          bill.pricingAt,
 						CyberBlocked:       cyberBlocked,
 					}); err != nil {
 						reqLog.Error("openai.websocket_record_usage_failed",
@@ -4173,7 +4257,22 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			// Each proxy attempt starts at turn 1, and wsFirstMessage may carry
 			// a failover continuation payload rather than the initial frame.
 			resetCyberTurnBodies(wsFirstMessage)
-			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+			// Passthrough skips both first-turn hooks. Recheck after slot waits
+			// and for every new attempt, including a retry numbered as turn 1.
+			var err error
+			if smart {
+				model := strings.TrimSpace(gjson.GetBytes(wsFirstMessage, "model").String())
+				if model == "" {
+					model = reqModel
+				}
+				smartFrame, err = h.checkSmartWSFrame(wsAttemptCtx, c, apiKey, 1, model, wsFirstMessage)
+				if err == nil {
+					err = admitTurn(1)
+				}
+			}
+			if err == nil {
+				err = h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+			}
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
 				return
@@ -5442,7 +5541,7 @@ func (h *OpenAIGatewayHandler) enqueueCyberSessionBlockedOpsEntry(c *gin.Context
 // 并在 forward 返回错误时写一条 tokens=0 用量行。标记由 gateway 服务层在透传 cyber 后设置；
 // 当前请求已发给用户，本方法只做事后记录，不影响响应。forwardErrored 为 true 时才写用量行，
 // 避免与正常 RecordUsage(forward 成功路径)重复。每请求至多记录一次。
-func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey *service.APIKey, account *service.Account, subscription *service.UserSubscription, model string, forwardErrored bool, cyberBlockBody []byte, channelFields service.ChannelUsageFields, requestPayloadHash string) {
+func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey *service.APIKey, account *service.Account, subscription *service.UserSubscription, model string, forwardErrored bool, cyberBlockBody []byte, channelFields service.ChannelUsageFields, requestPayloadHash string, turnPricingAt ...time.Time) {
 	mark := service.GetOpsCyberPolicy(c)
 	if mark == nil {
 		return
@@ -5506,6 +5605,9 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 	nativeCompactionV2 := service.IsOpenAINativeCompactionV2(c)
 	upstreamModel := strings.TrimSpace(c.GetString(service.OpsUpstreamModelKey))
 	pricingAt := service.RequestPricingAtFromContext(requestCtx)
+	if len(turnPricingAt) > 0 && !turnPricingAt[0].IsZero() {
+		pricingAt = turnPricingAt[0]
+	}
 	apiKeyPrefix := ""
 	if apiKey != nil {
 		apiKeyPrefix = keyPrefix(apiKey.Key, 8)

@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/app'
 import type { ApiKey, Group } from '@/types'
 import type { KeyEditor } from './keyForm'
 import { keyRequestSpeed } from './keyGroups'
+import { isSmartRouting } from './keyRouting'
 
 type Confirmation = { action: 'delete' | 'resetQuota' | 'resetRate'; key: ApiKey }
 
@@ -49,6 +50,7 @@ export function useKeyActions(
 
   async function changeGroup(key: ApiKey, group: Group) {
     if (key.group_id === group.id || busyIds.has(key.id)) return
+    if (isSmartRouting(key)) return edit(key)
     if (keyRequestSpeed(key, groups.value) || group.request_speed_selection_enabled) {
       edit(key, group.id)
       return

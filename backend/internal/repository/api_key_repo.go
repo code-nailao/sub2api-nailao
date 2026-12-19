@@ -37,22 +37,28 @@ func newAPIKeyRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *apiKeyR
 	return &apiKeyRepository{client: client, sql: sqlq}
 }
 
-func (r *apiKeyRepository) activeQuery() *dbent.APIKeyQuery {
+func (r *apiKeyRepository) activeQuery(ctx context.Context) *dbent.APIKeyQuery {
 	// 默认过滤已软删除记录，避免删除后仍被查询到。
-	return r.client.APIKey.Query().Where(apikey.DeletedAtIsNil())
+	return clientFromContext(ctx, r.client).APIKey.Query().Where(apikey.DeletedAtIsNil())
 }
 
 func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) error {
-	if key.GroupID == nil && key.RequestSpeedTier == nil {
+	if key.GroupID == nil && key.RequestSpeedTier == nil && len(key.RouteGroupIDs) == 0 {
 		return r.createAPIKeyRecord(ctx, clientFromContext(ctx, r.client), key)
 	}
-	return r.withRequestSpeedTx(ctx, func(txCtx context.Context, client *dbent.Client) error {
+	return r.withAPIKeyWrite(ctx, key, func(txCtx context.Context, client *dbent.Client, key *service.APIKey) error {
+		if err := lockAPIKeyRoutes(txCtx, client, key); err != nil {
+			return err
+		}
 		tier, err := resolveKeyRequestSpeedForWrite(txCtx, client, key.GroupID, key.RequestSpeedTier, key.RequestSpeedTier == nil)
 		if err != nil {
 			return err
 		}
 		key.RequestSpeedTier = tier
-		return r.createAPIKeyRecord(txCtx, client, key)
+		if err := r.createAPIKeyRecord(txCtx, client, key); err != nil {
+			return err
+		}
+		return insertAPIKeyRoutes(txCtx, client, key)
 	})
 }
 
@@ -95,10 +101,16 @@ func (r *apiKeyRepository) createAPIKeyRecord(ctx context.Context, client *dbent
 	return translatePersistenceError(err, nil, service.ErrAPIKeyExists)
 }
 
+func withAPIKeyAllowedGroups(q *dbent.UserQuery) {
+	q.WithAllowedGroups(func(gq *dbent.GroupQuery) {
+		gq.Select(group.FieldID)
+	})
+}
+
 func (r *apiKeyRepository) GetByID(ctx context.Context, id int64) (*service.APIKey, error) {
-	m, err := r.activeQuery().
-		Where(apikey.IDEQ(id)).
-		WithUser().
+	m, err := r.activeQuery(ctx).
+		Where(apikey.IDEQ(id), selectAPIKeyRoutes).
+		WithUser(withAPIKeyAllowedGroups).
 		WithGroup().
 		Only(ctx)
 	if err != nil {
@@ -107,7 +119,7 @@ func (r *apiKeyRepository) GetByID(ctx context.Context, id int64) (*service.APIK
 		}
 		return nil, err
 	}
-	return apiKeyEntityToService(m), nil
+	return apiKeyWithRoutes(m)
 }
 
 // GetKeyAndOwnerID 根据 API Key ID 获取其 key 与所有者（用户）ID。
@@ -116,7 +128,7 @@ func (r *apiKeyRepository) GetByID(ctx context.Context, id int64) (*service.APIK
 //   - 不加载完整的 API Key 实体及其关联数据（User、Group 等）
 //   - 适用于删除等只需 key 与用户 ID 的场景
 func (r *apiKeyRepository) GetKeyAndOwnerID(ctx context.Context, id int64) (string, int64, error) {
-	m, err := r.activeQuery().
+	m, err := r.activeQuery(ctx).
 		Where(apikey.IDEQ(id)).
 		Select(apikey.FieldKey, apikey.FieldUserID).
 		Only(ctx)
@@ -130,13 +142,9 @@ func (r *apiKeyRepository) GetKeyAndOwnerID(ctx context.Context, id int64) (stri
 }
 
 func (r *apiKeyRepository) GetByKey(ctx context.Context, key string) (*service.APIKey, error) {
-	m, err := r.activeQuery().
-		Where(apikey.KeyEQ(key)).
-		WithUser(func(q *dbent.UserQuery) {
-			q.WithAllowedGroups(func(gq *dbent.GroupQuery) {
-				gq.Select(group.FieldID)
-			})
-		}).
+	m, err := r.activeQuery(ctx).
+		Where(apikey.KeyEQ(key), selectAPIKeyRoutes).
+		WithUser(withAPIKeyAllowedGroups).
 		WithGroup().
 		Only(ctx)
 	if err != nil {
@@ -145,12 +153,12 @@ func (r *apiKeyRepository) GetByKey(ctx context.Context, key string) (*service.A
 		}
 		return nil, err
 	}
-	return apiKeyEntityToService(m), nil
+	return apiKeyWithRoutes(m)
 }
 
 func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*service.APIKey, error) {
-	m, err := r.activeQuery().
-		Where(apikey.KeyEQ(key)).
+	m, err := r.activeQuery(ctx).
+		Where(apikey.KeyEQ(key), selectAPIKeyRoutes).
 		Select(
 			apikey.FieldID,
 			apikey.FieldUserID,
@@ -189,9 +197,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				user.FieldLastActiveAt,
 				user.FieldRpmLimit,
 			)
-			q.WithAllowedGroups(func(gq *dbent.GroupQuery) {
-				gq.Select(group.FieldID)
-			})
+			withAPIKeyAllowedGroups(q)
 		}).
 		WithGroup(func(q *dbent.GroupQuery) {
 			q.Select(
@@ -274,7 +280,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		}
 		return nil, err
 	}
-	return apiKeyEntityToService(m), nil
+	return apiKeyWithRoutes(m)
 }
 
 // RenameIfNameMatches 把原名称、所有者及分组条件放进同一 UPDATE，避开检查后的竞态。
@@ -289,50 +295,62 @@ func (r *apiKeyRepository) RenameIfNameMatches(ctx context.Context, id, userID, 
 }
 
 func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fields service.APIKeyUpdateFields) error {
-	if !fields.GroupID && !fields.RequestSpeedTier {
+	if !fields.GroupID && !fields.RequestSpeedTier && !fields.RouteGroupIDs {
 		return r.updateAPIKeyRecord(ctx, key, fields)
 	}
-	return r.withRequestSpeedTx(ctx, func(txCtx context.Context, client *dbent.Client) error {
-		// Every relevant write takes the target group lock before the key lock,
-		// matching group disable's group-before-keys ordering.
+	return r.withAPIKeyWrite(ctx, key, func(txCtx context.Context, client *dbent.Client, key *service.APIKey) error {
+		// Group locks precede the key lock, as in group disable and delete.
+		if fields.RouteGroupIDs {
+			if err := lockAPIKeyRoutes(txCtx, client, key); err != nil {
+				return err
+			}
+		}
 		groupConfig, err := loadKeyRequestSpeedGroup(txCtx, client, key.GroupID)
 		if err != nil {
 			return err
 		}
-		rows, err := client.QueryContext(txCtx, "SELECT group_id FROM api_keys WHERE id=$1 AND deleted_at IS NULL"+rowLockClause(client, "FOR UPDATE"), key.ID)
-		if err != nil {
-			return err
-		}
 		var existing sql.NullInt64
-		if !rows.Next() {
-			_ = rows.Close()
+		var ownerID int64
+		err = scanSingleRow(txCtx, client, "SELECT group_id, user_id FROM api_keys WHERE id=$1 AND deleted_at IS NULL"+rowLockClause(client, "FOR UPDATE"),
+			[]any{key.ID}, &existing, &ownerID)
+		if errors.Is(err, sql.ErrNoRows) {
 			return service.ErrAPIKeyNotFound
 		}
-		err = rows.Scan(&existing)
-		closeErr := rows.Close()
 		if err != nil {
 			return err
 		}
-		if closeErr != nil {
-			return closeErr
+		if fields.RouteGroupIDs && key.UserID != ownerID {
+			return service.ErrGroupNotAllowed
 		}
 		if fields.CheckExpectedGroupID && !nullableGroupIDEqual(existing, fields.ExpectedGroupID) {
 			return service.ErrRequestSpeedConflict
 		}
+		if !fields.GroupID && !nullableGroupIDEqual(existing, key.GroupID) {
+			return service.ErrRequestSpeedConflict
+		}
 		changedGroup := fields.GroupID && !nullableGroupIDEqual(existing, key.GroupID)
-		if !changedGroup && !fields.RequestSpeedTier {
-			return r.updateAPIKeyRecord(txCtx, key, fields)
+		if changedGroup || fields.RequestSpeedTier {
+			if changedGroup && !fields.RequestSpeedTier {
+				key.RequestSpeedTier = nil
+			}
+			tier, err := validateKeyRequestSpeedForWrite(txCtx, client, groupConfig, key.RequestSpeedTier, fields.ResolveRequestSpeedDefault || (changedGroup && !fields.RequestSpeedTier))
+			if err != nil {
+				return err
+			}
+			key.RequestSpeedTier = tier
+			fields.RequestSpeedTier = true
 		}
-		if changedGroup && !fields.RequestSpeedTier {
-			key.RequestSpeedTier = nil
-		}
-		tier, err := validateKeyRequestSpeedForWrite(txCtx, client, groupConfig, key.RequestSpeedTier, fields.ResolveRequestSpeedDefault || (changedGroup && !fields.RequestSpeedTier))
-		if err != nil {
+		if err := r.updateAPIKeyRecord(txCtx, key, fields); err != nil {
 			return err
 		}
-		key.RequestSpeedTier = tier
-		fields.RequestSpeedTier = true
-		return r.updateAPIKeyRecord(txCtx, key, fields)
+		if !changedGroup && !fields.RouteGroupIDs {
+			return nil
+		}
+		if !fields.RouteGroupIDs {
+			// Legacy/admin rebinds do not authorize the old candidates.
+			key.RouteGroupIDs = nil
+		}
+		return replaceAPIKeyRoutes(txCtx, client, key, changedGroup)
 	})
 }
 
@@ -452,95 +470,39 @@ func (r *apiKeyRepository) updateAPIKeyRecord(ctx context.Context, key *service.
 }
 
 func (r *apiKeyRepository) Delete(ctx context.Context, id int64) error {
-	// 存在唯一键约束 生成tombstone key 用来释放原key，长度远小于 128，满足 schema 限制
 	tombstoneKey := fmt.Sprintf("__deleted__%d__%d", id, time.Now().UnixNano())
-	// 显式软删除：避免依赖 Hook 行为，确保 deleted_at 一定被设置。
-	affected, err := r.client.APIKey.Update().
-		Where(apikey.IDEQ(id), apikey.DeletedAtIsNil()).
-		SetKey(tombstoneKey).
-		SetDeletedAt(time.Now()).
-		Save(ctx)
-	if err != nil {
-		if dbent.IsNotFound(err) {
-			return service.ErrAPIKeyNotFound
-		}
-		return err
-	}
-	if affected == 0 {
-		exists, err := r.client.APIKey.Query().
-			Where(apikey.IDEQ(id)).
-			Exist(mixins.SkipSoftDelete(ctx))
+	return r.withAPIKeyTx(ctx, func(txCtx context.Context, client *dbent.Client) error {
+		// Soft deletion does not fire the route table's ON DELETE CASCADE.
+		affected, err := client.APIKey.Update().
+			Where(apikey.IDEQ(id), apikey.DeletedAtIsNil()).
+			SetKey(tombstoneKey).
+			SetDeletedAt(time.Now()).
+			Save(txCtx)
 		if err != nil {
-			return err
+			return translatePersistenceError(err, service.ErrAPIKeyNotFound, nil)
 		}
-		if exists {
-			return nil
+		if affected == 0 {
+			exists, err := client.APIKey.Query().Where(apikey.IDEQ(id)).Exist(mixins.SkipSoftDelete(txCtx))
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return service.ErrAPIKeyNotFound
+			}
 		}
-		return service.ErrAPIKeyNotFound
-	}
-	return nil
+		return deleteAPIKeyRoutes(txCtx, client, id)
+	})
 }
 
 // DeleteWithAudit keeps the legacy method name for rolling-upgrade compatibility.
 // It atomically tombstones and soft-deletes the key without retaining credential
 // material. Tombstoning releases the unique key value for safe reuse.
 func (r *apiKeyRepository) DeleteWithAudit(ctx context.Context, id int64) error {
-	tombstoneKey := fmt.Sprintf("__deleted__%d__%d", id, time.Now().UnixNano())
-
-	if existingTx := dbent.TxFromContext(ctx); existingTx != nil {
-		return r.deleteWithTombstone(ctx, existingTx.Client(), id, tombstoneKey)
-	}
-
-	tx, err := r.client.Tx(ctx)
-	if err != nil && !errors.Is(err, dbent.ErrTxStarted) {
-		return err
-	}
-	exec := r.client
-	if err == nil {
-		defer func() { _ = tx.Rollback() }()
-		exec = tx.Client()
-	}
-
-	if err := r.deleteWithTombstone(ctx, exec, id, tombstoneKey); err != nil {
-		return err
-	}
-
-	if tx != nil {
-		return tx.Commit()
-	}
-	return nil
+	return r.Delete(ctx, id)
 }
 
-func (r *apiKeyRepository) deleteWithTombstone(ctx context.Context, exec *dbent.Client, id int64, tombstoneKey string) error {
-	res, err := exec.ExecContext(ctx, `
-		UPDATE api_keys
-		SET key = $1, deleted_at = NOW(), updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL`, tombstoneKey, id)
-	if err != nil {
-		return err
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		// 并发/重复删除:记录已存在(已软删)则幂等返回 nil(defer 回滚空事务),否则 NotFound。
-		exists, existErr := r.client.APIKey.Query().
-			Where(apikey.IDEQ(id)).
-			Exist(mixins.SkipSoftDelete(ctx))
-		if existErr != nil {
-			return existErr
-		}
-		if exists {
-			return nil
-		}
-		return service.ErrAPIKeyNotFound
-	}
-	return nil
-}
-
-func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service.APIKeyListFilters) *dbent.APIKeyQuery {
-	q := r.activeQuery().Where(apikey.UserIDEQ(userID))
+func (r *apiKeyRepository) apiKeyListByUserIDQuery(ctx context.Context, userID int64, filters service.APIKeyListFilters) *dbent.APIKeyQuery {
+	q := r.activeQuery(ctx).Where(apikey.UserIDEQ(userID))
 
 	if filters.Search != "" {
 		q = q.Where(apikey.Or(
@@ -555,7 +517,7 @@ func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service
 		if *filters.GroupID == 0 {
 			q = q.Where(apikey.GroupIDIsNil())
 		} else {
-			q = q.Where(apikey.GroupIDEQ(*filters.GroupID))
+			q = q.Where(apiKeyInGroup(*filters.GroupID))
 		}
 	}
 
@@ -563,14 +525,14 @@ func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service
 }
 
 func (r *apiKeyRepository) ListByUserID(ctx context.Context, userID int64, params pagination.PaginationParams, filters service.APIKeyListFilters) ([]service.APIKey, *pagination.PaginationResult, error) {
-	q := r.apiKeyListByUserIDQuery(userID, filters)
+	q := r.apiKeyListByUserIDQuery(ctx, userID, filters)
 
 	total, err := q.Count(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	keysQuery := q.
+	keysQuery := q.Where(selectAPIKeyRoutes).
 		WithGroup().
 		Offset(params.Offset()).
 		Limit(params.Limit())
@@ -583,9 +545,9 @@ func (r *apiKeyRepository) ListByUserID(ctx context.Context, userID int64, param
 		return nil, nil, err
 	}
 
-	outKeys := make([]service.APIKey, 0, len(keys))
-	for i := range keys {
-		outKeys = append(outKeys, *apiKeyEntityToService(keys[i]))
+	outKeys, err := apiKeysWithRoutes(keys)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := r.attachLastUsedIPs(ctx, outKeys); err != nil {
 		return nil, nil, err
@@ -595,7 +557,8 @@ func (r *apiKeyRepository) ListByUserID(ctx context.Context, userID int64, param
 }
 
 func (r *apiKeyRepository) ListAllByUserID(ctx context.Context, userID int64, filters service.APIKeyListFilters) ([]service.APIKey, error) {
-	keys, err := r.apiKeyListByUserIDQuery(userID, filters).
+	keys, err := r.apiKeyListByUserIDQuery(ctx, userID, filters).
+		Where(selectAPIKeyRoutes).
 		WithGroup().
 		Order(dbent.Asc(apikey.FieldID)).
 		All(ctx)
@@ -603,9 +566,9 @@ func (r *apiKeyRepository) ListAllByUserID(ctx context.Context, userID int64, fi
 		return nil, err
 	}
 
-	outKeys := make([]service.APIKey, 0, len(keys))
-	for i := range keys {
-		outKeys = append(outKeys, *apiKeyEntityToService(keys[i]))
+	outKeys, err := apiKeysWithRoutes(keys)
+	if err != nil {
+		return nil, err
 	}
 	if err := r.attachLastUsedIPs(ctx, outKeys); err != nil {
 		return nil, err
@@ -641,7 +604,11 @@ func (r *apiKeyRepository) latestUsageLogIPs(ctx context.Context, apiKeyIDs []in
 	}
 
 	query, args := latestUsageLogIPsQuery(apiKeyIDs, r.client.Driver().Dialect())
-	rows, err := r.sql.QueryContext(ctx, query, args...)
+	exec := r.sql
+	if tx := dbent.TxFromContext(ctx); tx != nil {
+		exec = tx
+	}
+	rows, err := exec.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -717,24 +684,24 @@ func (r *apiKeyRepository) VerifyOwnership(ctx context.Context, userID int64, ap
 }
 
 func (r *apiKeyRepository) CountByUserID(ctx context.Context, userID int64) (int64, error) {
-	count, err := r.activeQuery().Where(apikey.UserIDEQ(userID)).Count(ctx)
+	count, err := r.activeQuery(ctx).Where(apikey.UserIDEQ(userID)).Count(ctx)
 	return int64(count), err
 }
 
 func (r *apiKeyRepository) ExistsByKey(ctx context.Context, key string) (bool, error) {
-	count, err := r.activeQuery().Where(apikey.KeyEQ(key)).Count(ctx)
+	count, err := r.activeQuery(ctx).Where(apikey.KeyEQ(key)).Count(ctx)
 	return count > 0, err
 }
 
 func (r *apiKeyRepository) ListByGroupID(ctx context.Context, groupID int64, params pagination.PaginationParams) ([]service.APIKey, *pagination.PaginationResult, error) {
-	q := r.activeQuery().Where(apikey.GroupIDEQ(groupID))
+	q := r.activeQuery(ctx).Where(apiKeyInGroup(groupID))
 
 	total, err := q.Count(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	keysQuery := q.
+	keysQuery := q.Where(selectAPIKeyRoutes).
 		WithUser().
 		Offset(params.Offset()).
 		Limit(params.Limit())
@@ -747,11 +714,10 @@ func (r *apiKeyRepository) ListByGroupID(ctx context.Context, groupID int64, par
 		return nil, nil, err
 	}
 
-	outKeys := make([]service.APIKey, 0, len(keys))
-	for i := range keys {
-		outKeys = append(outKeys, *apiKeyEntityToService(keys[i]))
+	outKeys, err := apiKeysWithRoutes(keys)
+	if err != nil {
+		return nil, nil, err
 	}
-
 	return outKeys, paginationResultFromTotal(int64(total), params), nil
 }
 
@@ -804,7 +770,7 @@ func apiKeyListOrder(params pagination.PaginationParams) []func(*entsql.Selector
 
 // SearchAPIKeys searches API keys by user ID and/or keyword (name)
 func (r *apiKeyRepository) SearchAPIKeys(ctx context.Context, userID int64, keyword string, limit int) ([]service.APIKey, error) {
-	q := r.activeQuery()
+	q := r.activeQuery(ctx).Where(selectAPIKeyRoutes)
 	if userID > 0 {
 		q = q.Where(apikey.UserIDEQ(userID))
 	}
@@ -818,51 +784,27 @@ func (r *apiKeyRepository) SearchAPIKeys(ctx context.Context, userID int64, keyw
 		return nil, err
 	}
 
-	outKeys := make([]service.APIKey, 0, len(keys))
-	for i := range keys {
-		outKeys = append(outKeys, *apiKeyEntityToService(keys[i]))
-	}
-	return outKeys, nil
+	return apiKeysWithRoutes(keys)
 }
 
-// ClearGroupIDByGroupID 将指定分组的所有 API Key 的 group_id 设为 nil
+// ClearGroupIDByGroupID unbinds primary keys and removes the group from other routes.
 func (r *apiKeyRepository) ClearGroupIDByGroupID(ctx context.Context, groupID int64) (int64, error) {
-	n, err := r.client.APIKey.Update().
-		Where(apikey.GroupIDEQ(groupID), apikey.DeletedAtIsNil()).
-		ClearGroupID().
-		ClearRequestSpeedTier().
-		Save(ctx)
-	return int64(n), err
+	return r.rebindAPIKeyGroup(ctx, nil, groupID, nil)
 }
 
-// UpdateGroupIDByUserAndGroup 将用户下绑定 oldGroupID 的所有 Key 迁移到 newGroupID
+// UpdateGroupIDByUserAndGroup migrates the user's primary bindings and retires the old candidate.
 func (r *apiKeyRepository) UpdateGroupIDByUserAndGroup(ctx context.Context, userID, oldGroupID, newGroupID int64) (int64, error) {
-	var migrated int
-	err := r.withRequestSpeedTx(ctx, func(txCtx context.Context, client *dbent.Client) error {
-		tier, err := resolveKeyRequestSpeedForWrite(txCtx, client, &newGroupID, nil, true)
-		if err != nil {
-			return err
-		}
-		update := client.APIKey.Update().Where(apikey.UserIDEQ(userID), apikey.GroupIDEQ(oldGroupID), apikey.DeletedAtIsNil()).SetGroupID(newGroupID)
-		if tier == nil {
-			update.ClearRequestSpeedTier()
-		} else {
-			update.SetRequestSpeedTier(*tier)
-		}
-		migrated, err = update.Save(txCtx)
-		return err
-	})
-	return int64(migrated), err
+	return r.rebindAPIKeyGroup(ctx, &userID, oldGroupID, &newGroupID)
 }
 
 // CountByGroupID 获取分组的 API Key 数量
 func (r *apiKeyRepository) CountByGroupID(ctx context.Context, groupID int64) (int64, error) {
-	count, err := r.activeQuery().Where(apikey.GroupIDEQ(groupID)).Count(ctx)
+	count, err := r.activeQuery(ctx).Where(apiKeyInGroup(groupID)).Count(ctx)
 	return int64(count), err
 }
 
 func (r *apiKeyRepository) ListKeysByUserID(ctx context.Context, userID int64) ([]string, error) {
-	keys, err := r.activeQuery().
+	keys, err := r.activeQuery(ctx).
 		Where(apikey.UserIDEQ(userID)).
 		Select(apikey.FieldKey).
 		Strings(ctx)
@@ -873,8 +815,8 @@ func (r *apiKeyRepository) ListKeysByUserID(ctx context.Context, userID int64) (
 }
 
 func (r *apiKeyRepository) ListKeysByGroupID(ctx context.Context, groupID int64) ([]string, error) {
-	keys, err := r.activeQuery().
-		Where(apikey.GroupIDEQ(groupID)).
+	keys, err := r.activeQuery(ctx).
+		Where(apiKeyForGroupInvalidation(groupID)).
 		Select(apikey.FieldKey).
 		Strings(ctx)
 	if err != nil {

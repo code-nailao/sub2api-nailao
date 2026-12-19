@@ -680,7 +680,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	currentAPIKey := apiKey
 	currentSubscription := subscription
 	var fallbackGroupID *int64
-	if apiKey.Group != nil {
+	// A smart key already chose its authorized billing group. Never replay a
+	// submitted message through the legacy group-level prompt fallback.
+	if apiKey.Group != nil && apiKey.SmartRoutePrimaryID == 0 {
 		fallbackGroupID = apiKey.Group.FallbackGroupIDOnInvalidRequest
 	}
 	fallbackUsed := false
@@ -1470,6 +1472,9 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	}
 	if forcedPlatform, ok := middleware2.GetForcePlatformFromContext(c); ok && strings.TrimSpace(forcedPlatform) != "" {
 		platform = forcedPlatform
+	} else if groups := smartModelGroups(c); groups != nil {
+		smartRouteModels(c, h, groups)
+		return
 	}
 
 	if platform == service.PlatformOpenAI && apiKey != nil && apiKey.Group != nil &&

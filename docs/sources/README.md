@@ -15,6 +15,7 @@
 - [DEEPSEEK-TOOLS.md](DEEPSEEK-TOOLS.md)：对话内联网、独立工具接口与下游接入。
 - [DEPLOY.md](DEPLOY.md)：固定 A/B 槽位发布、唯一后台交接、自动守护与回滚。
 - [EXTENSIONS.md](EXTENSIONS.md)：从旧私有分支迁移时的保留与退出范围。
+- [KEY-SMART-ROUTING.md](KEY-SMART-ROUTING.md) 介绍密钥候选、评分、会话保持、计价与回退。
 - [MODEL-PLAZA-PRICING.md](MODEL-PLAZA-PRICING.md)：独立币种参考价、管理员维护和完整价格下载。
 - [MEDIA-ENGINE.md](MEDIA-ENGINE.md)：媒体引擎持久图片任务的状态机、资金边界与运行配置。
 - [CLAUDE-OPENAI-CACHE.md](CLAUDE-OPENAI-CACHE.md)：按 Anthropic 分组启用两种 OpenAI 入口的提示前缀缓存、显式断点与用量核对。
