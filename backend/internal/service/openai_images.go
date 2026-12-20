@@ -613,8 +613,11 @@ func applyOpenAIImagesDefaults(req *OpenAIImagesRequest) {
 		req.Model = strings.TrimSpace(req.Model)
 		return
 	}
-	req.Model = "gpt-image-2"
+	req.Model = DefaultOpenAIImagesModel()
 }
+
+// DefaultOpenAIImagesModel keeps route preselection and the image parser aligned.
+func DefaultOpenAIImagesModel() string { return "gpt-image-2" }
 
 func isOpenAIImageGenerationModel(model string) bool {
 	return IsGPTImageGenerationModel(model) || isGrokImageGenerationModel(model)

@@ -142,6 +142,7 @@ export default {
     creating: 'Creating...',
     updating: 'Updating...',
     viewUsageTip: 'View usage records for this user',
+    spendAllAvailable: 'Includes today and all available historical usage costs.',
     spendCoverage: 'Cumulative actual spend covers {days} published days from {start} to {end} ({zone}). Today and days without a summary are excluded.',
     spendUnavailable: 'Cumulative actual spend is unavailable until daily summaries are published.',
     spendLoadFailed: 'Could not load cumulative actual spend',

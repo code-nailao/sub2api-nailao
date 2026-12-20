@@ -18,6 +18,8 @@ type ReasoningEffortMapping = domain.ReasoningEffortMapping
 type DeepSeekToolsConfig = domain.DeepSeekToolsConfig
 
 type Group struct {
+	// Present only on the isolated smart-key candidate, never on a group cache entry.
+	smartRoutePrice *smartRoutePrice
 	// DisableNonStreaming rejects non-streaming text generation for this group.
 	DisableNonStreaming          bool
 	RequestSpeedSelectionEnabled bool

@@ -38,7 +38,7 @@ func TestPrepareOpenAIInputTokensCountRequestIgnoresOutputEffort(t *testing.T) {
 	} {
 		t.Run(preference, func(t *testing.T) {
 			body := []byte(`{"model":"gpt-6.1-sol","messages":[{"role":"user","content":"hello"}],` + preference + `}`)
-			prepared, err := prepareOpenAIInputTokensCountRequest(body, account, "")
+			prepared, err := prepareOpenAIInputTokensCountRequest(t.Context(), body, account, "")
 			require.NoError(t, err)
 			encoded, err := json.Marshal(prepared.Request)
 			require.NoError(t, err)
@@ -127,7 +127,7 @@ func TestOpenAIGatewayService_ForwardCountTokensAsAnthropic_OAuthFallsBackWhenPl
 		Schedulable: true,
 	}
 
-	prepared, err := prepareOpenAIInputTokensCountRequest(body, account, "gpt-5.4")
+	prepared, err := prepareOpenAIInputTokensCountRequest(t.Context(), body, account, "gpt-5.4")
 	require.NoError(t, err)
 	expectedEstimate, err := estimateOpenAIInputTokens(prepared.Request)
 	require.NoError(t, err)
@@ -366,7 +366,7 @@ func TestEstimateOpenAIInputTokens_CompareWithOpenAIAPI(t *testing.T) {
 	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			prepared, err := prepareOpenAIInputTokensCountRequest(tc.anthropicBody, account, tc.defaultOpenAIModel)
+			prepared, err := prepareOpenAIInputTokensCountRequest(t.Context(), tc.anthropicBody, account, tc.defaultOpenAIModel)
 			require.NoError(t, err)
 
 			estimated, err := estimateOpenAIInputTokens(prepared.Request)

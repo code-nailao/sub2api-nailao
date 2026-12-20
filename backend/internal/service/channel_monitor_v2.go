@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -773,6 +774,9 @@ func normalizeChannelMonitorV2Config(cfg *ChannelMonitorV2Config) error {
 	}
 	cfg.IgnoredErrorCategories = normalizeChannelMonitorV2IgnoredCategories(cfg.IgnoredErrorCategories)
 	cfg.HealthThresholds = NormalizeChannelMonitorV2HealthThresholds(cfg.HealthThresholds)
+	// Config copies share the platform array. Detach it before editing and
+	// sorting entries. normalizeStringSet builds a fresh model slice below.
+	cfg.Platforms = slices.Clone(cfg.Platforms)
 	seen := make(map[string]struct{}, len(cfg.Platforms))
 	for i := range cfg.Platforms {
 		p := &cfg.Platforms[i]

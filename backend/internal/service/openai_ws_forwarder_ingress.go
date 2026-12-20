@@ -201,6 +201,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		imageInputSize           string
 		payloadBytes             int
 		requestedReasoningEffort *string
+		astraEffort              *string
 		requestedServiceTier     string
 	}
 	ingressSessionOriginalModel := ""
@@ -279,7 +280,6 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			)
 		}
 		requestedServiceTier := gjson.GetBytes(trimmed, "service_tier").String()
-		requestedReasoningEffort := CanonicalRequestedReasoningEffort(normalized, strings.TrimSpace(values[1].String()))
 		if next, policyErr := applyOpenAIWSReasoningEffortPolicy(normalized, hooks); policyErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 		} else {
@@ -452,7 +452,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if turn == 1 && astraPersistentRetryMismatch(c, account, upstreamModel) {
 			return openAIWSClientPayload{}, astraPersistentFailure(NextAccountRetry)
 		}
-		if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(normalized, upstreamModel, hooks); policyErr != nil {
+		requestedReasoningEffort := CanonicalRequestedReasoningEffort(trimmed, upstreamModel, originalModel)
+		if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(normalized, upstreamModel, hooks, originalModel); policyErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 		} else {
 			normalized = next
@@ -540,11 +541,16 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 
 		// Scope this turn before recovery or the HTTP bridge can add history.
 		mode := sourcesSkipResponseID
-		if account.IsOpenAI() && sourcesVerifyAstraStreamID(upstreamModel, normalized) {
+		var astraEffort *string
+		if account.IsOpenAI() && openai.GPT63ModelID(upstreamModel) != "" {
+			astraEffort = extractOpenAIReasoningEffortFromBody(normalized, upstreamModel, originalModel)
+		}
+		if sourcesAstraPersistentTurn(account, upstreamModel, astraEffort) {
 			mode = sourcesResponseRequestMode(c, trimmed)
 		}
 		return openAIWSClientPayload{
 			responseMode:             mode,
+			astraEffort:              astraEffort,
 			payloadRaw:               normalized,
 			accountIdentitySourceRaw: accountIdentitySourceRaw,
 			rawForHash:               trimmed,
@@ -898,8 +904,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				reserve:  history.reserve,
 				disabled: !cacheTurn,
 			}
+			bridgeCtx := context.WithValue(ctx, sourcesResponseModeKey{}, currentBridgePayload.responseMode)
+			bridgeCtx = context.WithValue(bridgeCtx, sourcesAstraHTTPStreamKey{}, optionalStringValue(currentBridgePayload.astraEffort) == sourcesPersistentEffort)
 			result, bridgeErr := s.proxyOpenAIWSHTTPBridgeTurn(
-				context.WithValue(ctx, sourcesResponseModeKey{}, currentBridgePayload.responseMode),
+				bridgeCtx,
 				c,
 				account,
 				token,
@@ -920,6 +928,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if result != nil {
 				// The HTTP payload can contain a policy rewrite or replayed configuration from an earlier turn.
 				result.RequestedReasoningEffort = currentBridgePayload.requestedReasoningEffort
+				if account.IsOpenAI() && openai.GPT63ModelID(result.UpstreamModel) != "" {
+					result.ReasoningEffort = currentBridgePayload.astraEffort
+				}
 				if openAIForcedStandardGroup(ctx, account) != nil {
 					result.RequestedServiceTier = &currentBridgePayload.requestedServiceTier
 				}
@@ -1187,7 +1198,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	var rejectedFieldRetryState *openAIResponsesRejectedFieldRetryState
-	sendAndRelay := func(responseMode sourcesResponseMode, turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string, requestedServiceTier string, allowPrevResponseRecovery bool) (*OpenAIForwardResult, error) {
+	sendAndRelay := func(responseMode sourcesResponseMode, astraEffort *string, turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string, requestedServiceTier string, allowPrevResponseRecovery bool) (*OpenAIForwardResult, error) {
 		if blocked := s.validateFixedRequestSpeedAccount(ctx, account, gjson.GetBytes(payload, "model").String()); blocked != nil {
 			return nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, blocked.Message, blocked)
 		}
@@ -1210,7 +1221,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamPayload = listPayload
 			}
 		}
+		persistent := optionalStringValue(astraEffort) == sourcesPersistentEffort
 		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
+			if persistent {
+				return nil, fmt.Errorf("write persistent websocket request: %w", err)
+			}
 			return nil, wrapOpenAIWSIngressTurnError(
 				"write_upstream",
 				fmt.Errorf("write upstream websocket request: %w", err),
@@ -1258,10 +1273,20 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 		var turnID sourcesResponsesWSID
 		turnID.stream.mode = sourcesWSResponseMode(mappedModel, upstreamPayload, responseMode)
+		readCtx, readTimeout := ctx, s.openAIWSReadTimeout()
+		if persistent {
+			var cancel context.CancelFunc
+			readCtx, cancel = sourcesAstraWaitContext(ctx, turnStart)
+			defer cancel()
+			readTimeout = 0 // the absolute turn deadline applies across all frames
+		}
 		for {
-			upstreamMessage, readErr := lease.ReadMessageWithContextTimeout(ctx, s.openAIWSReadTimeout())
+			upstreamMessage, readErr := lease.ReadMessageWithContextTimeout(readCtx, readTimeout)
 			if readErr != nil {
 				lease.MarkBroken()
+				if persistent {
+					return nil, fmt.Errorf("read persistent websocket response: %w", readErr)
+				}
 				return nil, wrapOpenAIWSIngressTurnError(
 					"read_upstream",
 					fmt.Errorf("read upstream websocket event: %w", readErr),
@@ -1454,6 +1479,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				if err := writeClientMessage(clientMessage); err != nil {
 					if isOpenAIWSClientDisconnectError(err) {
 						clientDisconnected = true
+						if persistent {
+							// Preserve a bounded window for final usage after disconnect.
+							var stopDrain context.CancelFunc
+							readCtx, stopDrain = context.WithTimeout(readCtx, s.openAIWSReadTimeout())
+							defer stopDrain()
+						}
 						closeStatus, closeReason := summarizeOpenAIWSReadCloseError(err)
 						logOpenAIWSModeInfo(
 							"ingress_ws_client_disconnected_drain account_id=%d turn=%d conn_id=%s close_status=%s close_reason=%s",
@@ -1508,6 +1539,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					)
 				}
 				imageCount := imageCounter.Count()
+				effort := astraEffort
+				if !account.IsOpenAI() || openai.GPT63ModelID(mappedModel) == "" {
+					effort = ApplyThinkingEnabledFallback(extractOpenAIReasoningEffortFromBody(payload, mappedModel, originalModel), payload, mappedModel)
+				}
 				result := &OpenAIForwardResult{
 					RequestID:                     responseID,
 					wsFallbackBillingID:           turnID.billingID(),
@@ -1519,7 +1554,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					UpstreamResponseServiceTier:   responseModelObserver.ServiceTier(),
 					FixedUpstreamRequestTier:      RequestSpeedServiceTierFromContext(ctx),
 					ServiceTier:                   resolvedOpenAIUpstreamServiceTierFromObserver(responseModelObserver, extractOpenAIServiceTierFromBody(payload)),
-					ReasoningEffort:               ApplyThinkingEnabledFallback(extractOpenAIReasoningEffortFromBody(payload, mappedModel, originalModel), payload, mappedModel),
+					ReasoningEffort:               effort,
 					RequestedReasoningEffort:      requestedReasoningEffort,
 					RequestedServiceTier:          &requestedServiceTier,
 					Stream:                        reqStream,
@@ -1557,6 +1592,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	// Admission hooks must see client model candidates before upstream mapping.
 	currentClientPayload := firstPayload.rawForHash
 	currentResponseMode := firstPayload.responseMode
+	currentAstraEffort := firstPayload.astraEffort
 	currentOriginalModel := firstPayload.originalModel
 	currentImageBillingModel := firstPayload.imageBillingModel
 	currentImageSizeTier := firstPayload.imageSizeTier
@@ -2151,7 +2187,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			currentPreviousResponseID != "" &&
 			currentTurnReplayInputComplete &&
 			!hasCurrentOrReplayFunctionCallOutput(currentPayload)
-		result, relayErr := sendAndRelay(currentResponseMode, turn, sessionLease, currentPayload, currentPayloadBytes, currentOriginalModel, currentImageBillingModel, currentImageSizeTier, currentImageInputSize, currentRequestedReasoningEffort, currentRequestedServiceTier, allowPrevResponseRecovery)
+		result, relayErr := sendAndRelay(currentResponseMode, currentAstraEffort, turn, sessionLease, currentPayload, currentPayloadBytes, currentOriginalModel, currentImageBillingModel, currentImageSizeTier, currentImageInputSize, currentRequestedReasoningEffort, currentRequestedServiceTier, allowPrevResponseRecovery)
 		if relayErr != nil {
 			lastTurnClean = false
 			if isOpenAIWSSessionPreempted(ctx) {
@@ -2321,6 +2357,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		currentPayload = nextPayload.payloadRaw
 		currentClientPayload = nextPayload.rawForHash
 		currentResponseMode = nextPayload.responseMode
+		currentAstraEffort = nextPayload.astraEffort
 		currentOriginalModel = nextPayload.originalModel
 		currentImageBillingModel = nextPayload.imageBillingModel
 		currentImageSizeTier = nextPayload.imageSizeTier

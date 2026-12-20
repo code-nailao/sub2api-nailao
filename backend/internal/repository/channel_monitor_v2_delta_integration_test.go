@@ -14,7 +14,7 @@ func TestChannelMonitorV2DeltaRecomputePostgres(t *testing.T) {
 	ctx := t.Context()
 	db := setupChannelMonitorV2CapacityCutoverDB(t)
 	monitor := NewChannelMonitorV2Repository(db)
-	start := time.Now().UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
+	start := time.Now().UTC().Truncate(12 * time.Hour)
 	end := start.Add(5 * time.Minute)
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -39,7 +39,7 @@ func TestChannelMonitorV2DeltaRecomputePostgres(t *testing.T) {
 		insertUsage(i+1, model, start.Add(time.Minute))
 		insertError(i+1, model, start.Add(time.Minute))
 	}
-	// The minute window starts exactly at the 12-hour boundary. A skipped 12-hour
+	// The minute window starts at the current 12-hour boundary. A skipped open
 	// rollup starting there must still be removed, as in a window replacement.
 	exec(`INSERT INTO channel_monitor_v2_latency_histograms_rollup
 		(bucket_start, bucket_seconds, platform, group_id, model, user_id, metric, upper_bound_ms, sample_count)
@@ -82,8 +82,9 @@ func TestChannelMonitorV2DeltaRecomputePostgres(t *testing.T) {
 		require.Equal(t, 1, count, table.name)
 		beforeVersions[i] = version
 	}
-	requireCount(`SELECT count(*) FROM channel_monitor_v2_latency_histograms_rollup WHERE model = 'stale'`, 0)
-	requireCount(`SELECT count(*) FROM channel_monitor_v2_error_metrics_rollup WHERE model = 'stale'`, 0)
+	for _, kind := range []string{"metrics", "user_metrics", "latency_histograms", "error_metrics"} {
+		requireCount("SELECT count(*) FROM channel_monitor_v2_"+kind+"_rollup WHERE bucket_seconds >= 43200", 0)
+	}
 
 	// Reconcile a late sample, a newly observed model and an original sample
 	// removed by source maintenance, while leaving the identical keys untouched.

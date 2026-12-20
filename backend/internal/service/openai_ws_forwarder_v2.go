@@ -359,6 +359,8 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		return nil, err
 	}
 
+	effort := extractOpenAIReasoningEffort(reqBody, mappedModel, originalModel)
+	persistent := sourcesAstraPersistentTurn(account, mappedModel, effort)
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
@@ -368,6 +370,9 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			truncateOpenAIWSLogValue(err.Error(), openAIWSLogValueMaxLen),
 			resolvePayloadBytes(),
 		)
+		if persistent {
+			return nil, fmt.Errorf("write persistent websocket request: %w", err)
+		}
 		return nil, wrapOpenAIWSFallback("write_request", err)
 	}
 	if debugEnabled {
@@ -411,6 +416,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	clientDisconnectDrainStartedAt := time.Time{}
 	readTimeout := s.openAIWSReadTimeout()
 	upstreamReadCtx := ctx
+	if persistent {
+		var cancel context.CancelFunc
+		upstreamReadCtx, cancel = sourcesAstraWaitContext(ctx, startTime)
+		defer cancel()
+	}
 	upstreamReadDetached := false
 	clientRequestCanceled := func() bool {
 		return ctx != nil && errors.Is(ctx.Err(), context.Canceled)
@@ -453,7 +463,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			FixedUpstreamRequestTier:      RequestSpeedServiceTierFromContext(ctx),
 			ServiceTier:                   resolvedOpenAIUpstreamServiceTierFromObserver(responseModelObserver, extractOpenAIServiceTier(reqBody)),
 			RequestedServiceTier:          RequestedOpenAIServiceTierFromContext(ctx),
-			ReasoningEffort:               extractOpenAIReasoningEffort(reqBody, mappedModel, originalModel),
+			ReasoningEffort:               effort,
 			Stream:                        reqStream,
 			OpenAIWSMode:                  true,
 			UpstreamTerminalEvent:         upstreamTerminalEvent,
@@ -558,6 +568,9 @@ readLoop:
 			pendingJSONDocuments = pendingJSONDocuments[1:]
 		} else {
 			currentReadTimeout := readTimeout
+			if persistent && !clientDisconnected {
+				currentReadTimeout = 0
+			}
 			if clientDisconnected && !clientDisconnectDrainStartedAt.IsZero() {
 				remaining := readTimeout - time.Since(clientDisconnectDrainStartedAt)
 				if remaining <= 0 {
@@ -628,7 +641,7 @@ readLoop:
 				}
 				break
 			}
-			if !wroteDownstream {
+			if !wroteDownstream && !persistent {
 				return nil, wrapOpenAIWSFallback(classifyOpenAIWSReadFallbackReason(readErr), readErr)
 			}
 			setOpsUpstreamError(c, 0, sanitizeUpstreamErrorMessage(readErr.Error()), "")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -25,11 +26,31 @@ type asyncImageMemoryStore struct {
 func (s *asyncImageMemoryStore) Save(_ context.Context, task *service.ImageTaskRecord, _ time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.tasks[task.ID] != nil {
+		return service.ErrImageTaskConflict
+	}
+	s.write(task)
+	return nil
+}
+
+func (s *asyncImageMemoryStore) CompareAndSwap(_ context.Context, before, after *service.ImageTaskRecord, _ time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tasks[before.ID] == nil {
+		return false, service.ErrImageTaskNotFound
+	}
+	if !reflect.DeepEqual(s.tasks[before.ID], before) {
+		return false, nil
+	}
+	s.write(after)
+	return true, nil
+}
+
+func (s *asyncImageMemoryStore) write(task *service.ImageTaskRecord) {
 	copy := *task
 	copy.Result = append(json.RawMessage(nil), task.Result...)
 	copy.Error = append(json.RawMessage(nil), task.Error...)
 	s.tasks[task.ID] = &copy
-	return nil
 }
 
 func (s *asyncImageMemoryStore) Get(_ context.Context, id string) (*service.ImageTaskRecord, error) {
@@ -287,4 +308,30 @@ func TestAsyncImageHandlerDisabledReturns404(t *testing.T) {
 
 	// No task was created / persisted.
 	require.Empty(t, store.tasks)
+}
+
+func TestAsyncImageHandlerErrorAfterHeartbeat(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := &asyncImageMemoryStore{tasks: make(map[string]*service.ImageTaskRecord)}
+	tasks := service.NewImageTaskServiceWithUploader(store, nil, time.Hour, time.Minute)
+	owner := service.ImageTaskOwner{UserID: 1, APIKeyID: 2}
+	task, err := tasks.Create(t.Context(), owner)
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+	c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{ID: owner.APIKeyID, UserID: owner.UserID})
+	h := &AsyncImageHandler{tasks: tasks, execute: func(_ string, c *gin.Context) {
+		_, _ = c.Writer.WriteString(" ")
+		c.Writer.Flush()
+		_, _ = c.Writer.WriteString(`{"error":{"message":"unconfirmed"}}`)
+	}}
+	require.True(t, h.run(task.ID, service.PlatformOpenAI, c, rec, func() {}))
+	got, err := tasks.Get(t.Context(), owner, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, service.ImageTaskStatusFailed, got.Status)
+	require.Equal(t, http.StatusBadGateway, got.HTTPStatus)
+	require.JSONEq(t, `{"message":"unconfirmed"}`, string(got.Error))
+	require.Empty(t, got.Result)
 }

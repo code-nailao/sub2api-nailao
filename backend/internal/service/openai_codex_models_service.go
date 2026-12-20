@@ -164,15 +164,7 @@ func (s *OpenAIGatewayService) BuildGroupConfiguredCodexModelsManifest(
 	if err != nil {
 		return nil, false, fmt.Errorf("build group configured Codex models: %w", err)
 	}
-	manifest := &OpenAIModelsResponse{
-		Body: body,
-		ETag: codexModelsManifestBodyETag(body),
-	}
-	if codexModelsManifestETagMatches(ifNoneMatch, manifest.ETag) {
-		manifest.Body = nil
-		manifest.NotModified = true
-	}
-	return manifest, true, nil
+	return s.localCodexModelsResponse(ctx, group, body, ifNoneMatch)
 }
 
 // MergeGroupConfiguredCodexModels adds account model aliases that are visible
@@ -185,11 +177,16 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 	manifest *OpenAIModelsResponse,
 	ifNoneMatch string,
 ) error {
-	if s == nil || s.accountRepo == nil || group == nil || manifest == nil || manifest.NotModified {
+	if s == nil || group == nil || manifest == nil {
 		return nil
 	}
-	if group.Platform != PlatformOpenAI || len(manifest.Body) == 0 {
+	if group.Platform != PlatformOpenAI && group.Platform != PlatformComposite {
 		return nil
+	}
+	// A composite group resolved to OpenAI can use this live endpoint, but
+	// must not inherit the local OpenAI account catalog.
+	if group.Platform == PlatformComposite || s.accountRepo == nil || manifest.NotModified || len(manifest.Body) == 0 {
+		return s.finalizeCodexModelsManifest(ctx, group, manifest, manifest.Body, false, ifNoneMatch)
 	}
 
 	visible, accounts, err := loadCodexGroupCatalogAccounts(ctx, s.accountRepo, group.ID)
@@ -221,16 +218,75 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 	if err != nil {
 		return fmt.Errorf("filter retired Codex models: %w", err)
 	}
-	body = filtered
-	if changed || retired {
+	return s.finalizeCodexModelsManifest(ctx, group, manifest, filtered, changed || retired, ifNoneMatch)
+}
+
+func (s *OpenAIGatewayService) localCodexModelsResponse(ctx context.Context, group *Group, body []byte, ifNoneMatch string) (*OpenAIModelsResponse, bool, error) {
+	manifest := &OpenAIModelsResponse{}
+	if err := s.finalizeCodexModelsManifest(ctx, group, manifest, body, true, ifNoneMatch); err != nil {
+		return nil, false, err
+	}
+	return manifest, true, nil
+}
+
+// Filter once, after metadata completion, alias insertion and hidden-mode
+// selection. Only the final group representation can validate the client tag.
+// The source tags remain available for codex.response.metadata translation.
+func (s *OpenAIGatewayService) finalizeCodexModelsManifest(ctx context.Context, group *Group, manifest *OpenAIModelsResponse, body []byte, changed bool, ifNoneMatch string) error {
+	policy, err := s.openAIModelsCatalogPolicy(ctx, group)
+	if err != nil {
+		return err
+	}
+	if policy.Restricted() {
+		body, err = restrictCodexModelsManifest(body, policy)
+		if err != nil {
+			return fmt.Errorf("filter Codex models: %w", err)
+		}
+		changed = true
+	}
+	if changed {
 		manifest.Body = body
 		manifest.ETag = codexModelsManifestBodyETag(body)
 	}
+	manifest.ApplyIfNoneMatch(ifNoneMatch)
+	return nil
+}
+
+func restrictCodexModelsManifest(body []byte, policy ModelCatalogPolicy) ([]byte, error) {
+	envelope, entries, err := modelCatalogEntries(body, "models")
+	if err != nil {
+		return nil, err
+	}
+	kept := entries[:0]
+	for _, raw := range entries {
+		// Struct decoding also matches "Slug". Only the literal "slug" is
+		// the public model name, even when another field differs by case.
+		var entry map[string]json.RawMessage
+		var slug string
+		if json.Unmarshal(raw, &entry) != nil || json.Unmarshal(entry["slug"], &slug) != nil {
+			continue
+		}
+		if policy.Allows(PlatformOpenAI, slug) {
+			kept = append(kept, raw)
+		}
+	}
+	if len(kept) == len(entries) {
+		return body, nil
+	}
+	envelope["models"], err = json.Marshal(kept)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(envelope)
+}
+
+// ApplyIfNoneMatch evaluates a client validator on the final response, keeping
+// the upstream ETag associations even when the response body is omitted.
+func (manifest *OpenAIModelsResponse) ApplyIfNoneMatch(ifNoneMatch string) {
 	if codexModelsManifestETagMatches(ifNoneMatch, manifest.ETag) {
 		manifest.Body = nil
 		manifest.NotModified = true
 	}
-	return nil
 }
 
 // loadCodexGroupCatalogAccounts separates picker membership from capability

@@ -16,9 +16,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The recompute fixture defines its own live-only administrator view.
+func sourcesDashboardPostgres(t *testing.T) *sql.DB {
+	t.Helper()
+	db := sourcesUserPostgres(t)
+	_, err := db.Exec("CREATE TABLE usage_cleanup_user_hourly (sub_bucket_start timestamptz NOT NULL)")
+	require.NoError(t, err)
+	return db
+}
+
 // The same test runs in the integration suite and with -tags=dashboardpg on a
 // development machine. All connections go to a new Unix-socket-only cluster.
-func sourcesDashboardPostgres(t *testing.T) *sql.DB {
+func sourcesUserPostgres(t *testing.T) *sql.DB {
 	t.Helper()
 	bin, err := exec.Command("pg_config", "--bindir").Output()
 	require.NoError(t, err)
@@ -58,6 +67,10 @@ func sourcesDashboardPostgres(t *testing.T) *sql.DB {
 		INSERT INTO groups VALUES (1,'direct'), (2,'composite'), (3,'');
 		INSERT INTO accounts VALUES (1,'resolved'), (2,'other');`)
 	require.NoError(t, err)
+	schema, err := migrations.FS.ReadFile("294_sources_user_spend_days.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(schema))
+	require.NoError(t, err)
 	return db
 }
 
@@ -72,7 +85,7 @@ func TestSourcesUserDashboardPostgres(t *testing.T) {
 			require.NoError(t, timezone.Init("Local"))
 		})
 	}
-	db := sourcesDashboardPostgres(t)
+	db := sourcesSpendPostgres(t)
 	ctx := t.Context()
 	execSQL := func(q string, args ...any) {
 		t.Helper()
@@ -246,4 +259,53 @@ func TestSourcesUserDashboardPostgres(t *testing.T) {
 	require.Len(t, springDays, 1)
 	require.EqualValues(t, 1, springDays[0].TotalTokens)
 	require.Equal(t, spring.Format(time.DateOnly), springDays[0].Date)
+}
+
+func TestSourcesUserDashboardSpendFill(t *testing.T) {
+	sourcesSpendTestZone(t, "America/New_York")
+	db := sourcesSpendPostgres(t)
+	ctx := t.Context()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, q, args...)
+		require.NoError(t, err)
+	}
+	count := func(query string, want int) {
+		t.Helper()
+		var n int
+		require.NoError(t, db.QueryRowContext(ctx, query).Scan(&n))
+		require.Equal(t, want, n)
+	}
+	schema, err := migrations.FS.ReadFile("286_sources_user_dashboard.sql")
+	require.NoError(t, err)
+	exec(string(schema))
+	zone := sourcesDashboardZone()
+	first := time.Date(2022, time.March, 13, 0, 0, 0, 0, timezone.Location())
+	day := func(n int) time.Time { return first.AddDate(0, 0, n) }
+	now := day(4).Add(10 * time.Hour)
+	for _, n := range []int{0, 1} {
+		exec(sourcesUserDashboardCoveredSQL, zone, "day", day(n), day(n+1))
+		exec("INSERT INTO usage_logs(user_id,created_at,actual_cost) VALUES (1,$1,2)", day(n))
+		exec(`INSERT INTO usage_cleanup_user_hourly(bucket_start,sub_bucket_start,user_id,actual_cost)
+			VALUES ($1,$1,1,3)`, day(n))
+	}
+	const cached = "SELECT COUNT(*) FROM sources_user_spend_days"
+	writer := newDashboardAggregationRepositoryWithSQL(db)
+	// A cache failure is reported only after the normal work has committed.
+	exec("ALTER TABLE sources_user_spend_days ADD CONSTRAINT block_fill CHECK(false) NOT VALID")
+	require.Error(t, writer.RefreshSourcesUserDashboard(ctx, now))
+	count("SELECT COUNT(*) FROM sources_user_usage_coverage WHERE grain='hour'", 8)
+	count(cached, 0)
+	exec("ALTER TABLE sources_user_spend_days DROP CONSTRAINT block_fill")
+	require.NoError(t, writer.RefreshSourcesUserDashboard(ctx, now))
+	count(cached, 1)
+	require.NoError(t, writer.RefreshSourcesUserDashboard(ctx, now))
+	count(cached, 2)
+	count(`SELECT COUNT(*) FROM sources_user_spend_days s JOIN sources_user_usage_coverage c
+		USING(zone,bucket_start,bucket_end,refreshed_at)
+		WHERE c.grain='day' AND s.costs='{"1":5}'::jsonb`, 2)
+	// Expired source days follow the original coverage retention policy.
+	exec("DELETE FROM usage_logs WHERE created_at < $1", day(1))
+	require.NoError(t, writer.RefreshSourcesUserDashboard(ctx, now))
+	count(cached, 1)
 }

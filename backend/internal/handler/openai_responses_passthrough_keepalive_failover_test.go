@@ -77,21 +77,31 @@ func (w *openAIPassthroughKeepaliveWriter) Write(p []byte) (int, error) {
 
 func newOpenAIPassthroughKeepaliveHandler(t *testing.T, upstream service.HTTPUpstream) *OpenAIGatewayHandler {
 	t.Helper()
+	h, _ := newOpenAIKeepaliveTestHandler(t, upstream, true)
+	return h
+}
+
+// Both the passthrough manager and the Chat bridge exercise the usage task.
+// Capture its result in memory even in simple mode.
+func newOpenAIKeepaliveTestHandler(t *testing.T, upstream service.HTTPUpstream, passthrough bool) (*OpenAIGatewayHandler, *compositePoolUsageLogRepo) {
+	t.Helper()
 	newAccount := func(id int64, priority int) service.Account {
 		return service.Account{
 			ID: id, Name: "passthrough-keepalive", Platform: service.PlatformOpenAI,
 			Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true,
 			Concurrency: 1, Priority: priority,
 			Credentials: map[string]any{"access_token": "test-token"},
-			Extra:       map[string]any{"openai_passthrough": true},
+			Extra:       map[string]any{"openai_passthrough": passthrough},
 		}
 	}
 	accounts := []service.Account{newAccount(1, 0), newAccount(2, 1), newAccount(3, 2)}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.StreamKeepaliveInterval = 1
+	usage := &compositePoolUsageLogRepo{}
 	gatewayService := service.NewOpenAIGatewayService(
-		openAIImagesFailoverAccountRepo{accounts: accounts}, nil, nil, nil, nil, nil, nil, cfg,
-		nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil,
+		openAIImagesFailoverAccountRepo{accounts: accounts}, usage, nil, nil, nil, nil, nil, cfg,
+		nil, nil, service.NewBillingService(cfg, nil), nil, nil, upstream,
+		service.NewDeferredService(nil, nil, 0), nil, nil, nil, nil, nil, nil, nil,
 	)
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
@@ -103,7 +113,7 @@ func newOpenAIPassthroughKeepaliveHandler(t *testing.T, upstream service.HTTPUps
 		nil, nil, nil, nil, cfg,
 	)
 	h.maxAccountSwitches = 2
-	return h
+	return h, usage
 }
 
 func newOpenAIPassthroughKeepaliveContext(t *testing.T) (*gin.Context, *httptest.ResponseRecorder, *openAIPassthroughKeepaliveWriter) {
@@ -134,7 +144,7 @@ func TestOpenAIGatewayHandlerResponsesPassthroughKeepaliveFailoverAcrossAttempts
 		{StatusCode: http.StatusOK, Header: sseHeader(), Body: io.NopCloser(strings.NewReader(openAIPassthroughKeepaliveOverloadedSSE))},
 		{StatusCode: http.StatusOK, Header: sseHeader(), Body: io.NopCloser(strings.NewReader(openAIPassthroughKeepaliveSuccessSSE))},
 	}}
-	h := newOpenAIPassthroughKeepaliveHandler(t, upstream)
+	h, usage := newOpenAIKeepaliveTestHandler(t, upstream, true)
 	c, rec, writer := newOpenAIPassthroughKeepaliveContext(t)
 
 	done := make(chan struct{})
@@ -156,6 +166,9 @@ func TestOpenAIGatewayHandlerResponsesPassthroughKeepaliveFailoverAcrossAttempts
 	}
 
 	body := rec.Body.String()
+	logs := usage.snapshot()
+	require.Len(t, logs, 1)
+	require.EqualValues(t, 3, logs[0].AccountID)
 	require.Equal(t, []int64{1, 2, 3}, upstream.callIDs(), "前一次尝试的心跳字节不得阻止第二次尝试换号: body=%q", body)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, body, ": keepalive\n\n", "第一次尝试必须真实写出心跳")

@@ -18,6 +18,7 @@ import (
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
 
@@ -245,17 +246,43 @@ func (h *AsyncImageHandler) executeWithGateway(platform string, c *gin.Context) 
 
 func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, recorder *httptest.ResponseRecorder, cancel context.CancelFunc) (persisted bool) {
 	defer cancel()
+	var run *service.ImageTaskRun
+	fail := func(code int, payload json.RawMessage) bool {
+		if run == nil {
+			return false
+		}
+		if err := run.Fail(context.Background(), code, payload); err != nil {
+			logger.L().Error("image_task.failure_store_failed", zap.String("task_id", taskID), zap.Error(err))
+			return false
+		}
+		return true
+	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			logger.L().Error("image_task.execution_panicked", zap.String("task_id", taskID), zap.Any("panic", recovered))
-			persisted = h.failTask(taskID, http.StatusInternalServerError, imageTaskErrorPayload("api_error", "image generation task panicked"))
+			logger.L().Error("image_task.execution_panicked", zap.String("task_id", taskID))
+			persisted = fail(http.StatusInternalServerError, imageTaskErrorPayload("api_error", "image generation task panicked"))
 		}
 	}()
 
+	// Images and GrokImages both schedule usage inside the gateway. Never
+	// enter it twice, including when the result write has an unknown outcome.
+	key, ok := middleware2.GetAPIKeyFromContext(taskCtx)
+	if !ok || key == nil {
+		return false
+	}
+	var err error
+	run, err = h.tasks.BeginExecution(taskCtx.Request.Context(), service.ImageTaskOwner{UserID: key.UserID, APIKeyID: key.ID}, taskID)
+	if err != nil {
+		logger.L().Error("image_task.execution_claim_failed", zap.String("task_id", taskID), zap.Error(err))
+		return false
+	}
+	if run == nil {
+		return true
+	}
 	h.execute(platform, taskCtx)
 	body := bytes.TrimSpace(recorder.Body.Bytes())
 	if err := taskCtx.Request.Context().Err(); err != nil && len(body) == 0 {
-		return h.failTask(taskID, http.StatusGatewayTimeout, imageTaskErrorPayload("timeout_error", "image generation task timed out"))
+		return fail(http.StatusGatewayTimeout, imageTaskErrorPayload("timeout_error", "image generation task timed out"))
 	}
 	statusCode := recorder.Code
 	if statusCode == 0 {
@@ -263,23 +290,19 @@ func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, r
 	}
 	if statusCode >= http.StatusOK && statusCode < http.StatusMultipleChoices {
 		if len(body) == 0 || !json.Valid(body) {
-			return h.failTask(taskID, http.StatusBadGateway, imageTaskErrorPayload("api_error", "upstream returned an invalid image response"))
+			return fail(http.StatusBadGateway, imageTaskErrorPayload("api_error", "upstream returned an invalid image response"))
 		}
-		if err := h.tasks.Complete(context.Background(), taskID, statusCode, json.RawMessage(body)); err != nil {
+		// A keepalive may already have committed HTTP 200 for a later error.
+		if upstreamError := gjson.GetBytes(body, "error"); upstreamError.Exists() && upstreamError.Type != gjson.Null {
+			return fail(http.StatusBadGateway, extractImageTaskError(body))
+		}
+		if err := run.Complete(context.Background(), statusCode, json.RawMessage(body)); err != nil {
 			logger.L().Error("image_task.complete_store_failed", zap.String("task_id", taskID), zap.Error(err))
 			return false
 		}
 		return true
 	}
-	return h.failTask(taskID, statusCode, extractImageTaskError(body))
-}
-
-func (h *AsyncImageHandler) failTask(taskID string, statusCode int, taskErr json.RawMessage) bool {
-	if err := h.tasks.Fail(context.Background(), taskID, statusCode, taskErr); err != nil {
-		logger.L().Error("image_task.failure_store_failed", zap.String("task_id", taskID), zap.Error(err))
-		return false
-	}
-	return true
+	return fail(statusCode, extractImageTaskError(body))
 }
 
 func newAsyncImageContext(c *gin.Context, body []byte, timeoutDuration time.Duration) (*gin.Context, *httptest.ResponseRecorder, context.CancelFunc, error) {

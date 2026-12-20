@@ -1529,6 +1529,8 @@ func mixedListingModelAllowed(groupPlatform, model string) bool {
 }
 
 type availableModelCatalog struct {
+	// Static provenance only. Never cache group grants or per-key decisions.
+	implicitOnly        map[string]bool
 	modelIDs            []string
 	hasUnmappedDeepSeek bool
 }
@@ -1551,7 +1553,9 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 // any defaults supported by its schedulable unmapped accounts.
 // Composite discovery continues to use mappings only.
 func (s *GatewayService) GetAvailableDeepSeekModels(ctx context.Context, groupID *int64) []string {
-	catalog := s.getAvailableModelCatalog(ctx, groupID, PlatformDeepseek)
+	return s.getAvailableModelCatalog(ctx, groupID, PlatformDeepseek).deepSeekModels()
+}
+func (catalog availableModelCatalog) deepSeekModels() []string {
 	if catalog.hasUnmappedDeepSeek {
 		for _, id := range deepseekServableModels {
 			if !slices.Contains(catalog.modelIDs, id) {
@@ -1620,6 +1624,7 @@ func (s *GatewayService) getAvailableModelCatalog(ctx context.Context, groupID *
 				if platform != "" && acc.Platform != platform && !mixedListingModelAllowed(platform, model) {
 					continue
 				}
+				catalog.noteAccountMapping(&acc, model, mapping[model], modelSet)
 				modelSet[model] = struct{}{}
 			}
 		} else if acc.IsOllamaCloud() {

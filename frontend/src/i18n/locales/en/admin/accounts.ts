@@ -4,6 +4,45 @@ import quota from '../quota'
 export default {
     accounts: {
       ...shared.accounts,
+      capability: {
+        mode: 'Capability check (manual)',
+        target: 'Effective model · Protocol · Route ID',
+        refresh: 'Refresh records',
+        choose: 'Choose one synthetic check',
+        scope: 'Checks the configured upstream route. Results cover one synthetic question or tool invocation and never affect routing. This process keeps records for 30 minutes with a 5-minute cooldown per check.',
+        cost: 'One question requests up to 96 output tokens. The upstream may charge even after a timeout or closing this dialog. Cost is unknown until billed. User balances are unaffected.',
+        consent: 'I understand charges may apply',
+        run: 'Run selected check',
+        expired: 'Record expired',
+        timeout: 'Timeout, outcome uncertain',
+        cooling: 'Available again at {time}',
+        changed: 'The route changed or this check is unavailable. A sent request may incur charges. Refresh records and check the bill.',
+        limited: 'A cooldown or concurrency limit applies. Refresh records later.',
+        interrupted: 'Outcome uncertain. Charges may apply. Refresh records and check the bill. No automatic retries.',
+        loadError: 'Could not load records. Check your admin session and model selection.',
+        limitations: 'Untested capabilities and limitations',
+        status: {
+          untested: 'Untested', passed: 'Passed this check', wrong_answer: 'Wrong answer', rejected: 'Explicit rejection',
+          error: 'Request error', unknown: 'Uncertain'
+        },
+        kind: {
+          image: 'Image · Color order', audio_wav: 'WAV · Pitch order', audio_pcm: 'PCM · Pitch order',
+          image_wav: 'Image + WAV · Both sequences', clock_call: 'Clock · Call only', video_read_call: 'Video read · Call only',
+          audio_mp3: 'MP3', clock: 'Clock reading', video: 'Video understanding', persistent: 'Persistent mode'
+        },
+        limit: {
+          synthetic: 'Demo accounts never send upstream requests.',
+          account: 'Only direct API key accounts can be checked without refreshing or borrowing credentials.',
+          model: 'This mapping or account does not permit a conversation check.',
+          configuration: 'Check the account credentials, endpoint or proxy.',
+          binding: 'Session, project or dynamic headers prevent isolation.',
+          responses_only: 'Requires native Responses. This route uses Chat Completions.',
+          audio_mp3: 'No synthetic encoder is available.',
+          clock: 'The single turn provides no tool result to verify.',
+          video: 'No video, frames or soundtrack are uploaded.',
+          persistent: 'One turn cannot verify sustained execution and resumption.'
+        }
+      },
       title: 'Account Management',
       description: 'Manage AI platform accounts and credentials',
       createAccount: 'Create Account',

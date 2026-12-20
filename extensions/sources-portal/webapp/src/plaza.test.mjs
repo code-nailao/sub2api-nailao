@@ -29,11 +29,22 @@ test("unwrapPlaza accepts bare and wrapped responses without replacing the autho
   }
 });
 
-test("unwrapPlaza rejects unavailable shapes and keeps an empty catalog valid", () => {
-  for (const response of [null, undefined, "bad", {}, { data: {} }, { groups: {} }]) {
+test("unwrapPlaza preserves explicitly empty public groups", () => {
+  const empty = { groups: [] };
+  for (const response of [empty, { data: empty }, { code: 0, data: empty }]) {
+    assert.equal(unwrapPlaza(response).groups, empty.groups);
+  }
+});
+
+test("unwrapPlaza rejects malformed catalogs and error envelopes even with groups", () => {
+  for (const response of [
+    null, undefined, "bad", {}, { data: {} }, { groups: {} },
+    { code: 0, data: { groups: null } }, { data: null, groups: [] },
+    { code: 403, data: { groups: [] } }, { code: 500, data: catalog },
+    { code: "0", data: { groups: [] } },
+  ]) {
     assert.equal(unwrapPlaza(response), null);
   }
-  assert.deepEqual(unwrapPlaza({ groups: [] }).groups, []);
 });
 
 test("the adapter preserves rates, pricing, tiers and time rules consumed by the shared Main display", () => {

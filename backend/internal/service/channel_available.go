@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -63,40 +64,77 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 	if err != nil {
 		return nil, fmt.Errorf("list active groups: %w", err)
 	}
-	groupByID := make(map[int64]AvailableGroupRef, len(groups))
-	for i := range groups {
-		g := groups[i]
-		groupByID[g.ID] = AvailableGroupRef{
-			ID:                              g.ID,
-			Name:                            g.Name,
-			I18n:                            g.I18n,
-			Platform:                        g.Platform,
-			SubscriptionType:                g.SubscriptionType,
-			RateMultiplier:                  g.RateMultiplier,
-			UpstreamRejectionBillingEnabled: g.UpstreamRejectionBillingEnabled,
-			UpstreamRejectionPrice:          g.UpstreamRejectionPrice,
-			PeakRateEnabled:                 g.PeakRateEnabled,
-			PeakStart:                       g.PeakStart,
-			PeakEnd:                         g.PeakEnd,
-			PeakRateMultiplier:              g.PeakRateMultiplier,
-			IsExclusive:                     g.IsExclusive,
-		}
-	}
+	return s.availableChannelViews(channels, groups, false), nil
+}
 
+// ListAvailableForGroups uses the authenticated viewer's already loaded active
+// groups. An empty grant set must never fall back to all groups.
+func (s *ChannelService) ListAvailableForGroups(ctx context.Context, granted []Group) ([]AvailableChannel, error) {
+	if len(granted) == 0 {
+		return []AvailableChannel{}, nil
+	}
+	channels, err := s.repo.ListAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list channels: %w", err)
+	}
+	return s.availableChannelViews(channels, granted, true), nil
+}
+
+func (s *ChannelService) availableChannelViews(channels []Channel, groups []Group, scoped bool) []AvailableChannel {
+	groupByID := make(map[int64]*Group, len(groups))
+	for i := range groups {
+		groupByID[groups[i].ID] = &groups[i]
+	}
 	out := make([]AvailableChannel, 0, len(channels))
 	for i := range channels {
 		ch := &channels[i]
+		if scoped && !ch.IsActive() {
+			continue
+		}
+		ch.normalizeBillingModelSource()
 		groups := make([]AvailableGroupRef, 0, len(ch.GroupIDs))
+		var policies []displayModelCatalog
 		for _, gid := range ch.GroupIDs {
-			if ref, ok := groupByID[gid]; ok {
-				groups = append(groups, ref)
+			g, ok := groupByID[gid]
+			if !ok {
+				continue
 			}
+			if scoped {
+				policies = append(policies, displayCatalog(ch, g))
+			}
+			groups = append(groups, AvailableGroupRef{
+				ID:                              g.ID,
+				Name:                            g.Name,
+				I18n:                            g.I18n,
+				Platform:                        g.Platform,
+				SubscriptionType:                g.SubscriptionType,
+				RateMultiplier:                  g.RateMultiplier,
+				UpstreamRejectionBillingEnabled: g.UpstreamRejectionBillingEnabled,
+				UpstreamRejectionPrice:          g.UpstreamRejectionPrice,
+				PeakRateEnabled:                 g.PeakRateEnabled,
+				PeakStart:                       g.PeakStart,
+				PeakEnd:                         g.PeakEnd,
+				PeakRateMultiplier:              g.PeakRateMultiplier,
+				IsExclusive:                     g.IsExclusive,
+			})
+		}
+		if scoped && len(groups) == 0 {
+			continue
 		}
 		sort.SliceStable(groups, func(i, j int) bool { return groups[i].Name < groups[j].Name })
 
-		ch.normalizeBillingModelSource()
-
 		supported := ch.SupportedModels()
+		if scoped {
+			// A channel lists the union of models visible in its granted groups.
+			supported = slices.DeleteFunc(supported, func(m SupportedModel) bool {
+				for _, policy := range policies {
+					if policy.allows(m) {
+						return false
+					}
+				}
+				return true
+			})
+		}
 		fillGlobalPricingFallback(s.pricingService, supported)
 
 		out = append(out, AvailableChannel{
@@ -114,7 +152,7 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 	sort.SliceStable(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
-	return out, nil
+	return out
 }
 
 // fillGlobalPricingFallback 对未命中渠道定价的支持模型，从全局 LiteLLM 数据合成一份

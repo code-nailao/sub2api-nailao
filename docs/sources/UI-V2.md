@@ -16,7 +16,7 @@ Main 与 Portal 仍是两套独立构建、同源部署的 Vue 应用。升级�
 - [应用入口](../../frontend/src/main.ts)并行准备当前语言和首次路由。路由记录、权限判定、导航流程和标题分别位于 [records](../../frontend/src/router/records.ts)、[access](../../frontend/src/router/access.ts)、[guards](../../frontend/src/router/guards.ts) 和 [documentTitle](../../frontend/src/router/documentTitle.ts)。修改路径时检查[翻译分区](../../frontend/src/i18n/scopes.ts)和两种语言的直达测试。
 - [应用布局](../../frontend/src/components/layout/AppLayout.vue)保留已登录控制台的导航和顶栏。子页注册当前模式、宽度和概览读取者。公开页面、独立创作模式和全屏监控保留各自的展示方式。切换身份时重建布局，回收刷新计时器和旧会话的设置。登录后优先回到请求的页面，无目标时按角色进入仪表盘。桌面侧栏折叠偏好按本机账号保存。
 - [路由预取](../../frontend/src/composables/useRoutePrefetch.ts)合并空闲和指向链接时的资源加载。页面不可见、离线、省流或低速网络时暂停。仅对明确允许匿名浏览的同源模型广场预热公开目录，不携带登录信息，最多保留五秒。登录后继续读取个人可见的分组和倍率。
-- [账号编辑器](../../frontend/src/features/sources/accounts/AccountDialogHost.vue)按首次打开加载创建、编辑和批量表单。公共字段集中在 [fields](../../frontend/src/components/account/fields)，账号类型专属的授权和提交流程留在各自的弹窗。普通 API Key 类型的上游账号创建使用同一套配额序列化逻辑，关闭、切换平台及类型时清理不适用的草稿。编辑时保留未改字段和显式清除的区别。
+- [账号编辑器](../../frontend/src/features/sources/accounts/AccountDialogHost.vue)按首次打开加载创建、编辑和批量表单。公共字段集中在 [fields](../../frontend/src/components/account/fields)，账号类型专属的授权和提交流程留在各自的弹窗。普通 API Key 类型的上游账号创建使用同一套配额序列化逻辑，关闭、切换平台及类型时清理不适用的草稿。编辑时保留未改字段和显式清除的区别。创建与编辑共用 [WS mode 字段](../../frontend/src/features/sources/accounts/AccountWsModeField.vue)，沿用原下拉框和四种模式。窄屏下说明与控件上下排列，创建弹窗的授权步骤文字移到序号下方。
 
 ## 页面职责
 
@@ -55,6 +55,8 @@ python3 scripts/sources_extensions/core_parity.py
 python3 scripts/sources_extensions/check_boundaries.py
 python3 scripts/sources_extensions/check_public_tree.py
 ~~~
+
+验证账号弹窗时，在 320px、639px、640px 和桌面宽度分别检查中英文创建与编辑表单。确认 WS mode 说明中的配置名可换行，打开菜单时选项完整可见，切换模式后提示随之更新，弹窗无需横向滚动。用 Tab 聚焦下拉框，方向键移动、回车确认，重新打开后按 Esc 应只收起菜单并将焦点还给下拉框。
 
 浏览器对照应同一角色、同一批数据、同一视口和主题。区分匿名、个人、管理员待确认与已授权状态，核对冷启动、直达、刷新、键盘、触屏和减少动态效果。遇到管理合规、支付、发信及外部回调等必须区分「显示了正确的限制」和「真实操作完成」。预览夹具不得代签或修改真实授权状态。
 

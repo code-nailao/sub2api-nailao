@@ -80,6 +80,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import CreateAccountModal from '../CreateAccountModal.vue'
+import AccountWsModeField from '@/features/sources/accounts/AccountWsModeField.vue'
 
 const BaseDialogStub = defineComponent({
   name: 'BaseDialog',
@@ -372,6 +373,32 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
     expect(wrapper.find('[data-testid="openai-long-context-billing-toggle"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="create-openai-ws-mode"]').exists()).toBe(true)
+  })
+
+  it('keeps WS mode drafts separate and submits the selected API key mode only', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    const field = () => wrapper.getComponent(AccountWsModeField)
+    await field().setValue('ctx_pool')
+    await selectButtonByText(wrapper, 'API Key')
+    expect(field().props('modelValue')).toBe('off')
+    await field().setValue('http_bridge')
+    await selectButtonByText(wrapper, 'OAuth')
+    expect(field().props('modelValue')).toBe('ctx_pool')
+    await selectButtonByText(wrapper, 'API Key')
+    expect(field().props('modelValue')).toBe('http_bridge')
+
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Sample')
+    await wrapper.get('form input[type="password"]').setValue('synthetic-key')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const extra = createAccountMock.mock.calls[0]?.[0]?.extra
+    expect(extra).toMatchObject({
+      openai_apikey_responses_websockets_v2_mode: 'http_bridge',
+      openai_apikey_responses_websockets_v2_enabled: true,
+    })
+    expect(extra).not.toHaveProperty('openai_oauth_responses_websockets_v2_mode')
+    wrapper.unmount()
   })
 
   it('sends false explicitly for normal OpenAI account creation by default', async () => {

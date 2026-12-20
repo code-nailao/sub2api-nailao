@@ -84,7 +84,13 @@ func (s *GatewayService) ForwardAsResponses(
 		return nil, err
 	}
 	responsesReq.Model = mappedModel
-	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(&responsesReq)
+	cachePolicy := s.claudeOpenAICachePolicy(ctx, c, account, mappedModel, body)
+	if cachePolicy != nil && cachePolicy.prewarm {
+		err := errors.New("prompt_cache_options.prewarm requires a compatible native Responses model")
+		writeResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, err
+	}
+	anthropicReq, err := cachePolicy.toAnthropic(&responsesReq, clientToolMapping.NamespaceTools)
 	if err != nil {
 		if isClaude55SignedThinkingModel(mappedModel) {
 			writeResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -92,7 +98,7 @@ func (s *GatewayService) ForwardAsResponses(
 		return nil, fmt.Errorf("convert responses to anthropic: %w", err)
 	}
 
-	// 3. Force upstream streaming (Anthropic works best with streaming)
+	// 4. Force upstream streaming (Anthropic works best with streaming)
 	anthropicReq.Stream = true
 	reqStream := true
 

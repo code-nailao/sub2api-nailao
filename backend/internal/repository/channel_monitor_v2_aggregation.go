@@ -71,14 +71,59 @@ var channelMonitorV2RetentionRules = []channelMonitorV2RetentionRule{
 	{table: "channel_monitor_v2_latency_histograms_rollup", retention: channelMonitorV2RetentionRollup1d, bucketSeconds: 86400},
 }
 
-func (r *channelMonitorV2Repository) pruneChannelMonitorV2Retention(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	// During historical bootstrap, retain all 1m facts until the cursor reaches
-	// the oldest rollup boundary. Otherwise adjacent chunks would rebuild the
-	// same daily bucket from source rows already pruned by the prior chunk.
-	var backfillCursor time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT backfill_cursor FROM channel_monitor_v2_watermarks WHERE id = 1`).Scan(&backfillCursor); err == nil && backfillCursor.After(channelMonitorV2RetentionCutoff(now, channelMonitorV2RetentionMax)) {
-		return nil
+// A watermark describes the completed walk, not the lifetime of minute rows.
+// Until the walk finishes those rows are retained across adjacent chunks.
+type channelMonitorV2RollupWindow struct {
+	start, end, now             time.Time
+	coveredFrom, coveredThrough time.Time
+	prune                       bool
+}
+
+func channelMonitorV2LoadRollupWindow(ctx context.Context, tx *sql.Tx, start, end, now time.Time) (channelMonitorV2RollupWindow, error) {
+	w := channelMonitorV2RollupWindow{start: start, end: end, now: now, coveredFrom: start, coveredThrough: end}
+	var cursor, usageStart, errorStart, through sql.NullTime
+	err := tx.QueryRowContext(ctx, `
+		SELECT backfill_cursor, usage_coverage_start, error_coverage_start, data_through
+		FROM channel_monitor_v2_watermarks WHERE id = 1 FOR UPDATE`).Scan(&cursor, &usageStart, &errorStart, &through)
+	if err == sql.ErrNoRows {
+		return w, nil
 	}
+	if err != nil {
+		return w, fmt.Errorf("load channel monitor v2 rollup coverage: %w", err)
+	}
+	if !cursor.Valid {
+		return w, nil
+	}
+	w.prune = !cursor.Time.After(channelMonitorV2RetentionCutoff(now, channelMonitorV2RetentionMax))
+	if !usageStart.Valid || !errorStart.Valid || !through.Valid {
+		return w, nil
+	}
+
+	// All four tables must be reproducible. Once pruning starts, the shortest
+	// minute TTL (per-user metrics) limits reuse outside this exact chunk.
+	from := cursor.Time
+	if usageStart.Time.After(from) {
+		from = usageStart.Time
+	}
+	if errorStart.Time.After(from) {
+		from = errorStart.Time
+	}
+	if cutoff := channelMonitorV2RetentionCutoff(now, channelMonitorV2RetentionUser1m); w.prune && from.Before(cutoff) {
+		from = cutoff
+	}
+	// Never bridge a hole between a historical repair and the saved window.
+	if !from.After(end) && !through.Time.Before(start) {
+		if from.Before(start) {
+			w.coveredFrom = from
+		}
+		if through.Time.After(end) {
+			w.coveredThrough = through.Time
+		}
+	}
+	return w, nil
+}
+
+func (r *channelMonitorV2Repository) pruneChannelMonitorV2Retention(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	for _, rule := range channelMonitorV2RetentionRules {
 		cutoff := channelMonitorV2RetentionCutoff(now, rule.retention)
 		var err error
@@ -119,12 +164,15 @@ func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, 
 		}
 	}()
 
+	window, err := channelMonitorV2LoadRollupWindow(ctx, tx, start, end, now)
+	if err != nil {
+		return err
+	}
+
 	// Metric rows carry a per-row refresh timestamp, so keep rewriting those
 	// rows. Histogram and categorized error counts reconcile against the same
 	// recomputed windows without rewriting an identical row.
 	for _, table := range []string{
-		"channel_monitor_v2_user_metrics_rollup",
-		"channel_monitor_v2_metrics_rollup",
 		"channel_monitor_v2_user_metrics_1m",
 		"channel_monitor_v2_metrics_1m",
 	} {
@@ -145,15 +193,17 @@ func (r *channelMonitorV2Repository) RecomputeRange(ctx context.Context, start, 
 	if _, err = tx.ExecContext(ctx, channelMonitorV2ErrorAggregationSQL, start, end); err != nil {
 		return fmt.Errorf("aggregate channel monitor v2 errors: %w", err)
 	}
-	if err = r.recomputeFixedRollups(ctx, tx, start, end); err != nil {
+	if err = r.recomputeFixedRollups(ctx, tx, window); err != nil {
 		return err
 	}
 	// Drop rows past per-tier TTL (1m short, coarse rollups long). Safe after rollup
 	// so a backfill chunk can build 1d rollups from temporary 1m rows then discard 1m.
-	if err = r.pruneChannelMonitorV2Retention(ctx, tx, now); err != nil {
-		return err
+	if window.prune {
+		if err = r.pruneChannelMonitorV2Retention(ctx, tx, now); err != nil {
+			return err
+		}
 	}
-	if _, err = tx.ExecContext(ctx, channelMonitorV2WatermarkSQL, start, end); err != nil {
+	if _, err = tx.ExecContext(ctx, channelMonitorV2WatermarkSQL, start, end, maxCutoff); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -318,8 +368,8 @@ WITH dedup AS (
 	"error_requests", channelMonitorV2MinuteCountScope, `
 SELECT bucket_start, platform, group_id, model, category, 1, COUNT(*) FROM classified GROUP BY 1,2,3,4,5`)
 
-// Floor matches channelMonitorV2RetentionMax (90d). Keep the INTERVAL literal in
-// sync when changing channelMonitorV2RetentionRollup1d.
+// Use the same UTC floor ($3) as the minute walk, including across DST.
+// A disjoint older repair cannot advance the cursor over an unprocessed gap.
 //
 // Coverage starts track how far back recompute has walked ($1 = chunk start), not
 // "min(source_log.created_at)". Using global min(ops_error_logs) pins
@@ -335,34 +385,74 @@ VALUES (
 )
 ON CONFLICT (id) DO UPDATE SET
   usage_coverage_start = GREATEST(
-    date_trunc('minute', NOW()) - INTERVAL '90 days',
+    $3::timestamptz,
     LEAST(COALESCE(channel_monitor_v2_watermarks.usage_coverage_start, EXCLUDED.usage_coverage_start), EXCLUDED.usage_coverage_start)
   ),
   error_coverage_start = GREATEST(
-    date_trunc('minute', NOW()) - INTERVAL '90 days',
+    $3::timestamptz,
     LEAST(COALESCE(channel_monitor_v2_watermarks.error_coverage_start, EXCLUDED.error_coverage_start), EXCLUDED.error_coverage_start)
   ),
   data_through = GREATEST(COALESCE(channel_monitor_v2_watermarks.data_through, EXCLUDED.data_through), EXCLUDED.data_through),
   last_successful_at = NOW(),
   backfill_cursor = LEAST(COALESCE(channel_monitor_v2_watermarks.backfill_cursor, EXCLUDED.backfill_cursor), EXCLUDED.backfill_cursor),
-  updated_at = NOW()`
+  updated_at = NOW()
+WHERE channel_monitor_v2_watermarks.backfill_cursor IS NULL
+   OR EXCLUDED.data_through >= channel_monitor_v2_watermarks.backfill_cursor`
 
 var channelMonitorV2FixedRollupSeconds = []int{300, 3600, 43200, 86400}
 
-func (r *channelMonitorV2Repository) recomputeFixedRollups(ctx context.Context, tx *sql.Tx, start, end time.Time) error {
+// The SQL expands both ends to whole buckets. Only let it replace closed
+// coarse buckets whose complete minute range is available, including an
+// aligned final chunk of a backwards walk. The end is exclusive.
+func (w channelMonitorV2RollupWindow) bounds(seconds int) (time.Time, time.Time) {
+	width := time.Duration(seconds) * time.Second
+	first := w.start.Truncate(width)
+	last := w.end.Add(-time.Nanosecond).Truncate(width).Add(width)
+	// Live 5m/1h buckets are intentionally partial. Keep that behavior unless
+	// a historical repair needs minutes which may already have been pruned.
+	if seconds < 43200 {
+		if w.prune {
+			cutoff := channelMonitorV2RetentionCutoff(w.now, channelMonitorV2RetentionUser1m)
+			if first.Before(w.start) && first.Before(cutoff) {
+				first = first.Add(width)
+			}
+			if last.After(w.end) && w.end.Before(cutoff) {
+				last = last.Add(-width)
+			}
+		}
+		return first, last
+	}
+	if first.Before(w.coveredFrom) {
+		first = first.Add(width)
+	}
+	if last.After(w.coveredThrough) {
+		last = last.Add(-width)
+	}
+	if closed := w.now.Truncate(width); last.After(closed) {
+		last = closed
+	}
+	return first, last
+}
+
+func (r *channelMonitorV2Repository) recomputeFixedRollups(ctx context.Context, tx *sql.Tx, w channelMonitorV2RollupWindow) error {
 	for _, seconds := range channelMonitorV2FixedRollupSeconds {
-		// Coarse buckets are immutable between boundaries during the normal
-		// trailing refresh. Historical backfills and boundary-crossing windows
-		// still rebuild them; this avoids repeatedly regrouping the full current
-		// day/user table every few minutes.
-		if seconds >= 43200 && sameFixedRollupBucket(start, end, seconds) {
-			// The original window clear also removed skipped rollup rows whose
-			// bucket start fell inside the recomputed minute range.
-			for _, table := range []string{"channel_monitor_v2_latency_histograms_rollup", "channel_monitor_v2_error_metrics_rollup"} {
-				if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE bucket_seconds = $3 AND bucket_start >= $1 AND bucket_start < $2", table), start, end, seconds); err != nil {
-					return fmt.Errorf("clear skipped channel monitor v2 rollup %s: %w", table, err)
+		// Clear a stale in-progress bucket only when its start is in the
+		// refreshed window. Closed rows stay intact until they can be replaced.
+		if seconds >= 43200 {
+			open := w.now.Truncate(time.Duration(seconds) * time.Second)
+			if !open.Before(w.start) && open.Before(w.end) {
+				for _, table := range []string{
+					"channel_monitor_v2_user_metrics_rollup", "channel_monitor_v2_metrics_rollup",
+					"channel_monitor_v2_latency_histograms_rollup", "channel_monitor_v2_error_metrics_rollup",
+				} {
+					if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE bucket_seconds = $1 AND bucket_start = $2", table), seconds, open); err != nil {
+						return fmt.Errorf("clear open channel monitor v2 rollup %s: %w", table, err)
+					}
 				}
 			}
+		}
+		start, end := w.bounds(seconds)
+		if !start.Before(end) {
 			continue
 		}
 		interval := fmt.Sprintf("%d seconds", seconds)
@@ -388,14 +478,6 @@ func (r *channelMonitorV2Repository) recomputeFixedRollups(ctx context.Context, 
 		}
 	}
 	return nil
-}
-
-func sameFixedRollupBucket(start, end time.Time, seconds int) bool {
-	if !end.After(start) {
-		return true
-	}
-	interval := time.Duration(seconds) * time.Second
-	return start.Truncate(interval).Equal(end.Add(-time.Nanosecond).Truncate(interval))
 }
 
 // PostgreSQL interprets a TIMESTAMPTZ literal without an explicit offset in

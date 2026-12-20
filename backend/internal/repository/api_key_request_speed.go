@@ -16,7 +16,7 @@ type keyRequestSpeedGroup struct {
 	defaultTier string
 }
 
-func (r *apiKeyRepository) withRequestSpeedTx(ctx context.Context, fn func(context.Context, *dbent.Client) error) error {
+func (r *apiKeyRepository) withAPIKeyTx(ctx context.Context, fn func(context.Context, *dbent.Client) error) error {
 	if tx := dbent.TxFromContext(ctx); tx != nil {
 		return fn(ctx, tx.Client())
 	}

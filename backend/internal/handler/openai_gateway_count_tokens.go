@@ -131,8 +131,12 @@ func (h *OpenAIGatewayHandler) ResponsesInputTokens(c *gin.Context) {
 	}
 	setOpsSelectedAccount(c, account.ID, account.Platform)
 	if compositePoolAttemptPolicyApplies(c, apiKey) {
-		attemptMapping := h.gatewayService.CompositePoolAttemptChannelMapping(
-			compositePoolAttemptContext(c.Request.Context(), account), apiKey.GroupID, reqModel)
+		attemptCtx := compositePoolAttemptContext(c.Request.Context(), account)
+		attemptMapping := h.gatewayService.CompositePoolAttemptChannelMapping(attemptCtx, apiKey.GroupID, reqModel)
+		if apiKey.GroupID != nil && !h.gatewayService.SmartModelForwardAllowed(attemptCtx, *apiKey.GroupID, account, reqModel, attemptMapping, false) {
+			h.errorResponse(c, http.StatusNotFound, "model_not_found", "Model unavailable on this route")
+			return
+		}
 		if attemptMapping.Mapped {
 			forwardBody = h.gatewayService.ReplaceModelInBody(body, attemptMapping.MappedModel)
 		}
@@ -252,7 +256,7 @@ func (h *OpenAIGatewayHandler) CountTokens(c *gin.Context) {
 		h.anthropicErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by this OpenAI-compatible endpoint for composite groups")
 		return
 	}
-	routingModel := service.NormalizeOpenAICompatRequestedModel(reqModel)
+	routingModel := service.MessagesRoutingModel(c.Request.Context(), reqModel)
 	preferredMappedModel := resolveOpenAIMessagesDispatchMappedModel(c, apiKey, reqModel)
 	reqLog = reqLog.With(zap.String("model", reqModel), zap.Bool("stream", parsedReq.Stream))
 
@@ -262,6 +266,9 @@ func (h *OpenAIGatewayHandler) CountTokens(c *gin.Context) {
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
 	if compositePoolAttemptPolicyApplies(c, apiKey) {
 		channelMapping = service.ChannelMappingResult{MappedModel: reqModel}
+	}
+	if apiKey.SmartRoutePrimaryID != 0 && channelMapping.Mapped {
+		routingModel = service.MessagesRoutingModel(c.Request.Context(), channelMapping.MappedModel)
 	}
 	mappedBodyForMessages := newOpenAIModelMappedBodyCache(body, h.gatewayService.ReplaceModelInBody)
 
@@ -319,10 +326,14 @@ func (h *OpenAIGatewayHandler) CountTokens(c *gin.Context) {
 	setOpsSelectedAccount(c, account.ID, account.Platform)
 	attemptMapping := channelMapping
 	if compositePoolAttemptPolicyApplies(c, apiKey) {
-		attemptMapping = h.gatewayService.CompositePoolAttemptChannelMapping(
-			compositePoolAttemptContext(c.Request.Context(), account), apiKey.GroupID, reqModel)
+		attemptCtx := compositePoolAttemptContext(c.Request.Context(), account)
+		attemptMapping = h.gatewayService.CompositePoolAttemptChannelMapping(attemptCtx, apiKey.GroupID, reqModel)
+		if apiKey.GroupID != nil && !h.gatewayService.SmartModelForwardAllowed(attemptCtx, *apiKey.GroupID, account, reqModel, attemptMapping, false) {
+			h.anthropicErrorResponse(c, http.StatusNotFound, "not_found_error", "Model unavailable on this route")
+			return
+		}
 	}
-	forwardBody := mappedBodyForMessages(attemptMapping.Mapped, attemptMapping.MappedModel)
+	forwardBody := mappedBodyForMessages(messagesForwardMapping(apiKey, attemptMapping, preferredMappedModel))
 	defaultMappedModel := preferredMappedModel
 
 	if err := h.gatewayService.ForwardCountTokensAsAnthropic(c.Request.Context(), c, account, forwardBody, defaultMappedModel); err != nil {

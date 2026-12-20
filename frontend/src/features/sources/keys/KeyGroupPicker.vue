@@ -3,17 +3,25 @@
     ref="trigger"
     type="button"
     class="su-button -my-1 inline-flex min-h-9 max-w-full cursor-pointer flex-wrap items-center justify-end gap-1.5 rounded-lg py-1 hover:bg-gray-100 md:-mx-2 md:min-h-0 md:flex-nowrap md:gap-2 md:px-2 dark:hover:bg-dark-700"
-    :title="t('keys.clickToChangeGroup')"
+    :title="t(smart ? 'keys.routing.edit' : 'keys.clickToChangeGroup')"
     :disabled="disabled"
-    :aria-expanded="open"
+    :aria-expanded="smart ? undefined : open"
     :aria-controls="open ? panelId : undefined"
     aria-haspopup="dialog"
-    @click="open = !open"
+    @click="smart ? emit('edit') : open = !open"
     @keydown.down="openFromKeyboard"
   >
-    <GroupBadge v-if="row.group" v-bind="groupBadge(row.group, rates)" class="min-w-0 max-w-full whitespace-nowrap" :title="row.group.name" />
+    <GroupBadge v-if="primary" v-bind="groupBadge(primary, rates)" class="min-w-0 max-w-full whitespace-nowrap" :title="primary.name" />
     <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noGroup') }}</span>
-    <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
+    <span
+      v-if="smart"
+      class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-primary-50 px-2 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+      data-test="key-smart-routing-count"
+    >
+      {{ t('keys.routing.label') }}<span v-if="additional" class="tabular-nums">+{{ additional }}</span>
+      <span class="sr-only">{{ t('keys.routing.edit') }}</span>
+    </span>
+    <span v-else class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
       {{ t('keys.selectGroup') }}
       <Icon name="chevronDown" size="sm" aria-hidden="true" class="shrink-0 text-gray-400" />
     </span>
@@ -89,9 +97,13 @@ import type { ApiKey, Group } from '@/types'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { groupBadge } from './keyGroups'
 import { isImeKey } from './keyboard'
+import { isSmartRouting } from './keyRouting'
 
 const props = defineProps<{ row: ApiKey; groups: Group[]; rates: Record<number, number>; disabled: boolean }>()
-const emit = defineEmits<{ change: [group: Group] }>()
+const emit = defineEmits<{ change: [group: Group]; edit: [] }>()
+const smart = computed(() => isSmartRouting(props.row))
+const additional = computed(() => Math.max(0, (props.row.group_ids?.length ?? 0) - 1))
+const primary = computed(() => props.row.group ?? props.groups.find(group => group.id === props.row.group_id))
 const { t } = useI18n()
 const trigger = ref<HTMLButtonElement>()
 const search = ref<HTMLInputElement>()
@@ -150,6 +162,7 @@ function trackComposition(event: Event) {
 function openFromKeyboard(event: KeyboardEvent) {
   if (isImeKey(event)) return
   event.preventDefault()
+  if (smart.value) return emit('edit')
   open.value = true
 }
 
@@ -175,7 +188,7 @@ function handleKeys(event: KeyboardEvent) {
   scrollToActive()
 }
 
-watch(() => props.row, () => { open.value = false })
+watch([() => props.row, smart], () => { open.value = false })
 watch(open, (visible, _, onCleanup) => {
   if (!visible) return
   composing = false

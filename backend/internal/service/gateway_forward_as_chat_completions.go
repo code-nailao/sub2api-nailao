@@ -46,12 +46,6 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	originalModel := ccReq.Model
 	clientStream := ccReq.Stream
 
-	// 2. Convert CC → Responses → Anthropic (chained conversion)
-	responsesReq, err := chatCompletionsToResponses(s.cfg, &ccReq)
-	if err != nil {
-		return nil, fmt.Errorf("convert chat completions to responses: %w", err)
-	}
-
 	// Resolve the final upstream model before model-specific conversion.
 	mappedModel := originalModel
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
@@ -68,12 +62,24 @@ func (s *GatewayService) ForwardAsChatCompletions(
 			mappedModel = normalized
 		}
 	}
+	// 2. Convert CC → Responses → Anthropic (chained conversion)
+	cachePolicy := s.claudeOpenAICachePolicy(ctx, c, account, mappedModel, body)
+	if cachePolicy != nil && cachePolicy.prewarm {
+		err := errors.New("prompt_cache_options.prewarm requires a compatible native Responses model")
+		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, err
+	}
+	responsesReq, err := cachePolicy.chatInput(s.cfg, &ccReq)
+	if err != nil {
+		return nil, fmt.Errorf("convert chat completions to responses: %w", err)
+	}
+
 	if err := validateClaude55Request(body, mappedModel); err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
 	responsesReq.Model = mappedModel
-	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(responsesReq)
+	anthropicReq, err := cachePolicy.toAnthropic(responsesReq, nil)
 	if err != nil {
 		if isClaude55SignedThinkingModel(mappedModel) {
 			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -85,8 +91,10 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	anthropicReq.Stream = true
 	reqStream := true
 
-	// 4. Enable top-level automatic prompt caching for Claude API-key upstreams
-	applyChatCompletionsAnthropicAutoCache(account, mappedModel, body, anthropicReq, anthropicRequestCacheTTLMode(c, account))
+	// 4. Outside the pilot, retain the original Chat caching behavior.
+	if cachePolicy == nil {
+		applyChatCompletionsAnthropicAutoCache(account, mappedModel, body, anthropicReq, anthropicRequestCacheTTLMode(c, account))
+	}
 
 	logger.L().Debug("gateway forward_as_chat_completions: model mapping applied",
 		zap.Int64("account_id", account.ID),

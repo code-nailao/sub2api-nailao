@@ -142,6 +142,7 @@ export default {
     creating: '创建中...',
     updating: '更新中...',
     viewUsageTip: '查看该用户的使用记录',
+    spendAllAvailable: '包含今天及所有可查历史的实际消费。',
     spendCoverage: '累计实际消费仅统计 {zone} 时区 {start} 至 {end} 期间已汇总的 {days} 天，不含今天和未汇总的日期。',
     spendUnavailable: '暂无可用的日汇总，无法显示累计实际消费。',
     spendLoadFailed: '累计实际消费加载失败',

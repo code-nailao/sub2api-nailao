@@ -147,20 +147,28 @@ func (s *OpenAIGatewayService) FetchPinnedCodexModelsManifest(ctx context.Contex
 	if err != nil {
 		return nil, nil, fmt.Errorf("merge pinned codex models manifests: %w", err)
 	}
-	if len(results) == 1 && bytes.Equal(merged, results[0].response.Body) {
-		return results[0].response, results[0].account, nil
+	manifest := results[0].response
+	if len(results) > 1 || !bytes.Equal(merged, manifest.Body) {
+		// A turn served by any pinned account reports that source's ETag.
+		var sourceETags []string
+		for _, result := range results {
+			sourceETags = append(sourceETags, result.response.upstreamCatalogETags()...)
+		}
+		manifest = &OpenAIModelsResponse{
+			Body:        merged,
+			ETag:        codexModelsManifestBodyETag(merged),
+			sourceETags: sourceETags,
+		}
 	}
-	// Keep every pinned account's upstream catalog ETag: a turn served by any
-	// of them reports that account's ETag in codex.response.metadata.
-	var sourceETags []string
-	for _, result := range results {
-		sourceETags = append(sourceETags, result.response.upstreamCatalogETags()...)
+	// A successful fetch, even if all entries are filtered out, must never
+	// fall through to scheduler discovery on a group policy error.
+	if err := s.MergeGroupConfiguredCodexModels(ctx, group, manifest, ""); err != nil {
+		if !errors.Is(err, ErrOpenAIModelCatalogUnavailable) {
+			err = ErrOpenAIModelCatalogUnavailable.WithCause(err)
+		}
+		return nil, nil, err
 	}
-	return &OpenAIModelsResponse{
-		Body:        merged,
-		ETag:        codexModelsManifestBodyETag(merged),
-		sourceETags: sourceETags,
-	}, results[0].account, nil
+	return manifest, results[0].account, nil
 }
 
 type pinnedOpenAIModelsResult struct {

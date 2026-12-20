@@ -166,36 +166,6 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			AbortWithError(c, 401, "USER_INACTIVE", "User account is not active")
 			return
 		}
-		if abortIfAPIKeyGroupUnavailable(c, apiKey) {
-			return
-		}
-		if abortIfAPIKeyGroupNotAllowed(c, apiKey) {
-			return
-		}
-		ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, apiKey.User.ID)
-		requestSpeed, speedErr := service.ResolveAPIKeyRequestSpeed(apiKey)
-		if speedErr != nil {
-			AbortWithError(c, http.StatusForbidden, "REQUEST_SPEED_INVALID", "Invalid request tier configuration")
-			return
-		}
-		if requestSpeed != "" {
-			keyID, groupID, selectedSpeed := apiKey.ID, apiKey.Group.ID, requestSpeed
-			ctx = service.WithRequestSpeed(ctx, groupID, selectedSpeed)
-			ctx = service.WithRequestSpeedValidator(ctx, func(checkCtx context.Context) error {
-				latest, err := apiKeyService.GetByID(checkCtx, keyID)
-				if err != nil || latest == nil || !latest.IsActive() || latest.Group == nil || latest.Group.Status != service.StatusActive || latest.GroupID == nil || *latest.GroupID != groupID {
-					return service.ErrRequestSpeedInvalid
-				}
-				currentSpeed, err := service.ResolveAPIKeyRequestSpeed(latest)
-				if err != nil || currentSpeed != selectedSpeed {
-					return service.ErrRequestSpeedInvalid
-				}
-				return nil
-			})
-		}
-		// 请求头覆写变量（{{user_id}} 等）的取值来源：只在此处由已认证的 Key 建立。
-		ctx = service.WithHeaderOverrideRequestScope(ctx, apiKey.User.ID, apiKey.ID, apiKey.GroupID)
-		c.Request = c.Request.WithContext(ctx)
 		billingInfoRequest := c.Request.URL.Path == "/v1/sub2api/billing"
 		// Async image task polling only reads data that already belongs to the
 		// authenticated key and must remain available after the completed
@@ -213,6 +183,31 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			videoTaskRead ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
+		if !skipBilling && apiKey.IsSmartRouting() {
+			var finish func()
+			apiKey, finish = smartKeyAdmission(c, apiKeyService, apiKey, cfg, false)
+			if apiKey == nil {
+				return
+			}
+			if finish != nil {
+				defer finish()
+			}
+		}
+		if abortIfAPIKeyGroupUnavailable(c, apiKey) {
+			return
+		}
+		if abortIfAPIKeyGroupNotAllowed(c, apiKey) {
+			return
+		}
+		ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, apiKey.User.ID)
+		ctx, speedErr := keyRequestSpeedContext(ctx, apiKeyService, apiKey)
+		if speedErr != nil {
+			AbortWithError(c, http.StatusForbidden, "REQUEST_SPEED_INVALID", "Invalid request tier configuration")
+			return
+		}
+		// 请求头覆写变量（{{user_id}} 等）的取值来源：只在此处由已认证的 Key 建立。
+		ctx = service.WithHeaderOverrideRequestScope(ctx, apiKey.User.ID, apiKey.ID, apiKey.GroupID)
+		c.Request = c.Request.WithContext(ctx)
 		// ── 4. SimpleMode → early return ─────────────────────────────
 
 		if cfg.RunMode == config.RunModeSimple {

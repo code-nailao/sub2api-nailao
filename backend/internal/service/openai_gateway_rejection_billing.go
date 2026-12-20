@@ -56,7 +56,7 @@ func (s *OpenAIGatewayService) BeginUpstreamRejectionBilling(ctx context.Context
 			return nil, errors.New("rejection-enabled video requires explicit group per-second prices")
 		}
 		base := *price
-		final := base * resolveVideoRateMultiplier(key, s.ResolveUserGroupRateMultiplier(ctx, key.UserID, *key.GroupID, key.Group.RateMultiplier))
+		final := base * resolveVideoRateMultiplier(key, groupRateForRequest(ctx, key.UserID, *key.GroupID, key.Group, s.ResolveUserGroupRateMultiplier))
 		final = QuantizeUsageBillingAmount(final)
 		if !validNonnegativeRejectionAmount(final) {
 			return nil, ErrUpstreamRejectionInvalid

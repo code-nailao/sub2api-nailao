@@ -291,7 +291,7 @@ func (s *OpenAIGatewayService) ForwardCountTokensAsAnthropic(
 		return nil
 	}
 
-	prepared, err := prepareOpenAIInputTokensCountRequest(body, account, defaultMappedModel)
+	prepared, err := prepareOpenAIInputTokensCountRequest(ctx, body, account, defaultMappedModel)
 	if err != nil {
 		writeAnthropicCountTokensError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
 		return err
@@ -395,6 +395,7 @@ func (s *OpenAIGatewayService) ForwardCountTokensAsAnthropic(
 }
 
 func prepareOpenAIInputTokensCountRequest(
+	ctx context.Context,
 	body []byte,
 	account *Account,
 	defaultMappedModel string,
@@ -405,7 +406,7 @@ func prepareOpenAIInputTokensCountRequest(
 	}
 
 	originalModel := anthropicReq.Model
-	applyOpenAICompatModelNormalization(&anthropicReq)
+	applyMessagesModelNormalization(ctx, &anthropicReq)
 	normalizedModel := anthropicReq.Model
 	billingModel := resolveOpenAIForwardModel(account, normalizedModel, strings.TrimSpace(defaultMappedModel))
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)

@@ -14,12 +14,16 @@ import (
 // enables Anthropic platform groups to accept OpenAI Responses API requests
 // by converting them to the native /v1/messages format before forwarding upstream.
 func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, error) {
+	return responsesToAnthropicRequest(req, nil)
+}
+
+func responsesToAnthropicRequest(req *ResponsesRequest, cache *ClaudeCacheBreakpoints) (*AnthropicRequest, error) {
 	isOpus55 := claude.IsOpus55(req.Model)
 	isSonnet55 := claude.IsSonnet55(req.Model)
 	isHaiku55 := claude.IsHaiku55(req.Model)
 	isFableOrMythos52 := claude.IsFable52(req.Model) || claude.IsMythos52(req.Model)
 	isAdaptiveModel := isOpus55 || isSonnet55 || isHaiku55 || isFableOrMythos52
-	system, messages, err := convertResponsesInputToAnthropic(req.Instructions, req.Input, isAdaptiveModel)
+	system, messages, err := convertResponsesInputToAnthropicForBridge(req.Instructions, req.Input, isAdaptiveModel, cache)
 	if err != nil {
 		return nil, err
 	}
@@ -205,19 +209,21 @@ func mapResponsesEffortToAnthropic(effort string) string {
 // a Responses API instructions + input array. Returns the system as raw JSON
 // (for Anthropic's polymorphic system field) and a list of Anthropic messages.
 func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMessage, preserveThinking bool) (json.RawMessage, []AnthropicMessage, error) {
+	return convertResponsesInputToAnthropicForBridge(instructions, inputRaw, preserveThinking, nil)
+}
+
+func convertResponsesInputToAnthropicForBridge(instructions string, inputRaw json.RawMessage, preserveThinking bool, cache *ClaudeCacheBreakpoints) (json.RawMessage, []AnthropicMessage, error) {
 	var systemParts []string
-	if strings.TrimSpace(instructions) != "" {
-		systemParts = append(systemParts, strings.TrimSpace(instructions))
+	var systemBreakpoints []claudeTextEnd
+	if text := strings.TrimSpace(instructions); text != "" {
+		systemParts = append(systemParts, text)
 	}
 
 	// Try as plain string input.
 	var inputStr string
 	if err := json.Unmarshal(inputRaw, &inputStr); err == nil {
 		content, _ := json.Marshal(inputStr)
-		var system json.RawMessage
-		if len(systemParts) > 0 {
-			system, _ = json.Marshal(strings.Join(systemParts, "\n\n"))
-		}
+		system := marshalResponsesSystem(systemParts, nil)
 		return system, []AnthropicMessage{{Role: "user", Content: content}}, nil
 	}
 
@@ -228,13 +234,12 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 
 	var messages []AnthropicMessage
 
-	for _, item := range items {
+	markers := cache.responseItems(inputRaw)
+	for index, item := range items {
+		marks := markers[index]
 		switch {
 		case item.Role == "system" || item.Role == "developer":
-			text := extractTextFromContent(item.Content)
-			if text != "" {
-				systemParts = append(systemParts, text)
-			}
+			systemParts, systemBreakpoints = appendResponsesSystemText(systemParts, systemBreakpoints, item.Content, marks)
 
 		case item.Type == "function_call":
 			// function_call → assistant message with tool_use block
@@ -243,10 +248,11 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 				input = json.RawMessage(item.Arguments)
 			}
 			block := AnthropicContentBlock{
-				Type:  "tool_use",
-				ID:    fromResponsesCallIDToAnthropic(item.CallID),
-				Name:  item.Name,
-				Input: input,
+				Type:         "tool_use",
+				ID:           fromResponsesCallIDToAnthropic(item.CallID),
+				Name:         item.Name,
+				Input:        input,
+				CacheControl: marks.end,
 			}
 			blockJSON, _ := json.Marshal([]AnthropicContentBlock{block})
 			messages = append(messages, AnthropicMessage{
@@ -256,11 +262,12 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 
 		case item.Type == "function_call_output":
 			// function_call_output → user message with tool_result block
-			contentJSON := responsesFunctionOutputToAnthropicContent(item)
+			contentJSON, cacheAtEnd := responsesFunctionOutputToAnthropicContent(item, marks)
 			block := AnthropicContentBlock{
-				Type:      "tool_result",
-				ToolUseID: fromResponsesCallIDToAnthropic(item.CallID),
-				Content:   contentJSON,
+				Type:         "tool_result",
+				ToolUseID:    fromResponsesCallIDToAnthropic(item.CallID),
+				Content:      contentJSON,
+				CacheControl: cacheAtEnd,
 			}
 			blockJSON, _ := json.Marshal([]AnthropicContentBlock{block})
 			messages = append(messages, AnthropicMessage{
@@ -283,6 +290,9 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 				if (block.Type != "thinking" || block.Signature == "") && (block.Type != "redacted_thinking" || block.Data == "") {
 					return nil, nil, fmt.Errorf("invalid Anthropic signed thinking block")
 				}
+				if cache != nil {
+					block.CacheControl = nil
+				}
 				content, err := json.Marshal([]AnthropicContentBlock{block})
 				if err != nil {
 					return nil, nil, err
@@ -291,7 +301,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 			}
 
 		case item.Role == "user":
-			content, err := convertResponsesUserToAnthropicContent(item.Content)
+			content, err := convertResponsesUserToAnthropicContent(item.Content, marks)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -307,7 +317,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 			})
 
 		case item.Role == "assistant":
-			content, err := convertResponsesAssistantToAnthropicContent(item.Content)
+			content, err := convertResponsesAssistantToAnthropicContent(item.Content, cache != nil, marks)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -329,7 +339,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 			if item.Content == nil {
 				continue
 			}
-			content, err := convertResponsesUserToAnthropicContent(item.Content)
+			content, err := convertResponsesUserToAnthropicContent(item.Content, claudeCacheItem{})
 			if err != nil {
 				return nil, nil, err
 			}
@@ -352,51 +362,67 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 	messages = normalizeAnthropicToolPairing(messages)
 	messages = mergeConsecutiveMessages(messages)
 
-	var system json.RawMessage
-	if len(systemParts) > 0 {
-		system, _ = json.Marshal(strings.Join(systemParts, "\n\n"))
-	}
-
-	return system, messages, nil
+	return marshalResponsesSystem(systemParts, systemBreakpoints), messages, nil
 }
 
-func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem) json.RawMessage {
+func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, marks claudeCacheItem) (json.RawMessage, *AnthropicCacheControl) {
 	if len(item.outputRaw) == 0 {
 		output := item.Output
 		if output == "" {
 			output = "(empty)"
 		}
 		content, _ := json.Marshal(output)
-		return content
+		if strings.TrimSpace(item.Output) == "" {
+			return content, nil
+		}
+		return content, marks.end
 	}
 
 	var parts []ResponsesContentPart
 	if err := json.Unmarshal(item.outputRaw, &parts); err == nil {
 		blocks := make([]AnthropicContentBlock, 0, len(parts))
-		for _, part := range parts {
+		var cacheAtEnd *AnthropicCacheControl
+		for i, part := range parts {
+			var block AnthropicContentBlock
 			switch part.Type {
 			case "input_text", "output_text", "text":
-				if part.Text != "" {
-					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text})
+				if part.Text == "" {
+					continue
 				}
+				block = AnthropicContentBlock{Type: "text", Text: part.Text}
 			case "input_image":
-				if source := dataURIToAnthropicImageSource(part.ImageURL); source != nil {
-					blocks = append(blocks, AnthropicContentBlock{Type: "image", Source: source})
+				source := dataURIToAnthropicImageSource(part.ImageURL)
+				if source == nil {
+					cacheAtEnd = nil
+					continue
+				}
+				block = AnthropicContentBlock{Type: "image", Source: source}
+			default:
+				// A dropped part after a marker is not the end of the result.
+				cacheAtEnd = nil
+				continue
+			}
+			blocks = append(blocks, block)
+			cacheAtEnd = nil
+			if (marks.end != nil || marks.parts[i] != nil) && isCacheableResponsesBlock(block) {
+				cacheAtEnd = marks.parts[i]
+				if marks.end != nil {
+					cacheAtEnd = marks.end
 				}
 			}
 		}
 		if len(blocks) > 0 {
 			content, _ := json.Marshal(blocks)
-			return content
+			return content, cacheAtEnd
 		}
 		if len(parts) == 0 {
 			content, _ := json.Marshal("(empty)")
-			return content
+			return content, nil
 		}
 	}
 
 	content, _ := json.Marshal(item.Output)
-	return content
+	return content, nil
 }
 
 // normalizeAnthropicToolPairing rebuilds the message sequence so it satisfies
@@ -516,31 +542,42 @@ func anthropicMessageFromBlocks(role string, blocks []AnthropicContentBlock) Ant
 	return AnthropicMessage{Role: role, Content: content}
 }
 
-// extractTextFromContent extracts text from a content field that may be a
-// plain string or an array of content parts.
-func extractTextFromContent(raw json.RawMessage) string {
+// appendResponsesSystemText collects system text and the positions at which
+// marked chunks end, using the same text selection for both bridge modes.
+func appendResponsesSystemText(texts []string, breakpoints []claudeTextEnd, raw json.RawMessage, marks claudeCacheItem) ([]string, []claudeTextEnd) {
 	if len(raw) == 0 {
-		return ""
+		return texts, breakpoints
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
-	}
-	var parts []ResponsesContentPart
-	if err := json.Unmarshal(raw, &parts); err == nil {
-		var texts []string
-		for _, p := range parts {
-			if (p.Type == "input_text" || p.Type == "output_text" || p.Type == "text") && p.Text != "" {
-				texts = append(texts, p.Text)
+		if s != "" {
+			texts = append(texts, s)
+			if marks.end != nil && strings.TrimSpace(s) != "" {
+				breakpoints = append(breakpoints, claudeTextEnd{len(texts), marks.end})
 			}
 		}
-		return strings.Join(texts, "\n\n")
+		return texts, breakpoints
 	}
-	return ""
+	var parts []ResponsesContentPart
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return texts, breakpoints
+	}
+	for i, p := range parts {
+		if (p.Type != "input_text" && p.Type != "output_text" && p.Type != "text") || p.Text == "" {
+			continue
+		}
+		texts = append(texts, p.Text)
+		cc := marks.parts[i]
+		if cc == nil && i == len(parts)-1 {
+			cc = marks.end
+		}
+		if cc != nil && strings.TrimSpace(p.Text) != "" {
+			breakpoints = append(breakpoints, claudeTextEnd{len(texts), cc})
+		}
+	}
+	return texts, breakpoints
 }
 
-// convertResponsesUserToAnthropicContent converts a Responses user message
-// content field into Anthropic content blocks JSON.
 // anthropicContentIsEmpty 判断转换结果是否为"空内容"。
 // convertResponsesUserToAnthropicContent 在没有任何可识别分片时返回 JSON 空串，
 // 而 Anthropic 拒收空内容消息。
@@ -567,7 +604,9 @@ func anthropicContentIsOnlyBlankText(content json.RawMessage) bool {
 	return true
 }
 
-func convertResponsesUserToAnthropicContent(raw json.RawMessage) (json.RawMessage, error) {
+// convertResponsesUserToAnthropicContent converts a Responses user message
+// content field into Anthropic content blocks JSON.
+func convertResponsesUserToAnthropicContent(raw json.RawMessage, marks claudeCacheItem) (json.RawMessage, error) {
 	if len(raw) == 0 {
 		return json.Marshal("") // empty string content
 	}
@@ -575,6 +614,9 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage) (json.RawMessag
 	// Try plain string.
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
+		if marks.end != nil && strings.TrimSpace(s) != "" {
+			return json.Marshal([]AnthropicContentBlock{{Type: "text", Text: s, CacheControl: marks.end}})
+		}
 		return json.Marshal(s)
 	}
 
@@ -586,43 +628,45 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage) (json.RawMessag
 	}
 
 	var blocks []AnthropicContentBlock
-	for _, p := range parts {
+	for i, p := range parts {
+		var block AnthropicContentBlock
 		switch p.Type {
 		case "input_text", "text":
-			if p.Text != "" {
-				blocks = append(blocks, AnthropicContentBlock{
-					Type: "text",
-					Text: p.Text,
-				})
+			if p.Text == "" {
+				continue
 			}
+			block = AnthropicContentBlock{Type: "text", Text: p.Text}
 		case "input_image":
 			src := dataURIToAnthropicImageSource(p.ImageURL)
-			if src != nil {
-				blocks = append(blocks, AnthropicContentBlock{
-					Type:   "image",
-					Source: src,
-				})
+			if src == nil {
+				continue
 			}
+			block = AnthropicContentBlock{Type: "image", Source: src}
 		case "input_file":
 			src := dataURIToAnthropicFileSource(p.FileData)
-			if src != nil {
-				blocks = append(blocks, AnthropicContentBlock{
-					Type:   "document",
-					Source: src,
-				})
+			if src == nil {
+				continue
 			}
+			block = AnthropicContentBlock{Type: "document", Source: src}
+		default:
+			continue
 		}
+		if marks.parts[i] != nil && isCacheableResponsesBlock(block) {
+			block.CacheControl = marks.parts[i]
+		}
+		blocks = append(blocks, block)
 	}
 
 	if len(blocks) == 0 {
 		return json.Marshal("")
 	}
+	markClaudeItemEnd(blocks, marks.end)
 	return json.Marshal(blocks)
 }
 
 // convertResponsesAssistantToAnthropicContent converts a Responses assistant
 // message content field into Anthropic content blocks JSON.
-func convertResponsesAssistantToAnthropicContent(raw json.RawMessage) (json.RawMessage, error) {
+func convertResponsesAssistantToAnthropicContent(raw json.RawMessage, acceptInputText bool, marks claudeCacheItem) (json.RawMessage, error) {
 	if len(raw) == 0 {
 		return json.Marshal([]AnthropicContentBlock{{Type: "text", Text: ""}})
 	}
@@ -630,7 +674,7 @@ func convertResponsesAssistantToAnthropicContent(raw json.RawMessage) (json.RawM
 	// Try plain string.
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
-		return json.Marshal([]AnthropicContentBlock{{Type: "text", Text: s}})
+		return json.Marshal([]AnthropicContentBlock{{Type: "text", Text: s, CacheControl: marks.end}})
 	}
 
 	// Array of content parts → Anthropic content blocks.
@@ -640,21 +684,27 @@ func convertResponsesAssistantToAnthropicContent(raw json.RawMessage) (json.RawM
 	}
 
 	var blocks []AnthropicContentBlock
-	for _, p := range parts {
-		switch p.Type {
-		case "output_text", "text":
-			if p.Text != "" {
-				blocks = append(blocks, AnthropicContentBlock{
-					Type: "text",
-					Text: p.Text,
-				})
-			}
+	for i, p := range parts {
+		inputText := acceptInputText && p.Type == "input_text"
+		if p.Text == "" || (p.Type != "output_text" && p.Type != "text" && !inputText) {
+			continue
 		}
+		if len(marks.textEnds) > 0 && p.Type == "output_text" {
+			blocks = appendChatAssistantTextBlocks(blocks, p.Text, marks.textEnds)
+			marks.textEnds = nil
+			continue
+		}
+		block := AnthropicContentBlock{Type: "text", Text: p.Text}
+		if strings.TrimSpace(p.Text) != "" {
+			block.CacheControl = marks.parts[i]
+		}
+		blocks = append(blocks, block)
 	}
 
 	if len(blocks) == 0 {
 		blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: ""})
 	}
+	markClaudeItemEnd(blocks, marks.end)
 	return json.Marshal(blocks)
 }
 

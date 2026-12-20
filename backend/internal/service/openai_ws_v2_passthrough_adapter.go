@@ -174,7 +174,7 @@ func (m *openAIWSPassthroughUsageMeta) captureRequestedReasoningEffort(originalB
 	}
 	rawTier := gjson.GetBytes(originalBody, "service_tier").String()
 	m.requestedServiceTier.Store(&rawTier)
-	candidates := append([]string{m.sessionRequestModel}, modelCandidates...)
+	candidates := append(modelCandidates, m.sessionRequestModel)
 	m.requestedReasoningEffort.Store(CanonicalRequestedReasoningEffort(originalBody, candidates...))
 }
 
@@ -452,7 +452,7 @@ func (c *openAIWSPassthroughFirstOutputFrameConn) ReadFrame(ctx context.Context)
 			}
 			cancelRead()
 			<-readResultCh
-			if state.deadline.phase == openAIWSPassthroughDeadlinePhaseActiveRead {
+			if state.deadline.phase == openAIWSPassthroughDeadlinePhaseActiveRead || state.deadline.reasoningEffort == sourcesPersistentEffort {
 				return coderws.MessageText, nil, &openAIWSPassthroughActiveTurnTimeoutError{}
 			}
 			return coderws.MessageText, nil, &openAIWSPassthroughFirstOutputTimeoutError{deadline: state.deadline}
@@ -517,6 +517,10 @@ func (c *openAIWSPassthroughFirstOutputFrameConn) observeUpstreamActivity(msgTyp
 		return
 	}
 	state := c.deadlineState()
+	if state.armed && state.deadline.reasoningEffort == sourcesPersistentEffort {
+		// Neither semantic output nor keepalives can renew a persistent turn.
+		return
+	}
 	if state.armed && state.deadline.phase == openAIWSPassthroughDeadlinePhaseActiveRead {
 		c.armActiveReadDeadline()
 		return
@@ -766,7 +770,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if astraPersistentRetryMismatch(c, account, firstModel) {
 		return astraPersistentFailure(NextAccountRetry)
 	}
-	if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(firstClientMessage, firstModel, hooks); policyErr != nil {
+	if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(firstClientMessage, firstModel, hooks, initialRequestModel); policyErr != nil {
 		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 	} else {
 		firstClientMessage = next
@@ -964,6 +968,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				reasoningEffort = *current
 			}
 			timeout := s.openAIFirstOutputTimeout(reasoningEffort)
+			if reasoningEffort == sourcesPersistentEffort {
+				timeout = sourcesAstraWaitLimit
+			}
 			if timeout <= 0 {
 				timeout = s.openAIWSPassthroughIdleTimeout()
 			}
@@ -1026,6 +1033,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			}
 			eventType := strings.TrimSpace(gjson.GetBytes(payload, "type").String())
 			isResponseCreate := eventType == "response.create"
+			originalResponseCreate := payload
 			responseCreateAt := time.Time{}
 			acceptedTurn := false
 			var mode sourcesResponseMode
@@ -1077,13 +1085,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					}
 					payload = litePayload
 				}
-				originalResponseCreate := payload
 				if next, policyErr := applyOpenAIWSReasoningEffortPolicy(payload, hooks); policyErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 				} else {
 					payload = next
 				}
-				usageMeta.captureRequestedReasoningEffort(originalResponseCreate)
 			}
 			turnNo := int(completedTurns.Load()) + 1
 			if turnNo < 2 {
@@ -1148,7 +1154,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				if err := s.ValidatePreviousResponseRequestSpeed(ctx, nil, gjson.GetBytes(payload, "previous_response_id").String()); err != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
 				}
-				if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(payload, model, hooks); policyErr != nil {
+				if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(payload, model, hooks, requestModelForThisFrame); policyErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 				} else {
 					payload = next
@@ -1181,6 +1187,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			//     覆盖（Store(nil)），因为 OpenAI 上游对该帧实际不传
 			//     service_tier 时按 default 处理，billing 应如实反映。
 			if policyErr == nil && blocked == nil && isResponseCreate {
+				usageMeta.captureRequestedReasoningEffort(originalResponseCreate, model, requestModelForThisFrame)
 				usageMeta.updateFromResponseCreate(out, model, requestModelForThisFrame)
 				_, actualModel := usageMeta.turnModels(requestModelForThisFrame)
 				SetOpsUpstreamModel(c, actualModel)

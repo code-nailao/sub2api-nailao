@@ -344,7 +344,6 @@ func TestChannelMonitorV2TierRetentionPolicy(t *testing.T) {
 	require.Equal(t, 45*24*time.Hour, channelMonitorV2RetentionRollup12h)
 	require.Equal(t, 90*24*time.Hour, channelMonitorV2RetentionRollup1d)
 	require.Equal(t, channelMonitorV2RetentionRollup1d, channelMonitorV2MaxRetention())
-	require.Contains(t, channelMonitorV2WatermarkSQL, "INTERVAL '90 days'")
 
 	// Every fixed rollup second must appear with a retention rule.
 	wantSeconds := map[int]time.Duration{
@@ -375,11 +374,47 @@ func TestChannelMonitorV2TierRetentionPolicy(t *testing.T) {
 	require.Equal(t, now.Add(-90*24*time.Hour), channelMonitorV2RetentionCutoff(now, channelMonitorV2MaxRetention()))
 }
 
-func TestSameFixedRollupBucket(t *testing.T) {
-	start := time.Date(2026, 8, 7, 10, 0, 0, 0, time.UTC)
-	require.True(t, sameFixedRollupBucket(start, start.Add(10*time.Minute), 86400))
-	require.False(t, sameFixedRollupBucket(start, start.Add(15*time.Hour), 43200))
-	require.False(t, sameFixedRollupBucket(start, start.Add(24*time.Hour), 86400))
+func TestChannelMonitorV2RollupBounds(t *testing.T) {
+	const hour, half, day = time.Hour, 12 * time.Hour, 24 * time.Hour
+	// Local 08:00 is midnight UTC, even in non-UTC database sessions.
+	base := time.Date(2026, 8, 7, 8, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60))
+	for _, tc := range []struct {
+		name                   string
+		width, start, end, now time.Duration
+		from, through          time.Duration
+		wantStart, wantEnd     time.Duration // equal for no complete bucket
+	}{
+		{"aligned hour finishes day", day, 0, hour, 2 * day, 0, day, 0, day},
+		{"aligned hour finishes afternoon", half, half, half + hour, day, half, day, half, day},
+		{"exact day", day, 0, day, day, 0, day, 0, day},
+		{"exact morning", half, 0, half, half, 0, half, 0, half},
+		{"exact afternoon", half, half, day, day, half, day, half, day},
+		{"partial middle", day, 10 * hour, 11 * hour, day, 10 * hour, 11 * hour, 0, 0},
+		{"crosses noon without prior minutes", half, 11 * hour, 13 * hour, day, 11 * hour, 13 * hour, 0, 0},
+		{"ends on closed boundary", day, 23 * hour, day, day, 0, day, 0, day},
+		{"end is exclusive", day, 0, day, 2 * day, 0, 2 * day, 0, day},
+		{"open morning", half, 0, hour, hour, 0, half, 0, 0},
+		{"open day even with coverage", day, 0, half, half, 0, day, 0, 0},
+		{"live crossing midnight", day, day - time.Minute, day + time.Minute, day + time.Minute, 0, day + time.Minute, 0, day},
+		{"live crossing noon", half, half - time.Minute, half + time.Minute, half + time.Minute, 0, half + time.Minute, 0, half},
+		{"only complete interior days", day, hour, 3*day + hour, 4 * day, hour, 3*day + hour, day, 3 * day},
+		{"hour stays live", hour, time.Minute, 2 * time.Minute, 2 * time.Minute, time.Minute, 2 * time.Minute, 0, hour},
+		{"five minutes stay live", 5 * time.Minute, time.Minute, 2 * time.Minute, 2 * time.Minute, time.Minute, 2 * time.Minute, 0, 5 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := channelMonitorV2RollupWindow{
+				start: base.Add(tc.start), end: base.Add(tc.end), now: base.Add(tc.now),
+				coveredFrom: base.Add(tc.from), coveredThrough: base.Add(tc.through),
+			}
+			from, through := w.bounds(int(tc.width.Seconds()))
+			if tc.wantStart == tc.wantEnd {
+				require.False(t, from.Before(through), "unexpected %v..%v", from, through)
+				return
+			}
+			require.True(t, from.Equal(base.Add(tc.wantStart)), "from %v", from)
+			require.True(t, through.Equal(base.Add(tc.wantEnd)), "through %v", through)
+		})
+	}
 }
 
 // Needles present in service.ClassifyChannelMonitorV2Error must appear in the

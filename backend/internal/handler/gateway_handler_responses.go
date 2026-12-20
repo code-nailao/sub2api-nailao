@@ -85,7 +85,6 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 	reqModel := modelResult.String()
-	bindRequestedReasoningEffort(c, body, reqModel)
 	ensureCompositeTargetPlatform(c, apiKey, reqModel)
 	if !compositeTargetPlatformResolved(c, apiKey, reqModel) {
 		h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by composite groups")
@@ -94,7 +93,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	if rejectSystemOneOnlyPlatform(c, apiKey, h.responsesErrorResponse) {
 		return
 	}
-	if cappedBody, changed, err := applyOpenAIReasoningEffortPolicyForRequest(c, apiKey, body); err != nil {
+	deferEffort := deferResponsesEffortPolicy(c, apiKey, body)
+	if deferEffort {
+		c.Request = c.Request.WithContext(service.WithRequestedOpenAIServiceTier(c.Request.Context(), gjson.GetBytes(body, "service_tier").String()))
+	} else if cappedBody, changed, err := applyOpenAIReasoningEffortPolicyForRequest(c, apiKey, body); err != nil {
 		respondOpenAIReasoningEffortPolicyError(c, err, h.responsesErrorResponse)
 		return
 	} else if changed {
@@ -509,8 +511,14 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			forwardBody = h.gatewayService.ReplaceModelInBody(body, attemptChannelMapping.MappedModel)
 		}
 		// 账号池按选中账号应用分组推理强度策略（与单目标同语义，覆盖 openai / anthropic 账号）。
-		if isPoolRequest {
-			cappedBody, changed, policyErr := applyCompositePoolReasoningEffortPolicyForSelectedAccount(c, schedAPIKey, account, forwardBody)
+		var requestedEffort *string
+		if isPoolRequest || deferEffort {
+			var policyErr error
+			if deferEffort {
+				forwardBody, requestedEffort, policyErr = applyMappedResponsesEffort(c, schedAPIKey, account, forwardBody, reqModel, gjson.GetBytes(forwardBody, "model").String(), false)
+			} else {
+				forwardBody, _, policyErr = applyCompositePoolReasoningEffortPolicyForSelectedAccount(c, schedAPIKey, account, forwardBody)
+			}
 			if policyErr != nil {
 				if accountReleaseFunc != nil {
 					accountReleaseFunc()
@@ -525,9 +533,6 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				}
 				respondOpenAIReasoningEffortPolicyError(c, policyErr, streamAwareWrite)
 				return
-			}
-			if changed {
-				forwardBody = cappedBody
 			}
 		}
 		var result *service.ForwardResult
@@ -567,13 +572,22 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			// 链完成，错误信封已是 OpenAI Responses 风格，不再二次包装。
 			// promptCacheKey 由链内从 body 派生（与 OpenAI handler Responses 路径一致）。
 			setOpenAIClientTransportHTTP(c)
+			if requestedEffort != nil {
+				attemptCtx = service.WithRequestedReasoningEffort(attemptCtx, *requestedEffort)
+			}
 			openAIResult, delegateErr := h.openAIGatewayService.Forward(attemptCtx, c, account, forwardBody)
+			if openAIResult != nil && deferEffort {
+				openAIResult.RequestedReasoningEffort = requestedEffort
+			}
 			delegated = true
 			delegatedResult = openAIResult
 			result = adaptOpenAIForwardResultToForwardResult(openAIResult)
 			err = delegateErr
 		} else {
 			result, err = h.gatewayService.ForwardAsResponses(attemptCtx, c, account, forwardBody, parsedReq)
+		}
+		if result != nil && deferEffort {
+			result.RequestedReasoningEffort = requestedEffort
 		}
 		nonStreamDrain.noteForward(account, result, err)
 

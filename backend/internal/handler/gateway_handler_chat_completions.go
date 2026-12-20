@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -224,6 +225,37 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 	schedChannelMapping := channelMapping
 	schedReqModel := reqModel
 
+	// A managed heartbeat can also commit the stream between attempts.
+	// Stop it only on a terminal path, never while selecting a replacement.
+	var delegatedStream bool
+	chatErrors := h.openAIHandler
+	if chatErrors == nil {
+		chatErrors = &OpenAIGatewayHandler{cfg: h.cfg}
+	}
+	stopDelegatedHeartbeat := func() bool {
+		return delegatedStream && (service.StopOpenAICompactSSEKeepaliveCommitted(c) || c.Writer.Written())
+	}
+	streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
+		switch {
+		case stopDelegatedHeartbeat():
+			chatErrors.handleStreamingAwareError(cc, status, code, message, true)
+		case streamStarted:
+			h.handleStreamingAwareError(cc, status, code, message, true)
+		default:
+			h.chatCompletionsErrorResponse(cc, status, code, message)
+		}
+	}
+	finishFailover := func(failure *service.UpstreamFailoverError) {
+		if stopDelegatedHeartbeat() {
+			if !failoverClientGone(c) && !chatStreamHasOutput(c, chatForwardWrittenSize(c, true)) {
+				status, code, message := chatFailoverErrorDetails(c, failure)
+				chatErrors.handleStreamingAwareError(c, status, code, message, true)
+			}
+			return
+		}
+		h.handleCCFailoverExhausted(c, failure, streamStarted)
+	}
+
 	for {
 		if failoverClientGone(c) {
 			return
@@ -243,9 +275,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				reqLog.Info("gateway.cc.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
-			if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
-				h.handleCCFailoverExhausted(c, prior, streamStarted)
-			}) {
+			if respondGroupNonStreamingOrPriorFailure(c, err, fs.LastFailoverErr, finishFailover) {
 				return
 			}
 			if len(fs.FailedAccountIDs) == 0 {
@@ -273,20 +303,11 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				return
 			default:
 				if fs.LastFailoverErr != nil {
-					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
+					finishFailover(fs.LastFailoverErr)
 				} else if lastPolicyFailure.denied() {
-					streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
-						if streamStarted {
-							h.handleStreamingAwareError(cc, status, code, message, true)
-							return
-						}
-						h.chatCompletionsErrorResponse(cc, status, code, message)
-					}
 					respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, streamAwareWrite)
-				} else if streamStarted {
-					h.handleStreamingAwareError(c, http.StatusBadGateway, "server_error", "All available accounts exhausted", true)
 				} else {
-					h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "server_error", "All available accounts exhausted")
+					streamAwareWrite(c, http.StatusBadGateway, "server_error", "All available accounts exhausted")
 				}
 				return
 			}
@@ -308,13 +329,6 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				if quotaErr := compositePoolAttemptQuotaError(h.billingCacheService, nextCtx, apiKey, subscription, nextQuotaPlatform); quotaErr != nil {
 					releaseCompositePoolSelection(selection)
 					h.gatewayService.ReleaseAccountSession(context.Background(), account, selectionSessionHash)
-					streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
-						if streamStarted {
-							h.handleStreamingAwareError(cc, status, code, message, true)
-							return
-						}
-						h.chatCompletionsErrorResponse(cc, status, code, message)
-					}
 					respondCompositePoolAttemptPolicyFailure(c, compositePoolAttemptPolicyFailure{QuotaErr: quotaErr}, streamAwareWrite)
 					return
 				}
@@ -346,13 +360,6 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				fs.FailedAccountIDs[account.ID] = struct{}{}
 				// 候选全部被业务限制：按 deny 原因明确终止（后续重选不再尝试）。
 				if _, ok := compositePoolSelectionRetryContext(c.Request.Context(), poolDenials); !ok {
-					streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
-						if streamStarted {
-							h.handleStreamingAwareError(cc, status, code, message, true)
-							return
-						}
-						h.chatCompletionsErrorResponse(cc, status, code, message)
-					}
 					respondCompositePoolAttemptPolicyFailure(c, attemptPolicy.Failure, streamAwareWrite)
 					return
 				}
@@ -378,7 +385,11 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			)
 			if err != nil {
 				reqLog.Warn("gateway.cc.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err), gatewayCapacitySystemLogField(err))
-				h.handleConcurrencyError(c, err, "account", streamStarted)
+				if stopDelegatedHeartbeat() {
+					chatErrors.handleConcurrencyError(c, err, "account", true)
+				} else {
+					h.handleConcurrencyError(c, err, "account", streamStarted)
+				}
 				return
 			}
 		}
@@ -402,9 +413,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			if failoverClientGone(c) {
 				return
 			}
-			if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, func(prior *service.UpstreamFailoverError) {
-				h.handleCCFailoverExhausted(c, prior, streamStarted)
-			}) {
+			if respondGroupNonStreamingOrPriorFailure(c, checkErr, fs.LastFailoverErr, finishFailover) {
 				return
 			}
 			if reselect {
@@ -450,13 +459,6 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 					accountReleaseFunc()
 				}
 				h.gatewayService.ReleaseAccountSession(context.Background(), account, selectionSessionHash)
-				streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
-					if streamStarted {
-						h.handleStreamingAwareError(cc, status, code, message, true)
-						return
-					}
-					h.chatCompletionsErrorResponse(cc, status, code, message)
-				}
 				respondOpenAIReasoningEffortPolicyError(c, policyErr, streamAwareWrite)
 				return
 			}
@@ -499,6 +501,10 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			//（零转换，adaptive 账号由该链直转供应商原生 CC 端点），响应写回与
 			// failover 错误信封都由该链完成，错误信封已是 OpenAI CC 风格，不再二次
 			// 包装。defaultMappedModel 传 ""，与 OpenAI handler CC 路径一致。
+			if reqStream {
+				delegatedStream = true
+				writerSizeBeforeForward = chatForwardWrittenSize(c, true)
+			}
 			openAIResult, delegateErr := h.openAIGatewayService.ForwardAsChatCompletions(
 				attemptCtx, c, account, forwardBody, poolPromptCacheKey, "")
 			delegated = true
@@ -584,16 +590,34 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
-				if c.Writer.Size() != writerSizeBeforeForward {
-					h.handleCCFailoverExhausted(c, failoverErr, true)
+				if !chatForwardMayFailover(c, writerSizeBeforeForward, delegated && reqStream) {
+					// Native attempts still stop on any new bytes. A managed
+					// heartbeat alone may nevertheless need a terminal error.
+					if delegatedStream {
+						finishFailover(failoverErr)
+					}
 					return
 				}
 				action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch action {
 				case FailoverContinue:
+					// A different protocol may be selected next. Its ordinary
+					// HTTP errors must still fit the already-open Chat stream.
+					if delegated && reqStream {
+						if _, wrapped := c.Writer.(*chatRetryStreamWriter); !wrapped {
+							w := &chatRetryStreamWriter{ResponseWriter: c.Writer, c: c}
+							c.Writer = w
+							defer func() {
+								if c.Writer == w {
+									c.Writer = w.ResponseWriter
+								}
+							}()
+						}
+						streamStarted = streamStarted || c.Writer.Written()
+					}
 					continue
 				case FailoverExhausted:
-					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
+					finishFailover(fs.LastFailoverErr)
 					return
 				case FailoverCanceled:
 					failoverClientGone(c)
@@ -603,7 +627,14 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			upstreamErrorAlreadyCommunicated := compositePoolDelegatedForwardErrorAlreadyCommunicated(c, delegated, writerSizeBeforeForward, err)
 			wroteFallback := false
 			if !upstreamErrorAlreadyCommunicated {
-				wroteFallback = h.ensureForwardErrorResponse(c, streamStarted)
+				if stopDelegatedHeartbeat() {
+					if !failoverClientGone(c) && !service.IsResponseCommitted(c) {
+						wroteFallback = chatErrors.ensureOpenAIStreamReadErrorResponse(c, err, true) ||
+							chatErrors.ensureForwardErrorResponse(c, true)
+					}
+				} else {
+					wroteFallback = h.ensureForwardErrorResponse(c, streamStarted)
+				}
 			}
 			reqLog.Error("gateway.cc.forward_failed",
 				zap.Int64("account_id", account.ID),
@@ -632,6 +663,43 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 	}
 }
 
+// Only a permitted retry of a delegated stream uses this writer. The next
+// account may use a native protocol that renders errors with Gin's JSON
+// writer (WriteHeader and one Write). A heartbeat can arrive during that
+// attempt, so decide the wire format at the point of the error.
+type chatRetryStreamWriter struct {
+	gin.ResponseWriter
+	c           *gin.Context
+	errorStatus int
+}
+
+func (w *chatRetryStreamWriter) WriteHeader(status int) {
+	if status >= http.StatusBadRequest && (service.StopOpenAICompactSSEKeepaliveCommitted(w.c) || w.Written()) {
+		w.errorStatus = status
+		return
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *chatRetryStreamWriter) Write(data []byte) (int, error) {
+	if w.errorStatus == 0 {
+		return w.ResponseWriter.Write(data)
+	}
+	status := w.errorStatus
+	w.errorStatus = 0
+	obj := gjson.GetBytes(data, "error")
+	if !obj.IsObject() || !gjson.ValidBytes(data) {
+		return w.ResponseWriter.Write(data)
+	}
+	service.MarkResponseCommitted(w.c)
+	service.MarkOpsStreamError(w.c, obj.Get("type").String(), obj.Get("message").String(), status)
+	if _, err := fmt.Fprintf(w.ResponseWriter, "data: %s\n\n", data); err != nil {
+		return 0, err
+	}
+	w.Flush()
+	return len(data), nil
+}
+
 // chatCompletionsErrorResponse writes an error in OpenAI Chat Completions format.
 func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int, errType, message string) {
 	c.JSON(status, gin.H{
@@ -650,18 +718,21 @@ func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *serv
 	if lastErr != nil {
 		applyRateLimitRetryAfter(c, lastErr, h.cfg)
 	}
+	status, code, message := chatFailoverErrorDetails(c, lastErr)
+	h.chatCompletionsErrorResponse(c, status, code, message)
+}
+
+func chatFailoverErrorDetails(c *gin.Context, lastErr *service.UpstreamFailoverError) (int, string, string) {
 	if lastErr != nil && lastErr.IsCredentialFailure() {
 		status, message := credentialFailoverClientResponse(lastErr)
-		h.chatCompletionsErrorResponse(c, status, "server_error", message)
-		return
+		return status, "server_error", message
 	}
 	if lastErr != nil && lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {
 		status := lastErr.ClientStatusCode
 		if status <= 0 {
 			status = http.StatusServiceUnavailable
 		}
-		h.chatCompletionsErrorResponse(c, status, "server_error", lastErr.ClientMessage)
-		return
+		return status, "server_error", lastErr.ClientMessage
 	}
 	statusCode := http.StatusBadGateway
 	if lastErr != nil && lastErr.StatusCode > 0 {
@@ -669,8 +740,7 @@ func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *serv
 	}
 	if lastErr != nil && service.IsOpenAISilentRefusalErrorBody(lastErr.ResponseBody) {
 		service.SetOpsUpstreamError(c, statusCode, service.OpenAISilentRefusalClientMessage(), "")
-		h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage())
-		return
+		return http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage()
 	}
-	h.chatCompletionsErrorResponse(c, statusCode, "server_error", "All available accounts exhausted")
+	return statusCode, "server_error", "All available accounts exhausted"
 }

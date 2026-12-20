@@ -54,14 +54,23 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		return
 	}
 
-	// 分组级模型白名单开启时过滤 models[].name（名字形如 models/xxx）。
+	policy, err := h.nativeModelCatalog(c, apiKey)
+	if err != nil {
+		googleError(c, http.StatusServiceUnavailable, "Model catalog is temporarily unavailable")
+		return
+	}
+	catalog := nativeGeminiCatalog{channel: policy, platform: effectivePlatform}
+	if apiKey.Group != nil {
+		catalog.group = apiKey.Group.ModelAllowlist
+	}
+	// Filter the wire name against the group and the actual model ID against the channel.
 	filterGeminiModels := func(models []gemini.Model) []gemini.Model {
-		if apiKey.Group == nil || !apiKey.Group.ModelAllowlistEnabled() {
+		if apiKey.Group == nil || (!apiKey.Group.ModelAllowlistEnabled() && !policy.Restricted()) {
 			return models
 		}
 		filtered := make([]gemini.Model, 0, len(models))
 		for _, model := range models {
-			if apiKey.Group.ModelAllowlist.Allows(model.Name) {
+			if catalog.Allows(model.Name) {
 				filtered = append(filtered, model)
 			}
 		}
@@ -95,6 +104,9 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		}
 		declaredModels := make([]gemini.Model, 0, len(ids))
 		for _, id := range ids {
+			if !catalog.Allows(id) {
+				continue
+			}
 			declaredModels = append(declaredModels, gemini.FallbackModel(id))
 		}
 		c.JSON(http.StatusOK, gemini.ModelsListResponse{Models: declaredModels})
@@ -128,11 +140,17 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		}
 	}
 
-	if res.StatusCode == http.StatusOK && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
-		if filtered, dropped, ok := filterUpstreamGeminiModelsBody(res.Body, apiKey.Group.ModelAllowlist); ok && dropped {
-			// 只在确有条目被过滤时替换响应体；全命中或解析失败时保持原始响应，
-			// 统一经 writeUpstreamResponse 写出（保留全部上游响应头）。
+	if res.StatusCode == http.StatusOK && apiKey.Group != nil && (apiKey.Group.ModelAllowlistEnabled() || policy.Restricted()) {
+		filtered, dropped, valid := filterUpstreamGeminiModelsBody(res.Body, catalog)
+		if !valid && policy.Restricted() {
+			googleError(c, http.StatusBadGateway, "Invalid upstream model catalog")
+			return
+		}
+		if dropped {
 			res.Body = filtered
+			// A validator for the original body cannot validate the scoped page.
+			res.Headers.Del("ETag")
+			res.Headers.Del("Last-Modified")
 		}
 	}
 	writeUpstreamResponse(c, res)
@@ -196,12 +214,23 @@ func appendUpstreamGeminiModels(body []byte, extra []gemini.Model) ([]byte, bool
 	return merged, err == nil
 }
 
+type nativeGeminiCatalog struct {
+	group    service.GroupModelAllowlist
+	channel  service.ModelCatalogPolicy
+	platform string
+}
+
+func (c nativeGeminiCatalog) Allows(name string) bool {
+	id := strings.TrimPrefix(strings.TrimSpace(name), "models/")
+	return id != "" && c.group.Allows(name) && c.channel.Allows(c.platform, id)
+}
+
 // filterUpstreamGeminiModelsBody 按白名单过滤上游 /v1beta/models 响应中的
 // models[].name，其余信封字段（如 nextPageToken）原样保留。
 // 返回值：filtered 为过滤后的响应体；dropped 表示是否有条目被移除（全命中时
 // 为 false，调用方应保持原始响应以完整透传上游头）；ok=false 表示解析失败，
-// 调用方同样应透传原始响应。
-func filterUpstreamGeminiModelsBody(body []byte, allowlist service.GroupModelAllowlist) (filtered []byte, dropped bool, ok bool) {
+// 对已启用渠道限制的目录不得透传解析失败的原始响应。
+func filterUpstreamGeminiModelsBody(body []byte, allowlist interface{ Allows(string) bool }) (filtered []byte, dropped bool, ok bool) {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return nil, false, false
@@ -271,6 +300,10 @@ func (h *GatewayHandler) GeminiV1BetaGetModel(c *gin.Context) {
 		googleError(c, http.StatusBadRequest, "Invalid model in URL")
 		return
 	}
+	if apiKey.Group != nil && !apiKey.Group.ModelAllowlist.Allows(modelName) {
+		googleError(c, http.StatusNotFound, "Model is not available for this group")
+		return
+	}
 	if resolvedModel, ok := service.ResolvedUpstreamModelFromContext(c.Request.Context()); ok && strings.TrimSpace(resolvedModel) != "" {
 		modelName = strings.TrimSpace(resolvedModel)
 	}
@@ -279,6 +312,15 @@ func (h *GatewayHandler) GeminiV1BetaGetModel(c *gin.Context) {
 		return
 	}
 
+	policy, err := h.nativeModelCatalog(c, apiKey)
+	if err != nil {
+		googleError(c, http.StatusServiceUnavailable, "Model catalog is temporarily unavailable")
+		return
+	}
+	if !policy.Allows(effectivePlatform, modelName) {
+		googleError(c, http.StatusNotFound, "Model is not available for this group")
+		return
+	}
 	// 强制 antigravity 模式或 composite 路由到 antigravity：返回 antigravity 模型信息
 	if forcePlatform == service.PlatformAntigravity || effectivePlatform == service.PlatformAntigravity {
 		c.JSON(http.StatusOK, antigravity.FallbackGeminiModel(modelName))

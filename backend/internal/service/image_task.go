@@ -9,10 +9,8 @@ import (
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/processrole"
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 )
 
 const (
@@ -28,6 +26,8 @@ var (
 	ErrImageTaskNotFound    = infraerrors.New(http.StatusNotFound, "IMAGE_TASK_NOT_FOUND", "image task not found")
 	ErrImageTaskForbidden   = infraerrors.New(http.StatusForbidden, "IMAGE_TASK_FORBIDDEN", "image task does not belong to this API key")
 	ErrImageTaskUnavailable = infraerrors.New(http.StatusServiceUnavailable, "IMAGE_TASK_UNAVAILABLE", "image task storage is unavailable")
+	ErrImageTaskConflict    = infraerrors.New(http.StatusConflict, "IMAGE_TASK_CONFLICT", "image task state has changed")
+	ErrImageTaskDeadline    = errors.New("image task processing deadline elapsed")
 )
 
 // ImageTaskRecord is the private Redis representation of an asynchronous image
@@ -46,6 +46,12 @@ type ImageTaskRecord struct {
 	CreatedAt   int64           `json:"created_at"`
 	CompletedAt *int64          `json:"completed_at,omitempty"`
 	ExpiresAt   int64           `json:"expires_at"`
+
+	// Private, optional for records created before conditional transitions.
+	// A claim is never reassigned after a timeout or an uncertain submission.
+	Claim        string `json:"claim,omitempty"`
+	DeadlineMS   int64  `json:"deadline_ms,omitempty"`
+	CallbackHash string `json:"callback_hash,omitempty"`
 }
 
 // ImageTask is the API-safe task representation returned to callers.
@@ -69,7 +75,10 @@ type ImageTaskOwner struct {
 }
 
 type ImageTaskStore interface {
+	// Save only inserts a new processing record. A transition must compare
+	// the complete processing snapshot. A zero TTL preserves the old expiry.
 	Save(ctx context.Context, task *ImageTaskRecord, ttl time.Duration) error
+	CompareAndSwap(ctx context.Context, before, after *ImageTaskRecord, ttl time.Duration) (bool, error)
 	Get(ctx context.Context, id string) (*ImageTaskRecord, error)
 }
 
@@ -137,8 +146,17 @@ func (s *ImageTaskService) Enabled() bool {
 	if s == nil || s.store == nil {
 		return false
 	}
-	_, enabled := s.current()
+	_, enabled := s.nativeStorage()
 	return enabled
+}
+
+// Only a fixed test binding may intentionally bypass object storage.
+func (s *ImageTaskService) nativeStorage() (*ImageResultUploader, bool) {
+	uploader, enabled := s.current()
+	if uploader == nil {
+		return nil, enabled && s.resolve == nil
+	}
+	return uploader, enabled && uploader.storage != nil
 }
 
 // Pollable 表示已创建的任务能否被查询。
@@ -166,7 +184,8 @@ func (s *ImageTaskService) Create(ctx context.Context, owner ImageTaskOwner) (*I
 		APIKeyID:   owner.APIKeyID,
 		Status:     ImageTaskStatusProcessing,
 		CreatedAt:  now.Unix(),
-		ExpiresAt:  now.Add(s.ttl).Unix(),
+		ExpiresAt:  imageTaskExpiry(now, s.ttl),
+		DeadlineMS: now.Add(s.ExecutionTimeout()).UnixMilli(),
 	}
 	if err := s.store.Save(ctx, task, s.ttl); err != nil {
 		return nil, ErrImageTaskUnavailable.WithCause(err)
@@ -175,69 +194,30 @@ func (s *ImageTaskService) Create(ctx context.Context, owner ImageTaskOwner) (*I
 }
 
 func (s *ImageTaskService) Get(ctx context.Context, owner ImageTaskOwner, id string) (*ImageTask, error) {
-	if s == nil || s.store == nil {
-		return nil, ErrImageTaskUnavailable
-	}
-	task, err := s.store.Get(ctx, strings.TrimSpace(id))
+	task, err := s.owned(ctx, owner, id)
 	if err != nil {
-		if errors.Is(err, ErrImageTaskNotFound) {
-			return nil, ErrImageTaskNotFound
-		}
-		return nil, ErrImageTaskUnavailable.WithCause(err)
+		return nil, err
 	}
-	if task.UserID != owner.UserID || task.APIKeyID != owner.APIKeyID {
-		// Do not reveal whether a random task ID exists for another caller.
-		return nil, ErrImageTaskNotFound
+	if task.overdue() {
+		// Polling can close abandoned work, never start it. Recheck ownership
+		// and read the actual winner if completion raced this timeout.
+		if err := s.timeout(ctx, task); err != nil && !errors.Is(err, ErrImageTaskConflict) {
+			return nil, err
+		}
+		task, err = s.owned(ctx, owner, id)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return imageTaskToPublic(task), nil
 }
 
 func (s *ImageTaskService) Complete(ctx context.Context, id string, statusCode int, result json.RawMessage) error {
-	if !json.Valid(result) {
-		return s.Fail(ctx, id, http.StatusBadGateway, imageTaskErrorJSON("api_error", "upstream returned a non-JSON image response"))
-	}
-	if uploader, _ := s.current(); uploader != nil {
-		rewritten, err := uploader.Rewrite(ctx, id, result)
-		if err != nil {
-			// 转存失败不回退存 base64，避免大 blob 撑爆 Redis：直接把任务标记为失败。
-			logger.L().Error("image_task.offload_failed", zap.String("task_id", id), zap.Error(err))
-			return s.Fail(ctx, id, http.StatusBadGateway, imageTaskErrorJSON("api_error", "failed to store generated image to object storage"))
-		}
-		result = rewritten
-	}
-	return s.finish(ctx, id, ImageTaskStatusCompleted, statusCode, result, nil)
+	return (&ImageTaskRun{service: s, id: id}).Complete(ctx, statusCode, result)
 }
 
 func (s *ImageTaskService) Fail(ctx context.Context, id string, statusCode int, taskErr json.RawMessage) error {
-	if !json.Valid(taskErr) {
-		taskErr = imageTaskErrorJSON("api_error", "image generation failed")
-	}
-	return s.finish(ctx, id, ImageTaskStatusFailed, statusCode, nil, taskErr)
-}
-
-func (s *ImageTaskService) finish(ctx context.Context, id, status string, statusCode int, result, taskErr json.RawMessage) error {
-	if s == nil || s.store == nil {
-		return ErrImageTaskUnavailable
-	}
-	task, err := s.store.Get(ctx, id)
-	if err != nil {
-		if errors.Is(err, ErrImageTaskNotFound) {
-			return ErrImageTaskNotFound
-		}
-		return ErrImageTaskUnavailable.WithCause(err)
-	}
-	now := time.Now().UTC()
-	completedAt := now.Unix()
-	task.Status = status
-	task.HTTPStatus = statusCode
-	task.Result = result
-	task.Error = taskErr
-	task.CompletedAt = &completedAt
-	task.ExpiresAt = now.Add(s.ttl).Unix()
-	if err := s.store.Save(ctx, task, s.ttl); err != nil {
-		return ErrImageTaskUnavailable.WithCause(err)
-	}
-	return nil
+	return (&ImageTaskRun{service: s, id: id}).Fail(ctx, statusCode, taskErr)
 }
 
 func imageTaskToPublic(task *ImageTaskRecord) *ImageTask {
