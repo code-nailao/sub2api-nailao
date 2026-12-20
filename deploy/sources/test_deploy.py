@@ -73,6 +73,12 @@ class FakeOps(deploy.Ops):
     def logs_append(self, msg: str) -> None:
         self.logs.append(msg)
 
+    def publish_assets(self, staging, destination, expected_count, *, verify_only=False):
+        action = "verify-assets" if verify_only else "publish-assets"
+        self.commands.append((["DRY"] if self.dry_run else []) +
+                             [action, staging, destination, str(expected_count)])
+        return "" if self.dry_run else hashlib.sha256(b"exported fixture").hexdigest()
+
     def add(self, name: str, port: int, running: bool = True, env=None, mounts=None, image="old@sha256:1"):
         self.containers[name] = {
             "Id": name + "-id", "Name": "/" + name, "RestartCount": 0,
@@ -462,6 +468,23 @@ class DeployTest(unittest.TestCase):
         steps = [s["step"] for s in self.history()[-1]["steps"]]
         self.assertEqual(["pull image", "preflight", "migrate", "startup check", "export assets", "start serving",
                           "background handoff", "switch", "guard", "retire previous serving"], steps)
+
+    def test_export_failure_leaves_owner_and_route_unchanged(self):
+        original = self.ops.loaded_upstreams
+        with mock.patch.object(self.ops, "publish_assets", side_effect=deploy.DeployError("bad asset")):
+            with self.assertRaisesRegex(deploy.DeployError, "bad asset"):
+                self.deploy()
+        self.assertFalse(self.created())
+        self.assertEqual(original, self.ops.loaded_upstreams)
+        self.assertTrue(self.ops.containers["old-bg"]["State"]["Running"])
+        self.assertFalse(any(c[:2] == ["docker", "kill"] for c in self.ops.commands))
+
+    def test_asset_change_before_handoff_blocks_release(self):
+        with mock.patch.object(self.ops, "publish_assets", side_effect=["a" * 64, "b" * 64]):
+            with self.assertRaisesRegex(deploy.DeployError, "public assets changed"):
+                self.deploy()
+        self.assertTrue(self.ops.containers["old-bg"]["State"]["Running"])
+        self.assertFalse(self.ops.switched)
 
     def test_main_without_hold_preserves_handoff_order_across_both_slots(self):
         for image in ("new@sha256:2", "other@sha256:3"):
@@ -2248,7 +2271,7 @@ docker create --name sources-main-oneoff-<pid>-<t> --user 1001:1001 --entrypoint
 docker network connect app-upstream sources-main-oneoff-<pid>-<t>
 docker start --attach sources-main-oneoff-<pid>-<t>
 docker rm -f sources-main-oneoff-<pid>-<t>
-cp -Rn <tmp>/work/assets-staging/. /opt/sources-web/main/assets/
+publish-assets <tmp>/work/assets-staging <assets> 3
 docker rm -f sources-main-a-serving
 docker rm -f sources-main-a-background
 rm -rf <tmp>/work/containers/sources-main-a-serving/pricing-cache
@@ -2257,6 +2280,7 @@ cp -a /opt/x/inputs/serving/pricing-cache <tmp>/work/containers/sources-main-a-s
 docker create --name sources-main-a-serving --hostname sources-main-a-serving --user 1001:1001 --entrypoint /app/sub2api --restart unless-stopped --memory 24g --cpus 12 --pids-limit 4096 --log-opt max-size=10m --log-opt max-file=3 --publish 127.0.0.1:9401:8080 --network app-data --network-alias sources-main-a-serving --network-alias sources-main-serving --label com.sources.deploy.slot=a --label com.sources.deploy.role=serving --label com.sources.deploy.created=<ts> --env-file /opt/x/serving.env -e SOURCES_PROCESS_ROLE=serving --mount type=bind,source=/state/main,target=/app/data --mount type=bind,source=<tmp>/work/containers/sources-main-a-serving/pricing-cache,target=/runtime/pricing-cache new@sha256:2
 docker network connect --alias sources-main-a-serving --alias sources-main-serving app-upstream sources-main-a-serving
 docker start sources-main-a-serving
+verify-assets <tmp>/work/assets-staging <assets> 3
 inspector old-bg
 docker create --name sources-main-a-background --hostname sources-main-a-background --user 1001:1001 --entrypoint /app/sub2api --restart unless-stopped --memory 24g --cpus 12 --pids-limit 4096 --log-opt max-size=10m --log-opt max-file=3 --publish 127.0.0.1:9403:8080 --network app-data --network-alias sources-main-a-background --label com.sources.deploy.slot=a --label com.sources.deploy.role=background --label com.sources.deploy.created=<ts> --env-file /opt/x/background.env -e SOURCES_PROCESS_ROLE=background --mount type=bind,source=/state/main,target=/app/data new@sha256:2
 docker network connect --alias sources-main-a-background app-upstream sources-main-a-background
@@ -2297,7 +2321,7 @@ docker kill --signal=TERM old-serving
         for cmd in self.ops.commands:
             text = " ".join(cmd)
             text = __import__("re").sub(r"sources-main-oneoff-\d+-\d+", "sources-main-oneoff-<pid>-<t>", text)
-            text = text.replace(str(self.tmp), "<tmp>")
+            text = text.replace(str(self.tmp), "<tmp>").replace(self.cfg.assets_dir, "<assets>")
             text = __import__("re").sub(r"created=[0-9T:+.\-]+", "created=<ts>", text)
             lines.append(text)
         return lines
@@ -4572,6 +4596,35 @@ class HoldTest(unittest.TestCase):
         held = self.state()["in_progress"]
         self.assertEqual("held", held["phase"])
         return held
+
+    def test_resume_rechecks_public_assets_before_touching_any_container(self):
+        held = self.hold()
+        self.assertEqual(3, held["asset_count"])
+        mutations = self.ops.mutations.copy()
+        with mock.patch.object(self.ops, "publish_assets", return_value="f" * 64) as check:
+            code, error = self.cli("resume")
+        check.assert_called_once_with(os.path.join(self.cfg.work_dir, "assets-staging"),
+                                      self.cfg.assets_dir, 3, verify_only=True)
+        self.assertEqual(1, code)
+        self.assertIn("public assets changed", error)
+        self.assertEqual(held, self.state()["in_progress"])
+        self.assertEqual(mutations, self.ops.mutations)
+        self.assertEqual((0, ""), self.cli("resume"))
+
+    def test_legacy_hold_without_asset_proof_can_be_aborted_safely(self):
+        self.hold()
+        state = self.state()
+        del state["in_progress"]["asset_count"]
+        del state["in_progress"]["asset_digest"]
+        deploy.save_state(self.cfg, state)
+        mutations = self.ops.mutations.copy()
+        code, error = self.cli("resume")
+        self.assertEqual(1, code)
+        self.assertIn("missing asset receipt", error)
+        self.assertEqual(mutations, self.ops.mutations)
+        self.assertEqual((0, ""), self.cli("abort"))
+        self.assertTrue(self.ops.containers["old-bg"]["State"]["Running"])
+        self.assertEqual(LEGACY, self.state()["current"])
 
     def test_hold_leaves_the_old_release_serving_and_reports_the_preview(self):
         held = self.hold()
