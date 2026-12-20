@@ -13798,8 +13798,8 @@
         "sources_ui_v2",
         "api_key_smart_routing"
       ],
-      "sha256": "a8b0ffb8a235a524b88ea6330971a21f15e93209bd726bbeda29e699433bd5dc",
-      "reason": "Organize English messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in English. Describes smart model priority, group selection counts and accessible ordering controls in English."
+      "sha256": "d1e8a7e11ff84255794af0b8b3e358ef2788abdb097f3c3ee6ae91ec7edafef0",
+      "reason": "Organize English messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in English. Explains cross-platform selection, retained choices when switching providers, original-model priority, exact aliases and accessible ordering in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/landing.ts",
@@ -14003,8 +14003,8 @@
         "sources_ui_v2",
         "api_key_smart_routing"
       ],
-      "sha256": "46b1fed163ddc402124aaaffb3263cc2674671780aeb3c5d4370568c2a491b93",
-      "reason": "Organize Chinese messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in Chinese. Describes smart model priority, group selection counts and accessible ordering controls in Chinese."
+      "sha256": "4784e69d94efab81537018a58eab0120e0bfdfc8404352c5369a6a518cecfed5",
+      "reason": "Organize Chinese messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in Chinese. Explains cross-platform selection, retained choices when switching providers, original-model priority, exact aliases and accessible ordering in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/landing.ts",
@@ -16612,8 +16612,8 @@
       "features": [
         "api_key_smart_routing"
       ],
-      "sha256": "afc668ff4a2d5393b1e16c2b88a03f63bd97dd40c1c192085c997536727147d2",
-      "reason": "Check key editor drafts, toggling, keyboard ordering, disabled groups, prices and submission compatibility. Checks ordered multi-selection, search and cancellation, candidate limits and real drag or keyboard reordering."
+      "sha256": "108275b417f51ca8db059c316d564b4f835b6e00de53655cc6affb03d9109a57",
+      "reason": "Check key editor drafts, toggling, keyboard ordering, disabled groups, prices and submission compatibility. Checks cross-provider guidance in both editor modes, ordered multi-selection, search and cancellation, candidate limits and real drag or keyboard reordering."
     },
     {
       "path": "frontend/src/features/sources/keys/keyRouting.ts",

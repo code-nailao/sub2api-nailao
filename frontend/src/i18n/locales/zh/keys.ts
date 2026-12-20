@@ -48,8 +48,8 @@ export default {
     groupLabel: '分组',
     routing: {
       label: '智能路由',
-      providerHint: '切换厂商可添加其他平台的分组。',
-      choice: '优先使用原模型，找不到时只匹配已配置的精确别名。',
+      providerHint: '切换厂商后，已选分组会保留。',
+      choice: '可跨平台添加多个分组。优先使用原模型，不可用时仅匹配已配置的精确别名。',
       fallback: '新会话按倍率和近期表现择优，已有会话尽量复用原组。',
       billing: '按实际使用的分组计费。',
       primary: '主分组',

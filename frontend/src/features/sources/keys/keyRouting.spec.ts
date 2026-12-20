@@ -99,7 +99,9 @@ describe('smart routing in the key editor', () => {
     expect(options()).toEqual([])
     expect(wrapper.get(byTest('smart-route-primary')).text()).toContain('0.75x')
     expect(wrapper.getComponent(GroupBadge).getComponent(PlatformIcon).props('platform')).toBe('anthropic')
-    expect(wrapper.get('#key-routing-hint').text()).toContain('优先使用原模型，找不到时只匹配已配置的精确别名')
+    expect(wrapper.get('#key-routing-hint').text()).toContain('可跨平台添加多个分组')
+    expect(wrapper.get('#key-routing-hint').text()).toContain('优先使用原模型，不可用时仅匹配已配置的精确别名')
+    expect(wrapper.text()).toContain('切换厂商后，已选分组会保留')
     expect(wrapper.get('#key-routing-hint').text()).toContain('新会话按倍率和近期表现择优')
     expect(wrapper.get('#key-routing-hint').text()).toContain('按实际使用的分组计费')
     expect(wrapper.get(byTest('key-more-settings-toggle')).attributes('aria-expanded')).toBe('false')
@@ -242,6 +244,7 @@ describe('smart routing in the key editor', () => {
   it('keeps candidates collapsed on open, then follows keyboard reordering, removal and a cross-platform add', async () => {
     const key = smart([1, 2, 6])
     const { wrapper, badges, click, add, submit } = render(key)
+    expect(wrapper.get('#key-routing-hint').text()).toContain('可跨平台添加多个分组')
     expect(wrapper.get(byTest('smart-routes-toggle')).attributes('aria-expanded')).toBe('false')
     expect(wrapper.get(byTest('smart-route-item')).isVisible()).toBe(false)
     await click('smart-routes-toggle')

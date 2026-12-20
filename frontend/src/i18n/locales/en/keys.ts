@@ -48,8 +48,8 @@ export default {
     groupLabel: 'Group',
     routing: {
       label: 'Smart routing',
-      providerHint: 'Switch providers to add groups from other platforms.',
-      choice: 'The requested model comes first. Only explicit aliases can change it.',
+      providerHint: 'Switching providers keeps your selected groups.',
+      choice: 'You can add groups across providers. If the requested model is unavailable, only configured exact aliases can match.',
       fallback: 'New sessions weigh rates and recent performance. Existing sessions prefer their current group.',
       billing: 'The selected group sets the price.',
       primary: 'Primary',
