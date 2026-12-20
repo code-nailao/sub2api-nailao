@@ -696,7 +696,7 @@ func (w *chatRetryStreamWriter) Write(data []byte) (int, error) {
 	if _, err := fmt.Fprintf(w.ResponseWriter, "data: %s\n\n", data); err != nil {
 		return 0, err
 	}
-	w.ResponseWriter.Flush()
+	w.Flush()
 	return len(data), nil
 }
 

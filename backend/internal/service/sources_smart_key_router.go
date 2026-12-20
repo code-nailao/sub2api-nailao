@@ -176,7 +176,7 @@ func (r *SmartKeyRouter) previousGroup(ctx context.Context, key *APIKey, groups 
 	defer cancel()
 	var pinned int64
 	for _, g := range groups {
-		if g == nil || !(domain.UsesOpenAIGateway(g.Platform) || g.Platform == PlatformComposite) {
+		if g == nil || (!domain.UsesOpenAIGateway(g.Platform) && g.Platform != PlatformComposite) {
 			continue
 		}
 		account, err := store.GetResponseAccount(lookup, g.ID, id)

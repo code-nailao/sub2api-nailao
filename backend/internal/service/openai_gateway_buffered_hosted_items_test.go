@@ -5,6 +5,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -320,14 +321,18 @@ func TestBufferedCompat_FailedTerminalKeepsErrorPayload(t *testing.T) {
 			cfg:          cfg,
 		}
 		account := bufferedHostedItemsOAuthAccount()
-		var err error
-		if path == "/v1/chat/completions" {
-			_, err = svc.ForwardAsChatCompletions(context.Background(), c, account, body, "", "")
-		} else {
-			_, err = svc.ForwardAsAnthropic(context.Background(), c, account, body, "", "")
-		}
 		var failoverErr *UpstreamFailoverError
-		require.ErrorAs(t, err, &failoverErr)
+		if path == "/v1/chat/completions" {
+			result, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body, "", "")
+			require.ErrorContains(t, err, "Rate limit reached")
+			require.False(t, errors.As(err, &failoverErr))
+			require.NotNil(t, result)
+			require.Equal(t, 10, result.Usage.InputTokens)
+			require.Equal(t, "false", c.Writer.Header().Get("X-Should-Retry"))
+		} else {
+			_, err := svc.ForwardAsAnthropic(context.Background(), c, account, body, "", "")
+			require.ErrorAs(t, err, &failoverErr)
+		}
 		events, _ := c.Get(OpsUpstreamErrorsKey)
 		recorded, _ := events.([]*OpsUpstreamErrorEvent)
 		require.NotEmpty(t, recorded)

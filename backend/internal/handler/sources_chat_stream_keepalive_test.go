@@ -11,11 +11,160 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+// A server error can arrive before the first visible output even though
+// the upstream has already reported work for this attempt.
+const chatMeteredFailure = `data: {"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":8,"output_tokens":3},"error":{"code":"server_error","message":"metered attempt failed"}}}` + "\n\n"
+const chatMeteredProgress = `data: {"type":"response.in_progress","response":{"usage":{"input_tokens":8,"output_tokens":3}}}` + "\n\n"
+const chatFailureAfterProgress = chatMeteredProgress + `data: {"type":"error","error":{"status":529,"message":"metered attempt failed"}}` + "\n\n"
+
+func requireChatMeteredFailure(t *testing.T, wire string, usage *compositePoolUsageLogRepo, account int64) {
+	t.Helper()
+	requireChatSSEError(t, wire)
+	require.Contains(t, wire, "metered attempt failed")
+	require.NotContains(t, wire, "[DONE]")
+	logs := usage.snapshot()
+	require.Len(t, logs, 1)
+	require.Equal(t, account, logs[0].AccountID)
+	require.Equal(t, 8, logs[0].InputTokens)
+	require.Equal(t, 3, logs[0].OutputTokens)
+}
+
+// Exercise the standard billing worker as well as the in-memory HTTP checks.
+// A second attempt would succeed, so verify the error, account and bill together.
+func TestChatMeteredFailureBillingOnce(t *testing.T) {
+	const search = `data: {"type":"response.output_item.done","item":{"type":"web_search_call","id":"search_one","status":"completed"}}` + "\n\n"
+	const totalOnly = `data: {"type":"response.failed","response":{"status":"failed","usage":{"total_tokens":11},"error":{"code":"server_error","message":"metered attempt failed"}}}` + "\n\n"
+	for _, tc := range []struct {
+		name, frames       string
+		stream, pool, tool bool
+	}{
+		{name: "ordinary", frames: chatMeteredFailure, stream: true},
+		{name: "buffered", frames: chatMeteredFailure},
+		{name: "mixed_pool", frames: chatFailureAfterProgress, stream: true, pool: true},
+		{name: "mixed_pool_buffered", frames: chatMeteredFailure, pool: true},
+		{name: "total_only", frames: totalOnly, stream: true},
+		{name: "mixed_pool_buffered_total_only", frames: totalOnly, pool: true},
+		{name: "search_only", frames: search + search + openAIPassthroughKeepaliveOverloadedSSE, stream: true, tool: true},
+		{name: "mixed_pool_search", frames: search + search + openAIPassthroughKeepaliveOverloadedSSE, stream: true, pool: true, tool: true},
+		{name: "buffered_search", frames: search + search + openAIPassthroughKeepaliveOverloadedSSE, tool: true},
+		{name: "mixed_pool_buffered_search", frames: search + search + openAIPassthroughKeepaliveOverloadedSSE, pool: true, tool: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{RunMode: config.RunModeStandard}
+			cfg.Default.RateMultiplier = 1
+			cfg.Gateway.MaxAccountSwitches = 2
+			group := &service.Group{ID: 41011, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true, RateMultiplier: 1, SubscriptionType: service.SubscriptionTypeStandard}
+			model := "gpt-5.4"
+			if tc.tool {
+				group.Platform, model = service.PlatformGrok, "grok-4.6"
+			}
+			repo := &grokCredentialHandlerRepo{}
+			for i := range 2 {
+				repo.accounts = append(repo.accounts, service.Account{
+					ID: int64(i + 1), Platform: group.Platform, Type: service.AccountTypeOAuth, Priority: i,
+					Concurrency: 1, Schedulable: true, Status: service.StatusActive, GroupIDs: []int64{group.ID},
+					Credentials: map[string]any{"access_token": "fixture", "refresh_token": "fixture", "expires_at": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)},
+				})
+			}
+			up := newAstraProCapturedUpstream(&http.Response{
+				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"first"}},
+				Body: io.NopCloser(strings.NewReader(tc.frames)),
+			}, openAIResponsesSSEOKResponse(model))
+			usage := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
+			ledger := &compatStreamUsageBillingRepo{}
+			cache := service.NewBillingCacheService(&imageResultBillingCache{handlerInflightCache: newHandlerInflightCache(100)}, nil, nil, nil, nil, nil, cfg, nil)
+			t.Cleanup(cache.Stop)
+			billing := service.NewBillingService(cfg, nil)
+			slots := service.NewConcurrencyService(&fakeConcurrencyCache{})
+			workers := newUsageRecordTestPool(t)
+			gateway := service.NewOpenAIGatewayService(repo, usage, ledger, nil, nil, nil, nil, cfg, nil, slots,
+				billing, nil, cache, up, &service.DeferredService{}, nil, service.NewGrokTokenProvider(repo, nil), nil, nil, nil, nil, nil)
+			h := NewOpenAIGatewayHandler(gateway, slots, cache, &service.APIKeyService{}, workers, nil, nil, nil, cfg)
+			body := `{"model":"` + model + `","messages":[{"role":"user","content":"fixture"}],"prompt_cache_key":"fixture","stream":true}`
+			if !tc.stream {
+				body = strings.Replace(body, `"stream":true`, `"stream":false`, 1)
+			}
+			var rec *httptest.ResponseRecorder
+			if tc.pool {
+				first := &repo.accounts[0]
+				first.Credentials["model_mapping"] = map[string]any{"my-model": model}
+				mixed := newCompositePoolMessagesHarness(t, []*service.Account{first, poolAnthropicAccount(2, group.ID, 1)})
+				mixed.group.RateMultiplier = 1
+				mixed.group.SubscriptionType = service.SubscriptionTypeStandard
+				mixed.handler.openAIGatewayService, mixed.handler.openAIHandler = gateway, h
+				mixed.handler.billingCacheService, mixed.handler.usageRecordWorkerPool = cache, workers
+				c, recorder := mixed.newRequest(t, EndpointChatCompletions, strings.Replace(body, model, "my-model", 1), service.PlatformAnthropic, group.Platform)
+				mixed.handler.ChatCompletions(c)
+				rec = recorder
+				require.Empty(t, mixed.gwUpstream.snapshot())
+			} else {
+				key := &service.APIKey{ID: 1, UserID: 1, User: &service.User{ID: 1, Status: service.StatusActive}, Group: group, GroupID: &group.ID}
+				rec = serveRejectionHTTPBody(t, h, key, "chat/completions", body)
+			}
+			workers.Stop()
+			urls, accounts, _ := up.snapshot()
+			require.Len(t, accounts, 1)
+			require.True(t, strings.HasSuffix(urls[0], "/responses"))
+			require.Equal(t, http.StatusBadGateway, rec.Code)
+			require.Equal(t, "false", rec.Result().Header.Get("X-Should-Retry"))
+			require.True(t, gjson.Valid(rec.Body.String()))
+			require.NotEmpty(t, gjson.Get(rec.Body.String(), "error.message").String())
+			require.Len(t, usage.created, 1)
+			require.Len(t, ledger.commands, 1)
+			log, cmd := <-usage.created, ledger.commands[0]
+			require.Equal(t, accounts[0], cmd.AccountID)
+			require.Equal(t, log.RequestID, cmd.RequestID)
+			require.Equal(t, service.BillingTypeBalance, cmd.BillingType)
+			if tc.frames == totalOnly {
+				require.Zero(t, log.TotalTokens())
+				require.Zero(t, cmd.InputTokens)
+				require.Zero(t, cmd.OutputTokens)
+				require.Zero(t, cmd.BalanceCost)
+				require.Zero(t, log.ActualCost)
+				return
+			}
+			require.Positive(t, cmd.BalanceCost)
+			require.InDelta(t, log.ActualCost, cmd.BalanceCost, 1e-12)
+			if tc.tool {
+				require.Zero(t, cmd.InputTokens)
+				require.Zero(t, cmd.OutputTokens)
+				require.InDelta(t, billing.CalculateSearchCost(1, nil, 1).ActualCost, cmd.BalanceCost, 1e-12)
+			} else {
+				require.Equal(t, 8, cmd.InputTokens)
+				require.Equal(t, 3, cmd.OutputTokens)
+			}
+		})
+	}
+}
+
+// A rejection with no reported work can still reach another account.
+// End the first frame at EOF to exercise the buffered parser's Finish path.
+func TestChatBufferedUnmeteredFailover(t *testing.T) {
+	const failed = `data: {"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":0,"output_tokens":0},"error":{"code":"server_error","message":"busy"}}}`
+	first := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(failed))}
+	up := newAstraProCapturedUpstream(first, openAIResponsesSSEOKResponse("gpt-5.4"))
+	h, usage := newOpenAIKeepaliveTestHandler(t, up, false)
+	c, rec := newOpenAIResponsesFailoverTestContext(t, nil)
+	c.Request = httptest.NewRequest(http.MethodPost, EndpointChatCompletions, strings.NewReader(`{"model":"gpt-5.4","messages":[{"role":"user","content":"fixture"}],"stream":false}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.ChatCompletions(c)
+	_, accounts, _ := up.snapshot()
+	require.Len(t, accounts, 2)
+	require.NotEqual(t, accounts[0], accounts[1])
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.False(t, gjson.Get(rec.Body.String(), "error").Exists())
+	require.Empty(t, rec.Result().Header.Get("X-Should-Retry"))
+	logs := usage.snapshot()
+	require.Len(t, logs, 1)
+	require.Equal(t, accounts[1], logs[0].AccountID)
+}
 
 // Read from a real HTTP client before unblocking the synthetic upstream. A
 // buffered comment that only leaves with the response would time out here.
@@ -30,7 +179,10 @@ func TestChatStreamKeepaliveHTTP(t *testing.T) {
 	}{
 		{"slow_first_token", delta + completed, 1},
 		{"silent_then_success", silent, 2},
+		{"unmetered_overload_then_success", openAIPassthroughKeepaliveOverloadedSSE, 2},
 		{"overload_then_rejection", openAIPassthroughKeepaliveOverloadedSSE, 2},
+		{"metered_failure", chatMeteredFailure, 1},
+		{"metered_progress", chatFailureAfterProgress, 1},
 		{"exhausted", silent, 1},
 		{"missing_terminal", "", 1},
 		{"error_after_content", delta + openAIPassthroughKeepaliveOverloadedSSE, 1},
@@ -111,7 +263,9 @@ func TestChatStreamKeepaliveHTTP(t *testing.T) {
 				require.NotContains(t, wire, "resp_hidden")
 				require.NotContains(t, wire, "Overloaded")
 			}
-			if tc.name == "silent_then_success" || tc.name == "slow_first_token" {
+			if strings.HasPrefix(tc.name, "metered_") {
+				requireChatMeteredFailure(t, wire, usage, ids[0])
+			} else if tc.name == "silent_then_success" || tc.name == "unmetered_overload_then_success" || tc.name == "slow_first_token" {
 				logs := usage.snapshot()
 				require.Len(t, logs, 1)
 				require.Equal(t, ids[len(ids)-1], logs[0].AccountID)
@@ -157,6 +311,8 @@ func TestChatStreamKeepaliveMixedPoolPreservesFailover(t *testing.T) {
 		success        bool
 	}{
 		{"overloaded", overload, false, 2, 0, true},
+		{"metered_failure", chatMeteredFailure, true, 1, 0, false},
+		{"metered_progress", chatFailureAfterProgress, true, 1, 0, false},
 		{"silent", silent, true, 2, 0, true},
 		{"switch_to_native", overload, true, 1, 1, true},
 		{"native_rejection", overload, true, 1, 1, false},
@@ -174,7 +330,7 @@ func TestChatStreamKeepaliveMixedPoolPreservesFailover(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			accounts := []*service.Account{poolOpenAIAccount(1, 41011, 0)}
-			if tc.native > 0 {
+			if tc.native > 0 || strings.HasPrefix(tc.name, "metered_") {
 				accounts = append(accounts, poolAnthropicAccount(2, 41011, 1))
 			} else if tc.name != "selection_exhausted" {
 				accounts = append(accounts, poolOpenAIAccount(2, 41011, 1))
@@ -286,6 +442,10 @@ func TestChatStreamKeepaliveMixedPoolPreservesFailover(t *testing.T) {
 			}
 			if tc.name != "after_content" {
 				require.NotContains(t, wire, "resp_held")
+			}
+			if strings.HasPrefix(tc.name, "metered_") {
+				requireChatMeteredFailure(t, wire, h.usageRepo, calls[0].AccountID)
+				return
 			}
 			if tc.success {
 				require.Equal(t, 1, strings.Count(wire, "data: [DONE]"))

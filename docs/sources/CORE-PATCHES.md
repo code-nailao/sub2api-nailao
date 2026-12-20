@@ -32,14 +32,14 @@ python3 scripts/sources_extensions/check_boundaries.py
 ### 目录和网关可靠性
 
 - `channel_model_catalog` 复用网关映射和价格索引，按授权组过滤广场、可用渠道、模型清单和详情。客户端缓存标记以最终可见内容为准。
-- `chat_first_output_heartbeat` 保留首段内容缓冲和超时语义。心跳只维持传输连接，普通与混合池处理器以有效输出判断是否还能安全换号。
+- `chat_first_output_heartbeat` 保留首段内容缓冲和超时语义。心跳只维持传输连接，普通与混合池处理器同时核对有效输出和上游计量证据，避免在付费工作发生后重发请求。
 - `channel_history_rollups` 依据连续分钟覆盖范围更新已结束的粗粒度统计，保存监控配置前隔离共享切片。
 - `image_task_terminal_cas` 对网关执行、结果转存和终态提交做条件更新。继续使用既有用量管线。操作边界及回归方法见[可靠性说明](GATEWAY-RELIABILITY.md)。
 
 ### 个人账单、用量联动与请求诊断
 
 - `balance_history` 和 `affiliate_records` 通过登录用户身份只读查询现有凭证，统一流水展示和被邀请人脱敏。日消费汇总沿用原版用户时间索引，保持原有扣费链路。
-- `admin_cumulative_usage` 和 `admin_usage_navigation` 复用日汇总与用量接口，按当前页和显示列取数，保留用户筛选与请求 ID 的上下文。
+- `admin_cumulative_usage` 和 `admin_usage_navigation` 按当前页和显示列取数，保留筛选与请求 ID 上下文。管理员列表与排序共用真实用量、日和小时汇总以及归档重叠日缓存。后台每轮最多补算一个完整日，排序独立限时限并发。
 - `request_diagnostics` 通过 HTTP Responses 的小型采集点、短期样本表和只读查询提供请求阶段分析。计时不可用时不改变原响应。后台独占清理，接流进程退出时先排空队列。
 - `console_history_access` 对齐路由、登录会话、角色和侧栏排序。数据保留、适用范围与回退见[专项说明](USAGE-BILLING.md)。
 

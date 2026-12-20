@@ -356,6 +356,9 @@ func sourcesDashboardPrune(ctx context.Context, tx *sql.Tx, zone string, before 
 	), days AS (
 		DELETE FROM sources_user_usage_daily u USING target d
 		WHERE u.zone=$1 AND u.bucket_start=d.bucket_start
+	), spend AS (
+		DELETE FROM sources_user_spend_days s USING target d
+		WHERE s.zone=$1 AND s.bucket_start=d.bucket_start
 	), repairs AS (
 		DELETE FROM sources_user_usage_dirty x USING target d
 		WHERE x.zone=$1 AND x.bucket_start=d.bucket_start
@@ -426,10 +429,19 @@ func (r *dashboardAggregationRepository) RefreshSourcesUserDashboard(ctx context
 			break
 		}
 	}
-	return r.sourcesDashboardUnit(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	if err := r.sourcesDashboardUnit(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if err := sourcesDashboardPrune(ctx, tx, zone, yesterday); err != nil {
 			return err
 		}
 		return sourcesDashboardCompact(ctx, tx, zone, yesterday)
+	}); err != nil {
+		return err
+	}
+	// Spend is optional. Commit all normal work first and use only the remaining
+	// tick budget for one day. A timeout rolls back just this fill and the
+	// scheduler reports it through its existing deferred-work warning.
+	return r.sourcesDashboardUnit(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, sourcesUserSpendFillDaySQL, zone, current.day)
+		return err
 	})
 }

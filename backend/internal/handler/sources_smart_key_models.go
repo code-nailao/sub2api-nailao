@@ -108,7 +108,7 @@ func compositeCatalogIDs(ctx context.Context, gateway *service.GatewayService, g
 			continue
 		}
 		_, present := linked[platform]
-		if !present && !(platform == service.PlatformGemini && mixed) {
+		if !present && (platform != service.PlatformGemini || !mixed) {
 			continue
 		}
 		ids := policy.AccountModels(ctx, gateway, group, platform)

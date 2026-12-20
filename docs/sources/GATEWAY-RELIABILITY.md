@@ -22,6 +22,8 @@ Chat 转 Responses 的流式读取器使用现有 `gateway.stream_keepalive_inte
 
 心跳只说明连接仍在维持。用户可见输出、首 Token 时间和确认用量沿用原来的业务事件。普通处理器和组合池委派路径识别心跳字节，保留原有请求内的安全换号条件和预算。已发有效内容、客户端断连、结果未知的付费请求不会因为这次保活增加重放。提交响应头之后的错误沿用流内错误格式。数据间隔超时仍然有效。
 
+流式和非流式 Chat 在上游响应中观察到非零用量或已完成的计量搜索后，即使尚未返回正文，也不会自动换号或向同一账号重发。已确认的用量沿用原有结算通道。只有总 Token 数时不能推算输入、输出或费用。搜索事件和终态报告需要去重，失败的搜索不作为成功调用。
+
 ## 监控历史汇总
 
 监控从分钟数据生成较长时段的汇总。按 UTC 对齐，区间左闭右开。历史分块从近到远处理时，只有当前重算范围与此前连续覆盖的分钟数据能够组成完整、已结束的半日或整日才替换对应汇总。实时短窗口继续刷新。重算不会删除无法完整重建的旧桶，也不会跨越中间空洞推进回填游标。
@@ -39,8 +41,8 @@ Redis 回执不明时先读取记录，只能重试同一条件写入。禁止�
 在隔离测试环境使用合成分组、模拟上游、临时 PostgreSQL 与 Redis。以下命令在 `backend/` 下执行。
 
 ```sh
-go test -tags=unit -race -run 'SmartKey|SmartCodex|ModelCatalog|CodexModels|ChatStreamKeepalive|ChannelMonitorV2|ImageTask' ./internal/service ./internal/handler ./internal/repository
-go test -tags=integration -race -run 'ChannelMonitorV2|SourcesAPIKeyRoute|UpstreamRejectionSmartRoute|SourcesUserCumulativeSpend|SourcesUserAmountSort' ./internal/repository
+go test -tags=unit -race -run 'SmartKey|SmartCodex|ModelCatalog|CodexModels|PinnedModelsChannel|ChatStream|ChatMetered|ChatBuffered|ChannelMonitorV2|ImageTask|AsyncImage|SourcesUserSpendSort' ./internal/service ./internal/handler ./internal/repository
+go test -tags=integration -race -run 'ChannelMonitorV2|SourcesAPIKeyRoute|UpstreamRejectionSmartRoute|SourcesUserCumulativeSpend|SourcesUserAmountSort|SourcesUserDashboardSpendFill' ./internal/repository
 ```
 
-四项修复复用现有数据库结构。智能密钥另有增量关系表，见[智能路由的回退要求](KEY-SMART-ROUTING.md#接口与兼容)。切回旧程序前先停止新增原生异步任务并排空处理中的请求，核验未确认任务，保留缓存和账本。旧程序不具备相同的条件写入保护，避免新旧执行者同时修改同一任务。
+四项修复复用现有数据库结构。另有[智能密钥分组关系表](KEY-SMART-ROUTING.md#接口与兼容)和[管理员累计消费的归档日缓存](USAGE-BILLING.md)。两项增量迁移都可保留。切回旧程序前先停止新增原生异步任务并排空处理中的请求，核验未确认任务，保留缓存和账本。旧程序不具备相同的条件写入保护，避免新旧执行者同时修改同一任务。

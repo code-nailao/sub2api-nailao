@@ -173,7 +173,7 @@ func (s *capabilityStream) chat(chunk gjson.Result, model string) bool {
 		if data.Type != gjson.String {
 			return false
 		}
-		s.text.WriteString(data.Str)
+		_, _ = s.text.WriteString(data.Str)
 	}
 	if finish := choice.Get("finish_reason"); finish.Type != gjson.Null {
 		s.completed = finish.Str == "stop"
@@ -198,14 +198,14 @@ func (s *capabilityStream) responses(event string, item gjson.Result, model stri
 		if s.textDone || item.Get("delta").Type != gjson.String {
 			return false
 		}
-		s.text.WriteString(item.Get("delta").Str)
+		_, _ = s.text.WriteString(item.Get("delta").Str)
 	case "response.output_text.done":
 		if s.textDone || item.Get("text").Type != gjson.String || s.text.Len() > 0 && s.text.String() != item.Get("text").Str {
 			return false
 		}
 		s.textDone = true
 		if s.text.Len() == 0 {
-			s.text.WriteString(item.Get("text").Str)
+			_, _ = s.text.WriteString(item.Get("text").Str)
 		}
 	case "response.completed":
 		if response.Get("status").Str != "completed" || response.Get("incomplete_details").Type != gjson.Null {

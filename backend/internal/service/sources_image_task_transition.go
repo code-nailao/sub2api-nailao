@@ -123,7 +123,7 @@ func imageTaskCallbackHash(status string, code int, body json.RawMessage) string
 	if err := normalized.Format(jsontext.ReorderRawObjects(true)); err == nil {
 		body = json.RawMessage(normalized)
 	}
-	h.Write(body)
+	_, _ = h.Write(body)
 	return hex.EncodeToString(h.Sum(nil))
 }
 

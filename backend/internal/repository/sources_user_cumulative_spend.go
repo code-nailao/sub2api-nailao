@@ -17,21 +17,26 @@ import (
 // either can be stale, so ignore both until the repair marker is cleared.
 // The personal rollups are derived from live rows. A rollup that overlaps
 // cleanup can include some archived requests, or none after a rebuild. For
-// those intervals always use the canonical live + archived view exactly once.
+// those intervals use the canonical live + archived view exactly once, either
+// from the matching published snapshot or as part of the uncovered ranges.
 // Keep the leading gap even if history predates the first published day.
 const sourcesSpendParts = `
 , eligible AS NOT MATERIALIZED (
-	SELECT c.bucket_start, c.bucket_end, c.grain, c.zone
+	SELECT c.bucket_start, c.bucket_end, c.grain, c.zone, c.refreshed_at, a.archived
 	FROM sources_user_usage_coverage c CROSS JOIN scope p
+	LEFT JOIN LATERAL (
+		SELECT true AS archived FROM usage_cleanup_user_hourly a
+		WHERE a.sub_bucket_start >= c.bucket_start AND a.sub_bucket_start < c.bucket_end
+		LIMIT 1
+	) a ON true
 	WHERE c.zone = p.zone AND c.bucket_end <= p.until
-	  AND NOT EXISTS (
-	    SELECT 1 FROM usage_cleanup_user_hourly a
-	    WHERE a.sub_bucket_start >= c.bucket_start AND a.sub_bucket_start < c.bucket_end
-	  )
 ), days AS MATERIALIZED (
-	SELECT c.bucket_start, c.bucket_end
+	SELECT c.bucket_start, c.bucket_end, s.costs, (c.bucket_start AT TIME ZONE c.zone)::date AS local_day
 	FROM eligible c
-	WHERE c.grain = 'day'
+	LEFT JOIN sources_user_spend_days s ON c.archived
+	  AND s.zone = c.zone AND s.bucket_start = c.bucket_start
+	  AND s.bucket_end = c.bucket_end AND s.refreshed_at = c.refreshed_at
+	WHERE c.grain = 'day' AND (c.archived IS NULL OR s.bucket_start IS NOT NULL)
 	  AND NOT EXISTS (
 	    SELECT 1 FROM sources_user_usage_dirty x
 	    WHERE x.zone = c.zone AND x.bucket_start = c.bucket_start
@@ -39,26 +44,40 @@ const sourcesSpendParts = `
 ), hours AS MATERIALIZED (
 	SELECT c.bucket_start, c.bucket_end
 	FROM eligible c
-	WHERE c.grain = 'hour'
+	WHERE c.grain = 'hour' AND c.archived IS NULL
+	  -- Local midnight may occur twice. Join on the published local date
+	  -- without reconstructing an ambiguous midnight for each hour.
 	  AND NOT EXISTS (
-	    SELECT 1 FROM days d WHERE d.bucket_start = date_trunc('day', c.bucket_start, c.zone)
+	    SELECT 1 FROM days d WHERE d.local_day = (c.bucket_start AT TIME ZONE c.zone)::date
 	  )
 	  AND NOT EXISTS (
 	    SELECT 1 FROM sources_user_usage_dirty x
-	    WHERE x.zone = c.zone AND x.bucket_start = date_trunc('day', c.bucket_start, c.zone)
+	    WHERE x.zone = c.zone
+	      AND (x.bucket_start AT TIME ZONE x.zone)::date = (c.bucket_start AT TIME ZONE c.zone)::date
 	  )
 ), gaps AS (
 	SELECT lag(bucket_end, 1, '-infinity'::timestamptz) OVER (ORDER BY bucket_start) AS lo,
 	       bucket_start AS hi
 	FROM (
-		SELECT * FROM days
+		SELECT bucket_start, bucket_end FROM days
 		UNION ALL SELECT * FROM hours
 		UNION ALL SELECT until, NULL::timestamptz FROM scope
 	) intervals
 ), spend_parts AS (
 	SELECT d.user_id, d.actual_cost
-	FROM sources_user_usage_daily d JOIN days USING (bucket_start) CROSS JOIN scope p
-	WHERE d.zone = p.zone AND (p.ids IS NULL OR d.user_id = ANY(p.ids))
+	FROM sources_user_usage_daily d JOIN days b USING (bucket_start) CROSS JOIN scope p
+	WHERE b.costs IS NULL AND d.zone = p.zone AND (p.ids IS NULL OR d.user_id = ANY(p.ids))
+	UNION ALL
+	-- One user needs just one lookup per day. For a batch or a sort, expand
+	-- the object once rather than fetching and decompressing it for every ID.
+	SELECT p.ids[1], (d.costs -> (p.ids[1]::text))::numeric
+	FROM days d CROSS JOIN scope p
+	WHERE d.costs IS NOT NULL AND cardinality(p.ids) = 1
+	UNION ALL
+	SELECT entry.key::bigint, entry.value::numeric
+	FROM days d CROSS JOIN scope p CROSS JOIN LATERAL jsonb_each(d.costs) entry
+	WHERE d.costs IS NOT NULL AND cardinality(p.ids) IS DISTINCT FROM 1
+	  AND (p.ids IS NULL OR entry.key::bigint = ANY(p.ids))
 	UNION ALL
 	SELECT h.user_id, h.actual_cost
 	FROM sources_user_usage_hourly h JOIN hours USING (bucket_start) CROSS JOIN scope p

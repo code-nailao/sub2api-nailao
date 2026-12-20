@@ -947,6 +947,18 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminal(
 	requestID string,
 	rejectionObservers ...*UpstreamRejectionObserver,
 ) (*apicompat.ResponsesResponse, OpenAIUsage, *apicompat.BufferedResponseAccumulator, openAICompatPriorModelAudit, error) {
+	return s.readOpenAICompatBufferedTerminalWithMeter(resp, c, account, logPrefix, requestID, nil, rejectionObservers...)
+}
+
+func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithMeter(
+	resp *http.Response,
+	c *gin.Context,
+	account *Account,
+	logPrefix string,
+	requestID string,
+	chatMeter *chatResponseMeter,
+	rejectionObservers ...*UpstreamRejectionObserver,
+) (*apicompat.ResponsesResponse, OpenAIUsage, *apicompat.BufferedResponseAccumulator, openAICompatPriorModelAudit, error) {
 	observeRejection := func(payload []byte) {
 		for _, observer := range rejectionObservers {
 			if observer != nil {
@@ -962,8 +974,40 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminal(
 		return nil, usage, acc, openAICompatPriorModelAudit{}, errors.New("upstream response body is nil")
 	}
 	prior := newOpenAICompatPriorModelAudit(account)
-	recordPrior := func(event *apicompat.ResponsesStreamEvent) {
+	// The last frame may arrive with a blank line or only at EOF. Observe
+	// metering before either path returns a failure or rebuilds the output.
+	observeEvent := func(payload []byte, event *apicompat.ResponsesStreamEvent) *apicompat.ResponsesResponse {
+		s.parseSSEUsageBytesWithType(payload, event.Type, &usage)
+		if chatMeter != nil {
+			chatMeter.observe(payload, event, &usage)
+		}
+		acc.ProcessEvent(event)
 		prior.record(event)
+		if !isOpenAICompatResponsesTerminalEvent(event.Type) {
+			return nil
+		}
+		response := openAICompatTerminalResponse(event, payload)
+		if response == nil {
+			return nil
+		}
+		// A Chat error envelope may contain a nested response only for
+		// metering. Keep the error instead of converting it into a success.
+		if chatMeter != nil && chatMeter.observed && (event.Type == "response.failed" || event.Type == "error") {
+			response.Status = "failed"
+			if response.Error == nil {
+				response.Error = &apicompat.ResponsesError{Code: openAIStreamFailedEventErrorCode(payload), Message: extractOpenAISSEErrorMessage(payload)}
+			}
+		}
+		if response.Usage == nil {
+			response.Usage = event.Usage
+		}
+		// Messages retains the original typed terminal precedence, including
+		// an explicitly empty summary. Chat has already resolved its usage.
+		if chatMeter == nil && response.Usage != nil {
+			usage = copyOpenAIUsageFromResponsesUsage(response.Usage)
+		}
+		outputSlots.fillTerminalOutput(event.Type, response)
+		return response
 	}
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
@@ -1051,20 +1095,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminal(
 					outputSlots.Observe([]byte(payload))
 					var event apicompat.ResponsesStreamEvent
 					if err := json.Unmarshal([]byte(payload), &event); err == nil {
-						s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
-						acc.ProcessEvent(&event)
-						recordPrior(&event)
-						if response := openAICompatTerminalResponse(&event, []byte(payload)); isOpenAICompatResponsesTerminalEvent(event.Type) && response != nil {
-							if event.Usage != nil {
-								usage = copyOpenAIUsageFromResponsesUsage(event.Usage)
-								if response.Usage == nil {
-									response.Usage = event.Usage
-								}
-							}
-							if response.Usage != nil {
-								usage = copyOpenAIUsageFromResponsesUsage(response.Usage)
-							}
-							outputSlots.fillTerminalOutput(event.Type, response)
+						if response := observeEvent([]byte(payload), &event); response != nil {
 							return response, usage, acc, prior, nil
 						}
 					}
@@ -1104,22 +1135,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminal(
 				)
 				continue
 			}
-			s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
-
-			acc.ProcessEvent(&event)
-			recordPrior(&event)
-
-			if response := openAICompatTerminalResponse(&event, []byte(payload)); isOpenAICompatResponsesTerminalEvent(event.Type) && response != nil {
-				if event.Usage != nil {
-					usage = copyOpenAIUsageFromResponsesUsage(event.Usage)
-					if response.Usage == nil {
-						response.Usage = event.Usage
-					}
-				}
-				if response.Usage != nil {
-					usage = copyOpenAIUsageFromResponsesUsage(response.Usage)
-				}
-				outputSlots.fillTerminalOutput(event.Type, response)
+			if response := observeEvent([]byte(payload), &event); response != nil {
 				return response, usage, acc, prior, nil
 			}
 

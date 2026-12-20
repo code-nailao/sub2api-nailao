@@ -609,7 +609,7 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 		usersQuery = usersQuery.Order(order)
 	}
 
-	users, err := usersQuery.All(userCtx)
+	users, err := loadUserListPage(userCtx, params.SortBy, usersQuery.All)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -660,6 +660,29 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 	}
 
 	return outUsers, paginationResultFromTotal(int64(total), params), nil
+}
+
+// A spend sort can span the entire history during a backfill. Bound both
+// queueing and query time, without holding a DB connection while waiting.
+// Other user-list requests do not compete for this process-local slot.
+var cumulativeSpendSortSlot = make(chan struct{}, 1)
+
+func loadUserListPage(ctx context.Context, sortBy string, load func(context.Context) ([]*dbent.User, error)) ([]*dbent.User, error) {
+	if !strings.EqualFold(strings.TrimSpace(sortBy), "total_spent") {
+		return load(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	select {
+	case cumulativeSpendSortSlot <- struct{}{}:
+		defer func() { <-cumulativeSpendSortSlot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return load(ctx)
 }
 
 func userListOrder(params pagination.PaginationParams) []func(*entsql.Selector) {
