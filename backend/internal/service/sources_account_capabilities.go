@@ -268,8 +268,10 @@ func (s *AccountTestService) AccountCapabilityStatus(ctx context.Context, id int
 
 func (s *AccountTestService) CheckAccountCapability(ctx context.Context, id int64, in AccountCapabilityRequest) (*AccountCapabilityReport, error) {
 	turns := capabilityMaxTurns(in.Capability)
-	if !in.ConfirmCost || in.RouteID == "" || !slices.Contains(capabilityKinds, in.Capability) ||
-		(in.ConfirmMaxTurns != turns && !(turns == 1 && in.ConfirmMaxTurns == 0)) {
+	// Older clients did not send a turn limit. Only one-turn checks
+	// may use that compatibility path.
+	confirmedTurns := in.ConfirmMaxTurns == turns || (turns == 1 && in.ConfirmMaxTurns == 0)
+	if !in.ConfirmCost || in.RouteID == "" || !slices.Contains(capabilityKinds, in.Capability) || !confirmedTurns {
 		return nil, infraerrors.BadRequest("CAPABILITY_SELECTION", "Select one check and confirm the possible upstream cost")
 	}
 	r, err := s.capabilityRoute(ctx, id, in.ModelID)

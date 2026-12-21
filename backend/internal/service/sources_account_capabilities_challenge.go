@@ -157,7 +157,7 @@ func capabilityAudio(format string, tones int) (string, string) {
 	if format == "mp3" {
 		var clip bytes.Buffer
 		for i, b := range code {
-			clip.Write([...][]byte{capabilityLowMP3, capabilityHighMP3}[b&1])
+			_, _ = clip.Write([...][]byte{capabilityLowMP3, capabilityHighMP3}[b&1])
 			code[i] = "LH"[b&1]
 		}
 		return base64.StdEncoding.EncodeToString(clip.Bytes()), string(code)

@@ -16254,7 +16254,7 @@
     },
     {
       "path": "backend/internal/service/sources_account_capabilities.go",
-      "sha256": "ddcdc67d1c69b3a22458831afa51e2047418909e26e4b8d44a651cc08e34ecfc",
+      "sha256": "b0912563e1a7841cf190565a8b8dcbb6d1561476fbad1ff8bee95fca990e76d1",
       "reason": "Scopes manual evidence and cooldowns to the effective route and check. Revalidates unbound routes before sending receipts and shares one concurrency slot, deadline and byte budget across explicitly confirmed, non-replayable turns.",
       "features": [
         "admin_account_capability_checks"
@@ -16262,7 +16262,7 @@
     },
     {
       "path": "backend/internal/service/sources_account_capabilities_challenge.go",
-      "sha256": "2498072d287c76746a94fc821836895f8ac8ee92ca97782056c12ddc3e5ecae9",
+      "sha256": "f1149df8d9f8a84e57241340e45bf7034c010e5dd30960aa509415939deb228c",
       "reason": "Generates randomized synthetic image, WAV, PCM, MP3 and mixed challenges, separates call probes from receipt checks and requests each native persistent spelling with a short graded question.",
       "features": [
         "admin_account_capability_checks"
