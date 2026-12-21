@@ -92,7 +92,7 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 		wantUsage, wantUploads int
 	}{
 		{"confirmed", http.StatusOK, false, service.ImageTaskStatusCompleted, 1, 1},
-		{"lost_upload_receipt", http.StatusOK, false, service.ImageTaskStatusDeliveryPending, 1, 1},
+		{"lost_upload_receipt", http.StatusOK, false, service.ImageTaskStatusProcessing, 1, 1},
 		{"unknown", http.StatusRequestTimeout, false, service.ImageTaskStatusFailed, 0, 0},
 		{"disabled_after_submission", http.StatusOK, true, service.ImageTaskStatusFailed, 1, 0},
 	} {
@@ -139,7 +139,7 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			storage := &imageTaskCountingStorage{}
 			uploader := service.NewImageResultUploader(storage, "", 0, nil)
 			receipt := &imageTaskLostObjectReceipt{imageTaskCountingStorage: storage}
-			if tc.wantTask == service.ImageTaskStatusDeliveryPending {
+			if tc.wantTask == service.ImageTaskStatusProcessing {
 				uploader = service.NewImageResultUploader(receipt, "", 0, nil)
 			}
 			tasks := service.NewImageTaskServiceWithResolver(store, func() (*service.ImageResultUploader, bool) {
@@ -173,7 +173,7 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			require.NotEmpty(t, id)
 			require.Eventually(t, func() bool {
 				task, err := tasks.Get(ctx, owner, id)
-				return err == nil && task.Status != service.ImageTaskStatusProcessing
+				return err == nil && (task.Status != service.ImageTaskStatusProcessing || task.RequiresReview)
 			}, 5*time.Second, 10*time.Millisecond)
 			task, err := tasks.Get(ctx, owner, id)
 			require.NoError(t, err)
@@ -181,7 +181,14 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			if tc.disableStorage {
 				require.Equal(t, http.StatusServiceUnavailable, task.HTTPStatus)
 			}
-			if task.Status == service.ImageTaskStatusDeliveryPending {
+			if task.RequiresReview {
+				parked := httptest.NewRecorder()
+				router.ServeHTTP(parked, httptest.NewRequest(http.MethodGet, rec.Header().Get("Location"), nil))
+				require.Equal(t, http.StatusOK, parked.Code)
+				require.Empty(t, parked.Header().Get("Retry-After"))
+				require.True(t, gjson.GetBytes(parked.Body.Bytes(), "requires_review").Bool())
+				require.Equal(t, "processing", gjson.GetBytes(parked.Body.Bytes(), "status").String())
+				require.Equal(t, "image_delivery_requires_review", gjson.GetBytes(parked.Body.Bytes(), "review_reason").String())
 				require.True(t, task.GenerationCompleted)
 				require.True(t, task.CanRecoverDelivery)
 				require.Empty(t, task.ImageURL)
@@ -232,6 +239,7 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			require.NotContains(t, poll.Body.String(), "b64_json")
 			require.NotContains(t, poll.Body.String(), "callback_hash")
 			require.NotContains(t, poll.Body.String(), "claim")
+			require.NotContains(t, poll.Body.String(), "requires_review")
 			billingCache.Stop()
 			require.EqualValues(t, 1, calls.Load())
 			require.EqualValues(t, 2, store.finalWrites.Load())

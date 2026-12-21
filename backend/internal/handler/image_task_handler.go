@@ -205,7 +205,7 @@ func (h *AsyncImageHandler) Get(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	if task.Status == service.ImageTaskStatusProcessing {
+	if task.Status == service.ImageTaskStatusProcessing && !task.RequiresReview {
 		c.Header("Retry-After", "3")
 	}
 	c.JSON(http.StatusOK, task)

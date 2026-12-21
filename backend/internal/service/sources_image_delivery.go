@@ -34,14 +34,13 @@ type imageDeliveryCache interface {
 }
 
 const (
-	deliveryStoring                = "storing"
-	deliveryPublishing             = "publishing"
-	deliveryReview                 = "pending_verification"
-	deliveryBlocked                = "delivery_failed"
-	deliveryNoCopy                 = "no_copy" // internal outcome, never serialized as a public phase
-	deliveryVerifying              = "verifying"
-	ImageTaskStatusDeliveryPending = "delivery_pending"
-	maxDeliveryParts               = 64
+	deliveryStoring    = "storing"
+	deliveryPublishing = "publishing"
+	deliveryReview     = "pending_verification"
+	deliveryBlocked    = "delivery_failed"
+	deliveryNoCopy     = "no_copy" // internal outcome, never serialized as a public phase
+	deliveryVerifying  = "verifying"
+	maxDeliveryParts   = 64
 )
 
 var (
@@ -122,7 +121,10 @@ func (task *ImageTaskRecord) describeDelivery(view *ImageTask) {
 	view.GenerationCompleted = true
 	view.DeliveryStatus = d.State
 	if d.held() {
-		view.Status = ImageTaskStatusDeliveryPending
+		// Preserve the original status enum. Existing studio clients stop
+		// polling and keep the task receipt when they see requires_review.
+		view.RequiresReview = true
+		view.ReviewReason = "image_delivery_requires_review"
 		view.CanRecoverDelivery = d.recoverable()
 		view.HTTPStatus = http.StatusServiceUnavailable
 		message := "Image generated; delivery needs verification. Do not resubmit the generation."

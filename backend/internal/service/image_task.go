@@ -66,6 +66,8 @@ type ImageTask struct {
 	Status              string          `json:"status"`
 	HTTPStatus          int             `json:"http_status,omitempty"`
 	ImageURL            string          `json:"image_url,omitempty"`
+	RequiresReview      bool            `json:"requires_review,omitempty"`
+	ReviewReason        string          `json:"review_reason,omitempty"`
 	DeliveryStatus      string          `json:"delivery_status,omitempty"`
 	GenerationCompleted bool            `json:"generation_completed,omitempty"`
 	CanRecoverDelivery  bool            `json:"can_recover_delivery,omitempty"`

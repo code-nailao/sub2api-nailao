@@ -164,15 +164,15 @@ For URL responses, `image_url` mirrors the first `data[].url` for simple clients
 
 ## Recover an existing delivery
 
-A successful upstream generation can be followed by an interrupted storage operation. Do **not** submit another generation. Polling never generates, uploads or retries an image. For new native tasks, `generation_completed: true` distinguishes a generated image from delivery. This field is not a billing receipt.
+A successful upstream generation can be followed by an interrupted storage operation. Inspect `requires_review` before treating `processing` as a signal to poll again. Do **not** submit another generation. Polling never generates, uploads or retries an image. For new native tasks, `generation_completed: true` distinguishes a generated image from delivery. This field is not a billing receipt.
 
 | Status | Delivery status | What to do |
 | --- | --- | --- |
 | `processing` | `storing`, `verifying` or `publishing` | Poll the same task. |
-| `delivery_pending` | `pending_verification` or `delivery_failed` | If `can_recover_delivery` is true, request recovery. Otherwise contact support. |
+| `processing` with `requires_review: true` | `pending_verification` or `delivery_failed` | If `can_recover_delivery` is true, request recovery. Otherwise contact support. |
 | `completed` | `delivered` | Use the returned links. |
 
-Send an empty `POST` to the polling path with `/recover` appended, using the original key. Do not send a body or query string. A successful request returns the task view. If verification is inconclusive it can still be `delivery_pending`. Check the task state, not just HTTP 200. An active or ineligible task returns 409, a busy recovery returns 429, and unavailable original storage returns 503. No new generation or usage charge is submitted by this endpoint. It verifies existing objects and only fills proven gaps from a matching temporary encrypted copy. The copy can be unavailable or expire before the task; a recovered result includes the ordered URLs, not necessarily all original metadata.
+Send an empty `POST` to the polling path with `/recover` appended, using the original key. Do not send a body or query string. A successful request returns the task view. If verification is inconclusive the task can still require review. Check the task state, not just HTTP 200. An active or ineligible task returns 409, a busy recovery returns 429, and unavailable original storage returns 503. No new generation or usage charge is submitted by this endpoint. It verifies existing objects and only fills proven gaps from a matching temporary encrypted copy. The copy can be unavailable or expire before the task; a recovered result includes the ordered URLs, not necessarily all original metadata.
 
 Submit, poll and recovery responses use `Cache-Control: no-store`. Native tasks use their initial 24-hour expiry during processing, including recovery. A committed terminal result starts a fresh retention period. Always use the returned `expires_at`.
 

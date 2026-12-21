@@ -1017,8 +1017,8 @@
         "media_engine_native_boundary",
         "native_process_lifecycle"
       ],
-      "sha256": "c27f4f3e875f01facd8dd4bcbe70b242c04fc7c59d755027745e1a19046e3ada",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Claims native generation before gateway execution and persists outcomes through the winning run, including error bodies after an HTTP heartbeat. Recover only an authenticated existing native task without accepting replacement bytes, generation parameters or storage URLs."
+      "sha256": "9da1726797ad41464128a6f7ba23862bf5f537f70cb66a7a9842bd24a6121f9c",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Claims native generation before gateway execution and persists outcomes through the winning run, including error bodies after an HTTP heartbeat. Recover only an authenticated existing native task without accepting replacement bytes, generation parameters or storage URLs. Do not encourage automatic polling when verification is required."
     },
     {
       "path": "backend/internal/handler/model_plaza_handler.go",
@@ -3763,13 +3763,13 @@
     },
     {
       "path": "backend/internal/service/image_task.go",
-      "sha256": "cd855963772ad861b10409605804ddbb27c309b20b85b639b61a92451d0a3ff9",
+      "sha256": "0a243873bc2cc6b944c0c10ad2eb05f2ad8be64c0781961eda988a16599cacab",
       "features": [
         "image_delivery_recovery",
         "image_task_terminal_cas",
         "native_process_lifecycle"
       ],
-      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Stores execution deadlines and claims, validates native storage availability and reconciles overdue tasks without resubmitting work. Bind new native tasks to their destination and expose public delivery progress without disclosing private storage receipts."
+      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Stores execution deadlines and claims, validates native storage availability and reconciles overdue tasks without resubmitting work. Bind new native tasks to their destination and expose public delivery progress without disclosing private storage receipts. Preserve the existing task status vocabulary and expose the common review signal."
     },
     {
       "path": "backend/internal/service/image_task_test.go",
@@ -16771,8 +16771,8 @@
         "image_delivery_recovery",
         "image_task_terminal_cas"
       ],
-      "sha256": "ab904f8aaf7d80d840157abdccb03e474ae5152d4a15bca9bff9e23c6171a43d",
-      "reason": "Verifies one standard settlement and no generation replay when execution or persistence is uncertain. Exercise lost storage and Redis acknowledgements through the native gateway and verify the original usage submission remains unique."
+      "sha256": "e942720dd3c8b7c9135185e4ae652f8af59cfd0c346ed4fa3c66439716eab356",
+      "reason": "Verifies one standard settlement and no generation replay when execution or persistence is uncertain. Exercise lost storage and Redis acknowledgements through the native gateway and verify the original usage submission remains unique. Check the review flag and absence of an automatic poll interval."
     },
     {
       "path": "backend/internal/handler/sources_model_catalog_policy_test.go",
@@ -17335,8 +17335,8 @@
       "features": [
         "image_delivery_recovery"
       ],
-      "sha256": "411afa29ecc706e86e68078a11f424988ebf6fdcb616802f8919713a5717633e",
-      "reason": "Exercise a restarted delivery service against isolated database and Redis state with simulated remote storage."
+      "sha256": "428d7d52ec0255aeac9ef231aa898c193d1f23c8f12a9f59c00f566b12a9d87b",
+      "reason": "Exercise a restarted delivery service against isolated database and Redis state with simulated remote storage. Check the review signal after a service restart."
     },
     {
       "path": "backend/internal/server/middleware/sources_image_delivery_test.go",
@@ -17359,16 +17359,16 @@
       "features": [
         "image_delivery_recovery"
       ],
-      "sha256": "6ede8ee610e588da9bf99d658f676e1416de84be526b502e3574f02d80d724d2",
-      "reason": "Record ordered per-image receipts, distinguish delivery from generation, and verify the original destination before recovering an existing result."
+      "sha256": "f3dc3e5fd8fc918c0b8acd7938cc3efe9c6b8bff26760fc8bf25fee3dfee3bff",
+      "reason": "Record ordered per-image receipts, distinguish delivery from generation, and verify the original destination before recovering an existing result. Use the existing review marker to let older clients preserve the task receipt."
     },
     {
       "path": "backend/internal/service/sources_image_delivery_test.go",
       "features": [
         "image_delivery_recovery"
       ],
-      "sha256": "cd16c9073ac0815a257eb3260f157d59599f25b37269575b967125e9333fa304",
-      "reason": "Test multi-image recovery, changed storage, claim races, lost writes, timeout handling, ownership, and terminal idempotency."
+      "sha256": "13ae8a19ae420f5d89dac3d09bb6e94699065de4f9d21c7f3406c0acfc595219",
+      "reason": "Test multi-image recovery, changed storage, claim races, lost writes, timeout handling, ownership, and terminal idempotency. Exercise the existing processing and review contract on all delivery holds."
     },
     {
       "path": "backend/internal/service/sources_image_delivery_buffer.go",

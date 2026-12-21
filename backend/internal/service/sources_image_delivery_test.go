@@ -153,7 +153,7 @@ func (it *testDeliverySetup) public(t *testing.T) *ImageTask {
 	for _, private := range []string{"sha256", "delivery_target", "mime", "callback_hash", "claim", "user_id", "api_key_id", "b64_json"} {
 		require.NotContains(t, string(data), private)
 	}
-	if task.Status == ImageTaskStatusDeliveryPending {
+	if task.RequiresReview {
 		require.Empty(t, task.ImageURL)
 		require.Empty(t, task.Result)
 		require.True(t, task.GenerationCompleted)
@@ -188,7 +188,8 @@ func TestImageDeliveryRestartAndRecovery(t *testing.T) {
 			require.Equal(t, tc.writes, it.objects.writes)
 			if tc.state != "delivered" {
 				require.True(t, view.CanRecoverDelivery)
-				require.Equal(t, ImageTaskStatusDeliveryPending, view.Status)
+				require.Equal(t, ImageTaskStatusProcessing, view.Status)
+				require.True(t, view.RequiresReview)
 				private, err := json.Marshal(it.store.task)
 				require.NoError(t, err)
 				for _, fragment := range []string{"b64_json", "YWJj", "upstream detail", "https:"} {
@@ -272,7 +273,8 @@ func TestImageDeliveryUnknownOrInvalidStorage(t *testing.T) {
 			}
 			got, err := it.svc.RecoverDelivery(ctx, it.owner, it.id)
 			require.NoError(t, err)
-			require.Equal(t, ImageTaskStatusDeliveryPending, got.Status)
+			require.Equal(t, ImageTaskStatusProcessing, got.Status)
+			require.True(t, got.RequiresReview)
 			require.Empty(t, got.Result)
 			require.Zero(t, it.cache.removed)
 			_, err = it.svc.RecoverDelivery(ctx, it.owner, it.id)
@@ -406,7 +408,8 @@ func TestImageDeliveryRejectsUnrecoverableResponses(t *testing.T) {
 	it := newTestDelivery(t)
 	require.NoError(t, it.run.Complete(ctx, 200, []byte(`{"data":[{"b64_json":"YWJj"},{"b64_json":"???"}]}`)))
 	got := it.public(t)
-	require.Equal(t, ImageTaskStatusDeliveryPending, got.Status)
+	require.Equal(t, ImageTaskStatusProcessing, got.Status)
+	require.True(t, got.RequiresReview)
 	require.False(t, got.CanRecoverDelivery)
 	require.Empty(t, got.Result)
 	_, err := it.svc.RecoverDelivery(ctx, it.owner, it.id)
