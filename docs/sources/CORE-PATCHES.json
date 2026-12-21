@@ -7826,19 +7826,21 @@
       "path": "frontend/package.json",
       "features": [
         "dependency_security",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "8493a9cdcb935865d24a181d446d6e3b464fed6347feefcc2b044e485364b327",
-      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Use Nuxt UI in Vue mode, the local Lucide bundle, Tailwind 4 and a separate gallery build while retaining the SPA toolchain. Constrain Rollup, Picomatch and cross-spawn to compatible patched releases for the shared UI tooling. Use Vite 6.4.6 for the Nuxt UI and Tailwind build integrations."
+      "sha256": "2f9fde4a8dcb5064dc7d2eb8c57f050a0810be84e32550dec0ae356584f9f907",
+      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Use Nuxt UI in Vue mode, the local Lucide bundle, Tailwind 4 and a separate gallery build while retaining the SPA toolchain. Constrain Rollup, Picomatch and cross-spawn to compatible patched releases for the shared UI tooling. Use Vite 6.4.6 for the Nuxt UI and Tailwind build integrations. Pin the browser ZIP writer used only when a customer explicitly requests an archive of the current originals."
     },
     {
       "path": "frontend/pnpm-lock.yaml",
       "features": [
         "dependency_security",
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "b52067867f31757e9666f38a0027a289a764ebab9eed11065dbbefa349dee1c8",
-      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Lock the UI, Vite adapter, Tailwind compiler and offline icon dependencies for repeatable frontend builds. Resolve pinned transitive tool versions and matching Rollup native packages. Resolve the Vite 6.4.6 application build toolchain, retaining Vitest compatibility for tests."
+      "sha256": "dae46e1e3d56c7065a09c1ce70972e15e62549d4e70fba4d85715b5f4aa6c3db",
+      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Lock the UI, Vite adapter, Tailwind compiler and offline icon dependencies for repeatable frontend builds. Resolve pinned transitive tool versions and matching Rollup native packages. Resolve the Vite 6.4.6 application build toolchain, retaining Vitest compatibility for tests. Resolve the pinned client-zip package for on-demand original bundling without changing other package versions."
     },
     {
       "path": "backend/internal/handler/admin/sources_payment_method_policy.go",
@@ -14212,20 +14214,24 @@
         "sources_invoices",
         "sources_support_modes",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "6c3d6eafc036926d19b56c5e2eea3b50a07b3af1608c7d6b320a77f4fc80f58a",
-      "reason": "Console invoices: authenticate, validate inputs and bind console routes. Register protected uploads and downloads, handling binary responses without a second JSON response. Apply current invoice access policy before personal invoice operations. Add console invoice policy and preview endpoints with actionable business errors. Expose administrator order balances and distinguish invalid requested amounts. Map submissions below the invoice minimum to a dedicated input error."
+      "sha256": "a2917dabd892d7beebefd3a678e9e70457136b4abb203701fa4328f7dce2096a",
+      "reason": "Console invoices: authenticate, validate inputs and bind console routes. Register protected uploads and downloads, handling binary responses without a second JSON response. Apply current invoice access policy before personal invoice operations. Add console invoice policy and preview endpoints with actionable business errors. Expose administrator order balances and distinguish invalid requested amounts. Map submissions below the invoice minimum to a dedicated input error. Register staff handoff and correction actions plus scoped picture downloads and explicit review and upload errors."
     },
     {
       "path": "backend/internal/sourcesinvoices/handler_test.go",
       "features": [
         "sources_invoices",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "ef366b0a910d63b6a7af8e179bf24531e6a1755dd1d8ccc2d408b603cb8c33c4",
-      "reason": "Console invoices: test validation, access and response contracts. Check that invoice preview and policy access require the correct role. Require an authenticated administrator for all-owner order queries. Verify the public error contract for the minimum."
+      "sha256": "1df206a13b3d5da9c7e029454347b41ecb51ac1f1fe24cf01c6793798032bbd1",
+      "reason": "Console invoices: test validation, access and response contracts. Check that invoice preview and policy access require the correct role. Require an authenticated administrator for all-owner order queries. Verify the public error contract for the minimum. Check route and session access, handoff consent, strict round inputs and invalid correction and upload requests."
     },
     {
       "path": "backend/internal/sourcesinvoices/headers.go",
@@ -14241,10 +14247,12 @@
       "features": [
         "sources_invoices",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "3ff19d41d428ec89f280948677c5a085ac26be61c3c78decb099fbd74db73bb8",
-      "reason": "Console invoices: reserve eligible orders and record offline review decisions atomically. Return only active attachment metadata, filter by exact request ID and share the offline issue transaction. Confirm the current quote and atomically record optional email, request terms, fees and one-time refunds. Expose refund confirmation only when a refund reference exists. Persist only claimed portions, preserve other claims on rejection, return allocations and limit issuer details to staff. Include applicant identity in the transactional minimum and retry check."
+      "sha256": "699b838f3d4934e062f52e8088466460640fa84d9d05e175b8c7fd81f209f3dc",
+      "reason": "Console invoices: reserve eligible orders and record offline review decisions atomically. Return only active attachment metadata, filter by exact request ID and share the offline issue transaction. Confirm the current quote and atomically record optional email, request terms, fees and one-time refunds. Expose refund confirmation only when a refund reference exists. Persist only claimed portions, preserve other claims on rejection, return allocations and limit issuer details to staff. Include applicant identity in the transactional minimum and retry check. Derive delivery progress independently of charges. Expose requester lookup and correction history only to staff, and validate the active round before registration or rejection."
     },
     {
       "path": "backend/internal/sourcesinvoices/orders.go",
@@ -14262,10 +14270,12 @@
         "sources_invoices",
         "sources_support_modes",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "19e8bdd72f295f4c64e6fb60a5b28e307a9124ae601b2c43b759635745db5d73",
-      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests. Exercise optional header email on creation and update and verify separate application requirements. Exercise paused, disabled and restored invoice access against a database. Validate optional receipt email and include invoice dependencies in isolated fixtures. Run the allocation and review migrations twice in isolated database fixtures. Provide fixtures for invoice tests with a configurable minimum."
+      "sha256": "e7bd716acf5c616ef4b6874d40f2eddc0df8e84d99c041f589d5764caa6b50c5",
+      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests. Exercise optional header email on creation and update and verify separate application requirements. Exercise paused, disabled and restored invoice access against a database. Validate optional receipt email and include invoice dependencies in isolated fixtures. Run the allocation and review migrations twice in isolated database fixtures. Provide fixtures for invoice tests with a configurable minimum. Run the additive workflow migrations on an isolated invoice test schema and keep pre-upgrade coverage."
     },
     {
       "path": "backend/internal/sourcestickets/handler.go",
@@ -14348,10 +14358,12 @@
       "features": [
         "sources_invoices",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "70f381eacef35d83d306217bb05bae133b841bbbeb77d998cf13869e265110a6",
-      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests. Represent confirmed fee returns separately from review decisions. Type partial quotes, per-order balances, optional single-rate VAT display, private issuers and administrator order queries. Type optional minimum fields for quotes, settings and user orders."
+      "sha256": "a836b5c050c56acf4ca6b0db758d5f15ac1371923d199ebb9f40c827d382aed9",
+      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests. Represent confirmed fee returns separately from review decisions. Type partial quotes, per-order balances, optional single-rate VAT display, private issuers and administrator order queries. Type optional minimum fields for quotes, settings and user orders. Model role-scoped requester data, progress and prior deliveries. Bind writes to the reviewed versions and validate supplemental images separately from originals."
     },
     {
       "path": "frontend/src/api/tickets.ts",
@@ -14447,10 +14459,12 @@
         "sources_invoices",
         "sources_notifications",
         "sources_support_modes",
-        "sources_invoice_options"
+        "sources_invoice_options",
+        "invoice_delivery_workflow",
+        "support_shared_ui"
       ],
-      "sha256": "142a89dafd35b56b6422c3afdd565f644d0833be4406df90c3a824b295dbccae",
-      "reason": "Console invoices: review application history and record administrative decisions. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Review and update attached originals and open the exact invoice linked by a notification. Use the shared invoice detail and refresh an open administrative list only after a review or conflict. Refresh access when a selected invoice becomes unavailable. Show the selected invoice category, tax treatment and charged or returned fee without changing the gross value. Communicate unresolved invoice fee returns in history."
+      "sha256": "73269ec8cc3024da828a2ddfec81106b59bb38081e752055c1ef3d7e29ec80c8",
+      "reason": "Console invoices: review application history and record administrative decisions. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Review and update attached originals and open the exact invoice linked by a notification. Use the shared invoice detail and refresh an open administrative list only after a review or conflict. Refresh access when a selected invoice becomes unavailable. Show the selected invoice category, tax treatment and charged or returned fee without changing the gross value. Communicate unresolved invoice fee returns in history. Show stage-specific queues and requester contact in the staff list. Keep a reopened detail active when it leaves its previous filter."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicesView.spec.ts",
@@ -14458,10 +14472,11 @@
         "sources_invoices",
         "sources_support_modes",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "d78bfc4ea7ae66af1b658e27d58e5384c2382131cf524269fa252a4647f40a20",
-      "reason": "Console invoices: cover the interactive screen and API contract. Cover the anchored loading state, shared dropdown, profile dialog and direct routes. Cover number-only submissions, upload decisions, replacement consent, notification links and downloads. Verify required fields, visible company details, invalid email rejection and saving a wrapped address without email. Verify pending and disabled states preserve staff access and historical downloads. Exercise stale and duplicate confirmations, signed selections, profile editing, optional email and insufficient funds. Verify the simplified preview, localized credit units, and zero or insufficient balance states. Assert the visible fee rate independently of VAT and verify private seller information stays off the form."
+      "sha256": "e986b8fe2ca23af185606e39a3a3b0bec9429a0731dfc3959347935372e03983",
+      "reason": "Console invoices: cover the interactive screen and API contract. Cover the anchored loading state, shared dropdown, profile dialog and direct routes. Cover number-only submissions, upload decisions, replacement consent, notification links and downloads. Verify required fields, visible company details, invalid email rejection and saving a wrapped address without email. Verify pending and disabled states preserve staff access and historical downloads. Exercise stale and duplicate confirmations, signed selections, profile editing, optional email and insufficient funds. Verify the simplified preview, localized credit units, and zero or insufficient balance states. Assert the visible fee rate independently of VAT and verify private seller information stays off the form. Verify the active queue and multi-file and single-file download controls in enabled and paused modes."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicesView.vue",
@@ -14478,10 +14493,11 @@
       "path": "frontend/src/features/sources/invoices/invoices.css",
       "features": [
         "sources_invoices",
-        "sources_invoice_options"
+        "sources_invoice_options",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "c3396be0b958315558ec87619d588a2422e5099d4a9030d083cd9f03d327bd24",
-      "reason": "Console invoices: keep selection totals, tables and mobile controls stable. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Provide responsive attachment rows, drop targets and action states. Fit the full-width address and paired contact fields to desktop and mobile invoice dialogs. Keep the invoice viewport width stable with native thin scrollbars and defer to search padding while search is open."
+      "sha256": "cdf7589d9dfb8076e36fd5499d61022a744e928acd03e5b5c8140f469a9ec25d",
+      "reason": "Console invoices: keep selection totals, tables and mobile controls stable. Keep invoice list geometry steady during reads, reuse the shared selector and display CNY information. Provide responsive attachment rows, drop targets and action states. Fit the full-width address and paired contact fields to desktop and mobile invoice dialogs. Keep the invoice viewport width stable with native thin scrollbars and defer to search padding while search is open. Distinguish stages, align the additional account column and keep review actions usable on narrow devices."
     },
     {
       "path": "frontend/src/features/sources/invoices/messages.ts",
@@ -14489,10 +14505,12 @@
         "sources_invoices",
         "sources_support_modes",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "f86464c9d29ef70f849204f812f27128aac546123472c349e8c82a6eb04ebfa7",
-      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages. Clarify at-par invoice fee deductions in site credits and where to review the tax breakdown. Explain partial requests, recommended type, rate choices, consent and validation in both languages. Localize minimum and remaining amount feedback."
+      "sha256": "62166624dfc63978bf5b0a09c489c34ca5ea84f6f8669e63b9551cb71e8e6f15",
+      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages. Clarify at-par invoice fee deductions in site credits and where to review the tax breakdown. Explain partial requests, recommended type, rate choices, consent and validation in both languages. Localize minimum and remaining amount feedback. Localize staff and customer progress, correction safeguards and supplemental picture guidance."
     },
     {
       "path": "frontend/src/features/sources/invoices/useInvoicePage.ts",
@@ -14509,10 +14527,11 @@
       "features": [
         "sources_tickets",
         "sources_support_modes",
-        "admin_ticket_requester"
+        "admin_ticket_requester",
+        "support_shared_ui"
       ],
-      "sha256": "6f29afaabc48aed43b0ff23347465ac6beb9476a2e31a182cdc785fe8dc1f639",
-      "reason": "Console tickets: display scoped queues, assignment and read state. Render accessible queue filters, stable loading views and a modal composer with creation status. Hide new ticket actions and retain existing conversations during a pause. Display searchable requester identities in the administrator inbox with separate targets for the conversation, account and email copy."
+      "sha256": "9c03bd3ec2c8e7fa22e7d31e8eb0cd9e3193a6f6031bcf74c737e67c404ad28b",
+      "reason": "Console tickets: display scoped queues, assignment and read state. Render accessible queue filters, stable loading views and a modal composer with creation status. Hide new ticket actions and retain existing conversations during a pause. Display searchable requester identities in the administrator inbox with separate targets for the conversation, account and email copy. Keep separate staff contact and conversation links using the shared requester cell."
     },
     {
       "path": "frontend/src/features/sources/tickets/TicketNew.vue",
@@ -14529,10 +14548,11 @@
       "features": [
         "sources_tickets",
         "sources_support_modes",
-        "admin_ticket_requester"
+        "admin_ticket_requester",
+        "support_shared_ui"
       ],
-      "sha256": "877f3926fe9f3f21a275d00ab528be361333c71b09038ddef4e9258741bb9458",
-      "reason": "Console tickets: separate public replies from private remarks and lifecycle actions. Retain the selected thread summary while loading details, using shared selectors for state changes. Display diagnostics, support public image replies and keep private notes independent. Handle live access changes in conversation loading, replies and read acknowledgements. Render the requester panel only for an administrator opening a staff ticket detail."
+      "sha256": "75c9eaa2848ce1b2f64ace92038040ae2c7c739a4848089ee57cccd5c0e1c0d8",
+      "reason": "Console tickets: separate public replies from private remarks and lifecycle actions. Retain the selected thread summary while loading details, using shared selectors for state changes. Display diagnostics, support public image replies and keep private notes independent. Handle live access changes in conversation loading, replies and read acknowledgements. Render the requester panel only for an administrator opening a staff ticket detail. Use the shared full-size requester panel in the staff thread."
     },
     {
       "path": "frontend/src/features/sources/tickets/TicketsView.vue",
@@ -14561,20 +14581,22 @@
         "sources_official_status",
         "sources_support_modes",
         "console_history_access",
-        "admin_ticket_requester"
+        "admin_ticket_requester",
+        "support_shared_ui"
       ],
-      "sha256": "a75d68fc37a63d9f9618b46d8c4069d92d6bb34689d575482da8cdd774c0782d",
-      "reason": "Console tickets: localize ticket state, categories and controls. Render accessible queue filters, stable loading views and a modal composer with creation status. Localize ticket diagnostics, upload errors and privacy guidance. List QQ first among suggested contact methods in both locales. Distinguish site availability from provider announcements in ticket guidance. Localize messages explaining suspended submissions and disabled ticket access. Uses the same ticket management title on the admin view and in navigation. Provide localized requester lookup, account, copy, financial summary and failure labels."
+      "sha256": "9c0ebe4c045b3eb745adaac9368816be0caa271dc4c317cce118c7cb7640f144",
+      "reason": "Console tickets: localize ticket state, categories and controls. Render accessible queue filters, stable loading views and a modal composer with creation status. Localize ticket diagnostics, upload errors and privacy guidance. List QQ first among suggested contact methods in both locales. Distinguish site availability from provider announcements in ticket guidance. Localize messages explaining suspended submissions and disabled ticket access. Uses the same ticket management title on the admin view and in navigation. Provide localized requester lookup, account, copy, financial summary and failure labels. Use the shared requester translations while retaining the ticket-specific copy."
     },
     {
       "path": "frontend/src/features/sources/tickets/tickets.css",
       "features": [
         "sources_tickets",
         "sources_official_status",
-        "admin_ticket_requester"
+        "admin_ticket_requester",
+        "support_shared_ui"
       ],
-      "sha256": "c5b5727b0db9942e86fd26e7b33ef8f2783641df6efb3fef65b07850376f8237",
-      "reason": "Console tickets: adapt ticket lists and threads to narrow viewports and themes. Keep queue and conversation surfaces steady and animate focus with reduced-motion support. Keep long conversations and responsive ticket forms readable with stable controls. Overlay the ticket drop target without shifting form controls and keep the attachment row stable. Fit both service status controls into a compact responsive help strip. Lay out the requester column and responsive detail panel, with separate click targets, bounded contact text and phone-friendly placement."
+      "sha256": "6cf32f174d445f5ff7ce6a9a45643cbfc87a2593d21aa5bda3be35d12ba0c0fb",
+      "reason": "Console tickets: adapt ticket lists and threads to narrow viewports and themes. Keep queue and conversation surfaces steady and animate focus with reduced-motion support. Keep long conversations and responsive ticket forms readable with stable controls. Overlay the ticket drop target without shifting form controls and keep the attachment row stable. Fit both service status controls into a compact responsive help strip. Lay out the requester column and responsive detail panel, with separate click targets, bounded contact text and phone-friendly placement. Move account contact and summary styling into the shared component stylesheet while retaining ticket layout."
     },
     {
       "path": "backend/internal/handler/admin/user_handler.go",
@@ -14743,36 +14765,42 @@
     {
       "path": "backend/internal/sourcesinvoices/attachment_drafts.go",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "c818d6d7239d6b33f31d1c98cd65147ae7920d889b144fd6c47ed361cca3c7e1",
-      "reason": "Track pending uploads and collect abandoned unpublished objects without deleting published versions."
+      "sha256": "39211dd4d6ad7b9625ff11c90ba2a6445b21ebbf0bd3f559f8777cc35b230bb1",
+      "reason": "Track pending uploads and collect abandoned unpublished objects without deleting published versions. Record image drafts separately from originals and scope recovery and cleanup to the correct store, object and unpublished draft."
     },
     {
       "path": "backend/internal/sourcesinvoices/attachments.go",
       "features": [
         "sources_invoices",
-        "sources_invoice_options"
+        "sources_invoice_options",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "7960045e93f3b58a2d1d495cc2b42a502d99fbfe0d239ce22eb51396c97f7834",
-      "reason": "Validate and publish original files and archive copies with per-invoice serialization, owner checks and digest verification. Require review of the terms before issuing a configured invoice with files."
+      "sha256": "f04a11873f78c08e46b0e583ef114fa34cb528f59d98ea68d7f8bc46ffe83f91",
+      "reason": "Validate and publish original files and archive copies with per-invoice serialization, owner checks and digest verification. Require review of the terms before issuing a configured invoice with files. Bind delivery and authenticated downloads to the active round. Publish validated originals and optional pictures atomically, with separate revisions and restricted historical downloads."
     },
     {
       "path": "backend/internal/sourcesinvoices/attachments_postgres_test.go",
       "features": [
         "sources_invoices",
-        "sources_invoice_options"
+        "sources_invoice_options",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "7146d8b6e582b6a5ab92f2d784fe324e09b48b5ee9765426d45f053a5dd1c633",
-      "reason": "Test atomic publication, replacement conflicts, user isolation and archive recovery. Send an explicit staff confirmation in multipart delivery fixtures. Isolate delivery fixtures from the configurable invoice floor."
+      "sha256": "69310da2a2aa2367665911e7c19d1b10ddba8288d223a434124c1a2eea054d69",
+      "reason": "Test atomic publication, replacement conflicts, user isolation and archive recovery. Send an explicit staff confirmation in multipart delivery fixtures. Isolate delivery fixtures from the configurable invoice floor. Exercise round-aware multipart delivery and independent object copy and cleanup failures against isolated storage."
     },
     {
       "path": "backend/internal/sourcesinvoices/file_validation.go",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "c4b8a996725ab16563602faef2e8f5828f1930e489e0d34c89665a55f28cd2af",
-      "reason": "Validate bounded PDF, XML and OFD structures before accepting invoice originals."
+      "sha256": "25d7e97397daa61d80076ddf5111b472f7c0e1d36d999e07f1228a90e9fc0fc4",
+      "reason": "Validate bounded PDF, XML and OFD structures before accepting invoice originals. Share the safe filename and extension rules with supplemental image validation."
     },
     {
       "path": "backend/internal/sourcesinvoices/file_validation_test.go",
@@ -14802,19 +14830,22 @@
       "path": "backend/internal/sourcesnotifications/postgres_integration_test.go",
       "features": [
         "sources_notifications",
-        "sources_support_modes"
+        "sources_support_modes",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "8d40e5565cea91966cfac929604fbcbf0b6c863d87e3675fe441252be2c3270a",
-      "reason": "Check notification delivery, receipt isolation and file replacement against PostgreSQL. Test personal event visibility and preservation of read receipts and administrator work."
+      "sha256": "0da8cae11227df0d2800215b9f014711dec5457928214502d6dc570452925148",
+      "reason": "Check notification delivery, receipt isolation and file replacement against PostgreSQL. Test personal event visibility and preservation of read receipts and administrator work. Exercise transfer, correction, file withdrawal, current-only readiness, read receipt retention and picture-only updates with the actual invoice routes."
     },
     {
       "path": "backend/internal/sourcesnotifications/query.go",
       "features": [
         "sources_notifications",
-        "sources_support_modes"
+        "sources_support_modes",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "843f04afbdeb92b0b7616497a4e619e09795dd880777109cbcdcbdac97fbbf32",
-      "reason": "Derive actionable public ticket and invoice events with stable per-version receipt IDs. Filter disabled personal events in lists, counts and read operations."
+      "sha256": "57d4d22524224df847c5ae215a74ca2186777a2726fdd745c4cf7b381a63728a",
+      "reason": "Derive actionable public ticket and invoice events with stable per-version receipt IDs. Filter disabled personal events in lists, counts and read operations. Limit the staff queue to initial unassigned applications and notify customers only for current published originals or a rejection."
     },
     {
       "path": "backend/migrations/284_sources_invoice_attachments.sql",
@@ -14852,34 +14883,39 @@
       "path": "frontend/src/features/sources/invoices/InvoiceDownload.vue",
       "features": [
         "sources_invoices",
-        "sources_support_modes"
+        "sources_support_modes",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "1026d3119f7c876cecda177e1a2da82f233ef29db296263a5ad9f3424b42cf80",
-      "reason": "Download an authorized file from a record or notification with local cleanup. Handle a changed access policy while downloading an invoice."
+      "sha256": "8dee49b18c33ad41cad86b4bd9770db04e86ff52d969249be5bc59dca909f019",
+      "reason": "Download an authorized file from a record or notification with local cleanup. Handle a changed access policy while downloading an invoice. Download current originals individually or together, offer a ZIP fallback and prevent mixed rounds, duplicate work and customer access to archives."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceFiles.vue",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "invoice_supplementary_pictures",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "484347ae8179f08fb04afd8add59be7b14436eedb709a2d370430f97d1e5aad4",
-      "reason": "Choose up to one original per supported format, showing the current and proposed versions."
+      "sha256": "768c04739ebbe61df4b4212ed91ca5bf879cd54bfc80b207b83d934e6367f240",
+      "reason": "Choose up to one original per supported format, showing the current and proposed versions. Separate optional image drafts and paste, drop and picker controls from current originals, replacements and batch actions."
     },
     {
       "path": "frontend/src/features/sources/invoices/invoiceAttachments.spec.ts",
       "features": [
-        "sources_invoices"
+        "sources_invoices",
+        "invoice_supplementary_pictures"
       ],
-      "sha256": "968d003c8bca68c4a7f4f593fdf5a70a062439a52e2617ebf312a4b7d9e4e5c3",
-      "reason": "Test attachment request shape and binary response handling."
+      "sha256": "8f8c5010c93ccc1507e8fe757c9e8710d7c61e04680254cdb4d8975b2d4b8c83",
+      "reason": "Test attachment request shape and binary response handling. Test multipart picture versioning, original requirements and private binary size, MIME and signature checks."
     },
     {
       "path": "frontend/src/features/sources/notifications/MessageCenter.vue",
       "features": [
-        "sources_notifications"
+        "sources_notifications",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "3e38f8d71898900f505d26c492253287ede3e578d60f3a1799af509714db5153",
-      "reason": "Keep site announcements first and personal messages separate in one centered dialog. Keep one dialog and scrollable message list mounted, load the exact invoice on demand and cancel pending reads on dismissal or tab changes."
+      "sha256": "32a313762703244729432a08e3a6d9ea8f74dcc900e5fe3d39821996c4fb1fe4",
+      "reason": "Keep site announcements first and personal messages separate in one centered dialog. Keep one dialog and scrollable message list mounted, load the exact invoice on demand and cancel pending reads on dismissal or tab changes. Continue the active correction inside the message dialog and update the list without page navigation."
     },
     {
       "path": "frontend/src/features/sources/notifications/MessageRow.vue",
@@ -14911,10 +14947,13 @@
         "sources_invoices",
         "sources_notifications",
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures",
+        "support_shared_ui"
       ],
-      "sha256": "411c4db037f3b4ca1919d91c06a3a662d420f942ac0eb11884468ab927fb4106",
-      "reason": "Share invoice details, file controls and offline review between the invoice view and the existing notification dialog. Require review of snapshotted terms and explain the exact return before rejection. Render allocation details, preserve historical ID fallback and close cached review dialogs on navigation."
+      "sha256": "c13adc5516f6530a937bf392ff1b1a47de6b203e4b06b8ebd7d1b8a50dfea257",
+      "reason": "Share invoice details, file controls and offline review between the invoice view and the existing notification dialog. Require review of snapshotted terms and explain the exact return before rejection. Render allocation details, preserve historical ID fallback and close cached review dialogs on navigation. Handle direct finance handoff, guarded rejection, accountable corrections and the current requester without exposing internal metadata or allowing images to complete delivery."
     },
     {
       "path": "backend/migrations/287_sources_ticket_files.sql",
@@ -14968,27 +15007,20 @@
     {
       "path": "frontend/src/features/sources/tickets/TicketGallery.vue",
       "features": [
-        "sources_tickets"
-      ],
-      "sha256": "ed726071a0f75fe1b55ece22b80da8110322266a40789e79a49c44404e46d4db",
-      "reason": "Fetch ticket image thumbnails only near the visible conversation."
-    },
-    {
-      "path": "frontend/src/features/sources/tickets/TicketImagePreview.vue",
-      "features": [
         "sources_tickets",
-        "sources_support_modes"
+        "support_shared_ui"
       ],
-      "sha256": "e1b229f98c66fd1e1d6e9eae00d35d6400e8a38da57b7dcc11666c04488d84c5",
-      "reason": "Provide accessible image zoom, download retry and object URL cleanup. React to attachment access changes during preview."
+      "sha256": "f47c0d0c2394f2c7f96fdf7413cdcbd70f67837d8c9e9052a375ac895c0e3ce7",
+      "reason": "Fetch ticket image thumbnails only near the visible conversation. Use the common authorized image viewer for ticket replies."
     },
     {
       "path": "frontend/src/features/sources/tickets/TicketImages.vue",
       "features": [
-        "sources_tickets"
+        "sources_tickets",
+        "support_shared_ui"
       ],
-      "sha256": "8909e46849ec0ecb4a476d577860e06b41e5f600af0b42a4c6fc4011c668e78a",
-      "reason": "Support file selection, paste and drag with image previews, removal, limits and progress. Give file drags live feedback across the editor and replace hints with thumbnails on drop."
+      "sha256": "5a910b07065047ced6d5a1c0c362805dac553bf044d48a06edbe76b0b3cf3dfc",
+      "reason": "Support file selection, paste and drag with image previews, removal, limits and progress. Give file drags live feedback across the editor and replace hints with thumbnails on drop. Use the common image preview component for ticket drafts without invoice-only downloads."
     },
     {
       "path": "frontend/src/features/sources/tickets/ticketForm.ts",
@@ -15001,10 +15033,11 @@
     {
       "path": "frontend/src/features/sources/tickets/__tests__/TicketImages.spec.ts",
       "features": [
-        "sources_tickets"
+        "sources_tickets",
+        "support_shared_ui"
       ],
-      "sha256": "6c8149c269e11b0e1f9f88b79172c751dbee8003683b7a290afb03ac2c395adb",
-      "reason": "Test screenshot intake, preview lifecycle and authorized gallery retrieval."
+      "sha256": "8018c2b1508f5148fb0b213f6c221fb94279c90fd8a5156039b931419b8ff497",
+      "reason": "Test screenshot intake, preview lifecycle and authorized gallery retrieval. Retain keyboard focus after closing shared image previews and keep invoice download actions out of tickets."
     },
     {
       "path": "backend/internal/sourcesstatus/catalog.go",
@@ -15325,19 +15358,21 @@
       "path": "frontend/src/features/sources/invoices/InvoiceTermsReview.spec.ts",
       "features": [
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "efac7bef4792fff719092014b9202a1d12c633ab58b9876f1d55867ff0c4a56f",
-      "reason": "Verify historical, fee, confirmation, rejection, attachment and translation behavior. Test missing and confirmed fee refund references in both views. Verify issuer details are restricted to staff and that historical invoice details remain readable."
+      "sha256": "60cbdedd29a1225265931953a344d768c391a71e18821548aaecf50c024abee7",
+      "reason": "Verify historical, fee, confirmation, rejection, attachment and translation behavior. Test missing and confirmed fee refund references in both views. Verify issuer details are restricted to staff and that historical invoice details remain readable. Show estimated issue time only for requests that have yet to be issued."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceTermsSummary.vue",
       "features": [
         "sources_invoice_options",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow"
       ],
-      "sha256": "709e45cd1d77fd17b366ff5f8fbbdf8990dc6368350909e082822ac89ab1c01c",
-      "reason": "Display the requested issuer type, service, net, VAT, service charge and processing time. Show pending verification if a rejection lacks evidence of refund. Show issuer routing only for an authorized administrator viewing a snapshot."
+      "sha256": "ee032555e95103f27d5493e86292b1554b18b16ca0684c087c77377bc4e1cc91",
+      "reason": "Display the requested issuer type, service, net, VAT, service charge and processing time. Show pending verification if a rejection lacks evidence of refund. Show issuer routing only for an authorized administrator viewing a snapshot. Omit stale issue estimates after the invoice is issued or rejected."
     },
     {
       "path": "frontend/src/features/sources/invoices/estimate/InvoiceEstimate.spec.ts",
@@ -15534,10 +15569,11 @@
       "features": [
         "sources_invoices",
         "sources_invoice_partial",
-        "sources_invoice_options"
+        "sources_invoice_options",
+        "invoice_delivery_workflow"
       ],
-      "reason": "Check stable order paging, search isolation and parity between targeted and site-wide balance queries. Verify policy hints on user order queries and admin separation.",
-      "sha256": "6665b19c5a30a05be4ce9890b66cbf6df4626ead7fc5b7c65bdcc0c1a1ca7189"
+      "reason": "Check stable order paging, search isolation and parity between targeted and site-wide balance queries. Verify policy hints on user order queries and admin separation. Cover exact requester selection, contact search, deletion and the boundary between personal and staff invoice results.",
+      "sha256": "86ad0f02d7f6a236b86cf9bc1c0298a287824a16552917a2324ad6dfb0c2424f"
     },
     {
       "path": "backend/migrations/290_sources_invoice_order_parts.sql",
@@ -15561,10 +15597,11 @@
       "path": "frontend/src/features/sources/invoices/AdminInvoiceOrders.spec.ts",
       "features": [
         "sources_invoices",
-        "sources_invoice_partial"
+        "sources_invoice_partial",
+        "invoice_delivery_workflow"
       ],
-      "reason": "Test tab isolation, eligibility filters, review refresh, history links and allocation visibility.",
-      "sha256": "43dd2214063bc5191fdc503c1c42e04bc324597479d8f1b6577b14c2c5e359b7"
+      "reason": "Test tab isolation, eligibility filters, review refresh, history links and allocation visibility. Keep the application stage and order allocation filters independent and preserve them across workspace tabs.",
+      "sha256": "6677f83d8e56a6b08fe23d566c5b6e47a4677bcc17cf8db96e70773990b75c8d"
     },
     {
       "path": "frontend/src/features/sources/invoices/AdminInvoiceOrders.vue",
@@ -17034,28 +17071,230 @@
       "reason": "Share the existing monetary display and unavailable-value convention between user administration and ticket details."
     },
     {
-      "path": "frontend/src/features/sources/tickets/TicketRequester.vue",
-      "features": [
-        "admin_ticket_requester"
-      ],
-      "sha256": "fcc8994dd6ad67f2f945a8c0ec8a6852549a9ad2eb79c0856c0eafab8c7e73fc",
-      "reason": "Read the verified requester profile and cumulative spend independently and provide focused account access without discarding the reply."
-    },
-    {
-      "path": "frontend/src/features/sources/tickets/TicketEmail.vue",
-      "features": [
-        "admin_ticket_requester"
-      ],
-      "sha256": "96d2b7641a6674f7db5c1a14d4d3d0d1ec03a1a4d812acf640f3a6b924d1e7ce",
-      "reason": "Share a keyboard accessible account email copy action between the ticket inbox and detail views."
-    },
-    {
       "path": "frontend/src/features/sources/tickets/__tests__/TicketRequester.spec.ts",
       "features": [
-        "admin_ticket_requester"
+        "admin_ticket_requester",
+        "support_shared_ui"
       ],
-      "sha256": "6aab5ccce6f4d3c6722f3d01fddfcb5710775f4475c6db9b92cc4954d5cd1c28",
-      "reason": "Test role gating, scoped links, separate email copy, stale requests, retry and correct totals for the requester."
+      "sha256": "9ae5ba7a8e4d6b04bed5b51978c6a8acc99fe7c986ffbe1a16206025f71881ec",
+      "reason": "Test role gating, scoped links, separate email copy, stale requests, retry and correct totals for the requester. Check that private ticket details never mount the shared staff-only requester card."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/handoff_postgres_test.go",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "c61e425f782f8a38ce49fee4f49769314bb36be7d68b03692962ade978a1d792",
+      "reason": "Check concurrent handoff, registration, pre-issue rejection, accounting invariants and stage filters on PostgreSQL."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/picture_validation.go",
+      "features": [
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "cff1d898e7f17bd6305abad9f9420e629b8a54c076a3b708bb972399fdbf78c0",
+      "reason": "Bound image dimensions, verify JPEG or PNG content against the extension and decode static pixels before storage."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/picture_validation_test.go",
+      "features": [
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "5bab98c281e893fa6779b5dfa08828b6556bac4d1c3523799d84b297d20cad1f",
+      "reason": "Exercise the supplemental image limits, format mismatches, malformed streams and trailing data."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/pictures_postgres_test.go",
+      "features": [
+        "invoice_supplementary_pictures",
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "2e4c2b9d6260f1b3297aa2ac48a9d1db7cfb6750d9fada933cb0b4a6822ba936",
+      "reason": "Verify that images require existing or simultaneous originals. Cover publication races, object recovery, rollbacks and withdrawal during corrections."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/rework.go",
+      "features": [
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "c396ab890126a731e4854a6ebad43300031874e015ba8c8aebbbb8996479669f",
+      "reason": "Check original and picture versions under the invoice lock, archive a delivered round, retain reservations and prevent number reuse by other requests."
+    },
+    {
+      "path": "backend/internal/sourcesinvoices/rework_postgres_test.go",
+      "features": [
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "703dcfeb40ae2fbab1221fca55670d49c36d98d68dcd9451ea296ddfee292d4c",
+      "reason": "Test repeated corrections, stale writes, private historical files, concurrency, accounting and compatibility with existing deliveries."
+    },
+    {
+      "path": "backend/migrations/295_sources_invoice_handoff.sql",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "730a5d9b5ea98b8b757c901647bedb744961ed762fbb37767398234bc01744f5",
+      "reason": "Record optional offline handoff time and staff identity on existing applications."
+    },
+    {
+      "path": "backend/migrations/296_sources_invoice_rework.sql",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "fb88d17fc2fcd77fcbd60a263c4523f6a1b0444160fe95a8482f6b47d49cd4b6",
+      "reason": "Add indexed delivery history and a current round pointer without changing existing billing states."
+    },
+    {
+      "path": "backend/migrations/297_sources_invoice_pictures.sql",
+      "features": [
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "6478c87cc26ed158e3e39ebccc83705a24207007e18035b17f8e04b8e59779f6",
+      "reason": "Track private supplemental picture slots, integrity metadata, staged publication and historical round references separately from originals."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminRequester.css",
+      "features": [
+        "support_shared_ui"
+      ],
+      "sha256": "1269a878345f1ebd46f21ff84aaa11aecce52e553b3cd742b84c4c6dac58d3a1",
+      "reason": "Share responsive account, contact, usage and focus styling across the inbox and invoice views."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminRequester.spec.ts",
+      "features": [
+        "support_shared_ui"
+      ],
+      "sha256": "2efd01faa5f78ade5657298ce7dc19a9baf897642ad0d405efc14c30af4964a5",
+      "reason": "Check lookup cancellation, revoked access, account navigation, registration email and the compact presentation."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminRequester.ts",
+      "features": [
+        "support_shared_ui"
+      ],
+      "sha256": "35d786c6a2f792b7ef63d3dd895e4eece03219dc185f8c6f94c8718e616c81eb",
+      "reason": "Resolve only valid administrator account links and share localized requester labels."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminRequesterCard.vue",
+      "features": [
+        "support_shared_ui"
+      ],
+      "sha256": "18ae1f8e428095bcd8fc558058bcde36a545d6e5dd306b6ede25b0d388160469",
+      "reason": "Load authorized contact and cumulative usage independently with cancellation and retries in both ticket and invoice detail views."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminRequesterCell.vue",
+      "features": [
+        "support_shared_ui"
+      ],
+      "sha256": "fd2343f4a42cd0316357f4fc730780177b1ccc666e28c2f233089a305f16b6f5",
+      "reason": "Show the staff-only account name, exact identity link and copyable registration email in both lists."
+    },
+    {
+      "path": "frontend/src/features/sources/console/AdminRequesterEmail.vue",
+      "features": [
+        "support_shared_ui"
+      ],
+      "sha256": "f97357bd2878cb8f4db7eb5fec84412c3a47e796cb68d7b757d53e3eae4a43e6",
+      "reason": "Provide an accessible registration email copy action separated from navigation and delivery contact fields."
+    },
+    {
+      "path": "frontend/src/features/sources/console/SupportImagePreview.vue",
+      "features": [
+        "support_shared_ui",
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "934ce86e498fc03719d952bd326b75108848b2c3582fffb4ce564cbb38b29c26",
+      "reason": "Share cancellable private image previews, object URL cleanup, keyboard zoom and optional file actions between tickets and invoices."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceBulkDownload.spec.ts",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "9ef397fa8be91019ec41b96cb3d566973dd5a8083e55d335d9d94706eb668563",
+      "reason": "Exercise original download, version and access changes, failure reporting and ZIP fallback in staff and personal views."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceHandoff.spec.ts",
+      "features": [
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "0a3c2ed142de64d66a0dd839b3c948eba2bf2fbc8b096a225fe303f04d692f5d",
+      "reason": "Cover one-click handoff, data minimization, refusal of stale or repeated corrections and valid supplemental image delivery."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoicePictureGallery.spec.ts",
+      "features": [
+        "invoice_supplementary_pictures",
+        "support_shared_ui"
+      ],
+      "sha256": "6f6ed64d62456697f4fefae72402bfa051aa841bd8a2a7a7f5c8500b17be0799",
+      "reason": "Verify private image loading, keyboard preview, scoped downloads, access loss and archived versions."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoicePictureGallery.vue",
+      "features": [
+        "invoice_supplementary_pictures",
+        "support_shared_ui"
+      ],
+      "sha256": "2ac511f969cbcc1dcb44735d137df644f4621e8157d77acec7cd02078bf5d861",
+      "reason": "Present active supplementary images separately and fetch staff history only on demand."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceProgressPanel.vue",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "a8238fca61e627dff2e3fa499642f39c1e752072bbbb44cf6394b305a1d142b9",
+      "reason": "Present the active delivery steps and copy only the invoice snapshot needed for the offline finance handoff."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceRecordsProgress.spec.ts",
+      "features": [
+        "invoice_delivery_workflow",
+        "support_shared_ui"
+      ],
+      "sha256": "e071a11eea24c9783ff2023c65b6137e40279e22bcbb504bb9099ebafc13d37a",
+      "reason": "Verify localized stages, requester access, exact notification targets, filtered corrections and legacy records."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/InvoiceReworkHistory.vue",
+      "features": [
+        "invoice_delivery_workflow",
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "4e13b12ff2ed552f8e5412d46f5640f7b72809d51bc9267b47ecbcfb060e5497",
+      "reason": "Load previous numbers, reasons and withdrawn originals and pictures only in the administrator detail view."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/invoiceArchive.spec.ts",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "80215654407f93759ec5337b18f6b332bc84915a75d749655756d5e590a922ae",
+      "reason": "Check the generated ZIP, entry names and original bytes and reject incomplete or non-original selections."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/invoiceArchive.ts",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "8887b3eab2088a04efb4618a8b3892895e26dab633b0d664e444509090079565",
+      "reason": "Package only verified originals with fixed local filenames using an on-demand browser import."
+    },
+    {
+      "path": "frontend/src/features/sources/invoices/invoiceProgress.ts",
+      "features": [
+        "invoice_delivery_workflow"
+      ],
+      "sha256": "05126a04af88d49c1349125d738392e050889949ab20a862c3a2e72d646968de",
+      "reason": "Provide consistent staff and customer stage labels and compatible fallbacks for earlier records."
     }
   ],
   "scope": [

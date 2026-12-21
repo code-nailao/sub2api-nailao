@@ -66,6 +66,13 @@ function close() {
   opened.value = false
 }
 
+function reopened(invoice: Invoice) {
+  if (!receipt.value?.admin || receipt.value.invoice.id !== invoice.id) return
+  receipt.value = { ...receipt.value, invoice }
+  invoiceUpdates.emit(invoice.id)
+  void load()
+}
+
 function backToList(refresh: boolean) {
   if (refresh && receipt.value) {
     invoiceUpdates.emit(receipt.value.invoice.id)
@@ -199,8 +206,8 @@ async function readAnnouncement(item?: UserAnnouncement, silent = false) {
           {{ copyText('notifications') }}
         </button>
       </div>
-      <component :is="receipt.view" ref="detail" class="flex-1" :record="receipt.invoice" :admin="receipt.admin"
-        @close="backToList" />
+      <component :is="receipt.view" :key="receipt.invoice.rework_id" ref="detail" class="flex-1" :record="receipt.invoice"
+        :admin="receipt.admin" @close="backToList" @reopened="reopened" />
     </div>
     <div v-show="!receipt" class="message-center flex flex-col">
       <div class="flex shrink-0 items-center justify-between gap-2 border-b border-default px-4 max-[380px]:px-2 sm:px-6">

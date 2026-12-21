@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import apiClient from '@/api/client'
-import { invoicesAPI, type InvoiceAttachment, type InvoiceFormat } from '@/api/invoices'
+import { invoicesAPI, validateInvoiceFiles, type InvoiceAttachment, type InvoiceFormat, type InvoicePicture } from '@/api/invoices'
 
 vi.mock('@/i18n', () => ({ getLocale: () => 'zh' }))
 vi.mock('@/api/tokenRefresh', () => ({ refreshAuthTokens: vi.fn() }))
@@ -36,6 +36,57 @@ describe('Invoice attachment transport', () => {
   const pdf = new File(['%PDF-1.7'], 'test.pdf')
   const xml = new File(['<Invoice/>'], 'test.xml')
   const upload = () => invoicesAPI.uploadAttachments({ id: 4 }, ' 004 ', [pdf, xml])
+  const png = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'test.PNG', { type: 'image/png' })
+  const jpg = new File([new Uint8Array([255, 216, 255])], 'scan.jpeg', { type: 'image/jpeg' })
+  const picture: InvoicePicture = { id: 6, format: 'png', size: png.size, created_at: new Date(0).toISOString() }
+  const current: InvoiceAttachment = { id: 8, format: 'pdf', size: pdf.size, created_at: picture.created_at }
+
+  it('separates the picture revision and never treats an image as an original', async () => {
+    const pending = { id: 4, status: 'pending' as const }
+    const issued = { id: 4, status: 'issued' as const, attachments: [current], rework_id: 3, pictures: [picture, { ...picture, id: 2 }] }
+    for (const row of [pending, { ...issued, attachments: [] }, { ...issued, reworking: true },
+      { ...issued, stage: 'awaiting_delivery' as const }]) {
+      await expect(invoicesAPI.uploadAttachments(row, 'TEST', [png])).rejects.toThrow()
+    }
+    expect(dispatch).not.toHaveBeenCalled()
+    reply({ code: 0, data: { status: 'issued' } })
+    await invoicesAPI.uploadAttachments(pending, 'TEST', [png, pdf, jpg])
+    const combined = dispatch.mock.calls[0][0].data
+    expect(combined.getAll('files')).toEqual([pdf])
+    expect(combined.getAll('pictures')).toEqual([png, jpg])
+    expect(combined.get('picture_revision')).toBe('')
+    reply({ code: 0, data: { status: 'issued' } })
+    await invoicesAPI.uploadAttachments(issued, 'TEST', [jpg])
+    const supplemental = dispatch.mock.calls[1][0].data
+    expect(supplemental.getAll('files')).toEqual([])
+    expect(supplemental.getAll('pictures')).toEqual([jpg])
+    expect(supplemental.get('revision')).toBe('8')
+    expect(supplemental.get('picture_revision')).toBe('2,6')
+    expect(supplemental.get('rework_id')).toBe('3')
+  })
+
+  it('has independent limits for pictures and originals', () => {
+    expect(validateInvoiceFiles([pdf, xml, new File(['PK'], 'sample.ofd'), png, png, jpg])).toBeUndefined()
+    expect(validateInvoiceFiles([png, jpg, png, jpg])).toBe('pictureCount')
+    expect(validateInvoiceFiles([new File([], 'blank.png')])).toBe('pictureSize')
+    expect(validateInvoiceFiles([new File([new Uint8Array((5 << 20) + 1)], 'big.jpg')])).toBe('pictureSize')
+    expect(validateInvoiceFiles([new File(['x'], 'bad.png.txt')])).toBe('fileType')
+  })
+
+  it.each([false, true])('checks the private image response and content for staff=%s', async admin => {
+    const header = 'application/octet-stream'
+    reply(new Blob([png], { type: header }))
+    const image = await invoicesAPI.downloadPicture(4, picture, admin)
+    expect(image.type).toBe('image/png')
+    expect(dispatch.mock.calls[0][0].url).toBe((admin ? '/admin' : '') + '/invoices/4/pictures/6')
+    reply(new Blob([jpg], { type: header }))
+    await expect(invoicesAPI.downloadPicture(4, { ...picture, format: 'jpg', size: jpg.size }, admin))
+      .resolves.toMatchObject({ type: 'image/jpeg' })
+    for (const body of [new Blob(['<html/>!'], { type: header }), new Blob([png], { type: 'text/html' }), new Blob([jpg], { type: header })]) {
+      reply(body)
+      await expect(invoicesAPI.downloadPicture(4, picture, admin)).rejects.toThrow()
+    }
+  })
 
   it('keeps multipart intact through the shared JSON client and unwraps confirmation', async () => {
     reply({ code: 0, data: { status: 'issued' } })

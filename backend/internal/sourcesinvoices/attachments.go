@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 type invoiceStorage interface {
@@ -34,23 +36,56 @@ var (
 	errFileVersion        = errors.New("开票状态或附件已更新，请刷新后重新核对")
 )
 
+// The table and object namespace are selected by the route or multipart
+// field, never by a client-supplied path, MIME type or object name.
+type invoiceFileKind uint8
+
+const (
+	originalFile invoiceFileKind = iota
+	pictureFile
+)
+
+func (k invoiceFileKind) table() string {
+	if k == pictureFile {
+		return "sources_invoice_pictures"
+	}
+	return "sources_invoice_attachments"
+}
+
 type attachment struct {
+	kind     invoiceFileKind
 	id       int64
 	format   string
 	objectID uuid.UUID
 	data     []byte
 	digest   []byte
 }
+
+func newAttachment(kind invoiceFileKind, format string, data []byte) attachment {
+	sum := sha256.Sum256(data)
+	return attachment{kind: kind, format: format, objectID: uuid.New(), data: data, digest: sum[:]}
+}
+
 type delivery struct {
 	number, revision string
+	pictureRevision  *string
+	pictureCount     int
+	round            reworkID
 	confirmedTerms   bool
 	files            []attachment
 }
 
+func (d delivery) hasOriginals() bool { return len(d.files) > d.pictureCount }
+
+const deliveryLimit = 3*invoiceFileLimit + invoicePictureCount*invoicePictureLimit + (64 << 10)
+
 // Read bounded parts directly. Do not spool invoices to the server's temp directory.
 func parseDelivery(c *gin.Context) (delivery, error) {
 	var d delivery
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 3*invoiceFileLimit+(64<<10))
+	if c.Request.ContentLength > deliveryLimit {
+		return d, errAttachmentTooLarge
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, deliveryLimit)
 	r, err := c.Request.MultipartReader()
 	if err != nil {
 		return d, errAttachment
@@ -66,7 +101,7 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 		}
 		field := part.FormName()
 		switch field {
-		case "number", "revision", "confirmed_terms":
+		case "number", "revision", "picture_revision", "confirmed_terms", "rework_id":
 			if seen[field] || part.FileName() != "" {
 				return d, errInput
 			}
@@ -76,6 +111,10 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 				return d, errInput
 			}
 			switch field {
+			case "rework_id":
+				if err := d.round.UnmarshalJSON(raw); err != nil {
+					return d, errInput
+				}
 			case "confirmed_terms":
 				if string(raw) != "true" {
 					return d, errInput
@@ -85,9 +124,15 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 				d.number = strings.TrimSpace(string(raw))
 			case "revision":
 				d.revision = string(raw)
+			case "picture_revision":
+				revision := string(raw)
+				if !cleanText(revision, 64) {
+					return d, errInput
+				}
+				d.pictureRevision = &revision
 			}
 		case "files":
-			if len(d.files) >= 3 || part.FileName() == "" {
+			if len(d.files)-d.pictureCount >= 3 || part.FileName() == "" {
 				return d, errAttachment
 			}
 			data, err := io.ReadAll(io.LimitReader(part, invoiceFileLimit+1))
@@ -99,13 +144,36 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 				return d, errAttachment
 			}
 			seen[format] = true
-			sum := sha256.Sum256(data)
-			d.files = append(d.files, attachment{format: format, objectID: uuid.New(), data: data, digest: sum[:]})
+			d.files = append(d.files, newAttachment(originalFile, format, data))
+		case "pictures":
+			if d.pictureCount >= invoicePictureCount {
+				return d, errPictureLimit
+			}
+			// Part.FileName strips directories; validate the original name too.
+			_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+			if err != nil || part.FileName() == "" || params["filename"] != part.FileName() {
+				return d, errPicture
+			}
+			data, err := io.ReadAll(io.LimitReader(part, invoicePictureLimit+1))
+			if err != nil {
+				return d, errPicture
+			}
+			format, err := validateInvoicePicture(part.FileName(), data)
+			if err != nil {
+				return d, err
+			}
+			d.pictureCount++
+			d.files = append(d.files, newAttachment(pictureFile, format, data))
 		default:
 			return d, errInput
 		}
 	}
-	if !seen["revision"] || d.number == "" || !cleanText(d.number, 64) {
+	// Count the epilogue too if a streaming client omitted Content-Length.
+	if _, err := io.Copy(io.Discard, c.Request.Body); err != nil {
+		return d, errAttachmentTooLarge
+	}
+	if !seen["revision"] || d.number == "" || !cleanText(d.number, 64) ||
+		(d.pictureCount > 0 && d.pictureRevision == nil) {
 		return d, errInput
 	}
 	if len(d.files) == 0 {
@@ -126,6 +194,9 @@ func (h *Handler) objects(ctx context.Context) (service.BackupObjectStore, strin
 }
 
 func (f attachment) keys(prefix string) [2]string {
+	if f.kind == pictureFile {
+		prefix += "/pictures"
+	}
 	suffix := "/" + f.objectID.String() + "." + f.format
 	return [2]string{prefix + "/originals" + suffix, prefix + "/archive" + suffix}
 }
@@ -141,16 +212,34 @@ func (h *Handler) upload(c *gin.Context, adminID int64) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
 	defer cancel()
-	var status, number string
-	var configured bool
-	if err = h.db.QueryRowContext(ctx, "SELECT status,number,terms IS NOT NULL FROM sources_invoices WHERE id=$1", id).Scan(&status, &number, &configured); err != nil {
+	before, err := readInvoiceState(h.db.QueryRowContext(ctx, invoiceStateSQL, id), d.round)
+	if err != nil {
 		return nil, err
 	}
-	if (status != "pending" && status != "issued") || (status == "issued" && number != d.number) {
+	// A supplemental upload can never register a number or publish the first
+	// delivery. A non-empty revision must match real current originals below.
+	if !d.hasOriginals() && (before.needsNumber || d.revision == "") {
+		return nil, errPictureNeedsOriginal
+	}
+	if before.needsNumber {
+		if d.revision != "" {
+			return nil, errFileVersion
+		}
+		if before.configured && !d.confirmedTerms {
+			return nil, errInput
+		}
+	} else if before.status != "issued" || before.number != d.number {
 		return nil, errFileVersion
 	}
-	if status == "pending" && configured && !d.confirmedTerms {
-		return nil, errInput
+	if d.pictureCount != 0 {
+		// Fail before touching storage for missing originals or stale groups.
+		// Both checks are repeated after the upload under the invoice lock.
+		if err := checkRevision(ctx, h.db, id, originalFile, d.revision); err != nil {
+			return nil, err
+		}
+		if err := checkRevision(ctx, h.db, id, pictureFile, *d.pictureRevision); err != nil {
+			return nil, err
+		}
 	}
 	store, prefix, err := h.objects(ctx)
 	if err != nil {
@@ -171,49 +260,93 @@ func (h *Handler) upload(c *gin.Context, adminID int64) (any, error) {
 		}
 	}
 	err = h.write(ctx, func(tx *sql.Tx) error {
-		var uid, total int64
-		var current, currentNumber, revision string
-		if err := tx.QueryRowContext(ctx, `SELECT user_id,amount_cents,status,number FROM sources_invoices
-     WHERE id=$1 FOR UPDATE`, id).Scan(&uid, &total, &current, &currentNumber); err != nil {
+		current, err := readInvoiceState(tx.QueryRowContext(ctx, invoiceStateSQL+" FOR UPDATE", id), d.round)
+		if err != nil {
 			return err
 		}
-		if status != current || currentNumber != number {
+		if before.status != current.status || before.number != current.number {
 			return errFileVersion
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(string_agg(id::text,',' ORDER BY id),'')
-     FROM sources_invoice_attachments WHERE invoice_id=$1 AND published_at IS NOT NULL AND replaced_at IS NULL`, id).Scan(&revision); err != nil {
+		if d.pictureRevision != nil {
+			if err := checkRevision(ctx, tx, id, pictureFile, *d.pictureRevision); err != nil {
+				return err
+			}
+		}
+		if current.needsNumber {
+			issue := decision{Status: "issued", Number: d.number, ConfirmedTerms: d.confirmedTerms, ReworkID: d.round}
+			if err := finishReview(ctx, tx, id, adminID, current, issue); err != nil {
+				return err
+			}
+		} else if err := checkRevision(ctx, tx, id, originalFile, d.revision); err != nil {
 			return err
 		}
-		if revision != d.revision {
-			return errFileVersion
-		}
-		if status == "pending" {
-			if err := finishReview(ctx, tx, id, uid, total, adminID, decision{Status: "issued", Number: d.number, ConfirmedTerms: d.confirmedTerms}); err != nil {
-				return err
-			}
-		}
-		for _, f := range d.files {
-			if _, err := tx.ExecContext(ctx, `UPDATE sources_invoice_attachments SET replaced_at=now()
-      WHERE invoice_id=$1 AND format=$2 AND published_at IS NOT NULL AND replaced_at IS NULL`, id, f.format); err != nil {
-				return err
-			}
-			var published int64
-			if err := tx.QueryRowContext(ctx, `UPDATE sources_invoice_attachments SET published_at=now()
-      WHERE id=$1 AND invoice_id=$2 AND published_at IS NULL RETURNING id`, f.id, id).Scan(&published); err != nil {
-				return err
-			}
-		}
-		return nil
+		return d.publish(ctx, tx, id)
 	})
 	if err != nil {
 		// A commit error may represent a lost response. Delete only confirmed drafts.
 		h.discard(store, prefix, d.files)
 		return nil, err
 	}
-	return gin.H{"status": "issued"}, nil
+	return gin.H{"status": "issued", "stage": "delivered", "rework_id": d.round, "reworking": false}, nil
 }
 
-func (h *Handler) download(admin bool) action {
+// Originals replace only their own format. A non-empty picture batch replaces
+// the entire group in the same transaction; omission leaves it untouched.
+func (d delivery) publish(ctx context.Context, tx *sql.Tx, id int64) error {
+	var pictures []int64
+	for _, f := range d.files {
+		if f.kind == pictureFile {
+			pictures = append(pictures, f.id)
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sources_invoice_attachments SET replaced_at=statement_timestamp()
+			WHERE invoice_id=$1 AND format=$2 AND published_at IS NOT NULL AND replaced_at IS NULL`, id, f.format); err != nil {
+			return err
+		}
+		var published int64
+		if err := tx.QueryRowContext(ctx, `UPDATE sources_invoice_attachments SET published_at=statement_timestamp()
+			WHERE id=$1 AND invoice_id=$2 AND published_at IS NULL RETURNING id`, f.id, id).Scan(&published); err != nil {
+			return err
+		}
+	}
+	if len(pictures) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sources_invoice_pictures SET replaced_at=statement_timestamp()
+		WHERE invoice_id=$1 AND published_at IS NOT NULL AND replaced_at IS NULL`, id); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE sources_invoice_pictures
+		SET published_at=statement_timestamp(),rework_id=NULLIF($3::bigint,0)
+		WHERE invoice_id=$1 AND id=ANY($2) AND published_at IS NULL`, id, pq.Array(pictures), d.round)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != int64(len(pictures)) {
+		return errFileVersion
+	}
+	return nil
+}
+
+func (kind invoiceFileKind) authorizedFile() string {
+	current := currentInvoiceFile
+	if kind == pictureFile {
+		current = currentInvoicePicture
+	}
+	return ` FROM ` + kind.table() + ` f JOIN sources_invoices i ON i.id=f.invoice_id
+    WHERE i.id=$1 AND f.id=$2 AND (i.user_id=$3 OR $4) AND i.status='issued'
+    AND f.published_at IS NOT NULL AND (
+        (` + current + `)
+        OR ($4 AND f.replaced_at IS NOT NULL AND EXISTS (
+            SELECT 1 FROM sources_invoice_reworks r WHERE r.id=f.archived_rework_id AND r.invoice_id=i.id)))`
+}
+
+func (h *Handler) download(admin bool, kind invoiceFileKind) action {
+	authorizedInvoiceFile := kind.authorizedFile()
 	return func(c *gin.Context, uid int64) (any, error) {
 		id, err := pathID(c)
 		if err != nil {
@@ -223,15 +356,12 @@ func (h *Handler) download(admin bool) action {
 		if err != nil || fileID <= 0 {
 			return nil, errInput
 		}
-		var f attachment
+		f := attachment{kind: kind}
 		var prefix string
 		var size int64
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 45*time.Second)
 		defer cancel()
-		err = h.db.QueryRowContext(ctx, `SELECT f.object_id,f.storage_prefix,f.format,f.size_bytes,f.sha256
-    FROM sources_invoice_attachments f JOIN sources_invoices i ON i.id=f.invoice_id
-    WHERE i.id=$1 AND f.id=$2 AND (i.user_id=$3 OR $4) AND i.status='issued'
-    AND f.published_at IS NOT NULL AND f.replaced_at IS NULL`, id, fileID, uid, admin).
+		err = h.db.QueryRowContext(ctx, `SELECT f.object_id,f.storage_prefix,f.format,f.size_bytes,f.sha256`+authorizedInvoiceFile, id, fileID, uid, admin).
 			Scan(&f.objectID, &prefix, &f.format, &size, &f.digest)
 		if err != nil {
 			return nil, err
@@ -242,7 +372,7 @@ func (h *Handler) download(admin bool) action {
 		}
 		for _, key := range f.keys(prefix) {
 			stream, err := store.Download(ctx, key)
-			if err != nil {
+			if err != nil || stream == nil {
 				continue
 			}
 			data, readErr := io.ReadAll(io.LimitReader(stream, size+1))
@@ -251,7 +381,19 @@ func (h *Handler) download(admin bool) action {
 			if readErr != nil || closeErr != nil || int64(len(data)) != size || !bytes.Equal(sum[:], f.digest) {
 				continue
 			}
-			c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"invoice-%d.%s\"", id, f.format))
+			// A reopen or replacement may have retired the file while storage was reading it.
+			var visible bool
+			if err := h.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1"+authorizedInvoiceFile+")", id, fileID, uid, admin).Scan(&visible); err != nil {
+				return nil, err
+			}
+			if !visible {
+				return nil, sql.ErrNoRows
+			}
+			name := fmt.Sprintf("invoice-%d.%s", id, f.format)
+			if kind == pictureFile {
+				name = fmt.Sprintf("invoice-%d-picture-%d.%s", id, fileID, f.format)
+			}
+			c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", name))
 			c.Header("X-Content-Type-Options", "nosniff")
 			c.Header("Cache-Control", "private, no-store")
 			c.Data(http.StatusOK, "application/octet-stream", data)

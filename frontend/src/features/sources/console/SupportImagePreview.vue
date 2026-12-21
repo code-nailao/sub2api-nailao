@@ -4,12 +4,14 @@ import { useI18n } from 'vue-i18n'
 import { useObjectUrl } from '@vueuse/core'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { useSupportAccess } from '../console/useSupportAccess'
+import { useSupportAccess } from './useSupportAccess'
 
 const props = defineProps<{
   index: number
   file?: File
   load?: (signal: AbortSignal) => Promise<Blob>
+  disabled?: boolean
+  label?: string
 }>()
 const { locale } = useI18n()
 const { handleAccessError } = useSupportAccess()
@@ -18,13 +20,13 @@ const text = computed(() => locale.value.startsWith('zh') ? {
 } : {
   preview: 'Preview image', retry: 'Retry', failed: 'Image failed to load', loading: 'Loading image', zoom: 'Show actual size', fit: 'Fit to window'
 })
-const title = computed(() => `${text.value.preview} ${props.index + 1}`)
+const title = computed(() => props.label ?? `${text.value.preview} ${props.index + 1}`)
 const open = ref(false)
 const zoomed = ref(false)
 const failed = ref(false)
 const downloaded = shallowRef<Blob>()
-const url = useObjectUrl(() => failed.value ? undefined : props.file ?? downloaded.value)
-const controller = new AbortController()
+const url = useObjectUrl(() => props.disabled || failed.value ? undefined : props.file ?? downloaded.value)
+let controller: AbortController | undefined
 
 function fail() {
   open.value = false
@@ -33,8 +35,11 @@ function fail() {
 }
 
 async function loadImage() {
+  if (props.disabled) return
   failed.value = false
   if (!props.load) return
+  controller?.abort()
+  controller = new AbortController()
   const { signal } = controller
   try {
     const blob = await props.load(signal)
@@ -48,13 +53,23 @@ watch(() => props.file, () => {
   open.value = false
   failed.value = false
 })
+watch(() => props.disabled, disabled => {
+  if (!disabled) return loadImage()
+  controller?.abort()
+  open.value = false
+  failed.value = false
+  downloaded.value = undefined
+})
 onMounted(loadImage)
-onBeforeUnmount(() => controller.abort())
+onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
+  <span v-if="disabled" class="grid size-full place-items-center rounded-[var(--su-control-radius)] bg-muted text-muted" aria-hidden="true">
+    <Icon name="image" size="md" />
+  </span>
   <button
-    v-if="failed" type="button"
+    v-else-if="failed" type="button"
     class="flex size-full flex-col items-center justify-center gap-1 rounded-[var(--su-control-radius)] bg-muted text-xs text-muted hover:text-highlighted"
     :aria-label="`${text.failed} · ${text.retry} ${index + 1}`" :title="text.failed" @click="loadImage"
   >
@@ -71,6 +86,7 @@ onBeforeUnmount(() => controller.abort())
     <Icon name="image" size="md" class="motion-safe:animate-pulse" aria-hidden="true" />
     <span class="sr-only">{{ text.loading }}</span>
   </span>
+  <slot name="actions" :url="url" />
   <BaseDialog
     v-if="open && url" :show="open" :title="title" width="extra-wide"
     :close-on-click-outside="true" @close="open = false"

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useIntersectionObserver } from '@vueuse/core'
 import { ticketsAPI, type TicketAttachment } from '@/api/tickets'
-import TicketImagePreview from './TicketImagePreview.vue'
+import SupportImagePreview from '../console/SupportImagePreview.vue'
 
 defineProps<{ admin: boolean; ticketId: number; attachments?: TicketAttachment[] }>()
 
@@ -22,7 +22,7 @@ const { stop, isSupported } = useIntersectionObserver(gallery, entries => {
       v-for="(attachment, index) in attachments" :key="`${admin}-${ticketId}-${attachment.id}`"
       class="size-16 rounded-[var(--su-control-radius)] bg-muted sm:size-20"
     >
-      <TicketImagePreview
+      <SupportImagePreview
         v-if="visible || !isSupported" :index="index"
         :load="signal => ticketsAPI(admin).image(ticketId, attachment.id, signal)"
       />

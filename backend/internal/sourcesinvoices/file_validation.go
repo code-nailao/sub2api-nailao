@@ -32,12 +32,7 @@ func validateInvoiceFile(filename string, data []byte) (format string, err error
 	if len(data) == 0 || len(data) > invoiceFileLimit {
 		return "", errors.New("invalid invoice file size")
 	}
-	ext := path.Ext(filename)
-	if !validInvoicePath(filename) || strings.Contains(filename, "/") ||
-		strings.Trim(strings.TrimSuffix(filename, ext), ". ") == "" {
-		return "", errors.New("invalid invoice filename")
-	}
-	switch strings.ToLower(ext) {
+	switch invoiceExtension(filename) {
 	case ".pdf":
 		if validInvoicePDF(data) {
 			return "pdf", nil
@@ -52,6 +47,15 @@ func validateInvoiceFile(filename string, data []byte) (format string, err error
 		}
 	}
 	return "", errors.New("invalid invoice file format")
+}
+
+func invoiceExtension(filename string) string {
+	ext := path.Ext(filename)
+	if !validInvoicePath(filename) || strings.Contains(filename, "/") ||
+		strings.Trim(strings.TrimSuffix(filename, ext), ". ") == "" {
+		return ""
+	}
+	return strings.ToLower(ext)
 }
 
 // Use the same portable path rules on every host, including for ZIP entries.

@@ -23,12 +23,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Start a private Unix-socket-only cluster. Never accept an application DSN.
 func postgres(t *testing.T) *sql.DB {
+	t.Helper()
+	db := postgresBeforeHandoff(t)
+	migrateInvoiceWorkflow(t, db)
+	return db
+}
+
+// Start a private Unix-socket-only cluster. Never accept an application DSN.
+func postgresBeforeHandoff(t *testing.T) *sql.DB {
 	t.Helper()
 	bindir, err := exec.Command("pg_config", "--bindir").Output()
 	require.NoError(t, err)
-	root, err := os.MkdirTemp("/tmp", "invoice-pg-")
+	root, err := os.MkdirTemp("", "invoice-pg-")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(root)) })
 	data := filepath.Join(root, "data")
@@ -38,7 +45,7 @@ func postgres(t *testing.T) *sql.DB {
 		return cmd.Run()
 	}
 	require.NoError(t, run("initdb", "-D", data, "-U", "invoice_test", "--auth-local=trust", "--auth-host=reject", "-E", "UTF8", "--no-sync"))
-	require.NoError(t, run("pg_ctl", "-D", data, "-l", filepath.Join(root, "server.log"), "-o", "-F -k "+root+" -c listen_addresses=''", "-w", "start"))
+	require.NoError(t, run("pg_ctl", "-D", data, "-l", filepath.Join(root, "invoice-pg.log"), "-o", "-F -k "+root+" -c listen_addresses=''", "-w", "start"))
 	t.Cleanup(func() { require.NoError(t, run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")) })
 	t.Setenv("PGPASSFILE", os.DevNull)
 	db, err := sql.Open("postgres", "host="+root+" user=invoice_test dbname=postgres sslmode=disable statement_timeout=5000")
@@ -60,6 +67,19 @@ func postgres(t *testing.T) *sql.DB {
 		execSQL(t, db, string(raw))
 	}
 	return db
+}
+
+func migrateInvoiceWorkflow(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, name := range []string{
+		"295_sources_invoice_handoff.sql", "295_sources_invoice_handoff.sql",
+		"296_sources_invoice_rework.sql", "296_sources_invoice_rework.sql",
+		"297_sources_invoice_pictures.sql", "297_sources_invoice_pictures.sql",
+	} {
+		raw, err := migrations.FS.ReadFile(name)
+		require.NoError(t, err)
+		execSQL(t, db, string(raw))
+	}
 }
 
 func execSQL(t *testing.T, db *sql.DB, q string) {

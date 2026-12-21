@@ -51,7 +51,7 @@ const fee = computed(() => feeCents(props.terms))
       </dl>
       <p class="leading-5">{{ status !== 'rejected' ? termsText.chargedNote : terms.fee_refunded ? termsText.refundedNote : termsText.refundUnknown }}</p>
     </div>
-    <p v-if="terms.processing_days > 0" class="text-xs leading-5 text-muted">
+    <p v-if="status === 'pending' && terms.processing_days > 0" class="text-xs leading-5 text-muted">
       {{ termsText.estimate(terms.processing_days) }}
     </p>
   </section>

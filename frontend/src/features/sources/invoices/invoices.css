@@ -159,7 +159,7 @@ html:has(.invoice-workspace):has(.nav-search[open]) { scrollbar-gutter: auto; }
 .iv-table strong { font-weight: 500; color: var(--ui-text-highlighted); }
 .iv-table small { margin-top: 2px; font-size: 12px; color: var(--ui-text-muted); }
 .iv-table .iv-right strong { font-size: 14px; font-weight: 600; }
-.iv-orders :is(td, th):last-child, .iv-records :is(td, th):nth-child(4) { padding-left: clamp(18px, 3cqi, 38px); }
+.iv-orders :is(td, th):last-child, .iv-records:not(.iv-admin-records) :is(td, th):nth-child(4) { padding-left: clamp(18px, 3cqi, 38px); }
 .iv-selectable { cursor: pointer; }
 .iv-table tbody tr:hover { background: var(--ui-bg-muted); }
 .iv-table tbody tr.iv-selected { background: color-mix(in srgb, var(--ui-primary) 6%, var(--ui-bg)); }
@@ -174,8 +174,10 @@ html:has(.invoice-workspace):has(.nav-search[open]) { scrollbar-gutter: auto; }
   background: currentColor;
   border-radius: 50%;
 }
-.iv-good::before, .iv-issued::before { background: var(--ui-success); }
-.iv-pending::before { background: var(--ui-warning); }
+.iv-good::before, .iv-issued::before, .iv-delivered::before { background: var(--ui-success); }
+.iv-pending::before, .iv-unprocessed::before { background: var(--ui-warning); }
+.iv-processing::before { background: var(--ui-primary); }
+.iv-awaiting_delivery::before { background: var(--color-violet-500); }
 .iv-rejected::before { background: var(--ui-error); }
 .iv-mobile { display: none; }
 
@@ -313,8 +315,13 @@ html:has(.invoice-workspace):has(.nav-search[open]) { scrollbar-gutter: auto; }
 :is(.iv-download, .iv-remove-file, .iv-drop):disabled { cursor: not-allowed; opacity: .6; }
 .modal-content:has(.iv-submit[aria-busy="true"]) .modal-header button { visibility: hidden; }
 .iv-submit { min-width: 156px; }
+.iv-review-actions .btn { max-width: 100%; height: auto; min-height: var(--su-control-height, 36px); white-space: normal; }
+@media (max-width: 500px) {
+  .iv-review-actions:has(.iv-link) .iv-submit { width: 100%; flex-basis: 100%; }
+}
 @media (max-width: 420px) {
   .iv-file-row { gap: 6px; padding-inline: 8px 4px; }
   .iv-file-label { width: 30px; }
-  .iv-submit { min-width: 0; width: 156px; }
+  .iv-review-actions .iv-submit { min-width: 0; flex-grow: 1; }
+  .iv-review-actions .btn { padding-inline: 10px; }
 }

@@ -25,6 +25,7 @@ type attachmentBucket struct {
 	mu                                    sync.Mutex
 	objects                               map[string][]byte
 	unavailable, badCopy, corruptOriginal bool
+	badPictureCopy, failDelete            bool
 }
 
 func (s *attachmentBucket) InvoiceObjectStore(context.Context) (service.BackupObjectStore, string, error) {
@@ -36,7 +37,7 @@ func (s *attachmentBucket) InvoiceObjectStore(context.Context) (service.BackupOb
 func (s *attachmentBucket) Upload(_ context.Context, key string, body io.Reader, _ string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.badCopy && strings.Contains(key, "/archive/") {
+	if (s.badCopy && strings.Contains(key, "/archive/")) || (s.badPictureCopy && strings.Contains(key, "/pictures/archive/")) {
 		return 0, errors.New("test failure")
 	}
 	data, err := io.ReadAll(body)
@@ -60,17 +61,28 @@ func (s *attachmentBucket) Download(_ context.Context, key string) (io.ReadClose
 func (s *attachmentBucket) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failDelete {
+		return errors.New("test cleanup failure")
+	}
 	delete(s.objects, key)
 	return nil
 }
 
 func deliveryRequest(t *testing.T, number, revision string, files map[string][]byte, confirmed ...bool) *http.Request {
 	t.Helper()
+	return roundDeliveryRequest(t, 1, number, revision, files, len(confirmed) > 0 && confirmed[0])
+}
+
+func roundDeliveryRequest(t *testing.T, id int64, number, revision string, files map[string][]byte, confirmed bool, rounds ...string) *http.Request {
+	t.Helper()
 	var body bytes.Buffer
 	m := multipart.NewWriter(&body)
 	require.NoError(t, m.WriteField("number", number))
-	if len(confirmed) > 0 && confirmed[0] {
+	if confirmed {
 		require.NoError(t, m.WriteField("confirmed_terms", "true"))
+	}
+	for _, round := range rounds {
+		require.NoError(t, m.WriteField("rework_id", round))
 	}
 	require.NoError(t, m.WriteField("revision", revision))
 	for name, data := range files {
@@ -80,9 +92,23 @@ func deliveryRequest(t *testing.T, number, revision string, files map[string][]b
 		require.NoError(t, err)
 	}
 	require.NoError(t, m.Close())
-	req := httptest.NewRequest(http.MethodPost, "/admin/invoices/1/attachments", &body)
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/admin/invoices/%d/attachments", id), &body)
 	req.Header.Set("Content-Type", m.FormDataContentType())
 	return req
+}
+
+func TestInvoiceDeliveryRejectsInvalidReworkID(t *testing.T) {
+	admin := routes(New(nil), 3, domain.RoleAdmin)
+	files := map[string][]byte{"a.xml": []byte("<Invoice/>")}
+	for _, ids := range [][]string{
+		{""}, {"null"}, {"-1"}, {"01"}, {"+1"}, {" 1"}, {"1.0"}, {"1e0"},
+		{"9223372036854775808"}, {"0", "1"}, {"1", "1"},
+	} {
+		req := roundDeliveryRequest(t, 1, "TEST", "", files, true, ids...)
+		res := httptest.NewRecorder()
+		admin.ServeHTTP(res, req)
+		require.Equal(t, http.StatusBadRequest, res.Code, ids)
+	}
 }
 
 func TestAttachmentDelivery(t *testing.T) {
