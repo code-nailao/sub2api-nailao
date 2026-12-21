@@ -68,6 +68,7 @@ export async function list(
   page: number = 1,
   pageSize: number = 20,
   filters?: {
+    user_id?: number
     status?: 'active' | 'disabled'
     role?: 'admin' | 'user'
     search?: string
@@ -86,6 +87,7 @@ export async function list(
   const params: Record<string, any> = {
     page,
     page_size: pageSize,
+    user_id: filters?.user_id,
     status: filters?.status,
     role: filters?.role,
     search: filters?.search,
@@ -115,11 +117,12 @@ export async function list(
  * Get user by ID
  * @param id - User ID
  * @param includeDeleted - Whether to include soft-deleted users
+ * @param signal - Cancel an obsolete detail request
  * @returns User details
  */
-export async function getById(id: number, includeDeleted = false): Promise<AdminUser> {
+export async function getById(id: number, includeDeleted = false, signal?: AbortSignal): Promise<AdminUser> {
   const url = includeDeleted ? `/admin/users/${id}?include_deleted=true` : `/admin/users/${id}`
-  const { data } = await apiClient.get<AdminUser>(url)
+  const { data } = await apiClient.get<AdminUser>(url, { signal })
   return data
 }
 

@@ -5,7 +5,18 @@
       <template #filters>
         <div class="console-toolbar flex min-w-0 flex-wrap items-center gap-3">
           <!-- Left: Search + Active Filters -->
-          <div class="flex min-w-0 basis-full flex-wrap items-center gap-3 md:basis-auto md:flex-1">
+          <button
+            v-if="focusedUserId"
+            type="button"
+            class="btn btn-secondary mr-auto gap-1.5 whitespace-nowrap"
+            :title="t('common.clear')"
+            @click="clearUserIdFilter"
+          >
+            <span class="sr-only">{{ t('common.clear') }}</span>
+            {{ t('admin.users.user') }} ID #{{ focusedUserId }}
+            <Icon name="x" size="sm" aria-hidden="true" />
+          </button>
+          <div v-else class="flex min-w-0 basis-full flex-wrap items-center gap-3 md:basis-auto md:flex-1">
             <!-- Search Box -->
             <SearchInput
               v-model="searchQuery"
@@ -121,7 +132,7 @@
             <div class="flex items-center gap-2 md:contents" :class="{ invisible: selectedCount }" :inert="selectedCount > 0 || undefined">
               <SourcesAdminRefreshButton :loading="loading" @refresh="loadUsers" />
               <!-- Filter Settings Dropdown -->
-              <div class="relative" ref="filterDropdownRef">
+              <div v-if="!focusedUserId" class="relative" ref="filterDropdownRef">
                 <button
                   @click="showFilterDropdown = !showFilterDropdown"
                   :aria-expanded="showFilterDropdown"
@@ -270,7 +281,7 @@
         </template>
         <DataTable
           v-show="!showLoadError"
-          :columns="columns"
+          :columns="tableColumns"
           :data="users"
           :loading="loading"
           row-key="id"
@@ -490,7 +501,7 @@
           >
             <div class="flex items-center gap-1.5">
               <span>{{ column.label }}</span>
-              <div class="usage-sort-trigger relative">
+              <div v-if="!focusedUserId" class="usage-sort-trigger relative">
                 <button
                   type="button"
                   class="flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-gray-200 dark:hover:bg-dark-700"
@@ -676,7 +687,7 @@
       <!-- Pagination -->
       <template #pagination>
       <Pagination
-        v-if="!loadFailed && pagination.total > 0"
+        v-if="!focusedUserId && !loadFailed && pagination.total > 0"
         :page="pagination.page"
         :total="pagination.total"
         :page-size="pagination.page_size"
@@ -809,10 +820,12 @@ import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useSourcesAdminList } from './useSourcesAdminList'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { formatDateTime } from '@/utils/format'
+import { formatUserTotal } from '@/features/sources/billing/userTotals'
 import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
@@ -850,6 +863,21 @@ import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryM
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
+const route = useRoute()
+const router = useRouter()
+const usersRouteName = route.name
+const focusedUserId = computed(() => {
+  const value = route.query.user_id
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return undefined
+  const id = Number(value)
+  return Number.isSafeInteger(id) ? id : undefined
+})
+
+const clearUserIdFilter = () => {
+  const query = { ...route.query }
+  delete query.user_id
+  void router.replace({ query, hash: route.hash })
+}
 
 // Generate dynamic attribute columns from enabled definitions
 const attributeColumns = computed<Column[]>(() =>
@@ -980,13 +1008,14 @@ const loadSavedColumns = () => {
             }
           }
         }
+        if (focusedUserId.value) return
         if (mutated) saveColumnsToStorage()
         else localStorage.setItem(COLUMN_SETTINGS_VERSION_KEY, String(COLUMN_SETTINGS_VERSION))
       }
     } else {
       // Use default hidden columns on first load
       DEFAULT_HIDDEN_COLUMNS.forEach(key => hiddenColumns.add(key))
-      localStorage.setItem(COLUMN_SETTINGS_VERSION_KEY, String(COLUMN_SETTINGS_VERSION))
+      if (!focusedUserId.value) localStorage.setItem(COLUMN_SETTINGS_VERSION_KEY, String(COLUMN_SETTINGS_VERSION))
     }
   } catch (e) {
     console.error('Failed to load saved columns:', e)
@@ -1058,6 +1087,12 @@ const columns = computed<Column[]>(() =>
   allColumns.value.filter(col =>
     col.key === 'email' || col.key === 'actions' || !hiddenColumns.has(col.key)
   )
+)
+
+// A single result needs no sorting and must not change the saved list order.
+const tableColumns = computed(() => focusedUserId.value
+  ? columns.value.map(column => ({ ...column, sortable: false }))
+  : columns.value
 )
 
 const users = ref<AdminUser[]>([])
@@ -1208,6 +1243,7 @@ const loadSavedFilters = () => {
 
 // Save filters to localStorage
 const saveFiltersToStorage = () => {
+  if (focusedUserId.value) return
   try {
     // Save visible filters
     localStorage.setItem(VISIBLE_FILTERS_KEY, JSON.stringify([...visibleFilters]))
@@ -1256,11 +1292,6 @@ const spendCoverage = computed(() => {
   })
 })
 
-function formatUserTotal(amount: unknown): string {
-  if (typeof amount !== 'number' || !Number.isFinite(amount)) return '—'
-  if (amount > 0 && amount < 0.01) return '<$0.01'
-  return `$${amount.toFixed(2)}`
-}
 const platformQuotaStats = ref<Record<number, PlatformQuotaItem[]>>({})
 
 const getPlatformUsage = (userId: number, platform: string) =>
@@ -1286,7 +1317,7 @@ const loadInitialUsageSort = (): UsageSortState => {
     return null
   }
 }
-const usageSort = ref<UsageSortState>(loadInitialUsageSort())
+const usageSort = ref<UsageSortState>(null)
 const persistUsageSort = () => {
   try {
     if (usageSort.value) {
@@ -1342,7 +1373,9 @@ const {
 })
 
 const handleSelectedKeysUpdate = (keys: Array<string | number>) => {
-  setSelectedIds(keys.filter((key): key is number => typeof key === 'number'))
+  // Keep cross-page selections, but only add IDs from the current rows.
+  const allowed = new Set([...selectedIds.value, ...users.value.map(user => user.id)])
+  setSelectedIds(keys.filter((key): key is number => typeof key === 'number' && allowed.has(key)))
 }
 
 const getUserSelectionLabel = (user: AdminUser) =>
@@ -1595,17 +1628,20 @@ const handleAttributesModalClose = async () => {
 }
 
 const hasUserFilters = computed(() => Boolean(
-  searchQuery.value || filters.role || filters.status || filters.group || filters.apiKeyGroup ||
+  focusedUserId.value || searchQuery.value || filters.role || filters.status || filters.group || filters.apiKeyGroup ||
   Object.values(activeAttributeFilters).some(Boolean)
 ))
 
+const listReady = ref(false)
 const loadUsers = async () => {
+  if (!listReady.value) return
   abortController?.abort()
   const currentAbortController = new AbortController()
   abortController = currentAbortController
   const { signal } = currentAbortController
   loading.value = true
   try {
+    const userId = focusedUserId.value
     // Build attribute filters from active filters
     const attrFilters: Record<number, string> = {}
     for (const [attrId, value] of Object.entries(activeAttributeFilters)) {
@@ -1617,7 +1653,7 @@ const loadUsers = async () => {
     const response = await adminAPI.users.list(
       pagination.page,
       pagination.page_size,
-      {
+      userId ? { user_id: userId, include_subscriptions: true } : {
         role: filters.role as any,
         status: filters.status as any,
         search: searchQuery.value || undefined,
@@ -1631,20 +1667,23 @@ const loadUsers = async () => {
       },
       { signal }
     )
-    if (signal.aborted) {
+    if (signal.aborted || userId !== focusedUserId.value) {
       return
     }
     loadFailed.value = false
-    users.value = response.items
-    pagination.total = response.total
-    pagination.pages = response.pages
+    // Older servers may ignore user_id. Only verified rows can drive actions or secondary reads.
+    const rows = userId ? response.items.filter(user => user.id === userId) : response.items
+    if (userId && !rows.length) resetUserActions()
+    users.value = rows
+    pagination.total = userId ? rows.length : response.total
+    pagination.pages = userId ? rows.length : response.pages
     usageStats.value = {}
     userAttributeValues.value = {}
     platformQuotaStats.value = {}
 
     // Defer heavy secondary data so table can render first.
-    if (response.items.length > 0) {
-      const userIds = response.items.map((u) => u.id)
+    if (rows.length > 0) {
+      const userIds = rows.map((u) => u.id)
       const seq = ++secondaryDataSeq
       window.setTimeout(() => {
         if (signal.aborted || seq !== secondaryDataSeq) return
@@ -1916,20 +1955,55 @@ const handleScroll = () => {
   closeActionMenu()
 }
 
+const resetUserActions = () => {
+  clearSelection()
+  bulkDeleteIds.value = []
+  showBulkEditModal.value = false
+  showDeleteDialog.value = false
+  deletingUser.value = null
+  expandedGroupUserId.value = null
+  closeActionMenu()
+  closeEditModal()
+  closeApiKeysModal()
+  closeAllowedGroupsModal()
+  closeBalanceModal()
+  closeBalanceHistoryModal()
+  closeGroupReplaceModal()
+  closePlatformQuotaModal()
+}
+
+let filtersLoaded = false
+watch([listReady, focusedUserId], ([ready, userId], [wasReady]) => {
+  if (!ready || route.name !== usersRouteName) return
+  if (wasReady) {
+    showFilterDropdown.value = false
+    openUsageSortMenu.value = null
+    resetUserActions()
+    users.value = []
+    pagination.page = 1
+    pagination.total = 0
+    pagination.pages = 0
+    secondaryDataSeq++
+  }
+  // A ticket tab should read the latest saved filters only when the full list is opened.
+  if (!userId && !filtersLoaded) {
+    loadSavedFilters()
+    Object.assign(sortState, loadInitialSortState())
+    usageSort.value = loadInitialUsageSort()
+    filtersLoaded = true
+    if (visibleFilters.has('apiKeyGroup')) loadAllGroupsForApiKeyFilter()
+    if (visibleFilters.has('group') && !hasVisibleGroupsColumn.value) loadAllGroups()
+  }
+  void loadUsers()
+})
+
 onMounted(async () => {
-  await loadAttributeDefinitions()
-  loadSavedFilters()
-  loadSavedColumns()
-  Object.assign(sortState, loadInitialSortState())
-  loadUsers()
-  if (hasVisibleGroupsColumn.value || visibleFilters.has('group')) {
-    loadAllGroups()
-  }
-  if (visibleFilters.has('apiKeyGroup')) {
-    loadAllGroupsForApiKeyFilter()
-  }
   document.addEventListener('click', handleClickOutside)
   window.addEventListener('scroll', handleScroll, true)
+  loadSavedColumns()
+  if (hasVisibleGroupsColumn.value) loadAllGroups()
+  await loadAttributeDefinitions()
+  listReady.value = true
 })
 
 onUnmounted(() => {

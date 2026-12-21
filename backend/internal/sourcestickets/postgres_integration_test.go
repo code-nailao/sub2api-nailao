@@ -51,9 +51,10 @@ func ticketDatabase(t *testing.T) *sql.DB {
 	db, err := sql.Open("postgres", "host="+dir+" user=postgres dbname=postgres sslmode=disable")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	_, err = db.Exec(`CREATE TABLE users (id BIGINT PRIMARY KEY);
+	_, err = db.Exec(`CREATE TABLE users (id BIGINT PRIMARY KEY, username TEXT NOT NULL DEFAULT '',
+			email TEXT NOT NULL DEFAULT '', deleted_at TIMESTAMPTZ);
 		CREATE TABLE settings (key VARCHAR(100) NOT NULL UNIQUE, value TEXT NOT NULL);
-		INSERT INTO users SELECT generate_series(1, 4)`)
+		INSERT INTO users (id) SELECT generate_series(1, 4)`)
 	require.NoError(t, err)
 	for _, name := range []string{"280_sources_tickets.sql", "287_sources_ticket_files.sql"} {
 		migration, err := migrations.FS.ReadFile(name)
@@ -129,7 +130,7 @@ func TestTicketsPostgres(t *testing.T) {
 	require.True(t, detail(admin, adminPath).Unread)
 	call[struct{}](t, admin, "POST", adminPath+"/messages", `{"body":"privateMarker","internal":true}`)
 	require.Equal(t, before, detail(owner, userPath))
-	require.Equal(t, []ticket{first}, page(owner, "/tickets").Items)
+	require.Equal(t, []ticketListItem{{ticket: first}}, page(owner, "/tickets").Items)
 	require.Zero(t, page(owner, "/tickets?q=privateMarker").Total)
 	internal := detail(admin, adminPath)
 	require.True(t, internal.Unread)
@@ -199,6 +200,91 @@ func TestTicketsPostgres(t *testing.T) {
 	require.Equal(t, int64(2), p.Total)
 	require.NotNil(t, p.Items)
 	require.Empty(t, p.Items)
+}
+
+func TestTicketRequesterPostgres(t *testing.T) {
+	db := ticketDatabase(t)
+	h := New(db)
+	owner, admin := routes(h, 2, domain.RoleUser), routes(h, 3, domain.RoleAdmin)
+	_, err := db.Exec(`UPDATE users SET username='合成样本Ab%_', email='Fixture@Example.invalid' WHERE id=2`)
+	require.NoError(t, err)
+
+	// Check the wire response so even a null requester outside the inbox fails.
+	for _, tc := range []struct {
+		router             http.Handler
+		method, path, body string
+	}{
+		{owner, "POST", "/tickets", `{"title":"SubjectMarker","category":"api","body":"PublicMarker"}`},
+		{admin, "POST", "/admin/tickets/1/messages", `{"body":"InternalMarker","internal":true}`},
+		{admin, "POST", "/admin/tickets/1/messages", `{"body":"合成回复"}`},
+		{owner, "POST", "/tickets/1/messages", `{"body":"合成补充"}`},
+		{owner, "GET", "/tickets/1", ""},
+		{admin, "GET", "/admin/tickets/1", ""},
+	} {
+		data := call[map[string]json.RawMessage](t, tc.router, tc.method, tc.path, tc.body)
+		require.NotContains(t, data, "requester")
+	}
+
+	// Ticket #2 belongs to another user. User 12 must not match ID 2.
+	_, err = db.Exec(`INSERT INTO users (id) VALUES (12);
+		INSERT INTO sources_tickets (user_id, title, category) VALUES
+		(1, '合成工单', 'api'), (2, '合成工单', 'other'), (12, '合成工单99999999999999999999', 'api')`)
+	require.NoError(t, err)
+	type item map[string]json.RawMessage
+	list := func(r http.Handler, path string, total int64, ids ...int64) []item {
+		t.Helper()
+		p := call[struct {
+			Items []item `json:"items"`
+			Total int64  `json:"total"`
+		}](t, r, "GET", path, "")
+		require.Equal(t, total, p.Total, path)
+		require.Len(t, p.Items, len(ids), path)
+		for i, id := range ids {
+			require.Equal(t, fmt.Sprint(id), string(p.Items[i]["id"]), path)
+		}
+		return p.Items
+	}
+	require.Equal(t, http.StatusForbidden, request(owner, "GET", "/admin/tickets", "").Code)
+	for _, r := range []http.Handler{owner, routes(h, 2, domain.RoleAdmin)} {
+		for _, row := range list(r, "/tickets", 2, 3, 1) {
+			require.NotContains(t, row, "requester")
+		}
+		for _, q := range []string{"fixture@", "样本", "2", "UID:2"} {
+			list(r, "/tickets?q="+q, 0)
+		}
+	}
+
+	const inbox = "/admin/tickets"
+	rows := list(admin, inbox, 4, 4, 3, 2, 1)
+	require.Equal(t, "2", string(rows[1]["user_id"]))
+	require.JSONEq(t, `{"username":"合成样本Ab%_","email":"Fixture@Example.invalid"}`, string(rows[1]["requester"]))
+	for _, q := range []string{"TURE@eX", "样本aB", "%25", "_", "UID:2"} {
+		list(admin, inbox+"?q="+q, 2, 3, 1)
+	}
+	list(admin, inbox+"?q=2", 3, 3, 2, 1)
+	list(admin, inbox+"?q=2&page_size=1&page=2", 3, 2)
+	list(admin, inbox+"?q=99999999999999999999", 1, 4)
+	list(admin, inbox+"?q=%232", 1, 2)
+	list(admin, inbox+"?q=subjectmarker", 1, 1)
+	list(admin, inbox+"?q=publicmarker", 1, 1)
+	list(admin, inbox+"?q=internalmarker", 0)
+	list(admin, inbox+"?q=fixture&scope=mine&category=api&status=active", 1, 1)
+	list(admin, inbox+"?q=uid:2&scope=unassigned", 1, 3)
+	list(admin, inbox+"?q=fixture&page_size=1&page=2", 2, 1)
+	list(admin, inbox+"?q=fixture&page_size=1&page=3", 2)
+
+	_, err = db.Exec("UPDATE users SET deleted_at=now() WHERE id=2")
+	require.NoError(t, err)
+	list(admin, inbox+"?q=fixture", 0)
+	list(admin, inbox+"?q=样本", 0)
+	list(admin, inbox+"?q=publicmarker", 1, 1)
+	rows = list(admin, inbox, 4, 4, 3, 2, 1)
+	require.Contains(t, rows[0], "requester")
+	require.NotContains(t, rows[1], "requester")
+	for _, row := range list(admin, inbox+"?q=UID:2", 2, 3, 1) {
+		require.Equal(t, "2", string(row["user_id"]))
+		require.NotContains(t, row, "requester")
+	}
 }
 
 func TestTicketAtomicWritesPostgres(t *testing.T) {
@@ -410,7 +496,7 @@ func TestTicketFilterCountsPostgres(t *testing.T) {
 		require.Equal(t, tc.total, page.Total, tc.query)
 		require.Equal(t, int64(7), page.Quota.Used)
 		if tc.id == 0 {
-			require.Equal(t, []ticket{}, page.Items)
+			require.Equal(t, []ticketListItem{}, page.Items)
 			continue
 		}
 		require.Len(t, page.Items, 1)

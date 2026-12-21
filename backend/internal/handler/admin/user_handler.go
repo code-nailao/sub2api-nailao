@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -121,6 +122,7 @@ type BindUserAuthIdentityChannelRequest struct {
 // List handles listing all users with pagination
 // GET /api/v1/admin/users
 // Query params:
+//   - user_id: exact positive user ID
 //   - status: filter by user status
 //   - role: filter by user role
 //   - search: search in email, username
@@ -128,6 +130,12 @@ type BindUserAuthIdentityChannelRequest struct {
 //   - group_name: fuzzy filter by allowed group name
 //   - api_key_group_id: filter by the exact group bound to the user's API keys
 func (h *UserHandler) List(c *gin.Context) {
+	// URL.Query silently drops malformed values, which could remove the ID filter.
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		response.BadRequest(c, "Invalid query parameters")
+		return
+	}
 	page, pageSize := response.ParsePagination(c)
 
 	search := c.Query("search")
@@ -142,7 +150,15 @@ func (h *UserHandler) List(c *gin.Context) {
 		Role:       c.Query("role"),
 		Search:     search,
 		GroupName:  strings.TrimSpace(c.Query("group_name")),
-		Attributes: parseAttributeFilters(c),
+		Attributes: parseAttributeFilters(query),
+	}
+	if ids := query["user_id"]; len(ids) > 0 {
+		id, err := strconv.ParseUint(ids[0], 10, 63)
+		if len(ids) != 1 || err != nil || id == 0 {
+			response.BadRequest(c, "user_id must be a single positive int64")
+			return
+		}
+		filters.UserID = int64(id)
 	}
 	if raw := strings.TrimSpace(c.Query("api_key_group_id")); raw != "" {
 		if id, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && id > 0 {
@@ -205,11 +221,11 @@ func (h *UserHandler) List(c *gin.Context) {
 
 // parseAttributeFilters extracts attribute filters from query params
 // Format: attr[{attributeID}]=value, e.g. attr[1]=company&attr[2]=developer
-func parseAttributeFilters(c *gin.Context) map[int64]string {
+func parseAttributeFilters(query url.Values) map[int64]string {
 	result := make(map[int64]string)
 
 	// Get all query params and look for attr[*] pattern
-	for key, values := range c.Request.URL.Query() {
+	for key, values := range query {
 		if len(values) == 0 || values[0] == "" {
 			continue
 		}
