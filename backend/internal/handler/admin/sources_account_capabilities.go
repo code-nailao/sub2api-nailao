@@ -26,10 +26,11 @@ func (h *AccountHandler) bindAccountTest(c *gin.Context, id int64, req *TestAcco
 		raw = bytes.TrimSpace(body)
 		envelope := struct {
 			*TestAccountRequest
-			Capability  json.RawMessage `json:"capability"`
-			Protocol    json.RawMessage `json:"protocol"`
-			RouteID     json.RawMessage `json:"route_id"`
-			ConfirmCost json.RawMessage `json:"confirm_cost"`
+			Capability      json.RawMessage `json:"capability"`
+			Protocol        json.RawMessage `json:"protocol"`
+			RouteID         json.RawMessage `json:"route_id"`
+			ConfirmCost     json.RawMessage `json:"confirm_cost"`
+			ConfirmMaxTurns json.RawMessage `json:"confirm_max_turns"`
 		}{TestAccountRequest: req}
 		if err != nil || len(raw) > 0 && (raw[0] != '{' || json.Unmarshal(raw, &envelope) != nil) {
 			response.BadRequest(c, "Invalid account test")
@@ -40,7 +41,7 @@ func (h *AccountHandler) bindAccountTest(c *gin.Context, id int64, req *TestAcco
 			return false
 		}
 		if !strings.EqualFold(strings.TrimSpace(req.Mode), "capability") && envelope.Capability == nil &&
-			envelope.RouteID == nil && envelope.Protocol == nil && envelope.ConfirmCost == nil {
+			envelope.RouteID == nil && envelope.Protocol == nil && envelope.ConfirmCost == nil && envelope.ConfirmMaxTurns == nil {
 			return true // including the original empty-body connectivity test
 		}
 	}

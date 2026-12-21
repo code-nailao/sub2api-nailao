@@ -58,6 +58,8 @@ func TestAccountCapabilityAdminEntry(t *testing.T) {
 	require.Equal(t, "no-store", preview.Header().Get("Cache-Control"))
 	route := gjson.Get(preview.Body.String(), "data.route_id").Str
 	require.NotEmpty(t, route)
+	require.Equal(t, "2", gjson.Get(preview.Body.String(), `data.results.#(capability=="clock").max_turns`).Raw)
+	require.Equal(t, "3", gjson.Get(preview.Body.String(), `data.results.#(capability=="video").max_turns`).Raw)
 	body := `{"mode":"capability","model_id":"fixture","protocol":"responses","capability":"clock_call","route_id":"` + route + `","confirm_cost":true}`
 	for _, change := range []func(){
 		func() { role = service.RoleUser },
@@ -69,7 +71,11 @@ func TestAccountCapabilityAdminEntry(t *testing.T) {
 		send("POST", body, 403)
 	}
 	interactive = true
+	clock := strings.Replace(body, "clock_call", "clock", 1)
 	for _, invalid := range []string{
+		`{"confirm_max_turns":2}`, clock, strings.Replace(clock, "{", `{"confirm_max_turns":1,`, 1),
+		strings.Replace(clock, "{", `{"confirm_max_turns":3,`, 1),
+		strings.Replace(clock, "{", `{"confirm_max_turns":1,"confirm_max_turns":2,`, 1),
 		`{"confirm_cost":true}`, `{"mode":" CAPABILITY "}`, `{"route_id":"stale"}`, `{"capability":null}`,
 		body + "{}", body[:len(body)-1], strings.Replace(body, "true", "false", 1),
 		strings.Replace(body, `"mode":"capability",`, "", 1),
@@ -80,7 +86,8 @@ func TestAccountCapabilityAdminEntry(t *testing.T) {
 	} {
 		send("POST", invalid, 400)
 	}
-	for _, field := range []string{"prompt", "image_data_url", "audio_data_url", "base_url", "tools", "previous_response_id", "input", "api_key"} {
+	for _, field := range []string{"prompt", "image_data_url", "audio_data_url", "base_url", "tools", "previous_response_id", "input", "api_key",
+		"clock_call_output", "video_id", "file_id", "output", "frames", "reasoning", "url", "command"} {
 		send("POST", strings.Replace(body, "{", `{"`+field+`":"fixture",`, 1), 400)
 	}
 	send("POST", strings.Replace(body, route, "stale", 1), 409)
@@ -92,6 +99,20 @@ func TestAccountCapabilityAdminEntry(t *testing.T) {
 	rec = send("GET", "", 200)
 	require.Equal(t, "passed", gjson.Get(rec.Body.String(), `data.results.#(capability=="clock_call").status`).Str)
 	require.Equal(t, 1, up.calls)
+
+	// A separate, explicitly budgeted check can send a receipt, not the legacy test.
+	up.responses = []*http.Response{
+		{StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: " + `{"type":"response.completed","response":{"status":"completed","output":[{"type":"clock_call","call_id":"call_fixture"}]}}` + "\n\n"))},
+		{StatusCode: 408, Body: io.NopCloser(strings.NewReader("private"))},
+	}
+	clock = strings.Replace(clock, "{", `{"confirm_max_turns":2,`, 1)
+	rec = send("POST", clock, 200)
+	require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
+	require.Equal(t, "unknown", gjson.Get(rec.Body.String(), `data.results.#(capability=="clock").status`).Str)
+	require.True(t, gjson.Get(rec.Body.String(), `data.results.#(capability=="clock").timed_out`).Bool())
+	require.NotContains(t, rec.Body.String(), "private")
+	send("POST", clock, 429)
+	require.Equal(t, 3, up.calls)
 }
 
 func TestAccountCapabilityPreservesOrdinaryTestEntry(t *testing.T) {

@@ -9,8 +9,14 @@ export default {
         target: '实际模型 · 目标协议 · 路由标识',
         refresh: '刷新记录',
         choose: '选择一项合成测试',
-        scope: '按当前账号配置直测上游。仅代表本次合成题，工具只检查调用，不影响调度。记录在本进程保留 30 分钟，同项冷却 5 分钟。',
-        cost: '每次只发一题，最多请求 96 个输出 Token。上游可能收费，超时或关闭窗口也可能产生费用。金额未知，以对方账单为准。本站不扣用户余额。',
+        scope: '按当前账号配置直测上游。结果只代表本次合成题，不影响调度。记录在本进程保留 30 分钟，同项冷却 5 分钟。',
+        budget: '最多 {turns} 轮，每轮最多请求 96 个输出 Token。',
+        cost: '全程限时 20 秒，不自动重试。上游可能按轮收费，超时或关窗后仍可能产生费用，以对方账单为准。本站不扣用户余额。',
+        attempted: '尝试 {turns} 轮',
+        callOnly: '只核对工具调用，不回传结果，也不验证读数或画面。',
+        clockReading: '核对工具回执与答案。若上游只返回调用，下一轮回传随机合成时间，不代表真实时钟准确。',
+        clientVideo: '客户端按题目回传合成画面和所需音轨，必要时先回传元数据。答对才通过，不验证视频上传或文件解码。',
+        activation: '只检查持续模式激活标记和短题答案。24h 是协议参数，不会等待一天，不验证长时运行、续期或恢复。',
         consent: '我已了解可能产生费用',
         run: '验证所选项',
         expired: '记录已过期',
@@ -28,7 +34,13 @@ export default {
         kind: {
           image: '图片 · 色块顺序', audio_wav: 'WAV · 音调顺序', audio_pcm: 'PCM · 音调顺序',
           image_wav: '图片 + WAV · 两项顺序', clock_call: '时钟 · 仅调用', video_read_call: '视频读取 · 仅调用',
-          audio_mp3: 'MP3', clock: '时钟读数', video: '视频理解', persistent: '持续模式'
+          audio_mp3: 'MP3 · 音调顺序', clock: '时钟 · 回执读数', video: '视频 · 客户端帧顺序',
+          video_audio: '视频 · 客户端帧与音轨', persistent: '持续模式 · 24h 激活', persistent_disabled: '持续模式 · disabled 激活'
+        },
+        stage: {
+          client_clock: '客户端合成时钟回执', hosted_clock: '上游时钟回执',
+          metadata: '仅收到元数据调用', frames: '已匹配客户端片段调用',
+          activated: '收到持续模式激活标记', no_activation: '未核实持续模式激活标记'
         },
         limit: {
           synthetic: '演示账号不向上游发送请求。',
@@ -37,10 +49,11 @@ export default {
           configuration: '请检查账号凭据、地址或代理。',
           binding: '需要会话、项目或动态请求头，无法隔离。',
           responses_only: '需要原生 Responses，当前路由使用 Chat Completions。',
-          audio_mp3: '没有可用的合成编码器。',
-          clock: '单轮不提交工具回执，无法核对读数。',
-          video: '不上传视频或回传画面和音轨。',
-          persistent: '单轮无法验证长时运行与续接。'
+          astra_only: '仅对映射到 GPT-6.3 Astra 的原生 Responses 开放。',
+          audio_mp3: '当前服务端未开放 MP3 测试。',
+          clock: '当前服务端不核对时钟回执。',
+          video: '当前服务端不回传合成画面。',
+          persistent: '当前服务端不验证持续模式激活。'
         }
       },
       title: '账号管理',

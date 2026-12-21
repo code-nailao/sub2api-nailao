@@ -9,8 +9,14 @@ export default {
         target: 'Effective model · Protocol · Route ID',
         refresh: 'Refresh records',
         choose: 'Choose one synthetic check',
-        scope: 'Checks the configured upstream route. Results cover one synthetic question or tool invocation and never affect routing. This process keeps records for 30 minutes with a 5-minute cooldown per check.',
-        cost: 'One question requests up to 96 output tokens. The upstream may charge even after a timeout or closing this dialog. Cost is unknown until billed. User balances are unaffected.',
+        scope: 'Checks the configured upstream route. Results cover one synthetic question and never affect routing. This process keeps records for 30 minutes with a 5-minute cooldown per check.',
+        budget: 'Turn limit: {turns}. Up to 96 output tokens per turn.',
+        cost: '20 seconds total. No automatic retries. The upstream may bill each turn, even after a timeout or closing this dialog. Check its bill for actual costs. User balances are unaffected.',
+        attempted: 'Turns attempted: {turns}',
+        callOnly: 'Checks only the tool call. No result is sent back and no time or frame reading is verified.',
+        clockReading: 'Checks the answer against the clock result. If only a call arrives, the next turn supplies a random synthetic time. This does not verify clock accuracy.',
+        clientVideo: 'The client returns synthetic frames and any requested audio, with metadata first if needed. Only a correct answer passes. No video upload or file decoding is tested.',
+        activation: 'Checks an activation marker and a short answer only. The 24h parameter does not extend this check. Sustained execution, renewal and resumption are untested.',
         consent: 'I understand charges may apply',
         run: 'Run selected check',
         expired: 'Record expired',
@@ -28,7 +34,13 @@ export default {
         kind: {
           image: 'Image · Color order', audio_wav: 'WAV · Pitch order', audio_pcm: 'PCM · Pitch order',
           image_wav: 'Image + WAV · Both sequences', clock_call: 'Clock · Call only', video_read_call: 'Video read · Call only',
-          audio_mp3: 'MP3', clock: 'Clock reading', video: 'Video understanding', persistent: 'Persistent mode'
+          audio_mp3: 'MP3 · Pitch order', clock: 'Clock · Read result', video: 'Video · Client frame order',
+          video_audio: 'Video · Client frames and audio', persistent: 'Persistent · 24h activation', persistent_disabled: 'Persistent · disabled activation'
+        },
+        stage: {
+          client_clock: 'Synthetic client clock result', hosted_clock: 'Upstream clock result',
+          metadata: 'Metadata call only', frames: 'Matched client clip call',
+          activated: 'Activation marker received', no_activation: 'Activation marker not verified'
         },
         limit: {
           synthetic: 'Demo accounts never send upstream requests.',
@@ -37,10 +49,11 @@ export default {
           configuration: 'Check the account credentials, endpoint or proxy.',
           binding: 'Session, project or dynamic headers prevent isolation.',
           responses_only: 'Requires native Responses. This route uses Chat Completions.',
-          audio_mp3: 'No synthetic encoder is available.',
-          clock: 'The single turn provides no tool result to verify.',
-          video: 'No video, frames or soundtrack are uploaded.',
-          persistent: 'One turn cannot verify sustained execution and resumption.'
+          astra_only: 'Requires native Responses mapped to GPT-6.3 Astra.',
+          audio_mp3: 'This server does not offer MP3 checks.',
+          clock: 'This server does not verify clock results.',
+          video: 'This server does not return synthetic frames.',
+          persistent: 'This server does not check activation.'
         }
       },
       title: 'Account Management',

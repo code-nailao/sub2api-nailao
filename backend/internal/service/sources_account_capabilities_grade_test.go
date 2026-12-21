@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image/png"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -50,6 +51,9 @@ func TestAccountCapabilityResponsesEvidence(t *testing.T) {
 		{"not our model", strings.Replace(ok, `"status":`, `"model":"other","status":`, 1), "unknown"},
 		{"event contradicts type", "event: response.failed\n" + ok, "unknown"},
 		{"refusal", strings.Replace(ok, "output_text", "refusal", 1), "unknown"},
+		{"refusal mixed with text", strings.Replace(ok, `"text":`, `"refusal":"declined","text":`, 1), "unknown"},
+		{"content error", strings.Replace(ok, `"text":`, `"error":"failed","text":`, 1), "unknown"},
+		{"conflicting initial part", capabilityFrame(`{"type":"response.content_part.added","part":{"type":"output_text","text":"other"}}`) + ok, "unknown"},
 		{"wrong id", capabilityFrame(`{"type":"response.created","response":{"id":"resp_other","status":"in_progress"}}`) + ok, "unknown"},
 		{"bad delta", strings.Replace(delta, q.answer, "BBBB", 1) + ok, "unknown"},
 		{"duplicate status", strings.Replace(ok, `"status":`, `"status":"completed","status":`, 1), "unknown"},
@@ -102,6 +106,8 @@ func TestAccountCapabilityRejectsOnlyMatchingValidationErrors(t *testing.T) {
 		}
 		reject := fmt.Sprintf(`{"error":{"type":"invalid_request_error","message":"Unsupported content type: input_audio","param":%q}}`, param)
 		require.Equal(t, "rejected", q.grade(400, []byte(reject)))
+		mp3 := newCapabilityChallenge("mock", proto, "audio_mp3")
+		require.Equal(t, "rejected", mp3.grade(400, []byte(reject)))
 		for _, b := range []string{
 			`{"error":{"type":"invalid_request_error","message":"bad audio"}}`,
 			strings.Replace(reject, "[0].type", "[1].type", 1),
@@ -141,6 +147,65 @@ func TestAccountCapabilityToolCallEvidence(t *testing.T) {
 }
 
 // Read the pixels and sample crossings independently of the challenge's answer.
+func readCapabilityImage(t *testing.T, src string, tiles int) string {
+	t.Helper()
+	require.True(t, strings.HasPrefix(src, "data:image/png;base64,"))
+	data, err := base64.StdEncoding.DecodeString(strings.Split(src, ",")[1])
+	require.NoError(t, err)
+	img, err := png.Decode(bytes.NewReader(data))
+	require.NoError(t, err)
+	require.Equal(t, tiles*64, img.Bounds().Dx())
+	require.Equal(t, 64, img.Bounds().Dy())
+	code := ""
+	for x := 32; x < tiles*64; x += 64 {
+		r, g, b, _ := img.At(x, 32).RGBA()
+		switch {
+		case r > 0 && g > 0:
+			code += "Y"
+		case r > 0:
+			code += "R"
+		case g > 0:
+			code += "G"
+		case b > 0:
+			code += "B"
+		default:
+			t.Fatal("blank tile")
+		}
+	}
+	return code
+}
+
+func readCapabilityPCM(t *testing.T, encoded string, raw bool, tones int) string {
+	t.Helper()
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	require.NoError(t, err)
+	if !raw {
+		require.Equal(t, "RIFF", string(data[:4]))
+		require.Equal(t, uint32(16000), binary.LittleEndian.Uint32(data[24:]))
+		require.Equal(t, uint32(len(data)-44), binary.LittleEndian.Uint32(data[40:]))
+		data = data[44:]
+	}
+	require.Len(t, data, tones*8000)
+	code := ""
+	for offset := 0; offset < len(data); offset += 8000 {
+		crossings := 0
+		for j := offset + 2; j < offset+8000; j += 2 {
+			if int16(binary.LittleEndian.Uint16(data[j-2:])) <= 0 && int16(binary.LittleEndian.Uint16(data[j:])) > 0 {
+				crossings++
+			}
+		}
+		switch {
+		case crossings == 53:
+			code += "L"
+		case crossings == 210:
+			code += "H"
+		default:
+			t.Fatalf("unexpected pitch, crossings=%d", crossings)
+		}
+	}
+	return code
+}
+
 func TestAccountCapabilitySyntheticMedia(t *testing.T) {
 	for _, protocol := range []string{APIProtocolResponses, APIProtocolChatCompletions} {
 		for _, kind := range []string{"image", "audio_wav", "audio_pcm", "image_wav"} {
@@ -169,61 +234,14 @@ func TestAccountCapabilitySyntheticMedia(t *testing.T) {
 					switch part.Get("type").Str {
 					case "input_image", "image_url":
 						src := part.Get("image_url").Str + part.Get("image_url.url").Str
-						require.True(t, strings.HasPrefix(src, "data:image/png;base64,"))
-						data, err := base64.StdEncoding.DecodeString(strings.Split(src, ",")[1])
-						require.NoError(t, err)
-						img, err := png.Decode(bytes.NewReader(data))
-						require.NoError(t, err)
-						code := ""
-						for x := 32; x < 256; x += 64 {
-							r, g, b, _ := img.At(x, 32).RGBA()
-							switch {
-							case r > 0 && g > 0:
-								code += "Y"
-							case r > 0:
-								code += "R"
-							case g > 0:
-								code += "G"
-							case b > 0:
-								code += "B"
-							default:
-								t.Fatal("blank tile")
-							}
-						}
-						answers = append(answers, code)
+						answers = append(answers, readCapabilityImage(t, src, 4))
 					case "input_audio":
 						_, encoded, ok := strings.Cut(part.Get("audio_url").Str, ",")
 						if !ok {
 							require.Equal(t, "wav", part.Get("input_audio.format").Str)
 							encoded = part.Get("input_audio.data").Str
 						}
-						data, err := base64.StdEncoding.DecodeString(encoded)
-						require.NoError(t, err)
-						if kind != "audio_pcm" {
-							require.Equal(t, "RIFF", string(data[:4]))
-							require.Equal(t, uint32(16000), binary.LittleEndian.Uint32(data[24:]))
-							require.Equal(t, uint32(len(data)-44), binary.LittleEndian.Uint32(data[40:]))
-							data = data[44:]
-						}
-						require.Len(t, data, 48000)
-						code := ""
-						for offset := 0; offset < len(data); offset += 8000 {
-							crossings := 0
-							for j := offset + 2; j < offset+8000; j += 2 {
-								if int16(binary.LittleEndian.Uint16(data[j-2:])) <= 0 && int16(binary.LittleEndian.Uint16(data[j:])) > 0 {
-									crossings++
-								}
-							}
-							switch {
-							case crossings == 53:
-								code += "L"
-							case crossings == 210:
-								code += "H"
-							default:
-								t.Fatalf("unexpected pitch, crossings=%d", crossings)
-							}
-						}
-						answers = append(answers, code)
+						answers = append(answers, readCapabilityPCM(t, encoded, kind == "audio_pcm", 6))
 					case "input_text", "text":
 						require.NotContains(t, part.Get("text").Str, q.answer)
 					default:
@@ -240,5 +258,83 @@ func TestAccountCapabilitySyntheticMedia(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAccountCapabilityMP3(t *testing.T) {
+	for _, protocol := range []string{APIProtocolChatCompletions, APIProtocolResponses} {
+		q := newCapabilityChallenge("mock", protocol, "audio_mp3")
+		root := gjson.ParseBytes(q.body)
+		var encoded string
+		if protocol == APIProtocolChatCompletions {
+			audio := root.Get("messages.0.content.0")
+			require.Equal(t, "input_audio", audio.Get("type").Str)
+			require.Equal(t, "mp3", audio.Get("input_audio.format").Str)
+			encoded = audio.Get("input_audio.data").Str
+		} else {
+			info, err := apicompat.InspectResponsesInputAudio(q.body)
+			require.NoError(t, err)
+			require.True(t, info.HasAudio)
+			require.False(t, info.RequiresResponses)
+			url := root.Get("input.0.content.0.audio_url").Str
+			var ok bool
+			encoded, ok = strings.CutPrefix(url, "data:audio/mpeg;base64,")
+			require.True(t, ok)
+		}
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		require.NoError(t, err)
+		require.Regexp(t, "^[LH]{6}$", q.answer)
+		const burstBytes = 7 * 144
+		require.Len(t, data, 6*burstBytes)
+		require.NotEqual(t, capabilityLowMP3, capabilityHighMP3)
+		for i, code := range q.answer {
+			expected := capabilityLowMP3
+			if code == 'H' {
+				expected = capabilityHighMP3
+			}
+			require.Equal(t, expected, data[i*burstBytes:(i+1)*burstBytes])
+		}
+		answer := func(text string) []byte {
+			if protocol == APIProtocolChatCompletions {
+				return []byte(capabilityFrame(fmt.Sprintf(`{"choices":[{"index":0,"delta":{"content":%q},"finish_reason":"stop"}]}`, text)) + capabilityFrame("[DONE]"))
+			}
+			return []byte(capabilityText(text))
+		}
+		require.Equal(t, "passed", q.grade(200, answer(q.answer)))
+		require.Equal(t, "wrong_answer", q.grade(200, answer(q.answer[:5])))
+		for i := 0; i < len(data); i += 144 {
+			// MPEG-2 Layer III, 32 kb/s, 16 kHz, mono; no references to earlier frames.
+			require.Equal(t, []byte{0xff, 0xf3, 0x48, 0xc4, 0}, data[i:i+5])
+		}
+		t.Run(protocol+"/decoded", func(t *testing.T) {
+			if _, err := exec.LookPath("ffmpeg"); err != nil {
+				t.Skip("ffmpeg unavailable for independent pitch verification")
+			}
+			cmd := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "mp3", "-i", "pipe:0", "-f", "s16le", "pipe:1")
+			cmd.Stdin = bytes.NewReader(data)
+			pcm, err := cmd.Output()
+			require.NoError(t, err)
+			const slot = 7 * 576
+			require.Len(t, pcm, 6*slot*2)
+			var tones strings.Builder
+			for i := range 6 {
+				// Count positive crossings in the middle 125 ms, excluding encoder delay and silence.
+				crossings := 0
+				for j := i*slot + 1301; j < i*slot+3300; j++ {
+					if int16(binary.LittleEndian.Uint16(pcm[2*j-2:])) <= 0 && int16(binary.LittleEndian.Uint16(pcm[2*j:])) > 0 {
+						crossings++
+					}
+				}
+				switch {
+				case crossings >= 43 && crossings <= 44:
+					tones.WriteByte('L')
+				case crossings >= 174 && crossings <= 175:
+					tones.WriteByte('H')
+				default:
+					t.Fatalf("unexpected pitch, crossings=%d", crossings)
+				}
+			}
+			require.Equal(t, q.answer, tones.String())
+		})
 	}
 }

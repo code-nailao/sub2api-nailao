@@ -11,7 +11,10 @@ vi.mock('@/api/client', () => ({ buildApiUrl: (path: string) => path }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
-  useI18n: () => ({ t: (key: string) => key.replace('admin.accounts.capability.', '') })
+  useI18n: () => ({
+    t: (key: string, params?: { turns?: number }) =>
+      key.replace('admin.accounts.capability.', '') + (params?.turns ? ':' + params.turns : '')
+  })
 }))
 
 const preview = {
@@ -22,7 +25,7 @@ const preview = {
   results: [
     { capability: 'image', status: 'untested' },
     { capability: 'audio_wav', status: 'untested' },
-    { capability: 'persistent', status: 'untested', limitation: 'persistent' }
+    { capability: 'persistent', status: 'untested', limitation: 'astra_only' }
   ]
 }
 const success = (data = preview) => ({ ok: true, json: async () => ({ code: 0, data }) })
@@ -81,7 +84,7 @@ describe('Manual account checks in the admin test modal', () => {
     expect(fetchMock).toHaveBeenCalledWith('/admin/accounts/7/test?model_id=alias', expect.objectContaining({ method: 'GET' }))
     expect(wrapper.text()).toContain('effective-model')
     expect(wrapper.text()).toContain('Responses')
-    expect(wrapper.text()).toContain('limit.persistent')
+    expect(wrapper.text()).toContain('limit.astra_only')
     expect(wrapper.text()).not.toContain('admin.accounts.startTest')
     expect(wrapper.findAll('input[type=radio]')).toHaveLength(2)
     expect(wrapper.get(run).attributes('disabled')).toBeDefined()
@@ -104,6 +107,88 @@ describe('Manual account checks in the admin test modal', () => {
     expect(wrapper.get(run).attributes('disabled')).toBeDefined()
     await wrapper.get('section button.btn-secondary').trigger('click')
     expect(fetchMock.mock.calls[2][1].method).toBe('GET')
+  })
+
+  it.each([
+    ['audio_mp3', 1, ''],
+    ['clock_call', 1, 'callOnly'],
+    ['clock', 2, 'clockReading'],
+    ['video_read_call', 1, 'callOnly'],
+    ['video', 3, 'clientVideo'],
+    ['video_audio', 3, 'clientVideo'],
+    ['persistent', 1, 'activation'],
+    ['persistent_disabled', 1, 'activation']
+  ] as const)('discloses the budget and evidence for %s and confirms only that selection', async (capability, turns, hint) => {
+    const check = { capability, status: 'untested', max_turns: turns }
+    const results = [preview.results[0], check]
+    fetchMock.mockResolvedValueOnce(success({ ...preview, results }))
+    const wrapper = await enter()
+    expect(wrapper.find('details').exists()).toBe(false)
+    await confirm(wrapper)
+    await wrapper.get(`input[value=${capability}]`).setValue(true)
+    expect(wrapper.get(run).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[aria-live=polite]').text()).toContain('budget:' + turns)
+    if (hint) expect(wrapper.get('[aria-live=polite]').text()).toContain(hint)
+    await wrapper.get(consent).setValue(true)
+    await wrapper.get(run).trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      mode: 'capability', capability, confirm_cost: true, confirm_max_turns: turns,
+      model_id: 'alias', protocol: 'responses', route_id: 'test-route'
+    })
+    expect(wrapper.get(run).attributes('disabled')).toBeDefined()
+    for (const copy of [en, zh]) {
+      expect(copy.accounts.capability.kind).toHaveProperty(capability)
+      if (hint) expect(copy.accounts.capability).toHaveProperty(hint)
+      expect(copy.accounts.capability.budget).toContain('{turns}')
+    }
+  })
+
+  it('never presents a partial result or activation marker as a passing answer', async () => {
+    const results = [
+      { capability: 'video', status: 'unknown', stage: 'metadata', turns: 2 },
+      { capability: 'video_audio', status: 'wrong_answer', stage: 'frames', turns: 3 },
+      { capability: 'clock', status: 'wrong_answer', stage: 'client_clock', turns: 2 },
+      { capability: 'persistent', status: 'unknown', stage: 'no_activation', turns: 1 },
+      { capability: 'persistent_disabled', status: 'wrong_answer', stage: 'activated', turns: 1 }
+    ].map((row) => ({ ...row, checked_at: new Date().toISOString(), duration_ms: 42 }))
+    fetchMock.mockResolvedValueOnce(success({ ...preview, results }))
+    const wrapper = await enter()
+    for (const { stage, turns } of results) {
+      expect(wrapper.text()).toContain('stage.' + stage)
+      expect(wrapper.text()).toContain('attempted:' + turns)
+      for (const copy of [en, zh]) expect(copy.accounts.capability.stage).toHaveProperty(stage)
+    }
+    expect(wrapper.text()).not.toContain('status.passed')
+    expect(wrapper.text()).toContain('status.unknown')
+    expect(wrapper.text()).toContain('status.wrong_answer')
+    const expired = { ...results[2], stage: 'hosted_clock', status: 'passed', expires_at: new Date(0).toISOString() }
+    fetchMock.mockResolvedValueOnce(success({ ...preview, results: [expired] }))
+    await wrapper.get('section button.btn-secondary').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('stage.hosted_clock')
+    expect(wrapper.text()).not.toContain('status.passed')
+  })
+
+  it('hides the previous tool result during a fresh check and does not auto-submit a follow-up', async () => {
+    const results = [{
+      capability: 'clock', max_turns: 2, status: 'passed', stage: 'hosted_clock',
+      checked_at: new Date().toISOString(), turns: 1, duration_ms: 850
+    }]
+    fetchMock.mockResolvedValueOnce(success({ ...preview, results }))
+    const wrapper = await enter()
+    expect(wrapper.text()).toContain('stage.hosted_clock')
+    await wrapper.get('input[value=clock]').setValue(true)
+    await wrapper.get(consent).setValue(true)
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}))
+    await wrapper.get(run).trigger('click')
+    expect(wrapper.text()).not.toContain('stage.hosted_clock')
+    expect(wrapper.text()).not.toContain('850 ms')
+    expect(wrapper.text()).not.toContain('status.passed')
+    await wrapper.setProps({ show: false })
+    expect(fetchMock.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('cannot double click, aborts on close and does not replay an uncertain submission', async () => {

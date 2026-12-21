@@ -17,6 +17,7 @@ import (
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 )
 
@@ -30,18 +31,19 @@ const (
 )
 
 var (
-	capabilityKinds     = []string{"image", "audio_wav", "audio_pcm", "image_wav", "clock_call", "video_read_call", "audio_mp3", "video", "clock", "persistent"}
+	capabilityKinds     = []string{"image", "audio_wav", "audio_pcm", "audio_mp3", "image_wav", "clock_call", "clock", "video_read_call", "video", "video_audio", "persistent", "persistent_disabled"}
 	capabilityModelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.:_/@+-]{0,159}$`)
 	// A route identifier leaves the process. Never expose a reusable hash of a credential.
 	capabilityRouteSecret = rand.Text()
 )
 
 type AccountCapabilityRequest struct {
-	ModelID     string `json:"model_id"`
-	Protocol    string `json:"protocol"`
-	RouteID     string `json:"route_id"`
-	Capability  string `json:"capability"`
-	ConfirmCost bool   `json:"confirm_cost"`
+	ModelID         string `json:"model_id"`
+	Protocol        string `json:"protocol"`
+	RouteID         string `json:"route_id"`
+	Capability      string `json:"capability"`
+	ConfirmCost     bool   `json:"confirm_cost"`
+	ConfirmMaxTurns int    `json:"confirm_max_turns"`
 }
 
 type AccountCapabilityReport struct {
@@ -54,6 +56,9 @@ type AccountCapabilityReport struct {
 
 type accountCapabilityResult struct {
 	Capability string     `json:"capability"`
+	MaxTurns   int        `json:"max_turns"`
+	Turns      int        `json:"turns,omitempty"`
+	Stage      string     `json:"stage,omitempty"`
 	Status     string     `json:"status"`
 	Limitation string     `json:"limitation,omitempty"`
 	CheckedAt  *time.Time `json:"checked_at,omitempty"`
@@ -119,16 +124,34 @@ type capabilityRoute struct {
 	model, protocol, endpoint, proxy, id, limitation string
 }
 
-func (r capabilityRoute) restriction(kind string) string {
+// An old single-turn consent must never authorize additional billable turns.
+// The client confirms the server's ceiling; it cannot configure a loop.
+func capabilityMaxTurns(kind string) int {
 	switch kind {
-	case "audio_mp3", "video", "clock", "persistent":
-		return kind
-	case "audio_pcm", "clock_call", "video_read_call":
-		if r.protocol != APIProtocolResponses {
-			return "responses_only"
-		}
+	case "clock":
+		return 2
+	case "video", "video_audio":
+		return 3 // optional metadata, read, then answer
+	default:
+		return 1
 	}
-	return r.limitation
+}
+
+func (r capabilityRoute) restriction(kind string) string {
+	if r.limitation != "" {
+		return r.limitation
+	}
+	switch kind {
+	case "image", "audio_wav", "audio_mp3", "image_wav":
+		return ""
+	}
+	if r.protocol != APIProtocolResponses {
+		return "responses_only"
+	}
+	if (kind == "persistent" || kind == "persistent_disabled") && openai.GPT63ModelID(r.model) == "" {
+		return "astra_only"
+	}
+	return ""
 }
 
 func (m *accountCapabilityChecks) report(r capabilityRoute) *AccountCapabilityReport {
@@ -142,9 +165,15 @@ func (m *accountCapabilityChecks) report(r capabilityRoute) *AccountCapabilityRe
 		if limit != "" || !ok || !now.Before(*result.ExpiresAt) {
 			result = accountCapabilityResult{Capability: kind, Status: "untested", Limitation: limit}
 		}
+		result.MaxTurns = capabilityMaxTurns(kind)
 		out.Results = append(out.Results, result)
 	}
 	return out
+}
+
+func capabilityModelAllowed(model string) bool {
+	return capabilityModelName.MatchString(model) && !strings.Contains(model, ":/") &&
+		!strings.Contains(model, "//") && !strings.Contains(model, "..")
 }
 
 // Use the configured HTTP target and the same effective model as forwarding.
@@ -172,7 +201,7 @@ func (s *AccountTestService) capabilityRoute(ctx context.Context, id int64, requ
 		r.limitation = "account"
 		return r, nil
 	}
-	if !capabilityModelName.MatchString(requested) || !account.IsModelSupported(requested) || !capabilityModelName.MatchString(r.model) ||
+	if !capabilityModelAllowed(requested) || !account.IsModelSupported(requested) || !capabilityModelAllowed(r.model) ||
 		!account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions) ||
 		isOpenAIImageModel(lastOpenAIModelSegment(r.model)) || isGrokImageGenerationModel(r.model) || isGrokVideoGenerationModel(r.model) {
 		r.limitation = "model"
@@ -195,12 +224,19 @@ func (s *AccountTestService) capabilityRoute(ctx context.Context, id int64, requ
 		r.proxy = account.Proxy.URL()
 	}
 	if account.GetCredential("project_id") != "" || account.GetCredential("organization_id") != "" ||
-		shouldSendOpenCodeSessionHeader(account, r.endpoint) {
+		shouldSendOpenCodeSessionHeader(account, r.endpoint) ||
+		(r.protocol == APIProtocolChatCompletions && account.getExtraBool(OpenAIChatSessionIDExtraKey)) {
 		r.limitation = "binding"
 		return r, nil
 	}
 	for name, value := range account.GetHeaderOverrides() {
-		if headerOverrideHasVariable(value) || name == "openai-project" || name == "openai-organization" || name == "idempotency-key" || name == "x-idempotency-key" {
+		switch name {
+		case "openai-project", "openai-organization", "idempotency-key", "x-idempotency-key",
+			"x-session-id", "x-opencode-session", "x-codex-window-id", codexParentThreadIDHeader:
+			r.limitation = "binding"
+			return r, nil
+		}
+		if headerOverrideHasVariable(value) {
 			r.limitation = "binding"
 			return r, nil
 		}
@@ -231,7 +267,11 @@ func (s *AccountTestService) AccountCapabilityStatus(ctx context.Context, id int
 }
 
 func (s *AccountTestService) CheckAccountCapability(ctx context.Context, id int64, in AccountCapabilityRequest) (*AccountCapabilityReport, error) {
-	if !in.ConfirmCost || in.RouteID == "" || !slices.Contains(capabilityKinds, in.Capability) {
+	turns := capabilityMaxTurns(in.Capability)
+	// Older clients did not send a turn limit. Only one-turn checks
+	// may use that compatibility path.
+	confirmedTurns := in.ConfirmMaxTurns == turns || (turns == 1 && in.ConfirmMaxTurns == 0)
+	if !in.ConfirmCost || in.RouteID == "" || !slices.Contains(capabilityKinds, in.Capability) || !confirmedTurns {
 		return nil, infraerrors.BadRequest("CAPABILITY_SELECTION", "Select one check and confirm the possible upstream cost")
 	}
 	r, err := s.capabilityRoute(ctx, id, in.ModelID)
@@ -246,7 +286,7 @@ func (s *AccountTestService) CheckAccountCapability(ctx context.Context, id int6
 	if err := s.capabilityChecks.begin(id, key, start); err != nil {
 		return nil, err
 	}
-	s.runCapabilityCheck(ctx, r, key, start)
+	s.runCapabilityCheck(ctx, r, key, in.ModelID, start)
 	// A different administrator may have edited the route while this was in flight.
 	// Do not display an old verdict against the replacement route.
 	latest, err := s.capabilityRoute(ctx, id, in.ModelID)
@@ -256,9 +296,9 @@ func (s *AccountTestService) CheckAccountCapability(ctx context.Context, id int6
 	return s.capabilityChecks.report(latest), nil
 }
 
-func (s *AccountTestService) runCapabilityCheck(ctx context.Context, r capabilityRoute, key capabilityKey, start time.Time) {
+func (s *AccountTestService) runCapabilityCheck(ctx context.Context, r capabilityRoute, key capabilityKey, requested string, start time.Time) {
 	result := accountCapabilityResult{Status: "unknown"}
-	ctx, cancel := context.WithTimeout(ctx, capabilityTimeout)
+	ctx, cancel := context.WithDeadline(ctx, start.Add(capabilityTimeout))
 	defer cancel()
 	defer func() {
 		result.TimedOut = result.Status == "unknown" && (ctx.Err() == context.DeadlineExceeded || result.HTTPStatus == http.StatusRequestTimeout || result.HTTPStatus == http.StatusGatewayTimeout)
@@ -266,9 +306,46 @@ func (s *AccountTestService) runCapabilityCheck(ctx context.Context, r capabilit
 	}()
 	challenge := newCapabilityChallenge(r.model, r.protocol, key.kind)
 	ctx = WithHTTPUpstreamRedirectsDisabled(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAI))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, bytes.NewReader(challenge.body))
+	remaining := capabilityMaxBody
+	for turn := range capabilityMaxTurns(key.kind) {
+		if turn > 0 {
+			// Only a validated, completed call may reach here. Never carry its
+			// receipt across a change of account configuration or protocol.
+			if ctx.Err() != nil || remaining <= 0 {
+				return
+			}
+			latest, err := s.capabilityRoute(ctx, r.account.ID, requested)
+			if err != nil || latest.id != r.id {
+				return
+			}
+			r = latest
+		}
+		body := s.sendCapabilityTurn(ctx, r, challenge.body, remaining, &result)
+		if body == nil {
+			return
+		}
+		remaining -= len(body)
+		if result.HTTPStatus == http.StatusBadRequest && (key.kind == "persistent" || key.kind == "persistent_disabled") &&
+			astraPersistentRejection(nil, r.account, r.model, challenge.body, challenge.body, result.HTTPStatus, body, false) != nil {
+			result.Status = "rejected"
+			return
+		}
+		verdict := challenge.grade(result.HTTPStatus, body)
+		if ctx.Err() != nil {
+			return
+		}
+		result.Stage = challenge.stage
+		if verdict != capabilityContinue {
+			result.Status = verdict
+			return
+		}
+	}
+}
+
+func (s *AccountTestService) sendCapabilityTurn(ctx context.Context, r capabilityRoute, payload []byte, remaining int, result *accountCapabilityResult) []byte {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, bytes.NewReader(payload))
 	if err != nil || ctx.Err() != nil {
-		return
+		return nil
 	}
 	req.GetBody = nil // no replay of a consumed POST, including HTTP/2 retries
 	req.Header.Set("Content-Type", "application/json")
@@ -280,15 +357,17 @@ func (s *AccountTestService) runCapabilityCheck(ctx context.Context, r capabilit
 		applyOpenCodeUpstreamUserAgent(r.account, r.endpoint, req.Header)
 	}
 	r.account.ApplyHeaderOverrides(ctx, req.Header)
+	result.Turns++
+	result.HTTPStatus = 0
 	resp, err := s.doOpenAIAccountTestUpstream(req, r.proxy, r.account, true)
 	if err != nil || resp == nil || resp.Body == nil {
-		return
+		return nil
 	}
 	defer func() { _ = resp.Body.Close() }()
 	result.HTTPStatus = resp.StatusCode
-	body, err := io.ReadAll(io.LimitReader(resp.Body, capabilityMaxBody+1))
-	if err != nil || len(body) > capabilityMaxBody || ctx.Err() != nil {
-		return
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(remaining)+1))
+	if err != nil || len(body) > remaining || ctx.Err() != nil || (resp.ContentLength > 0 && int64(len(body)) != resp.ContentLength) {
+		return nil
 	}
-	result.Status = challenge.grade(resp.StatusCode, body)
+	return body
 }
