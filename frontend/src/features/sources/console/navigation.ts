@@ -133,7 +133,7 @@ export function formatHeaderMoney(value: number) {
 }
 
 const adminOrder = {
-  adminCore: ['/admin/dashboard', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/keys', '/settings/mcp', '/admin/settings'],
+  adminCore: ['/admin/dashboard', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/keys', '/model-plaza', '/monitor', '/admin/channels/monitor', '/settings/mcp', '/admin/settings'],
   adminResources: ['/admin/upstream-balances', '/admin/channels', '/admin/ops', '/admin/connections', '/admin/image-tasks', '/admin/proxies'],
   adminBusiness: ['/admin/orders', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates'],
   adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/announcements', '/admin/plugins'],

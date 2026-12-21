@@ -212,6 +212,9 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 		account = nil
 	}
 	if err != nil || nativeResp == nil {
+		if errors.Is(err, service.ErrGrokNativeSearchOutcomeUnknown) {
+			c.Header("X-Should-Retry", "false")
+		}
 		msg := "web search failed"
 		if err != nil {
 			msg = err.Error()

@@ -265,14 +265,14 @@ func (s *ImageTaskService) terminal(ctx context.Context, task *ImageTaskRecord, 
 	next.Claim, next.DeadlineMS, next.CallbackHash = "", 0, hash
 	next.Delivery = nil
 	next.Status, next.HTTPStatus = status, code
-	next.CompletedAt, next.ExpiresAt = &completed, imageTaskExpiry(now, s.ttl)
+	next.CompletedAt, next.ExpiresAt = &completed, imageTaskExpiry(now, s.resultTTL)
 	next.Result, next.Error = nil, nil
 	if status == ImageTaskStatusCompleted {
 		next.Result = body
 	} else {
 		next.Error = body
 	}
-	err := s.transition(ctx, task, &next, s.ttl)
+	err := s.transition(ctx, task, &next, s.resultTTL)
 	if status == ImageTaskStatusCompleted && errors.Is(err, ErrImageTaskDeadline) {
 		return s.timeout(ctx, task)
 	}

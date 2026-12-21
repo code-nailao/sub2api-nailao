@@ -329,3 +329,33 @@ func TestResponsesNativeCacheBreakdownAcrossChatBridge(t *testing.T) {
 		})
 	}
 }
+
+func TestSourcesExplicitBreakpointContract(t *testing.T) {
+	for _, marker := range []string{`{"mode":"explicit"}`, `{"ttl":"30m"}`} {
+		body := []byte(`{"model":"gpt-6.3-astra","instructions":"inspect","prompt_cache_key":"fixture","input":[{"role":"user","internal_chat_message_metadata_passthrough":true,"content":[{"type":"input_text","text":"prefix","prompt_cache_breakpoint":` + marker + `}]}]}`)
+		for _, transport := range oauthCompatNormalizeCases() {
+			wire, _, err := transport.normalize(body)
+			require.NoError(t, err, transport.name)
+			require.JSONEq(t, marker, gjson.GetBytes(wire, "input.0.content.0.prompt_cache_breakpoint").Raw, transport.name)
+			if transport.strip {
+				require.False(t, gjson.GetBytes(wire, "input.0.internal_chat_message_metadata_passthrough").Exists(), transport.name)
+			}
+		}
+		for _, reject := range []string{
+			`{"error":{"code":"invalid_parameter","message":"prompt_cache_breakpoint is not supported on this model","param":"prompt_cache_breakpoint"}}`,
+			`{"error":{"code":"unknown_parameter","message":"Unknown parameter: 'input[0].content[0].prompt_cache_breakpoint'."}}`,
+		} {
+			_, _, changed, err := normalizeOpenAIResponsesRejectedFieldRetryBody(http.StatusBadRequest, body, []byte(reject))
+			require.NoError(t, err)
+			require.False(t, changed)
+			up := &httpUpstreamRecorder{responses: []*http.Response{
+				newOpenAIRejectedFieldTestResponse(http.StatusBadRequest, reject),
+				cacheFixtureResponse(false, true),
+			}}
+			_, err = newOpenAIRejectedFieldTestService(up).Forward(t.Context(), newOpenAIRejectedFieldTestContext(body), newOpenAIRejectedFieldTestAccount(), body)
+			require.Error(t, err)
+			require.Len(t, up.bodies, 1)
+			require.JSONEq(t, marker, gjson.GetBytes(up.bodies[0], "input.0.content.0.prompt_cache_breakpoint").Raw)
+		}
+	}
+}

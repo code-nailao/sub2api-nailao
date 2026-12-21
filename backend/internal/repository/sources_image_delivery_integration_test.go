@@ -11,6 +11,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -44,7 +45,7 @@ func TestImageDeliveryAcrossServiceRestart(t *testing.T) {
 	seed := make([]byte, 32)
 	_, err := rand.Read(seed)
 	require.NoError(t, err)
-	cfg := config.Config{}
+	cfg := config.Config{ImageTaskResultTTLSeconds: 720}
 	cfg.Totp.EncryptionKey = hex.EncodeToString(seed)
 	objects := &nativeDeliveryObjects{}
 	start := func() *service.ImageTaskService {
@@ -56,7 +57,7 @@ func TestImageDeliveryAcrossServiceRestart(t *testing.T) {
 		wheel, err := service.NewTimingWheelService()
 		require.NoError(t, err)
 		t.Cleanup(wheel.Stop)
-		return service.ProvideImageTaskService(NewImageTaskStore(integrationRedis), resolver, integrationDB, wheel)
+		return service.ProvideImageTaskService(NewImageTaskStore(integrationRedis), resolver, &cfg, integrationDB, wheel)
 	}
 	owner := service.ImageTaskOwner{UserID: 1<<57 + 3, APIKeyID: 1<<58 + 4}
 	svc := start()
@@ -93,6 +94,7 @@ func TestImageDeliveryAcrossServiceRestart(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, service.ImageTaskStatusProcessing, view.Status)
 	require.True(t, view.RequiresReview)
+	require.Equal(t, accepted.ExpiresAt, view.ExpiresAt)
 	require.Zero(t, objects.verified.Load())
 	again, err := resumed.BeginExecution(ctx, owner, id)
 	require.NoError(t, err)
@@ -102,6 +104,7 @@ func TestImageDeliveryAcrossServiceRestart(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, service.ImageTaskStatusCompleted, view.Status)
 		require.Contains(t, view.ImageURL, id)
+		require.InDelta(t, time.Now().Unix()+int64(cfg.ImageTaskResultTTLSeconds), view.ExpiresAt, 2)
 	}
 	require.Equal(t, data, objects.uploaded)
 	require.EqualValues(t, 1, objects.verified.Load())

@@ -84,9 +84,10 @@ type ImageTaskOwner struct {
 }
 
 type ImageTaskStore interface {
-	// Save only inserts a new processing record. A transition must compare
-	// the complete processing snapshot. A zero TTL preserves the old expiry.
+	// Save only inserts a new processing record.
 	Save(ctx context.Context, task *ImageTaskRecord, ttl time.Duration) error
+	// CompareAndSwap checks the full processing snapshot and cannot restore an
+	// expired record. A zero TTL preserves the existing expiry for a claim.
 	CompareAndSwap(ctx context.Context, before, after *ImageTaskRecord, ttl time.Duration) (bool, error)
 	Get(ctx context.Context, id string) (*ImageTaskRecord, error)
 }
@@ -103,6 +104,7 @@ type ImageTaskService struct {
 	enabled          bool
 	resolve          ImageStorageResolver
 	ttl              time.Duration
+	resultTTL        time.Duration
 	executionTimeout time.Duration
 	buffer           imageDeliveryCache
 	recoverySlots    chan struct{}
@@ -113,13 +115,20 @@ func NewImageTaskService(store ImageTaskStore) *ImageTaskService {
 }
 
 func NewImageTaskServiceWithOptions(store ImageTaskStore, ttl, executionTimeout time.Duration) *ImageTaskService {
+	return NewImageTaskServiceWithResultTTL(store, ttl, executionTimeout, ttl)
+}
+
+func NewImageTaskServiceWithResultTTL(store ImageTaskStore, ttl, executionTimeout, resultTTL time.Duration) *ImageTaskService {
 	if ttl <= 0 {
 		ttl = defaultImageTaskTTL
+	}
+	if resultTTL <= 0 {
+		resultTTL = defaultImageTaskTTL
 	}
 	if executionTimeout <= 0 {
 		executionTimeout = defaultImageTaskExecutionTimeout
 	}
-	return &ImageTaskService{store: store, ttl: ttl, executionTimeout: executionTimeout, recoverySlots: make(chan struct{}, 2)}
+	return &ImageTaskService{store: store, ttl: ttl, resultTTL: resultTTL, executionTimeout: executionTimeout, recoverySlots: make(chan struct{}, 2)}
 }
 
 // NewImageTaskServiceWithUploader 构造一个已启用的图片任务服务：结果会先经 uploader
@@ -134,7 +143,11 @@ func NewImageTaskServiceWithUploader(store ImageTaskStore, uploader *ImageResult
 // NewImageTaskServiceWithResolver 构造一个由 resolver 决定启用状态的服务：
 // 开关与凭证来自后台设置，保存后立即生效，无需重启。
 func NewImageTaskServiceWithResolver(store ImageTaskStore, resolve ImageStorageResolver, ttl, executionTimeout time.Duration) *ImageTaskService {
-	s := NewImageTaskServiceWithOptions(store, ttl, executionTimeout)
+	return NewImageTaskServiceWithResolverAndResultTTL(store, resolve, ttl, executionTimeout, ttl)
+}
+
+func NewImageTaskServiceWithResolverAndResultTTL(store ImageTaskStore, resolve ImageStorageResolver, ttl, executionTimeout, resultTTL time.Duration) *ImageTaskService {
+	s := NewImageTaskServiceWithResultTTL(store, ttl, executionTimeout, resultTTL)
 	s.resolve = resolve
 	return s
 }

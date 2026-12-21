@@ -194,6 +194,13 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     refresh.enterAutoRefreshSilentWindow()
   }
 
+  function handleAccountError({ id, message }: { id: number; message: string }) {
+    const account = accounts.value.find(item => item.id === id)
+    if (account) {
+      handleAccountUpdated({ ...account, status: 'error', schedulable: false, error_message: message })
+    }
+  }
+
   const updateSchedulableInList = (accountIds: number[], schedulable: boolean) => {
     if (accountIds.length === 0) return
     invalidatePoll()
@@ -248,7 +255,8 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
   return {
     accounts, groups, params, pagination, loading, columns, selection, balances, usage, rates, refresh,
     hasPendingListSync, filterPending, load, reload, debouncedReload, handlePageChange, handlePageSizeChange,
-    handleSort, toggleColumn, handleManualRefresh, syncPendingListChanges, handleAccountUpdated, updateSchedulableInList
+    handleSort, toggleColumn, handleManualRefresh, syncPendingListChanges, handleAccountUpdated, handleAccountError,
+    updateSchedulableInList
   }
 }
 

@@ -419,3 +419,27 @@ func TestImageDeliveryRejectsUnrecoverableResponses(t *testing.T) {
 	_, err = it.svc.RecoverDelivery(ctx, it.owner, it.id)
 	require.ErrorIs(t, err, ErrImageTaskNotFound)
 }
+
+func TestImageDeliveryCustomTerminalTTL(t *testing.T) {
+	ctx := t.Context()
+	it := newTestDelivery(t)
+	processingExpiry := it.public(t).ExpiresAt
+	it.objects.missingFirst = true
+	require.NoError(t, it.run.Complete(ctx, http.StatusOK, multiDelivery))
+	held := it.public(t)
+	require.True(t, held.RequiresReview)
+	require.Equal(t, processingExpiry, held.ExpiresAt)
+	const ttl = 7 * time.Minute
+	restarted := NewImageTaskServiceWithResolverAndResultTTL(it.store, func() (*ImageResultUploader, bool) {
+		return it.uploader, true
+	}, time.Hour, time.Minute, ttl)
+	restarted.buffer = it.cache
+	got, err := restarted.RecoverDelivery(ctx, it.owner, it.id)
+	require.NoError(t, err)
+	require.Equal(t, ImageTaskStatusCompleted, got.Status)
+	require.InDelta(t, time.Now().Add(ttl).Unix(), got.ExpiresAt, 2)
+	again, err := restarted.RecoverDelivery(ctx, it.owner, it.id)
+	require.NoError(t, err)
+	require.Equal(t, got.ExpiresAt, again.ExpiresAt)
+	require.Equal(t, 1, it.objects.conditional)
+}
