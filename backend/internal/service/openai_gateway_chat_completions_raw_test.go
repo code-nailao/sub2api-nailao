@@ -1520,3 +1520,41 @@ func TestForwardAsRawChatCompletions_StreamIdleTimeoutResetsOnData(t *testing.T)
 	require.Contains(t, w.Body.String(), "data: [DONE]")
 	require.GreaterOrEqual(t, w.flushes, 4, "each event must be flushed before waiting for the next upstream read")
 }
+
+func TestRawChatStreamSkipsEmptyDataControlFrames(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const usageFrame = `data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2}}` + "\n\n"
+	const done = "data: [DONE]\n\n"
+	const upstream = "id: 4\nevent: ping\n: upstream\ndata: \t\r\n\r\n" +
+		usageFrame + "event: keepalive\ndata\n\n" + done + "event: message\ndata: "
+
+	for _, tc := range []struct {
+		name    string
+		timeout int
+	}{
+		{name: "synchronous"},
+		{name: "line_pump", timeout: 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			cfg := rawChatCompletionsTestConfig()
+			cfg.Gateway.StreamDataIntervalTimeout = tc.timeout
+			s := &OpenAIGatewayService{cfg: cfg}
+			resp := &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(upstream)),
+			}
+
+			result, err := s.streamRawChatCompletions(c, resp, rawChatCompletionsTestAccount(), "client", "billing", "upstream", nil, nil, time.Now(), 0)
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			require.Equal(t, 7, result.Usage.InputTokens)
+			require.Equal(t, 2, result.Usage.OutputTokens)
+			require.Nil(t, result.FirstTokenMs)
+			require.Equal(t, usageFrame+done, rec.Body.String())
+		})
+	}
+}

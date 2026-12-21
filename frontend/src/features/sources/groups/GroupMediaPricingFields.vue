@@ -60,7 +60,7 @@
         placeholder="1"
       />
     </div>
-    <div class="grid grid-cols-3 gap-3">
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div v-for="tier in imagePricingTiers" :key="tier.key" class="min-w-0">
         <label class="input-label" :for="tier.key">{{ tier.label }} ($)</label>
         <input
@@ -81,7 +81,7 @@
       <div class="mb-1 font-medium">
         {{ t(imagePricingI18nKey(platform, "finalPricePreview")) }}
       </div>
-      <div class="grid grid-cols-3 gap-2 break-words">
+      <div class="grid grid-cols-2 gap-2 break-words sm:grid-cols-4">
         <div
           v-for="item in imagePreview"
           :key="item.label"
@@ -272,9 +272,10 @@ const form = defineModel<GroupPricing>({ required: true })
 const { t } = useI18n()
 
 const imagePricingTiers = [
-  { key: 'image_price_1k', label: '1K' },
-  { key: 'image_price_2k', label: '2K' },
-  { key: 'image_price_4k', label: '4K' },
+  { key: 'image_price_1k', label: '1K', optional: false },
+  { key: 'image_price_2k', label: '2K', optional: false },
+  { key: 'image_price_4k', label: '4K', optional: false },
+  { key: 'image_price_8k', label: '8K', optional: true },
 ] as const
 
 const videoPricingTiers = [
@@ -286,11 +287,13 @@ const videoPricingTiers = [
 const imagePreview = computed(() => {
   const pricing = form.value
   const rate = pricing.image_rate_independent ? pricing.image_rate_multiplier : pricing.rate_multiplier
-  return imagePricingTiers.map(({ key, label }) => ({
-    label,
-    value: previewPrice(pricing[key], getDefaultImagePreviewPrice(props.platform, key), rate,
-      t('admin.groups.imagePricing.notConfigured'))
-  }))
+  return imagePricingTiers.flatMap(({ key, label, optional }) => {
+    const value = previewPrice(
+      pricing[key], getDefaultImagePreviewPrice(props.platform, key), rate,
+      optional ? null : t('admin.groups.imagePricing.notConfigured')
+    )
+    return value === null ? [] : [{ label, value }]
+  })
 })
 
 const videoPreview = computed(() => {

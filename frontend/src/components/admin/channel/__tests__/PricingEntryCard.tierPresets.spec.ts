@@ -8,12 +8,38 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
 
-describe('service tier presets', () => {
-  const makeEntry = (models: string[]): PricingFormEntry => ({
-    models, billing_mode: 'token', input_price: null, output_price: null,
-    cache_read_price: null, cache_write_price: null, intervals: [],
-    time_pricing: { timezone: 'Asia/Shanghai', weekdays_only: false, periods: [] },
+const makeEntry = (models: string[]): PricingFormEntry => ({
+  models, billing_mode: 'token', input_price: null, output_price: null,
+  cache_read_price: null, cache_write_price: null, intervals: [],
+  image_input_price: null, image_output_price: null, per_request_price: null,
+  time_pricing: { timezone: 'Asia/Shanghai', weekdays_only: false, periods: [] },
+})
+
+describe('image tier presets', () => {
+  it.each([
+    [['1K', '2K', '4K'], '8K'],
+    [['1K', '2K', '4K', 'hd'], '8K'],
+    [['1K', '2K', '4K', '8K'], 'HD'],
+  ] as const)('adds a tier to %j and suggests %s', async (labels, nextTier) => {
+    const intervals = labels.map((tier_label, sort_order) => ({
+      tier_label, sort_order, min_tokens: 0, max_tokens: null,
+      input_price: null, output_price: null, cache_write_price: null, cache_read_price: null,
+      input_multiplier: null, output_multiplier: null, cache_write_multiplier: null, cache_read_multiplier: null,
+      per_request_price: 0.1,
+    }))
+    const entry: PricingFormEntry = { ...makeEntry([]), billing_mode: 'image', intervals }
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry } })
+    const addTier = wrapper.findAll('button').find(button => button.text() === '+ admin.channels.form.addTier')
+    expect(addTier).toBeDefined()
+    await addTier!.trigger('click')
+    const updated = wrapper.emitted('update')?.[0]?.[0] as PricingFormEntry
+    expect(updated.intervals.slice(0, -1)).toEqual(intervals)
+    expect(updated.intervals.at(-1)).toMatchObject({ tier_label: nextTier, sort_order: labels.length })
+    expect(entry.intervals).toHaveLength(labels.length)
   })
+})
+
+describe('service tier presets', () => {
   it.each(['gpt-6-luna', 'openai/gpt-6-luna-high'])('offers only Fast for %s', async (model) => {
     const entry = makeEntry([model])
     const wrapper = shallowMount(PricingEntryCard, { props: { entry, enableServiceTiers: true } })

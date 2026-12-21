@@ -1291,13 +1291,64 @@ describe("admin SettingsView payment visible method controls", () => {
       wrapper.unmount();
     });
 
-    it("retries the same security payload once after actual TOTP dialog verification", async () => {
+    it("keeps fresh security values when saving unrelated settings", async () => {
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse,
+        totp_encryption_key_configured: true,
+        session_binding_enabled: false,
+        step_up_enabled: false,
+      });
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "security");
+      await openTab(wrapper, "general");
+
+      // Simulate another administrator changing the switches after this page loaded.
+      let current = {
+        ...baseSettingsResponse,
+        totp_encryption_key_configured: true,
+        totp_enabled: true,
+        passkey_enabled: false,
+        session_binding_enabled: true,
+        step_up_enabled: true,
+      };
+      updateSettings.mockImplementation(async (payload) => {
+        current = { ...current, ...payload };
+        return current;
+      });
+      await wrapper.get('[data-testid="compact-home-toggle"]').setValue(true);
+      await submit(wrapper);
+
+      await openTab(wrapper, "security");
+      expect(wrapper.get<HTMLInputElement>('[data-testid="totp-toggle"]').element.checked).toBe(true);
+      expect(wrapper.get<HTMLInputElement>('[data-testid="passkey-toggle"]').element.checked).toBe(false);
+      expect(wrapper.get<HTMLInputElement>('[data-testid="step-up-toggle"]').element.checked).toBe(true);
+      await wrapper.get('[data-testid="email-verification-toggle"]').setValue(true);
+      await submit(wrapper);
+
+      expect(updateSettings.mock.calls).toEqual([
+        [{ compact_home_enabled: true }],
+        [{ email_verify_enabled: true }],
+      ]);
+      expect(getSettings).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
+    it("keeps the explicit step-up edit through TOTP verification without replaying the unchanged TOTP switch", async () => {
       verifyTotp.mockReset().mockResolvedValue(undefined);
-      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, step_up_enabled: true });
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse,
+        step_up_enabled: true,
+        totp_enabled: true,
+        totp_encryption_key_configured: true,
+      });
       updateSettings.mockRejectedValueOnce({ reason: "STEP_UP_REQUIRED" });
       const wrapper = mountView(document.body);
       await flushPromises();
       await openTab(wrapper, "security");
+      const totp = wrapper.get('[data-testid="totp-toggle"]');
+      await totp.setValue(false);
+      await totp.setValue(true);
       await wrapper.get('[data-testid="step-up-toggle"]').setValue(false);
       await submit(wrapper);
       expect(updateSettings).toHaveBeenCalledTimes(1);
@@ -1309,10 +1360,33 @@ describe("admin SettingsView payment visible method controls", () => {
       await flushPromises();
       expect(verifyTotp).toHaveBeenCalledTimes(1);
       expect(updateSettings).toHaveBeenCalledTimes(2);
-      expect(updateSettings.mock.calls[0][0].step_up_enabled).toBe(false);
-      expect(updateSettings.mock.calls[1][0]).toEqual(updateSettings.mock.calls[0][0]);
+      expect(updateSettings).toHaveBeenNthCalledWith(1, { step_up_enabled: false });
+      expect(updateSettings).toHaveBeenNthCalledWith(2, { step_up_enabled: false });
       expect(fetchPublicSettings).toHaveBeenCalledTimes(1);
       expect(showError).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("retries a TOTP switch edit after failure and omits it after success", async () => {
+      getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, totp_encryption_key_configured: true });
+      updateSettings.mockRejectedValueOnce(new Error("save failed"));
+      const wrapper = mountView();
+      await flushPromises();
+      await openTab(wrapper, "security");
+
+      const totp = wrapper.get<HTMLInputElement>('[data-testid="totp-toggle"]');
+      await totp.setValue(true);
+      await submit(wrapper);
+      expect(totp.element.checked).toBe(true);
+      await submit(wrapper);
+      await wrapper.get('[data-testid="email-verification-toggle"]').setValue(true);
+      await submit(wrapper);
+
+      expect(updateSettings.mock.calls).toEqual([
+        [{ totp_enabled: true }],
+        [{ totp_enabled: true }],
+        [{ email_verify_enabled: true }],
+      ]);
       wrapper.unmount();
     });
 
@@ -1424,6 +1498,9 @@ describe("admin SettingsView payment visible method controls", () => {
       await search.get("button").trigger("click");
       await flushPromises();
       expect(listProxies).toHaveBeenCalledTimes(1);
+      const provider = search.get("select");
+      expect(provider.get('option[value="searchapi"]').text()).toBe("SearchApi");
+      await provider.setValue("searchapi");
       const limit = search.get('input[type="number"]');
       await wrapper.get('[data-testid="grok-cross-client-model-map-toggle"]').setValue(true);
       await limit.setValue("-1");
@@ -1444,7 +1521,7 @@ describe("admin SettingsView payment visible method controls", () => {
       expect(showSuccess).not.toHaveBeenCalled();
       expect(updateSettings).toHaveBeenLastCalledWith({ grok_cross_client_model_map_enabled: true });
       expect(updateWebSearchEmulationConfig).toHaveBeenCalledWith({
-        enabled: true, providers: [expect.objectContaining({ quota_limit: 18 })],
+        enabled: true, providers: [expect.objectContaining({ type: "searchapi", quota_limit: 18 })],
       });
       await submit(wrapper);
       expect(showSuccess).toHaveBeenCalledTimes(1);

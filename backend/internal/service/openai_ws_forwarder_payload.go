@@ -665,6 +665,14 @@ func openAIWSReplayItemsHavePrefix(items, prefix []json.RawMessage, allowTermina
 		if bytes.Equal(bytes.TrimSpace(prefix[idx]), bytes.TrimSpace(items[idx])) {
 			continue
 		}
+		// No valid JSON object/array can normalize to a scalar, or vice
+		// versa. The same holds for our invalid-JSON fallback (trim only).
+		// Avoid decoding a large replayed message just to compare it with
+		// a new string input on the next turn.
+		prev, cur := bytes.TrimSpace(prefix[idx]), bytes.TrimSpace(items[idx])
+		if len(prev) > 0 && len(cur) > 0 && prev[0] != cur[0] && (prev[0] == '{' || prev[0] == '[' || cur[0] == '{' || cur[0] == '[') {
+			return false
+		}
 		if allowTerminalEnrichment && openAIWSReplayOnlyTerminalFieldDiffers(prefix[idx], items[idx]) {
 			continue
 		}
