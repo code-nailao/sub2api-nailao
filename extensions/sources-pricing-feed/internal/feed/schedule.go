@@ -169,11 +169,15 @@ func scheduleQuoteTime(c Config, source *plazaResponse, fetchedAt, now time.Time
 	}
 	wanted := make(map[int64]map[string]bool, len(c.Quotes))
 	for _, q := range c.Quotes {
-		models := make(map[string]bool, len(q.Models))
+		// Public names may select different models from the same source group.
+		models := wanted[q.GroupID]
+		if models == nil {
+			models = make(map[string]bool, len(q.Models))
+			wanted[q.GroupID] = models
+		}
 		for _, name := range q.Models {
 			models[name] = true
 		}
-		wanted[q.GroupID] = models
 	}
 	for _, g := range source.Data.Groups {
 		for _, m := range g.Models {

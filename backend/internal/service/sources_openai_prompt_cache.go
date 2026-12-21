@@ -119,3 +119,16 @@ func hasOpenAISystemCacheBreakpoint(item map[string]any) bool {
 	}
 	return false
 }
+
+// Never silently prewarm or charge a different prefix. Legacy markers without
+// an explicit mode, a TTL or request-level options still follow upstream.
+func hasProtectedCacheBoundaries(body []byte) bool {
+	return parseRawJSONView(body).Get("prompt_cache_options").IsObject() ||
+		declaredResponsesCapabilities(body)&capCacheBreakpoint != 0
+}
+
+func explicitBreakpointMap(value any) bool {
+	marker, _ := value.(map[string]any)
+	_, ttl := marker["ttl"]
+	return marker["mode"] == "explicit" || ttl
+}

@@ -988,9 +988,9 @@
         </div>
       </div>
 
-      <!-- OpenAI Codex server-side video_read bridge policy (direct OAuth only) -->
+      <!-- OpenAI Codex server-side video_read bridge policy (direct OAuth tri-state / API key explicit opt-in) -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'oauth' && !isSparkShadow"
+        v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'apikey') && !isSparkShadow"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="overflow-hidden rounded-lg border border-default bg-muted shadow-sm">
@@ -1009,12 +1009,19 @@
                 </span>
               </div>
               <p class="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">
-                {{ t('admin.accounts.openai.codexVideoReadBridgeDesc') }}
+                {{
+                  account?.type === 'apikey'
+                    ? t('admin.accounts.openai.codexVideoReadBridgeApiKeyDesc')
+                    : t('admin.accounts.openai.codexVideoReadBridgeDesc')
+                }}
               </p>
             </div>
           </div>
           <div class="border-t border-default bg-default p-2">
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div
+              class="grid grid-cols-1 gap-2"
+              :class="account?.type === 'apikey' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'"
+            >
               <button
                 v-for="option in codexVideoReadBridgeOptions"
                 :key="option.value"
@@ -2756,29 +2763,39 @@ const codexVideoReadBridgeOptions = computed<Array<{
   description: string
   selectedCardClass: string
   selectedDotClass: string
-}>>(() => [
-  {
-    value: 'inherit',
-    label: t('admin.accounts.openai.codexVideoReadBridgeInherit'),
-    description: t('admin.accounts.openai.codexVideoReadBridgeInheritDesc'),
-    selectedCardClass: 'border-primary-500 bg-primary-500/10 text-highlighted shadow-sm ring-1 ring-primary-500/20',
-    selectedDotClass: 'border-primary-500 bg-primary-500 text-white'
-  },
-  {
-    value: 'enabled',
+}>>(() => {
+  const isAPIKey = props.account?.type === 'apikey'
+  const enabled = {
+    value: 'enabled' as const,
     label: t('admin.accounts.openai.codexVideoReadBridgeEnabled'),
-    description: t('admin.accounts.openai.codexVideoReadBridgeEnabledDesc'),
+    description: t(isAPIKey
+      ? 'admin.accounts.openai.codexVideoReadBridgeApiKeyEnabledDesc'
+      : 'admin.accounts.openai.codexVideoReadBridgeEnabledDesc'),
     selectedCardClass: 'border-emerald-300 bg-emerald-50 text-emerald-900 shadow-sm ring-1 ring-emerald-200 dark:border-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-100 dark:ring-emerald-800',
     selectedDotClass: 'border-emerald-500 bg-emerald-500 text-white'
-  },
-  {
-    value: 'disabled',
+  }
+  const disabled = {
+    value: 'disabled' as const,
     label: t('admin.accounts.openai.codexVideoReadBridgeDisabled'),
-    description: t('admin.accounts.openai.codexVideoReadBridgeDisabledDesc'),
+    description: t(isAPIKey
+      ? 'admin.accounts.openai.codexVideoReadBridgeApiKeyDisabledDesc'
+      : 'admin.accounts.openai.codexVideoReadBridgeDisabledDesc'),
     selectedCardClass: 'border-amber-300 bg-amber-50 text-amber-900 shadow-sm ring-1 ring-amber-200 dark:border-amber-700 dark:bg-amber-900/25 dark:text-amber-100 dark:ring-amber-800',
     selectedDotClass: 'border-amber-500 bg-amber-500 text-white'
   }
-])
+  if (isAPIKey) return [disabled, enabled]
+  return [
+    {
+      value: 'inherit',
+      label: t('admin.accounts.openai.codexVideoReadBridgeInherit'),
+      description: t('admin.accounts.openai.codexVideoReadBridgeInheritDesc'),
+      selectedCardClass: 'border-primary-500 bg-primary-500/10 text-highlighted shadow-sm ring-1 ring-primary-500/20',
+      selectedDotClass: 'border-primary-500 bg-primary-500 text-white'
+    },
+    enabled,
+    disabled
+  ]
+})
 const codexVideoReadBridgeBadgeLabel = computed(() => {
   switch (codexVideoReadBridgeMode.value) {
     case 'enabled':
@@ -3167,20 +3184,28 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     } else if (codexImageGenerationBridgeValue === false) {
       codexImageToolMode.value = 'disabled'
     }
-    if (newAccount.type === 'oauth') {
+    if (newAccount.type === 'oauth' || newAccount.type === 'apikey') {
       const nestedOpenAIExtra =
         extra?.openai && typeof extra.openai === 'object' && !Array.isArray(extra.openai)
           ? (extra.openai as Record<string, unknown>)
           : undefined
+      const hasExplicitTopLevelNull =
+        extra !== undefined &&
+        Object.prototype.hasOwnProperty.call(extra, 'codex_video_read_bridge') &&
+        extra.codex_video_read_bridge === null
       const codexVideoReadBridgeValue =
         typeof extra?.codex_video_read_bridge === 'boolean'
           ? extra.codex_video_read_bridge
-          : typeof extra?.codex_video_read_bridge_enabled === 'boolean'
-            ? extra.codex_video_read_bridge_enabled
-            : typeof nestedOpenAIExtra?.codex_video_read_bridge === 'boolean'
-              ? nestedOpenAIExtra.codex_video_read_bridge
-              : nestedOpenAIExtra?.codex_video_read_bridge_enabled
-      if (codexVideoReadBridgeValue === true) {
+          : hasExplicitTopLevelNull
+            ? undefined
+            : typeof extra?.codex_video_read_bridge_enabled === 'boolean'
+              ? extra.codex_video_read_bridge_enabled
+              : typeof nestedOpenAIExtra?.codex_video_read_bridge === 'boolean'
+                ? nestedOpenAIExtra.codex_video_read_bridge
+                : nestedOpenAIExtra?.codex_video_read_bridge_enabled
+      if (newAccount.type === 'apikey') {
+        codexVideoReadBridgeMode.value = codexVideoReadBridgeValue === true ? 'enabled' : 'disabled'
+      } else if (codexVideoReadBridgeValue === true) {
         codexVideoReadBridgeMode.value = 'enabled'
       } else if (codexVideoReadBridgeValue === false) {
         codexVideoReadBridgeMode.value = 'disabled'
@@ -3397,7 +3422,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     // Load model mappings and detect mode
     loadModelRestrictionFromMapping(credentials.model_mapping as Record<string, unknown> | undefined)
     if (
-      newAccount.platform === 'ollama_cloud' &&
+      (newAccount.platform === 'ollama_cloud' || newAccount.platform === 'typesafe') &&
       allowedModels.value.length === 0 &&
       modelMappings.value.length === 0 &&
       Array.isArray((newAccount.extra as Record<string, unknown> | undefined)?.allowed_models)
@@ -4401,7 +4426,7 @@ const handleSubmit = async () => {
           delete newExtra.codex_image_generation_explicit_tool_policy
       }
 
-      if (props.account.type === 'oauth' && !isSparkShadow.value) {
+      if ((props.account.type === 'oauth' || props.account.type === 'apikey') && !isSparkShadow.value) {
         delete newExtra.codex_video_read_bridge_enabled
         if (newExtra.openai && typeof newExtra.openai === 'object' && !Array.isArray(newExtra.openai)) {
           const openaiExtra = { ...(newExtra.openai as Record<string, unknown>) }
@@ -4413,15 +4438,12 @@ const handleSubmit = async () => {
             delete newExtra.openai
           }
         }
-        switch (codexVideoReadBridgeMode.value) {
-          case 'enabled':
-            newExtra.codex_video_read_bridge = true
-            break
-          case 'disabled':
-            newExtra.codex_video_read_bridge = false
-            break
-          default:
-            delete newExtra.codex_video_read_bridge
+        if (codexVideoReadBridgeMode.value === 'enabled') {
+          newExtra.codex_video_read_bridge = true
+        } else if (props.account.type === 'oauth' && codexVideoReadBridgeMode.value === 'disabled') {
+          newExtra.codex_video_read_bridge = false
+        } else {
+          delete newExtra.codex_video_read_bridge
         }
       }
 
@@ -4475,7 +4497,10 @@ const handleSubmit = async () => {
         delete newExtra.upstream_billing_probe_enabled
         delete newExtra.upstream_billing_rate_sync_enabled
         delete newExtra.upstream_billing_group_sync_enabled
-        if (props.account.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabled.value) {
+        if (
+          (props.account.platform === 'ollama_cloud' || props.account.platform === 'typesafe') &&
+          !isOpenAIModelRestrictionDisabled.value
+        ) {
           // 编辑弹窗统一通过 credentials.model_mapping 维护模型限制；清理历史 extra.allowed_models，
           // 防止清空模型保存后被旧 extra.allowed_models 静默复活或绕过空清单拒绝。
           delete newExtra.allowed_models

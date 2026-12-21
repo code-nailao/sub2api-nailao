@@ -465,12 +465,25 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			}
 		}
 
+		if err := stopNativeAnthropicHostedToolTimeout(c, resp.StatusCode, wireBody, APIProtocolAnthropic); err != nil {
+			_ = resp.Body.Close()
+			return nil, err
+		}
+		if resp.StatusCode == http.StatusForbidden && s.isClaudeSafeguardHTTPResponse(resp, account, reqModel) {
+			defer func() { _ = resp.Body.Close() }()
+			return s.handleErrorResponse(ctx, resp, c, account, reqModel)
+		}
+
 		// 优先检测thinking block签名错误（400）并重试一次
 		if resp.StatusCode == 400 {
 			respBody, readErr := s.readUpstreamErrorBody(resp)
 			if readErr == nil {
 				_ = resp.Body.Close()
 
+				if isClaudeSafeguardForAccount(account, resp.StatusCode, respBody, reqModel) {
+					resp.Body = io.NopCloser(bytes.NewReader(respBody))
+					break
+				}
 				if s.shouldRectifySignatureError(ctx, account, respBody, reqModel) {
 					appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 						ProxyID:            opsUpstreamProxyID(account),
@@ -520,9 +533,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 					if buildErr == nil {
 						retryResp, retryErr := s.httpUpstream.DoWithTLS(retryReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
 						if retryErr == nil {
+							lastWireBody = retryWireBody
 							if retryResp.StatusCode < 400 {
 								// 重试请求被上游接受后同步 ParsedRequest，保证 usage/日志看到真实请求体。
-								lastWireBody = retryWireBody
 								if err := replaceBody(retryWireBody); err != nil {
 									_ = retryResp.Body.Close()
 									return nil, err
@@ -534,7 +547,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 
 							retryRespBody, retryReadErr := s.readUpstreamErrorBody(retryResp)
 							_ = retryResp.Body.Close()
-							if retryReadErr == nil && retryResp.StatusCode == 400 && s.isSignatureErrorPattern(ctx, account, retryRespBody) {
+							if retryReadErr == nil && retryResp.StatusCode == http.StatusBadRequest &&
+								!isClaudeSafeguardForAccount(account, retryResp.StatusCode, retryRespBody, reqModel) &&
+								s.isSignatureErrorPattern(ctx, account, retryRespBody) {
 								appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 									ProxyID:            opsUpstreamProxyID(account),
 									ProxyName:          opsUpstreamProxyName(account),
@@ -563,9 +578,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 									if buildErr2 == nil {
 										retryResp2, retryErr2 := s.httpUpstream.DoWithTLS(retryReq2, proxyURL, account.ID, account.Concurrency, tlsProfile)
 										if retryErr2 == nil {
+											lastWireBody = retryWireBody2
 											if retryResp2.StatusCode < 400 {
 												// 二阶段工具块降级成功时也必须更新当前 body。
-												lastWireBody = retryWireBody2
 												if err := replaceBody(retryWireBody2); err != nil {
 													_ = retryResp2.Body.Close()
 													return nil, err
@@ -646,9 +661,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 						if buildErr == nil {
 							budgetRetryResp, retryErr := s.httpUpstream.DoWithTLS(budgetRetryReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
 							if retryErr == nil {
+								lastWireBody = budgetWireBody
 								if budgetRetryResp.StatusCode < 400 {
 									// budget 修正请求成功后，ParsedRequest 也要描述被接受的修正版。
-									lastWireBody = budgetWireBody
 									if err := replaceBody(budgetWireBody); err != nil {
 										_ = budgetRetryResp.Body.Close()
 										return nil, err
@@ -733,6 +748,16 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, errors.New("upstream request failed: empty response")
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	// A signature or budget correction is itself an upstream attempt.
+	if err := stopNativeAnthropicHostedToolTimeout(c, resp.StatusCode, lastWireBody, APIProtocolAnthropic); err != nil {
+		return nil, err
+	}
+	// Corrections can also return a safeguard refusal.
+	if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden) &&
+		s.isClaudeSafeguardHTTPResponse(resp, account, reqModel) {
+		return s.handleErrorResponse(ctx, resp, c, account, reqModel)
+	}
 
 	// 处理重试耗尽的情况
 	if resp.StatusCode >= 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
@@ -883,9 +908,30 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if reqStream {
 		writerSizeBeforeStream := c.Writer.Size()
 		streamResult, err := s.handleStreamingResponse(ctx, resp, c, account, startTime, originalModel, reqModel, shouldMimicClaudeCode)
+		if streamResult != nil && streamResult.usage != nil {
+			u := streamResult.usage
+			UpdateOpsCyberPolicyUsage(c, u.InputTokens+u.CacheCreationInputTokens+u.CacheReadInputTokens, u.OutputTokens)
+		}
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
+				if MarkClaudeSafeguardErrorForAccount(c, account, http.StatusOK, streamEventBytes(sseErr.RawData), sseErr.ObservedUsage, reqModel) {
+					mark := GetOpsCyberPolicy(c)
+					msg := ""
+					if mark != nil {
+						msg = mark.Message
+					}
+					if msg == "" {
+						msg = "Request blocked by upstream safeguards"
+					}
+					setOpsUpstreamError(c, http.StatusBadRequest, msg, truncateString(sseErr.RawData, 2048))
+					if streamResult == nil || !streamResult.clientDisconnect {
+						MarkResponseCommitted(c)
+						writeGatewayErrorResponse(c, http.StatusBadRequest, "invalid_request_error", msg)
+					}
+					partial := partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err)
+					return partial, fmt.Errorf("claude safeguard: %s", msg)
+				}
 				return nil, s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, reqModel, c.Writer.Size() != writerSizeBeforeStream)
 			}
 			// 流中断（缺失 terminal 事件、读错误、数据间隔超时等）时保留已观测到的
