@@ -1,0 +1,50 @@
+import type { LocationQuery } from 'vue-router'
+import type { AdminUsageQueryParams } from '@/api/admin/usage'
+import { diagnosticRequestId } from '@/features/sources/diagnostics/requestId'
+
+const lookupKeys = ['request_lookup', 'usage_log_id', 'request_id'] as const
+type LookupParams = Pick<AdminUsageQueryParams, 'request_lookup' | 'usage_log_id'>
+type LookupRoute =
+  | { mode: 'browse' }
+  | { mode: 'invalid'; message: 'invalidRequestId' | 'invalidUsageLogId' }
+  | { mode: 'lookup'; params: LookupParams }
+
+export function usageRequestLookupId(value: unknown): string {
+  const id = diagnosticRequestId(value)
+  return id === 'client:' || id === 'local:' ? '' : id
+}
+
+function isUsageLogId(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^[0-9]{1,19}$/.test(value)) return false
+  const id = BigInt(value)
+  return id > 0n && id <= 9223372036854775807n
+}
+
+export function readUsageLookup(query: LocationQuery): LookupRoute {
+  const { request_lookup, request_id, usage_log_id } = query
+  const requestLookup = usageRequestLookupId(request_lookup)
+  const legacyRequestId = usageRequestLookupId(request_id)
+  if ((request_lookup !== undefined && !requestLookup) || (request_id !== undefined && !legacyRequestId)) {
+    return { mode: 'invalid', message: 'invalidRequestId' }
+  }
+  if (usage_log_id !== undefined && !isUsageLogId(usage_log_id)) {
+    return { mode: 'invalid', message: 'invalidUsageLogId' }
+  }
+
+  const params: LookupParams = {}
+  const id = requestLookup || legacyRequestId
+  if (id) params.request_lookup = id
+  if (usage_log_id !== undefined) params.usage_log_id = usage_log_id
+  return id || usage_log_id !== undefined ? { mode: 'lookup', params } : { mode: 'browse' }
+}
+
+export function withoutUsageLookup(query: LocationQuery): LocationQuery {
+  const rest = { ...query }
+  for (const key of lookupKeys) delete rest[key]
+  return rest
+}
+
+export function usageDiagnosticsLink(value?: string) {
+  const id = diagnosticRequestId(value)
+  return { path: '/admin/connections', query: id ? { request_id: id } : {} }
+}

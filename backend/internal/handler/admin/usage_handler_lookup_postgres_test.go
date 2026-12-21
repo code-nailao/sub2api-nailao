@@ -1,0 +1,142 @@
+//go:build integration
+
+package admin
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/repository"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestAdminUsageLookupPostgres(t *testing.T) {
+	db := adminDepositPostgres(t)
+	ctx := t.Context()
+	insert := func(query string, args ...any) int64 {
+		t.Helper()
+		var id int64
+		require.NoError(t, db.QueryRowContext(ctx, query, args...).Scan(&id))
+		return id
+	}
+	userID := insert(`INSERT INTO users (email, password_hash) VALUES ('usage-lookup@example.invalid', '') RETURNING id`)
+	accountID := insert(`INSERT INTO accounts (name, platform, type) VALUES ('fixture', 'fixture', 'fixture') RETURNING id`)
+	key1 := insert(`INSERT INTO api_keys (user_id, key, name) VALUES ($1, 'fixture-one', 'fixture') RETURNING id`, userID)
+	key2 := insert(`INSERT INTO api_keys (user_id, key, name) VALUES ($1, 'fixture-two', 'fixture') RETURNING id`, userID)
+	insertLog := func(keyID int64, requestID string, upstreamID any, requestedModel string, at time.Time) int64 {
+		t.Helper()
+		return insert(`INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, request_id, upstream_request_id, model, requested_model, created_at)
+			VALUES ($1, $2, $3, $4, $5, 'fixture-wire-model', $6, $7) RETURNING id`,
+			userID, keyID, accountID, requestID, upstreamID, requestedModel, at)
+	}
+	start := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	overlap := insertLog(key1, "fixture-id", "fixture-id", "c-requested", start)
+	client1 := insertLog(key1, "client:fixture-id", nil, "a-requested", start)
+	client2 := insertLog(key2, "client:fixture-id", nil, "b-requested", start)
+	local := insertLog(key1, "local:fixture-id", nil, "a-requested", start.AddDate(0, 0, 1))
+	upstreamOnly := insertLog(key1, "fixture@invalid", "fixture-id", "z-requested", start.AddDate(0, 0, -1))
+	qualifiedUpstream := insertLog(key1, "fixture-other", "client:fixture-id", "a-requested", start.AddDate(0, 0, -2))
+	hiddenUpstream := insertLog(key1, "fixture-hidden", "secret-fixture-rejected", "a-requested", start)
+	insertLog(key1, "fixture-id-suffix", "prefix-fixture-id", "a-requested", start)
+	insertLog(key1, "Fixture-id", "FIXTURE-ID", "a-requested", start)
+	longUpstream := strings.Repeat("u", 128)
+	longUpstreamRow := insertLog(key1, "fixture-long", longUpstream, "a-requested", start)
+
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	usageService := service.NewUsageService(repository.NewUsageLogRepository(client, db), nil, nil, nil)
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	var resolutions []string
+	router.GET("/api/v1/admin/usage", NewUsageHandler(usageService, nil, nil, nil).ListWithDiagnostics(func(ctx context.Context, term string) (int64, error) {
+		resolutions = append(resolutions, term)
+		if term == "gateway-match" {
+			return client1, nil
+		}
+		if term == "gateway-unavailable" {
+			return 0, context.DeadlineExceeded
+		}
+		return 0, nil
+	}))
+
+	type page struct {
+		Items []struct {
+			ID                int64   `json:"id"`
+			RequestID         string  `json:"request_id"`
+			UpstreamRequestID *string `json:"upstream_request_id"`
+		} `json:"items"`
+		Total int64 `json:"total"`
+		Pages int   `json:"pages"`
+	}
+	list := func(query string, want ...int64) page {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage?"+query, nil))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var envelope struct{ Data page }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &envelope))
+		got := envelope.Data
+		require.NotNil(t, got.Items)
+		require.Len(t, got.Items, len(want))
+		for i, id := range want {
+			require.Equal(t, id, got.Items[i].ID)
+		}
+		return got
+	}
+
+	lookup := fmt.Sprintf("request_lookup=fixture-id&page_size=2&exact_total=true&account_id=%d", accountID)
+	first := list(lookup+"&page=1", local, client2)
+	require.Equal(t, int64(3), first.Total)
+	require.Equal(t, 2, first.Pages)
+	second := list(lookup+"&page=2", client1, overlap)
+	require.Equal(t, int64(5), second.Total)
+	third := list(lookup+"&page=3", upstreamOnly)
+	require.Equal(t, int64(5), third.Total)
+	require.Equal(t, 3, third.Pages)
+	require.Empty(t, third.Items[0].RequestID)
+	require.Equal(t, new("fixture-id"), third.Items[0].UpstreamRequestID)
+	list(lookup + "&page=4")
+
+	list("request_lookup=fixture-id&sort_by=model&sort_order=asc", client1, local, client2, overlap, upstreamOnly)
+	list("request_lookup=fixture-id&model=a-requested&start_date=2025-01-02&end_date=2025-01-02&timezone=UTC", client1)
+	list(fmt.Sprintf("request_lookup=fixture-id&api_key_id=%d", key2), client2)
+	list("request_lookup=client%3Afixture-id", client2, client1, qualifiedUpstream)
+	list("request_lookup=local%3Afixture-id", local)
+	list("request_lookup="+longUpstream, longUpstreamRow)
+	require.Zero(t, list("request_lookup=fixture-missing").Total)
+	list("request_id=fixture-id", overlap)
+
+	rowLookup := fmt.Sprintf("usage_log_id=%d", client1)
+	require.Equal(t, int64(1), list(rowLookup, client1).Total)
+	require.Equal(t, int64(1), list(rowLookup+"&page=2").Total)
+	list(rowLookup+"&request_lookup=fixture-id", client1)
+	require.Zero(t, list(rowLookup+"&request_lookup=local%3Afixture-id").Total)
+	require.Zero(t, list(rowLookup+"&request_id=fixture-id").Total)
+	require.Zero(t, list(rowLookup+"&start_date=2025-01-03&timezone=UTC").Total)
+
+	byID := list(fmt.Sprintf("usage_log_id=%d", hiddenUpstream), hiddenUpstream)
+	require.Equal(t, "fixture-hidden", byID.Items[0].RequestID)
+	require.Nil(t, byID.Items[0].UpstreamRequestID)
+	require.Equal(t, []string{"fixture-missing"}, resolutions)
+	list("request_lookup=gateway-match", client1)
+	list(fmt.Sprintf("request_lookup=gateway-match&api_key_id=%d", key2))
+	list("request_lookup=gateway-match&start_date=2025-01-03&timezone=UTC")
+	list("request_lookup=gateway-match&page=2")
+	list("request_lookup=gateway-match&" + rowLookup)
+	require.Len(t, resolutions, 4)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage?request_lookup=gateway-unavailable", nil))
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.NotContains(t, rec.Body.String(), context.DeadlineExceeded.Error())
+}

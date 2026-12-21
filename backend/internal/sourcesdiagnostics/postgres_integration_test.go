@@ -46,7 +46,7 @@ func temporaryDB(t *testing.T) *sql.DB {
 	db, err := sql.Open("postgres", "host="+root+" dbname=postgres user=diagnostics_test sslmode=disable statement_timeout=5000")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql",
+	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql", "027_usage_billing_consistency.sql",
 		"033_ops_monitoring_vnext.sql", "034_ops_upstream_error_events.sql", "232_add_usage_log_upstream_request_id.sql",
 		"292_sources_request_timings.sql", "292_sources_request_timings.sql",
 		"300_sources_timing_collection.sql", "300_sources_timing_collection.sql"} {
@@ -57,6 +57,7 @@ func temporaryDB(t *testing.T) *sql.DB {
 	}
 	// The remaining parts of the pricing migration concern unrelated tables.
 	_, err = db.Exec(`ALTER TABLE usage_logs ADD COLUMN billing_snapshot JSONB;
+ CREATE INDEX idx_usage_logs_group_created_at_not_null ON usage_logs (group_id,created_at) WHERE group_id IS NOT NULL;
  INSERT INTO users(email,password_hash) VALUES ('fixture','');
  INSERT INTO api_keys(user_id,key,name) VALUES(1,'fixture','fixture');
  INSERT INTO accounts(name,platform,type) VALUES('fixture','fixture','fixture');
@@ -80,17 +81,27 @@ func temporaryDB(t *testing.T) *sql.DB {
 	return db
 }
 
+var detailUsageFields = []string{
+	"usage_log_id", "user_id", "user_email", "username", "cache_read_tokens", "cache_creation_tokens",
+}
+
 func get[T any](t *testing.T, g http.Handler, suffix string) T {
 	t.Helper()
 	w := request(g, "GET", path+suffix)
 	require.Equal(t, http.StatusOK, w.Code, suffix)
-	for _, blocked := range []string{"PRIVATE", "api_key_id", "user_id", "request_headers", "request_body", "error_message", "reported_headers", "upstream_errors"} {
-		require.NotContains(t, w.Body.String(), blocked)
+	body := w.Body.String()
+	for _, blocked := range []string{"PRIVATE", "api_key_id", "password_hash", "credentials", "request_headers", "request_body", "error_message", "reported_headers", "upstream_errors"} {
+		require.NotContains(t, body, blocked)
 	}
 	var env struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 		Data    T      `json:"data"`
+	}
+	if _, isDetail := any(env.Data).(detail); !isDetail {
+		for _, field := range detailUsageFields {
+			require.NotContains(t, body, `"`+field+`":`)
+		}
 	}
 	decoder := json.NewDecoder(w.Body)
 	decoder.DisallowUnknownFields()
@@ -138,6 +149,9 @@ func TestDiagnosticPostgres(t *testing.T) {
 		require.Equal(t, "balance", *v.Billing)
 		require.True(t, v.HasError)
 		require.Equal(t, timing.Completed, v.Outcome)
+		require.Equal(t, new("fixture"), v.AccountName)
+		require.Nil(t, v.GroupID)
+		require.Nil(t, v.GroupName)
 		require.True(t, *v.Zero)
 		require.Zero(t, *v.Token)
 		require.Nil(t, v.Visible)
@@ -160,6 +174,13 @@ func TestDiagnosticPostgres(t *testing.T) {
 	require.NotContains(t, observed, "first_visible")
 	require.Equal(t, "gateway-id", *d.RequestID)
 	require.Equal(t, "client:shared", *d.UsageID)
+	require.Equal(t, new("1"), d.UsageLogID)
+	require.Equal(t, new(int64(1)), d.UserID)
+	require.Equal(t, new("fixture"), d.UserEmail)
+	require.Nil(t, d.Username)
+	require.Equal(t, new("fixture"), d.AccountName)
+	require.Equal(t, new(int64(0)), d.CacheReadTokens)
+	require.Equal(t, new(int64(0)), d.CacheCreationTokens)
 	require.Equal(t, "previous-id", *d.Attempts[0].UpstreamID)
 	require.Equal(t, "final-id", *d.Attempts[1].UpstreamID)
 	require.Equal(t, 2, *d.Count)
@@ -207,6 +228,249 @@ func TestDiagnosticPostgres(t *testing.T) {
 	require.Equal(t, 3, count)
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM ops_error_logs").Scan(&count))
 	require.Equal(t, 3, count)
+}
+
+func TestDetailUsageContextPostgres(t *testing.T) {
+	db := temporaryDB(t)
+	h := New(db)
+	defer h.Stop()
+	g := router(h, domain.RoleAdmin)
+	// The second usage row records a different user from the Key owner.
+	_, err := db.Exec(`
+    UPDATE users SET email='owner@example.invalid', username='Fixture Owner', password_hash='PRIVATE' WHERE id=1;
+    INSERT INTO users (id,email,username,password_hash)
+        VALUES (2,'other@example.invalid','Fixture Other','PRIVATE');
+    INSERT INTO api_keys (id,user_id,key,name)
+        VALUES (2,1,'PRIVATE-SECOND-KEY','fixture'), (3,2,'PRIVATE-THIRD-KEY','fixture');
+    UPDATE accounts SET name='Fixture Account', credentials='{"key":"PRIVATE"}' WHERE id=1;
+    UPDATE usage_logs SET id=9007199254740993, cache_read_tokens=7, created_at=now() WHERE id=1;
+    INSERT INTO usage_logs (user_id,api_key_id,account_id,request_id,upstream_request_id,model,cache_creation_tokens)
+        VALUES (2,2,1,'client:shared','final-id','model-second',11);
+    INSERT INTO sources_request_timings (api_key_id,account_id,request_id,client_request_id,upstream_request_id,stream,outcome,attempt_count)
+        VALUES (1,1,'gateway-id','shared','final-id',true,'completed',1),
+               (2,1,'second-request','shared','final-id',true,'completed',1),
+               (3,1,'unmatched-request','shared','final-id',true,'completed',1),
+               (1,1,'shared',NULL,'final-id',true,'completed',1)`)
+	require.NoError(t, err)
+
+	for _, suffix := range []string{"/t1", "/e1", "/u9007199254740993"} {
+		d := get[detail](t, g, suffix)
+		require.Equal(t, new("9007199254740993"), d.UsageLogID)
+		require.Equal(t, new(int64(1)), d.UserID)
+		require.Equal(t, new("owner@example.invalid"), d.UserEmail)
+		require.Equal(t, new("Fixture Owner"), d.Username)
+		require.Equal(t, new("Fixture Account"), d.AccountName)
+		require.Equal(t, new(int64(7)), d.CacheReadTokens)
+		require.Equal(t, new(int64(0)), d.CacheCreationTokens)
+		require.Equal(t, new(int64(1)), d.Account)
+		require.Equal(t, new("model-a"), d.Model)
+		require.Equal(t, new(int64(10)), d.Input)
+		require.Equal(t, new(int64(0)), d.Output)
+		require.Equal(t, new("client:shared"), d.UsageID)
+	}
+	other := get[detail](t, g, "/t2")
+	require.Equal(t, new("4"), other.UsageLogID)
+	require.Equal(t, new(int64(2)), other.UserID)
+	require.Equal(t, new("other@example.invalid"), other.UserEmail)
+	require.Equal(t, new("Fixture Other"), other.Username)
+	require.Equal(t, new(int64(0)), other.CacheReadTokens)
+	require.Equal(t, new(int64(11)), other.CacheCreationTokens)
+	require.Len(t, get[page](t, g, "?request_id=client:shared").Items, 3)
+
+	requireNullContext := func(suffix string) {
+		t.Helper()
+		w := request(g, http.MethodGet, path+suffix)
+		require.Equal(t, http.StatusOK, w.Code, suffix)
+		var response struct {
+			Data map[string]json.RawMessage `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+		for _, field := range detailUsageFields {
+			require.Equal(t, "null", string(response.Data[field]), "%s %s", suffix, field)
+		}
+	}
+	requireNullContext("/t3") // Same client ID and upstream ID on another Key.
+	requireNullContext("/t4") // Same text in the local and client ID namespaces.
+	require.Equal(t, new("Fixture Account"), get[detail](t, g, "/t3").AccountName)
+
+	_, err = db.Exec(`
+    UPDATE accounts SET deleted_at=now() WHERE id=1;
+    UPDATE users SET deleted_at=now() WHERE id=1;
+    DELETE FROM usage_logs WHERE id=4;
+    `)
+	require.NoError(t, err)
+	historical := get[detail](t, g, "/t1")
+	require.Equal(t, new("Fixture Account"), historical.AccountName)
+	require.Equal(t, new("9007199254740993"), historical.UsageLogID)
+	require.Equal(t, new("owner@example.invalid"), historical.UserEmail)
+	requireNullContext("/t2")
+
+	_, err = db.Exec(`
+    INSERT INTO sources_request_timings (api_key_id,account_id,request_id,client_request_id,stream,outcome,attempt_count)
+        VALUES (1,1,'duplicate-request','shared',true,'completed',1)`)
+	require.NoError(t, err)
+	requireNullContext("/t1")
+	requireNullContext("/e1")
+	require.Equal(t, new("9007199254740993"), get[detail](t, g, "/u9007199254740993").UsageLogID)
+}
+
+func TestGroupFilteredPostgres(t *testing.T) {
+	db := temporaryDB(t)
+	h := New(db)
+	defer h.Stop()
+	g := router(h, domain.RoleAdmin)
+	_, err := db.Exec(`
+    INSERT INTO groups (id,name) VALUES (1,'Historical A'),(2,'Historical B'),(3,'Current Binding');
+    UPDATE api_keys SET group_id=3 WHERE id=1;
+    INSERT INTO api_keys (id,user_id,key,name,group_id) VALUES (2,1,'PRIVATE-OTHER-KEY','fixture',3);
+    INSERT INTO account_groups (account_id,group_id) VALUES (1,3);
+    UPDATE usage_logs SET group_id=1,created_at=now()-interval '12 minutes' WHERE id=1;
+    UPDATE ops_error_logs SET group_id=2,created_at=now()-interval '11 minutes' WHERE id=1;
+
+    INSERT INTO usage_logs (user_id,api_key_id,account_id,group_id,request_id,model,created_at)
+        VALUES (1,1,1,1,'local:usage-only','fixture',now()-interval '3 minutes'),
+               (1,1,1,NULL,'local:error-fallback','fixture',now()-interval '5 minutes'),
+               (1,2,1,2,'client:shared','fixture',now()-interval '7 minutes');
+    INSERT INTO ops_error_logs (api_key_id,account_id,group_id,request_id,client_request_id,error_phase,error_type,created_at)
+        VALUES (1,1,1,'error-timing','error-shared','upstream','upstream_error',now()-interval '10 minutes'),
+               (1,NULL,1,'standalone-error',NULL,'routing','upstream_error',now()-interval '4 minutes'),
+               (1,1,1,'error-fallback',NULL,'upstream','upstream_error',now()-interval '6 minutes'),
+               (1,NULL,99,'missing-group',NULL,'routing','upstream_error',now()-interval '8 minutes');
+    INSERT INTO sources_timing_samples (reason,slot,slow,api_key_id,account_id,request_id,client_request_id,stream,
+                                        outcome,status_code,zero_output,attempt_count,created_at)
+        VALUES ('critical',0,true,1,1,'gateway-id','shared',true,'completed',200,true,1,now()-interval '1 minute');
+    INSERT INTO sources_request_timings (api_key_id,account_id,request_id,client_request_id,stream,outcome,attempt_count,created_at)
+        VALUES (1,1,'error-timing','error-shared',true,'failed',1,now()-interval '2 minutes'),
+               (2,1,'other-key','shared',true,'completed',1,now()-interval '7 minutes'),
+               (1,2,'other-account','shared',true,'completed',1,now()-interval '7 minutes');
+
+    INSERT INTO usage_logs (user_id,api_key_id,account_id,group_id,request_id,model)
+        SELECT 1,1,1,2,'local:filler-'||i,'fixture' FROM generate_series(1,1100) i;
+    INSERT INTO sources_timing_samples (reason,slot,slow,api_key_id,account_id,request_id,stream,outcome,zero_output,attempt_count)
+        SELECT 'error',i,true,1,1,'filler-'||i,true,'failed',true,1 FROM generate_series(1,1100) i;
+    ANALYZE usage_logs;
+    ANALYZE ops_error_logs;
+    ANALYZE sources_timing_samples;`)
+	require.NoError(t, err)
+
+	checkPage := func(query string, want ...string) page {
+		t.Helper()
+		p := get[page](t, g, "?"+query)
+		ids := make([]string, 0, len(p.Items))
+		for _, item := range p.Items {
+			ids = append(ids, item.ID)
+		}
+		require.Equal(t, append([]string{}, want...), ids, query)
+		return p
+	}
+	require.True(t, checkPage("group_id=1&page_size=2", "t1", "t2").More)
+	require.True(t, checkPage("group_id=1&page_size=2&page=2", "u4", "e5").More)
+	require.False(t, checkPage("group_id=1&page_size=2&page=3", "u5").More)
+	checkPage("group_id=1&sampled_only=true", "t1", "t2")
+	checkPage("group_id=1&errors_only=true", "t1", "t2", "e5", "u5")
+	checkPage("group_id=1&slow_only=true&zero_output=true&errors_only=true", "t1")
+	checkPage("group_id=1&account_id=1", "t1", "t2", "u4", "u5")
+	checkPage("group_id=1&account_id=2")
+	checkPage("group_id=3")
+	checkPage("group_id=1&request_id=client:shared", "t1")
+	checkPage("group_id=2&request_id=client:shared", "t3")
+	checkPage("group_id=1&request_id=gateway-id&zero_output=true", "t1")
+	checkPage("group_id=1&upstream_request_id=previous-id&slow_only=true", "t1")
+	checkPage("group_id=2&upstream_request_id=previous-id")
+	checkPage("group_id=1&request_id=local:error-fallback", "u5")
+	checkPage("group_id=99", "e7")
+	for _, p := range []page{checkPage("group_id=1&page_size=2", "t1", "t2"),
+		get[page](t, g, "?request_id=client:shared&account_id=1")} {
+		for _, item := range p.Items {
+			require.Equal(t, new("fixture"), item.AccountName)
+			require.NotNil(t, item.GroupID)
+			if *item.GroupID == 1 {
+				require.Equal(t, new("Historical A"), item.GroupName)
+			} else {
+				require.Equal(t, new(int64(2)), item.GroupID)
+				require.Equal(t, new("Historical B"), item.GroupName)
+			}
+		}
+	}
+
+	for _, id := range []string{"t1", "u1", "e1", "t2", "u5", "e5"} {
+		d := get[detail](t, g, "/"+id)
+		require.Equal(t, new(int64(1)), d.GroupID, id)
+		require.Equal(t, new("Historical A"), d.GroupName, id)
+	}
+	unattributed := get[detail](t, g, "/t4")
+	require.Nil(t, unattributed.GroupID)
+	require.Nil(t, unattributed.GroupName)
+	require.Equal(t, new(int64(2)), unattributed.Account)
+	require.Nil(t, unattributed.AccountName)
+	errorTiming := get[detail](t, g, "/t2")
+	require.Nil(t, errorTiming.UsageLogID)
+	require.Equal(t, new("fixture"), errorTiming.AccountName)
+	missingGroup := get[detail](t, g, "/e7")
+	require.Equal(t, new(int64(99)), missingGroup.GroupID)
+	require.Nil(t, missingGroup.GroupName)
+
+	// Run the same filters with the dense-group query, including evidence
+	// from an error recorded outside the usage observation's time band.
+	_, err = db.Exec(`
+    UPDATE ops_error_logs SET created_at=now()-interval '45 minutes' WHERE id=6;
+    INSERT INTO usage_logs (user_id,api_key_id,account_id,group_id,request_id,model,created_at)
+        SELECT 1,1,1,1,'local:dense-filler-'||i,'fixture',now()-interval '10 hours'
+        FROM generate_series(1,520) i`)
+	require.NoError(t, err)
+	require.True(t, checkPage("group_id=1&page_size=2", "t1", "t2").More)
+	require.True(t, checkPage("group_id=1&page_size=2&page=2", "u4", "e5").More)
+	require.True(t, checkPage("group_id=1&page_size=2&page=3", "u5", "u1626").More)
+	checkPage("group_id=1&errors_only=true", "t1", "t2", "e5", "u5")
+	checkPage("group_id=1&slow_only=true&zero_output=true&errors_only=true", "t1")
+
+	_, err = db.Exec(`
+    INSERT INTO sources_request_timings (api_key_id,account_id,request_id,client_request_id,stream,outcome,attempt_count)
+        VALUES (1,1,'duplicate-request','shared',true,'completed',1)`)
+	require.NoError(t, err)
+	checkPage("group_id=1&request_id=client:shared", "u1")
+	checkPage("group_id=1&request_id=client:shared&sampled_only=true")
+	checkPage("group_id=2&request_id=client:shared", "t3", "e1")
+	getTiming := get[detail](t, g, "/t1")
+	require.Nil(t, getTiming.GroupID)
+	require.Nil(t, getTiming.GroupName)
+}
+
+func TestGroupSearchScopesPostgres(t *testing.T) {
+	db := temporaryDB(t)
+	h := New(db)
+	defer h.Stop()
+	g := router(h, domain.RoleAdmin)
+	_, err := db.Exec(`
+    INSERT INTO groups (id,name) VALUES (1,'Target Group'),(2,'Other Group');
+    UPDATE usage_logs SET group_id=1,created_at=now()-interval '1 hour' WHERE id=1;
+    INSERT INTO api_keys (id,user_id,key,name)
+        SELECT i,1,'fixture-key-'||i,'fixture' FROM generate_series(2,81) i;
+    INSERT INTO usage_logs (user_id,api_key_id,account_id,group_id,request_id,model)
+        SELECT 1,i,1,CASE WHEN i=81 THEN 1 ELSE 2 END,'client:shared','fixture' FROM generate_series(2,81) i;
+    INSERT INTO sources_request_timings (api_key_id,account_id,request_id,client_request_id,stream,outcome,attempt_count)
+        VALUES (1,1,'gateway-id','shared',true,'completed',1);
+    INSERT INTO sources_request_timings (api_key_id,account_id,request_id,client_request_id,stream,outcome,attempt_count)
+        SELECT i,1,'gateway-'||i,'shared',true,'completed',1 FROM generate_series(2,81) i;`)
+	require.NoError(t, err)
+	for _, query := range []string{"request_id=gateway-id", "upstream_request_id=final-id"} {
+		p := get[page](t, g, "?group_id=1&"+query)
+		require.Len(t, p.Items, 1)
+		require.Equal(t, "t1", p.Items[0].ID)
+		require.Equal(t, new("Target Group"), p.Items[0].GroupName)
+	}
+	d := get[detail](t, g, "/t1")
+	require.Equal(t, new("1"), d.UsageLogID)
+	require.Equal(t, new("Target Group"), d.GroupName)
+
+	p := get[page](t, g, "?group_id=1&request_id=client:shared&page_size=1")
+	require.Len(t, p.Items, 1)
+	require.Equal(t, "t81", p.Items[0].ID)
+	require.True(t, p.More)
+	second := get[page](t, g, "?group_id=1&request_id=client:shared&page_size=1&page=2")
+	require.Len(t, second.Items, 1)
+	require.Equal(t, "t1", second.Items[0].ID)
+	require.False(t, second.More)
 }
 
 func TestTimingBoundsPostgres(t *testing.T) {

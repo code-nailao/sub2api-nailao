@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 
 	"github.com/gin-gonic/gin"
 )
@@ -60,6 +62,42 @@ type CreateUsageCleanupTaskRequest struct {
 // List handles listing all usage records with filters
 // GET /api/v1/admin/usage
 func (h *UsageHandler) List(c *gin.Context) {
+	h.list(c, nil)
+}
+
+// ListWithDiagnostics enables scoped gateway ID resolution only on the
+// protected admin route. Other callers retain the original listing behavior.
+func (h *UsageHandler) ListWithDiagnostics(resolve func(context.Context, string) (int64, error)) gin.HandlerFunc {
+	return func(c *gin.Context) { h.list(c, resolve) }
+}
+
+func (h *UsageHandler) list(c *gin.Context, resolve func(context.Context, string) (int64, error)) {
+	// URL.Query silently drops malformed values, which could remove a lookup filter.
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		response.BadRequest(c, "Invalid query parameters")
+		return
+	}
+
+	var usageLogID int64
+	if values := query["usage_log_id"]; len(values) > 0 {
+		id, err := strconv.ParseUint(values[0], 10, 63)
+		if len(values) != 1 || len(values[0]) > 19 || err != nil || id == 0 {
+			response.BadRequest(c, "usage_log_id must be a single positive int64")
+			return
+		}
+		usageLogID = int64(id)
+	}
+
+	var requestLookup string
+	if values := query["request_lookup"]; len(values) > 0 {
+		requestLookup = timing.SafeID(values[0])
+		if len(values) != 1 || requestLookup == "" || requestLookup == "client:" || requestLookup == "local:" {
+			response.BadRequest(c, "Invalid request_lookup")
+			return
+		}
+	}
+
 	page, pageSize := response.ParsePagination(c)
 	exactTotal := false
 	if exactTotalRaw := strings.TrimSpace(c.Query("exact_total")); exactTotalRaw != "" {
@@ -194,6 +232,8 @@ func (h *UsageHandler) List(c *gin.Context) {
 		AccountID:             accountID,
 		GroupID:               groupID,
 		RequestID:             requestID,
+		UsageLogID:            usageLogID,
+		RequestLookup:         requestLookup,
 		Model:                 model,
 		ModelFilterSource:     usagestats.ModelSourceRequested,
 		RequestType:           requestType,
@@ -213,6 +253,33 @@ func (h *UsageHandler) List(c *gin.Context) {
 		return
 	}
 
+	// An exact match in the ledger always wins. Only on a first-page miss
+	// can a retained observation supply a different, verified billing row ID.
+	if requestLookup != "" && usageLogID == 0 && requestID == "" && page == 1 && len(records) == 0 && resolve != nil {
+		id, lookupErr := resolve(c.Request.Context(), requestLookup)
+		if lookupErr != nil {
+			response.Error(c, http.StatusServiceUnavailable, "Diagnostic lookup unavailable")
+			return
+		}
+		if id > 0 {
+			filters.RequestLookup, filters.UsageLogID = "", id
+			records, result, err = h.usageService.ListWithFilters(c.Request.Context(), params, filters)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
+		}
+	}
+
+	if usageLogID != 0 || requestLookup != "" {
+		// Legacy rows can contain arbitrary header values in either ID field.
+		for i := range records {
+			records[i].RequestID = timing.SafeID(records[i].RequestID)
+			if id := records[i].UpstreamRequestID; id != nil && timing.SafeID(*id) == "" {
+				records[i].UpstreamRequestID = nil
+			}
+		}
+	}
 	response.Paginated(c, adminUsageLogResponses(c, records), result.Total, page, pageSize)
 }
 

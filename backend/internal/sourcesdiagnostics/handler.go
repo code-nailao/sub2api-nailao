@@ -26,7 +26,7 @@ const (
 
 type filter struct {
 	page, size, hours int
-	account           int64
+	account, group    int64
 	request, upstream string
 	zero, errors      bool
 	sampled, slow     bool
@@ -58,10 +58,15 @@ func parseFilter(raw, detail string) (filter, bool) {
 			} else {
 				f.upstream = value
 			}
-		case "account_id":
-			f.account, err = strconv.ParseInt(v[0], 10, 64)
-			if err != nil || f.account <= 0 {
+		case "account_id", "group_id":
+			id, err := strconv.ParseInt(v[0], 10, 64)
+			if err != nil || id <= 0 {
 				return f, false
+			}
+			if k == "account_id" {
+				f.account = id
+			} else {
+				f.group = id
 			}
 		case "page", "page_size", "hours":
 			n, err := strconv.Atoi(v[0])

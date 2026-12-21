@@ -1,15 +1,26 @@
 <template>
   <AppLayout>
     <div class="min-w-0 space-y-6">
-      <UsageStatsCards :stats="usageStats" :loading="endpointStatsLoading" />
+      <UsageLookupBar
+        :model-value="lookupDraft"
+        :clearable="lookupActive || lookupInputInvalid || !!lookupDraft"
+        :diagnostics-to="diagnosticsTo"
+        :diagnostics-label="t('nav.requestDiagnostics')"
+        :invalid="lookupInputInvalid || lookupRoute.mode === 'invalid'"
+        :message="lookupMessage"
+        @update:model-value="editLookupDraft"
+        @search="submitLookup"
+        @clear="clearLookup"
+      />
+      <UsageStatsCards v-if="!lookupActive" :stats="usageStats" :loading="endpointStatsLoading" />
       <SourcesAdminLoadError
-        v-if="statsFailed"
+        v-if="!lookupActive && statsFailed"
         class="card"
         :message="t(usageStats ? 'admin.dashboard.sectionRefreshFailed' : 'admin.dashboard.sectionLoadFailed', { section: t('usage.endpointDistribution') })"
         @retry="loadStats(Boolean(usageStats))"
       />
       <!-- Charts Section -->
-      <div class="space-y-4">
+      <div v-if="!lookupActive" class="space-y-4">
         <div class="card console-toolbar p-4">
           <div class="flex flex-wrap items-center gap-4">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
@@ -86,8 +97,8 @@
         </div>
       </div>
       <!-- 明细区：tab 栏 + 筛选 + 内容收进同一张卡片，消除割裂感 -->
-      <div class="card">
-        <div class="grid min-w-0 grid-cols-3 border-b border-gray-200 px-2 dark:border-dark-700 sm:flex sm:px-4">
+      <div v-show="lookupRoute.mode !== 'invalid'" class="card" :class="{ 'min-h-40': lookupActive }">
+        <div v-if="!lookupActive" class="grid min-w-0 grid-cols-3 border-b border-gray-200 px-2 dark:border-dark-700 sm:flex sm:px-4">
           <button
             v-for="tab in detailTabs"
             :key="tab.key"
@@ -105,7 +116,25 @@
           </button>
         </div>
 
-        <UsageFilters v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" class="console-toolbar border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
+        <UsageFilters
+          v-if="browseFiltersMounted"
+          v-show="!lookupActive"
+          ref="usageFiltersRef"
+          v-model="filters"
+          flat
+          :mode="activeTab"
+          :show-actions="!lookupActive"
+          class="console-toolbar border-b border-gray-100 dark:border-dark-700/50"
+          :start-date="startDate"
+          :end-date="endDate"
+          :exporting="exporting"
+          :model-options="modelNameOptions"
+          @change="applyFilters"
+          @refresh="refreshData"
+          @reset="resetFilters"
+          @cleanup="openCleanupDialog"
+          @export="exportToExcel"
+        >
           <template #after-reset>
             <div v-if="activeTab !== 'ranking'" class="relative" ref="columnDropdownRef">
               <button
@@ -147,17 +176,23 @@
           </template>
         </UsageFilters>
 
-        <div v-show="activeTab === 'usage'" class="overflow-hidden rounded-b-2xl">
+        <div v-if="lookupRoute.mode !== 'invalid'" v-show="lookupActive || activeTab === 'usage'" class="overflow-hidden rounded-b-2xl">
           <SourcesAdminLoadError v-if="logsFailed" :message="t('admin.usage.failedToLoad')" @retry="loadLogs" />
           <div v-show="!logsFailed">
+            <div v-if="lookupActive && loading && usageLogs.length === 0" class="grid min-h-40 place-items-center">
+              <LoadingSpinner color="gray" size="sm" />
+            </div>
             <UsageTable
+              v-else
               flat
               :data="usageLogs"
               :loading="loading"
               :columns="visibleColumns"
+              :show-record-details="singleLookup"
+              :show-ip-geo-batch-action="!lookupActive"
               :server-side-sort="true"
-              :default-sort-key="'created_at'"
-              :default-sort-order="'desc'"
+              :default-sort-key="sortState.sort_by"
+              :default-sort-order="sortState.sort_order"
               @sort="handleSort"
               @userClick="handleUserClick"
               @ipGeoBatchFailed="handleIpGeoBatchFailed"
@@ -167,15 +202,32 @@
                   v-if="diagnosticRequestId(requestId)"
                   :to="{ path: '/admin/connections', query: { request_id: diagnosticRequestId(requestId) } }"
                   :title="`${t('nav.requestDiagnostics')} · ${requestId}`"
-                  class="truncate rounded font-mono text-xs text-primary-600 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-400"
+                  class="rounded font-mono text-xs text-primary-600 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-400"
+                  :class="singleLookup ? 'min-w-0 [overflow-wrap:anywhere]' : 'truncate'"
                 >{{ requestId }}</RouterLink>
-                <span v-else class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="requestId">{{ requestId }}</span>
+                <span v-else class="font-mono text-xs text-gray-500 dark:text-gray-400" :class="singleLookup ? 'min-w-0 [overflow-wrap:anywhere]' : 'truncate'" :title="requestId">{{ requestId }}</span>
+              </template>
+              <template #empty>
+                <div v-if="lookupActive" class="space-y-1.5 text-center text-sm" role="status">
+                  <p class="font-medium text-highlighted">{{ lookupText('noMatch') }}</p>
+                  <p class="text-muted">{{ lookupText('noMatchHint') }}</p>
+                  <RouterLink :to="diagnosticsTo" class="inline-block rounded text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-primary">
+                    {{ t('nav.requestDiagnostics') }}
+                  </RouterLink>
+                </div>
+                <EmptyState v-else :title="t('usage.noRecords')" class="max-sm:p-0">
+                  <template #action>
+                    <RouterLink :to="diagnosticsTo" class="rounded text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-primary">
+                      {{ t('nav.requestDiagnostics') }}
+                    </RouterLink>
+                  </template>
+                </EmptyState>
               </template>
             </UsageTable>
-            <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
+            <Pagination v-if="pagination.total > 0 && (!lookupActive || (!singleLookup && !loading))" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
           </div>
         </div>
-        <div v-show="activeTab === 'errors'" class="overflow-hidden rounded-b-2xl">
+        <div v-if="!lookupActive" v-show="activeTab === 'errors'" class="overflow-hidden rounded-b-2xl">
           <SourcesAdminLoadError v-if="errFailed" :message="t('usage.errors.failedToLoad')" @retry="loadAdminErrors" />
           <OpsErrorLogTable
             v-show="!errFailed"
@@ -192,7 +244,7 @@
             @ipGeoBatchFailed="handleIpGeoBatchFailed" />
         </div>
         <!-- 懒挂载：首次切到该 tab 才请求排行数据，之后随筛选自动刷新 -->
-        <div v-if="rankingMounted" v-show="activeTab === 'ranking'" class="overflow-hidden rounded-b-2xl">
+        <div v-if="!lookupActive && rankingMounted" v-show="activeTab === 'ranking'" class="overflow-hidden rounded-b-2xl">
           <UserTokenRanking
             ref="rankingRef"
             :start-date="startDate"
@@ -203,11 +255,12 @@
           />
         </div>
       </div>
-      <OpsErrorDetailModal v-model:show="showErrorModal" :error-id="selectedErrorId" :error-type="'request'" />
+      <OpsErrorDetailModal v-if="!lookupActive" v-model:show="showErrorModal" :error-id="selectedErrorId" :error-type="'request'" />
     </div>
   </AppLayout>
-  <UsageExportProgress :show="exportProgress.show" :progress="exportProgress.progress" :current="exportProgress.current" :total="exportProgress.total" :estimated-time="exportProgress.estimatedTime" @cancel="cancelExport" />
+  <UsageExportProgress v-if="!lookupActive" :show="exportProgress.show" :progress="exportProgress.progress" :current="exportProgress.current" :total="exportProgress.total" :estimated-time="exportProgress.estimatedTime" @cancel="cancelExport" />
   <UsageCleanupDialog
+    v-if="!lookupActive"
     :show="cleanupDialogVisible"
     :model-options="modelNameOptions"
     :filters="filters"
@@ -226,11 +279,14 @@
 
 <script setup lang="ts">
 import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { diagnosticRequestId } from '@/features/sources/diagnostics/requestId'
+import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
+import { readUsageLookup, usageDiagnosticsLink, usageRequestLookupId, withoutUsageLookup } from '@/features/sources/usage-lookup/query'
+import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
@@ -249,18 +305,35 @@ import { listErrorLogs } from '@/api/admin/ops'
 import type { OpsErrorLog } from '@/api/admin/ops'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
 
 const { t } = useI18n()
+const { t: lookupText } = useUsageLookupText()
 const appStore = useAppStore()
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
 const route = useRoute()
 const router = useRouter()
+const lookupRoute = computed(() => readUsageLookup(route.query))
+const lookupActive = computed(() => lookupRoute.value.mode !== 'browse')
+const lookupRouteKey = computed(() => JSON.stringify(lookupRoute.value))
+const lookupDraft = ref('')
+const lookupInputInvalid = ref(false)
+let lookupDraftEdited = false
+// Keep the filter controls mounted once shown so their selections survive lookup.
+const browseFiltersMounted = ref(!lookupActive.value)
 const usageStats = ref<AdminUsageStatsResponse | null>(null)
 const usageLogs = ref<AdminUsageLog[]>([])
+const diagnosticsTo = computed(() => {
+  const target = lookupRoute.value
+  if (target.mode !== 'lookup') return usageDiagnosticsLink()
+  const linkedId = target.params.usage_log_id ? usageLogs.value[0]?.request_id : undefined
+  return usageDiagnosticsLink(diagnosticRequestId(linkedId) || target.params.request_lookup)
+})
 const exporting = ref(false)
 const statsFailed = ref(false)
 const chartsFailed = ref(false)
@@ -364,6 +437,7 @@ const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ start_date: startDate.value, end_date: endDate.value })
 const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
+const singleLookup = computed(() => lookupActive.value && pagination.total === 1)
 const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
@@ -371,6 +445,7 @@ const sortState = reactive({
 
 const routeFilterKeys = ['user_id', 'account_id', 'api_key_id', 'group_id', 'start_date', 'end_date'] as const
 const routeFilterKey = (query: LocationQuery) => JSON.stringify(routeFilterKeys.map(key => query[key]))
+let browseRouteKey: string | undefined
 
 function queryId(value: unknown): number | undefined {
   if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return undefined
@@ -402,9 +477,15 @@ const applyRouteQueryFilters = (query: LocationQuery) => {
     end_date: endDate.value
   }
   granularity.value = getGranularityForRange(startDate.value, endDate.value)
-  usageFiltersRef.value?.setRouteSearchIds?.(filters.value)
-  usageFiltersRef.value?.setUserKeyword?.(filters.value.user_id ? String(filters.value.user_id) : '')
-  void loadRouteUserFilterLabel()
+  const appliedFilters = filters.value
+  const syncFilterControls = () => {
+    if (filters.value !== appliedFilters || lookupActive.value) return
+    usageFiltersRef.value?.setRouteSearchIds?.(appliedFilters)
+    usageFiltersRef.value?.setUserKeyword?.(appliedFilters.user_id ? String(appliedFilters.user_id) : '')
+    void loadRouteUserFilterLabel()
+  }
+  if (usageFiltersRef.value) syncFilterControls()
+  else void nextTick(syncFilterControls)
 }
 
 // Remove superseded link parameters without serializing manual searches.
@@ -485,18 +566,71 @@ const buildUsageListParams = (
   }
 }
 
-const { loading, failed: logsFailed, load: loadLogs } = useSourcesAdminList({
-  request: signal => adminAPI.usage.list(
-    buildUsageListParams(pagination.page, pagination.page_size, false),
-    { signal }
-  ),
+const { loading, failed: logsFailed, load: requestLogs, cancel: cancelLogs } = useSourcesAdminList({
+  request(signal) {
+    const target = lookupRoute.value
+    if (target.mode === 'invalid') throw new Error('Invalid usage lookup')
+    const { page, page_size } = pagination
+    const params = target.mode === 'lookup'
+      ? { ...target.params, page, page_size, ...sortState }
+      : buildUsageListParams(page, page_size, false)
+    return adminAPI.usage.list(params, { signal })
+  },
   apply(res) {
     usageLogs.value = res.items
     pagination.total = res.total
+    const target = lookupRoute.value
+    if (!lookupDraftEdited && target.mode === 'lookup' && target.params.usage_log_id && !target.params.request_lookup) {
+      lookupDraft.value = usageRequestLookupId(res.items[0]?.request_id)
+    }
   }
 })
 
+const lookupMessage = computed(() => {
+  const target = lookupRoute.value
+  if (lookupInputInvalid.value) return lookupText('invalidRequestId')
+  if (target.mode === 'invalid') return lookupText(target.message)
+  if (target.mode === 'browse') return lookupText('help')
+  if (!target.params.usage_log_id) return lookupText('exactScope')
+  if (loading.value) return lookupText('linkedLoading')
+  return lookupText(usageLogs.value.length ? 'linkedFound' : 'linkedScope')
+})
+
+function loadLogs() {
+  if (lookupRoute.value.mode !== 'invalid') void requestLogs()
+}
+
+function editLookupDraft(value: string) {
+  lookupDraftEdited = true
+  lookupDraft.value = value
+  lookupInputInvalid.value = false
+}
+
+function submitLookup(value: string) {
+  const id = usageRequestLookupId(value)
+  if (!id) {
+    lookupDraftEdited = true
+    lookupInputInvalid.value = true
+    return
+  }
+  editLookupDraft(id)
+  if (route.query.request_lookup === id && route.query.usage_log_id === undefined && route.query.request_id === undefined) {
+    if (!loading.value) {
+      pagination.page = 1
+      loadLogs()
+    }
+    return
+  }
+  void router.push({ query: { ...withoutUsageLookup(route.query), request_lookup: id }, hash: route.hash })
+}
+
+function clearLookup() {
+  editLookupDraft('')
+  if (lookupActive.value) void router.push({ query: withoutUsageLookup(route.query), hash: route.hash })
+}
+
 const loadStats = async (force = false) => {
+  if (lookupActive.value) return
   const seq = ++statsReqSeq
   statsFailed.value = false
   if (!force || !usageStats.value) endpointStatsLoading.value = true
@@ -534,6 +668,7 @@ const invalidateModelStatsCache = () => {
 }
 
 const loadModelStats = async (source: ModelDistributionSource, refresh = false) => {
+  if (lookupActive.value) return
   const seq = ++modelStatsReqSeq
   modelStatsFailed.value = false
   if (!refresh && loadedModelSources[source]) {
@@ -592,6 +727,7 @@ const loadModelStats = async (source: ModelDistributionSource, refresh = false) 
 }
 
 const loadChartData = async (refresh = false) => {
+  if (lookupActive.value) return
   window.clearTimeout(initialChartTimer)
   initialChartTimer = undefined
   const seq = ++chartReqSeq
@@ -636,6 +772,7 @@ const loadChartData = async (refresh = false) => {
   }
 }
 const applyFilters = () => {
+  if (lookupActive.value) return
   void clearStaleLinkParams()
   reloadFilteredData()
 }
@@ -643,8 +780,7 @@ const reloadFilteredData = () => {
   // Only a same-filter refresh may retain the previous amounts and rows.
   cancelExport()
   usageStats.value = null
-  usageLogs.value = []
-  pagination.total = 0
+  resetUsageResults()
   errRows.value = []
   errTotal.value = 0
   trendData.value = []
@@ -655,7 +791,6 @@ const reloadFilteredData = () => {
   inboundEndpointStats.value = []
   upstreamEndpointStats.value = []
   endpointPathStats.value = []
-  pagination.page = 1
   invalidateModelStatsCache()
   loadLogs()
   loadStats()
@@ -669,6 +804,10 @@ const reloadFilteredData = () => {
   }
 }
 const refreshData = () => {
+  if (lookupActive.value) {
+    loadLogs()
+    return
+  }
   invalidateModelStatsCache()
   loadLogs()
   loadStats(true)
@@ -678,6 +817,7 @@ const refreshData = () => {
   if (rankingMounted.value) rankingRef.value?.reload()
 }
 const resetFilters = () => {
+  if (lookupActive.value) return
   applyRouteQueryFilters({})
   void clearStaleLinkParams(true)
   reloadFilteredData()
@@ -695,7 +835,7 @@ const handleIpGeoBatchFailed = () => {
   appStore.showError(t('usage.ipGeo.batchFailed'))
 }
 const cancelExport = () => exportAbortController?.abort()
-const openCleanupDialog = () => { cleanupDialogVisible.value = true }
+const openCleanupDialog = () => { if (!lookupActive.value) cleanupDialogVisible.value = true }
 const getRequestTypeLabel = (log: AdminUsageLog): string => {
   const requestType = resolveUsageRequestType(log)
   if (requestType === 'cyber') return t('usage.cyber')
@@ -707,7 +847,8 @@ const getRequestTypeLabel = (log: AdminUsageLog): string => {
 }
 
 const exportToExcel = async () => {
-  if (exporting.value) return; exporting.value = true; exportProgress.show = true
+  if (exporting.value || lookupActive.value) return
+  exporting.value = true; exportProgress.show = true
   const c = new AbortController(); exportAbortController = c
   try {
     let p = 1; let total = pagination.total; let exportedCount = 0
@@ -727,7 +868,7 @@ const exportToExcel = async () => {
       t('admin.usage.requestId'), t('admin.usage.upstreamRequestId'), t('usage.userAgent'), t('admin.usage.ipAddress')
     ]
     const ws = XLSX.utils.aoa_to_sheet([headers])
-    while (true) {
+    while (!c.signal.aborted) {
       const res = await adminUsageAPI.list(
         buildUsageListParams(p, 100, true),
         { signal: c.signal }
@@ -803,11 +944,24 @@ const toggleableColumns = computed(() =>
   allColumns.value.filter(col => !ALWAYS_VISIBLE.includes(col.key))
 )
 
-const visibleColumns = computed(() =>
-  allColumns.value.filter(col =>
+const visibleColumns = computed(() => {
+  if (singleLookup.value) {
+    const columns = allColumns.value
+    const priority = ['request_id', 'upstream_request_id', 'created_at', 'model', 'latency', 'cost']
+    return [
+      ...priority.flatMap(key => columns.filter(col => col.key === key)),
+      ...columns.filter(col => !priority.includes(col.key))
+    ]
+  }
+  const columns = allColumns.value.filter(col =>
     ALWAYS_VISIBLE.includes(col.key) || !hiddenColumns.has(col.key)
   )
-)
+  if (!lookupActive.value) return columns
+  return [
+    ...allColumns.value.filter(col => col.key === 'request_id'),
+    ...columns.filter(col => col.key !== 'request_id'),
+  ]
+})
 
 const isColumnVisible = (key: string) => !hiddenColumns.has(key)
 
@@ -993,7 +1147,51 @@ const openError = (id: number) => { selectedErrorId.value = id; showErrorModal.v
 
 const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyle } = useToolbarMenu(192)
 
+function resetUsageResults() {
+  usageLogs.value = []
+  pagination.total = 0
+  pagination.page = 1
+}
+
+function closeRouteActions() {
+  cancelExport()
+  cleanupDialogVisible.value = false
+  showColumnDropdown.value = false
+  showErrorModal.value = false
+  balanceLookup++
+  showBalanceHistoryModal.value = false
+  balanceHistoryUser.value = null
+}
+
+function stopAggregateLoads() {
+  window.clearTimeout(initialChartTimer)
+  initialChartTimer = undefined
+  statsReqSeq++
+  modelStatsReqSeq++
+  chartReqSeq++
+}
+
+function openLookupRoute() {
+  const target = lookupRoute.value
+  lookupDraftEdited = false
+  lookupInputInvalid.value = false
+  lookupDraft.value = target.mode === 'lookup' ? target.params.request_lookup ?? '' : ''
+  stopAggregateLoads()
+  cancelErrors()
+  closeRouteActions()
+  resetUsageResults()
+  if (target.mode === 'lookup') loadLogs()
+  else cancelLogs()
+}
+
 onMounted(() => {
+  loadSavedColumns()
+  loadSavedErrColumns()
+  if (lookupActive.value) {
+    openLookupRoute()
+    return
+  }
+  browseRouteKey = routeFilterKey(route.query)
   applyRouteQueryFilters(route.query)
   loadLogs()
   loadStats()
@@ -1001,24 +1199,32 @@ onMounted(() => {
   initialChartTimer = window.setTimeout(() => {
     void loadChartData()
   }, 120)
-  loadSavedColumns()
-  loadSavedErrColumns()
 })
 
-watch(() => routeFilterKey(route.query), key => {
-  if (route.path.replace(/\/$/, '') !== '/admin/usage' || key === localRouteKey) return
-  applyRouteQueryFilters(route.query)
-  activeTab.value = 'usage'
-  rankingMounted.value = false
-  cleanupDialogVisible.value = false
-  showErrorModal.value = false
-  balanceLookup++
-  showBalanceHistoryModal.value = false
-  balanceHistoryUser.value = null
+watch([() => routeFilterKey(route.query), lookupRouteKey], ([filterKey, lookupKey], [, previousLookupKey]) => {
+  if (route.path.replace(/\/$/, '') !== '/admin/usage') return
+  if (lookupActive.value) {
+    if (lookupKey !== previousLookupKey) openLookupRoute()
+    return
+  }
+  if (filterKey === localRouteKey && lookupKey === previousLookupKey) {
+    browseRouteKey = filterKey
+    return
+  }
+
+  editLookupDraft('')
+  browseFiltersMounted.value = true
+  if (filterKey !== browseRouteKey) {
+    browseRouteKey = filterKey
+    applyRouteQueryFilters(route.query)
+    activeTab.value = 'usage'
+    rankingMounted.value = false
+  }
+  closeRouteActions()
   reloadFilteredData()
 })
 onUnmounted(() => {
-  window.clearTimeout(initialChartTimer)
+  stopAggregateLoads()
   exportAbortController?.abort()
 })
 

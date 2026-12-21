@@ -19,6 +19,9 @@ type item struct {
 	UsageID        *string    `json:"usage_request_id"`
 	UpstreamID     *string    `json:"upstream_request_id"`
 	Account        *int64     `json:"account_id"`
+	AccountName    *string    `json:"account_name"`
+	GroupID        *int64     `json:"group_id"`
+	GroupName      *string    `json:"group_name"`
 	Model          *string    `json:"model"`
 	Stream         bool       `json:"stream"`
 	Status         *int       `json:"status_code"`
@@ -55,10 +58,18 @@ type page struct {
 
 type detail struct {
 	item
-	Timeline  []stage    `json:"timeline"`
-	Intervals []interval `json:"intervals"`
-	Events    []event    `json:"events"`
-	Attempts  []attempt  `json:"attempts"`
+	UsageLogID          *string    `json:"usage_log_id"`
+	UserID              *int64     `json:"user_id"`
+	UserEmail           *string    `json:"user_email"`
+	Username            *string    `json:"username"`
+	CacheReadTokens     *int64     `json:"cache_read_tokens"`
+	CacheCreationTokens *int64     `json:"cache_creation_tokens"`
+	Timeline            []stage    `json:"timeline"`
+	Intervals           []interval `json:"intervals"`
+	Events              []event    `json:"events"`
+	Attempts            []attempt  `json:"attempts"`
+
+	usageRowID int64
 }
 
 type stage struct {
@@ -279,8 +290,17 @@ type group struct {
 	ambiguous bool
 }
 
+func (g group) groupID() *int64 {
+	for _, source := range []string{usage, ops} {
+		if r := g.records[source]; r != nil && r.GroupID > 0 {
+			return &r.GroupID
+		}
+	}
+	return nil
+}
+
 func (g group) view(full bool) detail {
-	d := detail{item: item{Outcome: timing.Unknown, Coverage: g.coverage()}}
+	d := detail{item: item{Outcome: timing.Unknown, Coverage: g.coverage(), GroupID: g.groupID()}}
 	if full {
 		d.Attempts = []attempt{}
 		d.Events = []event{}
@@ -348,9 +368,18 @@ func (r *reader) render() (any, error) {
 		} else {
 			g.seed = false
 		}
+		if f.group > 0 {
+			id := g.groupID()
+			if id == nil || *id != f.group {
+				continue
+			}
+		}
 		d := g.view(f.detail != "")
 		if f.detail != "" {
 			d.ID = f.detail
+			if matched := g.records[usage]; matched != nil {
+				d.usageRowID = matched.ID
+			}
 			return d, nil
 		}
 		if f.zero && (d.Zero == nil || !*d.Zero) || f.errors && !d.HasError ||

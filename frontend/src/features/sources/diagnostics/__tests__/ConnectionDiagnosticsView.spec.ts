@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { h } from 'vue'
 import { createI18n } from 'vue-i18n'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import zh from '@/i18n/locales/zh/core'
 import en from '@/i18n/locales/en/core'
 import zhAdmin from '@/i18n/locales/zh/admin/shared'
@@ -11,8 +12,12 @@ import CollectionSettings from '../CollectionSettings.vue'
 import ConnectionDiagnosticsView from '../ConnectionDiagnosticsView.vue'
 import type { Connection, ConnectionDetail, ConnectionPage } from '../api'
 
-const { get, copy } = vi.hoisted(() => ({ get: vi.fn(), copy: vi.fn() }))
+const { get, getGroups, searchAccounts, copy } = vi.hoisted(() => ({
+  get: vi.fn(), getGroups: vi.fn(), searchAccounts: vi.fn(), copy: vi.fn()
+}))
 vi.mock('@/api/client', () => ({ apiClient: { get } }))
+vi.mock('@/api/admin/accounts', () => ({ list: searchAccounts }))
+vi.mock('@/api/admin/groups', () => ({ getAllIncludingInactive: getGroups }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copy }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 
@@ -36,25 +41,35 @@ function detail(fields: Partial<ConnectionDetail> = {}) {
   return { data: { ...row, events: [], attempts: [], timeline: [], intervals: [], ...fields } }
 }
 
-async function render(query = '', locale = 'zh') {
+async function render(query = '', locale = 'zh', stubTeleport = true) {
   const router = createRouter({
-    history: createMemoryHistory(), routes: [{ path: endpoint, component: ConnectionDiagnosticsView }]
+    history: createMemoryHistory(), routes: [
+      { path: endpoint, component: ConnectionDiagnosticsView },
+      { path: '/admin/usage', component: { template: '<div />' } }
+    ]
   })
   await router.push(endpoint + query)
   const i18n = createI18n({
     legacy: false, locale, messages: { zh: { ...zh, admin: zhAdmin }, en: { ...en, admin: enAdmin } }
   })
-  const view = mount(ConnectionDiagnosticsView, {
+  const view = mount({ render: () => h(RouterView) }, {
     attachTo: document.body,
-    global: { plugins: [router, i18n], stubs: { teleport: true, CollectionSettings: true } }
+    global: { plugins: [router, i18n], stubs: { teleport: stubTeleport, CollectionSettings: true } }
   })
   await flushPromises()
   return { view, router, i18n }
 }
 
 enableAutoUnmount(afterEach)
-beforeEach(() => { vi.resetAllMocks() })
-afterEach(() => { vi.restoreAllMocks() })
+beforeEach(() => {
+  vi.resetAllMocks()
+  getGroups.mockResolvedValue([])
+  searchAccounts.mockResolvedValue({ items: [] })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 describe('request diagnostics', () => {
   it('uses a complete ID for the lookup and the encoded opaque key for a unique result', async () => {
@@ -121,6 +136,136 @@ describe('request diagnostics', () => {
     expect(drawer.get('[data-phase=wait_first]').element).toHaveProperty('style.width', '20%')
     expect(drawer.get('[data-phase=after_first]').element).toHaveProperty('style.width', '80%')
     expect(drawer.text()).not.toMatch(/首次有效输出|计费记录|上游尝试|错误事件|网关 HTTP|留样原因/)
+    expect(drawer.find('[aria-label="Token 用量"]').exists()).toBe(false)
+    expect(drawer.text()).toContain('未能确认对应的使用记录')
+    expect(drawer.find('a').exists()).toBe(false)
+  })
+
+  it('shows identity and exact usage at the top and follows the usage log ID without carrying other query data', async () => {
+    const usage = { ...row, input_tokens: 12345, output_tokens: 0, actual_cost: '0.0000000100', currency: 'CNY' } as const
+    const usageLogId = '9007199254740993'
+    get.mockResolvedValueOnce(page({ items: [usage] })).mockResolvedValueOnce(detail({
+      ...usage,
+      usage_log_id: usageLogId,
+      username: 'Synthetic user',
+      user_email: 'sample@example.invalid',
+      user_id: 52,
+      account_name: 'Synthetic upstream',
+      group_id: 83,
+      group_name: 'Synthetic actual group',
+      cache_read_tokens: 12000,
+      cache_creation_tokens: 0
+    }))
+    const { view, router, i18n } = await render('?request_id=linked&account_id=7&group_id=83')
+    const list = view.get('tbody')
+    expect(list.get('[aria-label="Token 用量"]').findAll('span').map(el => el.text())).toEqual(['入 12,345', '出 0'])
+    expect(list.text()).not.toMatch(/Synthetic|sample@example\.invalid/)
+
+    const drawer = view.get('[role=dialog]')
+    const summary = drawer.get('section:first-of-type[aria-label="调用摘要"]')
+    for (const value of [
+      usage.model, 'Synthetic user', 'sample@example.invalid', '#52', 'Synthetic upstream', '#7',
+      '实际分组', 'Synthetic actual group', '#83'
+    ]) {
+      expect(summary.text()).toContain(value)
+    }
+    const tokens = summary.get('[aria-label="Token 用量"]')
+    expect(tokens.findAll('dt').map(el => el.text())).toEqual(['输入 Token', '输出 Token', '缓存读取', '缓存写入'])
+    expect(tokens.findAll('dd').map(el => el.text())).toEqual(['12,345', '0', '12,000', '0'])
+    expect(drawer.findAll('dt').filter(el => el.text() === '实际费用')).toHaveLength(1)
+    expect(summary.text()).toContain('0.00000001 CNY')
+    expect(summary.text()).not.toContain('未能确认对应的使用记录')
+
+    const link = summary.get('a')
+    expect(link.text()).toBe('查看使用记录')
+    expect(link.attributes('href')).toBe('/admin/usage?usage_log_id=' + usageLogId)
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+    const translatedSummary = view.get('[aria-label="Call summary"]')
+    expect(translatedSummary.text()).toContain('Cache write')
+    const translatedLink = translatedSummary.get('a')
+    expect(translatedLink.text()).toBe('View usage record')
+    await translatedLink.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/admin/usage')
+    expect(router.currentRoute.value.query).toEqual({ usage_log_id: usageLogId })
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('restores the submitted query, page, draft, and open details after going back from usage', async () => {
+    const filters = { account_id: 7, group_id: 5, slow_only: true, hours: 6, page_size: 20 } as const
+    const first = page({ has_more: true })
+    const second = page({ page: 2 })
+    const linked = detail({ usage_log_id: '37' })
+    get.mockResolvedValueOnce(first).mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(linked).mockResolvedValueOnce(second).mockResolvedValueOnce(linked)
+    getGroups.mockResolvedValue([{ id: 5, name: 'Synthetic group', sort_order: 0 }])
+    const { view, router } = await render('', 'en')
+    view.findAllComponents(Select).find(select => select.props('ariaLabel') === 'Group')!.vm.$emit('update:modelValue', 5)
+    view.findAllComponents(Select).find(select => select.props('ariaLabel') === 'Time range')!.vm.$emit('update:modelValue', 6)
+    await view.get('[name=account_id]').setValue('7')
+    await view.get('[name=slow_only]').setValue(true)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    await view.get('nav button:last-child').trigger('click')
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toEqual({ ...filters, page: 2 })
+    await view.get('[name=account_id]').setValue('8')
+    await view.get('tbody td:last-child button').trigger('click')
+    await flushPromises()
+    await view.get('[aria-label="Call summary"] a').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/admin/usage?usage_log_id=37')
+    expect(view.find('[role=dialog]').exists()).toBe(false)
+
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe(endpoint + '?group_id=5')
+    expect(get.mock.calls.slice(4).map(([url]) => url)).toEqual([endpoint, endpoint + '/opaque%3Arow'])
+    expect(get.mock.calls[4][1].params).toEqual({ ...filters, page: 2 })
+    expect(view.get('nav').text()).toContain('Page 2')
+    expect(view.get('button[aria-label=Group]').text()).toBe('Synthetic group')
+    expect(view.get<HTMLInputElement>('[name=account_id]').element.value).toBe('8')
+    expect(view.get('[aria-label="Call summary"] a').attributes('href')).toBe('/admin/usage?usage_log_id=37')
+    expect(router.options.history.state.diagnosticsUsageReturn).toBeNull()
+  })
+
+  it.each([undefined, null, '', '0', '-1', '01', '1e3', '42 ', '42\n', '42&user_id=1', 42])(
+    'keeps the usage link hidden for unconfirmed usage log ID %j',
+    async usageLogId => {
+      const legacyDetail = detail({
+        usage_request_id: '123', user_id: null, user_email: 'fallback@example.invalid',
+        username: null, account_name: null, input_tokens: null, cache_read_tokens: null
+      })
+      get.mockResolvedValueOnce(page()).mockResolvedValueOnce({ data: { ...legacyDetail.data, usage_log_id: usageLogId } })
+      const { view } = await render('?request_id=legacy', 'en')
+      const drawer = view.get('[role=dialog]')
+      const summary = drawer.get('[aria-label="Call summary"]')
+      expect(summary.text()).toContain('No confirmed usage record is linked.')
+      expect(summary.text()).toContain('fallback@example.invalid')
+      expect(summary.text()).toContain('#7')
+      expect(summary.text()).toContain('Output tokens0')
+      expect(summary.text()).not.toMatch(/Input tokens|Cache read|Cache write|Actual cost/)
+      expect(drawer.find('a').exists()).toBe(false)
+      expect(get).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it('opens a readable value for a clipped identity field', async () => {
+    const email = 'reader-' + 'x'.repeat(100) + '@example.invalid'
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'BDI' && this.textContent === email ? 500 : 0
+    })
+    get.mockResolvedValueOnce(page()).mockResolvedValueOnce(detail({ user_email: email, username: 'Synthetic user' }))
+    await render('?request_id=clipped', 'zh', false)
+    const summary = document.querySelector('[aria-label="调用摘要"]')!
+    const trigger = summary.querySelector<HTMLButtonElement>('button[title="' + email + '"]')!
+    expect(trigger.getAttribute('aria-label')).toBe('查看完整邮箱 · ' + email)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    trigger.click()
+    await flushPromises()
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(summary.querySelector('[role=dialog][aria-label="邮箱"]')?.textContent).toBe(email)
   })
 
   it('keeps cumulative milestones distinct from the longest positive interval and prefers the gateway total', async () => {
@@ -240,7 +385,7 @@ describe('request diagnostics', () => {
     expect(drawer.get('article').text()).toContain('429')
     await drawer.get('article button').trigger('click')
     expect(copy).toHaveBeenCalledWith('event:test')
-    expect(drawer.text()).toContain('0.0000000100 CNY')
+    expect(drawer.text()).toContain('0.00000001 CNY')
   })
 
   it('copies each long ID once in the drawer while preserving its correlation labels', async () => {
@@ -296,6 +441,175 @@ describe('request diagnostics', () => {
     expect(get.mock.lastCall?.[1].params).toEqual({ page: 1, page_size: 20, hours: 24 })
   })
 
+  it('searches groups in admin sort order and applies the submitted group through pagination and reset', async () => {
+    getGroups.mockResolvedValueOnce([
+      { id: 9, name: 'Alpha group', sort_order: 2 },
+      { id: 5, name: 'Archived group', sort_order: 2, status: 'inactive' },
+      { id: 12, name: 'Preferred group', sort_order: 0 }
+    ])
+    get.mockResolvedValue(page({ has_more: true }))
+    const { view, router } = await render()
+    const group = view.get('button[aria-label="分组"]')
+    expect(group.text()).toBe('全部分组')
+    await group.trigger('click')
+    expect(view.findAll('[role=option]').map(el => el.text())).toEqual([
+      '全部分组', 'Preferred group', 'Archived group', 'Alpha group'
+    ])
+    await view.get('[role=listbox] input[role=combobox]').setValue('archive')
+    expect(view.findAll('[role=option]')).toHaveLength(1)
+    await view.get('[role=option]').trigger('click')
+    expect(group.text()).toBe('Archived group')
+    expect(get).toHaveBeenCalledTimes(1)
+    await view.get('[name=account_id]').setValue('7')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    const params = { group_id: 5, account_id: 7, hours: 24, page_size: 20 }
+    expect(router.currentRoute.value.query).toEqual({ group_id: '5' })
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(get.mock.lastCall?.[1].params).toEqual({ ...params, page: 1 })
+
+    await group.trigger('click')
+    await view.get('[role=option]').trigger('click')
+    expect(group.text()).toBe('全部分组')
+    await view.get('nav button:last-child').trigger('click')
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toEqual({ ...params, page: 2 })
+    await view.get('form button.btn-secondary:not([aria-haspopup])').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(get).toHaveBeenCalledTimes(4)
+    expect(get.mock.lastCall?.[1].params).toEqual({ page: 1, page_size: 20, hours: 24 })
+    expect(getGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores the group from the route regardless of whether the catalog has loaded', async () => {
+    let resolveGroups!: (groups: { id: number; name: string; sort_order: number }[]) => void
+    getGroups.mockReturnValueOnce(new Promise(resolve => { resolveGroups = resolve }))
+    get.mockResolvedValue(page({ items: [] }))
+    const { view, router } = await render('?request_id=linked&group_id=73', 'en')
+    const group = view.get('button[aria-label="Group"]')
+    expect(group.text()).toBe('#73')
+    expect(get.mock.lastCall?.[1].params).toEqual({
+      request_id: 'linked', group_id: 73, page: 1, page_size: 20, hours: 168
+    })
+    resolveGroups([{ id: 73, name: 'Recovered label', sort_order: 0 }])
+    await flushPromises()
+    expect(group.text()).toBe('Recovered label')
+    expect(get).toHaveBeenCalledTimes(1)
+    await router.push(endpoint + '?group_id=79')
+    await flushPromises()
+    expect(group.text()).toBe('#79')
+    expect(get.mock.lastCall?.[1].params).toEqual({ group_id: 79, page: 1, page_size: 20, hours: 24 })
+    await router.push(endpoint)
+    await flushPromises()
+    expect(group.text()).toBe('All groups')
+    expect(get.mock.lastCall?.[1].params).toEqual({ page: 1, page_size: 20, hours: 24 })
+  })
+
+  it('reports an invalid route group without broadening the query and allows a reset', async () => {
+    get.mockResolvedValue(page())
+    const { view, router } = await render('?group_id=7&group_id=9')
+    expect(view.get('[role=alert]').text()).toContain('分组 ID 无效')
+    expect(get).not.toHaveBeenCalled()
+    await view.get('form button.btn-secondary:not([aria-haspopup])').trigger('click')
+    await flushPromises()
+    expect(view.get('button[aria-label="分组"]').text()).toBe('全部分组')
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries the group catalog independently of the request results', async () => {
+    getGroups.mockRejectedValueOnce(new Error('catalog unavailable'))
+      .mockResolvedValueOnce([{ id: 7, name: 'Recovered group', sort_order: 0 }])
+    get.mockResolvedValue(page({ items: [] }))
+    const { view } = await render('?group_id=7', 'en')
+    expect(view.get('button[aria-label="Group"]').text()).toBe('#7')
+    expect(view.text()).toContain('Could not load groups')
+    const retry = view.get('form [role=status] + button')
+    expect(retry.text()).toBe('Retry')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(view.get('button[aria-label="Group"]').text()).toBe('Recovered group')
+    expect(view.text()).not.toContain('Could not load groups')
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows account names and an independent actual group badge, keeping full names available', async () => {
+    const account = '合成测试上游账号'.repeat(4)
+    const group = 'Synthetic actual group with a longer label'
+    get.mockResolvedValue(page({ items: [
+      { ...row, account_name: account, group_id: 25, group_name: group },
+      { ...row, id: 'legacy', group_id: 26 }
+    ] }))
+    const { view } = await render()
+    const headers = view.findAll('thead th').map(el => el.text())
+    expect(headers).toContain('实际分组')
+    const rows = view.findAll('tbody tr')
+    expect(rows[0].get('bdi[title="' + account + '"]').text()).toBe(account)
+    expect(rows[0].text()).not.toContain('#7')
+    const badge = rows[0].get('span[title="' + group + '"]')
+    expect(badge.text()).toBe(group)
+    expect(badge.classes()).toContain('bg-indigo-100')
+    expect(badge.classes()).toContain('dark:bg-indigo-900')
+    expect(rows[1].get('bdi[title="#7"]').text()).toBe('#7')
+    expect(rows[1].get('span[title="#26"]').text()).toBe('#26')
+    expect(searchAccounts).not.toHaveBeenCalled()
+  })
+
+  it('searches a bounded set of accounts by name and submits the selected ID', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    get.mockResolvedValue(page())
+    searchAccounts.mockResolvedValue({ items: [{ id: 17, name: 'Sample upstream account' }] })
+    const { view } = await render('', 'en')
+    const account = view.get<HTMLInputElement>('[name=account_id]')
+    expect(searchAccounts).not.toHaveBeenCalled()
+    await account.setValue('Sample up')
+    await view.get('form').trigger('submit')
+    expect(view.get('[role=alert]').text()).toContain('Select a matching account')
+    expect(get).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(searchAccounts).toHaveBeenCalledTimes(1)
+    expect(searchAccounts).toHaveBeenCalledWith(1, 20, {
+      search: 'Sample up', lite: '1'
+    }, { signal: expect.any(AbortSignal) })
+    expect(view.get('[role=option]').text()).toContain('Sample upstream account')
+    await account.trigger('keydown', { key: 'ArrowDown' })
+    expect(account.attributes('aria-activedescendant')).toBe(view.get('[role=option]').attributes('id'))
+    await account.trigger('keydown', { key: 'Enter' })
+    expect(account.element.value).toBe('Sample upstream account')
+    expect(account.attributes('aria-expanded')).toBe('false')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params).toEqual({ page: 1, page_size: 20, hours: 24, account_id: 17 })
+    await view.get('form button.btn-secondary:not([aria-haspopup])').trigger('click')
+    await flushPromises()
+    expect(account.element.value).toBe('')
+    expect(get.mock.lastCall?.[1].params.account_id).toBeUndefined()
+    expect(searchAccounts).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels a stale account lookup when the admin enters an ID directly', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let finishOldSearch!: (value: { items: { id: number; name: string }[] }) => void
+    searchAccounts.mockReturnValueOnce(new Promise(resolve => { finishOldSearch = resolve }))
+    get.mockResolvedValue(page())
+    const { view } = await render()
+    const account = view.get('[name=account_id]')
+    await account.setValue('old search')
+    await vi.advanceTimersByTimeAsync(300)
+    const signal = searchAccounts.mock.lastCall?.[3].signal
+    await account.setValue('7')
+    expect(signal.aborted).toBe(true)
+    finishOldSearch({ items: [{ id: 17, name: 'Old result' }] })
+    await vi.advanceTimersByTimeAsync(300)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(get.mock.lastCall?.[1].params.account_id).toBe(7)
+    expect(view.find('[role=option]').exists()).toBe(false)
+    expect(searchAccounts).toHaveBeenCalledTimes(1)
+  })
+
   it('prefills collection settings from a valid account draft and refreshes the submitted page in place', async () => {
     let resolveRefresh!: (value: ReturnType<typeof page>) => void
     get.mockResolvedValueOnce(page({ has_more: true }))
@@ -311,6 +625,7 @@ describe('request diagnostics', () => {
     expect(settings.props('show')).toBe(true)
     expect(settings.props('accountId')).toBeUndefined()
     settings.vm.$emit('close')
+    await flushPromises()
     await view.get('[name=account_id]').setValue(' 7 ')
     await button.trigger('click')
     expect(settings.props('accountId')).toBe(7)
@@ -397,16 +712,27 @@ describe('request diagnostics', () => {
   it('uses the mobile cards for ambiguous matches and keeps a recorded zero cost visible', async () => {
     const media = window.matchMedia('(min-width: 768px)')
     vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: false })
-    get.mockResolvedValue(page({ items: [
-      { ...row, actual_cost: '0', currency: 'USD' }, { ...row, id: 'other', outcome: 'canceled' }
-    ] }))
+    get.mockResolvedValueOnce(page({ items: [
+      { ...row, actual_cost: '0', currency: 'USD', account_name: 'Synthetic upstream', group_name: 'Synthetic group' },
+      { ...row, id: 'other', outcome: 'canceled' }
+    ] })).mockResolvedValueOnce(detail())
     const { view } = await render('?request_id=shared', 'en')
     expect(view.find('table').exists()).toBe(false)
     expect(view.findAll('.table-card-actions button')).toHaveLength(2)
     expect(view.get('[data-field=cost]').text()).toContain('0 USD')
+    expect(view.get('[data-field=model]').text()).toContain('Synthetic upstream')
+    expect(view.get('[data-field=group] .bg-indigo-100').text()).toBe('Synthetic group')
     expect(view.text()).toContain('Canceled')
     expect(view.find('[role=dialog]').exists()).toBe(false)
     expect(get).toHaveBeenCalledTimes(1)
+    const group = view.get('button[aria-label="Group"]')
+    await group.trigger('click')
+    expect(group.attributes('aria-expanded')).toBe('true')
+    await view.get('.table-card-actions button').trigger('click')
+    await flushPromises()
+    expect(view.get('button[aria-label="Group"]').attributes('aria-expanded')).toBe('false')
+    expect(view.find('[role=listbox]').exists()).toBe(false)
+    expect(view.find('[role=dialog]').exists()).toBe(true)
   })
 
   it('shows a failed list separately from empty results and cancels a pending read on unmount', async () => {

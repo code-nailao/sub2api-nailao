@@ -1,0 +1,342 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import Pagination from '@/components/common/Pagination.vue'
+import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
+import UsageView from '@/views/admin/UsageView.vue'
+import enCommon from '@/i18n/locales/en/common'
+import zhCommon from '@/i18n/locales/zh/common'
+
+const { list, getStats, getModelStats, getSnapshotV2, getUserBreakdown, getUser, listGroups, listErrors } = vi.hoisted(() => ({
+  list: vi.fn(),
+  getStats: vi.fn(),
+  getModelStats: vi.fn(),
+  getSnapshotV2: vi.fn(),
+  getUserBreakdown: vi.fn(),
+  getUser: vi.fn(),
+  listGroups: vi.fn(),
+  listErrors: vi.fn(),
+}))
+
+vi.mock('@/api/admin', () => ({
+  adminAPI: {
+    usage: { list, getStats },
+    dashboard: { getModelStats, getSnapshotV2 },
+    users: { getById: getUser },
+    groups: { list: listGroups },
+  },
+}))
+vi.mock('@/api/admin/dashboard', () => ({ getUserBreakdown }))
+vi.mock('@/api/admin/ops', () => ({ listErrorLogs: listErrors }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
+vi.mock('@/api/client', () => ({
+  apiClient: { get: () => { throw new Error('Unexpected HTTP request in usage lookup test') } },
+}))
+
+const endpoint = '/admin/usage'
+const record = {
+  id: 52,
+  request_id: 'usage:Recorded-Test',
+  upstream_request_id: 'upstream:Test',
+  user_agent: 'SyntheticClient/1.0',
+  created_at: '2001-01-02T00:00:00Z',
+  model: 'test-model',
+  input_tokens: 2,
+  output_tokens: 1,
+  cache_read_tokens: 0,
+  cache_creation_tokens: 0,
+  total_cost: 0,
+  actual_cost: 0,
+  rate_multiplier: 1,
+  billing_mode: 'token',
+  request_type: 'sync',
+}
+
+function page(items: typeof record[] = [], total = items.length) {
+  return { items, total, page: 1, page_size: 20, pages: Math.ceil(total / 20) }
+}
+
+async function render(query = '', locale = 'en') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: endpoint, component: UsageView },
+      { path: '/admin/connections', component: { template: '<div />' } },
+    ],
+  })
+  await router.push(endpoint + query)
+  const i18n = createI18n({
+    legacy: false,
+    locale,
+    missingWarn: false,
+    fallbackWarn: false,
+    messages: { en: enCommon, zh: zhCommon },
+  })
+  const view = mount(UsageView, {
+    attachTo: document.body,
+    global: {
+      plugins: [router, i18n],
+      stubs: {
+        DateRangePicker: true,
+        Select: true,
+        UsageStatsCards: true,
+        UsageCleanupDialog: true,
+        UsageExportProgress: true,
+        UserBalanceHistoryModal: true,
+        ModelDistributionChart: true,
+        GroupDistributionChart: true,
+        EndpointDistributionChart: true,
+        TokenUsageTrend: true,
+        OpsErrorLogTable: true,
+        OpsErrorDetailModal: true,
+      },
+    },
+  })
+  await flushPromises()
+  return {
+    view,
+    router,
+    i18n,
+    form: () => view.get('form[role="search"]'),
+    input: () => view.get<HTMLInputElement>('input[name="request_lookup"]'),
+  }
+}
+
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  localStorage.clear()
+  list.mockReset().mockResolvedValue(page())
+  getStats.mockReset().mockResolvedValue({})
+  getModelStats.mockReset().mockResolvedValue({ models: [{ model: record.model }] })
+  getSnapshotV2.mockReset().mockResolvedValue({ trend: [], groups: [] })
+  getUserBreakdown.mockReset().mockResolvedValue({ users: [] })
+  getUser.mockReset().mockResolvedValue({ email: 'synthetic@example.test' })
+  listGroups.mockReset().mockResolvedValue({ items: [] })
+  listErrors.mockReset().mockResolvedValue(page())
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('admin usage request lookup', () => {
+  it('opens a linked log once and shows its recorded request ID on mobile', async () => {
+    vi.useFakeTimers()
+    const desktopMatch = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ ...desktopMatch(query), matches: false }))
+    let finish!: (response: ReturnType<typeof page>) => void
+    list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+
+    const logId = '9007199254740993'
+    const { view, router, i18n, form, input } = await render(`?usage_log_id=${logId}`, 'zh')
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledWith({
+      usage_log_id: logId, page: 1, page_size: expect.any(Number), sort_by: 'created_at', sort_order: 'desc',
+    }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(form().text()).toContain('正在查找关联用量')
+    expect(view.text()).not.toContain('没有匹配的用量记录')
+    expect(view.findComponent(UsageFilters).exists()).toBe(false)
+    expect(view.findComponent({ name: 'UsageCleanupDialog' }).exists()).toBe(false)
+    expect(view.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(false)
+    expect(view.findAll('[data-testid="usage-detail-tab"]')).toHaveLength(0)
+
+    finish(page([record]))
+    await flushPromises()
+    expect(form().text()).toContain('已定位到关联用量')
+    const details = view.get('[data-testid="usage-record-details"]')
+    expect(details.get('[data-field="request_id"] dd').text()).toContain(record.request_id)
+    expect(details.get('[data-field="upstream_request_id"] dd').text()).toContain(record.upstream_request_id)
+    expect(details.get('[data-field="user_agent"] dd').text()).toContain(record.user_agent)
+    expect(view.find('table').exists()).toBe(false)
+    expect(form().get('a').text()).toBe('连接诊断')
+    expect(form().get('a').attributes('href')).toBe('/admin/connections?request_id=usage:Recorded-Test')
+    expect(input().element.value).toBe(record.request_id)
+    expect(router.currentRoute.value.query).toEqual({ usage_log_id: logId })
+
+    i18n.global.locale.value = 'en'
+    await vi.advanceTimersByTimeAsync(500)
+    expect(form().text()).toContain('Linked usage record found')
+    expect(form().get('a').text()).toBe('Connection diagnostics')
+    expect(list).toHaveBeenCalledTimes(1)
+    for (const api of [getStats, getModelStats, getSnapshotV2, getUserBreakdown, listGroups, listErrors]) {
+      expect(api).not.toHaveBeenCalled()
+    }
+
+    const refreshQuery = router.currentRoute.value.fullPath.slice(endpoint.length)
+    view.unmount()
+    list.mockResolvedValueOnce(page([record]))
+    const refreshed = await render(refreshQuery)
+    expect(refreshed.form().text()).toContain('Linked usage record found')
+    expect(refreshed.input().element.value).toBe(record.request_id)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(list.mock.calls[1][0]).toEqual(list.mock.calls[0][0])
+  })
+
+  it('leaves a newer draft in place when the linked record arrives', async () => {
+    let finish!: (response: ReturnType<typeof page>) => void
+    list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const { router, form, input } = await render('?usage_log_id=52')
+    await input().setValue('client:Draft')
+    finish(page([record]))
+    await flushPromises()
+    expect(input().element.value).toBe('client:Draft')
+    expect(form().text()).toContain('Linked usage record found')
+    expect(router.currentRoute.value.query).toEqual({ usage_log_id: '52' })
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the input and diagnosis link empty for an unsafe recorded request ID', async () => {
+    list.mockResolvedValueOnce(page([{ ...record, request_id: 'sk-fake-test' }]))
+    const { form, input } = await render('?usage_log_id=52')
+    expect(input().element.value).toBe('')
+    expect(form().get('a').attributes('href')).toBe('/admin/connections')
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('searches on submit or paste, keeps ordinary filters, and restores the lookup on Back', async () => {
+    const { view, router, form, input } = await render('?user_id=17&start_date=2001-01-01&end_date=2001-01-05')
+    const filters = view.getComponent(UsageFilters)
+    const modelFilter = filters.getComponent({ name: 'Select' })
+    modelFilter.vm.$emit('update:modelValue', record.model)
+    modelFilter.vm.$emit('change', record.model)
+    await flushPromises()
+    expect(list.mock.lastCall?.[0]).toMatchObject({ user_id: 17, model: record.model, start_date: '2001-01-01' })
+    expect(view.findAll('a[href="/admin/connections"]')).toHaveLength(2)
+    for (const api of [list, getStats, getModelStats, getSnapshotV2, getUserBreakdown]) api.mockClear()
+
+    input().element.value = ' client:Test-Exact '
+    input().element.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(list).not.toHaveBeenCalled()
+    await form().trigger('submit')
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledWith({
+      request_lookup: 'client:Test-Exact', page: 1, page_size: expect.any(Number), sort_by: 'created_at', sort_order: 'desc',
+    }, expect.anything())
+    expect(router.currentRoute.value.query.request_lookup).toBe('client:Test-Exact')
+    expect(input().element.value).toBe('client:Test-Exact')
+    expect(filters.isVisible()).toBe(false)
+    expect(view.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(false)
+    expect(view.findComponent({ name: 'ModelDistributionChart' }).exists()).toBe(false)
+    expect(view.text()).toContain('No matching usage records')
+    expect(view.findAll('a[href="/admin/connections?request_id=client:Test-Exact"]')).toHaveLength(2)
+
+    await input().trigger('paste', { clipboardData: { getData: () => ' upstream:Test\n' } })
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(list.mock.lastCall?.[0].request_lookup).toBe('upstream:Test')
+    expect(router.currentRoute.value.query.request_lookup).toBe('upstream:Test')
+    for (const api of [getStats, getModelStats, getSnapshotV2, getUserBreakdown]) {
+      expect(api).not.toHaveBeenCalled()
+    }
+
+    await form().get('button[type="button"]').trigger('click')
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(list.mock.lastCall?.[0]).toMatchObject({ user_id: 17, model: record.model, start_date: '2001-01-01' })
+    expect(router.currentRoute.value.query).toEqual({ user_id: '17', start_date: '2001-01-01', end_date: '2001-01-05' })
+    expect(input().element.value).toBe('')
+    expect(filters.isVisible()).toBe(true)
+    expect(view.get<HTMLInputElement>('#usage-user').element.value).toBe('synthetic@example.test')
+    expect(view.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(true)
+    expect(listGroups).toHaveBeenCalledTimes(1)
+
+    router.back()
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(4)
+    expect(list.mock.lastCall?.[0].request_lookup).toBe('upstream:Test')
+    expect(input().element.value).toBe('upstream:Test')
+    expect(filters.isVisible()).toBe(false)
+  })
+
+  it('loads the current same-route lookup once and drops older list responses', async () => {
+    vi.useFakeTimers()
+    let finishBrowse!: (response: ReturnType<typeof page>) => void
+    let finishLegacy!: (response: ReturnType<typeof page>) => void
+    list.mockReturnValueOnce(new Promise(resolve => { finishBrowse = resolve }))
+      .mockReturnValueOnce(new Promise(resolve => { finishLegacy = resolve }))
+      .mockResolvedValueOnce(page([record]))
+    const { view, router } = await render()
+
+    await router.push({ query: { request_id: 'legacy:Test' } })
+    expect(list.mock.calls[1][0].request_lookup).toBe('legacy:Test')
+    await router.push({ query: { request_lookup: 'upstream:Test', usage_log_id: '52', start_date: '2002-01-01' } })
+    await flushPromises()
+    expect(list.mock.calls[2][0]).toEqual({
+      request_lookup: 'upstream:Test', usage_log_id: '52', page: 1, page_size: expect.any(Number),
+      sort_by: 'created_at', sort_order: 'desc',
+    })
+    expect(list.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(list.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(view.get('[data-testid="usage-record-details"]').text()).toContain(record.request_id)
+
+    finishLegacy(page([{ ...record, request_id: 'old:Legacy' }]))
+    finishBrowse(page([{ ...record, request_id: 'old:Overview' }]))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(view.get('[data-testid="usage-record-details"]').text()).toContain(record.request_id)
+    expect(view.text()).not.toContain('old:')
+    expect(getSnapshotV2).not.toHaveBeenCalled()
+
+    await router.push({ query: { ...router.currentRoute.value.query, start_date: '2002-02-01' } })
+    expect(list).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the exact lookup filter when using pagination and table sorting', async () => {
+    list.mockResolvedValue(page([record], 60))
+    const { view } = await render('?request_lookup=client:Test')
+    view.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(list.mock.calls[1][0]).toEqual({ ...list.mock.calls[0][0], page: 2 })
+    await view.get('th[aria-sort="descending"]').trigger('click')
+    await flushPromises()
+    expect(list.mock.calls[2][0]).toEqual({ ...list.mock.calls[0][0], sort_order: 'asc' })
+    expect(getStats).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['?request_lookup', 'Enter a full request ID'],
+    ['?request_lookup=ok:Test&request_lookup=other:Test', 'Enter a full request ID'],
+    ['?request_lookup=test%2Ffragment', 'Enter a full request ID'],
+    ['?request_id=sk-fake-test', 'Enter a full request ID'],
+    ['?usage_log_id=0', 'usage log ID in this link is invalid'],
+    ['?usage_log_id=9223372036854775808', 'usage log ID in this link is invalid'],
+    ['?usage_log_id=1e2&request_lookup=client:Test', 'usage log ID in this link is invalid'],
+    ['?usage_log_id=52&usage_log_id=53', 'usage log ID in this link is invalid'],
+  ])('blocks an invalid lookup link %s', async (query, message) => {
+    const { view, input } = await render(query)
+    expect(view.get('[role="alert"]').text()).toContain(message)
+    expect(input().element.value).toBe('')
+    expect(view.find('table').exists()).toBe(false)
+    for (const api of [list, getStats, getModelStats, getSnapshotV2, listGroups]) {
+      expect(api).not.toHaveBeenCalled()
+    }
+  })
+
+  it('cancels an in-flight lookup on an invalid URL and allows replacing it with a valid search', async () => {
+    let finish!: (response: ReturnType<typeof page>) => void
+    list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const { view, router, form, input } = await render('?request_lookup=client:Pending')
+    await router.push({ query: { usage_log_id: '-1' } })
+    expect(list.mock.calls[0][1].signal.aborted).toBe(true)
+    finish(page([record]))
+    await flushPromises()
+    expect(view.text()).not.toContain(record.request_id)
+
+    await input().trigger('paste', { clipboardData: { getData: () => 'sk-fake-test' } })
+    await flushPromises()
+    expect(form().get('[role="alert"]').text()).toContain('Enter a full request ID')
+    expect(input().element.value).toBe('')
+    expect(form().get('a').attributes('href')).toBe('/admin/connections')
+    expect(router.currentRoute.value.query).toEqual({ usage_log_id: '-1' })
+    expect(list).toHaveBeenCalledTimes(1)
+
+    await input().setValue('client:Valid')
+    await form().get('button[type="submit"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ request_lookup: 'client:Valid' })
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+  })
+})

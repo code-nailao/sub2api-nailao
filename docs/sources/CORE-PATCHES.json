@@ -2429,10 +2429,11 @@
     {
       "path": "backend/internal/repository/usage_log_repo_query.go",
       "features": [
-        "group_service_tier_pricing"
+        "group_service_tier_pricing",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "9bcc994edc8e26c56033a05715fac0a27b9c80c7e7f969921e5abc673d6ca75c",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages."
+      "sha256": "5789eb4fd708b85274e3d65ac5551f4f6d0ed1755973572b20fd8614a4bca384",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Uses indexed exact IDs and a primary-key path for drill-down without counting the full usage table."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_request_type_test.go",
@@ -2618,10 +2619,11 @@
         "monitor_v1_ordering",
         "admin_dashboard_activity",
         "sources_support",
-        "admin_account_capability_checks"
+        "admin_account_capability_checks",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "ee3c775a7c641c3ef07a30742c560a224c239b9c2a24682530705501cdb3c8c2",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path."
+      "sha256": "bc036d6269451f4998462a7e4b2159e55db39bdc34ec53a449ae64a07c1bd006",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -5862,10 +5864,11 @@
         "group_service_tier_pricing",
         "sources_ui_v2",
         "upstream_030_compatibility",
-        "admin_usage_navigation"
+        "admin_usage_navigation",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "da972392b7570d336fbb9496eadad0c45f3c1e9c5b1b1aa56515c7fa9d63b36b",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Display the localized usage-specific empty state with compact mobile spacing. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions."
+      "sha256": "882fbec5bc57300ff2eaa0cab6649e178a2686146cf749ab98b3599974288937",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Display the localized usage-specific empty state with compact mobile spacing. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Reuses the existing cells for responsive single-record results and ordinary tabular views."
     },
     {
       "path": "frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts",
@@ -7459,10 +7462,11 @@
         "admin_list_toolbar",
         "sources_ui_v2",
         "upstream_030_compatibility",
-        "admin_usage_navigation"
+        "admin_usage_navigation",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "3b151f44bdec12495310b91a05847206a9baed80ed25cfbe6de23d2de197d6f7",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Reserves summary space during initial loading and uses responsive chart pairs for usage breakdowns. Tracks the initial staggered chart load from mount, cancels superseded timers and keeps same-filter plots visible during refresh. Applies the shared toolbar sizing to date controls and administrator usage filters. Applies the shared toolbar behavior and dark check colors to the column menu. Separate failures and retries across usage summaries, charts, requests and error logs while retaining ranking drill-down. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions."
+      "sha256": "5ef1eae4d4353a2cc64d6dddd4289d82c11ee45edf20f439de84360d73b55e61",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Reserves summary space during initial loading and uses responsive chart pairs for usage breakdowns. Tracks the initial staggered chart load from mount, cancels superseded timers and keeps same-filter plots visible during refresh. Applies the shared toolbar sizing to date controls and administrator usage filters. Applies the shared toolbar behavior and dark check colors to the column menu. Separate failures and retries across usage summaries, charts, requests and error logs while retaining ranking drill-down. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Separates exact record navigation from date-bound charts and normal admin actions."
     },
     {
       "path": "frontend/src/views/admin/__tests__/AccountsView.priorityColumn.spec.ts",
@@ -16121,10 +16125,11 @@
     {
       "path": "backend/internal/sourcesdiagnostics/timing/recorder.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "38399a1e06eecb753d7deff84edf915104becdcf9d0ad30724f3672a893f9257",
-      "reason": "Records semantic and effective output independently and keeps forward and individual attempt start offsets."
+      "sha256": "b55a1f3d39c4c4b48972e4ffd4bcbbdd997544a2c16c2ea6c78378c06a03105b",
+      "reason": "Records semantic and effective output independently and keeps forward and individual attempt start offsets. Exposes existing safe identifier expressions for equivalent grouping at query time."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/recorder_test.go",
@@ -16153,34 +16158,38 @@
     {
       "path": "backend/internal/sourcesdiagnostics/handler.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "1e211d67b8f560c5d9e29b0a469768a0b294b39e32a684d235b4a63f7200b035",
-      "reason": "Scopes collection policy reads and writes to administrators and validates gateway-only and slow-start filters."
+      "sha256": "1c32c6e44d9229ec8f423c7431f11a3dbf99dc3d01276ee60028013cd6a191b9",
+      "reason": "Scopes collection policy reads and writes to administrators and validates gateway-only and slow-start filters. Validates the historical group filter on diagnostic list queries."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/handler_test.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "357ecd33baf2082e5a2d282d6087edca471a784d4fd8b27ce7b34263283ad4f9",
-      "reason": "Exercises settings permission checks, filter validation, bounded handoff, writer shutdown and health flush behavior."
+      "sha256": "49062e9bf667872de0393daaaeb9d50f36a219afcf1cb98d24d3b02da549094a",
+      "reason": "Exercises settings permission checks, filter validation, bounded handoff, writer shutdown and health flush behavior. Exercises group filter validation and batched account and group name projections."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/postgres_integration_test.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "dbafd0b3341142c4dfa4d2958e71fb094b228f88bc3a0f87a2e1c080247ab9c7",
-      "reason": "Checks the additive migration twice, nullable timelines, safe slot reuse, privacy and compatibility with the legacy writer."
+      "sha256": "804bfdba7f0866dd12cbd9b5acdcb321adfabdaca6318e7a6de4e13a63aff373",
+      "reason": "Checks the additive migration twice, nullable timelines, safe slot reuse, privacy and compatibility with the legacy writer. Covers group-scoped pagination, identity conflicts, diagnostic detail context and disclosure bounds."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/query.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "74478f6a916b4b282eb8bfcf55d273234267c5e2439b7e58356c2e0714c76176",
-      "reason": "Combines legacy and partitioned timing history with indexed billing correlation, exact namespace matching and bounded signal filtering."
+      "sha256": "aba606822d695aa0e5820f9349e5af2dd377f8f0699e87e60b2ed4900f09f4fb",
+      "reason": "Combines legacy and partitioned timing history with indexed billing correlation, exact namespace matching and bounded signal filtering. Expands identifier matches in scope and loads only page labels and confirmed detail fields."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/store.go",
@@ -16257,10 +16266,11 @@
     {
       "path": "backend/internal/sourcesdiagnostics/view.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "ca58d029685ab1b858a98db0d1ea187f21254ac4212221e4e3b9f7f6697dd91a",
-      "reason": "Identifies gateway and forwarding clocks, coverage, observed stages and sample reason, suppressing cross-source association on incomplete expansion."
+      "sha256": "79dba33028ba1dbd766cd504839d859ee27c0f729f8ab93bb6829dd6b9d8dbe8",
+      "reason": "Identifies gateway and forwarding clocks, coverage, observed stages and sample reason, suppressing cross-source association on incomplete expansion. Carries verified usage row identity and historical group provenance without exposing user details on list responses."
     },
     {
       "path": "frontend/src/features/sources/billing/BillingView.vue",
@@ -16321,50 +16331,56 @@
     {
       "path": "frontend/src/__tests__/integration/usage-reasoning-effort.spec.ts",
       "features": [
-        "admin_usage_navigation"
+        "admin_usage_navigation",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "9064682594466f96fe6baac92b42dc4dbf006d40d07681c71f242b49d8b51f60",
-      "reason": "Tests the following behavior. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Unmounts every usage view after each case to cancel delayed chart work before the test DOM disappears."
+      "sha256": "d8f83da92ff3f6edd99e7dc5b055ed67c44bf2f661cc8894edc1b7223f6119d8",
+      "reason": "Tests the following behavior. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Unmounts every usage view after each case to cancel delayed chart work before the test DOM disappears. Verifies reasoning effort through the shared usage table cell rendering path."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/ConnectionDetailDrawer.vue",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "78af961e5bc14cffbf1b8dcf8d688763cab13bd9b8c44a69901766ef8a7c726a",
-      "reason": "Combines duration and stage evidence in a single timing card and omits absent metadata, empty sections and repeated copy controls."
+      "sha256": "89cdcbe88c95f7107e1dd0f2dda0472bf0239d1b623983cc85b356743c180529",
+      "reason": "Combines duration and stage evidence in a single timing card and omits absent metadata, empty sections and repeated copy controls. Shows verified call context, usage tokens and a direct usage link ahead of the timing breakdown."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/ConnectionDiagnosticsView.vue",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "e41b62dc12cd9b268ea3efa6cf9259c44ea9e877dae8cd12c54a13f8fe74387e",
-      "reason": "Keeps the previous page stable while querying and displays coverage, slow filters and the collection settings entry."
+      "sha256": "e04255201e16fa52194e653e81d5113acf84324854c981099abfb1ea85d47796",
+      "reason": "Keeps the previous page stable while querying and displays coverage, slow filters and the collection settings entry. Adds sorted searchable group filtering, account names, responsive timing rows and return navigation."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/__tests__/ConnectionDiagnosticsView.spec.ts",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "0112d747e3d67ceb28fc5e3c439225c61835458ab81d994f4b03f9b81df3f195",
-      "reason": "Tests real and partial stage coverage, legacy fallback, usage-only clocks, keyboard copy, stable refresh and filter behavior."
+      "sha256": "1ccaf2cc7c9ba7c786eec9468a327148f1a7a29d5299b6a2a07301554cff5e81",
+      "reason": "Tests real and partial stage coverage, legacy fallback, usage-only clocks, keyboard copy, stable refresh and filter behavior. Verifies identity summaries, archived references, ordered filters, navigation and responsive interactions."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/api.ts",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "f3b707cad65d2cd78f41dac392dd431dd53df08301d781656d7838ed22818233",
-      "reason": "Types timing coverage, clock-specific durations, disjoint intervals, observed semantic time and sample filters."
+      "sha256": "3f0bc533efd81dbc260f060c3eae828ad0435bee424b9237c990a4767644a281",
+      "reason": "Types timing coverage, clock-specific durations, disjoint intervals, observed semantic time and sample filters. Types the administrative group filter, page labels and nullable verified detail fields."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/messages.ts",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "admin_usage_diagnostic_lookup"
       ],
-      "sha256": "42b1353d43d7cf846857993d9b544f26298938fa72a55be153a7d2ba1c463366",
-      "reason": "Provides bilingual timing definitions, coverage and phase labels, with lossless millisecond display."
+      "sha256": "828f77b094d87121852ea2e2822bdf739d1e473fb3588c111f5753def3ed00e4",
+      "reason": "Provides bilingual timing definitions, coverage and phase labels, with lossless millisecond display. Localizes group filters, diagnostic context, tokens and usage links without rounding small costs."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/__tests__/ConnectionTimingBreakdown.spec.ts",
@@ -17926,6 +17942,142 @@
       ],
       "sha256": "f4fe721c3d6597f6c6d9f3474bf82503dd596d2ea31cd891220ac9a167c42327",
       "reason": "Add the limited-life recovery copy table and its expiration index without touching usage or billing tables."
+    },
+    {
+      "path": "backend/internal/handler/admin/usage_handler.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Validates exact lookup filters, resolves gateway misses in administrator scope and sanitizes legacy identifiers.",
+      "sha256": "f1d529326fb1a6dbd9b8c15b7b473aa3ceac76a3f5a9a87d03d635c5ca80feea"
+    },
+    {
+      "path": "backend/internal/handler/admin/usage_handler_lookup_postgres_test.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Exercises exact ledger lookup, pagination and verified gateway fallback against a temporary database.",
+      "sha256": "4ce1f0dc83ed9cd8d542941452afe5c10dc5e336e9f65919c0decfdc11620564"
+    },
+    {
+      "path": "backend/internal/handler/admin/usage_handler_lookup_test.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Rejects malformed, repeated and credential-like lookup terms before repository access.",
+      "sha256": "9fbae29eb06289693ac56e3183c0c3593e4f376d54757f586573086d99bafa7f"
+    },
+    {
+      "path": "backend/internal/pkg/usagestats/usage_log_types.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Carries the administrator-only row and request lookup selectors.",
+      "sha256": "a4d82f4ae2118e384429dfbf0bc8aa12ba6f3a55217f04182f1e937e1d21506a"
+    },
+    {
+      "path": "backend/internal/repository/usage_log_repo_lookup_test.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Covers exact lookup predicates, paging and unchanged ordinary filters.",
+      "sha256": "84a4c1c8f1479cdd9014d9e685fcf3def02c1be3f6e1748a6c3aa33e7219ac7f"
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/group_query.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Paginates observed groups before rendering, separating sparse group lookups from dense time ranges.",
+      "sha256": "a83dc2e7ee3d30eddaf8e01a8b70ce6790600c417629e06006cfc9cee107db43"
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/usage_lookup.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Resolves a retained gateway observation to a unique ledger row within the diagnostic reader limits.",
+      "sha256": "f654586e2efe3fb674973de8485b2ffc9fce641b168add1f25b99d9a8ebdccbc"
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/usage_lookup_integration_test.go",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Rejects ambiguous, expired, mismatched or missing billing references during reverse lookup.",
+      "sha256": "9b1a52efb89962af59eabec97fdf1e5a88f0527bbd2490d4e9cd849679851869"
+    },
+    {
+      "path": "frontend/src/api/admin/usage.ts",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Restricts precise administrative lookup requests to identifiers and paging or sorting parameters.",
+      "sha256": "a584e4e1aabee4add7f58503f974f2c8250bb6e88c3560b6d4a37ff0e3cb446b"
+    },
+    {
+      "path": "frontend/src/components/admin/usage/UsageGroupBadge.vue",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Shares the compact usage group label between records and diagnostics.",
+      "sha256": "6798a864da8774387fc3e247fc2ef4133192d7ed9b5bdd5fc4f0675711025051"
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/DiagnosticAccountFilter.vue",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Searches matching account names on demand while retaining numeric selection and keyboard access.",
+      "sha256": "038af3d8b0ee54d13e850918d7e2af674acc027b17e624c7448a2e6ed3c257ea"
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/DiagnosticValue.vue",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Makes long diagnostic labels readable with a keyboard-accessible full value.",
+      "sha256": "421bd113e4e8cfe4de6d47a8765557ebdbe28190d684ed8007d9191270d0b7e1"
+    },
+    {
+      "path": "frontend/src/features/sources/usage-lookup/UsageLookupBar.vue",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Offers a compact exact identifier lookup with paste, submit and clear actions.",
+      "sha256": "31037d97ae3f3db6659f14da6408f01ec9b4cef9201f122089c3dbcd3af4b36f"
+    },
+    {
+      "path": "frontend/src/features/sources/usage-lookup/__tests__/UsageLookup.spec.ts",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Covers exact search, route updates, stale responses and restoration of normal filters.",
+      "sha256": "ade5cb09ba76a8d1f8d1a96e06ae9b7b904b0ee106f0545cad13acfc8b6c7fc5"
+    },
+    {
+      "path": "frontend/src/features/sources/usage-lookup/__tests__/api.spec.ts",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Checks the lookup parameter allowlist and preserves ordinary page filters.",
+      "sha256": "935885d3cae5ff229db76aea41a927e68f2e2b1f698e68a2d99778827dcdb3ca"
+    },
+    {
+      "path": "frontend/src/features/sources/usage-lookup/messages.ts",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Localizes precise lookup controls and missing-record guidance.",
+      "sha256": "0822c985ea1bd65ca3f20622bd73f9c3f13bda8a6e1413b29858a2934c4cba88"
+    },
+    {
+      "path": "frontend/src/features/sources/usage-lookup/query.ts",
+      "features": [
+        "admin_usage_diagnostic_lookup"
+      ],
+      "reason": "Validates route identifiers and builds scoped diagnostic links without serializing personal details.",
+      "sha256": "ab061c9d744d55865d6b91f4c4605df11600860e2740571d3596235733458e41"
     }
   ],
   "scope": [

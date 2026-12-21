@@ -250,6 +250,11 @@ var (
 	credential = regexp.MustCompile(`(?i)(^|[:._-])(sk[-_]|rk[-_]|pk[-_]|akia|asia[0-9a-z]{16}|aiza|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|eyj[a-z0-9_-]+\.|bearer|basic[:._-]|authorization|password|secret|api[-_]?key|access[-_]?token|refresh[-_]?token|session[-_]?token|token[:._-]|gocspx-)`)
 )
 
+// IDPatterns lets the diagnostics reader apply the same ID checks before SQL pagination.
+func IDPatterns() (valid, credentialLike string) {
+	return idPattern.String(), credential.String()
+}
+
 // SafeID drops malformed, credential-like or overlong IDs rather than
 // truncating two distinct correlation keys to the same value.
 func SafeID(id string) string {

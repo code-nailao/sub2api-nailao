@@ -11,6 +11,10 @@ const zh = {
   idSearch: '请求 ID 或上游 ID', upstreamOnly: '仅匹配上游 ID', account: '账号 ID', period: '查询时段',
   hour: '近 1 小时', hours: '近 {n} 小时', days: '近 {n} 天', search: '查询', errorSignal: '错误信号', zeroSignal: '零输出信号',
   invalidAccount: '账号 ID 应为正整数。', invalidId: '请提供完整的请求 ID，勿填写密钥或令牌。',
+  accountSearch: '账号名称或 ID', selectAccount: '请选择匹配的账号，或输入正整数 ID。',
+  matchingAccounts: '匹配的账号', noMatchingAccounts: '没有匹配的账号', accountSearchFailed: '账号搜索失败，请修改关键词重试。',
+  group: '分组', allGroups: '全部分组', actualGroup: '实际分组',
+  invalidGroup: '链接中的分组 ID 无效，请重新选择分组。', groupLoadFailed: '分组选项加载失败。',
   invalidQuery: '查询条件无效，请核对 ID 和筛选范围。', loadFailed: '请求记录加载失败',
   refreshFailed: '刷新失败，当前显示上次查询的结果。', detailFailed: '请求详情加载失败',
   expired: '这条记录已过期或不存在，请关闭详情并重新查询。',
@@ -73,8 +77,12 @@ const zh = {
     first_byte: '上游调用至首字节', upstream: '上游调用至返回', first_token: '首响应（TTFT）',
     semantic: '首语义事件', first_visible: '首次有效输出', forward: '转发总耗时', response: '响应处理（估算）', total: '总耗时'
   },
-  billing: '计费记录', billingType: '计费方式', balance: '余额', subscription: '订阅',
-  input: '输入 Token', output: '输出 Token',
+  billingType: '计费方式', balance: '余额', subscription: '订阅',
+  summary: '调用摘要', model: '模型', user: '用户', displayName: '显示名', email: '邮箱', upstreamAccount: '上游账号',
+  tokenUsage: 'Token 用量', input: '输入 Token', output: '输出 Token', cacheRead: '缓存读取', cacheWrite: '缓存写入',
+  inputCount: '入 {n}', outputCount: '出 {n}',
+  viewUsage: '查看使用记录', unlinkedUsage: '未能确认对应的使用记录。',
+  showFullValue: '查看完整{label}',
   attempts: '上游尝试', attempt: '第 {n} 次', retainedAttempts: '保留 {shown} 次，共 {total} 次',
   events: '错误事件',
   phase: {
@@ -101,6 +109,10 @@ const en: typeof zh = {
   idSearch: 'Request or upstream ID', upstreamOnly: 'Match upstream ID only', account: 'Account ID', period: 'Time range',
   hour: 'Last hour', hours: 'Last {n} hours', days: 'Last {n} days', search: 'Search', errorSignal: 'Error signal', zeroSignal: 'Zero-output signal',
   invalidAccount: 'Enter a positive integer for the account ID.', invalidId: 'Enter a complete request ID. Do not paste keys or tokens.',
+  accountSearch: 'Account name or ID', selectAccount: 'Select a matching account or enter a positive integer ID.',
+  matchingAccounts: 'Matching accounts', noMatchingAccounts: 'No matching accounts', accountSearchFailed: 'Could not search accounts. Edit the search to try again.',
+  group: 'Group', allGroups: 'All groups', actualGroup: 'Actual group',
+  invalidGroup: 'The link contains an invalid group ID. Select a group again.', groupLoadFailed: 'Could not load groups.',
   invalidQuery: 'Check the IDs and filter range.', loadFailed: 'Could not load request records',
   refreshFailed: 'Refresh failed. Showing the previous results.', detailFailed: 'Could not load request details',
   expired: 'The record has expired or no longer exists. Close the details and search again.',
@@ -165,8 +177,12 @@ const en: typeof zh = {
     first_byte: 'Upstream call to first byte', upstream: 'Upstream call to return', first_token: 'First response (TTFT)',
     semantic: 'First semantic event', first_visible: 'First effective output', forward: 'Forwarding total', response: 'Response processing (estimate)', total: 'Total duration'
   },
-  billing: 'Billing record', billingType: 'Billing type', balance: 'Balance', subscription: 'Subscription',
-  input: 'Input tokens', output: 'Output tokens',
+  billingType: 'Billing type', balance: 'Balance', subscription: 'Subscription',
+  summary: 'Call summary', model: 'Model', user: 'User', displayName: 'Display name', email: 'Email', upstreamAccount: 'Upstream account',
+  tokenUsage: 'Token usage', input: 'Input tokens', output: 'Output tokens', cacheRead: 'Cache read', cacheWrite: 'Cache write',
+  inputCount: 'In {n}', outputCount: 'Out {n}',
+  viewUsage: 'View usage record', unlinkedUsage: 'No confirmed usage record is linked.',
+  showFullValue: 'Show full {label}',
   attempts: 'Upstream attempts', attempt: 'Attempt {n}', retainedAttempts: '{shown} of {total} retained',
   events: 'Error events',
   phase: {
@@ -193,6 +209,11 @@ export const outcomeClass: Record<Outcome, string> = {
 }
 
 const seconds = new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 3 })
+const tokenCount = new Intl.NumberFormat('en')
+
+export function formatTokenCount(value: number) {
+  return tokenCount.format(value)
+}
 
 export function coverageLabel(row: Connection) {
   if (row.coverage === 'usage' && !row.sources.includes('usage')) return 'coverage.noTiming'
@@ -221,7 +242,7 @@ export function duration(ms: number | null) {
 }
 
 export function actualCost(row: Connection, compact = false) {
-  if (row.actual_cost == null) return undefined
+  if (!row.actual_cost?.trim()) return undefined
   const value = compact && /^-?\d+\.\d+$/.test(row.actual_cost)
     ? row.actual_cost.replace(/0+$/, '').replace(/\.$/, '')
     : row.actual_cost
