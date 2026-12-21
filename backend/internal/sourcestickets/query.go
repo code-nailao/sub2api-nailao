@@ -3,6 +3,7 @@ package sourcestickets
 import (
 	"database/sql"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,11 +39,21 @@ type ticketDetail struct {
 	Messages []message `json:"messages"`
 }
 
+type ticketRequester struct {
+	Username string `json:"username"`
+	Email    string `json:"email"`
+}
+
+type ticketListItem struct {
+	ticket
+	Requester *ticketRequester `json:"requester,omitempty"`
+}
+
 type ticketPage struct {
-	Items  []ticket      `json:"items"`
-	Total  int64         `json:"total"`
-	Counts *ticketCounts `json:"counts,omitempty"`
-	Quota  *ticketQuota  `json:"quota,omitempty"`
+	Items  []ticketListItem `json:"items"`
+	Total  int64            `json:"total"`
+	Counts *ticketCounts    `json:"counts,omitempty"`
+	Quota  *ticketQuota     `json:"quota,omitempty"`
 }
 
 type ticketCounts struct {
@@ -52,9 +63,10 @@ type ticketCounts struct {
 	Closed int64 `json:"closed"`
 }
 
-func (t *ticket) scan(row interface{ Scan(...any) error }) error {
-	err := row.Scan(&t.ID, &t.Title, &t.Category, &t.Status, &t.UserID,
-		&t.AssigneeID, &t.CreatedAt, &t.UpdatedAt, &t.Unread)
+func (t *ticket) scan(row interface{ Scan(...any) error }, extra ...any) error {
+	fields := []any{&t.ID, &t.Title, &t.Category, &t.Status, &t.UserID,
+		&t.AssigneeID, &t.CreatedAt, &t.UpdatedAt, &t.Unread}
+	err := row.Scan(append(fields, extra...)...)
 	t.Category = canonicalCategory(t.Category)
 	return err
 }
@@ -65,16 +77,27 @@ const selectTicket = `SELECT ` + ticketFields + `,
 		SELECT 1 FROM sources_ticket_admin_reads r
 		WHERE r.ticket_id = t.id AND r.admin_id = $1 AND r.owner_revision = t.owner_revision
 	) ELSE t.user_unread END`
-const visibleTickets = ` FROM sources_tickets t WHERE (t.user_id = $1 OR $2)`
+const ticketSource = ` FROM sources_tickets t`
+const ticketVisibility = ` WHERE (t.user_id = $1 OR $2)`
+const visibleTickets = ticketSource + ticketVisibility
+
+// Keep the ticket columns shared with INSERT RETURNING unambiguous.
+const requesterJoin = ` LEFT JOIN (
+	SELECT id AS requester_id, username, email FROM users WHERE deleted_at IS NULL
+) u ON u.requester_id = t.user_id`
+
+const ticketCategory = ` AND ($4 = '' OR t.category = $4
+		OR ($4 = 'billing' AND t.category = 'usage') OR ($4 = 'other' AND t.category = 'feedback'))`
 
 // Search only the public conversation, using literal substrings even for '%' and '_'.
-const matchingTickets = visibleTickets + `
-	AND ($4 = '' OR t.category = $4
-		OR ($4 = 'billing' AND t.category = 'usage') OR ($4 = 'other' AND t.category = 'feedback'))
-	AND ($6 = '' OR strpos(lower(t.title), lower($6)) > 0
+const publicTicketSearch = `($6 = '' OR strpos(lower(t.title), lower($6)) > 0
 		OR strpos('#' || t.id::text, $6) > 0
 		OR EXISTS (SELECT 1 FROM sources_ticket_messages m
 			WHERE m.ticket_id = t.id AND NOT m.internal AND strpos(lower(m.body || COALESCE(m.body_tail,'')), lower($6)) > 0))`
+
+const staffTicketSearch = `(strpos(lower(u.username), lower($6)) > 0
+		OR strpos(lower(u.email), lower($6)) > 0
+		OR ` + publicTicketSearch + `)`
 
 const ticketSelection = `($3 = '' OR t.status = $3)
 	AND ($5 = 'all'
@@ -83,16 +106,33 @@ const ticketSelection = `($3 = '' OR t.status = $3)
 			$5 = 'open'
 			OR ($5 = 'unassigned' AND t.assignee_id IS NULL)
 			OR ($5 = 'mine' AND t.assignee_id = $1))))`
-const filteredTickets = matchingTickets + " AND " + ticketSelection
+const listFilters = ticketVisibility + ticketCategory + " AND " + ticketSelection + " AND "
 
 // Only total and the page of items follow the selected tab. All tab counts
 // share the same search and category, even when the requested page is empty.
 const userSummary = `SELECT count(*) FILTER (WHERE ` + ticketSelection + `),
 	count(*), count(*) FILTER (WHERE t.user_unread),
 	count(*) FILTER (WHERE t.status <> 'closed'), count(*) FILTER (WHERE t.status = 'closed'),
-	` + quotaFields + matchingTickets
+	` + quotaFields + visibleTickets + ticketCategory + " AND " + publicTicketSearch
+
+// Bare numbers still participate in text search. Only valid UID:<id> terms
+// replace it, so other text (including oversized numbers) remains searchable.
+func requesterID(q string) (id int64, explicit bool) {
+	prefix, raw, ok := strings.Cut(q, ":")
+	if ok && strings.EqualFold(prefix, "uid") {
+		q, explicit = raw, true
+	}
+	n, err := strconv.ParseUint(q, 10, 63)
+	if err != nil || n == 0 {
+		return 0, false
+	}
+	return int64(n), explicit
+}
 
 func (h *Handler) list(c *gin.Context, a actor, _ int64) (any, error) {
+	if a.staff && c.GetString("auth_method") != "jwt" {
+		return nil, errForbidden
+	}
 	page, size := response.ParsePagination(c)
 	status, category := c.Query("status"), canonicalCategory(c.Query("category"))
 	q, scope := strings.TrimSpace(c.Query("q")), c.Query("scope")
@@ -123,9 +163,29 @@ func (h *Handler) list(c *gin.Context, a actor, _ int64) (any, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	args := []any{a.id, a.staff, status, category, scope, q}
-	result := ticketPage{Items: []ticket{}}
+	result := ticketPage{Items: []ticketListItem{}}
+	selectItems := selectTicket + ticketSource
+	filters := listFilters + publicTicketSearch
+	pagination := " LIMIT $7 OFFSET $8"
+	var username, email sql.NullString
+	var extra []any
 	if a.staff {
-		err = tx.QueryRowContext(ctx, "SELECT count(*)"+filteredTickets, args...).Scan(&result.Total)
+		selectItems = selectTicket + ", u.username, u.email" + ticketSource + requesterJoin
+		extra = []any{&username, &email}
+		countFrom := ticketSource
+		if id, explicit := requesterID(q); explicit {
+			filters = listFilters + "t.user_id = $6"
+			args[5] = id
+		} else if q != "" {
+			filters = listFilters + staffTicketSearch
+			if id > 0 {
+				filters = listFilters + "(t.user_id = $7 OR " + staffTicketSearch + ")"
+				args = append(args, id)
+				pagination = " LIMIT $8 OFFSET $9"
+			}
+			countFrom += requesterJoin
+		}
+		err = tx.QueryRowContext(ctx, "SELECT count(*)"+countFrom+filters, args...).Scan(&result.Total)
 	} else {
 		counts := &ticketCounts{}
 		result.Counts, result.Quota = counts, &ticketQuota{}
@@ -135,16 +195,19 @@ func (h *Handler) list(c *gin.Context, a actor, _ int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, selectTicket+filteredTickets+
-		` ORDER BY t.updated_at DESC, t.id DESC LIMIT $7 OFFSET $8`, append(args, size, (page-1)*size)...)
+	rows, err := tx.QueryContext(ctx, selectItems+filters+
+		` ORDER BY t.updated_at DESC, t.id DESC`+pagination, append(args, size, (page-1)*size)...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var item ticket
-		if err := item.scan(rows); err != nil {
+		var item ticketListItem
+		if err := item.scan(rows, extra...); err != nil {
 			return nil, err
+		}
+		if email.Valid {
+			item.Requester = &ticketRequester{Username: username.String, Email: email.String}
 		}
 		result.Items = append(result.Items, item)
 	}

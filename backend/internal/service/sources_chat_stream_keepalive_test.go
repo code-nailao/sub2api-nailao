@@ -267,14 +267,18 @@ func TestChatBufferedMeterSharedReader(t *testing.T) {
 				return &http.Response{Body: io.NopCloser(strings.NewReader(progress + failed + tail))}
 			}
 			// The original Messages entry point still treats terminal {} as authoritative.
-			original, usage, _, _, err := s.readOpenAICompatBufferedTerminal(read(), c, account, "messages", "")
+			original, usage, _, _, originalType, originalPayload, err := s.readOpenAICompatBufferedTerminal(read(), c, account, "messages", "")
 			require.NoError(t, err)
 			require.NotNil(t, original)
 			require.Zero(t, usage)
+			require.Equal(t, "response.failed", originalType)
+			require.Contains(t, string(originalPayload), "server_error")
 			meter := newChatResponseMeter(account)
-			response, usage, _, _, err := s.readOpenAICompatBufferedTerminalWithMeter(read(), c, account, "chat", "", meter)
+			response, usage, _, _, eventType, payload, err := s.readOpenAICompatBufferedTerminalWithMeter(read(), c, account, "chat", "", meter)
 			require.NoError(t, err)
 			require.Equal(t, original, response)
+			require.Equal(t, originalType, eventType)
+			require.Equal(t, originalPayload, payload)
 			require.True(t, meter.observed)
 			require.Equal(t, OpenAIUsage{InputTokens: 8, OutputTokens: 3}, usage)
 		})
@@ -362,7 +366,10 @@ func TestChatStreamKeepaliveTermination(t *testing.T) {
 				if tc.name == "policy" {
 					failure, ok := GetOpsStreamError(c)
 					require.True(t, ok)
-					require.Equal(t, http.StatusBadGateway, failure.IntendedStatus)
+					// A deterministic context-window rejection is a client error
+					// even after keepalive has committed the HTTP response.
+					require.Equal(t, http.StatusBadRequest, failure.IntendedStatus)
+					require.Contains(t, wire, "invalid_request_error")
 				}
 				if tc.name == "policy" || tc.name == "after_output" {
 					require.Equal(t, 1, strings.Count(wire, `data: {"error":`))

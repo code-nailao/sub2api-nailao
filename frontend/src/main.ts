@@ -3,6 +3,7 @@ import { installSourcesUi } from './features/sources/ui'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { recoverPreloadError, trackPreloadError } from './router/assetRecovery'
 import { applyDocumentTitle } from './router/documentTitle'
 import i18n, { initI18n } from './i18n'
 import { useAppStore } from '@/stores/app'
@@ -32,6 +33,7 @@ async function bootstrap() {
   // Apply theme class globally before app mount to keep all routes consistent.
   const theme = appearance()
   initIOSViewportZoomFix()
+  window.addEventListener('vite:preloadError', trackPreloadError)
 
   const app = createApp(App)
   const pinia = createPinia()
@@ -63,10 +65,13 @@ async function bootstrap() {
   const stopPreference = watch(() => auth.user?.id, id => appStore.restoreSidebarPreference(id), { immediate: true })
   const stopAppearance = bindAccountAppearance(auth, appStore)
   if (import.meta.hot) import.meta.hot.dispose(() => {
+    window.removeEventListener('vite:preloadError', trackPreloadError)
     stopPreference()
     stopAppearance()
   })
   app.mount('#app')
 }
 
-bootstrap()
+bootstrap().catch(error => {
+  if (!recoverPreloadError(error)) throw error
+})

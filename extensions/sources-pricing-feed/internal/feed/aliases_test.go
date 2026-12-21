@@ -113,8 +113,11 @@ func TestModelAliasesKeepLegacyConfigFingerprint(t *testing.T) {
 	}
 }
 
-func TestModelAliasesFollowScheduleRestoreAndStaleness(t *testing.T) {
-	raw, err := json.Marshal(dynamicSource(t))
+func TestSharedSourceNamesFollowScheduleRestoreAndStaleness(t *testing.T) {
+	src := dynamicSource(t)
+	static := source(t, testSource).Data.Groups[0].Models[0]
+	src.Data.Groups[0].Models = append(src.Data.Groups[0].Models, static)
+	raw, err := json.Marshal(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +129,12 @@ func TestModelAliasesFollowScheduleRestoreAndStaleness(t *testing.T) {
 	defer ts.Close()
 	c := testConfig()
 	c.SourceURL = ts.URL + "/api/v1/model-plaza"
-	c.Quotes[0].Models = []string{"deepseek-example"}
+	c.Quotes[0].Models = []string{"deepseek-example", "gpt-example"}
 	c.Quotes[0].ModelAliases = modelAliases{"deepseek-example-alias": "deepseek-example"}
+	c.Quotes = append(c.Quotes, Quote{GroupID: c.Quotes[0].GroupID, GroupName: "another", Models: []string{"gpt-example"}})
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	s, err := New(c, dir, quiet())
 	if err != nil {
@@ -150,10 +157,19 @@ func TestModelAliasesFollowScheduleRestoreAndStaleness(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 			t.Fatal(err)
 		}
-		if len(response.Data.Models) != 2 || string(response.Data.Models[0].Input) != wantInput {
-			t.Fatal("unexpected alias response")
+		rows := response.Data.Models
+		if len(rows) != 4 || rows[0].Group != "stable-group" || rows[0].Name != "deepseek-example" || string(rows[0].Input) != wantInput {
+			t.Fatal("unexpected scheduled quote")
 		}
-		alias := response.Data.Models[1]
+		if rows[1].Group != "stable-group" || rows[1].Name != "gpt-example" || rows[1].Input != "1" || rows[2].Group != "another" {
+			t.Fatal("unexpected public model selection")
+		}
+		shared := rows[2]
+		shared.Group = rows[1].Group
+		if !reflect.DeepEqual(shared, rows[1]) {
+			t.Fatal("shared model prices diverged")
+		}
+		alias := rows[3]
 		if alias.Name != "deepseek-example-alias" {
 			t.Fatal("missing alias")
 		}

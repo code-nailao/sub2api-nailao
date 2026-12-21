@@ -14,12 +14,17 @@ import (
 )
 
 func routes(h *Handler, id int64, role string) *gin.Engine {
+	return routesWithMethod(h, id, role, "jwt")
+}
+
+func routesWithMethod(h *Handler, id int64, role, method string) *gin.Engine {
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {
 		if id != 0 {
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: id})
 		}
 		c.Set(string(middleware.ContextKeyUserRole), role)
+		c.Set("auth_method", method)
 	})
 	h.Register(engine.Group(""), nil)
 	h.Register(nil, engine.Group("/admin"))
@@ -37,6 +42,10 @@ func request(router http.Handler, method, path, body string) *httptest.ResponseR
 func TestAuthRequired(t *testing.T) {
 	h := New(nil)
 	h.Register(nil, nil)
+	for _, method := range []string{"", "admin_api_key", "management_mcp"} {
+		router := routesWithMethod(h, 1, domain.RoleAdmin, method)
+		require.Equal(t, http.StatusForbidden, request(router, "GET", "/admin/tickets?q=fixture", "").Code)
+	}
 	for _, id := range []int64{0, -1} {
 		router := routes(h, id, domain.RoleAdmin)
 		for _, r := range router.Routes() {

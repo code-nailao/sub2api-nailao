@@ -33,7 +33,8 @@ func TestSmartCodexModelAllowed(t *testing.T) {
 		require.True(t, smartCodexModelAllowed(&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, model), model)
 		require.True(t, smartCodexModelAllowed(&Account{Platform: PlatformGrok, Type: AccountTypeOAuth}, model), model)
 	}
-	require.False(t, a.modelMappingCacheReady, "preflight must not modify the account")
+	require.Nil(t, a.modelMappingCache, "preflight must not populate the mapping cache")
+	require.Nil(t, a.preparedMapping, "preflight must not modify the prepared snapshot")
 }
 
 func smartCodexResponse(status int, kind, body string) *http.Response {

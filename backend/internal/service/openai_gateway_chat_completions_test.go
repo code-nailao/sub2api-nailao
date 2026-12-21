@@ -1127,7 +1127,9 @@ func TestForwardAsChatCompletions_BufferedContextWindowResponseFailedReturnsErro
 	var failoverErr *UpstreamFailoverError
 	require.False(t, errors.As(err, &failoverErr))
 	require.True(t, c.Writer.Written())
-	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, IsOpsRequestScopedError(c))
+	require.Contains(t, rec.Body.String(), "invalid_request_error")
 	require.Contains(t, rec.Body.String(), "input exceeds the context window")
 }
 
@@ -1172,8 +1174,10 @@ func TestForwardAsChatCompletions_StreamContextWindowResponseFailedReturnsErrorW
 	var failoverErr *UpstreamFailoverError
 	require.False(t, errors.As(err, &failoverErr))
 	require.True(t, c.Writer.Written())
-	require.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, IsOpsRequestScopedError(c))
 	require.Contains(t, rec.Header().Get("Content-Type"), "application/json")
+	require.Contains(t, rec.Body.String(), "invalid_request_error")
 	require.Contains(t, rec.Body.String(), "input exceeds the context window")
 	require.NotContains(t, rec.Body.String(), "[DONE]")
 }
@@ -1924,6 +1928,75 @@ func TestGPT61SolOnlyChatFallbackRejectsToolsAndDisabledReasoning(t *testing.T) 
 			require.Error(t, err)
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 			require.Contains(t, rec.Body.String(), "gpt-6.1-sol")
+		}
+	}
+}
+
+func TestCompatResponsesFieldRetryRequiresCompleteNonPolicyRejection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const rejected = `{"error":{"code":"unsupported_parameter","message":"Unsupported parameter: max_output_tokens.","param":"max_output_tokens"}}`
+	const policyRejected = `{"error":{"code":"unsupported_parameter","message":"Unsupported parameter: max_output_tokens. The request was flagged as potentially violating our usage policy."}}`
+	const completed = `data: {"type":"response.completed","response":{"id":"resp_complete","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":2}}}` + "\n\n"
+
+	for _, path := range []string{"/v1/chat/completions", "/v1/messages"} {
+		for _, tc := range []struct {
+			name      string
+			payload   string
+			readErr   error
+			retry     bool
+			safetyHit bool
+		}{
+			{name: "complete", payload: rejected, retry: true},
+			{name: "interrupted", payload: rejected, readErr: io.ErrUnexpectedEOF},
+			{name: "malformed", payload: rejected + " trailing"},
+			{name: "ambiguous policy and parameter", payload: policyRejected},
+			{name: "confirmed policy", payload: `{"error":{"code":"content_policy_violation","message":"Unsupported parameter: max_output_tokens.","param":"max_output_tokens"}}`, safetyHit: true},
+		} {
+			t.Run(strings.TrimPrefix(path, "/v1/")+"/"+tc.name, func(t *testing.T) {
+				body := []byte(`{"model":"gpt-5.4","max_tokens":128,"messages":[{"role":"user","content":"hello"}]}`)
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+
+				rejection := &http.Response{
+					StatusCode: http.StatusBadRequest,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(tc.payload)),
+				}
+				if tc.readErr != nil {
+					rejection.Body = &openAIChatStreamReadErrorCloser{payload: []byte(tc.payload), err: tc.readErr}
+				}
+				upstream := &httpUpstreamRecorder{responses: []*http.Response{
+					rejection,
+					{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": {"text/event-stream"}},
+						Body:       io.NopCloser(strings.NewReader(completed)),
+					},
+				}}
+				s := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: upstream}
+				forward := s.ForwardAsChatCompletions
+				if path == "/v1/messages" {
+					forward = s.ForwardAsAnthropic
+				}
+				result, err := forward(c.Request.Context(), c, structuredInputRetryTestAccount(), body, "", "")
+				require.NotEmpty(t, upstream.bodies)
+				require.True(t, gjson.GetBytes(upstream.bodies[0], "max_output_tokens").Exists())
+				require.Equal(t, tc.safetyHit, GetOpsOpenAISafety(c) != nil)
+				if tc.retry {
+					require.NoError(t, err)
+					require.NotNil(t, result)
+					require.Len(t, upstream.bodies, 2)
+					require.False(t, gjson.GetBytes(upstream.bodies[1], "max_output_tokens").Exists())
+					require.Equal(t, 5, result.Usage.InputTokens)
+					return
+				}
+				require.Error(t, err)
+				require.Len(t, upstream.bodies, 1)
+				var failover *UpstreamFailoverError
+				require.False(t, errors.As(err, &failover))
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+			})
 		}
 	}
 }

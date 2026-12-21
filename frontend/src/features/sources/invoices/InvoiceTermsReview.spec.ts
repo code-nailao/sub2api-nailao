@@ -65,6 +65,7 @@ describe('Invoice terms in history and review', () => {
     expect(wrapper.get('.invoice-dialog strong').text()).toBe(money(pending.amount_cents))
     const summary = wrapper.getComponent(InvoiceTermsSummary)
     expect(summary.text()).toContain(label)
+    if (status === 'pending') expect(summary.text()).toContain('受理后预计 1 个工作日')
     expect(summary.text()).toContain(note)
     expect(summary.findAll('dd').slice(1).map(el => el.text())).toEqual([
       money(terms.net_cents), '6%', money(terms.tax_cents), money(withFee.fee_cents), '2.35%'
@@ -152,7 +153,7 @@ describe('Invoice terms in history and review', () => {
     expect(summary.findAll('dd').map(el => el.text())).toEqual([
       snapshot.item, money(snapshot.net_cents), rate, money(snapshot.tax_cents)
     ])
-    expect(summary.text()).toContain('受理后预计 1 个工作日')
+    expect(summary.text()).not.toContain('受理后预计')
     expect(wrapper.get('.invoice-dialog').text()).toContain('价税合计')
     expect(wrapper.get('.invoice-dialog strong').text()).toBe(money(issued.amount_cents))
     expect(wrapper.html()).not.toContain(terms.rule_id)

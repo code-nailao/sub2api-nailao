@@ -53,6 +53,7 @@ func TestSupportUserRoutes(t *testing.T) {
 		{"PATCH /tickets/1", "ticket_mode", "TICKET_DISABLED", ""},
 		{"POST /tickets", "ticket_mode", "TICKET_DISABLED", "TICKET_PAUSED"},
 		{"GET /invoices", "invoice_mode", "INVOICE_DISABLED", ""},
+		{"GET /invoices/1/pictures/1", "invoice_mode", "INVOICE_DISABLED", ""},
 		{"GET /invoices/1/attachments/1", "invoice_mode", "INVOICE_DISABLED", ""},
 		{"GET /invoices/orders", "invoice_mode", "INVOICE_DISABLED", ""},
 		{"GET /invoices/headers", "invoice_mode", "INVOICE_DISABLED", ""},
@@ -91,6 +92,10 @@ func TestSupportModeLookupAfterAuthentication(t *testing.T) {
 		if role := c.GetHeader("X-Test-Role"); role != "" {
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
 			c.Set(string(middleware.ContextKeyUserRole), role)
+			if role == domain.RoleAdmin {
+				// Mirror the admin console middleware before testing request validation.
+				c.Set("auth_method", "jwt")
+			}
 		}
 	})
 	get := func(path, role string) *httptest.ResponseRecorder {

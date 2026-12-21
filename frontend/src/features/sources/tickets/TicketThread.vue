@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTimeToMinute } from '@/utils/format'
 import TicketGallery from './TicketGallery.vue'
 import TicketImages from './TicketImages.vue'
+import AdminRequesterCard from '../console/AdminRequesterCard.vue'
 import { characters, ticketFields, useTicketUpload } from './ticketForm'
 import { useTicketText } from './ticketText'
 import { useSupportAccess } from '../console/useSupportAccess'
@@ -18,6 +19,7 @@ const api = ticketsAPI(props.admin)
 const app = useAppStore()
 const { mode: ticketMode, handleAccessError } = useSupportAccess()
 const auth = useAuthStore()
+const showRequester = computed(() => props.admin && auth.isAdmin)
 const { text, locale, statusLabel, categoryLabel, uploadError } = useTicketText()
 const detail = ref<TicketDetail>()
 const ticket = computed(() => detail.value ?? props.preview)
@@ -139,8 +141,9 @@ void load()
         <Icon :name="closed ? 'refresh' : 'checkCircle'" size="sm" />{{ closed ? text.reopen : text.close }}
       </button>
     </div>
-    <div class="ticket-grid" :aria-busy="busy">
-      <div class="min-w-0">
+    <div class="ticket-grid" :class="{ 'ticket-admin-grid': showRequester }" :aria-busy="busy">
+      <AdminRequesterCard v-if="showRequester" :user-id="detail?.user_id" />
+      <div class="ticket-conversation min-w-0">
         <section class="ticket-thread card overflow-hidden" :class="{ 'ticket-private': internal }">
           <div class="ticket-tabs" role="group" :aria-label="text.conversation">
             <template v-if="admin">
@@ -246,9 +249,6 @@ void load()
             </div>
           </dd>
           <dt>{{ text.category }}</dt><dd>{{ categoryLabel(ticket.category) }}</dd>
-          <template v-if="admin">
-            <dt>{{ text.requester }}</dt><dd>#{{ ticket.user_id }}</dd>
-          </template>
           <dt>{{ text.created }}</dt><dd>{{ formatDateTimeToMinute(ticket.created_at, locale) }}</dd>
           <dt>{{ text.updated }}</dt><dd>{{ formatDateTimeToMinute(ticket.updated_at, locale) }}</dd>
         </dl>

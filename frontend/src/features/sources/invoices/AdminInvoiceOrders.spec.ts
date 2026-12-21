@@ -109,10 +109,10 @@ describe('Admin invoice orders', () => {
   it('keeps the two filters independent and reloads balances after reviews', async () => {
     client.get.mockImplementation(async path => path === endpoint ? page([order]) : page([invoice]))
     const router = await render(adminPath + '?from=alerts#list')
-    expect(client.get).toHaveBeenCalledWith('/admin/invoices', { params: { ...query, status: 'pending' } })
+    expect(client.get).toHaveBeenCalledWith('/admin/invoices', { params: { ...query, stage: 'open' } })
     expect(wrapper.get('a[href$="/credit"]').attributes('href')).toBe(adminPath + '/credit')
     expect(wrapper.find(`a[href="${adminPath}/settings"]`).exists()).toBe(true)
-    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'issued')
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'awaiting_delivery')
     await flushPromises()
     const switchTab = async (index: number) => {
       await wrapper.findAll('.iv-admin-tabs a')[index].trigger('click')
@@ -125,7 +125,7 @@ describe('Admin invoice orders', () => {
     await flushPromises()
     await switchTab(0)
     expect(router.currentRoute.value.query).toEqual({ from: 'alerts' })
-    expect(wrapper.getComponent(Select).props('modelValue')).toBe('issued')
+    expect(wrapper.getComponent(Select).props('modelValue')).toBe('awaiting_delivery')
     client.get.mockClear()
     await switchTab(1)
     expect(client.get).toHaveBeenCalledOnce()

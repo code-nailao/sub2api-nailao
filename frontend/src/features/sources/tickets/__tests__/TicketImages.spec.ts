@@ -28,6 +28,7 @@ enableAutoUnmount(afterEach)
 function picker(files: File[] = []) {
   const i18n = createI18n({ legacy: false, locale: 'zh' })
   const view = mount(TicketImages, {
+    attachTo: document.body,
     global: { plugins: [i18n] },
     props: {
       modelValue: files, busy: false, progress: null,
@@ -126,13 +127,16 @@ describe('ticket image selection', () => {
 
   it('previews the same local blob, toggles actual size, closes on Escape and releases replacements', async () => {
     const { view } = picker([image()])
-    const preview = view.get('button[aria-haspopup=dialog]')
+    const preview = view.get<HTMLButtonElement>('button[aria-haspopup=dialog]')
+    preview.element.focus()
     await preview.trigger('click')
     expect(dialog().get('img').attributes('src')).toBe(view.get('img').attributes('src'))
     await dialog().get('[aria-label=查看原始尺寸]').trigger('click')
     expect(dialog().find('[aria-label=适应窗口]').exists()).toBe(true)
     await dialog().trigger('keydown', { key: 'Escape' })
     expect(dialog().exists()).toBe(false)
+    expect(document.activeElement).toBe(preview.element)
+    expect(view.find('a[download]').exists()).toBe(false)
     expect(create).toHaveBeenCalledOnce()
     await preview.trigger('click')
     await view.setProps({ modelValue: [image()] })
@@ -174,6 +178,7 @@ describe('ticket gallery', () => {
     expect(get.mock.calls.map(([path]) => path)).toEqual(['/admin/tickets/1/attachments/2', '/admin/tickets/1/attachments/3'])
     expect(view.get('img').attributes('src')).toBe('blob:picture-1')
     await view.get('[aria-label*="Retry 2"]').trigger('click')
+    expect(view.find('a[download]').exists()).toBe(false)
     await flushPromises()
     expect(get.mock.lastCall?.[0]).toBe('/admin/tickets/1/attachments/3')
     await view.get('[aria-label="Preview image 2"]').trigger('click')

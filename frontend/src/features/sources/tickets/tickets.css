@@ -126,9 +126,17 @@ html:has(.tickets) { scrollbar-gutter: stable; }
   font-size: 13px;
 }
 .tickets .ticket-inbox .ticket-row { grid-template-columns: 76px minmax(0, 1fr) 134px 112px 88px 134px 16px; }
+.tickets .ticket-with-requesters .ticket-row {
+  grid-template-columns: 62px minmax(0, 1fr) clamp(218px, 22%, 360px) 110px 102px 78px 134px 16px;
+}
 .tickets .ticket-cols { background: color-mix(in srgb, var(--console-soft) 60%, var(--console-surface)); height: 38px; font-size: 12px; }
-.tickets .ticket-entry { height: 56px; border-top: 1px solid var(--console-line); outline-offset: -2px; }
-.tickets .ticket-entry:hover { background: var(--console-hover); }
+.tickets .ticket-record { position: relative; height: 56px; border-top: 1px solid var(--console-line); }
+.ticket-with-requesters .ticket-record { height: 64px; }
+.tickets .ticket-record:hover { background: var(--console-hover); }
+/* Keep the row clickable, with separate keyboard targets for the account and copy button. */
+.ticket-entry::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+.ticket-entry:focus-visible { outline: none; }
+.ticket-entry:focus-visible::after { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
 .tickets .ticket-time { text-align: right; white-space: nowrap; }
 .tickets .ticket-mobile-kind { display: none; }
 .tickets .ticket-number { display: flex; align-items: center; min-width: 0; position: relative; font: 12px/20px ui-monospace, monospace; }
@@ -303,6 +311,16 @@ html:has(.tickets) { scrollbar-gutter: stable; }
 }
 
 .tickets .ticket-grid { display: grid; grid-template-columns: minmax(0, 1fr) 294px; align-items: start; gap: 20px; }
+@container tickets (width > 760px) {
+  .tickets .ticket-admin-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(316px, 27%, 356px);
+    grid-template-rows: max-content 1fr;
+    row-gap: 16px;
+  }
+  .ticket-admin-grid .ticket-conversation { grid-area: 1 / 1 / 3 / 2; }
+  .ticket-admin-grid .ticket-requester { grid-area: 1 / 2; }
+  .ticket-admin-grid .ticket-properties { grid-area: 2 / 2; }
+}
 .tickets .ticket-properties { min-height: 244px; padding: var(--ticket-pad); font-size: 13px; }
 .tickets .ticket-properties dl {
   display: grid;
@@ -361,9 +379,18 @@ html:has(.tickets) { scrollbar-gutter: stable; }
   color: color-mix(in srgb, var(--color-amber-500) 60%, var(--console-strong));
 }
 
+@container tickets (max-width: 1120px) {
+  .tickets .ticket-with-requesters .ticket-row {
+    grid-template-columns: 52px minmax(0, 1fr) minmax(188px, 24%) 96px 92px 76px 130px 16px;
+    gap: 10px;
+  }
+}
 @container tickets (max-width: 960px) {
   .tickets .ticket-inbox .ticket-row { grid-template-columns: 70px minmax(0, 1fr) 110px 84px 134px 16px; }
   .tickets .ticket-inbox .ticket-kind { display: none; }
+  .tickets .ticket-with-requesters .ticket-row {
+    grid-template-columns: 48px minmax(0, 1fr) minmax(180px, 25%) 90px 70px 130px 16px;
+  }
 }
 @container tickets (max-width: 760px) {
   .tickets .ticket-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -375,22 +402,37 @@ html:has(.tickets) { scrollbar-gutter: stable; }
     gap: 10px;
   }
   .tickets :is(.ticket-kind, .ticket-owner, .ticket-chevron) { display: none; }
+  .tickets .ticket-with-requesters .ticket-row {
+    grid-template-columns: 46px minmax(0, 1fr) minmax(142px, 25%) 84px 120px;
+    gap: 8px;
+  }
+  .ticket-with-requesters .ticket-cols > span:last-child { display: none; }
+  .ticket-with-requesters .ticket-time { font-size: 12px; }
   .tickets .ticket-tabs { gap: 16px; }
 }
 @container tickets (max-width: 570px) {
-  .tickets :is(.ticket-thread, .ticket-properties) { --ticket-pad: 14px; }
+  .tickets :is(.ticket-thread, .ticket-properties, .ticket-requester) { --ticket-pad: 14px; }
   .tickets h1 { font-size: 20px; }
   .tickets .ticket-heading { gap: 8px; margin-bottom: 12px; }
   .tickets .ticket-read-label, .tickets .ticket-cols { display: none; }
   .tickets .btn { padding-inline: 9px; }
-  .tickets :is(section, .ticket-inbox) .ticket-entry {
+  .tickets :is(section, .ticket-inbox) .ticket-record {
     height: 68px;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 22px 18px;
     gap: 4px 10px;
     padding: 11px 12px 11px 22px;
   }
-  .tickets .ticket-cols + .ticket-entry { border-top: 0; }
+  .tickets .ticket-cols + .ticket-record { border-top: 0; }
+  .tickets .ticket-with-requesters .ticket-record {
+    height: auto;
+    min-height: 100px;
+    grid-template-rows: 22px auto 18px;
+  }
+  .ticket-with-requesters .ticket-requester-cell { grid-area: 2 / 1 / 3 / 3; }
+  .tickets .ticket-with-requesters .ticket-number { grid-area: 3 / 1; position: static; }
+  .tickets .ticket-with-requesters .ticket-time { grid-area: 3 / 2; }
+  .tickets .ticket-with-requesters .ticket-unread .ticket-number::before { left: 8px; top: 18px; }
   .tickets .ticket-number { grid-area: 2 / 1; }
   .tickets .ticket-unread .ticket-number::before { top: -17px; }
   .tickets .ticket-id { flex-shrink: 0; max-width: 55%; }
@@ -399,7 +441,7 @@ html:has(.tickets) { scrollbar-gutter: stable; }
   .tickets .ticket-tabs button { gap: 4px; }
   .tickets .ticket-tabs .ticket-count { min-width: 20px; padding-inline: 3px; }
   .tickets .ticket-subject { grid-area: 1 / 1; }
-  .tickets .ticket-entry .ticket-state { grid-area: 1 / 2; justify-self: end; font-size: 12px; }
+  .tickets .ticket-record .ticket-state { grid-area: 1 / 2; justify-self: end; font-size: 12px; }
   .tickets .ticket-time { grid-area: 2 / 2; font-size: 11px; }
   .tickets .ticket-history article { grid-template-columns: 24px minmax(0, 1fr); gap: 8px; padding: 14px 0; }
   .tickets .ticket-avatar { height: 24px; }

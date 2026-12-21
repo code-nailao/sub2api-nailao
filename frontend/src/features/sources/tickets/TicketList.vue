@@ -10,6 +10,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTimeToMinute } from '@/utils/format'
+import AdminRequesterCell from '../console/AdminRequesterCell.vue'
 import TicketNew from './TicketNew.vue'
 import { useTicketText } from './ticketText'
 import { useSupportAccess } from '../console/useSupportAccess'
@@ -20,6 +21,7 @@ const api = ticketsAPI(props.admin)
 const app = useAppStore()
 const { mode, handleAccessError } = useSupportAccess()
 const auth = useAuthStore()
+const showRequesters = computed(() => props.admin && auth.isAdmin)
 const { text, locale, statusLabel, categoryOptions, categoryLabel, quotaLabel } = useTicketText()
 const initial: TicketQuery = { page: 1, page_size: 20, category: '', status: '', q: '', scope: 'all' }
 const query = reactive({ ...initial })
@@ -149,7 +151,7 @@ onBeforeUnmount(leave)
 </script>
 
 <template>
-  <section :class="{ 'ticket-inbox': admin }">
+  <section :class="{ 'ticket-inbox': admin, 'ticket-with-requesters': showRequesters }">
     <div class="ticket-heading">
       <h1>{{ admin ? text.inbox : text.mine }}</h1>
       <div class="flex shrink-0 items-center gap-2">
@@ -188,7 +190,7 @@ onBeforeUnmount(leave)
       </template>
     </div>
     <div class="ticket-filters">
-      <SearchInput v-model="search" class="ticket-search" :placeholder="text.search" @search="searchTickets" />
+      <SearchInput v-model="search" class="ticket-search" :placeholder="showRequesters ? text.inboxSearch : text.search" @search="searchTickets" />
       <Select
         v-model="query.category" class="ticket-filter" :aria-label="text.category"
         :options="filterOptions" :searchable="false"
@@ -204,7 +206,9 @@ onBeforeUnmount(leave)
 
     <div class="card ticket-list-panel overflow-hidden" :aria-busy="loading">
       <div class="ticket-row ticket-cols" aria-hidden="true">
-        <span>{{ text.id }}</span><span>{{ text.subject }}</span><span class="ticket-kind">{{ text.category }}</span>
+        <span>{{ text.id }}</span><span>{{ text.subject }}</span>
+        <span v-if="showRequesters">{{ text.requester }}</span>
+        <span class="ticket-kind">{{ text.category }}</span>
         <span>{{ text.status }}</span><span v-if="admin" class="ticket-owner">{{ text.owner }}</span>
         <span class="text-right">{{ text.updated }}</span><span />
       </div>
@@ -215,17 +219,20 @@ onBeforeUnmount(leave)
         :action-text="filtered ? text.reset : undefined" :action-icon="false" @action="reset"
       />
       <template v-else>
-        <RouterLink
-          v-for="item in result.items" :key="item.id" :to="base + '/' + item.id"
-          class="ticket-row ticket-entry" :class="{ 'ticket-unread': item.unread }"
-          @click="emit('select', item)"
+        <div
+          v-for="item in result.items" :key="item.id"
+          class="ticket-row ticket-record" :class="{ 'ticket-unread': item.unread }"
         >
           <span class="ticket-number">
             <span v-if="item.unread" class="sr-only">{{ text.unread }}</span>
             <span class="ticket-id truncate">#{{ item.id }}</span>
             <span class="ticket-mobile-kind truncate">{{ categoryLabel(item.category) }}</span>
           </span>
-          <span class="ticket-subject truncate" :title="item.title">{{ item.title }}</span>
+          <RouterLink
+            :to="base + '/' + item.id" class="ticket-entry ticket-subject truncate"
+            :title="item.title" :aria-label="`#${item.id} ${item.title}`" @click="emit('select', item)"
+          >{{ item.title }}</RouterLink>
+          <AdminRequesterCell v-if="showRequesters" :user-id="item.user_id" :requester="item.requester" />
           <span class="ticket-kind truncate">{{ categoryLabel(item.category) }}</span>
           <span class="ticket-state" :data-status="item.status">{{ statusLabel(item.status, admin) }}</span>
           <span v-if="admin" class="ticket-owner truncate">
@@ -233,7 +240,7 @@ onBeforeUnmount(leave)
           </span>
           <time class="ticket-time" :datetime="item.updated_at">{{ formatDateTimeToMinute(item.updated_at, locale) }}</time>
           <Icon name="chevronRight" class="ticket-chevron" size="sm" />
-        </RouterLink>
+        </div>
         <Pagination
           :page="query.page" :total="result.total" :page-size="query.page_size" :show-page-size-selector="false"
           @update:page="query.page = $event"

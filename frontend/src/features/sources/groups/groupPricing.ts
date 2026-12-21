@@ -131,6 +131,7 @@ export function createGroupPricing(group?: AdminGroup) {
     image_price_1k: group ? group.image_price_1k : null,
     image_price_2k: group ? group.image_price_2k : null,
     image_price_4k: group ? group.image_price_4k : null,
+    image_price_8k: group?.image_price_8k ?? null,
     video_rate_independent: group?.video_rate_independent ?? false,
     video_rate_multiplier: group?.video_rate_multiplier ?? 1,
     video_price_480p: group ? group.video_price_480p : null,
@@ -228,6 +229,7 @@ export function groupPricingPayload(pricing: GroupPricing, platform: GroupPlatfo
     image_price_1k: price(form.image_price_1k),
     image_price_2k: price(form.image_price_2k),
     image_price_4k: price(form.image_price_4k),
+    image_price_8k: price(form.image_price_8k),
     video_price_480p: price(form.video_price_480p),
     video_price_720p: price(form.video_price_720p),
     video_price_1080p: price(form.video_price_1080p),
@@ -243,7 +245,7 @@ export function groupPricingPayload(pricing: GroupPricing, platform: GroupPlatfo
 export const defaultWebSearchPrice = 0.01
 
 export function previewPrice(
-  value: number | string | null, fallback: number | null, rate: number | string | null, unavailable: string
+  value: number | string | null, fallback: number | null, rate: number | string | null, unavailable: string | null
 ) {
   const parsed = Number(value)
   const base = value == null || value === '' || !Number.isFinite(parsed) || parsed < 0 ? fallback : parsed

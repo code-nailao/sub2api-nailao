@@ -40,7 +40,7 @@ func TestUpstreamRejectionAdmissionError(t *testing.T) {
 func TestUpstreamRejectionDoesNotCreateSecondCyberUsageBill(t *testing.T) {
 	err := errors.New("upstream denied")
 	require.True(t, shouldRecordCyberFallbackUsage(err, nil, false))
-	require.True(t, shouldRecordCyberFallbackUsage(err, &service.OpenAIForwardResult{}, false))
+	require.False(t, shouldRecordCyberFallbackUsage(err, &service.OpenAIForwardResult{}, false), "the regular usage path owns partial results")
 	require.False(t, shouldRecordCyberFallbackUsage(nil, nil, false))
 	require.False(t, shouldRecordCyberFallbackUsage(err, nil, true), "unknown reservation with no result must not create a separate cyber bill")
 	require.False(t, shouldRecordCyberFallbackUsage(err, &service.OpenAIForwardResult{

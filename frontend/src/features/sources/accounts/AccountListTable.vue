@@ -127,6 +127,7 @@
           :batched-usage-loading="usageBatchLoadingByAccountId[String(row.id)] === true"
           :request-batched-usage="isDesktopViewport ? queueBatchedUsage : null"
           @account-updated="handleAccountUpdated"
+          @account-error="handleAccountError"
           @usage-loaded="handleAccountUsageLoaded(row.id, $event)"
         />
       </template>
@@ -321,7 +322,10 @@ const { list, actions, dialogs } = defineProps<{
 const appStore = useAppStore()
 const { t } = useI18n()
 const { openingEditAccount } = dialogs
-const { accounts, loading, filterPending, groups, balances, selection, handleSort, handleAccountUpdated } = list
+const {
+  accounts, loading, filterPending, groups, balances, selection, handleSort,
+  handleAccountUpdated, handleAccountError
+} = list
 const { cols } = list.columns
 const { probingUpstreamBilling, upstreamBillingProbeGloballyEnabled, upstreamBillingNow, handleProbeUpstreamBilling } = list.rates
 const {

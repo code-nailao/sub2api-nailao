@@ -238,7 +238,7 @@ Nginx 默认会丢弃名称中含下划线的请求头（如 `session_id`），�
 
 Codex 的 Fast 入口由客户端模型目录驱动。只有当前模型目录声明了 `additional_speed_tiers: ["fast"]` 和对应的 `service_tiers`，Codex 才会显示 `/fast`。通过 API Key 或自定义模型提供商连接 Sub2API 时，如果模型目录没有这些字段，即使后台配置了 `force_priority`，重启 Codex 后也不会出现 Speed 选项。
 
-客户端可在 `~/.codex/config.toml` 中直接指定默认请求级别：
+Codex 客户端可在用户级配置文件 `config.toml` 中指定默认请求级别：
 
 ```toml
 service_tier = "fast"
@@ -759,26 +759,23 @@ OAuth / Setup Token 的 1.5、2、2.5 和 2.6 图片请求使用 Codex 原生 Im
 
 ## TypeSafe / Jev 使用说明
 
-Sub2API 支持使用 TypeSafe API Key 账户，通过 Jev 原生、非流式的 System One 协议调用模型。
+`POST /v1/systemone` 使用原生非流式 System One 协议。支持 `typesafe` 和 `ollama_cloud` 平台的 API Key 账号。
 
-- 平台：`typesafe`；账号类型：API Key
-- 默认上游：`https://api.typesafe.ai`
-- 对外端点：`POST /v1/systemone`
-- 模型：`jev-latest`，TypeSafe 分组的 `/v1/models` 也会返回该模型
+- 公开模型优先取 `credentials.model_mapping` 的键，其次是 `extra.allowed_models`。未配置列表的 `typesafe` 账号沿用 `jev-latest`；托管账号必须明确声明模型。
+- 调用前检查分组、渠道或基础价卡。找不到定价时返回 HTTP 400，不向上游发起推理。
 - 问题类型：`noul`、`choice`、`score`
 
 请求和成功响应保持 System One 原生 JSON 结构。该端点不兼容 Chat Completions、Responses、Anthropic Messages 或流式客户端。
 
 问题校验遵循 TypeSafe OpenAPI 的线上协议 schema（SDK v0.5.7 也使用该 schema）。所有问题的 `instructions` 都可以省略或为 `null`。Noul 的 `criteria` 可以省略或为 `null`，其中 `true`/`false` 的描述和 Choice 描述支持字符串、对象、数组或 `null`。Score 的 `criteria` 必须是至少包含一档描述的数组，每档支持字符串、对象或数组；单档也合法。SDK 的整数键 Score 映射会由 SDK 在发送前转换为数组。
 
-```bash
-curl https://your-sub2api.example.com/v1/systemone \
-  -H 'Authorization: Bearer sk-your-sub2api-key' \
-  -H 'Content-Type: application/json' \
-  --data '{"model":"jev-latest","state":"待评估文本","questions":{"safety":{"type":"noul","instructions":"评估文本是否不安全"}}}'
+使用当前站点的 API Key 作为 Bearer 凭据。请求体示例：
+
+```json
+{"model":"jev-latest","state":"YOUR_INPUT","questions":{"example":{"type":"noul","instructions":"YOUR_INSTRUCTIONS"}}}
 ```
 
-`jev-latest` 内置价格为输入 `$0.042/百万 tokens`、输出 `$0`，渠道定价可以覆盖。凭据、欠费、权限、限流、过载、服务端和网络错误（`401`、`402`、`403`、`429`、`529`、`5xx`、传输错误）沿用现有账号错误策略（含自定义错误码与临时不可调度规则）并切换账号；请求错误（`400`、`413`、`422`）不会切换账号重试，也不会改变账号状态。TypeSafe 分组（以及路由到 TypeSafe 的 Composite 请求）调用 Messages、Chat Completions、Responses、count_tokens 时返回 `404`。
+输入校验错误不触发换号。只有明确的账号级拒绝或确认未发出的传输失败才可以换号。超时、异常服务端响应和无法确认执行结果的断连不会自动重新提交。收到 `X-Should-Retry: false` 时请先核实结果。
 
 ---
 

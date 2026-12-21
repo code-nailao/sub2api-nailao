@@ -179,6 +179,10 @@ func (s *GatewayService) ForwardAsResponses(
 	reasoningEffort := NormalizeClaudeOutputEffort(gjson.GetBytes(forwardedBody, "output_config.effort").String())
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, forwardedBody, mappedModel)
 
+	if err := stopNativeAnthropicHostedToolTimeout(c, resp.StatusCode, forwardedBody, APIProtocolResponses); err != nil {
+		return nil, err
+	}
+
 	// 12. Handle error response with failover
 	if resp.StatusCode >= 400 {
 		respBody, _ := s.readUpstreamErrorBody(resp)
@@ -188,12 +192,14 @@ func (s *GatewayService) ForwardAsResponses(
 		upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
 		upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
 
+		safeguardHit := MarkClaudeSafeguardErrorForAccount(c, account, resp.StatusCode, respBody, nil, mappedModel)
+
 		// Apply account policies even for statuses outside the default failover list.
 		shouldDisable := false
-		if s.rateLimitService != nil {
+		if !safeguardHit && s.rateLimitService != nil {
 			shouldDisable = s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, mappedModel)
 		}
-		if shouldDisable || s.shouldFailoverUpstreamError(resp.StatusCode) {
+		if !safeguardHit && (shouldDisable || s.shouldFailoverUpstreamError(resp.StatusCode)) {
 			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 				ProxyID:            opsUpstreamProxyID(account),
 				ProxyName:          opsUpstreamProxyName(account),
@@ -236,7 +242,16 @@ func (s *GatewayService) ForwardAsResponses(
 		}
 
 		statusCode, message := mapCompatClientError(resp.StatusCode, upstreamMsg)
-		writeResponsesError(c, statusCode, "server_error", message)
+		errCode := "server_error"
+		if safeguardHit {
+			statusCode = http.StatusBadRequest
+			if resp.StatusCode == http.StatusForbidden {
+				statusCode = http.StatusForbidden
+			}
+			message = firstNonEmpty(upstreamMsg, "Request blocked by upstream safeguards")
+			errCode = "invalid_request_error"
+		}
+		writeResponsesError(c, statusCode, errCode, message)
 		return nil, fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg)
 	}
 
@@ -263,6 +278,7 @@ func (s *GatewayService) ForwardAsResponses(
 
 	if result != nil {
 		result.anthropicCacheTTLTarget = anthropicKeyCacheTTLForWireBody(forwardedBody, anthropicRequestCacheTTLMode(c, account), account, mappedModel)
+		UpdateOpsCyberPolicyUsage(c, result.Usage.InputTokens+result.Usage.CacheCreationInputTokens+result.Usage.CacheReadInputTokens, result.Usage.OutputTokens)
 	}
 	return result, handleErr
 }
@@ -538,6 +554,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		}
 
 		observer.ObserveAnthropic([]byte(payload))
+		MarkClaudeRefusalPayload(c, PlatformAnthropic, []byte(payload), &usage)
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
 			break
@@ -592,7 +609,11 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 	streamStatus.readErr = scanner.Err()
 	if failure := streamStatus.failure(); failure != nil {
 		_ = resp.Body.Close()
-		writeResponsesError(c, http.StatusBadGateway, "server_error", failure.message)
+		statusCode, errCode := http.StatusBadGateway, "server_error"
+		if streamStatus.upstreamErrPayload != "" && MarkClaudeSafeguardError(c, PlatformAnthropic, http.StatusOK, []byte(streamStatus.upstreamErrPayload), &usage) {
+			statusCode, errCode = http.StatusBadRequest, "invalid_request_error"
+		}
+		writeResponsesError(c, statusCode, errCode, failure.message)
 		return &ForwardResult{
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
@@ -768,7 +789,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 
 	finalizeStream := func() (*ForwardResult, error) {
 		if failure := stream.failure(); failure != nil {
-			return finishAnthropicCompatStreamFailure(c, writerSizeBeforeStream, failure, resultWithUsage(), func() {
+			return finishGatewayAnthropicCompatStreamFailure(c, writerSizeBeforeStream, failure, resultWithUsage(), writeResponsesError, func() {
 				writeAnthropicCompatResponsesStreamFailure(c, state, clientToolRestorer, failure)
 			})
 		}
@@ -829,6 +850,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 			}
 
 			observer.ObserveAnthropic(payload)
+			MarkClaudeRefusalPayload(c, PlatformAnthropic, payload, &usage)
 			stream.observe(&event, string(payload))
 			if stream.upstreamErrType != "" {
 				break
@@ -842,6 +864,38 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 
 	flushToolNameCarry(c, c.Writer.Size() != writerSizeBeforeStream, toolNameRestorer, processEvent)
 	return finalizeStream()
+}
+
+// finishGatewayAnthropicCompatStreamFailure commits request-scoped refusals
+// before they can enter failover, and keeps any confirmed usage for billing.
+func finishGatewayAnthropicCompatStreamFailure(
+	c *gin.Context,
+	writerSizeBeforeStream int,
+	failure *anthropicCompatStreamFailure,
+	result *ForwardResult,
+	writePreOutputError func(*gin.Context, int, string, string),
+	writeTerminalError func(),
+) (*ForwardResult, error) {
+	var sseErr *sseStreamErrorEventError
+	if !errors.As(failure.err, &sseErr) ||
+		!MarkClaudeSafeguardError(c, PlatformAnthropic, http.StatusOK, streamEventBytes(sseErr.RawData), &result.Usage) {
+		return finishAnthropicCompatStreamFailure(c, writerSizeBeforeStream, failure, result, writeTerminalError)
+	}
+
+	message := firstNonEmpty(failure.message, "Request blocked by upstream safeguards")
+	const errType = "invalid_request_error"
+	setOpsUpstreamError(c, http.StatusBadRequest, message, truncateString(sseErr.RawData, 2048))
+	if c.Writer.Size() == writerSizeBeforeStream {
+		writePreOutputError(c, http.StatusBadRequest, errType, message)
+	} else {
+		MarkOpsStreamError(c, errType, message, http.StatusBadRequest)
+		failure.errType, failure.message = errType, message
+		writeTerminalError()
+	}
+	if !result.Usage.hasObservedTokens() {
+		result = nil
+	}
+	return result, fmt.Errorf("claude safeguard: %s", message)
 }
 
 // appendRawJSON appends a JSON fragment string to existing raw JSON.
@@ -858,8 +912,14 @@ func appendRawJSON(existing json.RawMessage, fragment string) json.RawMessage {
 }
 
 // writeResponsesError writes an error response in OpenAI Responses API format.
+// When a slot-wait keepalive has already committed HTTP 200 text/event-stream
+// headers, emit a protocol-compliant response.failed SSE frame.
 func writeResponsesError(c *gin.Context, statusCode int, code, message string) {
 	MarkResponseCommitted(c)
+	if gatewaySSEStarted(c) {
+		writePreOutputResponsesFailedSSE(c, statusCode, code, message)
+		return
+	}
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"code":    code,

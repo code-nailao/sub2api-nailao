@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 
-import { routeLocationKey, START_LOCATION } from 'vue-router'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import type { AdminUser } from '@/types'
 import UsersView from '../UsersView.vue'
@@ -41,7 +41,8 @@ vi.mock('@/api/admin', () => ({
       batchUpdateLimits
     },
     groups: {
-      getAll: getAllGroups
+      getAll: getAllGroups,
+      getAllIncludingInactive: getAllGroups
     },
     dashboard: {
       getBatchUserCumulativeSpend,
@@ -147,10 +148,11 @@ const BulkEditUserModalStub = {
   `
 }
 
+let router: Router
 const mountBulkDeleteView = () => mount(UsersView, {
   attachTo: document.body,
   global: {
-    provide: { [routeLocationKey]: START_LOCATION },
+    plugins: [router],
     stubs: {
       RouterLink: RouterLinkStub,
       AppLayout: { template: '<div><slot /></div>' },
@@ -201,9 +203,14 @@ const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, 
 }
 
 describe('admin UsersView', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useRealTimers()
     localStorage.clear()
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ name: 'AdminUsers', path: '/admin/users', component: UsersView }]
+    })
+    await router.push('/admin/users')
 
     listUsers.mockReset()
     toggleStatus.mockReset()
@@ -232,6 +239,144 @@ describe('admin UsersView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('scopes the first list and refresh by ID, then restores saved filters without writing them', async () => {
+    const visible = JSON.stringify(['role', 'status', 'group', 'apiKeyGroup', 'attr_7'])
+    const filters = { role: 'admin', status: 'disabled', group: 'fixture', apiKeyGroup: 3, attributes: { 7: 'sample' } }
+    localStorage.setItem('user-visible-filters', visible)
+    localStorage.setItem('user-filter-values', JSON.stringify(filters))
+    localStorage.setItem('admin-users-table-sort', JSON.stringify({ key: 'total_spent', order: 'asc' }))
+    await router.replace({ query: { user_id: '42', other: 'keep' }, hash: '#details' })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const clear = wrapper.get('button[title="common.clear"]')
+    expect(clear.text()).toContain('ID #42')
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.find('select-stub').exists()).toBe(false)
+    expect(wrapper.find('button[title="admin.users.filterSettings"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="actions-42"]').text()).toContain('common.edit')
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    await wrapper.get('button[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(listUsers.mock.calls.map(([page, , params]) => [page, params])).toEqual([
+      [1, { user_id: 42, include_subscriptions: true }],
+      [1, { user_id: 42, include_subscriptions: true }]
+    ])
+    expect(localStorage.getItem('user-filter-values')).toBe(JSON.stringify(filters))
+    expect(localStorage.getItem('user-visible-filters')).toBe(visible)
+    expect(localStorage.getItem('user-column-settings-version')).toBeNull()
+
+    // A different tab can update preferences while the ticket tab is open.
+    const latest = JSON.stringify({ ...filters, role: 'user' })
+    localStorage.setItem('user-filter-values', latest)
+    await clear.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ other: 'keep' })
+    expect(router.currentRoute.value.hash).toBe('#details')
+    expect(wrapper.find('input[placeholder="admin.users.searchUsers"]').exists()).toBe(true)
+    expect(wrapper.find('button[title="admin.users.filterSettings"]').exists()).toBe(true)
+    expect(listUsers).toHaveBeenCalledTimes(3)
+    expect(listUsers.mock.lastCall?.[2]).toMatchObject({
+      role: 'user', status: 'disabled', group_name: 'fixture', api_key_group_id: 3,
+      attributes: { 7: 'sample' }, sort_by: 'total_spent', sort_order: 'asc'
+    })
+    expect(listUsers.mock.lastCall?.[2].user_id).toBeUndefined()
+    expect(localStorage.getItem('user-filter-values')).toBe(latest)
+    wrapper.unmount()
+  })
+
+  it('uses only the latest ID when the route changes during initialization', async () => {
+    let finish!: () => void
+    listEnabledDefinitions.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve([]) }))
+    await router.replace({ query: { user_id: '8' } })
+    const wrapper = mountBulkDeleteView()
+    await router.push({ query: { user_id: '42' } })
+    expect(listUsers).not.toHaveBeenCalled()
+    finish()
+    await flushPromises()
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    expect(listUsers.mock.lastCall?.[2].user_id).toBe(42)
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:active:0')
+    wrapper.unmount()
+  })
+
+  it('does not coerce invalid, repeated or unsafe query values into a user ID', async () => {
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    for (const user_id of ['0', '-1', '1.5', '1e2', '9007199254740993', ['8', '9']]) {
+      await router.replace({ query: { user_id } })
+      expect(wrapper.find('button[title="common.clear"]').exists()).toBe(false)
+    }
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('never renders or fetches details for other accounts when the server ignores user_id', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('user-hidden-columns', JSON.stringify(['balance_platform_quota']))
+    await router.replace({ query: { user_id: '42' } })
+    const other = createAdminUser({ id: 420 })
+    listUsers.mockResolvedValueOnce({ items: [other], total: 50, pages: 3 })
+      .mockResolvedValueOnce({ items: [other, createAdminUser()], total: 50, pages: 3 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(60)
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('')
+    expect(wrapper.find('[data-test="next-page"]').exists()).toBe(false)
+    expect(getBatchUsersUsage).not.toHaveBeenCalled()
+    expect(getBatchUserCumulativeSpend).not.toHaveBeenCalled()
+    await wrapper.get('button[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(60)
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:active:0')
+    expect(getBatchUsersUsage).toHaveBeenCalledWith([42])
+    expect(getBatchUserCumulativeSpend).toHaveBeenCalledWith([42], expect.any(AbortSignal))
+    wrapper.unmount()
+  })
+
+  it('drops prior rows, pending actions and late responses when changing or clearing the ID', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser()], total: 2, pages: 2 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await wrapper.get('input[placeholder="admin.users.searchUsers"]').setValue('fixture')
+    await wrapper.get('[data-test="next-page"]').trigger('click')
+    await flushPromises()
+    expect(listUsers.mock.lastCall?.[0]).toBe(2)
+    await wrapper.get('[data-test="select-42"]').trigger('click')
+    await wrapper.get('[data-test="bulk-delete-users"]').trigger('click')
+    const confirm = wrapper.get('[data-test="confirm-delete"]')
+    let finish!: (value: unknown) => void
+    listUsers.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await router.push({ query: { user_id: '8' } })
+    await flushPromises()
+    expect(listUsers.mock.lastCall?.[0]).toBe(1)
+    expect(listUsers.mock.lastCall?.[2]).toEqual({ user_id: 8, include_subscriptions: true })
+    const signal = listUsers.mock.lastCall?.[3].signal
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('')
+    expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
+    expect(wrapper.find('[data-test="delete-dialog"]').exists()).toBe(false)
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 9 })], total: 1, pages: 1 })
+    await router.push({ query: { user_id: '9' } })
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    finish({ items: [createAdminUser({ id: 8 })], total: 1, pages: 1 })
+    wrapper.getComponent(DataTableStub).vm.$emit('update:selectedKeys', [42, 9])
+    await flushPromises()
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('9:active:0')
+    expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('9')
+    await confirm.trigger('click')
+    expect(deleteUser).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="bulk-edit-limits"]').trigger('click')
+    await router.push({ query: {} })
+    await flushPromises()
+    expect(listUsers.mock.lastCall?.[2].search).toBe('fixture')
+    expect(wrapper.get<HTMLInputElement>('input[placeholder="admin.users.searchUsers"]').element.value).toBe('fixture')
+    expect(wrapper.find('#bulk-edit-user-limits-form').exists()).toBe(false)
+    expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:active:0')
+    wrapper.unmount()
   })
 
   it('links names and unnamed users to their own usage without putting labels in the URL', async () => {
@@ -713,6 +858,7 @@ describe('admin UsersView', () => {
   it('shows active, used, and created activity columns in order and requests last_used_at sort', async () => {
     const wrapper = mount(UsersView, {
       global: {
+        plugins: [router],
         stubs: {
           RouterLink: RouterLinkStub,
           AppLayout: { template: '<div><slot /></div>' },
@@ -800,6 +946,7 @@ describe('admin UsersView', () => {
 
     const wrapper = mount(UsersView, {
       global: {
+        plugins: [router],
         stubs: {
           RouterLink: RouterLinkStub,
           AppLayout: { template: '<div><slot /></div>' },
@@ -910,6 +1057,7 @@ describe('admin UsersView', () => {
 
     const wrapper = mount(UsersView, {
       global: {
+        plugins: [router],
         stubs: {
           RouterLink: RouterLinkStub,
           AppLayout: { template: '<div><slot /></div>' },

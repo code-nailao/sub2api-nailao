@@ -102,12 +102,19 @@ afterEach(() => {
 })
 
 describe('group editor request boundaries', () => {
-  it('previews rates and preserves zero, empty and omitted media overrides on create', async () => {
+  it.each([
+    ['', null, null],
+    ['0', 0, '$0'],
+    ['0.345', 0.345, '$0.69'],
+  ] as const)('previews rates and submits media overrides on create (8K: %j)', async (input, imagePrice, preview) => {
     const view = await mountView()
     await createGroup(view)
     await selectPlatform(view, 'grok')
     await view.get('[data-tour="group-form-multiplier"]').setValue('2')
     await view.get('#image_price_1k').setValue('0.123')
+    await view.get('#image_price_8k').setValue(input)
+    if (preview === null) expect(view.text()).not.toContain('8K:')
+    else expect(view.text()).toContain('8K: ' + preview)
     await view.get('#video_price_720p').setValue('0')
     await view.get('#create-audio-tts-price').setValue('0.37')
     await view.get('#create-search-price').setValue('2')
@@ -120,7 +127,8 @@ describe('group editor request boundaries', () => {
     expect(groups.create).toHaveBeenCalledTimes(1)
     const payload = groups.create.mock.calls[0][0]
     expect(payload).toMatchObject({
-      platform: 'grok', rate_multiplier: 2, allow_image_generation: true, image_price_1k: 0.123,
+      platform: 'grok', rate_multiplier: 2, allow_image_generation: true,
+      image_price_1k: 0.123, image_price_8k: imagePrice,
       video_price_720p: 0, search_price_per_1k: null, audio_tts_price_per_million_chars: 0.37,
       codex_models_manifest_config: { enabled: false, account_ids: [] }
     })
@@ -133,23 +141,29 @@ describe('group editor request boundaries', () => {
   it('sends explicit clears when editing, without mutating the original group', async () => {
     const item = group({
       platform: 'grok', search_price_per_1k: 1, video_price_480p: 2, image_price_4k: 3,
+      image_price_8k: 0.4, image_rate_independent: true, image_rate_multiplier: 3,
       video_model_prices: { 'grok-imagine-video': { '480p': 1 }, 'future-model': { '720p': 4 } }
     })
     const view = await mountView(item)
     await button(view, 'common.edit').trigger('click')
     await flushPromises()
     expect(view.get('[data-tour="group-form-platform"] button').attributes('disabled')).toBeDefined()
-    for (const selector of ['#image_price_4k', '#video_price_480p', '#edit-search-price',
+    expect(view.get<HTMLInputElement>('#image_price_8k').element.value).toBe('0.4')
+    expect(view.text()).toContain('8K: $1.2')
+    for (const selector of ['#image_price_4k', '#image_price_8k', '#video_price_480p', '#edit-search-price',
       '[data-testid="edit-grok-video-price-grok-imagine-video-480p"]']) {
       await view.get(selector).setValue('')
     }
+    expect(view.text()).not.toContain('8K:')
     await view.get('#edit-audio-stt-price').setValue('0')
     await view.get('#edit-group-form').trigger('submit')
     expect(groups.update).toHaveBeenCalledWith(item.id, expect.objectContaining({
-      image_price_4k: -1, video_price_480p: -1, search_price_per_1k: -1, audio_stt_price_per_hour: 0,
+      image_price_4k: -1, image_price_8k: -1, video_price_480p: -1,
+      search_price_per_1k: -1, audio_stt_price_per_hour: 0,
       video_model_prices: { 'future-model': { '720p': 4 } }, fallback_group_id: 0,
       fallback_group_id_on_invalid_request: 0
     }))
+    expect(item.image_price_8k).toBe(0.4)
     expect(item.video_model_prices?.['grok-imagine-video']['480p']).toBe(1)
     expect(nextStep).not.toHaveBeenCalled()
   })

@@ -549,6 +549,9 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 
 	q := r.client.User.Query()
 
+	if filters.UserID > 0 {
+		q = q.Where(dbuser.IDEQ(filters.UserID))
+	}
 	if filters.Status != "" {
 		q = q.Where(dbuser.StatusEQ(filters.Status))
 	}

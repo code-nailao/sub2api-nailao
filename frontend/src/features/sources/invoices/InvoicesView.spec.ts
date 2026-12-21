@@ -13,7 +13,7 @@ const client = vi.hoisted(() => ({
   get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn()
 }))
 const app = vi.hoisted(() => ({
-  showSuccess: vi.fn(), showError: vi.fn(), fetchPublicSettings: vi.fn(),
+  showSuccess: vi.fn(), showError: vi.fn(), showInfo: vi.fn(), fetchPublicSettings: vi.fn(),
   cachedPublicSettings: { invoice_mode: undefined as SupportMode | undefined }
 }))
 const refreshUser = vi.hoisted(() => vi.fn(async () => undefined))
@@ -97,7 +97,7 @@ describe('Invoice availability', () => {
       expect(wrapper.find('.iv-orders, .iv-header-row, .iv-nav, [role=dialog]').exists()).toBe(false)
       expect(client.get).toHaveBeenCalledOnce()
       expect(client.get).toHaveBeenCalledWith('/invoices', expect.objectContaining({
-        params: expect.objectContaining({ status: '' })
+        params: expect.objectContaining({ stage: '' })
       }))
     }
   )
@@ -632,7 +632,7 @@ describe('Invoice history and offline review', () => {
 
   it('keeps user records read-only', async () => {
     await render('/invoices/records', 'en')
-    expect(client.get).toHaveBeenCalledWith('/invoices', { params: { page: 1, page_size: 20, q: '', status: '' } })
+    expect(client.get).toHaveBeenCalledWith('/invoices', { params: { page: 1, page_size: 20, q: '', stage: '' } })
     await wrapper.get('tbody button').trigger('click')
     expect(wrapper.text()).toContain('Request details')
     expect(wrapper.find('#invoice-decision').exists()).toBe(false)
@@ -641,7 +641,7 @@ describe('Invoice history and offline review', () => {
   it.each(['issued', 'rejected'])('validates %s, sends one decision and refreshes the admin queue', async status => {
     await render('/admin/orders/invoices')
     expect(client.get).toHaveBeenCalledWith('/admin/invoices', {
-      params: { page: 1, page_size: 20, q: '', status: 'pending' }
+      params: { page: 1, page_size: 20, q: '', stage: 'open' }
     })
     expect(wrapper.get('a[href$="/credit"]').attributes('href')).toBe('/admin/orders/invoices/credit')
     await wrapper.get('tbody button').trigger('click')
@@ -848,7 +848,7 @@ describe('Invoice files', () => {
     expect(wrapper.find('.iv-download, input[type=file], #invoice-decision').exists()).toBe(false)
   })
 
-  it.each(['enabled', 'paused'] as const)('downloads PDF from history and any format from details in %s mode', async mode => {
+  it.each(['enabled', 'paused'] as const)('downloads all originals from history and individual files from details in %s mode', async mode => {
     app.cachedPublicSettings.invoice_mode = mode
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const create = vi.fn(() => 'blob:invoice')
@@ -861,22 +861,25 @@ describe('Invoice files', () => {
       const binaryXML = new Blob([xml], { type: 'application/octet-stream' })
       client.get.mockResolvedValueOnce(page([issued]))
         .mockResolvedValueOnce({ data: binaryPDF }).mockResolvedValueOnce({ data: binaryXML })
+        .mockResolvedValueOnce({ data: binaryXML })
       await render(userPath, 'en')
       const shortcut = wrapper.get('.iv-quick')
-      expect(shortcut.text()).toBe('PDF')
+      expect(shortcut.text()).toBe('Download all (2)')
       await Promise.all([shortcut.trigger('click'), shortcut.trigger('click')])
-      await vi.waitFor(() => expect(click).toHaveBeenCalledOnce())
-      expect(client.get).toHaveBeenLastCalledWith('/invoices/5/attachments/2', expect.objectContaining({
+      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(2))
+      expect(client.get).toHaveBeenCalledWith('/invoices/5/attachments/2', expect.objectContaining({
         responseType: 'blob', headers: { Accept: 'application/octet-stream' },
         adapter: 'fetch', fetchOptions: expect.objectContaining({ mode: 'same-origin', redirect: 'error' })
       }))
       expect(create).toHaveBeenCalledWith(binaryPDF)
       expect(click.mock.instances[0]).toHaveProperty('download', 'invoice-5.pdf')
+      expect(click.mock.instances[1]).toHaveProperty('download', 'invoice-5.xml')
+      expect(app.showInfo).toHaveBeenCalledOnce()
       await wrapper.get('tbody .iv-link').trigger('click')
       expect(wrapper.findAll('.iv-files .iv-download')).toHaveLength(2)
       expect(wrapper.find('input[type=file]').exists()).toBe(false)
       await wrapper.get('[aria-label="Download XML original"]').trigger('click')
-      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(3))
       expect(client.get).toHaveBeenLastCalledWith('/invoices/5/attachments/10', expect.anything())
       expect(create).toHaveBeenLastCalledWith(binaryXML)
     } finally {

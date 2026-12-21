@@ -138,9 +138,9 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatal("duplicate model")
 	}
 	c = testConfig()
-	c.Quotes = append(c.Quotes, c.Quotes[0])
+	c.Quotes = append(c.Quotes, Quote{GroupID: 20, GroupName: c.Quotes[0].GroupName, Models: []string{"gpt-other"}})
 	if c.Validate() == nil {
-		t.Fatal("duplicate group")
+		t.Fatal("accepted duplicate public group name across sources")
 	}
 	c = testConfig()
 	c.Quotes[0].Models = []string{"example-*"}

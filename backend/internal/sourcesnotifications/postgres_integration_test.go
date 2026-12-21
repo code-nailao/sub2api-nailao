@@ -3,9 +3,15 @@
 package sourcesnotifications
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +20,8 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 )
@@ -23,7 +31,7 @@ func notificationDB(t *testing.T) *sql.DB {
 	t.Helper()
 	bin, err := exec.Command("pg_config", "--bindir").Output()
 	require.NoError(t, err)
-	root, err := os.MkdirTemp("/tmp", "notifications-pg-")
+	root, err := os.MkdirTemp("", "notifications-pg-")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(root)) })
 	data := filepath.Join(root, "data")
@@ -44,6 +52,9 @@ func notificationDB(t *testing.T) *sql.DB {
 		"001_init.sql", "005_schema_parity.sql", "280_sources_tickets.sql", "281_sources_invoices.sql",
 		"284_sources_invoice_attachments.sql", "285_sources_notification_reads.sql",
 		"285_sources_notification_reads.sql", // Reapplying the migration must be harmless.
+		"288_sources_invoice_terms.sql", "289_sources_invoice_fees.sql",
+		"295_sources_invoice_handoff.sql", "296_sources_invoice_rework.sql",
+		"297_sources_invoice_pictures.sql",
 	} {
 		script, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
@@ -106,6 +117,17 @@ func selectIDs(t *testing.T, ids ...string) string {
 	return string(body)
 }
 
+func checkFeed(t *testing.T, r http.Handler, path string, total, unread int) []notification {
+	t.Helper()
+	p := call[page](t, r, "GET", path, "")
+	require.NotNil(t, p.Items)
+	require.Equal(t, total, p.Total)
+	require.Len(t, p.Items, total)
+	require.Equal(t, unread, p.Unread)
+	require.Equal(t, unread, call[struct{ Unread int }](t, r, "GET", path+"/unread", "").Unread)
+	return p.Items
+}
+
 const seed = `
 INSERT INTO sources_tickets (user_id,title,category,status,user_unread)
 SELECT uid,'PRIVATE','other',status,true FROM (VALUES
@@ -122,8 +144,14 @@ INSERT INTO sources_invoices (user_id,header,amount_cents,email,status,number,re
 SELECT uid,'{}',1,'PRIVATE',status,num,reason,CASE WHEN status<>'pending' THEN now() END,
        CASE WHEN status<>'pending' THEN 4 END FROM (VALUES
  (1,'pending','',''),(1,'issued','PRIVATE-A',''),(1,'issued','PRIVATE-B',''),
- (1,'rejected','','PRIVATE'),(2,'issued','PRIVATE-C',''),(3,'rejected','','PRIVATE')
+ (1,'rejected','','PRIVATE'),(2,'issued','PRIVATE-C',''),(3,'rejected','','PRIVATE'),
+ (1,'pending','',''),(1,'issued','PRIVATE-D',''),(1,'pending','','')
 ) AS i(uid,status,num,reason);
+-- The owner has staged/replaced files on 2, current files on 3 and just a number on 8.
+UPDATE sources_invoices SET finance_sent_at=created_at,finance_sent_by=4 WHERE id IN (2,3);
+-- Either half of the handoff is enough to move a pending request into processing.
+UPDATE sources_invoices SET finance_sent_at=created_at WHERE id=7;
+UPDATE sources_invoices SET finance_sent_by=4 WHERE id=9;
 INSERT INTO sources_invoice_attachments
  (invoice_id,format,size_bytes,sha256,storage_prefix,object_id,uploaded_by,published_at,replaced_at)
 SELECT invoice_id,format,12,decode(repeat('00',32),'hex'),'PRIVATE',gen_random_uuid(),4,
@@ -155,13 +183,9 @@ func TestNotificationsPostgres(t *testing.T) {
 	}
 	check := func(r http.Handler, path string, count int, want map[string]int64) map[string]notification {
 		t.Helper()
-		result := list(r, path)
-		require.Equal(t, len(want), result.Total)
-		require.Len(t, result.Items, len(want))
-		require.Equal(t, count, result.Unread)
-		require.Equal(t, count, unread(r, path))
+		items := checkFeed(t, r, path, len(want), count)
 		byKind := make(map[string]notification)
-		for _, n := range result.Items {
+		for _, n := range items {
 			require.NotEmpty(t, n.ID)
 			require.False(t, n.CreatedAt.IsZero())
 			require.Equal(t, want[n.Kind], n.Target)
@@ -304,9 +328,26 @@ func TestNotificationsPostgres(t *testing.T) {
 	require.Equal(t, "pdf", reissued.Attachment.Format)
 	mark(owner, userPath, all)
 
+	// Handoff leaves the invoice pending but removes it from every admin's
+	// queue, including a colleague who has not read the original notification.
+	execSQL(t, db, `UPDATE sources_invoices SET finance_sent_at=now(),finance_sent_by=3 WHERE id=1`)
+	delete(queue, "invoice_new")
+	delete(combined, "invoice_new")
+	check(coworker, adminPath, 2, queue)
+	check(admin, adminPath, 1, combined)
+	check(owner, userPath, 0, ownKinds)
+	mark(coworker, adminPath, selectIDs(t, work["invoice_new"].ID))
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM sources_notification_reads
+		WHERE user_id=4 AND notification_id=$1`, work["invoice_new"].ID).Scan(&receipts))
+	require.Zero(t, receipts)
+
 	execSQL(t, db, `UPDATE sources_tickets SET status='waiting' WHERE id=2;
 		UPDATE sources_invoices SET status='rejected',reason='PRIVATE',reviewed_at=now(),reviewed_by=4 WHERE id=1`)
 	require.Equal(t, 1, unread(owner, userPath))
+	rejected := list(owner, userPath)
+	require.Len(t, rejected.Items, len(ownKinds)+1)
+	require.Equal(t, "invoice_rejected:1", rejected.Items[0].ID)
+	require.True(t, rejected.Items[0].Unread)
 	check(coworker, adminPath, 1, map[string]int64{"ticket_new": 1})
 
 	// A second response stays distinct even after resolution. A status-only
@@ -322,4 +363,187 @@ func TestNotificationsPostgres(t *testing.T) {
 	require.True(t, responses.Items[0].Unread)
 	execSQL(t, db, "UPDATE sources_tickets SET status='active' WHERE id=2")
 	check(coworker, adminPath, 1, map[string]int64{"ticket_new": 1})
+}
+
+// Only object storage is simulated. The invoice handlers stage, publish,
+// withdraw and authorize the files against the same database as the feed.
+type invoiceStore struct {
+	service.BackupObjectStore
+	objects map[string][]byte
+	onDraft func()
+}
+
+func (s *invoiceStore) InvoiceObjectStore(context.Context) (service.BackupObjectStore, string, error) {
+	return s, "fixture", nil
+}
+
+func (s *invoiceStore) Upload(_ context.Context, key string, body io.Reader, _ string) (int64, error) {
+	if check := s.onDraft; check != nil {
+		s.onDraft = nil
+		check()
+	}
+	data, err := io.ReadAll(body)
+	if err == nil {
+		s.objects[key] = data
+	}
+	return int64(len(data)), err
+}
+
+func (s *invoiceStore) Download(_ context.Context, key string) (io.ReadCloser, error) {
+	data, ok := s.objects[key]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+func (s *invoiceStore) Delete(_ context.Context, key string) error {
+	delete(s.objects, key)
+	return nil
+}
+
+func TestInvoiceReworkNotificationsPostgres(t *testing.T) {
+	db := notificationDB(t)
+	execSQL(t, db, `INSERT INTO sources_invoices
+		(user_id,header,amount_cents,email,status,number,reviewed_at,reviewed_by,finance_sent_at,finance_sent_by)
+		VALUES (1,'{}',1,'PRIVATE','issued','FIRST',now(),3,now(),3)`)
+	h := New(db)
+	owner := routes(h, 1, domain.RoleUser, "")
+	admin := routes(h, 3, domain.RoleAdmin, "jwt")
+	store := &invoiceStore{objects: make(map[string][]byte)}
+	invoices := sourcesinvoices.NewWithStorage(db, store)
+	invoices.Register(owner.Group("/api/v1"), admin.Group("/api/v1/admin"))
+	invoices.Register(admin.Group("/api/v1"), nil)
+	const invoice = "/api/v1/admin/invoices/1"
+	const files = "/api/v1/invoices/1/attachments/"
+	deliver := func(round int64, number, xml string) {
+		t.Helper()
+		var body bytes.Buffer
+		m := multipart.NewWriter(&body)
+		require.NoError(t, m.WriteField("number", number))
+		require.NoError(t, m.WriteField("revision", ""))
+		require.NoError(t, m.WriteField("rework_id", fmt.Sprint(round)))
+		part, err := m.CreateFormFile("files", "fixture.xml")
+		require.NoError(t, err)
+		_, err = io.WriteString(part, xml)
+		require.NoError(t, err)
+		require.NoError(t, m.Close())
+		req := httptest.NewRequest("POST", invoice+"/attachments", &body)
+		req.Header.Set("Content-Type", m.FormDataContentType())
+		w := httptest.NewRecorder()
+		admin.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+	}
+	quiet := func() {
+		t.Helper()
+		checkFeed(t, owner, userPath, 0, 0)
+		checkFeed(t, admin, adminPath, 0, 0)
+	}
+	ready := func(xml string) notification {
+		t.Helper()
+		checkFeed(t, admin, adminPath, 0, 0)
+		n := checkFeed(t, owner, userPath, 1, 1)[0]
+		require.True(t, n.Unread)
+		require.Equal(t, "invoice_ready", n.Kind)
+		require.Equal(t, int64(1), n.Target)
+		require.NotNil(t, n.Attachment)
+		require.Equal(t, fmt.Sprintf("invoice_ready:1:%d", n.Attachment.ID), n.ID)
+		require.Equal(t, n.Attachment.CreatedAt, n.CreatedAt)
+		var published time.Time
+		require.NoError(t, db.QueryRow("SELECT published_at FROM sources_invoice_attachments WHERE id=$1",
+			n.Attachment.ID).Scan(&published))
+		require.True(t, n.CreatedAt.Equal(published))
+		path := files + fmt.Sprint(n.Attachment.ID)
+		res := request(owner, "GET", path, "")
+		require.Equal(t, http.StatusOK, res.Code)
+		require.Equal(t, xml, res.Body.String())
+		require.Equal(t, http.StatusNotFound, request(admin, "GET", path, "").Code)
+		return n
+	}
+	const first = "<Invoice>first</Invoice>"
+	const second = "<Invoice>second</Invoice>"
+	quiet() // Registered number only.
+	deliver(0, "FIRST", first)
+	old := ready(first)
+	call[struct{}](t, owner, "POST", userPath+"/read", selectIDs(t, old.ID))
+	require.False(t, checkFeed(t, owner, userPath, 1, 0)[0].Unread)
+	var readAt time.Time
+	require.NoError(t, db.QueryRow(`SELECT read_at FROM sources_notification_reads
+		WHERE user_id=1 AND notification_id=$1`, old.ID).Scan(&readAt))
+
+	// The new round starts unprocessed but stays issued: it is not another
+	// application, and must never be offered to admins as invoice_new.
+	type progress struct {
+		Status, Stage string
+		Round         int64     `json:"rework_id"`
+		Reworking     bool      `json:"reworking"`
+		SentAt        time.Time `json:"finance_sent_at"`
+		SentBy        int64     `json:"finance_sent_by"`
+	}
+	reopened := call[progress](t, admin, "POST", invoice+"/reopen",
+		fmt.Sprintf(`{"revision":"%d","reason":"PRIVATE"}`, old.Attachment.ID))
+	require.Equal(t, "issued", reopened.Status)
+	require.Equal(t, "unprocessed", reopened.Stage)
+	require.True(t, reopened.Reworking)
+	require.Positive(t, reopened.Round)
+	quiet()
+	oldID := fmt.Sprint(old.Attachment.ID)
+	require.Equal(t, http.StatusNotFound, request(owner, "GET", files+oldID, "").Code)
+	archive := request(admin, "GET", invoice+"/attachments/"+oldID, "")
+	require.Equal(t, http.StatusOK, archive.Code)
+	require.Equal(t, first, archive.Body.String())
+	call[struct{}](t, admin, "POST", adminPath+"/read", selectIDs(t, "invoice_new:1"))
+	sent := call[progress](t, admin, "POST", invoice+"/finance",
+		fmt.Sprintf(`{"confirmed":true,"rework_id":%d}`, reopened.Round))
+	require.Equal(t, "processing", sent.Stage)
+	quiet()
+	register := fmt.Sprintf(`{"status":"issued","number":"SECOND","rework_id":%d}`, reopened.Round)
+	require.Equal(t, http.StatusOK, request(admin, "PATCH", invoice, register).Code)
+	quiet() // Awaiting delivery.
+
+	// A mark-all or a guessed ID while the new file is staged cannot
+	// acknowledge a publication the owner hasn't yet been able to see.
+	var draft int64
+	store.onDraft = func() {
+		quiet()
+		require.NoError(t, db.QueryRow(`SELECT id FROM sources_invoice_attachments
+			WHERE invoice_id=1 AND published_at IS NULL`).Scan(&draft))
+		call[struct{}](t, owner, "POST", userPath+"/read", `{"all":true}`)
+		call[struct{}](t, owner, "POST", userPath+"/read", selectIDs(t, fmt.Sprintf("invoice_ready:1:%d", draft)))
+	}
+	deliver(reopened.Round, "SECOND", second)
+	call[struct{}](t, owner, "POST", userPath+"/read", selectIDs(t, old.ID))
+	current := ready(second)
+	require.Equal(t, draft, current.Attachment.ID)
+	require.NotEqual(t, old.ID, current.ID)
+	require.True(t, current.CreatedAt.After(old.CreatedAt))
+	require.Equal(t, http.StatusNotFound, request(owner, "GET", files+oldID, "").Code)
+	var onlyOriginalRead bool
+	require.NoError(t, db.QueryRow(`SELECT count(*)=1 AND bool_and(user_id=1 AND notification_id=$1 AND read_at=$2)
+		FROM sources_notification_reads`, old.ID, readAt).Scan(&onlyOriginalRead))
+	require.True(t, onlyOriginalRead)
+	call[struct{}](t, owner, "POST", userPath+"/read", selectIDs(t, current.ID))
+	require.False(t, checkFeed(t, owner, userPath, 1, 0)[0].Unread)
+
+	// A picture is supplementary. Adding one does not invalidate an existing
+	// read receipt or advertise a new invoice to the customer.
+	execSQL(t, db, `INSERT INTO sources_invoice_pictures
+		(invoice_id,slot,format,size_bytes,sha256,storage_prefix,object_id,uploaded_by,published_at,rework_id)
+		SELECT id,1,'png',1,decode(repeat('00',32),'hex'),'fixture',gen_random_uuid(),3,now(),rework_id
+		FROM sources_invoices WHERE id=1`)
+	unchanged := checkFeed(t, owner, userPath, 1, 0)[0]
+	require.Equal(t, current.ID, unchanged.ID)
+	require.Equal(t, current.Attachment.ID, unchanged.Attachment.ID)
+
+	// Exercise the two download guards independently, even if a file still
+	// looks current by its publication and replacement timestamps alone.
+	link := files + fmt.Sprint(current.Attachment.ID)
+	execSQL(t, db, "UPDATE sources_invoices SET rework_needs_number=true WHERE id=1")
+	quiet()
+	require.Equal(t, http.StatusNotFound, request(owner, "GET", link, "").Code)
+	execSQL(t, db, `UPDATE sources_invoices SET rework_needs_number=false WHERE id=1;
+		UPDATE sources_invoice_attachments SET archived_rework_id=i.rework_id
+		FROM sources_invoices i WHERE invoice_id=i.id AND i.id=1 AND replaced_at IS NULL`)
+	quiet()
+	require.Equal(t, http.StatusNotFound, request(owner, "GET", link, "").Code)
 }

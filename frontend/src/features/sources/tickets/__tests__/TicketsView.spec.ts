@@ -205,7 +205,7 @@ describe('ticket list', () => {
     const items = [ticket({ category: 'usage' }), ticket({ id: 2, category: 'feedback' })]
     api.get.mockResolvedValueOnce({ data: { items, total: 2 } }).mockResolvedValueOnce({ data: items[1] })
     const { view, field, body, router } = await open('/tickets')
-    expect(view.findAll('.ticket-entry .ticket-kind').map(row => row.text())).toEqual(['充值与账单', '其他问题'])
+    expect(view.findAll('.ticket-record .ticket-kind').map(row => row.text())).toEqual(['充值与账单', '其他问题'])
     await field('分类').trigger('click')
     expect(body.findAll('[role=option]').map(option => option.text())).toEqual([
       '全部分类', '接口与模型', '充值与账单', '账号与权限', '其他问题'

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import TicketImagePreview from './TicketImagePreview.vue'
+import SupportImagePreview from '../console/SupportImagePreview.vue'
 
 const props = defineProps<{ busy: boolean; progress: number | null }>()
 const files = defineModel<File[]>({ required: true })
@@ -128,7 +128,7 @@ defineExpose({ paste, drop })
       <span v-if="!files.length" class="text-xs leading-5 text-muted">{{ text.hint }}</span>
       <ul v-else class="flex gap-3" :aria-label="text.add">
         <li v-for="(file, index) in files" :key="index" class="relative size-12">
-          <TicketImagePreview :file="file" :index="index" />
+          <SupportImagePreview :file="file" :index="index" />
           <button
             type="button" class="absolute -top-1 -right-1 grid size-5 place-items-center rounded-full border border-default bg-default text-default enabled:hover:text-error disabled:opacity-60"
             :disabled="busy" :aria-label="`${text.remove} ${index + 1}`" :title="text.remove" @click="remove(index)"
