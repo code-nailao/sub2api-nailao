@@ -55,7 +55,7 @@ return 1
 
 func (s *imageTaskStore) CompareAndSwap(ctx context.Context, before, after *service.ImageTaskRecord, ttl time.Duration) (bool, error) {
 	if before == nil || after == nil || before.Status != service.ImageTaskStatusProcessing ||
-		before.ID != after.ID || before.InstanceID != after.InstanceID || before.CreatedAt != after.CreatedAt ||
+		before.ID != after.ID || before.Target != after.Target || before.InstanceID != after.InstanceID || before.CreatedAt != after.CreatedAt ||
 		before.UserID != after.UserID || before.APIKeyID != after.APIKeyID {
 		return false, service.ErrImageTaskConflict
 	}
@@ -63,6 +63,10 @@ func (s *imageTaskStore) CompareAndSwap(ctx context.Context, before, after *serv
 	deadline := before.DeadlineMS
 	switch after.Status {
 	case service.ImageTaskStatusProcessing:
+		if after.IsImageDeliveryHold() && before.Delivery != nil {
+			// A timed-out transfer may be parked for verification, never published.
+			deadline = 0
+		}
 		if ttl != 0 || after.ExpiresAt != before.ExpiresAt || after.Claim == "" {
 			return false, service.ErrImageTaskConflict
 		}

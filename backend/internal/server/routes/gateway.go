@@ -280,6 +280,7 @@ func RegisterGatewayRoutes(
 		gateway.POST("/images/generations/async", h.AsyncImage.Submit)
 		gateway.POST("/images/edits/async", h.AsyncImage.Submit)
 		gateway.GET("/images/tasks/:task_id", h.AsyncImage.Get)
+		gateway.POST("/images/tasks/:task_id/recover", h.AsyncImage.RecoverDelivery)
 		gateway.POST("/images/batches", h.BatchImage.Submit)
 		gateway.GET("/images/batches", h.BatchImage.List)
 		gateway.GET("/images/batches/models", h.BatchImage.Models)
@@ -443,6 +444,7 @@ func RegisterGatewayRoutes(
 	rootRoute(http.MethodPost, "/images/generations/async", bodyLimit, h.AsyncImage.Submit)
 	rootRoute(http.MethodPost, "/images/edits/async", bodyLimit, h.AsyncImage.Submit)
 	rootRoute(http.MethodGet, "/images/tasks/:task_id", bodyLimit, h.AsyncImage.Get)
+	rootRoute(http.MethodPost, "/images/tasks/:task_id/recover", bodyLimit, h.AsyncImage.RecoverDelivery)
 	rootRoute(http.MethodPost, "/videos", bodyLimit, videoGenerationHandler)
 	rootRoute(http.MethodPost, "/videos/generations", bodyLimit, videoGenerationHandler)
 	rootRoute(http.MethodPost, "/videos/edits", bodyLimit, videoEditHandler)
@@ -691,7 +693,7 @@ func compositeTargetPlatformMiddleware(
 			c.Next()
 			return
 		}
-		if c.Request == nil || c.Request.Method == http.MethodGet || isStagedVideoFilesRoute(c.FullPath()) {
+		if c.Request == nil || c.Request.Method == http.MethodGet || isStagedVideoFilesRoute(c.FullPath()) || middleware.IsImageDeliveryRecovery(c) {
 			c.Next()
 			return
 		}

@@ -76,7 +76,7 @@
 | 异步图片与独立工具准入审查 | 异步图片生成、编辑及独立工具没有选号后的补做审查，在受理时完成原有内容审查。其他路径启用账号豁免时仍按上游规则在选定账号后复查 | `security_audit_helper.go` |
 | DeepSeek 强制工具调用 | 客户端强制 `tool_choice`（`required` 或指定函数）时对该请求关闭思考，避免上游以“思考模式不支持该 tool_choice”拒绝；其余请求不变 | `deepseek_forced_tool_choice.go` |
 | DeepSeek Chat 工具消息配对 | 直连 DeepSeek 的原生 Chat（含自定义模型别名）参与配对。经 OpenCode Go/Zen 转发时，按映射后的 DeepSeek 模型判定。复用 ID 时，候选结果只取本次调用到下次复用之间的消息。先保护结果已经占满相邻位置的并行调用块。其余调用优先在相邻结果中选，缺少相邻结果才使用错位候选。同一优先级中优先选内容未在同 ID 的早先候选中出现的首条，早先落选的候选也参与比较。内容全部重复时保留该优先级的首条。完整相邻的调用块保留原顺序和字节，其他调用块按 `tool_calls` 顺序修复，丢弃孤立或多余结果，缺失结果补空字符串。同一条 assistant 消息的调用 ID 为空或重复时，整段历史跳过配对修复。托管联网保留输入消息的原始 JSON 并追加续轮消息。原生 Chat 托管联网在工具配对、推理占位等出站改写完成后按既有上限校验。最终请求体符合上限时保留结构空白，超限才压缩 JSON 结构空白，仍超限则拒绝发送。托管 Chat 转换到其他协议时仍在转换前校验组装后的请求体。原生 Chat 在相同上游范围内且最终 thinking 未关闭时补缺失的 `reasoning_content`。Responses 形状请求沿用原有转换 | `deepseek_chat_tool_pairing.go` |
-| 原生异步图片任务 | 任务创建、网关执行、转存和终态通过 Redis 条件写入防重。丢失回执先核验，仅重试相同的持久化操作。 | [原生异步图片](docs/sources/GATEWAY-RELIABILITY.md#原生异步图片) |
+| 原生异步图片任务 | 任务创建、网关执行、转存和终态通过 Redis 条件写入防重。生成后交付异常单独标记，原用户与密钥可核验同一对象。只对确认缺失的图片从短时加密副本补写，不重新生成或重复计费。 | [原生异步图片](docs/sources/GATEWAY-RELIABILITY.md#原生异步图片) |
 | 同步图片结果确认 | API Key 图片生成与编辑在成功状态码下仍检查实际结果：错误包体、仅受理、空结果和畸形输出不进入计费，不自动换号或重放；非流式心跳提交响应头前声明禁止自动重试。正常无 Token 用量的图片仍按实际输出结算，流式中断前已完成图片沿用原有计费 | `sources_openai_image_result.go`、服务与处理器的 `openai_images.go` |
 | 媒体引擎持久图片任务 | 专用分组的异步图片任务：冻结价格快照、唯一执行者、提交结果未知不重发、结算与释放互斥 | `extensions/sources-media-engine`、`sources_media_engine*.go`、`sources_image_ledger.go`；[媒体引擎实施](docs/sources/MEDIA-ENGINE.md) |
 | 图片任务自动收尾 | 可选的恢复策略：有上游任务号只查询；超期且无成功证据时按原冻结释放客户余额，供应结果仍标为未知；不重新生成 | 媒体引擎恢复器、`features/sources/ImageTaskReview.vue` |

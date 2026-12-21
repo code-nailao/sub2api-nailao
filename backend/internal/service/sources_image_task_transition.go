@@ -24,6 +24,7 @@ import (
 type ImageTaskRun struct {
 	service   *ImageTaskService
 	id, claim string
+	source    *ImageResultUploader
 }
 
 func imageTaskExpiry(now time.Time, ttl time.Duration) int64 {
@@ -68,7 +69,7 @@ func (s *ImageTaskService) BeginExecution(ctx context.Context, owner ImageTaskOw
 	if err != nil {
 		return nil, err
 	}
-	if task.Status == ImageTaskStatusCompleted || task.Status == ImageTaskStatusFailed {
+	if task.Status == ImageTaskStatusCompleted || task.Status == ImageTaskStatusFailed || task.Delivery != nil {
 		return nil, nil
 	}
 	if task.overdue() {
@@ -78,14 +79,15 @@ func (s *ImageTaskService) BeginExecution(ctx context.Context, owner ImageTaskOw
 		task.InstanceID != processrole.Default().Status().InstanceID {
 		return nil, ErrImageTaskConflict
 	}
-	if !s.Enabled() {
+	u, enabled := s.nativeStorage()
+	if !enabled || task.Target != "" && task.Target != u.deliveryTarget() {
 		return nil, s.storageUnavailable(ctx, task, "")
 	}
 	next, err := s.claim(ctx, task, "")
 	if err != nil || next == nil {
 		return nil, err
 	}
-	return &ImageTaskRun{service: s, id: task.ID, claim: next.Claim}, nil
+	return &ImageTaskRun{service: s, id: task.ID, claim: next.Claim, source: u}, nil
 }
 
 // The upload has its own deadline and a new, non-transferable claim. Its
@@ -172,6 +174,13 @@ func (run *ImageTaskRun) finish(ctx context.Context, status string, code int, bo
 		return s.terminal(ctx, task, status, code, body, hash)
 	}
 	uploader, enabled := s.nativeStorage()
+	if task.Target != "" {
+		source := run.source
+		if source == nil && task.Target == uploader.deliveryTarget() {
+			source = uploader
+		}
+		return s.deliver(ctx, task, source, hash, code, body)
+	}
 	if !enabled && (s.resolve != nil || uploader != nil) {
 		return s.storageUnavailable(ctx, task, hash)
 	}
@@ -210,6 +219,9 @@ func (run *ImageTaskRun) finish(ctx context.Context, status string, code int, bo
 // If the uploader is still working, a duplicate must never take over.
 func (s *ImageTaskService) confirm(ctx context.Context, task *ImageTaskRecord, hash string) error {
 	for attempt := 0; task.Status == ImageTaskStatusProcessing && task.CallbackHash == hash; attempt++ {
+		if task.Delivery != nil && task.Delivery.held() {
+			return nil // the response has been recorded, not authorization to upload it again
+		}
 		if attempt == 5 || task.overdue() {
 			return ErrImageTaskUnavailable
 		}
@@ -236,6 +248,9 @@ func (s *ImageTaskService) storageUnavailable(ctx context.Context, task *ImageTa
 }
 
 func (s *ImageTaskService) timeout(ctx context.Context, task *ImageTaskRecord) error {
+	if task.Delivery != nil {
+		return s.holdDelivery(ctx, task, deliveryReview)
+	}
 	return s.terminal(ctx, task, ImageTaskStatusFailed, http.StatusGatewayTimeout,
 		imageTaskErrorJSON("timeout_error", "image generation task timed out"), "")
 }
@@ -248,6 +263,7 @@ func (s *ImageTaskService) terminal(ctx context.Context, task *ImageTaskRecord, 
 	}
 	next := *task
 	next.Claim, next.DeadlineMS, next.CallbackHash = "", 0, hash
+	next.Delivery = nil
 	next.Status, next.HTTPStatus = status, code
 	next.CompletedAt, next.ExpiresAt = &completed, imageTaskExpiry(now, s.ttl)
 	next.Result, next.Error = nil, nil

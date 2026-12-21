@@ -34,15 +34,26 @@ Chat 转 Responses 的流式读取器使用现有 `gateway.stream_keepalive_inte
 
 原生异步生成与编辑沿用现有网关和标准计费。任务创建使用仅在不存在时写入。执行者先取得任务执行权，上传者在转存前再取得一次独占权限。Redis 条件更新检查当前记录、归属、过期时间与处理期限。成功或失败只能确认一次，等价重复结果可以确认，冲突结果不能覆盖已存终态。过期记录不能由迟到回执恢复。
 
-Redis 回执不明时先读取记录，只能重试同一条件写入。禁止重新生成或重复扣费。上游执行和对象存储属于不同阶段。上游已产出并进入标准结算之后，转存失败仍可能留下已计费的失败任务。此时应核对原用量记录和对象存储结果。不得以任务失败为由自动重发。结果交付与恢复单独跟进 [#350](https://github.com/code-nailao/sub2api-nailao/issues/350)。独立媒体引擎不参与这条路径。
+Redis 回执不明时先读取记录，只能重试同一条件写入。原生网关仍负责计量，交付恢复不调用生成或用量提交。独立媒体引擎、图片批任务和同步接口沿用各自原有流程。
+
+### 交付与恢复
+
+- 使用提交时的用户及密钥查询。已有任务继续可查；没有核验清单的旧失败记录不会被猜测为可恢复。新任务绑定存储位置、公开访问入口与前缀，允许原目标的凭据轮换。网关执行前存储不可用则拒绝执行。生成阶段失败或未知的任务不能通过交付接口重新执行。
+- 网关返回有效结果后，每次写入前保存当前图片位置、类型、长度和指纹。Redis 中的交付清单不含原图、上游地址或请求正文。先完成全部转存，再发布完整结果。正常交付沿用原有响应内容。交付中途遇到配置改变、响应中断或写入未确认，保留已记录的核验依据。只有核验完整、未过期的任务可由原归属方显式恢复。轮询不发起下载或补写。
+- 调用 `POST /v1/images/tasks/{task_id}/recover`，别名同样去掉 `/v1`，不带请求体或查询参数。使用原来的密钥与身份，不需要额外可用余额。端点不接受新地址、图片、提示词或计费参数。跨账号、跨密钥与不存在的记录统一为 404。任务正在处理或无可核验清单返回 409；存储未恢复至原绑定返回 503。单进程同时最多处理两个显式恢复请求，每个任务再受 Redis 独占状态与冷却限制，繁忙时返回 429。
+- 对每个位置逐一读取原存储，按长度与 SHA-256 验证实际字节。已存在且匹配时直接签出地址，不再上传。只有明确返回对象不存在且加密副本与原清单一致时，才使用 `If-None-Match: *` 条件补写；存储不支持或结果未知时停在待核验，不降级到覆盖写。补写完成后返回创建时间及按原顺序排列的图片 URL，不重建额外上游元数据。重复恢复已交付记录只读取原结果。
+- 仅转存异常、且已取得实际图片字节时，尝试在 PostgreSQL 的 `sources_image_delivery_buffer` 保存有界临时加密副本。原图每张至多 32 MiB，密文按用户 96 MiB、全站 512 MiB 和总行数限制，最多保留六小时且不超过初始任务有效期。成功补交后删除，过期立即停止读取，唯一后台按分钟分批删除。加密副本并非永久备份；数据库备份应按原有保留策略与密钥一起保护。
+- 没有原始字节、清单不全、缓冲超限或过期、记录过期、原目标不可用或内容不符时，不保证能找回图片。如果连首个交付标记也无法落库，按原未确认写入处理，不能据此重发。不得以恢复失败推断未计费；请核对原用量及存储记录。
 
 ## 验证与回退
 
 在隔离测试环境使用合成分组、模拟上游、临时 PostgreSQL 与 Redis。以下命令在 `backend/` 下执行。
 
 ```sh
+go test -tags=unit -race -run 'ImageDelivery|ImageTask|AsyncImage' ./internal/service ./internal/repository ./internal/handler ./internal/server/middleware ./internal/server/routes
+go test -tags=integration -race -run 'ImageDelivery' ./internal/service ./internal/repository
 go test -tags=unit -race -run 'SmartKey|SmartCodex|ModelCatalog|CodexModels|PinnedModelsChannel|ChatStream|ChatMetered|ChatBuffered|ChannelMonitorV2|ImageTask|AsyncImage|SourcesUserSpendSort' ./internal/service ./internal/handler ./internal/repository
 go test -tags=integration -race -run 'ChannelMonitorV2|SourcesAPIKeyRoute|UpstreamRejectionSmartRoute|SourcesUserCumulativeSpend|SourcesUserAmountSort|SourcesUserDashboardSpendFill' ./internal/repository
 ```
 
-四项修复复用现有数据库结构。另有[智能密钥分组关系表](KEY-SMART-ROUTING.md#接口与兼容)和[管理员累计消费的归档日缓存](USAGE-BILLING.md)。两项增量迁移都可保留。切回旧程序前先停止新增原生异步任务并排空处理中的请求，核验未确认任务，保留缓存和账本。旧程序不具备相同的条件写入保护，避免新旧执行者同时修改同一任务。
+图片交付恢复使用增量迁移 `299_sources_image_delivery_buffer.sql`。回退前暂停新增提交，确认没有正在转存、补交和需要核验的任务，保留新表、任务缓存、加密密钥及原对象。旧程序不识别交付状态，不能用于异常任务恢复。另有[智能密钥分组关系表](KEY-SMART-ROUTING.md#接口与兼容)和[管理员累计消费的归档日缓存](USAGE-BILLING.md)。两项增量迁移都可保留。切回旧程序前先停止新增原生异步任务并排空处理中的请求，核验未确认任务，保留缓存和账本。旧程序不具备相同的条件写入保护，避免新旧执行者同时修改同一任务。

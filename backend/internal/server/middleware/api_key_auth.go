@@ -171,16 +171,17 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// authenticated key and must remain available after the completed
 		// generation consumes the key's remaining balance.
 		videoTaskRead := isGrokVideoTaskRead(c.Request.Method, c.Request.URL.Path)
+		imageDelivery := IsImageDeliveryRecovery(c)
 		// A completed task remains readable after its charge exhausts the key.
 		// Credential expiry, unlike exhausted funds, is still an auth boundary.
-		if cfg.RunMode != config.RunModeSimple && videoTaskRead && (apiKey.Status == service.StatusAPIKeyExpired || apiKey.IsExpired()) {
+		if cfg.RunMode != config.RunModeSimple && (videoTaskRead || imageDelivery) && (apiKey.Status == service.StatusAPIKeyExpired || apiKey.IsExpired()) {
 			AbortWithError(c, 403, "API_KEY_EXPIRED", "API key 已过期")
 			return
 		}
 		skipBilling := c.Request.URL.Path == "/v1/usage" ||
 			billingInfoRequest ||
 			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
-			videoTaskRead ||
+			videoTaskRead || imageDelivery ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
 		if !skipBilling && apiKey.IsSmartRouting() {
@@ -372,6 +373,20 @@ func isOpenAICompatibleAPIKeyRequest(c *gin.Context) bool {
 		}
 	}
 	return false
+}
+
+// IsImageDeliveryRecovery is matched against the exact registered endpoint,
+// not a URL prefix. It can only verify or deliver a previously paid result.
+func IsImageDeliveryRecovery(c *gin.Context) bool {
+	if c == nil || c.Request == nil || c.Request.Method != http.MethodPost {
+		return false
+	}
+	switch c.FullPath() {
+	case "/images/tasks/:task_id/recover", "/v1/images/tasks/:task_id/recover":
+		return true
+	default:
+		return false
+	}
 }
 
 func isAsyncImageTaskRead(method, path string) bool {

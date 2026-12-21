@@ -4,7 +4,9 @@ package handler
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +54,27 @@ func (s *imageTaskCountingStorage) Save(context.Context, string, string, []byte)
 	return "https://cdn.example.test/result.png", nil
 }
 
+type imageTaskLostObjectReceipt struct {
+	*imageTaskCountingStorage
+	verified atomic.Int32
+}
+
+func (s *imageTaskLostObjectReceipt) ImageDeliveryID() string { return "test-bucket" }
+func (s *imageTaskLostObjectReceipt) Save(context.Context, string, string, []byte) (string, error) {
+	s.writes.Add(1)
+	return "", context.DeadlineExceeded
+}
+func (s *imageTaskLostObjectReceipt) VerifyImageDelivery(_ context.Context, key string, size int64, digest string) (string, bool, error) {
+	if size != 5 || digest != fmt.Sprintf("%x", sha256.Sum256([]byte("image"))) || !strings.HasSuffix(key, "-0.png") {
+		return "", false, errors.New("receipt differs")
+	}
+	s.verified.Add(1)
+	return "https://cdn.example.test/" + key, false, nil
+}
+func (*imageTaskLostObjectReceipt) SaveImageDeliveryIfMissing(context.Context, string, string, []byte) (string, error) {
+	return "", errors.New("unexpected conditional write")
+}
+
 func TestAsyncImageNativeBilling(t *testing.T) {
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
@@ -69,6 +92,7 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 		wantUsage, wantUploads int
 	}{
 		{"confirmed", http.StatusOK, false, service.ImageTaskStatusCompleted, 1, 1},
+		{"lost_upload_receipt", http.StatusOK, false, service.ImageTaskStatusDeliveryPending, 1, 1},
 		{"unknown", http.StatusRequestTimeout, false, service.ImageTaskStatusFailed, 0, 0},
 		{"disabled_after_submission", http.StatusOK, true, service.ImageTaskStatusFailed, 1, 0},
 	} {
@@ -114,6 +138,10 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			store := &imageTaskLostReplyStore{ImageTaskStore: repository.NewImageTaskStore(client)}
 			storage := &imageTaskCountingStorage{}
 			uploader := service.NewImageResultUploader(storage, "", 0, nil)
+			receipt := &imageTaskLostObjectReceipt{imageTaskCountingStorage: storage}
+			if tc.wantTask == service.ImageTaskStatusDeliveryPending {
+				uploader = service.NewImageResultUploader(receipt, "", 0, nil)
+			}
 			tasks := service.NewImageTaskServiceWithResolver(store, func() (*service.ImageResultUploader, bool) {
 				if disabled.Load() {
 					return nil, false
@@ -135,6 +163,7 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			const path = "/v1/images/generations/async"
 			router.POST(path, h.Submit)
 			router.GET("/v1/images/tasks/:task_id", h.Get)
+			router.POST("/v1/images/tasks/:task_id/recover", h.RecoverDelivery)
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"gpt-image-2","prompt":"fixture","size":"3840x2160"}`))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
@@ -151,6 +180,41 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			require.Equal(t, tc.wantTask, task.Status, string(task.Error))
 			if tc.disableStorage {
 				require.Equal(t, http.StatusServiceUnavailable, task.HTTPStatus)
+			}
+			if task.Status == service.ImageTaskStatusDeliveryPending {
+				require.True(t, task.GenerationCompleted)
+				require.True(t, task.CanRecoverDelivery)
+				require.Empty(t, task.ImageURL)
+				require.Empty(t, task.Result)
+				require.Zero(t, receipt.verified.Load())
+				require.Zero(t, store.finalWrites.Load())
+				// A new handler sharing only Redis and the original storage can
+				// finish delivery. It has no gateway or billing dependencies.
+				peer := NewAsyncImageHandler(service.NewImageTaskServiceWithUploader(repository.NewImageTaskStore(client), uploader, time.Hour, time.Minute), nil)
+				recoverURL := rec.Header().Get("Location") + "/recover"
+				try := func(keyID int64, body string) *httptest.ResponseRecorder {
+					rr := httptest.NewRecorder()
+					ctx, _ := gin.CreateTestContext(rr)
+					ctx.Request = httptest.NewRequest(http.MethodPost, recoverURL, strings.NewReader(body))
+					ctx.Params = gin.Params{{Key: "task_id", Value: id}}
+					ctx.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{UserID: owner.UserID, ID: keyID})
+					peer.RecoverDelivery(ctx)
+					return rr
+				}
+				require.Equal(t, http.StatusNotFound, try(owner.APIKeyID+1, "").Code)
+				require.Equal(t, http.StatusBadRequest, try(owner.APIKeyID, "{}").Code)
+				require.Zero(t, receipt.verified.Load())
+				restored := httptest.NewRecorder()
+				router.ServeHTTP(restored, httptest.NewRequest(http.MethodPost, recoverURL, nil))
+				require.Equal(t, http.StatusOK, restored.Code, restored.Body.String())
+				require.Equal(t, "no-store", restored.Header().Get("Cache-Control"))
+				require.Equal(t, "delivered", gjson.GetBytes(restored.Body.Bytes(), "delivery_status").String())
+				require.NotContains(t, restored.Body.String(), "sha256")
+				require.Equal(t, http.StatusOK, try(owner.APIKeyID, "").Code)
+				require.EqualValues(t, 1, receipt.verified.Load())
+				task, err = tasks.Get(ctx, owner, id)
+				require.NoError(t, err)
+				require.Equal(t, service.ImageTaskStatusCompleted, task.Status)
 			}
 			// Replaying either the callback or the worker must not enter the
 			// gateway or acquire a second upload, even after a lost response.

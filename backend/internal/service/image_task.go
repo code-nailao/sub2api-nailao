@@ -52,21 +52,28 @@ type ImageTaskRecord struct {
 	Claim        string `json:"claim,omitempty"`
 	DeadlineMS   int64  `json:"deadline_ms,omitempty"`
 	CallbackHash string `json:"callback_hash,omitempty"`
+
+	// A short receipt, never the original response or signed source URL.
+	Target   string         `json:"delivery_target,omitempty"`
+	Delivery *imageDelivery `json:"delivery,omitempty"`
 }
 
 // ImageTask is the API-safe task representation returned to callers.
 type ImageTask struct {
-	ID          string          `json:"id"`
-	TaskID      string          `json:"task_id"`
-	Object      string          `json:"object"`
-	Status      string          `json:"status"`
-	HTTPStatus  int             `json:"http_status,omitempty"`
-	ImageURL    string          `json:"image_url,omitempty"`
-	Result      json.RawMessage `json:"result,omitempty"`
-	Error       json.RawMessage `json:"error,omitempty"`
-	CreatedAt   int64           `json:"created_at"`
-	CompletedAt *int64          `json:"completed_at,omitempty"`
-	ExpiresAt   int64           `json:"expires_at"`
+	ID                  string          `json:"id"`
+	TaskID              string          `json:"task_id"`
+	Object              string          `json:"object"`
+	Status              string          `json:"status"`
+	HTTPStatus          int             `json:"http_status,omitempty"`
+	ImageURL            string          `json:"image_url,omitempty"`
+	DeliveryStatus      string          `json:"delivery_status,omitempty"`
+	GenerationCompleted bool            `json:"generation_completed,omitempty"`
+	CanRecoverDelivery  bool            `json:"can_recover_delivery,omitempty"`
+	Result              json.RawMessage `json:"result,omitempty"`
+	Error               json.RawMessage `json:"error,omitempty"`
+	CreatedAt           int64           `json:"created_at"`
+	CompletedAt         *int64          `json:"completed_at,omitempty"`
+	ExpiresAt           int64           `json:"expires_at"`
 }
 
 type ImageTaskOwner struct {
@@ -95,6 +102,8 @@ type ImageTaskService struct {
 	resolve          ImageStorageResolver
 	ttl              time.Duration
 	executionTimeout time.Duration
+	buffer           imageDeliveryCache
+	recoverySlots    chan struct{}
 }
 
 func NewImageTaskService(store ImageTaskStore) *ImageTaskService {
@@ -108,7 +117,7 @@ func NewImageTaskServiceWithOptions(store ImageTaskStore, ttl, executionTimeout 
 	if executionTimeout <= 0 {
 		executionTimeout = defaultImageTaskExecutionTimeout
 	}
-	return &ImageTaskService{store: store, ttl: ttl, executionTimeout: executionTimeout}
+	return &ImageTaskService{store: store, ttl: ttl, executionTimeout: executionTimeout, recoverySlots: make(chan struct{}, 2)}
 }
 
 // NewImageTaskServiceWithUploader 构造一个已启用的图片任务服务：结果会先经 uploader
@@ -187,6 +196,9 @@ func (s *ImageTaskService) Create(ctx context.Context, owner ImageTaskOwner) (*I
 		ExpiresAt:  imageTaskExpiry(now, s.ttl),
 		DeadlineMS: now.Add(s.ExecutionTimeout()).UnixMilli(),
 	}
+	if u, enabled := s.nativeStorage(); enabled {
+		task.Target = u.deliveryTarget()
+	}
 	if err := s.store.Save(ctx, task, s.ttl); err != nil {
 		return nil, ErrImageTaskUnavailable.WithCause(err)
 	}
@@ -224,7 +236,7 @@ func imageTaskToPublic(task *ImageTaskRecord) *ImageTask {
 	if task == nil {
 		return nil
 	}
-	return &ImageTask{
+	view := &ImageTask{
 		ID:          task.ID,
 		TaskID:      task.ID,
 		Object:      "image.generation.task",
@@ -237,6 +249,8 @@ func imageTaskToPublic(task *ImageTaskRecord) *ImageTask {
 		CompletedAt: task.CompletedAt,
 		ExpiresAt:   task.ExpiresAt,
 	}
+	task.describeDelivery(view)
+	return view
 }
 
 func firstImageTaskURL(result json.RawMessage) string {
