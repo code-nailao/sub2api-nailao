@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
@@ -216,6 +216,8 @@ function reasoningCellText(wrapper: ReturnType<typeof mount>): string {
   return wrapper.get('[data-testid="reasoning-effort-cell"]').text()
 }
 
+enableAutoUnmount(afterEach)
+
 describe('usage reasoning effort page display', () => {
   let router: Router
   beforeEach(() => {
@@ -265,7 +267,6 @@ describe('usage reasoning effort page display', () => {
     expect(cell).not.toContain('↳')
     expect(wrapper.text()).not.toContain('XHigh')
     expect(wrapper.find('a[href^="/admin/connections"]').exists()).toBe(false)
-    wrapper.unmount()
   })
 
   it('uses the current URL when reusing the view, going back and clearing the user', async () => {
@@ -298,7 +299,6 @@ describe('usage reasoning effort page display', () => {
     expect(input('key')).toBe('')
     expect(adminList).toHaveBeenCalledTimes(4)
     expect(adminList.mock.calls[3][0]).toMatchObject({ page: 1, user_id: undefined, api_key_id: undefined, account_id: 3 })
-    wrapper.unmount()
   })
 
   it('links only valid admin request IDs and keeps upstream IDs and copy controls separate', async () => {
@@ -333,7 +333,6 @@ describe('usage reasoning effort page display', () => {
     await links[0].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ request_id: adminMappedLog.request_id })
-    wrapper.unmount()
   })
 
   it('admin usage page shows requested and mapped effort after the column is enabled', async () => {

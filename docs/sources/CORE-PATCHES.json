@@ -16097,8 +16097,8 @@
       "features": [
         "admin_usage_navigation"
       ],
-      "sha256": "5e3c7012543c37716f2fa1a2b4d21a8f5f15a2e2356a6ce8840d7cb114d514d7",
-      "reason": "Tests the following behavior. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions."
+      "sha256": "9064682594466f96fe6baac92b42dc4dbf006d40d07681c71f242b49d8b51f60",
+      "reason": "Tests the following behavior. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Unmounts every usage view after each case to cancel delayed chart work before the test DOM disappears."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/ConnectionDetailDrawer.vue",
