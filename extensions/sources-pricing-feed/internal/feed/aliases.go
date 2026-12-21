@@ -97,7 +97,7 @@ func appendModelAliases(c Config, models []Model) ([]Model, error) {
 		for _, name := range names {
 			model, ok := byName[q.GroupName+"\x00"+q.ModelAliases[name]]
 			if !ok {
-				return nil, fmt.Errorf("model alias source quote unavailable")
+				continue // A withdrawn original takes all of its aliases with it.
 			}
 			model.Name = name
 			models = append(models, model)

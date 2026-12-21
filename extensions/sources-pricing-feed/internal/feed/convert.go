@@ -80,7 +80,7 @@ type Response struct {
 }
 
 func convert(c Config, source plazaResponse, now time.Time) (Response, error) {
-	if source.Code == nil || *source.Code != 0 || source.Data == nil {
+	if source.Code == nil || *source.Code != 0 || source.Data == nil || source.Data.Groups == nil {
 		return Response{}, fmt.Errorf("invalid source envelope")
 	}
 	groups := make(map[int64]plazaGroup, len(source.Data.Groups))
@@ -96,7 +96,10 @@ func convert(c Config, source plazaResponse, now time.Time) (Response, error) {
 	}}
 	for _, q := range c.Quotes {
 		g, found := groups[q.GroupID]
-		if !found || g.Exclusive || g.UserRate != nil {
+		if !found {
+			continue
+		}
+		if g.Models == nil || g.Exclusive || g.UserRate != nil {
 			return Response{}, fmt.Errorf("selected public group unavailable")
 		}
 		// Group peak rules are not part of the published schedule contract.
@@ -123,7 +126,10 @@ func convert(c Config, source plazaResponse, now time.Time) (Response, error) {
 					selected = &g.Models[i]
 				}
 			}
-			if selected == nil || selected.Pricing == nil || selected.Pricing.Mode != "token" {
+			if selected == nil {
+				continue
+			}
+			if selected.Pricing == nil || selected.Pricing.Mode != "token" {
 				return Response{}, fmt.Errorf("selected token price unavailable")
 			}
 			if selected.Pricing.ImageOutput != nil {
