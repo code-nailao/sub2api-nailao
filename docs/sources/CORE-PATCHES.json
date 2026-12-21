@@ -6658,8 +6658,8 @@
         "upstream_030_compatibility",
         "admin_account_capability_checks"
       ],
-      "sha256": "e1222e7235a1b671acce6c89681e130105b2bf893273a6cf09e15397ee9e27f5",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes check scope, cost, limitations and outcomes in English."
+      "sha256": "ea0e80d0e47a68cbd6d4f6b65c96b4878004d6d6405dd4ac1e95afe53c7ead7d",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
@@ -6851,8 +6851,8 @@
         "upstream_030_compatibility",
         "admin_account_capability_checks"
       ],
-      "sha256": "4904491a2b5cb8d1bda5d45f489e355ce9f018a83b5e55e4c95a22587d155849",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes check scope, cost, limitations and outcomes in Chinese."
+      "sha256": "5b6650873b680b00b18d1fb9b7b4e795f659f2f3d762f14d2a55e0c7fc23f352",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -16230,16 +16230,16 @@
     },
     {
       "path": "backend/internal/handler/admin/sources_account_capabilities.go",
-      "sha256": "050bbf039fdff2ab5fbaae69a6aa7efed2335e0cb3db99a6d7118f6c390f1307",
-      "reason": "Restricts capability previews and submissions to interactive administrators, validates the selected check and rejects mixed or ambiguous payloads.",
+      "sha256": "dda1093c1c03e70c52299310973361e3d02cdb8a0632b3a1b27d251f93f0e1e9",
+      "reason": "Keeps turn-budget consent in the strict interactive administrator test envelope, including malformed and incomplete submissions, without reaching ordinary connectivity tests.",
       "features": [
         "admin_account_capability_checks"
       ]
     },
     {
       "path": "backend/internal/handler/admin/sources_account_capabilities_test.go",
-      "sha256": "616c300402951c6c21c25de434b070f7f7afdb94a511980fb3be843ddbedf714",
-      "reason": "Covers administrator authorization, explicit consent, invalid fields, read-only previews, cooldown and legacy connectivity requests.",
+      "sha256": "ca85c13b8e0b571cafa05619934264be08ca6573043252e8e3b9f5b8ee77ddb3",
+      "reason": "Checks administrator-only previews, turn ceilings, explicit consent, input isolation, non-retryable follow-up timeouts and legacy connectivity requests.",
       "features": [
         "admin_account_capability_checks"
       ]
@@ -16254,40 +16254,72 @@
     },
     {
       "path": "backend/internal/service/sources_account_capabilities.go",
-      "sha256": "9c19cc05b23a4a8cdac589290b1f8eff8413a8334841b387e31c6bc2fa3225b1",
-      "reason": "Binds bounded in-memory observations to the resolved account, target model, protocol and route. Limits concurrency, duration and response size and sends one non-replayable request without changing scheduler state.",
+      "sha256": "ddcdc67d1c69b3a22458831afa51e2047418909e26e4b8d44a651cc08e34ecfc",
+      "reason": "Scopes manual evidence and cooldowns to the effective route and check. Revalidates unbound routes before sending receipts and shares one concurrency slot, deadline and byte budget across explicitly confirmed, non-replayable turns.",
       "features": [
         "admin_account_capability_checks"
       ]
     },
     {
       "path": "backend/internal/service/sources_account_capabilities_challenge.go",
-      "sha256": "2e183e3612a671a2d38c9b6b219f9c1712e4b2e3efbdbee89e8b4f1ad6202070",
-      "reason": "Creates randomized synthetic image, audio and mixed questions plus isolated native clock and client video invocation checks.",
+      "sha256": "2498072d287c76746a94fc821836895f8ac8ee92ca97782056c12ddc3e5ecae9",
+      "reason": "Generates randomized synthetic image, WAV, PCM, MP3 and mixed challenges, separates call probes from receipt checks and requests each native persistent spelling with a short graded question.",
       "features": [
         "admin_account_capability_checks"
       ]
     },
     {
       "path": "backend/internal/service/sources_account_capabilities_grade.go",
-      "sha256": "36e53268743857255a58d34e565811f7451bb3e481453a23b42e2c60b9543643",
-      "reason": "Validates SSE completion, matching content or tool calls and narrowly attributed structured rejections separately for Responses and Chat Completions. Makes the infallible in-memory text accumulator writes explicit.",
+      "sha256": "f7d4f5591c29831043298299d2dc74f1a462ddb43663b94bba0f91a0a9ce6bf6",
+      "reason": "Cross-checks streamed outputs, tool identities, terminal content and persistent response IDs. Rejects ambiguous evidence before grading or authorizing any controlled receipt; attributes only matching validation errors.",
       "features": [
         "admin_account_capability_checks"
       ]
     },
     {
       "path": "backend/internal/service/sources_account_capabilities_grade_test.go",
-      "sha256": "7a536661cb9d511eead7c3e7d25a28977330cb8b78346d76f8a3a05721319077",
-      "reason": "Decodes generated media independently and covers wrong answers, truncated or contradictory streams, error attribution and call evidence.",
+      "sha256": "8a87a960aaaa46b1cce8ccf32de85fcc9f62bd86b89e65eb6fbb95319b748aed",
+      "reason": "Exercises contradictory and incomplete streams and per-protocol MP3 evidence. Verifies frame boundaries and pitch order with an optional independent decoder, and shares pixel and PCM checks with the video fixtures.",
       "features": [
         "admin_account_capability_checks"
       ]
     },
     {
       "path": "backend/internal/service/sources_account_capabilities_test.go",
-      "sha256": "b4b186b4a7764fb1a7d428e8cb84cf3e9ef08fa52062525a8ce19aff38a36dfd",
-      "reason": "Exercises route isolation, configuration changes, single dispatch, cancellation, expiration, bounded history and concurrency with simulated accounts and upstream responses.",
+      "sha256": "a464727854820a8572da9de307d129cfe072db2dc8b8bcd59c9b123421d6c91b",
+      "reason": "Tests effective route isolation, unsupported targets, session bindings, URL-like models, MP3 on Chat, consent, cancellation, cooldowns, history bounds and concurrency.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities_tools.go",
+      "sha256": "4b179e8c4c83285736bfaef7eae17bea3a6386e430e951880d2b8cf6964b3bac",
+      "reason": "Validates a single native call and reconstructs only bounded synthetic clock, video metadata, PNG frame and WAV receipts. Verifies hosted clock readings and native persistent activation independently of the final answer.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities_tools_test.go",
+      "sha256": "172bd02c3042991b62888d29796103bc86d7c3aacea252d66e25d8103806ca01",
+      "reason": "Grades synthetic time, frames, soundtrack and activation from simulated upstream exchanges. Covers mismatched or unsafe calls, lost responses, route changes, shared budgets, no replay and redacted records.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities/350.mp3",
+      "sha256": "d698459c00a60923677c94db6eea83c375f09a260e5f2b00d5b36f314d39d93a",
+      "reason": "Embeds an independently encoded synthetic 350 Hz sine burst for randomized MP3 checks without a runtime encoder, file input or external media.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities/1400.mp3",
+      "sha256": "82deb76f14c2a7c46f7b74e0f0fa1c216576603c05fbe1f3860e074d693e4efe",
+      "reason": "Embeds an independently encoded synthetic 1400 Hz sine burst for randomized MP3 checks without a runtime encoder, file input or external media.",
       "features": [
         "admin_account_capability_checks"
       ]
@@ -16302,16 +16334,16 @@
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountCapabilityChecks.vue",
-      "sha256": "3e9712e93cd212faaaf37f1d10cdd3f6891c559e9f1442386ecc5372cc35fba0",
-      "reason": "Shows route-specific observations, timing, untested limits and cost consent for a single manual check. Cancels stale reads and prevents client replay.",
+      "sha256": "27dd9256034cd2be78acdbef95efefe492c2c26dfb2248b7ab016f1a3acf62c8",
+      "reason": "Shows scoped evidence, limits, status and per-check cost ceilings. Confirms the previewed turn budget, hides stale evidence and protects a single manual submission from browser replay.",
       "features": [
         "admin_account_capability_checks"
       ]
     },
     {
       "path": "frontend/src/features/sources/accounts/__tests__/AccountCapabilityChecks.spec.ts",
-      "sha256": "de231e73ffcecdb6c2144e77082d547bcc384649a71cca814a5735cb2c0ed22d",
-      "reason": "Verifies manual selection, cost consent, error handling, cooldown, stale reads and cancellation in the existing dialog with mocked responses.",
+      "sha256": "bdc675109dce5392e1317d878840ba978ab77ecfdc83e3056c025101a6f8a40d",
+      "reason": "Covers turn-specific consent and reset, call-only and receipt evidence, persistent activation, localization, cooldown, cancellation, stale results and single submission in the admin test dialog.",
       "features": [
         "admin_account_capability_checks"
       ]

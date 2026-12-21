@@ -9,6 +9,9 @@ import { formatDateTime } from '@/utils/format'
 type Verdict = 'untested' | 'passed' | 'wrong_answer' | 'rejected' | 'error' | 'unknown'
 interface Check {
   capability: string
+  max_turns?: 1 | 2 | 3
+  turns?: number
+  stage?: 'client_clock' | 'hosted_clock' | 'metadata' | 'frames' | 'activated' | 'no_activation'
   status: Verdict
   limitation?: string
   checked_at?: string
@@ -41,9 +44,24 @@ let current: AbortController | undefined
 
 const expired = (row: Check) => !!row.expires_at && Date.parse(row.expires_at) <= now.value.getTime()
 const cooling = (row: Check) => !!row.retry_at && Date.parse(row.retry_at) > now.value.getTime()
+const available = computed(() => report.value?.results.filter((row) => !row.limitation) ?? [])
+const limited = computed(() => report.value?.results.filter((row) => row.limitation) ?? [])
 const enabled = (row: Check) =>
   !!report.value?.route_id && !report.value.busy && !row.limitation && !cooling(row) && !running.value
-const chosen = computed(() => report.value?.results.find((row) => row.capability === selected.value))
+const checking = (row: Check) => running.value && selected.value === row.capability
+const chosen = computed(() => available.value.find((row) => row.capability === selected.value))
+const hint = computed(() => {
+  switch (selected.value) {
+    case 'clock_call':
+    case 'video_read_call': return label('callOnly')
+    case 'clock': return label('clockReading')
+    case 'video':
+    case 'video_audio': return label('clientVideo')
+    case 'persistent':
+    case 'persistent_disabled': return label('activation')
+    default: return ''
+  }
+})
 const ready = computed(() => confirmed.value && !!chosen.value && enabled(chosen.value))
 const tone: Record<Verdict, string> = {
   passed: 'text-success',
@@ -68,7 +86,8 @@ async function request(run = false) {
     capability: selected.value,
     protocol: report.value?.protocol,
     route_id: report.value?.route_id,
-    confirm_cost: true
+    confirm_cost: true,
+    confirm_max_turns: chosen.value?.max_turns
   }) : undefined
   problem.value = ''
   confirmed.value = false
@@ -146,10 +165,10 @@ onBeforeUnmount(() => {
     <p v-if="problem" class="text-error" role="alert">{{ label(problem) }}</p>
     <template v-if="report">
       <p class="text-xs leading-5 text-muted">{{ label('scope') }}</p>
-      <fieldset v-if="report.route_id" class="divide-y divide-default rounded-lg border border-default" :disabled="running">
+      <fieldset v-if="report.route_id" class="min-w-0 divide-y divide-default rounded-lg border border-default" :disabled="running">
         <legend class="sr-only">{{ label('choose') }}</legend>
         <label
-          v-for="row in report.results.filter(r => !r.limitation)"
+          v-for="row in available"
           :key="row.capability"
           class="flex items-start gap-2 px-3 py-2"
           :class="enabled(row) ? 'cursor-pointer hover:bg-elevated' : 'cursor-default'"
@@ -159,21 +178,25 @@ onBeforeUnmount(() => {
             :value="row.capability"
             type="radio"
             name="capability"
-            class="mt-1 shrink-0"
+            class="mt-0.5 size-4 shrink-0"
             :disabled="!enabled(row)"
             @change="confirmed = false"
           />
           <span class="min-w-0 flex-1">
             <span class="flex flex-wrap justify-between gap-x-2">
               <span>{{ label(`kind.${row.capability}`) }}</span>
-              <span v-if="running && selected === row.capability" role="status">{{ t('admin.accounts.testing') }}</span>
+              <span v-if="checking(row)" role="status">{{ t('admin.accounts.testing') }}</span>
               <span v-else-if="expired(row)" class="text-muted">{{ label('expired') }}</span>
               <span v-else :class="tone[row.status]" class="font-medium">
                 {{ row.timed_out ? label('timeout') : label(`status.${row.status}`) }}
               </span>
             </span>
-            <span v-if="row.checked_at" class="block text-xs text-muted">
+            <span v-if="row.stage && !expired(row) && !checking(row)" class="block text-xs text-muted">
+              {{ label(`stage.${row.stage}`) }}
+            </span>
+            <span v-if="row.checked_at && !checking(row)" class="block text-xs text-muted">
               {{ formatDateTime(row.checked_at) }} · {{ row.duration_ms }} ms
+              <span v-if="row.turns"> · {{ t('admin.accounts.capability.attempted', { turns: row.turns }) }}</span>
               <span v-if="row.http_status"> · HTTP {{ row.http_status }}</span>
             </span>
             <span v-if="cooling(row)" class="block text-xs text-muted">
@@ -184,10 +207,17 @@ onBeforeUnmount(() => {
       </fieldset>
       <p v-if="report.busy" class="text-warning" role="status">{{ label('limited') }}</p>
       <div v-if="report.route_id" class="space-y-2">
-        <p class="text-xs leading-5 text-muted">{{ label('cost') }}</p>
+        <div class="space-y-1 text-xs leading-5" aria-live="polite">
+          <p v-if="chosen" class="font-medium text-highlighted">
+            {{ label(`kind.${chosen.capability}`) }} ·
+            {{ t('admin.accounts.capability.budget', { turns: chosen.max_turns ?? 1 }) }}
+          </p>
+          <p v-if="hint" class="text-muted">{{ hint }}</p>
+          <p class="text-muted">{{ label('cost') }}</p>
+        </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label class="flex items-center gap-2 text-sm">
-            <input v-model="confirmed" type="checkbox" :disabled="!chosen || !enabled(chosen)" />
+            <input v-model="confirmed" class="size-4 shrink-0" type="checkbox" :disabled="!chosen || !enabled(chosen)" />
             {{ label('consent') }}
           </label>
           <button type="button" class="btn btn-primary" :disabled="!ready" @click="request(true)">
@@ -195,10 +225,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <details class="text-xs leading-5 text-muted" :open="!report.route_id">
+      <details v-if="limited.length" class="text-xs leading-5 text-muted" :open="!report.route_id">
         <summary class="cursor-pointer font-medium">{{ label('limitations') }}</summary>
         <ul class="mt-1 space-y-1">
-          <li v-for="row in report.results.filter(r => r.limitation)" :key="row.capability">
+          <li v-for="row in limited" :key="row.capability">
             <span class="font-medium">{{ label(`kind.${row.capability}`) }}</span>
             · {{ label(`limit.${row.limitation}`) }}
           </li>

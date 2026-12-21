@@ -59,7 +59,19 @@ func capabilityPreview(t *testing.T, s *AccountTestService, id int64, model, kin
 	t.Helper()
 	report, err := s.AccountCapabilityStatus(t.Context(), id, model)
 	require.NoError(t, err)
-	return AccountCapabilityRequest{ModelID: model, Protocol: report.Protocol, RouteID: report.RouteID, Capability: kind, ConfirmCost: true}
+	return AccountCapabilityRequest{ModelID: model, Protocol: report.Protocol, RouteID: report.RouteID, Capability: kind,
+		ConfirmCost: true, ConfirmMaxTurns: capabilityResult(t, report, kind).MaxTurns}
+}
+
+func capabilityResult(t *testing.T, report *AccountCapabilityReport, kind string) accountCapabilityResult {
+	t.Helper()
+	for _, row := range report.Results {
+		if row.Capability == kind {
+			return row
+		}
+	}
+	t.Fatalf("missing capability %q", kind)
+	return accountCapabilityResult{}
 }
 
 func TestAccountCapabilityScope(t *testing.T) {
@@ -144,13 +156,13 @@ func TestAccountCapabilityNoSendWithoutConsentOrSafeRoute(t *testing.T) {
 		_, err := s.CheckAccountCapability(t.Context(), 1, bad)
 		require.Error(t, err)
 	}
-	for _, kind := range []string{"", "all", "custom", "audio_mp3", "clock", "video", "persistent"} {
+	for _, kind := range []string{"", "all", "custom", "clock", "video", "video_audio", "persistent", "persistent_disabled"} {
 		in.Capability = kind
 		_, err := s.CheckAccountCapability(t.Context(), 1, in)
 		require.Error(t, err)
 	}
 	a.Extra[openai_compat.ExtraKeyResponsesSupported] = false
-	for _, kind := range []string{"audio_pcm", "clock_call", "video_read_call"} {
+	for _, kind := range []string{"audio_pcm", "clock_call", "video_read_call", "clock", "video", "video_audio", "persistent", "persistent_disabled"} {
 		_, err := s.CheckAccountCapability(t.Context(), 1, capabilityPreview(t, s, 1, "alias", kind))
 		require.Error(t, err)
 	}
@@ -201,6 +213,34 @@ func TestAccountCapabilityInFlightChange(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "untested", report.Results[0].Status)
 	require.EqualValues(t, 1, up.calls.Load())
+}
+
+func TestAccountCapabilityRejectsBoundHeadersAndURLLikeModels(t *testing.T) {
+	s, a, up := capabilityFixture()
+	in := capabilityPreview(t, s, 1, "alias", "clock")
+	a.Credentials["header_override_enabled"] = true
+	for _, name := range []string{openAIChatSessionIDHeader, openCodeSessionHeader, codexParentThreadIDHeader,
+		"X-Codex-Window-ID", "OpenAI-Organization", "Idempotency-Key"} {
+		a.Credentials["header_overrides"] = map[string]any{name: "bound"}
+		report, err := s.AccountCapabilityStatus(t.Context(), 1, "alias")
+		require.NoError(t, err)
+		require.Empty(t, report.RouteID, name)
+		require.Equal(t, "binding", capabilityResult(t, report, "clock").Limitation)
+		_, err = s.CheckAccountCapability(t.Context(), 1, in)
+		require.Equal(t, "CAPABILITY_ROUTE", infraerrors.Reason(err))
+	}
+	delete(a.Credentials, "header_overrides")
+	a.Extra[openai_compat.ExtraKeyResponsesMode] = "force_chat_completions"
+	a.Extra[OpenAIChatSessionIDExtraKey] = true
+	require.Empty(t, capabilityPreview(t, s, 1, "alias", "audio_mp3").RouteID)
+	delete(a.Extra, OpenAIChatSessionIDExtraKey)
+	delete(a.Credentials, "model_mapping")
+	for _, name := range []string{"https://fixture.invalid", "file:///clip", "test/../model"} {
+		require.Empty(t, capabilityPreview(t, s, 1, name, "audio_mp3").RouteID)
+	}
+	a.Credentials["model_mapping"] = map[string]any{"alias": "https://fixture.invalid"}
+	require.Empty(t, capabilityPreview(t, s, 1, "alias", "audio_mp3").RouteID)
+	require.Zero(t, up.calls.Load())
 }
 
 func TestAccountCapabilitySingleDispatch(t *testing.T) {
@@ -267,7 +307,7 @@ func TestAccountCapabilityChatTargetAndIndependentCooldown(t *testing.T) {
 		require.False(t, root.Get("tools").Exists())
 		return newJSONResponse(200, capabilityFrame(`{"choices":[{"index":0,"delta":{"content":"no answer"},"finish_reason":"stop"}]}`)+capabilityFrame("[DONE]")), nil
 	}
-	for _, kind := range []string{"image", "audio_wav", "image_wav"} {
+	for _, kind := range []string{"image", "audio_wav", "image_wav", "audio_mp3"} {
 		in := capabilityPreview(t, s, 1, "alias", kind)
 		require.Equal(t, APIProtocolChatCompletions, in.Protocol)
 		report, err := s.CheckAccountCapability(t.Context(), 1, in)
@@ -278,7 +318,7 @@ func TestAccountCapabilityChatTargetAndIndependentCooldown(t *testing.T) {
 			}
 		}
 	}
-	require.EqualValues(t, 3, up.calls.Load())
+	require.EqualValues(t, 4, up.calls.Load())
 }
 
 func TestAccountCapabilityHistoryBound(t *testing.T) {
