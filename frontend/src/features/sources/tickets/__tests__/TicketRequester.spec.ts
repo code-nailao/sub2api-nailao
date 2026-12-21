@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import TicketRequester from '../TicketRequester.vue'
+import AdminRequesterCard from '@/features/sources/console/AdminRequesterCard.vue'
 import TicketsView from '../TicketsView.vue'
 
 const { client, auth, copy } = vi.hoisted(() => ({
@@ -77,7 +77,7 @@ describe('ticket requester visibility and lookup', () => {
 
   it('keeps a signed-in administrator’s personal ticket view free of staff controls', async () => {
     const { view } = await open('/tickets/1')
-    expect(view.findComponent(TicketRequester).exists()).toBe(false)
+    expect(view.findComponent(AdminRequesterCard).exists()).toBe(false)
     expect(client.get).toHaveBeenCalledTimes(1)
     expect(client.post).not.toHaveBeenCalled()
   })

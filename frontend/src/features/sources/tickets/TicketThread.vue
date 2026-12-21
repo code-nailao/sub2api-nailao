@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTimeToMinute } from '@/utils/format'
 import TicketGallery from './TicketGallery.vue'
 import TicketImages from './TicketImages.vue'
-import TicketRequester from './TicketRequester.vue'
+import AdminRequesterCard from '../console/AdminRequesterCard.vue'
 import { characters, ticketFields, useTicketUpload } from './ticketForm'
 import { useTicketText } from './ticketText'
 import { useSupportAccess } from '../console/useSupportAccess'
@@ -142,7 +142,7 @@ void load()
       </button>
     </div>
     <div class="ticket-grid" :class="{ 'ticket-admin-grid': showRequester }" :aria-busy="busy">
-      <TicketRequester v-if="showRequester" :user-id="detail?.user_id" />
+      <AdminRequesterCard v-if="showRequester" :user-id="detail?.user_id" />
       <div class="ticket-conversation min-w-0">
         <section class="ticket-thread card overflow-hidden" :class="{ 'ticket-private': internal }">
           <div class="ticket-tabs" role="group" :aria-label="text.conversation">

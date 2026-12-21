@@ -41,7 +41,8 @@ func (h *Handler) Register(user, admin *gin.RouterGroup) {
 		g.PUT("/headers/:id", h.handle(false, h.saveHeader))
 		g.DELETE("/headers/:id", h.handle(false, h.deleteHeader))
 		g.GET("/orders", h.handle(false, h.orders))
-		g.GET("/:id/attachments/:fileId", h.handle(false, h.download(false)))
+		g.GET("/:id/attachments/:fileId", h.handle(false, h.download(false, originalFile)))
+		g.GET("/:id/pictures/:fileId", h.handle(false, h.download(false, pictureFile)))
 		g.POST("/preview", h.handle(false, h.preview))
 		g.POST("", h.handle(false, h.apply))
 		g.GET("", h.handle(false, h.list))
@@ -52,16 +53,21 @@ func (h *Handler) Register(user, admin *gin.RouterGroup) {
 		g.GET("/orders", h.handle(true, func(c *gin.Context, _ int64) (any, error) { return h.orders(c, 0) }))
 		g.GET("/policy", h.handle(true, h.getPolicy))
 		g.PUT("/policy", h.handle(true, h.putPolicy))
+		g.POST("/:id/finance", h.handle(true, h.finance))
+		g.POST("/:id/reopen", h.handle(true, h.reopen))
 		g.PATCH("/:id", h.handle(true, h.review))
 		g.POST("/:id/attachments", h.handle(true, h.upload))
-		g.GET("/:id/attachments/:fileId", h.handle(true, h.download(true)))
+		g.GET("/:id/attachments/:fileId", h.handle(true, h.download(true, originalFile)))
+		g.GET("/:id/pictures/:fileId", h.handle(true, h.download(true, pictureFile)))
 	}
 }
 
 var (
-	errInput       = errors.New("请检查提交的资料")
-	errUnavailable = errors.New("订单开票资格已变更，请刷新后重新选择")
-	errReviewed    = errors.New("该申请已处理")
+	errInput            = errors.New("请检查提交的资料")
+	errUnavailable      = errors.New("订单开票资格已变更，请刷新后重新选择")
+	errReviewed         = errors.New("该申请已处理")
+	errConfirmNotIssued = errors.New("该申请已交财务，请确认尚未开票后再驳回")
+	errNumberTaken      = errors.New("该发票号码已被其他申请使用")
 )
 
 type action func(*gin.Context, int64) (any, error)
@@ -92,7 +98,10 @@ func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 			if !c.Writer.Written() {
 				response.Success(c, data)
 			}
-		case err == errAttachment || err == errAttachmentTooLarge:
+		case err == errPictureResolution:
+			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_PICTURE_RESOLUTION", nil)
+		case err == errAttachment || err == errAttachmentTooLarge ||
+			err == errPicture || err == errPictureLimit || err == errPictureNeedsOriginal:
 			response.BadRequest(c, err.Error())
 		case err == errStorage:
 			response.ErrorWithDetails(c, http.StatusServiceUnavailable, err.Error(), "INVOICE_STORAGE_UNAVAILABLE", nil)
@@ -100,6 +109,8 @@ func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 			response.Error(c, http.StatusConflict, err.Error())
 		case err == errConfirmFee:
 			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_FEE_CONFIRMATION_REQUIRED", nil)
+		case err == errConfirmNotIssued:
+			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_NOT_ISSUED_CONFIRMATION_REQUIRED", nil)
 		case err == errLowBalance:
 			response.ErrorWithDetails(c, http.StatusConflict, err.Error(), "INVOICE_INSUFFICIENT_BALANCE", nil)
 		case err == errAlreadySubmitted:
@@ -114,7 +125,7 @@ func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_BELOW_MINIMUM", nil)
 		case err == errInput:
 			response.BadRequest(c, errInput.Error())
-		case err == errUnavailable || err == errReviewed:
+		case err == errUnavailable || err == errReviewed || err == errNumberTaken:
 			response.Error(c, http.StatusConflict, err.Error())
 		case errors.Is(err, sql.ErrNoRows):
 			response.NotFound(c, "记录不存在")

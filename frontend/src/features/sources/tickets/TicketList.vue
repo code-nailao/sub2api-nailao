@@ -10,7 +10,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTimeToMinute } from '@/utils/format'
-import TicketEmail from './TicketEmail.vue'
+import AdminRequesterCell from '../console/AdminRequesterCell.vue'
 import TicketNew from './TicketNew.vue'
 import { useTicketText } from './ticketText'
 import { useSupportAccess } from '../console/useSupportAccess'
@@ -232,20 +232,7 @@ onBeforeUnmount(leave)
             :to="base + '/' + item.id" class="ticket-entry ticket-subject truncate"
             :title="item.title" :aria-label="`#${item.id} ${item.title}`" @click="emit('select', item)"
           >{{ item.title }}</RouterLink>
-          <div v-if="showRequesters" class="ticket-requester-cell">
-            <template v-if="item.requester">
-              <RouterLink
-                :to="{ path: '/admin/users', query: { user_id: String(item.user_id) } }"
-                class="requester-name" target="_blank" rel="noopener noreferrer"
-                :title="text.openUser"
-              >
-                <bdi class="truncate">{{ item.requester.username?.trim() || text.noUsername }}</bdi>
-                <small class="font-mono">#{{ item.user_id }}</small>
-              </RouterLink>
-              <TicketEmail v-if="item.requester.email" :key="item.requester.email" :email="item.requester.email" />
-            </template>
-            <small v-else class="font-mono">#{{ item.user_id }}</small>
-          </div>
+          <AdminRequesterCell v-if="showRequesters" :user-id="item.user_id" :requester="item.requester" />
           <span class="ticket-kind truncate">{{ categoryLabel(item.category) }}</span>
           <span class="ticket-state" :data-status="item.status">{{ statusLabel(item.status, admin) }}</span>
           <span v-if="admin" class="ticket-owner truncate">

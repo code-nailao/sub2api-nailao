@@ -54,6 +54,10 @@ export interface InvoiceAttachment {
   created_at: string
 }
 
+export interface InvoicePicture extends Omit<InvoiceAttachment, 'format'> {
+  format: 'jpg' | 'png'
+}
+
 export type InvoiceCategory = 'normal' | 'special'
 
 export interface InvoiceRule {
@@ -99,15 +103,42 @@ export interface InvoiceQuote {
   lines: (Pick<InvoiceAllocation, 'id' | 'order_no' | 'paid_cents'> & Partial<InvoiceAllocation>)[]
 }
 
+// Processing and delivery are presentation stages. Reservations, fees and
+// refunds continue to use the accounting status on the application.
+export type InvoiceStage = 'unprocessed' | 'processing' | 'awaiting_delivery' | 'delivered' | 'rejected'
+export type InvoiceStageFilter = InvoiceStage | 'open' | ''
+
+export interface InvoiceRework {
+  id: number
+  reason: string
+  created_at: string
+  created_by: number
+  previous_number: string
+  previous_reviewed_at?: string | null
+  attachments: InvoiceAttachment[]
+  pictures?: InvoicePicture[]
+}
+
 export interface Invoice {
+  // Account information and private correction history are restricted to staff.
+  user_id?: number
+  requester?: { username: string; email: string }
+  reworks?: InvoiceRework[]
+  rework_id?: number
+  reworking?: boolean
   terms?: InvoiceTerms | null
   id: number
   attachments?: InvoiceAttachment[]
+  pictures?: InvoicePicture[]
   header: Header
   amount_cents: number
   order_ids: number[]
   lines?: InvoiceAllocation[]
   status: 'pending' | 'issued' | 'rejected'
+  stage?: InvoiceStage
+  finance_sent_at?: string | null
+  finance_sent_by?: number | null
+  reviewed_at?: string | null
   email: string
   note: string
   reason: string
@@ -138,7 +169,16 @@ type Application = Pick<Invoice, 'order_ids' | 'email' | 'note'> & {
   confirmed_fee?: boolean
   rule_id?: string
 }
-type Decision = Pick<Invoice, 'number' | 'reason'> & { status: 'issued' | 'rejected', confirmed_terms?: boolean }
+type Decision = Pick<Invoice, 'number' | 'reason'> & {
+  status: 'issued' | 'rejected'
+  confirmed_terms?: boolean
+  confirmed_not_issued?: boolean
+  rework_id?: number
+}
+
+function fileRevision(files?: { id: number }[]) {
+  return (files ?? []).map(file => file.id).sort((a, b) => a - b).join(',')
+}
 
 // The shared client otherwise replays a write after refreshing an expired session.
 const writeOnce: AxiosRequestConfig & { _retry: true } = { _retry: true }
@@ -154,11 +194,35 @@ export function invoiceFileFormat(file: File) {
 }
 
 const maxBytes = 10 * 1024 * 1024
+export const invoicePictureMaxMiB = 25
+const pictureMaxBytes = invoicePictureMaxMiB * 1024 * 1024
+
+export function invoiceSelection(files: File[]) {
+  const originals: File[] = []
+  const pictures: File[] = []
+  for (const file of files) {
+    if (/\.(?:jpe?g|png)$/i.test(file.name)) pictures.push(file)
+    else originals.push(file)
+  }
+  return { originals, pictures }
+}
+
+type UploadTarget = Pick<Invoice, 'id' | 'attachments' | 'pictures' | 'status' | 'stage' | 'rework_id' | 'reworking'>
+
+export function needsInvoiceOriginal(invoice: Partial<UploadTarget>, files: File[]) {
+  const { originals, pictures } = invoiceSelection(files)
+  if (!pictures.length || originals.length) return false
+  return invoice.status !== 'issued' || !!invoice.reworking || (!!invoice.stage && invoice.stage !== 'delivered') ||
+    !invoice.attachments?.some(file => invoiceFormats.includes(file.format) && file.id > 0 && file.size > 0)
+}
 
 export function validateInvoiceFiles(files: File[]) {
-  if (files.length > invoiceFormats.length) return 'fileCount'
+  const { originals, pictures } = invoiceSelection(files)
+  if (pictures.length > 3) return 'pictureCount'
+  if (pictures.some(file => !file.size || file.size > pictureMaxBytes)) return 'pictureSize'
+  if (originals.length > invoiceFormats.length) return 'fileCount'
   const seen = new Set<InvoiceFormat>()
-  for (const file of files) {
+  for (const file of originals) {
     const format = invoiceFileFormat(file)
     if (!format) return 'fileType'
     if (!file.size || file.size > maxBytes) return 'fileSize'
@@ -181,15 +245,19 @@ const signatures: Record<InvoiceFormat, (prefix: string) => boolean> = {
   }
 }
 
-async function verifyAttachment(blob: Blob, file: InvoiceAttachment, contentType: string) {
-  if (!(blob instanceof Blob) || !blob.size || blob.size > maxBytes || blob.size !== file.size ||
-      !invoiceFormats.includes(file.format)) {
+function verifyBinary(blob: Blob, size: number, limit: number, contentType: string) {
+  if (!(blob instanceof Blob) || !blob.size || blob.size > limit || blob.size !== size) {
     throw new Error('Invalid invoice attachment')
   }
   const types = [contentType, blob.type].filter(Boolean)
   if (!types.length || types.some(type => type.split(';')[0].trim().toLowerCase() !== attachmentMime)) {
     throw new Error('Invalid invoice attachment')
   }
+}
+
+async function verifyAttachment(blob: Blob, file: InvoiceAttachment, contentType: string) {
+  verifyBinary(blob, file.size, maxBytes, contentType)
+  if (!invoiceFormats.includes(file.format)) throw new Error('Invalid invoice format')
   // A successful response can still be an error page served as octet-stream.
   const prefix = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -240,7 +308,7 @@ export const invoicesAPI = {
   async apply(application: Application) {
     await apiClient.post('/invoices', application, writeOnce)
   },
-  async records(params: PageQuery & { status: Invoice['status'] | '' }, admin: boolean) {
+  async records(params: PageQuery & { status?: Invoice['status'] | ''; stage?: InvoiceStageFilter }, admin: boolean) {
     const { data } = await apiClient.get<Page<Invoice>>(admin ? '/admin/invoices' : '/invoices', { params })
     return data
   },
@@ -253,17 +321,67 @@ export const invoicesAPI = {
   async decide(id: number, decision: Decision) {
     await apiClient.patch(`/admin/invoices/${id}`, decision, writeOnce)
   },
-  async uploadAttachments(invoice: Pick<Invoice, 'id' | 'attachments'>, number: string, files: File[], confirmedTerms = false) {
-    if (!number.trim() || !files.length || validateInvoiceFiles(files)) throw new Error('Invalid invoice files')
+  async markFinanceSent(id: number, reworkId?: number) {
+    const { data } = await apiClient.post<Pick<Invoice, 'status' | 'stage' | 'finance_sent_at' | 'finance_sent_by'>>(
+      `/admin/invoices/${id}/finance`, { confirmed: true, ...(reworkId ? { rework_id: reworkId } : {}) }, writeOnce
+    )
+    if (data?.status !== (reworkId ? 'issued' : 'pending') || data.stage !== 'processing' || !data.finance_sent_at) {
+      throw new Error('Unconfirmed finance handoff')
+    }
+  },
+  async reopen(invoice: Invoice, reason: string) {
+    const revision = fileRevision(invoice.attachments)
+    if (!reason.trim() || invoice.status !== 'issued' || !revision) throw new Error('Missing rework details')
+    const { data } = await apiClient.post<Pick<Invoice, 'stage' | 'rework_id' | 'status'>>(
+      `/admin/invoices/${invoice.id}/reopen`,
+      { reason: reason.trim(), revision,
+        ...(invoice.pictures?.length ? { picture_revision: fileRevision(invoice.pictures) } : {}),
+        ...(invoice.rework_id ? { rework_id: invoice.rework_id } : {}) }, writeOnce
+    )
+    if (data?.status !== 'issued' || data.stage !== 'unprocessed' || !data.rework_id ||
+      !Number.isSafeInteger(data.rework_id) || data.rework_id <= (invoice.rework_id ?? 0)) {
+      throw new Error('Unconfirmed invoice rework')
+    }
+    return data.rework_id
+  },
+  async uploadAttachments(invoice: Pick<Invoice, 'id'> & Partial<UploadTarget>, number: string, files: File[], confirmedTerms = false) {
+    if (!number.trim() || !files.length || validateInvoiceFiles(files) || needsInvoiceOriginal(invoice, files)) {
+      throw new Error('Invalid invoice files')
+    }
+    const { originals, pictures } = invoiceSelection(files)
     const body = new FormData()
     body.append('number', number.trim())
     if (confirmedTerms) body.append('confirmed_terms', 'true')
-    body.append('revision', (invoice.attachments ?? []).map(file => file.id).sort((a, b) => a - b).join(','))
-    for (const file of files) body.append('files', file)
+    body.append('revision', fileRevision(invoice.attachments))
+    if (invoice.rework_id) body.append('rework_id', String(invoice.rework_id))
+    for (const file of originals) body.append('files', file)
+    if (pictures.length) {
+      body.append('picture_revision', fileRevision(invoice.pictures))
+      for (const picture of pictures) body.append('pictures', picture)
+    }
     const { data } = await apiClient.post<{ status: string }>(`/admin/invoices/${invoice.id}/attachments`, body, {
       ...attachmentTransport, ...writeOnce, headers: { 'Content-Type': 'multipart/form-data' }
     })
     if (data?.status !== 'issued') throw new Error('Unconfirmed invoice upload')
+  },
+  async downloadPicture(id: number, file: InvoicePicture, admin: boolean, signal?: AbortSignal) {
+    const path = admin ? '/admin/invoices' : '/invoices'
+    const response = await apiClient.get<Blob>(`${path}/${id}/pictures/${file.id}`, {
+      ...attachmentTransport, responseType: 'blob', signal, headers: { Accept: attachmentMime }
+    })
+    const blob = response.data
+    verifyBinary(blob, file.size, pictureMaxBytes, String(response.headers?.['content-type'] ?? ''))
+    const magic = file.format === 'png' ? [137, 80, 78, 71, 13, 10, 26, 10] : [255, 216, 255]
+    const prefix = await new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsArrayBuffer(blob.slice(0, magic.length))
+    })
+    if (!['jpg', 'png'].includes(file.format) || magic.some((value, index) => prefix[index] !== value)) {
+      throw new Error('Invalid invoice picture')
+    }
+    return blob.slice(0, file.size, file.format === 'png' ? 'image/png' : 'image/jpeg')
   },
   async downloadAttachment(id: number, file: InvoiceAttachment, admin: boolean) {
     const path = admin ? '/admin/invoices' : '/invoices'

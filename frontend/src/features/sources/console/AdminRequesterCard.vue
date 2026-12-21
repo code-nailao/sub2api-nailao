@@ -1,26 +1,23 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { getBatchUserCumulativeSpend } from '@/api/admin/dashboard'
 import { getById } from '@/api/admin/users'
 import Icon from '@/components/icons/Icon.vue'
 import { useSourcesAdminList } from '@/views/admin/useSourcesAdminList'
 import { formatUserTotal } from '../billing/userTotals'
-import TicketEmail from './TicketEmail.vue'
-import { useTicketText } from './ticketText'
+import { useAdminRequester } from './AdminRequester'
+import AdminRequesterEmail from './AdminRequesterEmail.vue'
+import './AdminRequester.css'
 
-const props = defineProps<{ userId?: number }>()
-const { text } = useTicketText()
-const id = computed(() => {
-  const value = props.userId
-  return value && Number.isSafeInteger(value) && value > 0 ? value : undefined
-})
+const props = defineProps<{ userId?: number; title?: string; compact?: boolean }>()
+const { auth, id, userLink, text } = useAdminRequester(props)
 const person = ref<{ name: string; email: string; recharged?: number }>()
 const spent = ref<number>()
 const missing = ref(false)
 
 // These are independent administrator reads. Keep contact details available
-// while spend is loading, and never put either result in the ticket payload.
+// while spend is loading without adding either result to the parent record.
 const { loading, failed, load, cancel } = useSourcesAdminList({
   request: async signal => {
     const userId = id.value
@@ -58,29 +55,32 @@ watch(id, value => {
 </script>
 
 <template>
-  <section class="card ticket-requester" :aria-label="text.requester">
+  <section
+    v-if="auth.isAdmin" class="card ticket-requester" :class="{ 'requester-compact': compact }"
+    :aria-label="title || text.requester"
+  >
     <header class="flex items-center justify-between gap-2">
-      <h2>{{ text.requester }}</h2>
+      <h2>{{ title || text.requester }}</h2>
       <RouterLink
-        v-if="id && !missing"
-        :to="{ path: '/admin/users', query: { user_id: String(id) } }"
+        v-if="userLink && !missing"
+        :to="userLink"
         class="requester-link" target="_blank" rel="noopener noreferrer"
         :title="text.openUser"
       >{{ text.manageUser }}<Icon name="externalLink" size="xs" aria-hidden="true" /></RouterLink>
     </header>
     <div class="requester-identity" :aria-busy="loading">
-      <span class="requester-avatar" aria-hidden="true">
+      <span v-if="!compact" class="requester-avatar" aria-hidden="true">
         <Icon name="user" size="md" />
       </span>
       <div class="min-w-0">
-        <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <div class="requester-account flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span v-if="userId === undefined || loading" class="requester-placeholder w-20" aria-hidden="true" />
           <span v-else-if="!id" role="status">{{ text.accountUnavailable }}</span>
-          <strong v-else-if="person"><bdi>{{ person.name || text.noUsername }}</bdi></strong>
+          <bdi v-else-if="person" class="requester-username" :title="person.name">{{ person.name || text.noUsername }}</bdi>
           <span v-else role="status">{{ missing ? text.accountUnavailable : text.profileError }}</span>
-          <small v-if="id" class="font-mono select-all">#{{ id }}</small>
+          <span v-if="id" class="requester-id font-mono select-all">#{{ id }}</span>
         </div>
-        <TicketEmail v-if="person?.email" :email="person.email" />
+        <AdminRequesterEmail v-if="person?.email" :key="person.email" :email="person.email" :show-label="compact" />
         <div v-else class="requester-email">
           <span v-if="userId === undefined || loading" class="requester-placeholder w-36" aria-hidden="true" />
           <button v-else-if="failed && !missing" class="requester-link" type="button" @click="load">{{ text.retry }}</button>

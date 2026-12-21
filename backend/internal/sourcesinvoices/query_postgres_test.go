@@ -115,3 +115,73 @@ func TestInvoiceOrderQueryPages(t *testing.T) {
 	require.Contains(t, all.Items, filtered.Items[0])
 	check(admin, "/admin/invoices/orders?eligible=false&page_size=1&page=100", all.Total)
 }
+
+func TestInvoiceRequesterSearchAndPrivacy(t *testing.T) {
+	db, user, admin := partialInvoiceFixture(t)
+	setInitialInvoiceMinimum(t, admin, 0)
+	other := routes(New(db), 2, domain.RoleUser)
+	execSQL(t, db, `UPDATE users SET username='样本Ab%_',email='Account@Example.invalid' WHERE id=1`)
+	call(t, other, "POST", "/invoices/headers", header{Kind: "person", Name: "示例抬头"}, 200, nil)
+	// Invoice #1 belongs to someone other than user #1. Keep the delivery
+	// address and the registered address distinct, even on the same invoice.
+	_, first := previewPartialInvoice(t, other, 100, 2)
+	submitPartialInvoice(t, db, other, first)
+	for range 2 {
+		_, a := previewPartialInvoice(t, user, 100, -3)
+		a.Email = "delivery@example.invalid"
+		submitPartialInvoice(t, db, user, a)
+	}
+	call(t, admin, "POST", "/admin/invoices/2/finance", map[string]bool{"confirmed": true}, 200, nil)
+	list := func(r http.Handler, query string, total int, ids ...int) []map[string]json.RawMessage {
+		t.Helper()
+		path := "/invoices?"
+		if r == admin {
+			path = "/admin" + path
+		}
+		var page struct {
+			Total int
+			Items []map[string]json.RawMessage
+		}
+		call(t, r, "GET", path+query, nil, 200, &page)
+		require.Equal(t, total, page.Total, query)
+		require.Len(t, page.Items, len(ids), query)
+		for n, id := range ids {
+			item := page.Items[n]
+			require.Equal(t, strconv.Itoa(id), string(item["id"]), query)
+			if r != admin {
+				for _, key := range []string{"requester", "user_id", "finance_sent_by", "reworks", "rework_id"} {
+					require.NotContains(t, item, key)
+				}
+			}
+		}
+		return page.Items
+	}
+	for _, q := range []string{"样本aB", "COUNT%40Ex", "%25", "_", "uId:001"} {
+		rows := list(admin, "q="+q, 2, 3, 2)
+		for _, row := range rows {
+			require.Equal(t, "1", string(row["user_id"]))
+			require.JSONEq(t, `{"username":"样本Ab%_","email":"Account@Example.invalid"}`, string(row["requester"]))
+			require.Equal(t, `"delivery@example.invalid"`, string(row["email"]))
+		}
+		list(user, "q="+q, 0)
+		list(other, "q="+q, 0)
+	}
+	list(admin, "q=1", 3, 3, 2, 1)
+	list(user, "q=1", 0)
+	list(admin, "q=uid:2", 1, 1)
+	list(admin, "q=account&stage=processing", 1, 2)
+	list(admin, "q=account&page_size=1&page=2", 2, 2)
+	list(admin, "q=account&page_size=1&page=3", 2)
+	list(admin, "q=UID:999999999999999999999", 0)
+	list(user, "q=delivery", 2, 3, 2)
+	list(user, "invoice_id=2", 1, 2)
+	list(other, "invoice_id=2", 0)
+	list(other, "q=delivery", 0)
+	execSQL(t, db, "UPDATE users SET deleted_at=now() WHERE id=1")
+	list(admin, "q=account", 0)
+	list(admin, "q=样本", 0)
+	for _, row := range list(admin, "q=uid:1", 2, 3, 2) {
+		require.Equal(t, "1", string(row["user_id"]))
+		require.NotContains(t, row, "requester")
+	}
+}

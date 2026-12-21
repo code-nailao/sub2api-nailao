@@ -3,6 +3,8 @@ package sourcesnotifications
 // IDs are stable across reads and changes to unrelated business fields.
 // All current formats contribute to the revision, including replacements
 // where the preferred download stays the same.
+// A rework stays issued. Match personal download eligibility, not status alone:
+// the round ID survives redelivery, but archived files are admin-only.
 // Only disabled modes hide personal events, including in the combined admin
 // feed. Check within the statement so stale IDs cannot create read receipts.
 const personalEvents = `
@@ -24,8 +26,8 @@ const personalEvents = `
                COALESCE(max(f.id) FILTER (WHERE f.format = 'pdf'),
                         max(f.id) FILTER (WHERE f.format = 'ofd'), max(f.id)) AS preferred
         FROM sources_invoice_attachments f
-        WHERE i.status = 'issued' AND f.invoice_id = i.id
-          AND f.published_at IS NOT NULL AND f.replaced_at IS NULL
+        WHERE i.status = 'issued' AND NOT i.rework_needs_number AND f.invoice_id = i.id
+          AND f.published_at IS NOT NULL AND f.replaced_at IS NULL AND f.archived_rework_id IS NULL
     ) files
     WHERE i.user_id = $1 AND i.status IN ('issued', 'rejected')
       AND (i.status = 'rejected' OR files.revision IS NOT NULL)
@@ -54,7 +56,9 @@ const adminEvents = `
     UNION ALL
 
     SELECT 'invoice_new', i.id, NULL, i.created_at, NULL
-    FROM sources_invoices i WHERE i.status = 'pending'
+    FROM sources_invoices i
+    WHERE i.status = 'pending' AND i.rework_id IS NULL
+      AND i.finance_sent_at IS NULL AND i.finance_sent_by IS NULL
 `
 
 const visibleNotifications = `visible AS (

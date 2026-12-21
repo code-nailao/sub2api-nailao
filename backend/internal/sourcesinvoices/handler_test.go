@@ -67,17 +67,98 @@ func TestSubjectRequired(t *testing.T) {
 		r := routes(New(nil), uid, domain.RoleAdmin)
 		for _, route := range []string{"GET /invoices/headers", "POST /invoices/headers", "PUT /invoices/headers/1",
 			"DELETE /invoices/headers/1", "GET /invoices/orders", "POST /invoices/preview", "POST /invoices", "GET /invoices",
-			"GET /admin/invoices", "GET /admin/invoices/orders", "GET /admin/invoices/policy", "PUT /admin/invoices/policy", "PATCH /admin/invoices/1"} {
+			"GET /admin/invoices", "GET /admin/invoices/orders", "GET /admin/invoices/policy", "PUT /admin/invoices/policy",
+			"GET /invoices/1/pictures/1", "GET /admin/invoices/1/pictures/1",
+			"POST /admin/invoices/1/finance", "POST /admin/invoices/1/reopen", "PATCH /admin/invoices/1"} {
 			method, path, _ := strings.Cut(route, " ")
 			require.Equal(t, http.StatusUnauthorized, request(r, method, path, nil).Code)
 		}
 	}
 	r := routes(New(nil), 1, domain.RoleUser)
+	require.Equal(t, http.StatusForbidden, request(r, "POST", "/admin/invoices/1/finance", gin.H{"confirmed": true}).Code)
+	require.Equal(t, http.StatusNotFound, request(r, "POST", "/invoices/1/finance", gin.H{"confirmed": true}).Code)
+	require.Equal(t, http.StatusForbidden, request(r, "POST", "/admin/invoices/1/reopen", nil).Code)
+	require.Equal(t, http.StatusNotFound, request(r, "POST", "/invoices/1/reopen", nil).Code)
 	require.Equal(t, http.StatusForbidden, request(r, "PATCH", "/admin/invoices/1", nil).Code)
 	require.Equal(t, http.StatusForbidden, request(r, "GET", "/admin/invoices", nil).Code)
 	require.Equal(t, http.StatusForbidden, request(r, "GET", "/admin/invoices/policy", nil).Code)
 	require.Equal(t, http.StatusForbidden, request(r, "GET", "/admin/invoices/orders", nil).Code)
 	require.Equal(t, http.StatusForbidden, request(r, "PUT", "/admin/invoices/policy", nil).Code)
+}
+
+func TestInvoiceReopenValidation(t *testing.T) {
+	admin := routes(New(nil), 1, domain.RoleAdmin)
+	const path = "/admin/invoices/1/reopen"
+	for _, body := range []gin.H{
+		{"revision": "1"}, {"reason": "  ", "revision": "1"},
+		{"reason": strings.Repeat("例", 161), "revision": "1"},
+		{"reason": "private-input\x00", "revision": "1"},
+		{"reason": "private-input"}, {"reason": "private-input", "revision": ""},
+		{"reason": "private-input", "revision": 1},
+		{"reason": "private-input", "revision": "1", "picture_revision": 1},
+		{"reason": "private-input", "revision": "1", "picture_revision": "1\x00"},
+		{"reason": "private-input", "revision": "1", "created_by": 1},
+	} {
+		res := request(admin, "POST", path, body)
+		require.Equal(t, http.StatusBadRequest, res.Code)
+		require.NotContains(t, res.Body.String(), "private-input")
+	}
+	for _, raw := range []string{"null", "false", `"1"`, "1.5", "-1", "9223372036854775808", "0,\"REWORK_ID\":1"} {
+		for _, tc := range []struct{ method, path, prefix string }{
+			{"POST", path, `{"reason":"private-input","revision":"1",`},
+			{"POST", "/admin/invoices/1/finance", `{"confirmed":true,`},
+			{"PATCH", "/admin/invoices/1", `{"status":"issued","number":"private-input",`},
+		} {
+			res := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.prefix+`"rework_id":`+raw+"}"))
+			admin.ServeHTTP(res, req)
+			require.Equal(t, http.StatusBadRequest, res.Code)
+			require.NotContains(t, res.Body.String(), "private-input")
+		}
+	}
+}
+
+func TestInvoiceHandoffRequiresExplicitConfirmation(t *testing.T) {
+	admin := routes(New(nil), 1, domain.RoleAdmin)
+	const path = "/admin/invoices/1/finance"
+	for _, body := range []string{
+		"", "null", "{}", `{"confirmed":false}`, `{"confirmed":null}`, `{"confirmed":"true"}`,
+		`{"confirmed":true,"CONFIRMED":false}`, `{"confirmed":true}{}`,
+		`{"confirmed":true,"finance_sent_by":1}`, `{"confirmed":true,"note":"private-input"}`,
+	} {
+		res := httptest.NewRecorder()
+		admin.ServeHTTP(res, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		require.Equal(t, http.StatusBadRequest, res.Code)
+		require.NotContains(t, res.Body.String(), "private-input")
+	}
+	for _, id := range []string{"0", "-1", "invalid"} {
+		res := request(admin, "POST", "/admin/invoices/"+id+"/finance", gin.H{"confirmed": true})
+		require.Equal(t, http.StatusBadRequest, res.Code)
+	}
+	for _, body := range []string{
+		`{"status":"rejected","reason":"private-input","confirmed_not_issued":"true"}`,
+		`{"status":"rejected","reason":"private-input","confirmed_not_issued":false,"CONFIRMED_NOT_ISSUED":true}`,
+		`{"status":"issued","number":"private-input","confirmed_not_issued":true}`,
+	} {
+		res := httptest.NewRecorder()
+		admin.ServeHTTP(res, httptest.NewRequest("PATCH", "/admin/invoices/1", strings.NewReader(body)))
+		require.Equal(t, http.StatusBadRequest, res.Code)
+		require.NotContains(t, res.Body.String(), "private-input")
+	}
+}
+
+func TestInvoiceStageFilterValidation(t *testing.T) {
+	admin := routes(New(nil), 1, domain.RoleAdmin)
+	for _, query := range []string{
+		"stage=private-input", "stage=pending", "stage=issued", "status=processing", "status=open",
+		"stage=open&status=pending", "stage=rejected&status=rejected", "stage=&stage=processing",
+		"status=pending&status=issued", "stage=open&invoice_id=1&invoice_id=2",
+		"stage=open&invoice_id=", "stage=delivered&invoice_id=-1", "q=one&q=two",
+	} {
+		res := request(admin, "GET", "/admin/invoices?"+query, nil)
+		require.Equal(t, http.StatusBadRequest, res.Code, query)
+		require.NotContains(t, res.Body.String(), "private-input")
+	}
 }
 
 func TestValidationDoesNotEchoInput(t *testing.T) {
