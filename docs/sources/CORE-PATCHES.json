@@ -16440,6 +16440,38 @@
       ]
     },
     {
+      "path": "backend/internal/service/sources_account_capabilities_tools.go",
+      "sha256": "4b179e8c4c83285736bfaef7eae17bea3a6386e430e951880d2b8cf6964b3bac",
+      "reason": "Validates a single native call and reconstructs only bounded synthetic clock, video metadata, PNG frame and WAV receipts. Verifies hosted clock readings and native persistent activation independently of the final answer.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities_tools_test.go",
+      "sha256": "172bd02c3042991b62888d29796103bc86d7c3aacea252d66e25d8103806ca01",
+      "reason": "Grades synthetic time, frames, soundtrack and activation from simulated upstream exchanges. Covers mismatched or unsafe calls, lost responses, route changes, shared budgets, no replay and redacted records.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities/350.mp3",
+      "sha256": "d698459c00a60923677c94db6eea83c375f09a260e5f2b00d5b36f314d39d93a",
+      "reason": "Embeds an independently encoded synthetic 350 Hz sine burst for randomized MP3 checks without a runtime encoder, file input or external media.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_account_capabilities/1400.mp3",
+      "sha256": "82deb76f14c2a7c46f7b74e0f0fa1c216576603c05fbe1f3860e074d693e4efe",
+      "reason": "Embeds an independently encoded synthetic 1400 Hz sine burst for randomized MP3 checks without a runtime encoder, file input or external media.",
+      "features": [
+        "admin_account_capability_checks"
+      ]
+    },
+    {
       "path": "frontend/src/components/admin/account/AccountTestModal.vue",
       "sha256": "70606a9db5636f3676775a16643b67aae056421facbe5112d6efe389a7fb260a",
       "reason": "Adds an opt-in capability mode to the account test dialog and isolates it from existing prompts, uploads and connectivity actions.",
@@ -17658,38 +17690,6 @@
       ],
       "sha256": "80390f588d906b899052f360fd5d98283abab9232bb171a0d3107f585d34cc73",
       "reason": "Preserves the split channel pricing editor and local labels, adds the missing image tier and allows an empty description to be saved."
-    },
-    {
-      "path": "backend/internal/service/sources_account_capabilities_tools.go",
-      "sha256": "4b179e8c4c83285736bfaef7eae17bea3a6386e430e951880d2b8cf6964b3bac",
-      "reason": "Validates a single native call and reconstructs only bounded synthetic clock, video metadata, PNG frame and WAV receipts. Verifies hosted clock readings and native persistent activation independently of the final answer.",
-      "features": [
-        "admin_account_capability_checks"
-      ]
-    },
-    {
-      "path": "backend/internal/service/sources_account_capabilities_tools_test.go",
-      "sha256": "172bd02c3042991b62888d29796103bc86d7c3aacea252d66e25d8103806ca01",
-      "reason": "Grades synthetic time, frames, soundtrack and activation from simulated upstream exchanges. Covers mismatched or unsafe calls, lost responses, route changes, shared budgets, no replay and redacted records.",
-      "features": [
-        "admin_account_capability_checks"
-      ]
-    },
-    {
-      "path": "backend/internal/service/sources_account_capabilities/350.mp3",
-      "sha256": "d698459c00a60923677c94db6eea83c375f09a260e5f2b00d5b36f314d39d93a",
-      "reason": "Embeds an independently encoded synthetic 350 Hz sine burst for randomized MP3 checks without a runtime encoder, file input or external media.",
-      "features": [
-        "admin_account_capability_checks"
-      ]
-    },
-    {
-      "path": "backend/internal/service/sources_account_capabilities/1400.mp3",
-      "sha256": "82deb76f14c2a7c46f7b74e0f0fa1c216576603c05fbe1f3860e074d693e4efe",
-      "reason": "Embeds an independently encoded synthetic 1400 Hz sine burst for randomized MP3 checks without a runtime encoder, file input or external media.",
-      "features": [
-        "admin_account_capability_checks"
-      ]
     }
   ],
   "scope": [
