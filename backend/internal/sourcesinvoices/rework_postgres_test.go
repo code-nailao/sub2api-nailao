@@ -281,7 +281,9 @@ func TestInvoiceReworkLifecycle(t *testing.T) {
 	call(t, admin, "POST", path+"/finance", handoff, 409, nil)
 	call(t, admin, "PATCH", path, reject, 409, nil)
 	processing := readReworkRecord(t, user, detail+"&stage=processing")
-	require.Equal(t, sent.SentAt, processing.SentAt)
+	require.NotNil(t, processing.SentAt)
+	// PostgreSQL JSON may use +00:00 while the handler emits Z for the same instant.
+	require.Equal(t, sent.SentAt.UTC(), processing.SentAt.UTC())
 	require.Empty(t, processing.Number)
 	issue.ConfirmedTerms = false
 	call(t, admin, "PATCH", path, issue, 400, nil)

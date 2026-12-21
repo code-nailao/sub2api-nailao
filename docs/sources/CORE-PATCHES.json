@@ -17127,8 +17127,8 @@
         "invoice_delivery_workflow",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "703dcfeb40ae2fbab1221fca55670d49c36d98d68dcd9451ea296ddfee292d4c",
-      "reason": "Test repeated corrections, stale writes, private historical files, concurrency, accounting and compatibility with existing deliveries."
+      "sha256": "f6865b8e8d1cf62c622e6375164f842981e895cba708e3e1e7827d0e62ba2938",
+      "reason": "Test repeated corrections, stale writes, private historical files, concurrency, accounting and compatibility with existing deliveries. Compare the finance handoff timestamp at full precision independent of the local time zone."
     },
     {
       "path": "backend/migrations/295_sources_invoice_handoff.sql",
