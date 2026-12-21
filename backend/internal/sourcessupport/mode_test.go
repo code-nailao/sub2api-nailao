@@ -53,6 +53,7 @@ func TestSupportUserRoutes(t *testing.T) {
 		{"PATCH /tickets/1", "ticket_mode", "TICKET_DISABLED", ""},
 		{"POST /tickets", "ticket_mode", "TICKET_DISABLED", "TICKET_PAUSED"},
 		{"GET /invoices", "invoice_mode", "INVOICE_DISABLED", ""},
+		{"GET /invoices/1/pictures/1", "invoice_mode", "INVOICE_DISABLED", ""},
 		{"GET /invoices/1/attachments/1", "invoice_mode", "INVOICE_DISABLED", ""},
 		{"GET /invoices/orders", "invoice_mode", "INVOICE_DISABLED", ""},
 		{"GET /invoices/headers", "invoice_mode", "INVOICE_DISABLED", ""},
