@@ -192,10 +192,15 @@ func (s *Service) readSnapshot(ctx context.Context, r io.Reader, old *publicatio
 		retained, withdrawn = old.Source.retain(visible)
 	} else if old != nil {
 		// A legacy static snapshot necessarily contains every selected row.
+		// The visible set may cover several public names for a source group.
+	quotes:
 		for _, q := range s.config.Quotes {
-			if len(visible[q.GroupID]) != len(q.Models) {
-				withdrawn = true
-				break
+			names := visible[q.GroupID]
+			for _, name := range q.Models {
+				if !names[name] {
+					withdrawn = true
+					break quotes
+				}
 			}
 		}
 	}

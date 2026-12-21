@@ -33,13 +33,17 @@ func (c Config) visibleModels(src plazaResponse) (modelSet, error) {
 	}
 	visible := make(modelSet, len(c.Quotes))
 	for _, q := range c.Quotes {
-		names := make(map[string]bool)
+		// Keep the selection of every public name for this source group.
+		names := visible[q.GroupID]
+		if names == nil {
+			names = make(map[string]bool, len(q.Models))
+			visible[q.GroupID] = names
+		}
 		for _, name := range q.Models {
 			if groups[q.GroupID][name] {
 				names[name] = true
 			}
 		}
-		visible[q.GroupID] = names
 	}
 	return visible, nil
 }

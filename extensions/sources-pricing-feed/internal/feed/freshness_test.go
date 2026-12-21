@@ -265,6 +265,57 @@ func TestInvalidPriceCannotUndoAnotherWithdrawal(t *testing.T) {
 	f.check(t, time.Time{})
 }
 
+func TestSharedSourceWithdrawalRestoresOnlyVisibleQuotes(t *testing.T) {
+	c := testConfig()
+	c.Quotes[0].Models = []string{"gpt-example", "deepseek-example"}
+	c.Quotes[0].ModelAliases = modelAliases{"gpt-alias": "gpt-example", "deepseek-alias": "deepseek-example"}
+	c.Quotes = append(c.Quotes, Quote{
+		GroupID: c.Quotes[0].GroupID, GroupName: "secondary", Models: []string{"gpt-example"},
+		ModelAliases: modelAliases{"gpt-secondary": "gpt-example"},
+	})
+	f := newTestFeed(t, c)
+	src := dynamicSource(t)
+	group := &src.Data.Groups[0]
+	group.Models = append(group.Models, source(t, testSource).Data.Groups[0].Models[0])
+	full := plazaJSON(t, src)
+	all := []string{
+		"stable-group/gpt-example", "stable-group/deepseek-example", "secondary/gpt-example",
+		"stable-group/deepseek-alias", "stable-group/gpt-alias", "secondary/gpt-secondary",
+	}
+	f.sync(t, full, false)
+	fetched := f.now
+	f.check(t, fetched, all...)
+
+	// Withdraw the shared model and force fallback to the surviving old price.
+	group.Models = group.Models[:1]
+	group.Models[0].Pricing = nil
+	f.now = fetched.Add(time.Minute)
+	f.sync(t, plazaJSON(t, src), true)
+	remaining := []string{"stable-group/deepseek-example", "stable-group/deepseek-alias"}
+	f.check(t, fetched, remaining...)
+	f.restart(t)
+
+	boundary := localTime(t, "2026-11-30T09:00:00+08:00")
+	f.now = boundary.Add(-time.Second)
+	if before := f.check(t, fetched, remaining...); before.Models[0].Input != "1" || before.Models[1].Input != "1" {
+		t.Fatal("restored quotes changed before the schedule boundary")
+	}
+	f.now = boundary
+	if after := f.check(t, boundary, remaining...); after.Models[0].Input != "2" || after.Models[1].Input != "2" {
+		t.Fatal("restored quotes did not change at the schedule boundary")
+	}
+	f.now = fetched.Add(MaxStale)
+	f.check(t, boundary, remaining...)
+	f.now = f.now.Add(time.Second)
+	f.check(t, time.Time{})
+
+	f.sync(t, emptyPlaza, false)
+	f.restart(t)
+	f.check(t, f.now)
+	f.sync(t, full, false)
+	f.check(t, f.now, all...)
+}
+
 func TestFailedPriceOnlyWriteDoesNotRefreshOrReplaceLastQuote(t *testing.T) {
 	f := newTestFeed(t, testConfig())
 	f.sync(t, testSource, false)
@@ -354,6 +405,48 @@ func TestLegacyStaticSnapshotCanBeWithdrawn(t *testing.T) {
 	f.sync(t, emptyPlaza, false)
 	f.restart(t)
 	f.check(t, f.now)
+}
+
+func TestLegacySharedSourceSnapshotDetectsWithdrawalByName(t *testing.T) {
+	c := testConfig()
+	c.Quotes = append(c.Quotes, Quote{
+		GroupID: c.Quotes[0].GroupID, GroupName: "secondary", Models: []string{"gpt-other"},
+	})
+	f := newTestFeed(t, c)
+	src := source(t, testSource)
+	group := &src.Data.Groups[0]
+	other := group.Models[0]
+	other.Name = "gpt-other"
+	group.Models = append(group.Models, other)
+	fetched := f.now
+	response, err := convert(f.config, src, fetched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.persist(snapshot{Config: f.config.fingerprint(), Response: response}); err != nil {
+		t.Fatal(err)
+	}
+	f.restart(t)
+	all := []string{"stable-group/gpt-example", "secondary/gpt-other"}
+	f.check(t, fetched, all...)
+
+	// Failed persistence must preserve a legacy snapshot when both lists
+	// remain visible, even though their union is larger than either list.
+	f.Service.dir = filepath.Join(f.dir, "snapshot.json")
+	f.now = fetched.Add(PollInterval)
+	f.sync(t, plazaJSON(t, src), true)
+	f.check(t, fetched, all...)
+	f.restart(t)
+	f.check(t, fetched, all...)
+
+	// One visible model is the size of either list. Match names to detect
+	// the withdrawal and block the old snapshot if replacing it fails.
+	f.Service.dir = filepath.Join(f.dir, "snapshot.json")
+	group.Models = []plazaModel{other}
+	f.sync(t, plazaJSON(t, src), true)
+	f.check(t, f.now, "secondary/gpt-other")
+	f.restart(t)
+	f.check(t, time.Time{})
 }
 
 func TestRestoreRequiresProofForPartialOrEmptyQuotes(t *testing.T) {
