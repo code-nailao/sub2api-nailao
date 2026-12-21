@@ -233,13 +233,36 @@ func convertResponsesInputToAnthropicForBridge(instructions string, inputRaw jso
 	}
 
 	var messages []AnthropicMessage
+	// System/developer items after the first model output item are kept in
+	// place as user <system-reminder> messages instead of being joined into the
+	// top-level system, so system stays stable across turns and the previous
+	// turn's messages remain a prefix of the next one (prompt caching).
+	seenModelOutput := false
 
 	markers := cache.responseItems(inputRaw)
 	for index, item := range items {
 		marks := markers[index]
+		if item.Role == "assistant" || item.Type == "function_call" || item.Type == "reasoning" {
+			seenModelOutput = true
+		}
 		switch {
 		case item.Role == "system" || item.Role == "developer":
-			systemParts, systemBreakpoints = appendResponsesSystemText(systemParts, systemBreakpoints, item.Content, marks)
+			if !seenModelOutput {
+				systemParts, systemBreakpoints = appendResponsesSystemText(systemParts, systemBreakpoints, item.Content, marks)
+				continue
+			}
+
+			texts, breakpoints := appendResponsesSystemText(nil, nil, item.Content, marks)
+			if len(texts) == 0 {
+				continue
+			}
+			texts[0] = "<system-reminder>\n" + texts[0]
+			last := len(texts) - 1
+			texts[last] += "\n</system-reminder>"
+			messages = append(messages, AnthropicMessage{
+				Role:    "user",
+				Content: marshalResponsesSystem(texts, breakpoints),
+			})
 
 		case item.Type == "function_call":
 			// function_call → assistant message with tool_use block

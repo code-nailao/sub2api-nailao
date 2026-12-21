@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
@@ -94,6 +96,36 @@ func seedBackupS3(t *testing.T, repo *stubSettingRepo, cfg BackupS3Config) {
 	data, err := json.Marshal(cfg)
 	require.NoError(t, err)
 	require.NoError(t, repo.Set(context.Background(), settingKeyBackupS3Config, string(data)))
+}
+
+func TestImageTaskOffloadDisabledBetweenAcceptanceAndCompletion(t *testing.T) {
+	ctx := t.Context()
+	settings, repo, _ := newImageStorageFixture(t, config.ImageStorageConfig{})
+	seedBackupS3(t, repo, BackupS3Config{Bucket: "local-images", AccessKeyID: t.Name(), SecretAccessKey: t.Name()})
+	_, err := settings.Update(ctx, ImageStorageSettings{Enabled: true, ReuseBackupS3: true})
+	require.NoError(t, err)
+	store := &imageTaskMemoryStore{}
+	resultTTL := 7 * time.Minute
+	tasks := NewImageTaskServiceWithResolverAndResultTTL(store, settings.Resolver(), 0, 0, resultTTL)
+	require.True(t, tasks.Enabled())
+	owner := ImageTaskOwner{UserID: 1, APIKeyID: 2}
+	task, err := tasks.Create(ctx, owner)
+	require.NoError(t, err)
+	run, err := tasks.BeginExecution(ctx, owner, task.ID)
+	require.NoError(t, err)
+	require.NotNil(t, run)
+
+	_, err = settings.Update(ctx, ImageStorageSettings{Enabled: false, ReuseBackupS3: true})
+	require.NoError(t, err)
+	require.False(t, tasks.Enabled())
+	require.NoError(t, run.Complete(ctx, http.StatusOK, json.RawMessage(`{"data":[{"b64_json":"aW1hZ2U="}]}`)))
+	result, err := tasks.Get(ctx, owner, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, ImageTaskStatusFailed, result.Status)
+	require.Equal(t, http.StatusServiceUnavailable, result.HTTPStatus)
+	require.Equal(t, resultTTL, store.ttl)
+	require.Empty(t, result.Result)
+	require.Empty(t, store.task.Result)
 }
 
 // The admin switch must take effect without a restart: that is the entire point

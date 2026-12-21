@@ -270,6 +270,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 			observedHTTPStatus = resp.StatusCode
 		}
 		if account.Platform == PlatformGrok {
+			if isOpenAICompatHTTPPolicyRejection(account, resp.StatusCode, respBody, upstreamModel) {
+				stopOpenAIUnknownUpstreamSubmission(c, nil)
+				return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel, upstreamModel)
+			}
 			kind := "http_error"
 			if s.shouldFailoverGrokUpstreamError(resp.StatusCode, respBody) {
 				kind = "failover"
@@ -299,12 +303,12 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 					SameAccountRetryMax:      retryMax,
 				}
 			}
-			return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel)
+			return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel, upstreamModel)
 		}
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
 		}
-		return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel)
+		return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel, upstreamModel)
 	}
 
 	if account.Platform == PlatformGrok {
@@ -388,6 +392,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	pendingLines := make([]string, 0, 8)
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
 	var terminal openAIRawStreamTerminalState
+	safetyHit := false
 	profileTerminal := ""
 	profileChoiceEnds := make(map[string]bool)
 
@@ -443,8 +448,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 					}
 				}
 			}
-			if trimmedPayload != "[DONE]" {
+			if trimmedPayload != "" && trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
+				if MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID) && !safetyHit {
+					safetyHit = true
+					stopOpenAIUnknownUpstreamSubmission(c, nil)
+				}
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
 					usage = *u
@@ -464,10 +473,54 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		flushPending = true
 	}
 
+	// Hold only the bounded prefix of a possible empty control frame. Feed
+	// both read loops through it so the line pump still sees upstream traffic.
+	const maxControlPrefixBytes = 8 * 1024
+	const maxControlPrefixLines = 16
+	var controlPrefix []string
+	controlBytes := 0
+	sawEmptyData := false
+	inEvent := false
+	clearPrefix := func() {
+		clear(controlPrefix)
+		controlPrefix = controlPrefix[:0]
+		controlBytes, sawEmptyData = 0, false
+	}
+	flushPrefix := func() {
+		for _, line := range controlPrefix {
+			handleLine(line)
+		}
+		clearPrefix()
+	}
+	processLine := func(line string) {
+		if !inEvent {
+			if line == "" && sawEmptyData {
+				clearPrefix()
+				return
+			}
+			if len(controlPrefix) < maxControlPrefixLines && controlBytes+len(line) <= maxControlPrefixBytes {
+				data, isData := extractOpenAISSEDataLine(line)
+				empty := (isData && data == "") || line == "data"
+				event, _ := extractOpenAISSEEventLine(line)
+				if empty || event == "keepalive" || event == "ping" || event == "message" ||
+					(len(controlPrefix) > 0 && strings.HasPrefix(line, ":")) ||
+					strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
+					sawEmptyData = sawEmptyData || empty
+					controlPrefix = append(controlPrefix, line)
+					controlBytes += len(line)
+					return
+				}
+			}
+		}
+		inEvent = line != "" && (inEvent || len(controlPrefix) > 0 || !strings.HasPrefix(line, ":"))
+		flushPrefix()
+		handleLine(line)
+	}
+
 	var scanErr error
 	if streamInterval <= 0 {
 		for scanner.Scan() {
-			handleLine(scanner.Text())
+			processLine(scanner.Text())
 		}
 		scanErr = scanner.Err()
 	} else {
@@ -481,12 +534,15 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				}
 				break
 			}
-			handleLine(line)
+			processLine(line)
 			// 已到达的行处理完、即将等待上游时统一 flush，语义同 flushBeforeUpstreamRead。
 			if len(pump.events) == 0 {
 				flushToClient()
 			}
 		}
+	}
+	if !sawEmptyData {
+		flushPrefix()
 	}
 	flushToClient()
 
@@ -588,7 +644,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			zap.Bool("saw_sse_data", terminal.sawDataLine),
 			zap.Bool("client_output_started", clientOutputStarted),
 		)
-		if !clientOutputStarted {
+		if !clientOutputStarted && !safetyHit {
 			// 响应头尚未提交：可以透明换号重试，客户端不会看到半截流。
 			return nil, newOpenAIRawStreamTruncatedFailoverError(c, account, requestID, cause)
 		}
@@ -599,7 +655,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 
 	if scanErr == nil && !clientDisconnected && !clientOutputStarted {
-		if rejectionObserver.Evidence() == nil && refusalDetector.IsSilentRefusal() {
+		if rejectionObserver.Evidence() == nil && !safetyHit && refusalDetector.IsSilentRefusal() {
 			return nil, newOpenAISilentRefusalFailoverError(c, account, requestID)
 		}
 		if len(pendingLines) > 0 {
@@ -686,6 +742,7 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		observer = beginUpstreamResponseModelObservation(c)
 	}
 	observer.ObserveOpenAI(respBody, strings.TrimSpace(gjson.GetBytes(respBody, "type").String()))
+	safetyHit := MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, requestID)
 	rejection := observeUpstreamRejectionBody(account, resp.StatusCode, respBody)
 
 	var usage OpenAIUsage
@@ -694,6 +751,11 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 	}
 	responseModel := gjson.GetBytes(respBody, "model").String()
 	if rejection == nil && requiresBillableGrokChatUsage(account, billingModel, upstreamModel, responseModel) && !hasBillableGrokChatUsage(usage) {
+		if safetyHit {
+			stopOpenAIUnknownUpstreamSubmission(c, nil)
+			writeChatCompletionsError(c, http.StatusBadGateway, "upstream_error", grokMissingUsageMessage)
+			return nil, errors.New(grokMissingUsageMessage)
+		}
 		upstreamRequestID := firstNonEmpty(requestID, resp.Header.Get("xai-request-id"))
 		return nil, newGrokMissingUsageFailoverError(c, account, upstreamRequestID)
 	}

@@ -107,6 +107,31 @@ func (s *OpenAIGatewayService) readOpenAIUpstreamErrorWithCompleteness(resp *htt
 	return respBody, upstreamMsg, complete
 }
 
+// Check policy rejections before account cooldown or any compatibility retry.
+func isOpenAICompatHTTPPolicyRejection(account *Account, status int, body []byte, model string) bool {
+	if hit, _, _ := detectOpenAICyberPolicy(body); hit {
+		return true
+	}
+	if isClaudeSafeguardForAccount(account, status, body, model) ||
+		(account != nil && account.IsGrok() && isGrokContentPolicyRejection(status, body)) {
+		return true
+	}
+	hit, _, _, _, _ := DetectOpenAIUpstreamSafetyRefusal(status, body)
+	if hit || status != http.StatusBadRequest {
+		return hit
+	}
+	// A response reporting both a parameter mismatch and a policy concern
+	// is not a definitive parameter-only rejection. Do not change and retry
+	// it, or promote ambiguous text to a confirmed moderation event.
+	msg := strings.ToLower(extractOpenAISSEErrorMessage(body))
+	for _, marker := range openAISafetyRefusalMessageMarkers {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // failoverOpenAIUpstreamHTTPError 对 >=400 的上游响应做 failover 判定：命中时
 // 记录 ops 事件、执行账号级错误处置并返回 *UpstreamFailoverError；未命中返回
 // nil，调用方继续走各自端点格式的非 failover 错误处理链。
@@ -119,6 +144,10 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 	upstreamMsg string,
 	upstreamModel string,
 ) *UpstreamFailoverError {
+	if isOpenAICompatHTTPPolicyRejection(account, resp.StatusCode, respBody, upstreamModel) {
+		stopOpenAIUnknownUpstreamSubmission(c, nil)
+		return nil
+	}
 	shouldFailover := s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody)
 	tempUnscheduled := false
 	if c != nil && account != nil && account.Platform != PlatformGrok && !shouldFailover && !IsResponseCommitted(c) && s.rateLimitService != nil {
@@ -219,6 +248,7 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	userAgent string,
 	grokCacheIdentity string,
 ) (*http.Response, error) {
+	body = clampDeepSeekChatTemperature(account, body)
 	if inboundProtocol == APIProtocolChatCompletions {
 		// Forced tool choice can disable thinking. Check the final mode before
 		// adding reasoning to the native Chat history.
@@ -381,6 +411,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 			observer.ObserveOpenAI([]byte(payload), "")
 		}
+		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
 
 		if u := extractCCStreamUsage(payload); u != nil {
 			st.Usage = *u
@@ -492,6 +523,7 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 		observer.ObserveOpenAI(respBody, "")
 	}
+	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
 
 	usage := OpenAIUsage{}
 	if parsed, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {
