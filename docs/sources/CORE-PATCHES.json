@@ -15189,8 +15189,8 @@
         "sources_support_modes",
         "sources_invoice_options"
       ],
-      "sha256": "7ffae798c64de9e57fc81bd995c2511bc9c05bff1ed3e7866c73a895112d9a2c",
-      "reason": "Check authentication order, endpoint coverage and error handling for both modes. Check that a pause prevents invoice preview as well as submission."
+      "sha256": "814fb408ef7180101d25cc5c64320f581b0635eafc98b62395cd1a740db7d241",
+      "reason": "Check authentication order, endpoint coverage and error handling for both modes. Check that a pause prevents invoice preview as well as submission. Model authenticated administrator sessions for ticket requester list validation."
     },
     {
       "path": "frontend/src/features/sources/console/supportModes.ts",
