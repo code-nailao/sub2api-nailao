@@ -40,6 +40,46 @@ type Balance struct {
 }
 type Provider struct{ Client *http.Client }
 
+// Only a New API balance source may explicitly opt into plaintext by IP.
+// Keep the shared Portal origin policy HTTPS-only.
+func canonicalBalanceOrigin(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || strings.ContainsAny(raw, "?#\\") || u.User != nil || u.RawPath != "" ||
+		(u.Path != "" && u.Path != "/") || strings.HasSuffix(u.Host, ":") {
+		return "", errors.New("https_site_origin_required")
+	}
+	if u.Scheme != "http" {
+		return CanonicalOrigin(raw)
+	}
+	authority := u.Host
+	if u.Port() == "" {
+		authority += ":80"
+	}
+	target, err := netip.ParseAddrPort(authority)
+	if err != nil || target.Port() == 0 || !publicBalanceHTTPIP(target.Addr()) {
+		return "", errors.New("public_site_required")
+	}
+	return "http://" + strings.TrimSuffix(target.String(), ":80"), nil
+}
+
+// HTTP has no server certificate. Restrict it to global unicast IPs outside
+// special-use blocks, in addition to the checks applied at dial time.
+func publicBalanceHTTPIP(ip netip.Addr) bool {
+	if ip.Zone() != "" || ip.Is4In6() || !publicAddress(ip) {
+		return false
+	}
+	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
+		return false
+	}
+	for _, block := range []string{"0.0.0.0/8", "192.88.99.0/24", "2001::/23", "3fff::/20"} {
+		if netip.MustParsePrefix(block).Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
 func CanonicalOrigin(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || strings.ContainsAny(u.Host, "\\\r\n") {
@@ -219,7 +259,7 @@ func (p Provider) Probe(ctx context.Context, base, pat string, expectedID int64)
 	if strings.TrimSpace(pat) == "" || strings.HasPrefix(pat, "sk-") || strings.ContainsAny(pat, "\r\n") {
 		return zero, ErrCredential
 	}
-	origin, err := CanonicalOrigin(base)
+	origin, err := canonicalBalanceOrigin(base)
 	if err != nil {
 		return zero, err
 	}

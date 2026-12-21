@@ -46,6 +46,12 @@ const emptyForm = (): SourceInput => ({ name: '', origin: '', account_id: 0, per
 const form = ref(emptyForm())
 const upstreamID = ref('')
 const selected = computed(() => sources.value.find(source => source.id === selectedID.value))
+const usesHTTP = computed(() => {
+  const address = mode.value === 'automatic' ? walletConfig.value?.call_url
+    : mode.value === 'sub' ? walletURL.value
+      : editor.value ? form.value.origin : selected.value?.origin
+  return /^http:\/\//i.test(address?.trim() ?? '')
+})
 const bindingRevision = ref(0)
 const current = ref<AccountBalance>()
 const supported = computed(() => props.account?.type === 'apikey' && props.account.platform !== 'antigravity')
@@ -325,6 +331,9 @@ async function save() {
           </label>
           </div>
         </fieldset>
+        <p v-if="usesHTTP && (mode === 'new' || !manualBound)" role="status" class="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+          {{ t(mode === 'new' ? 'sourcesBalance.httpTokenWarning' : 'sourcesBalance.httpKeyWarning') }}
+        </p>
         <div v-if="mode === 'new' && sourcesUnavailable" class="space-y-3 rounded-lg bg-amber-50 p-3 text-sm dark:bg-amber-900/10">
           <p>{{ t('sourcesBalance.sourcesUnavailable') }}</p>
           <button type="button" class="btn btn-secondary" @click="load">{{ t('sourcesBalance.loadRetry') }}</button>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,11 +26,24 @@ func (r *walletConfigRepository) UpdateAccountWalletConfig(_ context.Context, _ 
 	return r.err
 }
 
-func TestWalletURLOnlyAcceptsPublicHTTPSRoot(t *testing.T) {
+// Documentation prefixes are intentionally rejected. Build synthetic public
+// literals for the in-memory transport without contacting any external host.
+var (
+	walletTestIPv4       = netip.AddrFrom4([4]byte{23, 45, 67, 89}).String()
+	walletTestIPv6       = netip.AddrFrom16([16]byte{0x29, 0x10, 0xab, 0xcd, 15: 1}).String()
+	walletTestHTTPOrigin = "http://" + walletTestIPv4 + ":8123"
+)
+
+func TestWalletURLAcceptsHTTPSAndExplicitPublicHTTPIP(t *testing.T) {
 	for raw, want := range map[string]string{
-		" https://Sub.Example.COM/v1/ ":   "https://sub.example.com",
-		"https://sub.example.com:443/":    "https://sub.example.com",
-		"https://sub.example.com:8443/v1": "https://sub.example.com:8443",
+		" HTTP://" + walletTestIPv4 + ":8123/v1/ ": walletTestHTTPOrigin,
+		"http://" + walletTestIPv4 + ":80/":        "http://" + walletTestIPv4,
+		"http://" + walletTestIPv4 + ":443":        "http://" + walletTestIPv4 + ":443",
+		"https://" + walletTestIPv4 + ":80/v1":     "https://" + walletTestIPv4 + ":80",
+		"http://[" + walletTestIPv6 + "]:8123/":    "http://[" + walletTestIPv6 + "]:8123",
+		" https://Sub.Example.COM/v1/ ":            "https://sub.example.com",
+		"https://sub.example.com:443/":             "https://sub.example.com",
+		"https://sub.example.com:8443/v1":          "https://sub.example.com:8443",
 	} {
 		got, err := NormalizeAccountWalletURL(raw)
 		require.NoError(t, err)
@@ -38,6 +52,81 @@ func TestWalletURLOnlyAcceptsPublicHTTPSRoot(t *testing.T) {
 	for _, raw := range []string{"", "http://example.com", "https://localhost", "https://foo.localhost", "https://127.0.0.1", "https://10.0.0.1", "https://[::1]", "https://example.com./", "https://user:secret@example.com", "https://example.com/path", "https://example.com/v1/usage", "https://example.com?secret=1", "https://example.com?", "https://example.com#fragment", "https://example.com/%76%31", "https://example.com:99999", strings.Repeat("a", 2049)} {
 		_, err := NormalizeAccountWalletURL(raw)
 		require.ErrorIs(t, err, ErrWalletURLInvalid, raw)
+	}
+	for _, raw := range []string{
+		"http://127.0.0.1", "http://10.0.0.1", "http://100.64.0.1", "http://169.254.169.254",
+		"http://[::ffff:127.0.0.1]", "http://[::1]", "http://[fc00::1]", "http://[64:ff9b::a00:1]",
+		"http://0.0.0.1", "http://[2002::1]", "http://[3fff::1]", "http://[2001:db8::1]",
+		"http://[" + walletTestIPv6 + "%25eth0]", "http://" + walletTestIPv4 + ":", "http://" + walletTestIPv4 + ":65536",
+		"http://user@" + walletTestIPv4, "http://" + walletTestIPv4 + "/v1?x", "http://" + walletTestIPv4 + "/path", "http://" + walletTestIPv4 + "/#",
+	} {
+		_, err := NormalizeAccountWalletURL(raw)
+		require.ErrorIs(t, err, ErrWalletURLInvalid, raw)
+	}
+}
+
+func TestWalletHTTPIPProbeSaveAndScheduledRefresh(t *testing.T) {
+	site := walletTestHTTPOrigin
+	for _, mode := range []string{"automatic", "custom"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			reader, a := walletFixture(walletTransport{call: func(r *http.Request, _ string, _ int64) (*http.Response, error) {
+				calls++
+				require.Equal(t, site+"/v1/usage?days=1", r.URL.String())
+				require.Equal(t, http.MethodGet, r.Method)
+				require.Equal(t, "Bearer private-key", r.Header.Get("Authorization"))
+				require.True(t, HTTPUpstreamRedirectsDisabled(r.Context()))
+				if mode == "custom" {
+					require.True(t, HTTPUpstreamPublicHostsOnly(r.Context()))
+				}
+				return walletResponse(`{"mode":"unrestricted","isValid":true,"balance":0,"unit":"USD"}`), nil
+			}})
+			t.Cleanup(reader.Stop)
+			reader.test.cfg.Security.URLAllowlist.AllowInsecureHTTP = true
+			store := &walletSnapshotFixture{}
+			reader.store, reader.accounts = store, &walletAccountFixture{account: a}
+			if mode == "automatic" {
+				a.Credentials["base_url"] = site + "/v1/"
+			} else {
+				repo := &walletConfigRepository{}
+				reader.test.accountRepo = repo
+				rev := reader.Configuration(a).Revision
+				probe, err := reader.ProbeConfiguration(t.Context(), a, site+"/v1/", rev)
+				require.NoError(t, err)
+				require.Equal(t, site, probe.URL)
+				require.NotEmpty(t, probe.VerificationToken)
+				for _, other := range []string{strings.Replace(site, "http:", "https:", 1), "http://" + walletTestIPv4} {
+					_, err = reader.SaveConfiguration(t.Context(), a, other, rev, probe.VerificationToken)
+					require.ErrorIs(t, err, ErrWalletNotVerified)
+				}
+				saved, err := reader.SaveConfiguration(t.Context(), a, site+"/", rev, probe.VerificationToken)
+				require.NoError(t, err)
+				require.Equal(t, site, saved.URL)
+				a.Extra = map[string]any{AccountWalletConfigExtraKey: repo.config}
+			}
+			require.True(t, reader.Read(t.Context(), a, true).AutoRefresh)
+			before := calls
+			store.due = true
+			reader.refreshDue(t.Context())
+			require.Equal(t, before+1, calls)
+			reader.test.cfg.Security.URLAllowlist.AllowInsecureHTTP = false
+			require.Equal(t, "invalid_base_url", reader.fetch(t.Context(), a).Error)
+			require.Equal(t, before+1, calls)
+			reader.test.cfg.Security.URLAllowlist.AllowInsecureHTTP = true
+			reader.test.cfg.Security.URLAllowlist.Enabled = true
+			require.Equal(t, "invalid_base_url", reader.fetch(t.Context(), a).Error)
+			require.Equal(t, before+1, calls)
+		})
+	}
+}
+
+func TestWalletHTTPIPCannotReuseSavedKeyAcrossSchemeOrPort(t *testing.T) {
+	reader, a := walletFixture(walletTransport{})
+	t.Cleanup(reader.Stop)
+	a.Extra = map[string]any{AccountWalletConfigExtraKey: map[string]any{"url": walletTestHTTPOrigin, walletQueryKeyField: "stored"}}
+	for _, target := range []string{"https://" + walletTestIPv4 + ":8123", "http://" + walletTestIPv4} {
+		_, err := reader.ProbeConfigurationAsync(t.Context(), a, target, reader.Configuration(a).Revision, "wallet-probe-fixture", WalletQueryCredential{Mode: "custom"})
+		require.ErrorIs(t, err, ErrWalletQueryKeyInvalid)
 	}
 }
 

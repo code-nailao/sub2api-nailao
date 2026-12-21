@@ -592,6 +592,15 @@ func TestWalletOverviewUsesEffectiveQuerySite(t *testing.T) {
 	if got := walletOverviewQueryURL(accounts, external, registry); got != "https://portal.example" {
 		t.Fatalf("wrong source site: %q", got)
 	}
+	site := walletTestHTTPOrigin
+	registry.Sources["source"] = PortalWalletSource{Origin: site}
+	if got := walletOverviewQueryURL(accounts, external, registry); got != site {
+		t.Fatalf("lost the New API source origin: %q", got)
+	}
+	accounts[1] = member(2, site+"/v1")
+	if got := walletOverviewQueryURL(accounts, profile, registry); got != site {
+		t.Fatalf("lost the custom Sub origin: %q", got)
+	}
 }
 
 func TestWalletExplicitRateWindowAndMemberSum(t *testing.T) {

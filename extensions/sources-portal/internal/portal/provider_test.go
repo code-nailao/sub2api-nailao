@@ -213,3 +213,71 @@ func TestOriginCanonicalizationPreventsDuplicateWalletAliases(t *testing.T) {
 		}
 	}
 }
+
+// Use synthetic public literals with the in-memory test transport.
+var (
+	walletTestIPv4 = netip.AddrFrom4([4]byte{23, 45, 67, 89}).String()
+	walletTestIPv6 = netip.AddrFrom16([16]byte{0x29, 0x10, 0xab, 0xcd, 15: 1}).String()
+)
+
+func TestBalanceHTTPIPSaveAndRefresh(t *testing.T) {
+	for raw, want := range map[string]string{
+		" HTTP://" + walletTestIPv4 + ":8123/ ": "http://" + walletTestIPv4 + ":8123",
+		"http://" + walletTestIPv4 + ":80":      "http://" + walletTestIPv4,
+		"http://" + walletTestIPv4 + ":443/":    "http://" + walletTestIPv4 + ":443",
+		"http://[" + walletTestIPv6 + "]:8123/": "http://[" + walletTestIPv6 + "]:8123",
+	} {
+		svc := newTestService(t)
+		in := input()
+		in.Origin = raw
+		src, err := svc.Save("", in, 9)
+		if err != nil || src.Origin != want {
+			t.Fatalf("unexpected balance origin %q: %v", src.Origin, err)
+		}
+		if _, err := CanonicalOrigin(raw); err == nil {
+			t.Fatal("non-wallet origin accepted HTTP")
+		}
+		original := svc.Provider.Client.Transport
+		var paths []string
+		svc.Provider.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Scheme+"://"+r.URL.Host != want {
+				t.Fatal("balance query changed the configured origin")
+			}
+			paths = append(paths, r.URL.Path)
+			return original.RoundTrip(r)
+		})
+		checked, err := svc.Refresh(t.Context(), src.ID)
+		if err != nil || checked.LastBalance == nil || strings.Join(paths, ",") != "/api/user/self,/api/status" {
+			t.Fatalf("balance refresh failed: %v %s", err, checked.Error)
+		}
+		in.Revision, in.PersonalToken = checked.Revision, ""
+		in.Origin = strings.Replace(want, "http:", "https:", 1)
+		if _, err := svc.Save(src.ID, in, 9); err == nil {
+			t.Fatal("changed the origin of a stored credential")
+		}
+	}
+}
+
+func TestBalanceHTTPRejectsInvalidOriginsBeforeSending(t *testing.T) {
+	svc := newTestService(t)
+	svc.Provider.Client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid destination reached transport")
+		return nil, nil
+	})
+	for _, raw := range []string{
+		"http://vendor.example", "http://localhost", "http://127.0.0.1", "http://[::1]", "http://10.0.0.1",
+		"http://169.254.169.254", "http://[::ffff:127.0.0.1]", "http://[64:ff9b::a00:1]", "http://[fc00::1]",
+		"http://0.0.0.1", "http://[2002::1]", "http://[3fff::1]", "http://[2001:db8::1]",
+		"http://[" + walletTestIPv6 + "%25eth0]", "http://" + walletTestIPv4 + "/v1", "http://" + walletTestIPv4 + "?x", "http://" + walletTestIPv4 + "#",
+		"http://user@" + walletTestIPv4, "http://" + walletTestIPv4 + ":", "http://" + walletTestIPv4 + ":65536", "http://" + walletTestIPv4 + ":0",
+	} {
+		in := input()
+		in.Origin = raw
+		if _, err := svc.Save("", in, 9); err == nil {
+			t.Fatalf("saved invalid origin %q", raw)
+		}
+		if _, err := svc.Provider.Probe(t.Context(), raw, in.PersonalToken, 0); err == nil {
+			t.Fatalf("accepted invalid origin %q", raw)
+		}
+	}
+}

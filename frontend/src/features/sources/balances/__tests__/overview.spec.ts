@@ -269,6 +269,10 @@ describe('overview configuration shortcuts', () => {
 
   it('links only to a configured safe query URL and never guesses from API hosts', () => {
     expect(overviewSiteURL(row('configured', { query_url: 'https://wallet.example' }))).toBe('https://wallet.example/')
+    expect(overviewSiteURL(row('configured', { query_url: 'http://192.0.2.10:8123' }))).toBe('http://192.0.2.10:8123/')
+    for (const query_url of ['http://wallet.example', 'http://192.0.2.10/other', 'http://user@192.0.2.10', 'http://192.0.2.10?x', 'http://127.0.0.1']) {
+      expect(overviewSiteURL(row('unsafe', { query_url }))).toBeNull()
+    }
     expect(overviewSiteURL(row('api-only', { members: [member(1, { base_host: 'api.example' })] }))).toBeNull()
     for (const query_url of ['javascript:alert(1)', 'https://user:secret@wallet.example', 'https://wallet.example?token=secret', '/relative']) {
       expect(overviewSiteURL(row('unsafe', { query_url }))).toBeNull()

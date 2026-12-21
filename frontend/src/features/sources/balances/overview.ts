@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import { normalizeWalletURL } from './presentation'
 import type { AdminGroup } from '@/types'
 import type { AccountBalance } from './types'
 
@@ -366,6 +367,9 @@ export function overviewSiteURL(row: WalletOverviewRow): string | null {
   if (!row.query_url) return null
   try {
     const url = new URL(row.query_url)
+    if (url.protocol === 'http:') {
+      return url.pathname === '/' && normalizeWalletURL(row.query_url) ? url.href : null
+    }
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null
     return url.href
   } catch { return null }

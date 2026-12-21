@@ -62,7 +62,7 @@ export function balanceErrorKey(error: unknown): string {
     site_or_account_is_immutable_create_another_source: 'immutableOrigin',
     source_not_verified: 'notVerified', account_identity_changed: 'rebind',
     source_requires_successful_identity_check: 'notVerified', account_binding_changed: 'conflict',
-    wallet_config_changed: 'conflict', wallet_url_invalid: 'invalidOrigin', invalid_base_url: 'invalidOrigin',
+    wallet_config_changed: 'conflict', wallet_url_invalid: 'invalidOrigin', invalid_base_url: 'invalidBaseURL',
     wallet_query_key_invalid: 'queryKeyInvalid', wallet_query_key_unavailable: 'queryKeyUnavailable',
     wallet_not_verified: 'walletNotVerified', wallet_unsupported: 'walletUnsupported'
   }
@@ -74,13 +74,29 @@ export function balanceErrorKey(error: unknown): string {
   return 'sourcesBalance.errors.unavailable'
 }
 
+// Only accept literal IPs for explicit HTTP. Check the input before the URL
+// parser can turn an abbreviated, octal or integer host into a different IP.
+function isWalletHTTPAddress(value: string, url: URL): boolean {
+  const match = /^http:\/\/(\[[\da-f:]+\]|[\d.]+)(?::\d+)?(?:\/(?:v1\/?)?)?$/i.exec(value)
+  if (!match || url.port === '0') return false
+  const host = url.hostname
+  if (host.startsWith('[')) return /^\[[23][\da-f]{3}:/i.test(host)
+  if (host !== match[1] || !/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false
+  const [first, second] = host.split('.').map(Number)
+  return first > 0 && first < 224 && first !== 10 && first !== 127 &&
+    !(first === 100 && second >= 64 && second <= 127) && !(first === 169 && second === 254) &&
+    !(first === 172 && second >= 16 && second <= 31) && !(first === 192 && second === 168)
+}
+
 export function normalizeWalletURL(raw: string): string | null {
   try {
     const value = raw.trim()
+    if (value.length > 2048) return null
     const url = new URL(value)
+    if (url.protocol === 'http:') return isWalletHTTPAddress(value, url) ? url.origin : null
     if (!/^https:\/\//i.test(value) || url.protocol !== 'https:' || url.username || url.password ||
       url.search || url.hash || value.includes('?') || value.includes('#') || value.includes('\\') ||
-      !['', '/', '/v1', '/v1/'].includes(url.pathname) || value.length > 2048) return null
+      !['', '/', '/v1', '/v1/'].includes(url.pathname)) return null
     return url.origin
   } catch { return null }
 }

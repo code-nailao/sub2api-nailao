@@ -172,7 +172,7 @@ sources-portal -main-origin-status
 - 同源跨标签退出或换用户会锁定编辑器/画布；工作台普通Key可由用户独立撤销。真实已受理任务不因关页面自动取消或重提。
 - IP/UA通过可信反代链传递。JWT未验签payload的绑定预检**只能用于提前拒绝**，不是身份认证；最终由Sub验签。禁止以关闭binding/2FA解决接入。
 - 原版普通注销/revoke-all主要撤销refresh session，旧access JWT仍可存活到过期。页面退出联动不冒充API即时撤销；改密失效已通过真实原版验证。
-- 上游钱包请求仅允许HTTPS公网IP，防DNS重绑定、禁环境代理和重定向；无自动充值/停调/账本写入。
+- New API 余额来源支持公网 HTTPS 地址和显式填写的 HTTP 公网 IP，可带端口。HTTP 会明文传输个人访问令牌，建议使用 HTTPS。查询仍校验公网地址，防止 DNS 重绑定，禁用环境代理和重定向。其他 Portal 入口的协议限制不变。
 
 余额列使用 Main 原生 API 客户端与登录刷新；上游认证错误作为业务状态显示，不触发主站退出。`account-bindings.json` 与 `sources.json` 分别保存关联和来源，复用同一个进程锁；绑定不改写来源凭据，来源被关联时禁止删除。旧版本忽略关联文件，回退不删除该文件。凭据选择与单位处理见[上游余额](../../docs/sources/UPSTREAM-BALANCE.md)。
 
