@@ -61,24 +61,24 @@ func (c Config) Validate() error {
 	if len(c.Quotes) == 0 || len(c.Quotes) > 100 {
 		return fmt.Errorf("quotes must contain between 1 and 100 groups")
 	}
-	pairs, groups, names := map[string]bool{}, map[int64]bool{}, map[string]bool{}
+	names := make(map[string]bool, len(c.Quotes))
 	for _, q := range c.Quotes {
 		if q.GroupID <= 0 || strings.TrimSpace(q.GroupName) != q.GroupName || q.GroupName == "" || len(q.GroupName) > 256 || strings.ContainsAny(q.GroupName, "\r\n\x00") || len(q.Models) == 0 || len(q.Models) > 200 {
 			return fmt.Errorf("each quote requires a group ID, stable name and model list")
 		}
-		if groups[q.GroupID] || names[q.GroupName] {
-			return fmt.Errorf("duplicate group ID or public group name")
+		if names[q.GroupName] {
+			return fmt.Errorf("duplicate public group name")
 		}
-		groups[q.GroupID], names[q.GroupName] = true, true
+		names[q.GroupName] = true
+		models := make(map[string]bool, len(q.Models))
 		for _, model := range q.Models {
-			key := q.GroupName + "\x00" + model
-			if model == "" || strings.TrimSpace(model) != model || len(model) > 256 || strings.ContainsAny(model, "*\r\n\x00") || pairs[key] {
+			if model == "" || strings.TrimSpace(model) != model || len(model) > 256 || strings.ContainsAny(model, "*\r\n\x00") || models[model] {
 				return fmt.Errorf("model IDs must be concrete, non-empty and unique within each group")
 			}
 			if !supportedTextModel(model) {
 				return fmt.Errorf("unsupported text model family or modality")
 			}
-			pairs[key] = true
+			models[model] = true
 		}
 		if err := q.validateAliases(); err != nil {
 			return err
