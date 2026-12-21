@@ -14218,8 +14218,8 @@
         "invoice_delivery_workflow",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "a2917dabd892d7beebefd3a678e9e70457136b4abb203701fa4328f7dce2096a",
-      "reason": "Console invoices: authenticate, validate inputs and bind console routes. Register protected uploads and downloads, handling binary responses without a second JSON response. Apply current invoice access policy before personal invoice operations. Add console invoice policy and preview endpoints with actionable business errors. Expose administrator order balances and distinguish invalid requested amounts. Map submissions below the invoice minimum to a dedicated input error. Register staff handoff and correction actions plus scoped picture downloads and explicit review and upload errors."
+      "sha256": "e5f6a85d2b4fd0e374c1f65c9547846c0f8ff6dab11498139cbe48f4221128bd",
+      "reason": "Console invoices: authenticate, validate inputs and bind console routes. Register protected uploads and downloads, handling binary responses without a second JSON response. Apply current invoice access policy before personal invoice operations. Add console invoice policy and preview endpoints with actionable business errors. Expose administrator order balances and distinguish invalid requested amounts. Map submissions below the invoice minimum to a dedicated input error. Register staff handoff and correction actions plus scoped picture downloads and explicit review and upload errors. Distinguish an excessive image resolution from file-size and envelope errors."
     },
     {
       "path": "backend/internal/sourcesinvoices/handler_test.go",
@@ -14274,8 +14274,8 @@
         "invoice_delivery_workflow",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "e7bd716acf5c616ef4b6874d40f2eddc0df8e84d99c041f589d5764caa6b50c5",
-      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests. Exercise optional header email on creation and update and verify separate application requirements. Exercise paused, disabled and restored invoice access against a database. Validate optional receipt email and include invoice dependencies in isolated fixtures. Run the allocation and review migrations twice in isolated database fixtures. Provide fixtures for invoice tests with a configurable minimum. Run the additive workflow migrations on an isolated invoice test schema and keep pre-upgrade coverage."
+      "sha256": "a6717ba0423f54248aef7c661a0738de8ed1c770add26dcf204b497bb35d04d1",
+      "reason": "Console invoices: test source eligibility, isolation, concurrency and immutable snapshots. Select and lock eligible manual deposits and verified U receipts at their historical CNY principal. Load the attachment schema for invoice integration tests. Exercise optional header email on creation and update and verify separate application requirements. Exercise paused, disabled and restored invoice access against a database. Validate optional receipt email and include invoice dependencies in isolated fixtures. Run the allocation and review migrations twice in isolated database fixtures. Provide fixtures for invoice tests with a configurable minimum. Run the additive workflow migrations on an isolated invoice test schema and keep pre-upgrade coverage. Apply the picture range migration twice in isolated invoice tests to check replay safety."
     },
     {
       "path": "backend/internal/sourcestickets/handler.go",
@@ -14362,8 +14362,8 @@
         "invoice_delivery_workflow",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "a836b5c050c56acf4ca6b0db758d5f15ac1371923d199ebb9f40c827d382aed9",
-      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests. Represent confirmed fee returns separately from review decisions. Type partial quotes, per-order balances, optional single-rate VAT display, private issuers and administrator order queries. Type optional minimum fields for quotes, settings and user orders. Model role-scoped requester data, progress and prior deliveries. Bind writes to the reviewed versions and validate supplemental images separately from originals."
+      "sha256": "fb3747472ebdf93ffffee98eed4b2e6dfc0712c5c31d2587d645928379947266",
+      "reason": "Console invoices: provide typed requests and response models. Send versioned uploads, fetch the requested invoice and validate authenticated binary downloads. Type the policy, quote and invoice snapshot alongside single-attempt confirmation and delivery requests. Represent confirmed fee returns separately from review decisions. Type partial quotes, per-order balances, optional single-rate VAT display, private issuers and administrator order queries. Type optional minimum fields for quotes, settings and user orders. Model role-scoped requester data, progress and prior deliveries. Bind writes to the reviewed versions and validate supplemental images separately from originals. Use a single invoice picture size constant for upload checks, binary downloads and interface text."
     },
     {
       "path": "frontend/src/api/tickets.ts",
@@ -14509,8 +14509,8 @@
         "invoice_delivery_workflow",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "62166624dfc63978bf5b0a09c489c34ca5ea84f6f8669e63b9551cb71e8e6f15",
-      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages. Clarify at-par invoice fee deductions in site credits and where to review the tax breakdown. Explain partial requests, recommended type, rate choices, consent and validation in both languages. Localize minimum and remaining amount feedback. Localize staff and customer progress, correction safeguards and supplemental picture guidance."
+      "sha256": "3d6741937f5b0788400002d1569c268e0f7506efcd6e1c7c3fe7a6826cf1a73f",
+      "reason": "Console invoices: share localized interface labels, validation messages and actions. Explain receipt eligibility, recorded U principal and legacy credit backfill. Localize original file controls, failure states and replacement guidance. Clarify the purpose of the optional profile email in both locales. Localize invoice pause and closure messages. Explain optional email, terms, explicit balance confirmation and recovery in both languages. Clarify at-par invoice fee deductions in site credits and where to review the tax breakdown. Explain partial requests, recommended type, rate choices, consent and validation in both languages. Localize minimum and remaining amount feedback. Localize staff and customer progress, correction safeguards and supplemental picture guidance. Translate the single image size, pixel ceiling and combined transfer errors."
     },
     {
       "path": "frontend/src/features/sources/invoices/useInvoicePage.ts",
@@ -14779,8 +14779,8 @@
         "invoice_delivery_workflow",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "f04a11873f78c08e46b0e583ef114fa34cb528f59d98ea68d7f8bc46ffe83f91",
-      "reason": "Validate and publish original files and archive copies with per-invoice serialization, owner checks and digest verification. Require review of the terms before issuing a configured invoice with files. Bind delivery and authenticated downloads to the active round. Publish validated originals and optional pictures atomically, with separate revisions and restricted historical downloads."
+      "sha256": "fa5f113567b903c965a5ff25d656f48a88c3e76f654bd84f3d69c98c186a200b",
+      "reason": "Validate and publish original files and archive copies with per-invoice serialization, owner checks and digest verification. Require review of the terms before issuing a configured invoice with files. Bind delivery and authenticated downloads to the active round. Publish validated originals and optional pictures atomically, with separate revisions and restricted historical downloads. Pass request cancellation to pixel admission when validating supplemental pictures."
     },
     {
       "path": "backend/internal/sourcesinvoices/attachments_postgres_test.go",
@@ -14896,8 +14896,8 @@
         "invoice_supplementary_pictures",
         "invoice_delivery_workflow"
       ],
-      "sha256": "768c04739ebbe61df4b4212ed91ca5bf879cd54bfc80b207b83d934e6367f240",
-      "reason": "Choose up to one original per supported format, showing the current and proposed versions. Separate optional image drafts and paste, drop and picker controls from current originals, replacements and batch actions."
+      "sha256": "9cf3b2af53bd39c758709fbbfca79664e96ea8d67587f429aee9a79dd889a2b5",
+      "reason": "Choose up to one original per supported format, showing the current and proposed versions. Separate optional image drafts and paste, drop and picker controls from current originals, replacements and batch actions. Use the actual per-image limit in the administrator upload instructions."
     },
     {
       "path": "frontend/src/features/sources/invoices/invoiceAttachments.spec.ts",
@@ -14905,8 +14905,8 @@
         "sources_invoices",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "8f8c5010c93ccc1507e8fe757c9e8710d7c61e04680254cdb4d8975b2d4b8c83",
-      "reason": "Test attachment request shape and binary response handling. Test multipart picture versioning, original requirements and private binary size, MIME and signature checks."
+      "sha256": "940006b8cb69e4e7eda1d5d4bceaaec3c49d2ae43059d589b9cd3f0a4dda6fd0",
+      "reason": "Test attachment request shape and binary response handling. Test multipart picture versioning, original requirements and private binary size, MIME and signature checks. Check upload and download boundaries for images independently from electronic invoice originals."
     },
     {
       "path": "frontend/src/features/sources/notifications/MessageCenter.vue",
@@ -14952,8 +14952,8 @@
         "invoice_supplementary_pictures",
         "support_shared_ui"
       ],
-      "sha256": "c13adc5516f6530a937bf392ff1b1a47de6b203e4b06b8ebd7d1b8a50dfea257",
-      "reason": "Share invoice details, file controls and offline review between the invoice view and the existing notification dialog. Require review of snapshotted terms and explain the exact return before rejection. Render allocation details, preserve historical ID fallback and close cached review dialogs on navigation. Handle direct finance handoff, guarded rejection, accountable corrections and the current requester without exposing internal metadata or allowing images to complete delivery."
+      "sha256": "ab665efb086002384ace66eb2d1fdcebf6a5a07f21c41aa6ce1ff65dc016f76c",
+      "reason": "Share invoice details, file controls and offline review between the invoice view and the existing notification dialog. Require review of snapshotted terms and explain the exact return before rejection. Render allocation details, preserve historical ID fallback and close cached review dialogs on navigation. Handle direct finance handoff, guarded rejection, accountable corrections and the current requester without exposing internal metadata or allowing images to complete delivery. Report upload size and resolution failures separately and guide staff on how to split a large delivery."
     },
     {
       "path": "backend/migrations/287_sources_ticket_files.sql",
@@ -17092,16 +17092,16 @@
       "features": [
         "invoice_supplementary_pictures"
       ],
-      "sha256": "cff1d898e7f17bd6305abad9f9420e629b8a54c076a3b708bb972399fdbf78c0",
-      "reason": "Bound image dimensions, verify JPEG or PNG content against the extension and decode static pixels before storage."
+      "sha256": "db17979904409036ec2967bb603702c5659d0c48326abbc5f5990dde588e73bd",
+      "reason": "Bound image dimensions, verify JPEG or PNG content against the extension and decode static pixels before storage. Accept larger administrator scans while limiting decoded image dimensions and concurrent pixel allocation."
     },
     {
       "path": "backend/internal/sourcesinvoices/picture_validation_test.go",
       "features": [
         "invoice_supplementary_pictures"
       ],
-      "sha256": "5bab98c281e893fa6779b5dfa08828b6556bac4d1c3523799d84b297d20cad1f",
-      "reason": "Exercise the supplemental image limits, format mismatches, malformed streams and trailing data."
+      "sha256": "32d4fe9bee898530f66aa3010e5277fe38a51fccdbd65f4458853022e66eeaa6",
+      "reason": "Exercise the supplemental image limits, format mismatches, malformed streams and trailing data. Exercise the raised per-picture limit, high-resolution scan validation and canceled decode admission."
     },
     {
       "path": "backend/internal/sourcesinvoices/pictures_postgres_test.go",
@@ -17109,8 +17109,8 @@
         "invoice_supplementary_pictures",
         "invoice_delivery_workflow"
       ],
-      "sha256": "2e4c2b9d6260f1b3297aa2ac48a9d1db7cfb6750d9fada933cb0b4a6822ba936",
-      "reason": "Verify that images require existing or simultaneous originals. Cover publication races, object recovery, rollbacks and withdrawal during corrections."
+      "sha256": "b94a32bd2200a6f6f30fccdef3b78a488fcd28ebc4b21ab318c0486756adbaea",
+      "reason": "Verify that images require existing or simultaneous originals. Cover publication races, object recovery, rollbacks and withdrawal during corrections. Check that widening the range preserves existing objects and history and that a large staff upload round-trips without changing the original."
     },
     {
       "path": "backend/internal/sourcesinvoices/rework.go",
@@ -17208,8 +17208,8 @@
         "support_shared_ui",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "934ce86e498fc03719d952bd326b75108848b2c3582fffb4ce564cbb38b29c26",
-      "reason": "Share cancellable private image previews, object URL cleanup, keyboard zoom and optional file actions between tickets and invoices."
+      "sha256": "2f426d2c0a3fe75be832e9482959c3cbc767d79ba9f92c7c3bd368740f046587",
+      "reason": "Share cancellable private image previews, object URL cleanup, keyboard zoom and optional file actions between tickets and invoices. Support explicit loading for larger private pictures with dialog cancellation, retaining existing eager ticket image behavior."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceBulkDownload.spec.ts",
@@ -17225,8 +17225,8 @@
         "invoice_delivery_workflow",
         "invoice_supplementary_pictures"
       ],
-      "sha256": "0a3c2ed142de64d66a0dd839b3c948eba2bf2fbc8b096a225fe303f04d692f5d",
-      "reason": "Cover one-click handoff, data minimization, refusal of stale or repeated corrections and valid supplemental image delivery."
+      "sha256": "e2ad02f7e1d784f35171fc10d5c6d8880f0b80e30036552f9a636db66224a6cf",
+      "reason": "Cover one-click handoff, data minimization, refusal of stale or repeated corrections and valid supplemental image delivery. Check translated size hints, resolution feedback and preservation of a rejected draft."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicePictureGallery.spec.ts",
@@ -17234,8 +17234,8 @@
         "invoice_supplementary_pictures",
         "support_shared_ui"
       ],
-      "sha256": "6f6ed64d62456697f4fefae72402bfa051aa841bd8a2a7a7f5c8500b17be0799",
-      "reason": "Verify private image loading, keyboard preview, scoped downloads, access loss and archived versions."
+      "sha256": "96e0340bd162dcc498ac7e66647a672a799674215df6f84880a2d302516d2dc8",
+      "reason": "Verify private image loading, keyboard preview, scoped downloads, access loss and archived versions. Test on-demand loading of large scans, request cancellation, URL reuse and disabled state."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoicePictureGallery.vue",
@@ -17243,8 +17243,8 @@
         "invoice_supplementary_pictures",
         "support_shared_ui"
       ],
-      "sha256": "2ac511f969cbcc1dcb44735d137df644f4621e8157d77acec7cd02078bf5d861",
-      "reason": "Present active supplementary images separately and fetch staff history only on demand."
+      "sha256": "20a6b374a592f648a033782b37f0fef7e6473b6e49a22e920440499cf09f9daa",
+      "reason": "Present active supplementary images separately and fetch staff history only on demand. Display the size of larger scans in place of auto-loading all their private bytes on every visit."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceProgressPanel.vue",
@@ -17295,6 +17295,14 @@
       ],
       "sha256": "05126a04af88d49c1349125d738392e050889949ab20a862c3a2e72d646968de",
       "reason": "Provide consistent staff and customer stage labels and compatible fallbacks for earlier records."
+    },
+    {
+      "path": "backend/migrations/298_sources_invoice_picture_size_contract.sql",
+      "features": [
+        "invoice_supplementary_pictures"
+      ],
+      "sha256": "51b453e2377747cb57eff5b34c959a19cd4a6fda90ac49e68d63b96e41db1a7a",
+      "reason": "Replace the old picture byte-range check atomically to accept larger supplementary scans, keeping existing rows and original limits."
     }
   ],
   "scope": [

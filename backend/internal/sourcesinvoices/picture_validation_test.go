@@ -2,6 +2,7 @@ package sourcesinvoices
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"hash/crc32"
 	"image"
@@ -40,7 +41,7 @@ func withPNGChunk(img []byte, kind string, payloadSize int) []byte {
 func TestInvoicePictureValidation(t *testing.T) {
 	jpg, pic := invoiceTestPicture(t, "jpg"), invoiceTestPicture(t, "png")
 	for name, data := range map[string][]byte{"a.jpg": jpg, "示例.JPeG": jpg, "2.PNG": pic} {
-		got, err := validateInvoicePicture(name, data)
+		got, err := validateInvoicePicture(t.Context(), name, data)
 		require.NoError(t, err)
 		if name == "2.PNG" {
 			require.Equal(t, "png", got)
@@ -52,7 +53,7 @@ func TestInvoicePictureValidation(t *testing.T) {
 	}
 	for _, name := range []string{"", ".png", "pic", "a.jpg", "a.png.exe", "a.png ", "a.gif", "a.webp", "a.xml",
 		"../a.png", "folder/a.png", "a\\b.png", "a\u202e.png", "a\x00.png"} {
-		_, err := validateInvoicePicture(name, pic)
+		_, err := validateInvoicePicture(t.Context(), name, pic)
 		require.ErrorIs(t, err, errPicture, name)
 	}
 	for _, tc := range []struct {
@@ -65,7 +66,7 @@ func TestInvoicePictureValidation(t *testing.T) {
 		{"a.jpg", append(bytes.Clone(jpg), 0)}, {"a.png", append(bytes.Clone(pic), 0)},
 		{"a.png", withPNGChunk(pic, "acTL", 8)},
 	} {
-		_, err := validateInvoicePicture(tc.name, tc.data)
+		_, err := validateInvoicePicture(t.Context(), tc.name, tc.data)
 		require.ErrorIs(t, err, errPicture)
 	}
 }
@@ -85,7 +86,7 @@ func TestInvoicePictureRequiresDecodablePixels(t *testing.T) {
 	for name, data := range map[string][]byte{"a.png": pic, "b.jpg": jpg} {
 		_, _, err := image.DecodeConfig(bytes.NewReader(data))
 		require.NoError(t, err)
-		_, err = validateInvoicePicture(name, data)
+		_, err = validateInvoicePicture(t.Context(), name, data)
 		require.ErrorIs(t, err, errPicture)
 	}
 }
@@ -93,27 +94,44 @@ func TestInvoicePictureRequiresDecodablePixels(t *testing.T) {
 func TestInvoicePictureBounds(t *testing.T) {
 	pic := invoiceTestPicture(t, "png")
 	full := withPNGChunk(pic, "paDd", invoicePictureLimit-len(pic)-12)
-	require.Len(t, full, 5<<20)
-	_, err := validateInvoicePicture("a.png", full)
+	require.Len(t, full, 25<<20)
+	_, err := validateInvoicePicture(t.Context(), "a.png", full)
 	require.NoError(t, err)
-	_, err = validateInvoicePicture("a.png", append(full, 0))
+	_, err = validateInvoicePicture(t.Context(), "a.png", append(full, 0))
 	require.ErrorIs(t, err, errPictureLimit)
 
 	// Change only the dimensions; checking the header must reject these
 	// before a decoder allocates the corresponding pixel buffer.
-	for _, size := range [][2]int{{invoicePictureSide + 1, 1}, {1, invoicePictureSide + 1}, {4096, 4097}} {
+	for _, size := range [][2]int{{invoicePictureSide + 1, 1}, {1, invoicePictureSide + 1}, {10000, 5001}} {
 		large := bytes.Clone(pic)
 		binary.BigEndian.PutUint32(large[16:], uint32(size[0]))
 		binary.BigEndian.PutUint32(large[20:], uint32(size[1]))
 		binary.BigEndian.PutUint32(large[29:], crc32.ChecksumIEEE(large[12:29]))
-		_, err = validateInvoicePicture("a.png", large)
-		require.ErrorIs(t, err, errPictureLimit)
+		_, err = validateInvoicePicture(t.Context(), "a.png", large)
+		require.ErrorIs(t, err, errPictureResolution)
 		jpg := invoiceTestPicture(t, "jpg")
 		sof := bytes.Index(jpg, []byte{0xff, 0xc0})
 		require.GreaterOrEqual(t, sof, 0)
 		binary.BigEndian.PutUint16(jpg[sof+5:], uint16(size[1]))
 		binary.BigEndian.PutUint16(jpg[sof+7:], uint16(size[0]))
-		_, err = validateInvoicePicture("a.jpeg", jpg)
-		require.ErrorIs(t, err, errPictureLimit)
+		_, err = validateInvoicePicture(t.Context(), "a.jpeg", jpg)
+		require.ErrorIs(t, err, errPictureResolution)
 	}
+}
+
+func TestInvoicePictureScanAndCanceledDecode(t *testing.T) {
+	// A monochrome scan can exceed the former pixel limit while remaining
+	// much smaller than the byte cap. Validate an actual, decodable image.
+	var b bytes.Buffer
+	scan := image.NewGray(image.Rect(0, 0, 4200, 4100))
+	require.NoError(t, png.Encode(&b, scan))
+	format, err := validateInvoicePicture(t.Context(), "scan.png", b.Bytes())
+	require.NoError(t, err)
+	require.Equal(t, "png", format)
+	require.True(t, pictureDecodes.TryAcquire(invoicePicturePixels))
+	defer pictureDecodes.Release(invoicePicturePixels)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = validateInvoicePicture(canceled, "scan.png", b.Bytes())
+	require.ErrorIs(t, err, context.Canceled)
 }

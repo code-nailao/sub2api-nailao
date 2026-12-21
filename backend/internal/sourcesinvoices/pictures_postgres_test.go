@@ -484,6 +484,15 @@ func TestInvoicePicturesUpgradeAfterRework(t *testing.T) {
 	sendDelivery(t, admin, pictureRequest(t, first, png, png, png), 200)
 	apply(migration)
 	withPictures := readReworkRecord(t, admin, "/admin"+pictureDetail)
+	// A database with prior deliveries and images must upgrade in place.
+	const largerScans = "298_sources_invoice_picture_size_contract.sql"
+	apply(largerScans)
+	apply(largerScans)
+	require.Equal(t, withPictures, readReworkRecord(t, admin, "/admin"+pictureDetail))
+	for _, size := range []int{0, (25 << 20) + 1} {
+		_, err := db.Exec("UPDATE sources_invoice_pictures SET size_bytes=$1 WHERE id=9", size)
+		require.ErrorContains(t, err, "sources_invoice_pictures_size_bytes_check")
+	}
 	require.Equal(t, first.Reworks, withPictures.Reworks)
 	require.Equal(t, "9,10,11", fileRevision(withPictures.Pictures))
 	require.Equal(t, withPictures.Pictures, readReworkRecord(t, user, pictureDetail).Pictures)
@@ -494,4 +503,23 @@ func TestInvoicePicturesUpgradeAfterRework(t *testing.T) {
 	require.Len(t, history, 2)
 	require.Equal(t, withPictures.Pictures, history[0].Pictures)
 	require.Equal(t, first.Reworks[0], history[1])
+}
+
+func TestInvoicePictureLargeSupplementRoundTrip(t *testing.T) {
+	db, user, admin, _ := pictureFixture(t)
+	doc := invoicePart{"files", "invoice.xml", []byte("<Invoice/>")}
+	row := reworkRecord{Number: "LARGE-SUPPLEMENT"}
+	sendDelivery(t, admin, pictureRequest(t, row, doc), 200)
+	row = readReworkRecord(t, admin, "/admin"+pictureDetail)
+	before := originalSnapshot(t, db)
+	png := invoiceTestPicture(t, "png")
+	png = withPNGChunk(png, "paDd", (6<<20)-len(png)-12)
+	part := invoicePart{"pictures", "scan.png", png}
+	sendDelivery(t, user, pictureRequest(t, row, part), 403)
+	sendDelivery(t, admin, pictureRequest(t, row, part), 200)
+	receipt := readReworkRecord(t, user, pictureDetail)
+	require.Len(t, receipt.Pictures, 1)
+	require.Equal(t, len(png), receipt.Pictures[0].Size)
+	checkPictureBytes(t, user, pictureURL(receipt.Pictures[0].ID), png)
+	require.Equal(t, before, originalSnapshot(t, db))
 }

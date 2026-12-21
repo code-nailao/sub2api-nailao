@@ -42,6 +42,8 @@ async function click(view: ReturnType<typeof mountDetail>, label: string) {
   await button.trigger('click')
 }
 
+// Keep the object URL stub installed until mounted picture previews release it.
+afterEach(() => vi.unstubAllGlobals())
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.resetAllMocks()
@@ -270,8 +272,6 @@ describe('supplementary pictures', () => {
     })
     client.post.mockResolvedValue({ data: { status: 'issued' } })
   })
-  afterEach(() => vi.unstubAllGlobals())
-
   it.each([processing, numbered, { ...reopened, stage: 'processing' as const }])(
     'blocks image-only submission for $stage until an original is selected', async row => {
       const view = mountDetail(row)
@@ -311,6 +311,31 @@ describe('supplementary pictures', () => {
     expect(client.post.mock.calls[0][1].getAll('pictures')).toEqual([image])
     expect(client.post.mock.calls[0][1].getAll('files')).toEqual([])
     expect(success).toHaveBeenCalledWith('补充图片已更新')
+  })
+
+  it.each(['zh', 'en'])('keeps the admin upload hint and validation in sync in %s', async locale => {
+    const view = mountDetail(delivered, true, locale)
+    expect(view.get('.iv-pictures').text()).toContain('25 MiB')
+    expect(view.get('.iv-drop').text()).toContain('10 MiB')
+    const oversized = new File(['x'], 'large.jpg')
+    Object.defineProperty(oversized, 'size', { value: (25 << 20) + 1 })
+    await view.get('.iv-pictures').trigger('drop', { dataTransfer: { files: [oversized] } })
+    expect(view.get('[role=alert]').text()).toContain('25 MiB')
+    expect(view.get('.iv-submit').attributes('disabled')).toBeDefined()
+  })
+
+  it('distinguishes a high-resolution scan from an oversized request and keeps the draft', async () => {
+    const view = mountDetail(delivered)
+    await view.get('.iv-pictures').trigger('drop', { dataTransfer: { files: [image] } })
+    client.post.mockRejectedValueOnce({ status: 400, reason: 'INVOICE_PICTURE_RESOLUTION' })
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.get('[role=alert]').text()).toContain('5,000 万像素')
+    client.post.mockRejectedValueOnce({ status: 413 })
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.get('[role=alert]').text()).toContain('总量')
+    expect(view.find('[aria-label="移除补充图片 1"]').exists()).toBe(true)
   })
 
   it('requires replacement confirmation and includes the prior picture version', async () => {

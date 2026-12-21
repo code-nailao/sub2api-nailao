@@ -48,6 +48,47 @@ function gallery(overrides: Partial<InstanceType<typeof InvoicePictureGallery>['
 }
 
 describe('Invoice supplementary pictures', () => {
+  it('waits for a click before loading a large scan and shares it with the download action', async () => {
+    const load = vi.spyOn(invoicesAPI, 'downloadPicture').mockResolvedValue(preview)
+    const large = { ...jpg, size: 25 << 20 }
+    const view = gallery({ pictures: [png, large] })
+    await flushPromises()
+    expect(load.mock.calls.map(([, pic]) => pic.id)).toEqual([png.id])
+    const scan = view.get('[aria-label="预览补充图片 2"]')
+    expect(scan.text()).toContain('25.0 MiB')
+    await scan.trigger('click')
+    await flushPromises()
+    expect(body.get('[role=dialog] img').attributes('src')).toBe('blob:picture-2')
+    expect(view.get('[download$=".jpg"]').attributes('href')).toBe('blob:picture-2')
+    await body.get('[role=dialog]').trigger('keydown', { key: 'Escape' })
+    await scan.trigger('click')
+    expect(load).toHaveBeenCalledTimes(2)
+    await view.setProps({ disabled: true })
+    expect(revoke).toHaveBeenCalledWith('blob:picture-2')
+    expect(body.find('[role=dialog]').exists()).toBe(false)
+    await view.setProps({ disabled: false })
+    expect(load.mock.calls.map(([, pic]) => pic.id)).toEqual([png.id, jpg.id, png.id])
+  })
+
+  it('cancels pending large previews without retaining a late response', async () => {
+    let finish!: (value: Blob) => void
+    const load = vi.spyOn(invoicesAPI, 'downloadPicture').mockReturnValueOnce(
+      new Promise(resolve => { finish = resolve })
+    ).mockResolvedValue(preview)
+    const view = gallery({ pictures: [{ ...png, size: 8 << 20 }] })
+    await view.get('button').trigger('click')
+    expect(body.get('[role=dialog] [role=status]').text()).toContain('加载图片中')
+    await body.get('[role=dialog]').trigger('keydown', { key: 'Escape' })
+    expect(load.mock.calls[0][3]?.aborted).toBe(true)
+    finish(preview)
+    await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+    await view.get('button').trigger('click')
+    await flushPromises()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(body.find('[role=dialog] img').exists()).toBe(true)
+  })
+
   it('uses one authenticated URL per picture for thumbnails, zoom and individual downloads inside the detail dialog', async () => {
     const detail = mount(BaseDialog, {
       props: { show: true, title: '详情' }, global: { plugins: [i18n()] },

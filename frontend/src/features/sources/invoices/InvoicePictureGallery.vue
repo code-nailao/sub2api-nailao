@@ -24,6 +24,12 @@ const heading = computed(() => {
 const listId = useId()
 const active = ref(true)
 const expanded = ref(false)
+// Keep routine screenshots visible, but don't fetch multi-megabyte scans
+// simply because someone opened an invoice to check its number.
+const eagerPreviewBytes = 2 * 1024 * 1024
+function deferredLabel(bytes: number) {
+  return bytes > eagerPreviewBytes ? `${(bytes / 1048576).toFixed(1)} MiB` : undefined
+}
 const visible = computed(() => active.value && Number.isSafeInteger(props.invoiceId) && props.invoiceId > 0 &&
   (props.admin || (!props.archived && mode.value !== 'disabled')))
 const items = computed(() => {
@@ -71,6 +77,7 @@ function filename(picture: InvoicePicture) {
           :key="`${admin}-${archived}-${invoiceId}-${picture.id}-${picture.format}-${picture.size}`"
           class="grid" :class="archived ? 'w-16 grid-rows-[4rem_2rem]' : 'w-20 grid-rows-[5rem_2rem] sm:w-24 sm:grid-rows-[6rem_2rem]'">
           <SupportImagePreview :index="index" :label="label(index)" :disabled="disabled"
+            :deferred-label="deferredLabel(picture.size)"
             :load="signal => invoicesAPI.downloadPicture(invoiceId, picture, admin, signal)">
             <template #actions="{ url }">
               <a v-if="url" :href="url" :download="filename(picture)"
@@ -78,6 +85,9 @@ function filename(picture: InvoicePicture) {
                 class="inline-flex items-center justify-center gap-1 rounded-[var(--su-control-radius)] text-xs font-medium text-primary hover:bg-muted">
                 <Icon name="download" size="sm" aria-hidden="true" />{{ picture.format.toUpperCase() }}
               </a>
+              <span v-else-if="picture.size > eagerPreviewBytes" class="self-center text-center text-xs text-muted">
+                {{ zh ? '点击预览' : 'Preview' }}
+              </span>
             </template>
           </SupportImagePreview>
         </li>

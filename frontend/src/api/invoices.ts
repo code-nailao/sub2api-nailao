@@ -194,7 +194,8 @@ export function invoiceFileFormat(file: File) {
 }
 
 const maxBytes = 10 * 1024 * 1024
-const pictureMaxBytes = 5 * 1024 * 1024
+export const invoicePictureMaxMiB = 25
+const pictureMaxBytes = invoicePictureMaxMiB * 1024 * 1024
 
 export function invoiceSelection(files: File[]) {
   const originals: File[] = []

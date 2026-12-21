@@ -75,6 +75,7 @@ func migrateInvoiceWorkflow(t *testing.T, db *sql.DB) {
 		"295_sources_invoice_handoff.sql", "295_sources_invoice_handoff.sql",
 		"296_sources_invoice_rework.sql", "296_sources_invoice_rework.sql",
 		"297_sources_invoice_pictures.sql", "297_sources_invoice_pictures.sql",
+		"298_sources_invoice_picture_size_contract.sql", "298_sources_invoice_picture_size_contract.sql",
 	} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)

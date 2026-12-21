@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onDeactivated, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { invoiceFileFormat, invoiceSelection, invoicesAPI, needsInvoiceOriginal, type Invoice } from '@/api/invoices'
+import { invoiceFileFormat, invoicePictureMaxMiB, invoiceSelection, invoicesAPI, needsInvoiceOriginal, type Invoice } from '@/api/invoices'
 import Input from '@/components/common/Input.vue'
 import AdminRequesterCard from '@/features/sources/console/AdminRequesterCard.vue'
 import { useAppStore } from '@/stores/app'
@@ -213,6 +213,8 @@ async function decide() {
     const { status, reason: cause } = (error ?? {}) as { status?: number; reason?: string }
     if (status === 409 || cause === 'INVOICE_NOT_ISSUED_CONFIRMATION_REQUIRED') saveError.value = 'conflict'
     else if (status === 401) saveError.value = 'sessionExpired'
+    else if (upload && cause === 'INVOICE_PICTURE_RESOLUTION') saveError.value = 'pictureResolution'
+    else if (upload && status === 413 && selection.value.pictures.length) saveError.value = 'deliveryTooLarge'
     else if (upload && (status === 400 || status === 413)) saveError.value = selection.value.pictures.length ? 'pictureFailed' : 'invalidFiles'
     else if (upload && status === 503) saveError.value = 'fileUnavailable'
     else saveError.value = upload ? 'uploadError' : 'saveError'
@@ -268,7 +270,7 @@ async function decide() {
             :disabled="locked" />
           <div class="iv-file-hint">
             <p v-if="fileError" role="alert" class="flex w-full items-center justify-between gap-2 text-error">
-              {{ copyText(fileError) }}
+              {{ copyText(fileError, { limit: invoicePictureMaxMiB }) }}
               <button type="button" class="iv-link shrink-0" @click="fileError = ''">{{ copyText('dismiss') }}</button>
             </p>
             <p v-else-if="missingOriginal" role="alert" class="text-error">{{ copyText('pictureRequired') }}</p>

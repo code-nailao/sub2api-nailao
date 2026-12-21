@@ -69,8 +69,22 @@ describe('Invoice attachment transport', () => {
     expect(validateInvoiceFiles([pdf, xml, new File(['PK'], 'sample.ofd'), png, png, jpg])).toBeUndefined()
     expect(validateInvoiceFiles([png, jpg, png, jpg])).toBe('pictureCount')
     expect(validateInvoiceFiles([new File([], 'blank.png')])).toBe('pictureSize')
-    expect(validateInvoiceFiles([new File([new Uint8Array((5 << 20) + 1)], 'big.jpg')])).toBe('pictureSize')
+    const limit = 25 << 20
+    const scan = new File([new Uint8Array(limit)], 'scan.jpg')
+    expect(validateInvoiceFiles([scan, scan, scan, pdf, xml])).toBeUndefined()
+    expect(validateInvoiceFiles([new File([scan, 'x'], 'big.jpg')])).toBe('pictureSize')
+    expect(validateInvoiceFiles([new File([scan], 'big.pdf')])).toBe('fileSize')
     expect(validateInvoiceFiles([new File(['x'], 'bad.png.txt')])).toBe('fileType')
+  })
+
+  it('retains the same byte limit when downloading a high-resolution supplement', async () => {
+    const large = new Blob([png, new Uint8Array((25 << 20) - png.size)], { type: 'application/octet-stream' })
+    reply(large)
+    await expect(invoicesAPI.downloadPicture(4, { ...picture, size: large.size }, false))
+      .resolves.toMatchObject({ size: large.size, type: 'image/png' })
+    const tooLarge = new Blob([large, 'x'], { type: 'application/octet-stream' })
+    reply(tooLarge)
+    await expect(invoicesAPI.downloadPicture(4, { ...picture, size: tooLarge.size }, false)).rejects.toThrow()
   })
 
   it.each([false, true])('checks the private image response and content for staff=%s', async admin => {

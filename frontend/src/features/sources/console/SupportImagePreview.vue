@@ -12,6 +12,7 @@ const props = defineProps<{
   load?: (signal: AbortSignal) => Promise<Blob>
   disabled?: boolean
   label?: string
+  deferredLabel?: string
 }>()
 const { locale } = useI18n()
 const { handleAccessError } = useSupportAccess()
@@ -49,18 +50,35 @@ async function loadImage() {
   }
 }
 
+function previewImage() {
+  if (props.disabled || open.value) return
+  zoomed.value = false
+  open.value = true
+  if (!url.value) void loadImage()
+}
+
+function closePreview() {
+  open.value = false
+  if (!url.value) controller?.abort()
+}
+
 watch(() => props.file, () => {
   open.value = false
   failed.value = false
 })
 watch(() => props.disabled, disabled => {
-  if (!disabled) return loadImage()
+  if (!disabled) {
+    if (!props.deferredLabel) void loadImage()
+    return
+  }
   controller?.abort()
   open.value = false
   failed.value = false
   downloaded.value = undefined
 })
-onMounted(loadImage)
+onMounted(() => {
+  if (!props.deferredLabel) void loadImage()
+})
 onBeforeUnmount(() => controller?.abort())
 </script>
 
@@ -76,11 +94,14 @@ onBeforeUnmount(() => controller?.abort())
     <Icon name="refresh" size="sm" aria-hidden="true" />{{ text.retry }}
   </button>
   <button
-    v-else-if="url" type="button" aria-haspopup="dialog" :aria-label="title" :title="title"
+    v-else-if="url || deferredLabel" type="button" aria-haspopup="dialog" :aria-label="title" :title="title"
     class="block size-full cursor-zoom-in overflow-hidden rounded-[var(--su-control-radius)] border border-default bg-muted hover:border-primary"
-    @click="zoomed = false; open = true"
+    @click="previewImage"
   >
-    <img :key="url" :src="url" alt="" class="size-full object-cover" draggable="false" @error="fail" />
+    <img v-if="url" :key="url" :src="url" alt="" class="size-full object-cover" draggable="false" @error="fail" />
+    <span v-else class="flex flex-col items-center gap-1 text-xs text-muted">
+      <Icon name="image" size="md" aria-hidden="true" />{{ deferredLabel }}
+    </span>
   </button>
   <span v-else class="grid size-full place-items-center text-muted" role="status">
     <Icon name="image" size="md" class="motion-safe:animate-pulse" aria-hidden="true" />
@@ -88,10 +109,13 @@ onBeforeUnmount(() => controller?.abort())
   </span>
   <slot name="actions" :url="url" />
   <BaseDialog
-    v-if="open && url" :show="open" :title="title" width="extra-wide"
-    :close-on-click-outside="true" @close="open = false"
+    v-if="open" :show="open" :title="title" width="extra-wide"
+    :close-on-click-outside="true" @close="closePreview"
   >
-    <div class="max-h-[70dvh] overflow-auto">
+    <div v-if="!url" role="status" class="flex h-44 items-center justify-center gap-2 text-sm text-muted">
+      <Icon name="refresh" size="md" class="motion-safe:animate-spin" aria-hidden="true" />{{ text.loading }}
+    </div>
+    <div v-else class="max-h-[70dvh] overflow-auto">
       <button
         type="button" class="block min-w-full" :class="zoomed ? 'w-max cursor-zoom-out' : 'w-full cursor-zoom-in'"
         :aria-label="zoomed ? text.fit : text.zoom" :title="zoomed ? text.fit : text.zoom" @click="zoomed = !zoomed"

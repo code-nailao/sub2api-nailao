@@ -2,30 +2,40 @@ package sourcesinvoices
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"io"
+
+	"golang.org/x/sync/semaphore"
 )
 
 const (
-	invoicePictureCount  = 3
-	invoicePictureLimit  = 5 << 20
-	invoicePictureSide   = 16384
-	invoicePicturePixels = 16 << 20
+	invoicePictureCount = 3
+	invoicePictureLimit = 25 << 20
+	invoicePictureSide  = 16384
+	// Full-page scans and high-resolution phone photos can exceed 16 MP.
+	invoicePicturePixels = 50_000_000
 )
 
 var (
+	// A small JPEG can still require a large pixel buffer. Limit simultaneous
+	// decodes by pixel count across requests without blocking unrelated routes.
+	pictureDecodes = semaphore.NewWeighted(invoicePicturePixels)
+
 	errPicture              = errors.New("请上传扩展名与内容一致的 JPG 或 PNG 图片")
-	errPictureLimit         = errors.New("补充图片最多 3 张，每张不超过 5 MiB，且分辨率不能超限")
+	errPictureLimit         = fmt.Errorf("补充图片最多 %d 张，每张不超过 %d MiB", invoicePictureCount, invoicePictureLimit>>20)
+	errPictureResolution    = fmt.Errorf("补充图片不得超过 %d 万像素，单边不超过 %d 像素", invoicePicturePixels/10000, invoicePictureSide)
 	errPictureNeedsOriginal = errors.New("图片仅作补充，请先上传或同时提交 PDF、OFD 或 XML 原件")
 )
 
 // Match the extension to a specific decoder, cap allocation before decoding
 // pixels, and keep the original bytes. A MIME header is not proof of format.
-func validateInvoicePicture(name string, data []byte) (string, error) {
+func validateInvoicePicture(ctx context.Context, name string, data []byte) (string, error) {
 	if len(data) > invoicePictureLimit {
 		return "", errPictureLimit
 	}
@@ -46,8 +56,13 @@ func validateInvoicePicture(name string, data []byte) (string, error) {
 		return "", errPicture
 	}
 	if cfg.Width > invoicePictureSide || cfg.Height > invoicePictureSide || cfg.Width*cfg.Height > invoicePicturePixels {
-		return "", errPictureLimit
+		return "", errPictureResolution
 	}
+	pixels := int64(cfg.Width) * int64(cfg.Height)
+	if err := pictureDecodes.Acquire(ctx, pixels); err != nil {
+		return "", err
+	}
+	defer pictureDecodes.Release(pixels)
 	if format == "png" {
 		if !staticPNG(data) {
 			return "", errPicture

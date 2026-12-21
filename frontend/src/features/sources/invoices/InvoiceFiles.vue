@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { invoiceFileFormat, invoiceFormats, invoiceSelection, validateInvoiceFiles, type Invoice } from '@/api/invoices'
+import { invoiceFileFormat, invoiceFormats, invoicePictureMaxMiB, invoiceSelection, validateInvoiceFiles, type Invoice } from '@/api/invoices'
 import Icon from '@/components/icons/Icon.vue'
 import { formatBytes, formatDateTimeToMinute } from '@/utils/format'
 import SupportImagePreview from '../console/SupportImagePreview.vue'
@@ -118,7 +118,7 @@ function remove(file: File) {
           <Icon name="image" size="sm" aria-hidden="true" />{{ copyText('addPictures') }}
         </button>
       </div>
-      <p class="text-xs leading-5 text-muted">{{ copyText('pictureHint') }} · {{ copyText('picturePaste') }}</p>
+      <p class="text-xs leading-5 text-muted">{{ copyText('pictureHint', { limit: invoicePictureMaxMiB }) }} · {{ copyText('picturePaste') }}</p>
       <ul v-if="selectedPictures.length" class="flex flex-wrap gap-3" aria-live="polite">
         <li v-for="(file, index) in selectedPictures" :key="index" class="relative size-16">
           <SupportImagePreview :file="file" :index="index" :disabled="disabled" />

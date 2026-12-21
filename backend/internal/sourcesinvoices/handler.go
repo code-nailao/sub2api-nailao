@@ -98,6 +98,8 @@ func (h *Handler) handle(admin bool, fn action) gin.HandlerFunc {
 			if !c.Writer.Written() {
 				response.Success(c, data)
 			}
+		case err == errPictureResolution:
+			response.ErrorWithDetails(c, http.StatusBadRequest, err.Error(), "INVOICE_PICTURE_RESOLUTION", nil)
 		case err == errAttachment || err == errAttachmentTooLarge ||
 			err == errPicture || err == errPictureLimit || err == errPictureNeedsOriginal:
 			response.BadRequest(c, err.Error())

@@ -158,7 +158,7 @@ func parseDelivery(c *gin.Context) (delivery, error) {
 			if err != nil {
 				return d, errPicture
 			}
-			format, err := validateInvoicePicture(part.FileName(), data)
+			format, err := validateInvoicePicture(c.Request.Context(), part.FileName(), data)
 			if err != nil {
 				return d, err
 			}
