@@ -191,8 +191,8 @@ const adminMappedLog = {
   ...userMappedLog,
   request_id: 'req-admin-mapped',
   user_id: 7,
-  user: { email: 'liu.jialin@code-dance.com' },
-  account: { name: 'codex-wang' },
+  user: { email: 'usage-user@example.test' },
+  account: { name: 'test-account' },
   upstream_reasoning_effort: 'xhigh',
 }
 
@@ -247,7 +247,7 @@ describe('usage reasoning effort page display', () => {
     adminGetStats.mockReset().mockResolvedValue(emptyStats)
     adminGetSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
     adminGetModelStats.mockReset().mockResolvedValue({ models: [] })
-    adminGetById.mockReset().mockResolvedValue({ id: 7, email: 'liu.jialin@code-dance.com' })
+    adminGetById.mockReset().mockResolvedValue({ id: 7, email: 'usage-user@example.test' })
     listErrorLogs.mockReset().mockResolvedValue({ items: [], total: 0 })
   })
 
@@ -319,11 +319,12 @@ describe('usage reasoning effort page display', () => {
       } }
     })
     await flushPromises()
-    expect(wrapper.find('a[href^="/admin/connections"]').exists()).toBe(false)
+    const table = wrapper.get('tbody')
+    expect(table.find('a[href^="/admin/connections"]').exists()).toBe(false)
     await wrapper.get('[data-testid="usage-column-settings"]').trigger('click')
     await wrapper.get('[data-testid="usage-column-toggle-request_id"]').trigger('click')
     await wrapper.get('[data-testid="usage-column-toggle-upstream_request_id"]').trigger('click')
-    const links = wrapper.findAll('a[href^="/admin/connections"]')
+    const links = table.findAll('a[href^="/admin/connections"]')
     expect(links).toHaveLength(1)
     expect(links[0].attributes('href')).toBe(`/admin/connections?request_id=${adminMappedLog.request_id}`)
     expect(links[0].text()).toBe(adminMappedLog.request_id)

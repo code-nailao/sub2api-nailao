@@ -82,6 +82,10 @@ export interface CreateUsageCleanupTaskRequest {
 
 export interface AdminUsageQueryParams extends UsageQueryParams {
   user_id?: number
+  /** Exact match against a recorded request ID. */
+  request_lookup?: string
+  /** Decimal int64 text so IDs above Number.MAX_SAFE_INTEGER survive the trip. */
+  usage_log_id?: string
   exact_total?: boolean
   billing_mode?: string
   upstream_model_mismatch?: boolean
@@ -95,6 +99,18 @@ export interface AdminUsageQueryParams extends UsageQueryParams {
 
 // ==================== API Functions ====================
 
+const lookupQueryKeys = ['request_lookup', 'usage_log_id', 'page', 'page_size', 'sort_by', 'sort_order'] as const
+
+function serializeLookupParams(params: AdminUsageQueryParams): string {
+  // The shared GET interceptor adds a timezone. Exact lookups are independent of it.
+  const query = new URLSearchParams()
+  for (const key of lookupQueryKeys) {
+    const value = params[key]
+    if (value !== undefined) query.set(key, String(value))
+  }
+  return query.toString()
+}
+
 /**
  * List all usage logs with optional filters (admin only)
  * @param params - Query parameters for filtering and pagination
@@ -104,9 +120,11 @@ export async function list(
   params: AdminUsageQueryParams,
   options?: { signal?: AbortSignal }
 ): Promise<PaginatedResponse<AdminUsageLog>> {
+  const lookup = params.request_lookup !== undefined || params.usage_log_id !== undefined
   const { data } = await apiClient.get<PaginatedResponse<AdminUsageLog>>('/admin/usage', {
     params,
-    signal: options?.signal
+    signal: options?.signal,
+    ...(lookup ? { paramsSerializer: { serialize: serializeLookupParams } } : {})
   })
   return data
 }

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import UsageGroupBadge from '@/components/admin/usage/UsageGroupBadge.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { getAllIncludingInactive } from '@/api/admin/groups'
 import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import SourcesAdminRefreshButton from '@/components/admin/SourcesAdminRefreshButton.vue'
 import DataTable from '@/components/common/DataTable.vue'
-import Select from '@/components/common/Select.vue'
+import Select, { type SelectOption } from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -14,8 +16,9 @@ import { formatDateTime } from '@/utils/format'
 import { listConnections, type ConnectionPage, type ConnectionQuery } from './api'
 import CollectionSettings from './CollectionSettings.vue'
 import ConnectionDetailDrawer from './ConnectionDetailDrawer.vue'
+import DiagnosticAccountFilter from './DiagnosticAccountFilter.vue'
 import DiagnosticId from './DiagnosticId.vue'
-import { actualCost, coverageLabel, duration, firstTiming, outcomeClass, totalTiming, useDiagnosticText } from './messages'
+import { actualCost, coverageLabel, duration, firstTiming, formatTokenCount, outcomeClass, totalTiming, useDiagnosticText } from './messages'
 import { diagnosticRequestId } from './requestId'
 
 const route = useRoute()
@@ -35,36 +38,71 @@ const options = [
   { key: 'errors', name: 'errors_only', label: 'errorSignal' }
 ] as const
 const columns = computed(() => [
-  { key: 'request', label: diagText('request') },
-  { key: 'model', label: diagText('modelAccount') },
-  { key: 'latency', label: diagText('latency') },
-  { key: 'coverage', label: diagText('timingCoverage') },
-  { key: 'outcome', label: diagText('outcome') },
+  { key: 'request', label: diagText('request'), class: 'diagnostic-request' },
+  { key: 'model', label: diagText('modelAccount'), class: 'diagnostic-model' },
+  { key: 'group', label: diagText('actualGroup'), class: 'diagnostic-group' },
+  { key: 'latency', label: diagText('latency'), class: 'diagnostic-latency' },
+  { key: 'coverage', label: diagText('timingCoverage'), class: 'diagnostic-coverage' },
+  { key: 'outcome', label: diagText('outcome'), class: 'diagnostic-outcome' },
   { key: 'cost', label: diagText('cost'), class: 'diagnostic-cost' },
-  { key: 'actions', label: t('common.actions') }
+  { key: 'actions', label: t('common.actions'), class: 'diagnostic-actions' }
 ])
 
-function defaults(id = '') {
-  return { id, account: '', hours: id ? 168 : 24, upstream: false, zero: false, errors: false, sampled: false, slow: false }
+function defaults(id = '', group: number | null = null) {
+  return { id, group, account: '', accountName: '', hours: id ? 168 : 24, upstream: false, zero: false, errors: false, sampled: false, slow: false }
 }
+
+interface DiagnosticReturnState {
+  filters: ReturnType<typeof defaults>
+  query: ConnectionQuery
+  selected: string
+}
+
 const filters = ref(defaults())
-const accountId = computed(() => {
-  const value = filters.value.account.trim()
+function positiveId(value: unknown) {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return undefined
   const id = Number(value)
-  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : undefined
+  return Number.isSafeInteger(id) ? id : undefined
+}
+const accountId = computed(() => positiveId(filters.value.account.trim()))
+const groups = shallowRef<SelectOption[]>([])
+const groupLoadFailed = ref(false)
+const groupOptions = computed<SelectOption[]>(() => {
+  const options = [{ value: null, label: diagText('allGroups') }, ...groups.value]
+  const group = filters.value.group
+  if (group != null && !groups.value.some(option => option.value === group)) {
+    options.push({ value: group, label: '#' + group })
+  }
+  return options
 })
+
+async function loadGroups() {
+  groupLoadFailed.value = false
+  try {
+    const catalog = await getAllIncludingInactive()
+    groups.value = [...catalog]
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+      .map(group => ({ value: group.id, label: group.name }))
+  } catch {
+    groupLoadFailed.value = true
+  }
+}
+
 const validation = ref('')
 const query = shallowRef<ConnectionQuery>()
 const displayed = shallowRef<{ query: ConnectionQuery; data: ConnectionPage }>()
 const result = computed(() => displayed.value?.data)
 const rows = computed(() => result.value?.items.map(row => ({
   ...row,
+  accountLabel: row.account_name?.trim() || (row.account_id != null ? '#' + row.account_id : ''),
+  groupLabel: row.group_name?.trim() || (row.group_id != null ? '#' + row.group_id : ''),
   coverageLabel: coverageLabel(row),
   timings: [totalTiming(row), firstTiming(row)].filter(timing => timing != null),
   cost: actualCost(row, true)
 })) ?? [])
 const selected = ref<string>()
 const settingsOpen = ref(false)
+const filtersLocked = computed(() => !!selected.value || settingsOpen.value)
 const loading = ref(false)
 const failure = ref('')
 const table = ref<InstanceType<typeof DataTable>>()
@@ -74,13 +112,13 @@ const atLimit = computed(() => page.value >= 20)
 const changingResults = computed(() => loading.value && displayed.value?.query !== query.value)
 let request: AbortController | undefined
 
-async function load(params: ConnectionQuery, openUnique = false) {
+async function load(params: ConnectionQuery, openUnique = false, restoredSelection?: string) {
   request?.abort()
   const current = new AbortController()
   request = current
   const refresh = params === displayed.value?.query
   const paginating = displayed.value && displayed.value.query.page !== params.page
-  if (!refresh) selected.value = undefined
+  if (!refresh) selected.value = restoredSelection
   query.value = params
   failure.value = ''
   loading.value = true
@@ -117,13 +155,14 @@ function search() {
     return
   }
   if (draft.account.trim() && accountId.value == null) {
-    validation.value = 'invalidAccount'
+    validation.value = Number.isNaN(Number(draft.account)) ? 'selectAccount' : 'invalidAccount'
     return
   }
   validation.value = ''
   const params: ConnectionQuery = { page: 1, page_size: pageSize, hours: draft.hours }
   if (id) params[draft.upstream ? 'upstream_request_id' : 'request_id'] = id
   if (accountId.value != null) params.account_id = accountId.value
+  if (draft.group != null) params.group_id = draft.group
   if (draft.zero) params.zero_output = true
   if (draft.errors) params.errors_only = true
   if (draft.sampled) params.sampled_only = true
@@ -140,39 +179,72 @@ function refresh() {
   if (query.value) void load(query.value)
 }
 
-// Consume a lookup from Ops. Keep manually entered filters out of browser history.
-let clearingLink = false
-watch(() => route.query.request_id, value => {
-  if (clearingLink && value === undefined) return
+function rememberUsageReturn() {
+  if (!selected.value || !displayed.value) return
+  const history = router.options.history
+  // Save the current entry so Back can restore it without adding information to either URL.
+  const diagnosticsUsageReturn = {
+    query: { ...displayed.value.query },
+    filters: {
+      ...filters.value,
+      // Only persist a validated identifier, not an arbitrary unsent draft.
+      id: diagnosticRequestId(filters.value.id),
+      account: accountId.value == null ? '' : String(accountId.value)
+    },
+    selected: selected.value
+  }
+  history.replace(route.fullPath, { ...history.state, diagnosticsUsageReturn })
+}
+
+function restoreUsageReturn(): boolean {
+  const history = router.options.history
+  const saved = history.state.diagnosticsUsageReturn as DiagnosticReturnState | undefined
+  if (!saved) return false
+  history.replace(route.fullPath, { ...history.state, diagnosticsUsageReturn: null })
+  filters.value = { ...saved.filters }
+  void load(saved.query, false, saved.selected)
+  return true
+}
+
+// Submit handles its own search. Route changes from outside the form restore a fresh query.
+let routeUpdate: { groupId?: string } | undefined
+watch([() => route.query.request_id, () => route.query.group_id], ([requestId, rawGroupId]) => {
   if (route.path !== '/admin/connections') return
-  const id = diagnosticRequestId(value)
-  filters.value = defaults(id)
-  if (value !== undefined && !id) {
+  if (routeUpdate && requestId === undefined && rawGroupId === routeUpdate.groupId) return
+  const id = diagnosticRequestId(requestId)
+  const group = positiveId(rawGroupId)
+  filters.value = defaults(id, group)
+  const invalid = requestId !== undefined && !id ? 'invalidId'
+    : rawGroupId !== undefined && group == null ? 'invalidGroup' : ''
+  if (invalid) {
     request?.abort()
     selected.value = undefined
     query.value = undefined
     displayed.value = undefined
     loading.value = false
     failure.value = ''
-    validation.value = 'invalidId'
+    validation.value = invalid
     return
   }
   search()
-}, { immediate: true })
+}, { immediate: !restoreUsageReturn() })
 
 async function submit(clear = false) {
   if (clear) filters.value = defaults()
   search()
-  if (!validation.value && route.query.request_id !== undefined) {
-    clearingLink = true
-    try {
-      await router.replace({ query: { ...route.query, request_id: undefined } })
-    } finally {
-      clearingLink = false
-    }
+  if (validation.value) return
+  const groupId = filters.value.group == null ? undefined : String(filters.value.group)
+  if (!routeUpdate && route.query.request_id === undefined && route.query.group_id === groupId) return
+  const update = { groupId }
+  routeUpdate = update
+  try {
+    await router.replace({ query: { ...route.query, request_id: undefined, group_id: groupId } })
+  } finally {
+    if (routeUpdate === update) routeUpdate = undefined
   }
 }
 
+onMounted(loadGroups)
 onBeforeUnmount(() => request?.abort())
 </script>
 
@@ -189,14 +261,19 @@ onBeforeUnmount(() => request?.abort())
               </button>
             </div>
             <div class="flex min-w-0 flex-wrap items-center gap-2 lg:flex-1">
-              <label class="relative min-w-0 basis-full sm:flex-1 sm:basis-48">
+              <label class="relative min-w-0 basis-full sm:flex-1 sm:basis-44 xl:basis-40">
                 <Icon name="search" size="md" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden="true" />
                 <input v-model="filters.id" name="request_id" class="input pl-10" spellcheck="false"
                   :aria-label="diagText('idSearch')" :placeholder="diagText('idSearch')" :aria-invalid="validation === 'invalidId'" />
               </label>
-              <input v-model="filters.account" name="account_id" inputmode="numeric" class="input min-w-24 flex-1 sm:min-w-28 sm:max-w-32"
-                :placeholder="diagText('account')" :aria-label="diagText('account')" :aria-invalid="validation === 'invalidAccount'" />
-              <Select v-model="filters.hours" :options="periods" :searchable="false" :aria-label="diagText('period')" class="w-36" />
+              <DiagnosticAccountFilter v-model="filters.account" v-model:name="filters.accountName"
+                :invalid="validation === 'invalidAccount' || validation === 'selectAccount'" :disabled="filtersLocked"
+                class="min-w-0 basis-full sm:flex-1 sm:basis-40 xl:basis-32" />
+              <Select v-model="filters.hours" :options="periods" :searchable="false" :aria-label="diagText('period')"
+                :key="'period-' + filtersLocked" :disabled="filtersLocked" class="min-w-0 flex-1 basis-28 sm:w-36 sm:flex-none" />
+              <Select v-model="filters.group" :options="groupOptions" :placeholder="diagText('allGroups')" :aria-label="diagText('group')"
+                :error="validation === 'invalidGroup'" :key="'group-' + filtersLocked" :disabled="filtersLocked"
+                searchable class="min-w-0 flex-1 basis-28 sm:basis-40 xl:basis-36 xl:max-w-64" />
               <div class="flex w-full items-center gap-2 sm:w-auto">
                 <button type="submit" class="btn btn-primary flex-1 sm:flex-none">{{ diagText('search') }}</button>
                 <button type="button" class="btn btn-secondary flex-1 sm:flex-none" @click="submit(true)">{{ t('common.reset') }}</button>
@@ -214,6 +291,10 @@ onBeforeUnmount(() => request?.abort())
             <span id="diagnostics-slow-filter" class="sr-only">{{ diagText('slowFilterNote') }}</span>
           </div>
           <p v-if="validation" class="text-sm text-error" role="alert">{{ diagText(validation) }}</p>
+          <div v-if="groupLoadFailed" class="flex items-baseline gap-2 text-xs text-toned">
+            <p role="status">{{ diagText('groupLoadFailed') }}</p>
+            <button type="button" class="font-medium text-primary hover:underline" @click="loadGroups">{{ t('admin.dashboard.retry') }}</button>
+          </div>
           <p class="text-xs leading-5 text-muted">
             {{ diagText('scope') }}
             <template v-if="result?.retention_hours">{{ diagText('retention', { n: result.retention_hours }) }}</template>
@@ -230,20 +311,32 @@ onBeforeUnmount(() => request?.abort())
         <DataTable v-if="query && (!failure || result)" ref="table" row-key="id" :columns="columns"
           :loading="loading && !result" :data="rows" :expandable-actions="false">
           <template #cell-request="{ row }">
-            <time class="block tabular-nums" :datetime="row.created_at">{{ formatDateTime(row.created_at, undefined, locale) }}</time>
-            <div v-if="row.request_id" class="max-w-40 text-muted 2xl:max-w-56">
+            <time class="block whitespace-normal tabular-nums" :datetime="row.created_at">{{ formatDateTime(row.created_at, undefined, locale) }}</time>
+            <div v-if="row.request_id" class="max-w-40 text-muted md:max-w-full">
               <DiagnosticId :value="row.request_id" :label="diagText('requestId')" truncate />
             </div>
+            <span v-if="row.cost != null" class="diagnostic-inline-cost text-xs tabular-nums text-muted" :title="diagText('cost')">{{ row.cost }}</span>
           </template>
           <template #cell-model="{ row }">
             <div class="diagnostic-cell">
               <span v-if="row.model" class="block max-w-32 truncate font-medium 2xl:max-w-48" :title="row.model">{{ row.model }}</span>
-              <span v-if="row.account_id != null" class="block text-xs text-muted">#{{ row.account_id }}</span>
+              <bdi v-if="row.accountLabel" :title="row.accountLabel"
+                class="line-clamp-2 max-w-56 whitespace-normal text-xs leading-4 text-toned [overflow-wrap:anywhere] md:max-w-full">{{ row.accountLabel }}</bdi>
+              <div v-if="row.input_tokens != null || row.output_tokens != null" role="group" :aria-label="diagText('tokenUsage')"
+                class="flex flex-wrap justify-end gap-x-2 text-xs text-muted tabular-nums md:justify-start">
+                <span v-if="row.input_tokens != null">{{ diagText('inputCount', { n: formatTokenCount(row.input_tokens) }) }}</span>
+                <span v-if="row.output_tokens != null">{{ diagText('outputCount', { n: formatTokenCount(row.output_tokens) }) }}</span>
+              </div>
+            </div>
+          </template>
+          <template #cell-group="{ row }">
+            <div class="diagnostic-cell">
+              <UsageGroupBadge v-if="row.groupLabel" :name="row.groupLabel" compact />
             </div>
           </template>
           <template #cell-latency="{ row }">
             <dl class="diagnostic-cell space-y-1">
-              <div v-for="timing in row.timings" :key="timing.label" class="flex items-baseline justify-between gap-2.5 text-xs">
+              <div v-for="timing in row.timings" :key="timing.label" class="flex flex-wrap items-baseline justify-between gap-x-1 text-xs">
                 <dt class="text-muted">{{ diagText(timing.label) }}</dt>
                 <dd class="shrink-0 font-medium tabular-nums text-highlighted">{{ duration(timing.ms) }}</dd>
               </div>
@@ -269,12 +362,12 @@ onBeforeUnmount(() => request?.abort())
           </template>
           <template #cell-cost="{ row }">
             <div class="diagnostic-cell">
-              <span v-if="row.cost != null" :title="row.actual_cost" class="tabular-nums">{{ row.cost }}</span>
+              <span v-if="row.cost != null" :title="row.actual_cost" class="whitespace-normal text-xs tabular-nums [overflow-wrap:anywhere]">{{ row.cost }}</span>
               <span v-if="row.billing_type" class="block text-xs text-muted">{{ diagText(row.billing_type) }}</span>
             </div>
           </template>
           <template #cell-actions="{ row }">
-            <button type="button" class="btn btn-ghost btn-sm min-h-10 w-full md:min-h-8 md:w-auto" :disabled="changingResults" @click="selected = row.id">
+            <button type="button" class="btn btn-ghost btn-sm min-h-10 w-full md:min-h-8 md:w-auto md:px-1!" :disabled="changingResults" @click="selected = row.id">
               {{ diagText('details') }} <Icon name="chevronRight" size="xs" aria-hidden="true" />
             </button>
           </template>
@@ -300,21 +393,50 @@ onBeforeUnmount(() => request?.abort())
         </div>
       </template>
     </TablePageLayout>
-    <ConnectionDetailDrawer :id="selected" @close="selected = undefined" />
+    <ConnectionDetailDrawer :id="selected" @close="selected = undefined" @open-usage="rememberUsageReturn" />
     <CollectionSettings :show="settingsOpen" :account-id="accountId" @close="settingsOpen = false" @saved="refresh" />
   </AppLayout>
 </template>
 
 <style scoped>
 .diagnostics-page :deep([data-field]:has(.diagnostic-cell:empty)) { display: none; }
-/* Keep the action column from covering part of a decimal amount when
-   the desktop table first replaces mobile cards. Full cost stays in details. */
-@media (min-width: 768px) and (max-width: 899px), (min-width: 1024px) and (max-width: 1179px) {
-  .diagnostics-page :deep(.diagnostic-cost) { display: none; }
-  .diagnostics-page :deep(th) { white-space: nowrap; }
+/* Budget space against the actual pane, not the viewport: the console
+   sidebar can change width without a resize event. Preserve the full amount
+   under the request ID when the dedicated fee column no longer fits. */
+.diagnostic-inline-cost { display: none; }
+.diagnostics-page :deep(.table-wrapper) { container: diagnostic-list / inline-size; }
+.diagnostics-page :deep(table) { table-layout: fixed; min-width: 0; }
+.diagnostics-page :deep(:is(th, td)) { padding-inline: clamp(0.4rem, 0.9cqi, 1rem); }
+.diagnostics-page :deep(th.diagnostic-request) { width: 17%; }
+.diagnostics-page :deep(th.diagnostic-model) { width: 19%; }
+.diagnostics-page :deep(th.diagnostic-group) { width: 14%; }
+.diagnostics-page :deep(th.diagnostic-latency) { width: 17%; }
+.diagnostics-page :deep(th.diagnostic-coverage) { width: 9%; }
+.diagnostics-page :deep(th.diagnostic-outcome) { width: 10%; }
+.diagnostics-page :deep(th.diagnostic-actions) { width: 5.25rem; }
+.diagnostics-page :deep(.diagnostic-outcome) { white-space: normal; }
+@container diagnostic-list (max-width: 74rem) {
+  .diagnostics-page :deep(th.diagnostic-request) { width: 16%; }
+  .diagnostics-page :deep(th.diagnostic-model) { width: 18%; }
+  .diagnostics-page :deep(th.diagnostic-group) { width: 13%; }
+  .diagnostics-page :deep(th.diagnostic-latency) { width: 16%; }
+  .diagnostics-page :deep(.diagnostic-request time) { font-size: 0.75rem; }
+  .diagnostics-page :deep(th.diagnostic-actions) { width: 4.5rem; }
 }
-@media (min-width: 768px) and (max-width: 1279px) {
-  .diagnostics-page :deep(:is(th, td)) { padding-inline: 0.5rem; }
+@container diagnostic-list (max-width: 64rem) {
+  .diagnostics-page :deep(.diagnostic-cost) { display: none; }
+  .diagnostics-page :deep(th.diagnostic-request) { width: 18%; }
+  .diagnostics-page :deep(th.diagnostic-model) { width: 19%; }
+  .diagnostics-page :deep(th.diagnostic-group) { width: 15%; }
+  .diagnostics-page :deep(th.diagnostic-latency) { width: 19%; }
+  .diagnostics-page :deep(th.diagnostic-coverage) { width: 10%; }
+  .diagnostics-page :deep(th.diagnostic-outcome) { width: auto; }
+  .diagnostic-inline-cost { display: block; white-space: normal; overflow-wrap: anywhere; }
+}
+@container diagnostic-list (max-width: 51rem) {
+  .diagnostics-page :deep(th.diagnostic-actions) { width: 4rem; }
+  .diagnostics-page :deep(.diagnostic-actions svg) { display: none; }
+  .diagnostics-page :deep(.diagnostic-coverage .badge) { white-space: normal; padding-inline: 0.25rem; }
 }
 @media (min-width: 1024px) and (max-height: 640px) {
   .diagnostics-page { min-height: 34rem; }

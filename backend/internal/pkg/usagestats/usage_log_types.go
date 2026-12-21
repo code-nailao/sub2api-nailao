@@ -286,7 +286,10 @@ type UsageLogFilters struct {
 	UpstreamModelMismatch *bool
 	StartTime             *time.Time
 	EndTime               *time.Time
-	// ExactTotal requests exact COUNT(*) for pagination. Default false for fast large-table paging.
+	// UsageLogID and RequestLookup apply only to the administrator usage list.
+	UsageLogID    int64
+	RequestLookup string
+	// ExactTotal requests exact COUNT(*) for regular pagination. Request lookup uses fast paging.
 	ExactTotal bool
 }
 

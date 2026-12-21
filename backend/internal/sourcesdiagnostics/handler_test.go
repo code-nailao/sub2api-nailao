@@ -65,6 +65,7 @@ func TestFilterValidation(t *testing.T) {
 	for _, s := range []string{"/0", "/e0", "/z1", "/u-1", "/t01", "/t9223372036854775808", "/t1?hours=1",
 		"?page=0", "?page=21", "?page_size=51", "?page_size=-1", "?hours=169", "?hours=0", "?account_id=0",
 		"?account_id=1&account_id=2", "?account_id=oops", "?slow_only=1", "?sampled_only=on", "?zero_output=1", "?errors_only=off",
+		"?group_id=0", "?group_id=-1", "?group_id=1.5", "?group_id=", "?group_id=9223372036854775808", "?group_id=1&group_id=2", "/t1?group_id=1",
 		"?request_id=", "?request_id=client:sk-PRIVATE", "?request_id=abc%0Axyz", "?request_id=" + strings.Repeat("a", 129),
 		"?upstream_request_id=bad%40id", "?request_id=a&upstream_request_id=b", "?request_id=%", "?user_id=1"} {
 		w := request(g, "GET", path+s)
@@ -74,9 +75,9 @@ func TestFilterValidation(t *testing.T) {
 	f, ok := parseFilter("request_id=local:fixture&timezone=UTC&zero_output=true&errors_only=false", "")
 	require.True(t, ok)
 	require.Equal(t, filter{request: "local:fixture", hours: 168, page: 1, size: 20, zero: true}, f)
-	f, ok = parseFilter("hours=1&page_size=50&page=20&upstream_request_id=fixture&account_id=3&errors_only=true", "")
+	f, ok = parseFilter("hours=1&page_size=50&page=20&upstream_request_id=fixture&account_id=3&group_id=4&errors_only=true", "")
 	require.True(t, ok)
-	require.Equal(t, filter{hours: 1, page: 20, size: 50, upstream: "fixture", account: 3, errors: true}, f)
+	require.Equal(t, filter{hours: 1, page: 20, size: 50, upstream: "fixture", account: 3, group: 4, errors: true}, f)
 }
 
 func TestDatabaseErrorsArePrivate(t *testing.T) {
@@ -178,6 +179,39 @@ func TestCorrelationScope(t *testing.T) {
 		require.True(t, ok)
 		require.Nil(t, view.Cost)
 	}
+}
+
+func TestPageNamesOneBatch(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	mock.ExpectBegin()
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	r := reader{tx: tx}
+	items := []item{
+		{Account: new(int64(1)), GroupID: new(int64(1))},
+		{Account: new(int64(1)), GroupID: new(int64(2))},
+		{Account: new(int64(3)), GroupID: new(int64(1))},
+		{},
+	}
+	mock.ExpectQuery("SELECT true, id, name FROM accounts").
+		WithArgs("{1,3}", "{1,2}").
+		WillReturnRows(sqlmock.NewRows([]string{"account", "id", "name"}).
+			AddRow(true, 1, "Fixture Account").AddRow(false, 1, "Fixture Group"))
+	require.NoError(t, r.loadPageNames(ctx, items))
+	require.Equal(t, new("Fixture Account"), items[0].AccountName)
+	require.Equal(t, new("Fixture Account"), items[1].AccountName)
+	require.Nil(t, items[2].AccountName)
+	require.Equal(t, new("Fixture Group"), items[0].GroupName)
+	require.Equal(t, new("Fixture Group"), items[2].GroupName)
+	require.Nil(t, items[1].GroupName)
+	require.Equal(t, item{}, items[3])
+	mock.ExpectRollback()
+	require.NoError(t, tx.Rollback())
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestQueryTimeout(t *testing.T) {

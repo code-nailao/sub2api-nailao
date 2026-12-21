@@ -23,6 +23,7 @@ export interface ConnectionQuery {
   request_id?: string
   upstream_request_id?: string
   account_id?: number
+  group_id?: number
   zero_output?: true
   errors_only?: true
   sampled_only?: true
@@ -36,6 +37,9 @@ interface Correlation {
 
 export interface Connection extends Correlation {
   id: string
+  account_name?: string | null
+  group_id?: number | null
+  group_name?: string | null
   created_at: string
   started_at: string | null
   request_id: string | null
@@ -97,6 +101,12 @@ interface ErrorEvent extends Correlation {
 }
 
 export interface ConnectionDetail extends Connection {
+  usage_log_id?: string | null
+  user_id?: number | null
+  user_email?: string | null
+  username?: string | null
+  cache_read_tokens?: number | null
+  cache_creation_tokens?: number | null
   timeline: { stage: Stage; ms: number | null; source: Source | null }[]
   events: ErrorEvent[]
   attempts: Attempt[]

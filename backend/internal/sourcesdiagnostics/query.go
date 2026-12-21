@@ -17,6 +17,7 @@ import (
 type record struct {
 	timing.Snapshot
 	ID             int64      `json:"id"`
+	GroupID        int64      `json:"group_id"`
 	Reason         string     `json:"reason"`
 	Slow           bool       `json:"slow"`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -52,13 +53,13 @@ const (
 // All projections and predicates are fixed program text. Never fetch full Ops
 // JSON, message/detail, headers or request/response bodies into the application.
 var projection = map[string]string{
-	usage: `id, created_at, api_key_id, account_id, request_id AS usage_request_id,
+	usage: `id, created_at, api_key_id, account_id, group_id, request_id AS usage_request_id,
  upstream_request_id, stream, model, input_tokens, output_tokens, first_token_ms,
  duration_ms AS total_ms, CASE billing_type WHEN 0 THEN 'balance' WHEN 1 THEN 'subscription' END AS billing_type,
  CASE WHEN actual_cost <> 'NaN' THEN actual_cost::text END AS actual_cost,
  CASE WHEN billing_snapshot->>'charge_kind' IN ('content_rejection','upstream_rejection')
       THEN 'CNY' ELSE 'USD' END AS currency`,
-	ops: `id, created_at, api_key_id, account_id, request_id, client_request_id, stream,
+	ops: `id, created_at, api_key_id, account_id, group_id, request_id, client_request_id, stream,
  model, status_code, upstream_status_code, error_type, error_phase, duration_ms AS total_ms,
  auth_latency_ms AS auth_ms, routing_latency_ms AS routing_ms, upstream_latency_ms AS upstream_ms,
  response_latency_ms AS response_ms, time_to_first_token_ms AS first_token_ms`,
@@ -97,6 +98,17 @@ type reader struct {
 	retention           int
 }
 
+type scopedIDs struct {
+	keys, accounts []int64
+	billingIDs     []string
+}
+
+func (b *scopedIDs) add(s scope, id string) {
+	b.billingIDs = append(b.billingIDs, id)
+	b.keys = append(b.keys, s.key)
+	b.accounts = append(b.accounts, s.account)
+}
+
 func (r *record) key() string { return r.source[:1] + strconv.FormatInt(r.ID, 10) }
 
 // The cap applies before expanding event arrays. All times in a read use the
@@ -114,20 +126,29 @@ func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit
 		hours = min(hours, r.retention)
 	}
 	args := []any{hours, r.f.account, limit + 1}
-	if arg != nil {
-		args = append(args, arg)
-	}
-	order := "created_at DESC,id DESC"
-	if src == trace && arg != nil {
-		// On selective identifier lookups a time-ordered LIMIT can trick the
-		// planner into walking the entire ring for a miss. created_at is NOT
-		// NULL. A distinct ordering lets the GIN match run before the sort.
-		order = "created_at DESC NULLS LAST,id DESC"
-	}
 	where := ` FROM ` + tables[src] + ` WHERE created_at >= now() - $1 * interval '1 hour' AND created_at <= now()
- AND ($2::bigint=0 OR account_id=$2) AND (` + predicate + `)
- ORDER BY ` + order + ` LIMIT $3`
-	sqlText := "SELECT row_to_json(x) FROM (SELECT " + fields + where + ") x"
+ AND ($2::bigint=0 OR account_id=$2) AND (` + predicate + `)`
+	var sqlText string
+	if lookup, ok := arg.(scopedIDs); ok {
+		// Check just the selected scopes in one batch. Two records in a
+		// single source are enough for the renderer to reject that merge.
+		args = append(args, pq.Array(lookup.billingIDs), pq.Array(lookup.keys), pq.Array(lookup.accounts))
+		sqlText = `SELECT row_to_json(x)
+FROM unnest($4::text[], $5::bigint[], $6::bigint[]) AS wanted(billing_id, key_id, account)
+CROSS JOIN LATERAL (SELECT ` + fields + where +
+			" AND api_key_id=wanted.key_id AND account_id=wanted.account LIMIT 2) x LIMIT $3"
+	} else {
+		order := "created_at DESC,id DESC"
+		if arg != nil {
+			args = append(args, arg)
+			if src == trace {
+				// The GIN match should run before walking the time order.
+				order = "created_at DESC NULLS LAST,id DESC"
+			}
+		}
+		where += " ORDER BY " + order + " LIMIT $3"
+		sqlText = "SELECT row_to_json(x) FROM (SELECT " + fields + where + ") x"
+	}
 	if nested != "" {
 		// No index on legacy nested JSON. Probe only recent candidates, in the
 		// database. Return NULL for misses instead of materializing private events.
@@ -188,8 +209,10 @@ const timingLookup = "ARRAY[request_id,client_request_id,usage_request_id,upstre
 // Correlating one usage page uses just the namespaced billing key, not a
 // union of all four ID namespaces. Keep this expression identical to the
 // sample billing-key index and the priority in billingID.
-const billingLookup = `COALESCE(NULLIF(usage_request_id::text,''), 'client:'||NULLIF(client_request_id::text,''),
-    'local:'||NULLIF(request_id::text,''))=ANY($4::text[])`
+const billingKeySQL = `COALESCE(NULLIF(usage_request_id::text,''), 'client:'||NULLIF(client_request_id::text,''),
+    'local:'||NULLIF(request_id::text,''))`
+
+const billingLookup = billingKeySQL + "=ANY($4::text[])"
 
 const errorPredicate = `(outcome IN ('failed','canceled','incomplete') OR status_code >= 400 OR attempt_count > 1)`
 
@@ -204,6 +227,10 @@ func (r *reader) seeds(ctx context.Context) error {
 	search := f.request
 	if search == "" {
 		search = f.upstream
+	}
+	if f.group > 0 && search != "" {
+		// Filter exact-search results after scoped expansion, before slicing a page.
+		limit = maxCandidates
 	}
 	for _, src := range []string{trace, usage, ops} {
 		if search != "" {
@@ -300,6 +327,9 @@ func (r *record) billingID() string {
 }
 
 func (r *reader) expand(ctx context.Context) error {
+	if r.f.detail != "" || r.f.group > 0 {
+		return r.expandScoped(ctx)
+	}
 	// Only seek missing sources. Avoid re-fetching a full page of wide
 	// usage rows or JSON events and never expand recursively.
 	var billing, clients, locals, timings []string
@@ -348,6 +378,129 @@ func (r *reader) expand(ctx context.Context) error {
 	return nil
 }
 
+func (r *reader) expandScoped(ctx context.Context) error {
+	scopes := make(map[scope]struct{}, len(r.rows))
+	for _, rec := range r.rows {
+		if s := rec.scope(); s.standalone == "" {
+			scopes[s] = struct{}{}
+		}
+	}
+	var billings, timings, clients, locals scopedIDs
+	for s := range scopes {
+		billings.add(s, s.id)
+		timings.add(s, s.id)
+		ns, raw, _ := strings.Cut(s.id, ":")
+		if raw == "" {
+			continue
+		}
+		switch ns {
+		case "client":
+			clients.add(s, raw)
+		case "local":
+			locals.add(s, raw)
+		}
+	}
+	for _, q := range []struct {
+		source, predicate string
+		lookup            scopedIDs
+	}{
+		{usage, "request_id=wanted.billing_id", billings},
+		{trace, billingKeySQL + `=wanted.billing_id AND
+ ARRAY[request_id,client_request_id,usage_request_id,upstream_request_id]::text[]
+ && ARRAY[wanted.billing_id,substr(wanted.billing_id,strpos(wanted.billing_id,':')+1)]::text[]`, timings},
+		{ops, "client_request_id=wanted.billing_id", clients},
+		{ops, "request_id=wanted.billing_id AND NULLIF(client_request_id,'') IS NULL", locals},
+	} {
+		if n := len(q.lookup.billingIDs); n > 0 {
+			if err := r.scan(ctx, q.source, q.predicate, q.lookup, n*2, false, ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *reader) loadDetailContext(ctx context.Context, d *detail) error {
+	if d.usageRowID <= 0 && d.Account == nil && d.GroupID == nil {
+		return nil
+	}
+	// Anchor each lookup to an ID retained by the renderer. The single
+	// constant row preserves names for details without a matched usage row.
+	var usageRowID *int64
+	err := r.tx.QueryRowContext(ctx, `
+SELECT l.id, l.user_id, NULLIF(u.email,''), NULLIF(u.username,''), NULLIF(a.name,''),
+       l.cache_read_tokens, l.cache_creation_tokens, NULLIF(g.name,'')
+FROM (VALUES (1)) AS selected(anchor)
+LEFT JOIN usage_logs l ON l.id = $1
+LEFT JOIN users u ON u.id = l.user_id
+LEFT JOIN accounts a ON a.id = $2
+LEFT JOIN groups g ON g.id = $3`, positive(d.usageRowID), d.Account, d.GroupID).Scan(
+		&usageRowID, &d.UserID, &d.UserEmail, &d.Username, &d.AccountName, &d.CacheReadTokens, &d.CacheCreationTokens,
+		&d.GroupName,
+	)
+	if err != nil {
+		return err
+	}
+	if usageRowID != nil {
+		d.UsageLogID = new(strconv.FormatInt(*usageRowID, 10))
+	}
+	return nil
+}
+
+func (r *reader) loadPageNames(ctx context.Context, items []item) error {
+	accountIDs := make([]int64, 0, len(items))
+	groupIDs := make([]int64, 0, len(items))
+	for _, item := range items {
+		if item.Account != nil {
+			accountIDs = append(accountIDs, *item.Account)
+		}
+		if item.GroupID != nil {
+			groupIDs = append(groupIDs, *item.GroupID)
+		}
+	}
+	if len(accountIDs) == 0 && len(groupIDs) == 0 {
+		return nil
+	}
+	slices.Sort(accountIDs)
+	slices.Sort(groupIDs)
+	rows, err := r.tx.QueryContext(ctx, `
+SELECT true, id, name FROM accounts WHERE id=ANY($1::bigint[]) AND name<>''
+UNION ALL
+SELECT false, id, name FROM groups WHERE id=ANY($2::bigint[]) AND name<>''`,
+		pq.Array(slices.Compact(accountIDs)), pq.Array(slices.Compact(groupIDs)))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	accounts, groups := map[int64]*string{}, map[int64]*string{}
+	for rows.Next() {
+		var account bool
+		var id int64
+		var name string
+		if err := rows.Scan(&account, &id, &name); err != nil {
+			return err
+		}
+		if account {
+			accounts[id] = &name
+		} else {
+			groups[id] = &name
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		item := &items[i]
+		if item.Account != nil {
+			item.AccountName = accounts[*item.Account]
+		}
+		if item.GroupID != nil {
+			item.GroupName = groups[*item.GroupID]
+		}
+	}
+	return nil
+}
+
 func (h *Handler) read(ctx context.Context, f filter) (any, error) {
 	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -358,16 +511,40 @@ func (h *Handler) read(ctx context.Context, f filter) (any, error) {
 	if p := h.config.Load(); p != nil {
 		r.retention = p.RetentionHours
 	}
-	if err = r.seeds(ctx); err != nil {
+	var result any
+	if f.group > 0 && f.request == "" && f.upstream == "" {
+		result, err = r.groupPage(ctx)
+	} else {
+		result, err = r.readConnections(ctx)
+	}
+	if err != nil {
 		return nil, err
 	}
-	if f.detail != "" && len(r.rows) == 0 {
-		return nil, sql.ErrNoRows
-	}
-	if err = r.expand(ctx); err != nil {
-		return nil, err
+	switch v := result.(type) {
+	case page:
+		if err := r.loadPageNames(ctx, v.Items); err != nil {
+			return nil, err
+		}
+	case detail:
+		if err := r.loadDetailContext(ctx, &v); err != nil {
+			return nil, err
+		}
+		result = v
 	}
 	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *reader) readConnections(ctx context.Context) (any, error) {
+	if err := r.seeds(ctx); err != nil {
+		return nil, err
+	}
+	if r.f.detail != "" && len(r.rows) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	if err := r.expand(ctx); err != nil {
 		return nil, err
 	}
 	return r.render()
