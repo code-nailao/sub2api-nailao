@@ -15,6 +15,8 @@ export interface Ticket {
   category: TicketCategory
   status: TicketStatus
   user_id: number
+  /** Admin list only. Identity is absent for a removed account or an older server. */
+  requester?: { username: string; email: string }
   assignee_id: number | null
   created_at: string
   updated_at: string

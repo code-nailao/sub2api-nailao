@@ -102,6 +102,8 @@ export interface User {
 }
 
 export interface AdminUser extends User {
+  /** May be absent when the caller cannot read balance information. */
+  total_recharged?: number
   // 管理员备注（普通用户接口不返回）
   notes: string
   last_used_at?: string | null

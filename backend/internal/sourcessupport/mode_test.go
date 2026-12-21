@@ -91,6 +91,10 @@ func TestSupportModeLookupAfterAuthentication(t *testing.T) {
 		if role := c.GetHeader("X-Test-Role"); role != "" {
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
 			c.Set(string(middleware.ContextKeyUserRole), role)
+			if role == domain.RoleAdmin {
+				// Mirror the admin console middleware before testing request validation.
+				c.Set("auth_method", "jwt")
+			}
 		}
 	})
 	get := func(path, role string) *httptest.ResponseRecorder {
