@@ -3,36 +3,142 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SourcesAdminLoadError from '@/components/admin/SourcesAdminLoadError.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
-import { useClipboard } from '@/composables/useClipboard'
 import { formatDateTime } from '@/utils/format'
 import { getConnection, type ConnectionDetail } from './api'
-import { actualCost, duration, outcomeClass, useDiagnosticText } from './messages'
+import ConnectionTimingBreakdown from './ConnectionTimingBreakdown.vue'
+import DiagnosticId from './DiagnosticId.vue'
+import { actualCost, coverageLabel, duration, outcomeClass, totalTiming, useDiagnosticText } from './messages'
 
 const props = defineProps<{ id?: string }>()
 defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const { t: diagText, locale, te } = useDiagnosticText()
-const { copyToClipboard } = useClipboard()
 const detail = shallowRef<ConnectionDetail>()
 const failure = ref('')
 const retry = ref(0)
-const attemptStages = ['connect', 'first_byte', 'upstream', 'first_token', 'first_visible', 'forward'] as const
-const ids = computed(() => [
-  { label: diagText('requestId'), value: detail.value?.request_id },
-  { label: diagText('upstreamId'), value: detail.value?.upstream_request_id },
-  { label: diagText('clientId'), value: detail.value?.client_request_id },
-  { label: diagText('usageId'), value: detail.value?.usage_request_id }
-])
 
-function time(value: string | null) {
-  return formatDateTime(value, undefined, locale.value) || diagText('missing')
+const milestoneStages = ['first_token', 'semantic', 'first_visible'] as const
+const attemptStages = ['connect', 'first_byte', 'upstream', ...milestoneStages, 'forward'] as const
+const coverage = computed(() => detail.value && coverageLabel(detail.value))
+const outcome = computed(() => detail.value?.outcome === 'unknown' ? undefined : detail.value?.outcome)
+const intervals = computed(() => detail.value?.intervals?.filter(interval => interval.ms > 0) ?? [])
+const timing = computed(() => {
+  const row = detail.value
+  if (!row) return { primary: undefined, milestones: [], timeline: [] }
+
+  const primary = totalTiming(row)
+  // TTFT may use a different time origin. Keep the raw reading in
+  // the stage list when the independent semantic observation is available.
+  const milestones = milestoneStages
+    .filter(stage => stage !== 'first_token' || row.semantic_ms == null)
+    .map(stage => ({ stage, ms: row[`${stage}_ms`] }))
+    .filter(point => point.ms != null)
+  const timeline = (row.timeline ?? []).filter(point => {
+    if (point.ms == null) return false
+    if (point.stage === 'total' && primary) return false
+    if (point.stage === 'forward' && primary?.label === 'forwardTotal' && primary.ms === point.ms) return false
+    return !milestones.some(milestone => milestone.stage === point.stage && milestone.ms === point.ms)
+  })
+  if (row.gateway_ms != null && row.forward_ms != null && !timeline.some(point => point.stage === 'forward')) {
+    timeline.push({ stage: 'forward', ms: row.forward_ms, source: null })
+  }
+  return { primary, milestones, timeline }
+})
+
+const ids = computed(() => {
+  const row = detail.value
+  const fields = [
+    { key: 'requestId', value: row?.request_id },
+    { key: 'upstreamId', value: row?.upstream_request_id },
+    { key: 'clientId', value: row?.client_request_id },
+    { key: 'usageId', value: row?.usage_request_id }
+  ]
+  const primary = new Map<string, string[]>()
+  for (const { key, value } of fields) {
+    if (!value) continue
+    const labels = primary.get(value) ?? []
+    labels.push(diagText(key))
+    primary.set(value, labels)
+  }
+
+  const seen = new Set(primary.keys())
+  function allocateCopy(value: string | null) {
+    if (!value || seen.has(value)) return false
+    seen.add(value)
+    return true
+  }
+  return {
+    primary: [...primary].map(([value, labels]) => ({ value, label: labels.join(' · ') })),
+    events: row?.events.map(event => allocateCopy(event.upstream_request_id)) ?? [],
+    attempts: row?.attempts.map(attempt => allocateCopy(attempt.upstream_request_id)) ?? []
+  }
+})
+
+function time(value?: string | null) {
+  return formatDateTime(value, undefined, locale.value)
 }
+
+function hasValue(field: { value?: string | number | null }) {
+  return field.value != null && field.value !== ''
+}
+
+const metadata = computed(() => {
+  const row = detail.value
+  if (!row) return []
+  return [
+    { key: 'recorded', value: time(row.created_at), date: row.created_at },
+    { key: 'started', value: time(row.started_at), date: row.started_at },
+    { key: 'gatewayHttp', value: row.status_code },
+    { key: 'upstreamHttp', value: row.upstream_status_code },
+    { key: 'account', value: row.account_id },
+    { key: 'sampleReason', value: row.sample_reason ? diagText('reason.' + row.sample_reason) : undefined },
+    { key: 'origins', value: row.sources.map(source => diagText('source.' + source)).join(' · ') }
+  ].filter(hasValue)
+})
+
+const billing = computed(() => {
+  const row = detail.value
+  if (!row) return []
+  return [
+    { key: 'cost', value: actualCost(row) },
+    { key: 'billingType', value: row.billing_type ? diagText(row.billing_type) : undefined },
+    { key: 'input', value: row.input_tokens },
+    { key: 'output', value: row.output_tokens }
+  ].filter(hasValue)
+})
+
+const attempts = computed(() => (detail.value?.attempts ?? []).map((attempt, index) => ({
+  ...attempt,
+  copyable: ids.value.attempts[index],
+  title: [
+    diagText('attempt', { n: attempt.index }),
+    attempt.account_id != null ? diagText('account') + ' ' + attempt.account_id : '',
+    attempt.status_code != null ? 'HTTP ' + attempt.status_code : '',
+    attempt.outcome && attempt.outcome !== 'unknown' ? diagText('status.' + attempt.outcome) : ''
+  ].filter(Boolean).join(' · '),
+  timings: attemptStages
+    .map(stage => ({ stage, ms: attempt[`${stage}_ms`] }))
+    .filter(point => point.ms != null)
+})))
+const attemptCount = computed(() => detail.value?.attempt_count ?? attempts.value.length)
+const omittedAttempts = computed(() => attemptCount.value > attempts.value.length)
 
 function eventLabel(group: 'kind' | 'phase', value: string | null) {
   const key = group + '.' + value
-  return value && te(key) ? diagText(key) : diagText('missing')
+  return value && te(key) ? diagText(key) : ''
 }
+
+const events = computed(() => (detail.value?.events ?? []).map((event, index) => ({
+  ...event,
+  copyable: ids.value.events[index],
+  date: time(event.at),
+  title: [eventLabel('phase', event.phase), eventLabel('kind', event.kind)].filter(Boolean).join(' · '),
+  context: [
+    event.account_id != null ? diagText('account') + ' ' + event.account_id : '',
+    event.status_code != null ? diagText('gatewayHttp') + ' ' + event.status_code : '',
+    event.upstream_status_code != null ? diagText('upstreamHttp') + ' ' + event.upstream_status_code : ''
+  ].filter(Boolean).join(' · ')
+})).filter(event => event.date || event.title || event.context || event.upstream_request_id))
 
 watch([() => props.id, retry], async ([id], _, onCleanup) => {
   detail.value = undefined
@@ -51,128 +157,137 @@ watch([() => props.id, retry], async ([id], _, onCleanup) => {
 </script>
 
 <template>
-  <BaseDialog :show="!!id" :title="diagText('detailTitle')" placement="right" body-class="[scrollbar-gutter:stable]"
+  <BaseDialog :show="!!id" :title="diagText('detailTitle')" placement="right" body-class="connection-detail-body [scrollbar-gutter:stable]"
     close-on-click-outside @close="$emit('close')">
     <p v-if="failure === 'expired'" role="alert" class="py-6 text-sm text-toned">{{ diagText('expired') }}</p>
     <SourcesAdminLoadError v-else-if="failure" :message="diagText(failure)" @retry="retry++" />
-    <div v-else-if="!detail" class="space-y-5 pt-2" role="status">
+    <div v-else-if="!detail" role="status" class="console-skeleton space-y-3">
       <span class="sr-only">{{ t('common.loading') }}</span>
-      <div v-for="n in 12" :key="n" class="h-5 rounded bg-elevated" :class="n % 3 ? 'w-full' : 'w-2/3'" aria-hidden="true" />
+      <div class="h-5 w-2/5 rounded bg-elevated" aria-hidden="true" />
+      <div class="h-32 rounded-[var(--su-panel-radius)] bg-elevated" aria-hidden="true" />
+      <div class="h-5 w-2/3 rounded bg-elevated" aria-hidden="true" />
     </div>
-    <div v-else class="divide-y divide-default text-sm text-default tabular-nums [overflow-wrap:anywhere]">
-      <section class="space-y-3 pb-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <h4 class="min-w-0 flex-1 font-semibold text-highlighted">{{ detail.model || diagText('missing') }}</h4>
+    <div v-else class="space-y-4 text-sm text-default tabular-nums [overflow-wrap:anywhere]">
+      <div v-if="detail.model || detail.stream != null || coverage || outcome || detail.slow || detail.has_error || detail.zero_output === true"
+        class="space-y-2">
+        <div v-if="detail.model || detail.stream != null" class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h4 v-if="detail.model" class="font-semibold text-highlighted">{{ detail.model }}</h4>
           <span v-if="detail.stream != null" class="text-xs text-muted">{{ diagText(detail.stream ? 'stream' : 'nonStream') }}</span>
-          <span :class="['badge', outcomeClass[detail.outcome]]">{{ diagText('status.' + detail.outcome) }}</span>
         </div>
-        <dl class="grid grid-cols-2 gap-3 text-xs">
-          <div><dt class="text-muted">{{ diagText('recorded') }}</dt><dd>{{ time(detail.created_at) }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('started') }}</dt><dd>{{ time(detail.started_at) }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('gatewayHttp') }}</dt><dd>{{ detail.status_code ?? diagText('missing') }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('upstreamHttp') }}</dt><dd>{{ detail.upstream_status_code ?? diagText('missing') }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('account') }}</dt><dd>{{ detail.account_id ?? diagText('missing') }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('origins') }}</dt><dd>{{ detail.sources.map(s => diagText('source.' + s)).join(' · ') || diagText('missing') }}</dd></div>
+        <div v-if="coverage || outcome || detail.slow || detail.has_error || detail.zero_output === true" class="flex flex-wrap items-center gap-1.5">
+          <span v-if="coverage" :class="['badge', detail.coverage === 'full' ? 'badge-primary' : 'badge-gray']">{{ diagText(coverage) }}</span>
+          <span v-if="outcome" :class="['badge', outcomeClass[outcome]]">{{ diagText('status.' + outcome) }}</span>
+          <span v-if="detail.slow" class="badge badge-primary">{{ diagText('slowSignal') }}</span>
+          <span v-if="detail.has_error" class="badge badge-warning">{{ diagText('errorSignal') }}</span>
+          <span v-if="detail.zero_output === true" class="badge badge-gray">{{ diagText('zeroSignal') }}</span>
+        </div>
+      </div>
+
+      <section v-if="timing.primary || timing.milestones.length || intervals.length || timing.timeline.length" :aria-label="diagText('latency')"
+        class="space-y-3 rounded-[var(--su-panel-radius)] border border-default bg-muted p-3.5 sm:p-4">
+        <dl v-if="timing.primary || timing.milestones.length" class="grid grid-cols-2 gap-x-3 gap-y-3 min-[370px]:grid-cols-3">
+          <div v-if="timing.primary" data-stage="total">
+            <dt class="text-xs text-muted">{{ diagText(timing.primary.label) }}</dt>
+            <dd class="mt-1 text-lg leading-6 font-semibold tracking-tight text-highlighted">{{ duration(timing.primary.ms) }}</dd>
+          </div>
+          <div v-for="point in timing.milestones" :key="point.stage" :data-stage="point.stage">
+            <dt class="text-xs text-muted">{{ diagText('stage.' + point.stage) }}</dt>
+            <dd class="mt-1 text-base leading-6 font-medium text-highlighted">{{ duration(point.ms) }}</dd>
+          </div>
         </dl>
-        <dl class="space-y-1 rounded-[var(--su-control-radius)] bg-muted p-3 text-xs">
-          <div v-for="item in ids" :key="item.label" class="flex min-h-6 items-center justify-between gap-3">
-            <dt class="max-w-24 shrink-0 text-muted">{{ item.label }}</dt>
-            <dd class="flex min-w-0 items-center gap-1 text-right">
-              <template v-if="item.value">
-                <code>{{ item.value }}</code>
-                <button type="button" class="btn btn-ghost shrink-0 p-1.5" :aria-label="diagText('copyId', { label: item.label })"
-                  @click="copyToClipboard(item.value)">
-                  <Icon name="copy" size="sm" aria-hidden="true" />
-                </button>
-              </template>
-              <span v-else class="text-muted">{{ diagText('missing') }}</span>
+        <ConnectionTimingBreakdown v-if="intervals.length || timing.timeline.length" :intervals="intervals"
+          :readings="timing.timeline" :total-ms="timing.primary?.ms" />
+        <p v-if="detail.coverage === 'usage'" class="text-xs leading-5 text-muted">{{ diagText('usageNote') }}</p>
+        <p v-else-if="intervals.some(p => p.phase === 'wait_first' || p.phase === 'after_first')" class="text-xs leading-5 text-muted">
+          {{ diagText('usageIntervals') }}
+        </p>
+        <p v-else-if="detail.semantic_ms != null || detail.first_visible_ms != null" class="text-xs leading-5 text-muted">
+          {{ diagText('observedMilestones') }}
+        </p>
+      </section>
+
+      <section v-if="metadata.length || ids.primary.length" class="space-y-3 border-t border-default pt-3.5">
+        <dl v-if="metadata.length" class="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs sm:grid-cols-3">
+          <div v-for="field in metadata" :key="field.key">
+            <dt class="text-muted">{{ diagText(field.key) }}</dt>
+            <dd class="mt-0.5">
+              <time v-if="field.date" :datetime="field.date">{{ field.value }}</time>
+              <template v-else>{{ field.value }}</template>
+            </dd>
+          </div>
+        </dl>
+        <dl v-if="ids.primary.length" class="divide-y divide-default rounded-[var(--su-control-radius)] bg-muted px-3 text-xs">
+          <div v-for="item in ids.primary" :key="item.value" class="flex items-center justify-between gap-3 py-0.5">
+            <dt class="max-w-32 shrink-0 text-muted">{{ item.label }}</dt>
+            <dd class="min-w-0 text-right">
+              <DiagnosticId :value="item.value" :label="item.label" truncate />
             </dd>
           </div>
         </dl>
       </section>
 
-      <section class="py-4">
-        <h4 class="font-semibold text-highlighted">{{ diagText('timeline') }}</h4>
-        <p class="mt-1 text-xs leading-5 text-muted">{{ diagText('sampling') }} {{ diagText('timingNote') }}</p>
-        <ol class="mt-3 text-[13px]">
-          <li v-for="point in detail.timeline" :key="point.stage" :data-stage="point.stage"
-            class="step"
-            :class="{ 'font-semibold': point.stage === 'total' }">
-            <span class="absolute left-0 size-[9px] rounded-full border-2"
-              :class="point.ms == null ? 'border-accented bg-default' : 'border-primary bg-primary'" aria-hidden="true" />
-            <span class="mr-auto">{{ diagText('stage.' + point.stage) }}</span>
-            <span v-if="point.source" class="shrink-0 text-xs text-muted">{{ diagText('source.' + point.source) }}</span>
-            <span class="min-w-20 shrink-0 text-right" :class="{ 'text-muted': point.ms == null }">
-              {{ point.ms == null ? diagText('missing') : duration(point.ms) }}
-            </span>
-          </li>
-          <li class="step justify-between">
-            <span class="absolute left-0 size-[9px] rounded-full border-2 border-accented bg-default" aria-hidden="true" />
-            {{ diagText('outcome') }} <span :class="['badge', outcomeClass[detail.outcome]]">{{ diagText('status.' + detail.outcome) }}</span>
-          </li>
-        </ol>
-      </section>
-
-      <section class="space-y-3 py-4">
-        <h4 class="font-semibold text-highlighted">{{ diagText('billing') }}</h4>
-        <dl class="grid grid-cols-2 gap-3 text-[13px]">
-          <div><dt class="text-muted">{{ diagText('billingType') }}</dt><dd>{{ detail.billing_type ? diagText(detail.billing_type) : diagText('missing') }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('cost') }}</dt><dd class="font-semibold">{{ detail.actual_cost == null ? diagText('missing') : actualCost(detail) }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('input') }}</dt><dd>{{ detail.input_tokens ?? diagText('missing') }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('output') }}</dt><dd>{{ detail.output_tokens ?? diagText('missing') }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('zeroSignal') }}</dt><dd>{{ detail.zero_output == null ? diagText('missing') : diagText(detail.zero_output ? 'observed' : 'absent') }}</dd></div>
-          <div><dt class="text-muted">{{ diagText('errorSignal') }}</dt><dd>{{ diagText(detail.has_error ? 'observed' : 'absent') }}</dd></div>
-        </dl>
-        <p class="text-xs leading-5 text-muted">{{ diagText('costNote') }} {{ diagText('signalNote') }}</p>
-      </section>
-
-      <section class="space-y-2 py-4">
-        <h4 class="font-semibold text-highlighted">{{ diagText('attempts') }} · {{ detail.attempt_count ?? diagText('missing') }}</h4>
-        <p v-if="detail.attempt_count != null && detail.attempt_count > detail.attempts.length" class="text-xs text-muted">
-          {{ diagText('partial', { shown: detail.attempts.length, total: detail.attempt_count }) }}
+      <section v-if="attemptCount > 0" class="space-y-2 border-t border-default pt-3.5">
+        <h4 class="font-semibold text-highlighted">
+          {{ diagText('attempts') }}
+          <span v-if="!omittedAttempts" class="ml-1 text-xs font-normal text-muted">{{ attemptCount }}</span>
+        </h4>
+        <p v-if="omittedAttempts" class="text-xs text-muted">
+          {{ diagText('retainedAttempts', { shown: attempts.length, total: attemptCount }) }}
         </p>
-        <details v-for="attempt in detail.attempts" :key="attempt.index" class="card p-3 text-xs">
-          <summary class="cursor-pointer leading-6">
-            {{ diagText('attempt', { n: attempt.index }) }} · {{ diagText('account') }} {{ attempt.account_id ?? '—' }}
-            · HTTP {{ attempt.status_code ?? '—' }} · {{ diagText('status.' + attempt.outcome) }}
-          </summary>
-          <p class="mt-2 text-muted">{{ diagText('upstreamId') }} <code class="text-default">{{ attempt.upstream_request_id || diagText('missing') }}</code></p>
-          <dl class="mt-3 grid grid-cols-2 gap-3">
-            <div v-for="stage in attemptStages" :key="stage">
-              <dt class="text-muted">{{ diagText('stage.' + stage) }}</dt>
-              <dd>{{ duration(attempt[`${stage}_ms`]) }}</dd>
+        <template v-for="attempt in attempts" :key="attempt.index">
+          <details v-if="attempt.upstream_request_id || attempt.timings.length" class="rounded-[var(--su-control-radius)] border border-default text-xs">
+            <summary class="cursor-pointer rounded-[inherit] px-3 py-2.5 leading-5 hover:bg-elevated">{{ attempt.title }}</summary>
+            <div class="space-y-2 border-t border-default px-3 py-2.5">
+              <DiagnosticId v-if="attempt.upstream_request_id" :value="attempt.upstream_request_id" :label="diagText('upstreamId')"
+                :copyable="attempt.copyable" truncate />
+              <dl v-if="attempt.timings.length" class="grid grid-cols-2 gap-2.5">
+                <div v-for="point in attempt.timings" :key="point.stage" :data-attempt-stage="point.stage">
+                  <dt class="text-muted">{{ diagText('stage.' + point.stage) }}</dt>
+                  <dd>{{ duration(point.ms) }}</dd>
+                </div>
+              </dl>
             </div>
-          </dl>
-        </details>
+          </details>
+          <p v-else class="px-3 py-2 text-xs text-toned">{{ attempt.title }}</p>
+        </template>
       </section>
 
-      <section class="space-y-2 py-4">
+      <section v-if="events.length" class="space-y-2 border-t border-default pt-3.5">
         <h4 class="font-semibold text-highlighted">{{ diagText('events') }}</h4>
-        <p v-if="!detail.events.length" class="text-xs text-muted">{{ diagText('noEvents') }}</p>
-        <article v-for="(event, index) in detail.events" :key="index" class="card space-y-1 p-3 text-xs leading-5">
-          <div class="flex flex-wrap items-center justify-between gap-1">
-            <span class="font-medium">{{ eventLabel('phase', event.phase) }} · {{ eventLabel('kind', event.kind) }}</span>
-            <span class="text-muted">{{ time(event.at) }}</span>
+        <article v-for="(event, index) in events" :key="index" class="space-y-1 rounded-[var(--su-control-radius)] bg-muted px-3 py-2 text-xs leading-5">
+          <div v-if="event.title || event.date" class="flex flex-wrap items-center justify-between gap-1">
+            <span v-if="event.title" class="font-medium">{{ event.title }}</span>
+            <time v-if="event.date" :datetime="event.at ?? undefined" class="text-muted">{{ event.date }}</time>
           </div>
-          <p>{{ diagText('account') }} {{ event.account_id ?? '—' }} · {{ diagText('gatewayHttp') }} {{ event.status_code ?? '—' }} · {{ diagText('upstreamHttp') }} {{ event.upstream_status_code ?? '—' }}</p>
-          <p class="text-muted">{{ diagText('upstreamId') }} <code class="text-default">{{ event.upstream_request_id || diagText('missing') }}</code></p>
+          <p v-if="event.context" class="text-toned">{{ event.context }}</p>
+          <DiagnosticId v-if="event.upstream_request_id" :value="event.upstream_request_id" :label="diagText('upstreamId')"
+            :copyable="event.copyable" truncate />
         </article>
+      </section>
+
+      <section v-if="billing.length" class="space-y-2 border-t border-default pt-3.5">
+        <h4 class="font-semibold text-highlighted">{{ diagText('billing') }}</h4>
+        <dl class="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+          <div v-for="field in billing" :key="field.key">
+            <dt class="text-muted">{{ diagText(field.key) }}</dt>
+            <dd class="mt-0.5" :class="{ 'font-semibold': field.key === 'cost' }">{{ field.value }}</dd>
+          </div>
+        </dl>
       </section>
     </div>
   </BaseDialog>
 </template>
 
 <style scoped>
-.step {
-  @apply relative flex min-h-8 items-center gap-2 py-1 pl-5;
+:global(.sources-drawer-panel:has(.connection-detail-body)) {
+  width: min(100%, 35rem);
+  max-width: 35rem;
 }
-.step::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 4px;
-  width: 1px;
-  background: var(--ui-border-accented);
+@media (prefers-reduced-motion: no-preference) {
+  details[open] > div { animation: reveal-timing 160ms ease-out; }
+  @keyframes reveal-timing {
+    from { opacity: 0; transform: translateY(-3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 }
-.step:first-child::before { top: 50%; }
-.step:last-child::before { bottom: 50%; }
 </style>

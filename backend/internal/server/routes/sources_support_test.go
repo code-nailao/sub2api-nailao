@@ -32,13 +32,17 @@ func TestConsoleSupportRoutes(t *testing.T) {
 	})
 	registerConsoleSupport(h, r.Group("/api/v1"), false)
 	registerConsoleSupport(h, r.Group("/api/v1/admin"), true)
-	for _, path := range []string{"/billing", "/user/aff/records", "/admin/connections", "/admin/connections/test", "/official-status", "/admin/official-status", "/tickets", "/tickets/1", "/tickets/1/attachments/1", "/admin/tickets/1/attachments/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
+	for _, path := range []string{"/billing", "/user/aff/records", "/admin/connections", "/admin/connections/test", "/admin/connections/collection", "/official-status", "/admin/official-status", "/tickets", "/tickets/1", "/tickets/1/attachments/1", "/admin/tickets/1/attachments/1", "/invoices", "/invoices/orders", "/invoices/headers", "/admin/invoices", "/admin/invoices/credits", "/admin/tickets", "/notifications", "/notifications/unread", "/admin/notifications", "/admin/notifications/unread", "/invoices/1/attachments/1", "/admin/invoices/1/attachments/1"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1"+path, nil))
 		require.Equal(t, http.StatusForbidden, w.Code, path)
 		require.Contains(t, w.Header().Get("Cache-Control"), "no-store")
 	}
-	for _, misplaced := range []string{"/connections", "/connections/test", "/admin/billing", "/admin/user/aff/records"} {
+	put := httptest.NewRecorder()
+	r.ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/api/v1/admin/connections/collection", nil))
+	require.Equal(t, http.StatusForbidden, put.Code)
+	require.Contains(t, put.Header().Get("Cache-Control"), "no-store")
+	for _, misplaced := range []string{"/connections", "/connections/collection", "/connections/test", "/admin/billing", "/admin/user/aff/records"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1"+misplaced, nil))
 		require.Equal(t, http.StatusNotFound, w.Code, misplaced)

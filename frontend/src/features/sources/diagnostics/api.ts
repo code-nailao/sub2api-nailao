@@ -1,9 +1,20 @@
 import { apiClient } from '@/api/client'
 
 export type Outcome = 'completed' | 'failed' | 'canceled' | 'incomplete' | 'unknown'
+export type Coverage = 'full' | 'partial' | 'usage'
+type SampleReason = 'normal' | 'slow' | 'critical' | 'error' | 'retry' | 'disconnect' | 'zero' | 'focus'
 type Source = 'timing' | 'usage' | 'error'
 type Stage = 'read_body' | 'auth' | 'routing' | 'connect' | 'first_byte' | 'upstream'
-  | 'first_token' | 'first_visible' | 'forward' | 'response' | 'total'
+  | 'first_token' | 'semantic' | 'first_visible' | 'forward' | 'response' | 'total'
+
+type IntervalPhase = 'before_forward' | 'before_dispatch' | 'connection' | 'wait_byte'
+  | 'wait_semantic' | 'wait_visible' | 'wait_first' | 'after_first' | 'after_visible' | 'after_semantic' | 'after_forward'
+  | 'before_routing' | 'routing' | 'prior' | 'after_byte'
+
+export interface TimingInterval {
+  phase: IntervalPhase
+  ms: number
+}
 
 export interface ConnectionQuery {
   page: number
@@ -14,6 +25,8 @@ export interface ConnectionQuery {
   account_id?: number
   zero_output?: true
   errors_only?: true
+  sampled_only?: true
+  slow_only?: true
 }
 
 interface Correlation {
@@ -41,8 +54,14 @@ export interface Connection extends Correlation {
   currency: 'USD' | 'CNY' | null
   actual_cost: string | null
   total_ms: number | null
+  coverage: Coverage
+  gateway_ms: number | null
+  forward_ms: number | null
   first_token_ms: number | null
+  semantic_ms: number | null
   first_visible_ms: number | null
+  sample_reason: SampleReason | null
+  slow: boolean
   attempt_count: number | null
   sources: Source[]
 }
@@ -53,6 +72,7 @@ export interface ConnectionPage {
   page_size: number
   has_more: boolean
   truncated: boolean
+  retention_hours: number
 }
 
 interface Attempt extends Correlation {
@@ -63,6 +83,7 @@ interface Attempt extends Correlation {
   first_byte_ms: number | null
   upstream_ms: number | null
   first_token_ms: number | null
+  semantic_ms: number | null
   first_visible_ms: number | null
   forward_ms: number | null
 }
@@ -79,6 +100,7 @@ export interface ConnectionDetail extends Connection {
   timeline: { stage: Stage; ms: number | null; source: Source | null }[]
   events: ErrorEvent[]
   attempts: Attempt[]
+  intervals: TimingInterval[]
 }
 
 const endpoint = '/admin/connections'

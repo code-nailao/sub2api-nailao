@@ -49,14 +49,17 @@ func TestRecorderBoundedAttemptsAndDetachedSnapshot(t *testing.T) {
 	r.BeginForward(7, time.Now(), &routing)
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
 	for i := 0; i < MaxAttempts+3; i++ {
-		tr := httptrace.ContextClientTrace(r.BeginHTTP(req, time.Now()).Context())
+		attempt := r.BeginHTTP(req, time.Now())
+		tr := httptrace.ContextClientTrace(attempt.Context())
 		traces = append(traces, tr)
+		MarkHTTPDispatch(attempt.Context())
 		if i < MaxAttempts+2 {
 			tr.GetConn("")
 			tr.GotConn(httptrace.GotConnInfo{})
 			tr.GotFirstResponseByte()
 			r.EndHTTP(503, "prior", 1)
-			r.Visible()
+			r.SemanticAt(time.Now())
+			r.VisibleAt(time.Now())
 		} else {
 			r.EndHTTP(200, "latest", 0)
 		}
@@ -74,6 +77,17 @@ func TestRecorderBoundedAttemptsAndDetachedSnapshot(t *testing.T) {
 	require.Equal(t, 1, snap.Attempts[0].Index)
 	require.Equal(t, MaxAttempts+3, snap.Attempts[MaxAttempts-1].Index)
 	require.Equal(t, "latest", snap.UpstreamRequestID)
+	first, last := snap.Attempts[0], snap.Attempts[MaxAttempts-1]
+	require.NotNil(t, first.SemanticMs)
+	require.NotNil(t, first.FirstByteAtMs)
+	require.NotNil(t, first.ForwardStartMs)
+	require.Equal(t, first.ForwardStartMs, first.StartMs)
+	require.Equal(t, first.ForwardStartMs, last.ForwardStartMs)
+	require.GreaterOrEqual(t, *last.StartMs, *first.StartMs)
+	require.GreaterOrEqual(t, *last.DispatchMs, *last.StartMs)
+	require.Nil(t, last.ConnectStartMs)
+	require.Nil(t, last.FirstByteAtMs)
+	require.Nil(t, snap.SemanticMs)
 	require.Nil(t, snap.FirstVisibleMs)
 	require.Nil(t, snap.ConnectMs)
 	require.Nil(t, snap.FirstByteMs)
@@ -87,7 +101,8 @@ func TestRecorderBoundedAttemptsAndDetachedSnapshot(t *testing.T) {
 	for _, tr := range traces {
 		wg.Go(func() { tr.GetConn(""); tr.GotConn(httptrace.GotConnInfo{}); tr.GotFirstResponseByte() })
 	}
-	r.Visible()
+	r.SemanticAt(time.Now())
+	r.VisibleAt(time.Now())
 	r.Terminal(Failed, false)
 	after, err := json.Marshal(snap)
 	wg.Wait()
@@ -111,7 +126,9 @@ func TestRecorderHTTPTraceAndCancellation(t *testing.T) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, nil)
 	require.NoError(t, err)
 	start := time.Now()
-	resp, err := server.Client().Do(r.BeginHTTP(req, start))
+	req = r.BeginHTTP(req, start)
+	MarkHTTPDispatch(req.Context())
+	resp, err := server.Client().Do(req)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	r.EndHTTP(resp.StatusCode, "private value", time.Since(start).Milliseconds())
@@ -119,6 +136,9 @@ func TestRecorderHTTPTraceAndCancellation(t *testing.T) {
 	cancel()
 	r.Finish(ctx, Final{StatusCode: 499})
 	require.True(t, called)
+	attempt := snap.Attempts[0]
+	require.GreaterOrEqual(t, *attempt.ConnectStartMs, *attempt.DispatchMs)
+	require.GreaterOrEqual(t, *attempt.FirstByteAtMs, *attempt.ConnectStartMs)
 	require.NotNil(t, snap.ConnectMs)
 	require.NotNil(t, snap.FirstByteMs)
 	require.GreaterOrEqual(t, *snap.UpstreamMs, *snap.FirstByteMs)
@@ -126,6 +146,44 @@ func TestRecorderHTTPTraceAndCancellation(t *testing.T) {
 	require.Nil(t, snap.ZeroOutput)
 	require.Nil(t, snap.FirstTokenMs)
 	require.Equal(t, Canceled, snap.Outcome)
+}
+
+func TestRecorderRetriesIgnoreLateTransportEvents(t *testing.T) {
+	var snap Snapshot
+	defer Register(func(s Snapshot) { snap = s })()
+	ctx, r := Start(context.Background())
+	r.BeginForward(1, time.Now(), nil)
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
+	failedReq := r.BeginHTTP(req, time.Now())
+	old := httptrace.ContextClientTrace(failedReq.Context())
+	MarkHTTPDispatch(failedReq.Context())
+	old.GetConn("")
+	r.EndHTTP(0, "", 0)
+
+	// The second attempt fails before it enters the HTTP transport.
+	r.BeginHTTP(req, time.Now())
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		old.GotConn(httptrace.GotConnInfo{})
+		old.GotFirstResponseByte()
+	})
+	r.EndHTTP(0, "", 0)
+	r.EndForward("", false, true, false)
+	r.Finish(ctx, Final{StatusCode: http.StatusBadGateway})
+	wg.Wait()
+
+	require.Len(t, snap.Attempts, 2)
+	failedDial, failedPreflight := snap.Attempts[0], snap.Attempts[1]
+	require.NotNil(t, failedDial.DispatchMs)
+	require.NotNil(t, failedDial.ConnectStartMs)
+	require.Nil(t, failedDial.ConnectMs)
+	require.Nil(t, failedDial.FirstByteMs)
+	require.Equal(t, Failed, failedDial.Outcome)
+	require.Nil(t, failedPreflight.DispatchMs)
+	require.Nil(t, failedPreflight.ConnectStartMs)
+	require.Nil(t, failedPreflight.FirstByteAtMs)
+	require.Equal(t, Failed, failedPreflight.Outcome)
+	require.Equal(t, Failed, snap.Outcome)
 }
 
 func TestSafeID(t *testing.T) {

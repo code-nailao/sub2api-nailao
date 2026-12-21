@@ -2,6 +2,7 @@ package sourcesdiagnostics
 
 import (
 	"database/sql"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -30,7 +31,13 @@ type item struct {
 	Billing        *string    `json:"billing_type"`
 	Currency       *string    `json:"currency"`
 	Cost           *string    `json:"actual_cost"`
-	Total          *int64     `json:"total_ms"`
+	Total          *int64     `json:"total_ms"` // Compatibility only; prefer the explicit clocks below.
+	Coverage       string     `json:"coverage"`
+	Reason         *string    `json:"sample_reason"`
+	Slow           bool       `json:"slow"`
+	Gateway        *int64     `json:"gateway_ms"`
+	Forward        *int64     `json:"forward_ms"`
+	Semantic       *int64     `json:"semantic_ms"`
 	Token          *int64     `json:"first_token_ms"`
 	Visible        *int64     `json:"first_visible_ms"`
 	Count          *int       `json:"attempt_count"`
@@ -39,6 +46,7 @@ type item struct {
 
 type page struct {
 	Items     []item `json:"items"`
+	Retention int    `json:"retention_hours"`
 	Page      int    `json:"page"`
 	Size      int    `json:"page_size"`
 	More      bool   `json:"has_more"`
@@ -47,9 +55,10 @@ type page struct {
 
 type detail struct {
 	item
-	Timeline []stage   `json:"timeline"`
-	Events   []event   `json:"events"`
-	Attempts []attempt `json:"attempts"`
+	Timeline  []stage    `json:"timeline"`
+	Intervals []interval `json:"intervals"`
+	Events    []event    `json:"events"`
+	Attempts  []attempt  `json:"attempts"`
 }
 
 type stage struct {
@@ -78,6 +87,7 @@ type attempt struct {
 	FirstByte  *int64  `json:"first_byte_ms"`
 	Upstream   *int64  `json:"upstream_ms"`
 	Token      *int64  `json:"first_token_ms"`
+	Semantic   *int64  `json:"semantic_ms"`
 	Visible    *int64  `json:"first_visible_ms"`
 	Forward    *int64  `json:"forward_ms"`
 }
@@ -150,10 +160,10 @@ func (e rawEvent) view() event {
 	return v
 }
 
-var stages = [...]string{"read_body", "auth", "routing", "connect", "first_byte", "upstream", "first_token", "first_visible", "forward", "response", "total"}
+var stages = [...]string{"read_body", "auth", "routing", "connect", "first_byte", "upstream", "first_token", "semantic", "first_visible", "forward", "response", "total"}
 
 // Timing observations take precedence over compatible historical fields.
-// Stage durations can overlap, so never synthesize offsets or subtract stages.
+// Stage durations overlap. Only the separate interval view partitions time.
 func (d *detail) add(r *record, full bool) {
 	d.Sources = append(d.Sources, r.source)
 	if d.RequestID == nil {
@@ -180,8 +190,18 @@ func (d *detail) add(r *record, full bool) {
 	if d.Token == nil {
 		d.Token = duration(r.FirstTokenMs)
 	}
+	forward, gateway := r.ForwardMs, r.TotalMs
+	if r.source == usage {
+		forward, gateway = r.TotalMs, nil
+	}
+	if d.Forward == nil {
+		d.Forward = duration(forward)
+	}
+	if d.Gateway == nil && r.source == trace {
+		d.Gateway = duration(gateway)
+	}
 	if full {
-		values := [...]*int64{r.ReadBodyMs, r.AuthMs, r.RoutingMs, r.ConnectMs, r.FirstByteMs, r.UpstreamMs, r.FirstTokenMs, r.FirstVisibleMs, r.ForwardMs, r.ResponseMs, r.TotalMs}
+		values := [...]*int64{r.ReadBodyMs, r.AuthMs, r.RoutingMs, r.ConnectMs, r.FirstByteMs, r.UpstreamMs, r.FirstTokenMs, r.SemanticMs, r.FirstVisibleMs, forward, r.ResponseMs, gateway}
 		for i, v := range values {
 			if d.Timeline[i].MS == nil && duration(v) != nil {
 				d.Timeline[i] = stage{stages[i], v, &r.source}
@@ -197,6 +217,14 @@ func (d *detail) add(r *record, full bool) {
 			d.StartedAt = &r.StartedAt
 		}
 		d.Outcome = outcome(r.Outcome)
+		d.Semantic = duration(r.SemanticMs)
+		d.Slow = r.Slow
+		for _, pool := range pools {
+			if r.Reason == pool.name {
+				d.Reason = &r.Reason
+				break
+			}
+		}
 		d.Zero, d.Visible, d.Count = r.ZeroOutput, duration(r.FirstVisibleMs), &r.AttemptCount
 		d.HasError = r.StatusCode >= 400 || d.Outcome == timing.Failed || d.Outcome == timing.Canceled || d.Outcome == timing.Incomplete
 		for _, a := range r.Attempts {
@@ -207,8 +235,12 @@ func (d *detail) add(r *record, full bool) {
 				d.HasError = true
 			}
 			if full {
-				d.Attempts = append(d.Attempts, attempt{a.Index, positive(a.AccountID), idPtr(a.UpstreamRequestID), status(a.StatusCode), outcome(a.Outcome),
-					duration(a.ConnectMs), duration(a.FirstByteMs), duration(a.UpstreamMs), duration(a.FirstTokenMs), duration(a.FirstVisibleMs), duration(a.ForwardMs)})
+				d.Attempts = append(d.Attempts, attempt{
+					Index: a.Index, Account: positive(a.AccountID), UpstreamID: idPtr(a.UpstreamRequestID),
+					Status: status(a.StatusCode), Outcome: outcome(a.Outcome), Connect: duration(a.ConnectMs),
+					FirstByte: duration(a.FirstByteMs), Upstream: duration(a.UpstreamMs), Token: duration(a.FirstTokenMs),
+					Semantic: duration(a.SemanticMs), Visible: duration(a.FirstVisibleMs), Forward: duration(a.ForwardMs),
+				})
 			}
 		}
 	case ops:
@@ -248,7 +280,7 @@ type group struct {
 }
 
 func (g group) view(full bool) detail {
-	d := detail{item: item{Outcome: timing.Unknown}}
+	d := detail{item: item{Outcome: timing.Unknown, Coverage: g.coverage()}}
 	if full {
 		d.Attempts = []attempt{}
 		d.Events = []event{}
@@ -266,6 +298,10 @@ func (g group) view(full bool) detail {
 			}
 			d.add(r, full)
 		}
+	}
+	if full {
+		d.Timeline = slices.DeleteFunc(d.Timeline, func(v stage) bool { return v.MS == nil })
+		d.Intervals = g.intervals()
 	}
 	if d.RequestID == nil {
 		d.RequestID = d.UsageID
@@ -297,7 +333,7 @@ func (r *reader) render() (any, error) {
 		}
 	}
 	f := r.f
-	p := page{Page: f.page, Size: f.size, Items: []item{}, Truncated: r.truncated}
+	p := page{Page: f.page, Size: f.size, Items: []item{}, Truncated: r.truncated, Retention: r.retention}
 	for _, v := range r.rows {
 		if !v.seed {
 			continue
@@ -307,7 +343,7 @@ func (r *reader) render() (any, error) {
 		if !g.seed {
 			continue
 		}
-		if g.ambiguous {
+		if g.ambiguous || r.incompleteExpansion {
 			g = &group{records: map[string]*record{v.source: v}}
 		} else {
 			g.seed = false
@@ -317,7 +353,8 @@ func (r *reader) render() (any, error) {
 			d.ID = f.detail
 			return d, nil
 		}
-		if f.zero && (d.Zero == nil || !*d.Zero) || f.errors && !d.HasError {
+		if f.zero && (d.Zero == nil || !*d.Zero) || f.errors && !d.HasError ||
+			f.sampled && g.records[trace] == nil || f.slow && !d.Slow {
 			continue
 		}
 		p.Items = append(p.Items, d.item)

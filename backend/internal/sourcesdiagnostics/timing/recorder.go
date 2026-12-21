@@ -82,10 +82,15 @@ func (r *Recorder) BeginForward(accountID int64, start time.Time, routingMs *int
 
 func (r *Recorder) newAttempt(accountID int64, start time.Time) {
 	r.attemptStart = start
+	r.transport = nil
 	r.sent, r.empty, r.output, r.unobserved = false, false, false, false
 	r.data.UsageRequestID = ""
 	r.data.AttemptCount++
-	a := Attempt{Index: r.data.AttemptCount, AccountID: accountID, Outcome: Unknown}
+	a := Attempt{
+		Index: r.data.AttemptCount, AccountID: accountID, Outcome: Unknown,
+		ForwardStartMs: new(r.forwardStart.Sub(r.data.StartedAt).Milliseconds()),
+		StartMs:        new(start.Sub(r.data.StartedAt).Milliseconds()),
+	}
 	if len(r.data.Attempts) < MaxAttempts {
 		r.data.Attempts = append(r.data.Attempts, a)
 	} else {
@@ -100,14 +105,25 @@ func (r *Recorder) last() *Attempt {
 	return &r.data.Attempts[len(r.data.Attempts)-1]
 }
 
+func (r *Recorder) NeedsSemantic() bool {
+	a := r.last()
+	return a != nil && a.SemanticMs == nil
+}
+
+func (r *Recorder) SemanticAt(at time.Time) {
+	if r.NeedsSemantic() {
+		r.last().SemanticMs = new(at.Sub(r.forwardStart).Milliseconds())
+	}
+}
+
 func (r *Recorder) NeedsVisible() bool {
 	a := r.last()
 	return a != nil && a.FirstVisibleMs == nil
 }
 
-func (r *Recorder) Visible() {
+func (r *Recorder) VisibleAt(at time.Time) {
 	if r.NeedsVisible() {
-		r.last().FirstVisibleMs = millis(r.forwardStart)
+		r.last().FirstVisibleMs = new(at.Sub(r.forwardStart).Milliseconds())
 		r.output = true
 	}
 }
@@ -202,7 +218,7 @@ func (r *Recorder) Finish(ctx context.Context, end Final) {
 	if a := r.last(); a != nil {
 		s.AccountID, s.UpstreamRequestID, s.Outcome = a.AccountID, a.UpstreamRequestID, a.Outcome
 		s.ConnectMs, s.FirstByteMs, s.UpstreamMs = a.ConnectMs, a.FirstByteMs, a.UpstreamMs
-		s.FirstVisibleMs = a.FirstVisibleMs
+		s.SemanticMs, s.FirstVisibleMs = a.SemanticMs, a.FirstVisibleMs
 		if end.FirstTokenMs != nil {
 			a.FirstTokenMs = new(*end.FirstTokenMs)
 		}

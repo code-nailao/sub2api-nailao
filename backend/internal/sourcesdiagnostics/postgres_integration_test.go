@@ -48,7 +48,8 @@ func temporaryDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql",
 		"033_ops_monitoring_vnext.sql", "034_ops_upstream_error_events.sql", "232_add_usage_log_upstream_request_id.sql",
-		"292_sources_request_timings.sql", "292_sources_request_timings.sql"} {
+		"292_sources_request_timings.sql", "292_sources_request_timings.sql",
+		"300_sources_timing_collection.sql", "300_sources_timing_collection.sql"} {
 		sqlFile, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.Exec(string(sqlFile))
@@ -120,7 +121,7 @@ func TestDiagnosticPostgres(t *testing.T) {
 	h.enqueue(timing.Snapshot{RequestID: "timing-only", StartedAt: time.Now(), APIKeyID: 1, AccountID: 2, StatusCode: 499, Outcome: timing.Canceled})
 	h.Stop()
 	var count int
-	require.NoError(t, db.QueryRow("SELECT count(*) FROM sources_request_timings").Scan(&count))
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM sources_timing_samples").Scan(&count))
 	require.Equal(t, 2, count)
 	g := router(h, domain.RoleAdmin)
 	for _, query := range []string{
@@ -148,11 +149,15 @@ func TestDiagnosticPostgres(t *testing.T) {
 	require.Equal(t, "failover", *d.Events[0].Kind)
 	require.Equal(t, 503, *d.Events[0].UpstreamStatus)
 	require.Equal(t, "upstream_error", *d.Events[1].Kind)
-	require.Len(t, d.Timeline, len(stages))
-	require.Equal(t, ops, *d.Timeline[2].Source)
-	require.Equal(t, trace, *d.Timeline[5].Source)
-	require.Equal(t, usage, *d.Timeline[6].Source)
-	require.Nil(t, d.Timeline[7].MS)
+	observed := map[string]string{}
+	for _, st := range d.Timeline {
+		require.NotNil(t, st.MS)
+		observed[st.Name] = *st.Source
+	}
+	require.Equal(t, ops, observed["routing"])
+	require.Equal(t, trace, observed["upstream"])
+	require.Equal(t, usage, observed["first_token"])
+	require.NotContains(t, observed, "first_visible")
 	require.Equal(t, "gateway-id", *d.RequestID)
 	require.Equal(t, "client:shared", *d.UsageID)
 	require.Equal(t, "previous-id", *d.Attempts[0].UpstreamID)
@@ -177,7 +182,8 @@ func TestDiagnosticPostgres(t *testing.T) {
 	require.Equal(t, "api_error", *old.Events[1].Kind)
 	require.Nil(t, old.Events[0].Kind)
 	require.Nil(t, old.Events[0].Phase)
-	require.Equal(t, ops, *old.Timeline[1].Source)
+	require.Equal(t, ops, *old.Timeline[0].Source)
+	require.Equal(t, "auth", old.Timeline[0].Name)
 	require.Empty(t, get[page](t, g, "?request_id=legacy&zero_output=true").Items)
 	isolated := get[detail](t, g, "/e3")
 	require.Nil(t, isolated.Cost)
@@ -191,7 +197,7 @@ func TestDiagnosticPostgres(t *testing.T) {
 	require.False(t, second.More)
 	require.Len(t, second.Items, 2)
 	require.False(t, first.Items[1].CreatedAt.Before(second.Items[0].CreatedAt))
-	_, err := db.Exec(`UPDATE sources_request_timings SET created_at=now()-interval '8 days' WHERE id=1`)
+	_, err := db.Exec(`UPDATE sources_timing_samples SET created_at=now()-interval '8 days' WHERE id=1`)
 	require.NoError(t, err)
 	require.Equal(t, 404, request(g, "GET", path+"/t1").Code)
 	n, err := h.expire(context.Background())
@@ -211,12 +217,13 @@ func TestTimingBoundsPostgres(t *testing.T) {
 	ctx := context.Background()
 	old := timing.Snapshot{APIKeyID: 1, AccountID: 1, RequestID: "old", Outcome: timing.Completed, StartedAt: time.Now(), ZeroOutput: new(true), FirstTokenMs: new(int64(4)),
 		AttemptCount: 1, Attempts: []timing.Attempt{{Index: 1, AccountID: 1, UpstreamRequestID: "old-attempt", StatusCode: 200}}}
-	require.NoError(t, h.insert(ctx, []timing.Snapshot{old}))
+	require.NoError(t, h.insert(ctx, []sample{{Snapshot: old, lane: zero, Reason: "zero"}}))
 	// Advance directly to a slot collision without depending on a background purge.
-	_, err := db.Exec("SELECT setval(pg_get_serial_sequence('sources_request_timings','id'),50000)")
+	_, err := db.Exec(`UPDATE sources_timing_budget SET lanes='{}';
+    SELECT setval(pg_get_serial_sequence('sources_request_timings','id'),50000)`)
 	require.NoError(t, err)
 	next := timing.Snapshot{APIKeyID: 2, AccountID: 2, RequestID: "new", Outcome: timing.Failed, StartedAt: time.Now(), StatusCode: 503, ClientRequestID: "PRIVATE TEXT", UpstreamRequestID: "sk-PRIVATE"}
-	require.NoError(t, h.insert(ctx, []timing.Snapshot{next}))
+	require.NoError(t, h.insert(ctx, []sample{{Snapshot: next, lane: zero, Reason: "zero"}}))
 	require.Equal(t, 404, request(g, "GET", path+"/t1").Code)
 	replacement := get[detail](t, g, "/t50001")
 	require.Equal(t, "new", *replacement.RequestID)
@@ -225,11 +232,12 @@ func TestTimingBoundsPostgres(t *testing.T) {
 	require.Empty(t, replacement.Attempts)
 	require.True(t, replacement.HasError)
 	var raw string
-	require.NoError(t, db.QueryRow("SELECT row_to_json(t)::text FROM sources_request_timings t").Scan(&raw))
+	require.NoError(t, db.QueryRow("SELECT row_to_json(t)::text FROM sources_timing_samples t").Scan(&raw))
 	require.NotContains(t, raw, "PRIVATE")
 	require.NotContains(t, raw, "old-attempt")
 	require.NotContains(t, raw, "user_id")
 	require.NotContains(t, raw, "cost")
+	require.EqualValues(t, 1, h.metrics.evicted.Load())
 	_, err = db.Exec(`INSERT INTO sources_request_timings(created_at,api_key_id,request_id,stream,outcome,attempt_count)
         SELECT now()-interval '25 hours',1,'expired-'||i,true,'unknown',0 FROM generate_series(1,$1) i`, purgeBatch+1)
 	require.NoError(t, err)
@@ -240,7 +248,7 @@ func TestTimingBoundsPostgres(t *testing.T) {
 		require.Equal(t, expected, n)
 	}
 	var n int
-	require.NoError(t, db.QueryRow("SELECT count(*) FROM sources_request_timings").Scan(&n))
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM sources_timing_samples").Scan(&n))
 	require.Equal(t, 1, n)
 }
 

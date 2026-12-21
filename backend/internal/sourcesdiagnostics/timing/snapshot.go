@@ -41,6 +41,7 @@ type Snapshot struct {
 	FirstByteMs    *int64    `json:"first_byte_ms"`
 	UpstreamMs     *int64    `json:"upstream_ms"`
 	FirstTokenMs   *int64    `json:"first_token_ms"`
+	SemanticMs     *int64    `json:"semantic_ms"`
 	FirstVisibleMs *int64    `json:"first_visible_ms"`
 	ForwardMs      *int64    `json:"forward_ms"`
 	ResponseMs     *int64    `json:"response_ms"`
@@ -50,19 +51,30 @@ type Snapshot struct {
 }
 
 // Attempt.Index starts at one. If attempts overflow, the last slot tracks the latest one.
-// ConnectMs includes connection pool wait, FirstByteMs is measured from dispatch,
-// UpstreamMs ends on return from HTTP Do. FirstTokenMs follows the gateway's TTFT
-// mode. FirstVisibleMs measures from forward start to the first observed useful output.
+// ForwardStartMs, StartMs, DispatchMs, ConnectStartMs and FirstByteAtMs are
+// offsets from gateway ingress. StartMs uses the scheduled forward's start
+// for its first attempt and the upstream wrapper's start for any retry within
+// that forward. DispatchMs is observed at HTTP Do. ConnectStartMs comes from
+// GetConn, and ConnectMs includes connection pool wait through GotConn.
+// FirstByteMs and UpstreamMs retain their upstream wrapper origin. FirstTokenMs
+// keeps the gateway's TTFT mode and service-level origin. SemanticMs and
+// FirstVisibleMs use the scheduled forward's start, including on retries.
 type Attempt struct {
 	Index             int    `json:"index"`
 	AccountID         int64  `json:"account_id"`
 	UpstreamRequestID string `json:"upstream_request_id"`
 	StatusCode        int    `json:"status_code"`
 	Outcome           string `json:"outcome"`
+	ForwardStartMs    *int64 `json:"forward_start_ms"`
+	StartMs           *int64 `json:"start_ms"`
+	DispatchMs        *int64 `json:"dispatch_ms"`
+	ConnectStartMs    *int64 `json:"connect_start_ms"`
+	FirstByteAtMs     *int64 `json:"first_byte_at_ms"`
 	ConnectMs         *int64 `json:"connect_ms"`
 	FirstByteMs       *int64 `json:"first_byte_ms"`
 	UpstreamMs        *int64 `json:"upstream_ms"`
 	FirstTokenMs      *int64 `json:"first_token_ms"`
+	SemanticMs        *int64 `json:"semantic_ms"`
 	FirstVisibleMs    *int64 `json:"first_visible_ms"`
 	ForwardMs         *int64 `json:"forward_ms"`
 }

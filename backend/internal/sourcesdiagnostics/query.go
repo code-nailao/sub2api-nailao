@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ import (
 type record struct {
 	timing.Snapshot
 	ID             int64      `json:"id"`
+	Reason         string     `json:"reason"`
+	Slow           bool       `json:"slow"`
 	CreatedAt      time.Time  `json:"created_at"`
 	Model          string     `json:"model"`
 	InputTokens    *int64     `json:"input_tokens"`
@@ -59,13 +62,21 @@ var projection = map[string]string{
  model, status_code, upstream_status_code, error_type, error_phase, duration_ms AS total_ms,
  auth_latency_ms AS auth_ms, routing_latency_ms AS routing_ms, upstream_latency_ms AS upstream_ms,
  response_latency_ms AS response_ms, time_to_first_token_ms AS first_token_ms`,
-	trace: `id, created_at, started_at, api_key_id, account_id, request_id, client_request_id,
- usage_request_id, upstream_request_id, stream, status_code, outcome, zero_output, read_body_ms,
- auth_ms, routing_ms, connect_ms, first_byte_ms, upstream_ms, first_token_ms, first_visible_ms,
- forward_ms, response_ms, total_ms, attempt_count, attempts`,
+	trace: timingColumns + ", semantic_ms, reason, slow",
 }
 
-var tables = map[string]string{usage: "usage_logs", ops: "ops_error_logs", trace: "sources_request_timings"}
+const timingColumns = `id, created_at, started_at, api_key_id, account_id, request_id, client_request_id,
+ usage_request_id, upstream_request_id, stream, status_code, outcome, zero_output, read_body_ms,
+ auth_ms, routing_ms, connect_ms, first_byte_ms, upstream_ms, first_token_ms, first_visible_ms,
+ forward_ms, response_ms, total_ms, attempt_count, attempts`
+
+// The shared sequence and fixed projection span rolling upgrades without
+// assigning new meanings to historical TTFT values or changing the old ring.
+const timingHistory = `(SELECT ` + timingColumns + `, NULL::int AS semantic_ms, NULL::varchar(16) AS reason, false AS slow
+    FROM sources_request_timings WHERE created_at >= now()-interval '24 hours'
+    UNION ALL SELECT ` + timingColumns + `, semantic_ms, reason, slow FROM sources_timing_samples) AS observations`
+
+var tables = map[string]string{usage: "usage_logs", ops: "ops_error_logs", trace: timingHistory}
 
 const eventProjection = `, (
   SELECT json_agg(json_build_object(
@@ -78,10 +89,12 @@ const eventProjection = `, (
  ) AS events`
 
 type reader struct {
-	tx        *sql.Tx
-	f         filter
-	rows      map[string]*record
-	truncated bool
+	tx                  *sql.Tx
+	f                   filter
+	rows                map[string]*record
+	truncated           bool
+	incompleteExpansion bool
+	retention           int
 }
 
 func (r *record) key() string { return r.source[:1] + strconv.FormatInt(r.ID, 10) }
@@ -98,15 +111,22 @@ func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit
 	}
 	hours := r.f.hours
 	if src == trace {
-		hours = min(hours, retentionHours)
+		hours = min(hours, r.retention)
 	}
 	args := []any{hours, r.f.account, limit + 1}
 	if arg != nil {
 		args = append(args, arg)
 	}
+	order := "created_at DESC,id DESC"
+	if src == trace && arg != nil {
+		// On selective identifier lookups a time-ordered LIMIT can trick the
+		// planner into walking the entire ring for a miss. created_at is NOT
+		// NULL. A distinct ordering lets the GIN match run before the sort.
+		order = "created_at DESC NULLS LAST,id DESC"
+	}
 	where := ` FROM ` + tables[src] + ` WHERE created_at >= now() - $1 * interval '1 hour' AND created_at <= now()
  AND ($2::bigint=0 OR account_id=$2) AND (` + predicate + `)
- ORDER BY created_at DESC,id DESC LIMIT $3`
+ ORDER BY ` + order + ` LIMIT $3`
 	sqlText := "SELECT row_to_json(x) FROM (SELECT " + fields + where + ") x"
 	if nested != "" {
 		// No index on legacy nested JSON. Probe only recent candidates, in the
@@ -130,9 +150,14 @@ func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit
 	}()
 	for n := 0; rows.Next(); n++ {
 		if n == limit {
+			if !seed {
+				// The omitted row can be a duplicate in the same scope,
+				// even when the rows occupying the limit use other keys.
+				r.incompleteExpansion = true
+			}
 			// Normal paging needs only a look-ahead. Flag an incomplete
 			// search when an actual hard limit, not just the page, is reached.
-			if !seed || nested != "" || limit == maxCandidates || r.f.zero && r.f.errors {
+			if !seed || nested != "" || limit == maxCandidates {
 				r.truncated = true
 			}
 			break
@@ -160,6 +185,12 @@ const maxCandidates = 1000
 
 const timingLookup = "ARRAY[request_id,client_request_id,usage_request_id,upstream_request_id]::text[] && $4::text[]"
 
+// Correlating one usage page uses just the namespaced billing key, not a
+// union of all four ID namespaces. Keep this expression identical to the
+// sample billing-key index and the priority in billingID.
+const billingLookup = `COALESCE(NULLIF(usage_request_id::text,''), 'client:'||NULLIF(client_request_id::text,''),
+    'local:'||NULLIF(request_id::text,''))=ANY($4::text[])`
+
 const errorPredicate = `(outcome IN ('failed','canceled','incomplete') OR status_code >= 400 OR attempt_count > 1)`
 
 func (r *reader) seeds(ctx context.Context) error {
@@ -167,11 +198,7 @@ func (r *reader) seeds(ctx context.Context) error {
 	if f.detail != "" {
 		id, _ := strconv.ParseInt(f.detail[1:], 10, 64)
 		src := map[byte]string{'t': trace, 'u': usage, 'e': ops}[f.detail[0]]
-		pred := "id=$4"
-		if src == trace {
-			pred = "slot=($4::bigint % 50000)::int AND id=$4"
-		}
-		return r.scan(ctx, src, pred, id, 1, true, "")
+		return r.scan(ctx, src, "id=$4", id, 1, true, "")
 	}
 	limit := min(maxCandidates, max(32, f.page*f.size+1))
 	search := f.request
@@ -185,15 +212,19 @@ func (r *reader) seeds(ctx context.Context) error {
 			}
 			continue
 		}
-		if f.zero && src != trace || f.errors && src == usage {
+		if (f.zero || f.slow || f.sampled) && src != trace || f.errors && src == usage {
 			continue
 		}
 		pred := "true"
 		if src == trace {
 			if f.zero {
-				pred = "zero_output"
-			} else if f.errors {
-				pred = errorPredicate
+				pred += " AND zero_output"
+			}
+			if f.slow {
+				pred += " AND slow"
+			}
+			if f.errors {
+				pred += " AND " + errorPredicate
 			}
 		}
 		if err := r.scan(ctx, src, pred, nil, limit, true, ""); err != nil {
@@ -205,17 +236,27 @@ func (r *reader) seeds(ctx context.Context) error {
 
 func (r *reader) search(ctx context.Context, src, search string, limit int) error {
 	if r.f.upstream == "" {
-		// An explicit namespace must not match a different one. The raw
-		// client/local ID can still resolve a historical usage key.
-		ids := []string{search}
-		if strings.HasPrefix(search, "client:") || strings.HasPrefix(search, "local:") {
-			_, v, _ := strings.Cut(search, ":")
-			if v != "" {
-				ids = append(ids, v)
+		// Namespaced billing IDs are exact. A client ID is not a local
+		// request ID or an upstream ID, even when the strings coincide.
+		// Avoid probing unrelated event JSON (and falsely reporting a
+		// truncated search) for a direct link from the usage page.
+		ns, raw, ok := strings.Cut(search, ":")
+		if ok && (ns == "client" || ns == "local") && raw != "" {
+			column := "client_request_id"
+			if ns == "local" {
+				column = "request_id"
 			}
-		} else {
-			ids = append(ids, "client:"+search, "local:"+search)
+			switch src {
+			case usage:
+				return r.scan(ctx, src, "request_id=$4", search, limit, true, "")
+			case ops:
+				return r.scan(ctx, src, column+"=$4", raw, limit, true, "")
+			case trace:
+				pred := timingLookup + " AND (usage_request_id=($4::text[])[1] OR " + column + "=($4::text[])[2])"
+				return r.scan(ctx, src, pred, pq.Array([]string{search, raw}), limit, true, "")
+			}
 		}
+		ids := []string{search, "client:" + search, "local:" + search}
 		pred := "request_id=ANY($4::text[])"
 		switch src {
 		case trace:
@@ -270,15 +311,12 @@ func (r *reader) expand(ctx context.Context) error {
 		if rec.source != usage {
 			billing = append(billing, id)
 		}
-		if rec.source != trace || r.f.detail != "" {
-			timings = append(timings, id)
-		}
+		// Also probe timing seeds for duplicate billing keys before
+		// attaching costs, including on sampled-only lists.
+		timings = append(timings, id)
 		ns, raw, _ := strings.Cut(id, ":")
 		if raw == "" || (ns != "client" && ns != "local") {
 			continue
-		}
-		if rec.source != trace || r.f.detail != "" {
-			timings = append(timings, raw)
 		}
 		if rec.source != ops {
 			if ns == "client" {
@@ -292,7 +330,7 @@ func (r *reader) expand(ctx context.Context) error {
 		src, pred string
 		ids       []string
 	}{
-		{trace, timingLookup, timings},
+		{trace, billingLookup, timings},
 		{usage, "request_id=ANY($4::text[])", billing},
 		{ops, "client_request_id=ANY($4::text[])", clients},
 		{ops, "request_id=ANY($4::text[])", locals},
@@ -300,8 +338,10 @@ func (r *reader) expand(ctx context.Context) error {
 		if len(query.ids) == 0 {
 			continue
 		}
-		limit := min(maxCandidates, len(query.ids)+16)
-		if err := r.scan(ctx, query.src, query.pred, pq.Array(query.ids), limit, false, ""); err != nil {
+		slices.Sort(query.ids)
+		ids := slices.Compact(query.ids)
+		limit := min(maxCandidates, len(ids)+16)
+		if err := r.scan(ctx, query.src, query.pred, pq.Array(ids), limit, false, ""); err != nil {
 			return err
 		}
 	}
@@ -314,7 +354,10 @@ func (h *Handler) read(ctx context.Context, f filter) (any, error) {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	r := reader{tx: tx, f: f, rows: make(map[string]*record)}
+	r := reader{tx: tx, f: f, rows: make(map[string]*record), retention: 24}
+	if p := h.config.Load(); p != nil {
+		r.retention = p.RetentionHours
+	}
 	if err = r.seeds(ctx); err != nil {
 		return nil, err
 	}
