@@ -10,15 +10,16 @@ The authenticated gateway exposes both `/v1` paths and their existing no-prefix 
 POST /v1/images/generations/async
 POST /v1/images/edits/async
 GET  /v1/images/tasks/{task_id}
+POST /v1/images/tasks/{task_id}/recover
 ```
 
-The aliases are `/images/generations/async`, `/images/edits/async`, and `/images/tasks/{task_id}`.
+The aliases are `/images/generations/async`, `/images/edits/async`, `/images/tasks/{task_id}`, and `/images/tasks/{task_id}/recover`.
 
 Only OpenAI and Grok groups are supported. Requests use the same JSON or multipart payload as the corresponding synchronous endpoint. Streaming image requests are rejected because a polled task returns one final JSON result.
 
 ## Enabling the feature (object storage)
 
-Asynchronous image tasks are **disabled by default** and gated on object storage. When the switch is off — or the S3 credentials are incomplete — the async endpoints return `404` and never create a task or write to Redis. This is deliberate: without offloading, large `b64_json` results (several MB each, e.g. `gpt-image-1`) would accumulate in Redis and exhaust its memory.
+Asynchronous image tasks are **disabled by default** and gated on object storage. When the switch is off — or the S3 credentials are incomplete — new submissions return `404` and never create a task or write to Redis. This is deliberate: without offloading, large `b64_json` results (several MB each, e.g. `gpt-image-1`) would accumulate in Redis and exhaust its memory.
 
 ### From the admin UI (recommended)
 
@@ -165,6 +166,18 @@ For URL responses, `image_url` mirrors the first `data[].url` for simple clients
 }
 ```
 
-All submit and poll responses include `Cache-Control: no-store`, preventing a CDN from caching the `processing` state. Tasks and results expire 24 hours after their latest state update. A task executes for at most 30 minutes.
+## Recover an existing delivery
+
+A successful upstream generation can be followed by an interrupted storage operation. Inspect `requires_review` before treating `processing` as a signal to poll again. Do **not** submit another generation. Polling never generates, uploads or retries an image. For new native tasks, `generation_completed: true` distinguishes a generated image from delivery. This field is not a billing receipt.
+
+| Status | Delivery status | What to do |
+| --- | --- | --- |
+| `processing` | `storing`, `verifying` or `publishing` | Poll the same task. |
+| `processing` with `requires_review: true` | `pending_verification` or `delivery_failed` | If `can_recover_delivery` is true, request recovery. Otherwise contact support. |
+| `completed` | `delivered` | Use the returned links. |
+
+Send an empty `POST` to the polling path with `/recover` appended, using the original key. Do not send a body or query string. A successful request returns the task view. If verification is inconclusive the task can still require review. Check the task state, not just HTTP 200. An active or ineligible task returns 409, a busy recovery returns 429, and unavailable original storage returns 503. No new generation or usage charge is submitted by this endpoint. It verifies existing objects and only fills proven gaps from a matching temporary encrypted copy. The copy can be unavailable or expire before the task; a recovered result includes the ordered URLs, not necessarily all original metadata.
+
+Submit, poll and recovery responses use `Cache-Control: no-store`. Native tasks use their initial 24-hour expiry during processing, including recovery. A committed terminal result starts a fresh retention period. Always use the returned `expires_at`.
 
 Task ownership is scoped to both user and API key. Unknown task IDs and IDs owned by another key both return `404`, avoiding task-existence disclosure. Polling remains available when the completed generation used the key's remaining balance; normal authentication, disabled-key, user, IP, and group checks still apply.

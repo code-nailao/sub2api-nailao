@@ -205,8 +205,37 @@ func (h *AsyncImageHandler) Get(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	if task.Status == service.ImageTaskStatusProcessing {
+	if task.Status == service.ImageTaskStatusProcessing && !task.RequiresReview {
 		c.Header("Retry-After", "3")
+	}
+	c.JSON(http.StatusOK, task)
+}
+
+// RecoverDelivery has no request body, model selection or gateway call. In
+// particular, a caller cannot provide replacement bytes, a URL or an object key.
+func (h *AsyncImageHandler) RecoverDelivery(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	key, ok := middleware2.GetAPIKeyFromContext(c)
+	if !ok || key == nil || key.UserID <= 0 || key.ID <= 0 {
+		imageTaskError(c, service.ErrImageTaskForbidden)
+		return
+	}
+	id := c.Param("task_id")
+	if !h.pollable() || !strings.HasPrefix(id, "imgtask_") || len(id) != len("imgtask_")+32 {
+		imageTaskError(c, service.ErrImageTaskNotFound)
+		return
+	}
+	if c.Request.ContentLength != 0 || len(c.Request.TransferEncoding) != 0 || c.Request.URL.RawQuery != "" {
+		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", "Delivery recovery accepts no parameters")
+		return
+	}
+	task, err := h.tasks.RecoverDelivery(c.Request.Context(), service.ImageTaskOwner{UserID: key.UserID, APIKeyID: key.ID}, id)
+	if err != nil {
+		if infraerrors.Code(err) == http.StatusTooManyRequests {
+			c.Header("Retry-After", "30")
+		}
+		imageTaskError(c, err)
+		return
 	}
 	c.JSON(http.StatusOK, task)
 }

@@ -30,6 +30,10 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### 原生图片交付恢复
+
+- `image_delivery_recovery` 把原生异步结果转存、待核验和发布与生成请求分开。沿用用户及密钥归属校验、Redis 条件写入和原生计费。对象存储只在原目标核验，异常副本受配额和时限保护，唯一后台分批清理。见[交付与恢复](GATEWAY-RELIABILITY.md#交付与恢复)。
+
 ### 发票交付与申请人信息
 
 - `invoice_delivery_workflow` 把财务交接、原件交付与更正轮次分开记录。原申请继续承担订单占用和开票费，重办不再走申请、驳回或退费路径。管理端与用户端按各自权限显示进度。复用已有站内消息与私有对象存储。
