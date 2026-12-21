@@ -81,7 +81,7 @@ func (s *Service) Save(id string, in SourceInput, adminID int64) (Source, error)
 	if in.Name == "" || len(in.Name) > 160 || in.AccountID < 0 {
 		return result, errors.New("invalid_name_or_user_id")
 	}
-	origin, err := CanonicalOrigin(in.Origin)
+	origin, err := canonicalBalanceOrigin(in.Origin)
 	if err != nil {
 		return result, err
 	}

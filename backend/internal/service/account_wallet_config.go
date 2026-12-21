@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -23,7 +24,7 @@ const AccountWalletConfigExtraKey = "sources_wallet_query"
 
 var (
 	ErrWalletConfigChanged = infraerrors.New(http.StatusConflict, "wallet_config_changed", "Account or balance configuration changed; reload and test again")
-	ErrWalletURLInvalid    = infraerrors.BadRequest("wallet_url_invalid", "Use a public HTTPS site root or /v1 URL")
+	ErrWalletURLInvalid    = infraerrors.BadRequest("wallet_url_invalid", "Use HTTPS or an HTTP public IP, with an optional port and /v1 suffix")
 	ErrWalletNotVerified   = infraerrors.BadRequest("wallet_not_verified", "Test this balance address again before saving")
 	ErrWalletUnsupported   = infraerrors.BadRequest("wallet_unsupported", "This account does not support API-key wallet queries")
 )
@@ -64,6 +65,27 @@ func accountWalletCustomURL(a *Account) string {
 	return value
 }
 
+// DNS names still require HTTPS. A literal IP must be public before we can
+// send a wallet credential over explicitly selected HTTP.
+func publicWalletIP(ip netip.Addr) bool {
+	if ip.Zone() != "" || ip.Is4In6() || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
+		return false
+	}
+	for _, block := range []string{
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
+		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+		"2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20",
+	} {
+		if netip.MustParsePrefix(block).Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
 // NormalizeAccountWalletURL deliberately accepts only the fixed Sub wallet contract.
 // Network-time DNS checks are enforced by WithHTTPUpstreamPublicHostsOnly as well.
 func NormalizeAccountWalletURL(raw string) (string, error) {
@@ -83,6 +105,17 @@ func NormalizeAccountWalletURL(raw string) (string, error) {
 		return "", ErrWalletURLInvalid
 	}
 	u.Path = ""
+	if u.Scheme == "http" {
+		authority := u.Host
+		if u.Port() == "" {
+			authority += ":80"
+		}
+		target, err := netip.ParseAddrPort(authority)
+		if err != nil || target.Port() == 0 || !publicWalletIP(target.Addr()) {
+			return "", ErrWalletURLInvalid
+		}
+		return "http://" + strings.TrimSuffix(target.String(), ":80"), nil
+	}
 	if u.Port() == "443" {
 		u.Host = strings.TrimSuffix(u.Host, ":443")
 	}
