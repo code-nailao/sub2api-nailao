@@ -1,5 +1,5 @@
-// Package sourcesdiagnostics provides a read-only administrator view of recent
-// gateway observations, usage and operational errors.
+// Package sourcesdiagnostics manages short-lived gateway observations for administrators.
+// Usage and operational errors are read-only sources.
 package sourcesdiagnostics
 
 import (
@@ -29,6 +29,7 @@ type filter struct {
 	account           int64
 	request, upstream string
 	zero, errors      bool
+	sampled, slow     bool
 	detail            string
 }
 
@@ -75,14 +76,20 @@ func parseFilter(raw, detail string) (filter, bool) {
 			case "hours":
 				f.hours = n
 			}
-		case "zero_output", "errors_only":
+		case "zero_output", "errors_only", "sampled_only", "slow_only":
 			if v[0] != "true" && v[0] != "false" {
 				return f, false
 			}
-			if k == "zero_output" {
-				f.zero = v[0] == "true"
-			} else {
-				f.errors = v[0] == "true"
+			enabled := v[0] == "true"
+			switch k {
+			case "zero_output":
+				f.zero = enabled
+			case "errors_only":
+				f.errors = enabled
+			case "sampled_only":
+				f.sampled = enabled
+			case "slow_only":
+				f.slow = enabled
 			}
 		default:
 			return f, false
@@ -109,10 +116,20 @@ func (h *Handler) Register(group *gin.RouterGroup) {
 		return
 	}
 	group.GET("/connections", h.handle)
+	group.GET("/connections/collection", h.settings)
+	group.PUT("/connections/collection", h.settings)
 	group.GET("/connections/:id", h.handle)
 }
 
 func (h *Handler) handle(c *gin.Context) {
+	h.serve(c, false)
+}
+
+func (h *Handler) settings(c *gin.Context) {
+	h.serve(c, true)
+}
+
+func (h *Handler) serve(c *gin.Context, settings bool) {
 	c.Header("Cache-Control", "no-store")
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok || subject.UserID <= 0 {
@@ -124,6 +141,11 @@ func (h *Handler) handle(c *gin.Context) {
 		return
 	}
 	f, ok := parseFilter(c.Request.URL.RawQuery, c.Param("id"))
+	if settings && ok {
+		q := c.Request.URL.Query()
+		q.Del("timezone")
+		ok = len(q) == 0
+	}
 	if !ok {
 		response.ErrorWithDetails(c, http.StatusBadRequest, "Invalid diagnostic filters", "DIAGNOSTICS_INVALID_FILTER", nil)
 		return
@@ -134,6 +156,10 @@ func (h *Handler) handle(c *gin.Context) {
 		if h.db != nil {
 			ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 			defer cancel()
+			if settings {
+				h.collection(c, ctx)
+				return
+			}
 			result, err := h.read(ctx, f)
 			if err == nil {
 				response.Success(c, result)
@@ -146,5 +172,9 @@ func (h *Handler) handle(c *gin.Context) {
 		}
 	default:
 	}
+	unavailable(c)
+}
+
+func unavailable(c *gin.Context) {
 	response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Request diagnostics unavailable", "DIAGNOSTICS_UNAVAILABLE", nil)
 }

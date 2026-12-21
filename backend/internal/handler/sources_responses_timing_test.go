@@ -108,11 +108,21 @@ func TestSourcesResponsesTimingGateway(t *testing.T) {
 			require.Equal(t, "attempt-a", s.Attempts[0].UpstreamRequestID)
 			require.Equal(t, 529, s.Attempts[0].StatusCode)
 			require.Equal(t, timing.Failed, s.Attempts[0].Outcome)
-			require.Nil(t, s.Attempts[0].FirstVisibleMs)
-			require.Equal(t, s.AccountID, s.Attempts[1].AccountID)
+			a, b := s.Attempts[0], s.Attempts[1]
+			require.Nil(t, a.SemanticMs)
+			require.Nil(t, a.FirstVisibleMs)
+			require.Equal(t, s.AccountID, b.AccountID)
+			require.Equal(t, b.SemanticMs, s.SemanticMs)
+			require.GreaterOrEqual(t, *b.ForwardStartMs, *a.FirstByteAtMs)
+			for _, attempt := range s.Attempts {
+				require.Equal(t, attempt.ForwardStartMs, attempt.StartMs)
+				require.GreaterOrEqual(t, *attempt.DispatchMs, *attempt.StartMs)
+				require.GreaterOrEqual(t, *attempt.ConnectStartMs, *attempt.DispatchMs)
+				require.GreaterOrEqual(t, *attempt.FirstByteAtMs, *attempt.ConnectStartMs)
+			}
 			require.NotNil(t, s.ReadBodyMs)
 			require.GreaterOrEqual(t, *s.ReadBodyMs, int64(8))
-			for label, ms := range map[string]*int64{"auth": s.AuthMs, "routing": s.RoutingMs, "connect": s.ConnectMs, "first_byte": s.FirstByteMs, "upstream": s.UpstreamMs, "first_token": s.FirstTokenMs, "visible": s.FirstVisibleMs, "forward": s.ForwardMs, "response": s.ResponseMs, "total": s.TotalMs} {
+			for label, ms := range map[string]*int64{"auth": s.AuthMs, "routing": s.RoutingMs, "connect": s.ConnectMs, "first_byte": s.FirstByteMs, "upstream": s.UpstreamMs, "first_token": s.FirstTokenMs, "semantic": s.SemanticMs, "visible": s.FirstVisibleMs, "forward": s.ForwardMs, "response": s.ResponseMs, "total": s.TotalMs} {
 				require.NotNil(t, ms, label)
 				require.GreaterOrEqual(t, *ms, int64(0), label)
 			}
@@ -147,6 +157,7 @@ func TestSourcesResponsesTimingAdmission(t *testing.T) {
 		require.NotNil(t, s.ReadBodyMs)
 		require.Nil(t, s.RoutingMs)
 		require.Zero(t, s.AttemptCount)
+		require.Nil(t, s.SemanticMs)
 		require.Nil(t, s.ZeroOutput)
 		require.Equal(t, timing.Failed, s.Outcome)
 	}

@@ -42,7 +42,7 @@ func request(g http.Handler, method, url string) *httptest.ResponseRecorder {
 
 func TestAdminReads(t *testing.T) {
 	h := New(nil)
-	for _, suffix := range []string{"", "/t1"} {
+	for _, suffix := range []string{"", "/t1", "/collection"} {
 		for _, tt := range []struct {
 			role string
 			code int
@@ -52,6 +52,9 @@ func TestAdminReads(t *testing.T) {
 			require.Equal(t, tt.code, w.Code)
 			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 			require.Equal(t, 404, request(g, "POST", path+suffix).Code)
+			if suffix == "/collection" {
+				require.Equal(t, tt.code, request(g, "PUT", path+suffix).Code)
+			}
 			require.Equal(t, 404, request(g, "GET", "/api/v1/connections"+suffix).Code)
 		}
 	}
@@ -61,7 +64,7 @@ func TestFilterValidation(t *testing.T) {
 	g := router(New(nil), domain.RoleAdmin)
 	for _, s := range []string{"/0", "/e0", "/z1", "/u-1", "/t01", "/t9223372036854775808", "/t1?hours=1",
 		"?page=0", "?page=21", "?page_size=51", "?page_size=-1", "?hours=169", "?hours=0", "?account_id=0",
-		"?account_id=1&account_id=2", "?account_id=oops", "?zero_output=1", "?errors_only=off",
+		"?account_id=1&account_id=2", "?account_id=oops", "?slow_only=1", "?sampled_only=on", "?zero_output=1", "?errors_only=off",
 		"?request_id=", "?request_id=client:sk-PRIVATE", "?request_id=abc%0Axyz", "?request_id=" + strings.Repeat("a", 129),
 		"?upstream_request_id=bad%40id", "?request_id=a&upstream_request_id=b", "?request_id=%", "?user_id=1"} {
 		w := request(g, "GET", path+s)
@@ -83,6 +86,7 @@ func TestDatabaseErrorsArePrivate(t *testing.T) {
 		mock.ExpectClose()
 		require.NoError(t, db.Close())
 	})
+	mock.ExpectQuery("SELECT version").WillReturnError(sql.ErrNoRows)
 	h := New(db)
 	defer h.Stop()
 	mock.ExpectBegin()
@@ -105,21 +109,26 @@ func TestBoundedQueueAndShutdown(t *testing.T) {
 		mock.ExpectClose()
 		require.NoError(t, db.Close())
 	})
-	h := &Handler{db: db, queue: make(chan timing.Snapshot, 1)}
+	h := &Handler{db: db, queue: make(chan sample, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
+	h.publish(testPolicy())
 	h.cancel = cancel
 	h.unregister = timing.Register(h.enqueue)
 	ctx, rec := timing.Start(ctx)
 	require.NotNil(t, rec)
 	rec.Finish(ctx, timing.Final{APIKeyID: 1, StatusCode: 200})
-	h.offer(timing.Snapshot{APIKeyID: 1})
-	require.Equal(t, uint64(1), h.dropped.Load())
+	h.offer(sample{Snapshot: timing.Snapshot{APIKeyID: 1}})
+	require.Equal(t, int64(1), h.metrics.queueDropped.Load())
 	require.Len(t, h.queue, 1)
-	mock.ExpectExec("INSERT INTO sources_request_timings").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT lanes").WillReturnRows(sqlmock.NewRows([]string{"lanes", "now", "retention_hours", "capacity"}).AddRow("{}", time.Now(), 24, 500000))
+	mock.ExpectQuery("WITH incoming").WillReturnRows(sqlmock.NewRows([]string{"replaced"}).AddRow(0))
+	mock.ExpectCommit()
+	mock.ExpectExec("WITH stale").WithArgs(0, 0, 1, 0, 1, 0, 0).WillReturnResult(sqlmock.NewResult(1, 1))
 	h.workers.Go(h.writeLoop)
 	h.Stop()
 	h.Stop()
-	h.offer(timing.Snapshot{APIKeyID: 1})
+	h.offer(sample{Snapshot: timing.Snapshot{APIKeyID: 1}})
 	_, after := timing.Start(context.Background())
 	require.Nil(t, after)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -127,12 +136,12 @@ func TestBoundedQueueAndShutdown(t *testing.T) {
 
 func TestConcurrentStop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &Handler{queue: make(chan timing.Snapshot, queueSize), cancel: cancel, unregister: func() {}}
+	h := &Handler{queue: make(chan sample, queueSize), cancel: cancel, unregister: func() {}}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
 			for range 512 {
-				h.offer(timing.Snapshot{APIKeyID: 1})
+				h.offer(sample{Snapshot: timing.Snapshot{APIKeyID: 1}})
 			}
 		})
 	}
@@ -140,7 +149,7 @@ func TestConcurrentStop(t *testing.T) {
 	wg.Go(h.Stop)
 	wg.Wait()
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
-	require.Equal(t, 4096, len(h.queue)+int(h.dropped.Load()))
+	require.Equal(t, 4096, len(h.queue)+int(h.metrics.queueDropped.Load()))
 }
 
 func TestCorrelationScope(t *testing.T) {
@@ -176,6 +185,7 @@ func TestQueryTimeout(t *testing.T) {
 	require.NoError(t, err)
 	// Context expiry can let the driver roll the transaction back on a separate goroutine.
 	defer func() { _ = db.Close() }()
+	mock.ExpectQuery("SELECT version").WillReturnError(sql.ErrNoRows)
 	h := New(db)
 	defer h.Stop()
 	mock.ExpectBegin()
@@ -185,70 +195,4 @@ func TestQueryTimeout(t *testing.T) {
 	_, err = h.read(ctx, filter{hours: 1, page: 1, size: 1})
 	require.Error(t, err)
 	require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
-}
-
-func TestSamplingBudgets(t *testing.T) {
-	var b sampler
-	epoch := time.Unix(1000, 0)
-	admit := func(s timing.Snapshot, now time.Time) int {
-		n := 0
-		for range 10000 {
-			if b.allow(&s, now) {
-				n++
-			}
-		}
-		return n
-	}
-	normal := timing.Snapshot{Outcome: timing.Completed, StatusCode: 200}
-	retry := timing.Snapshot{Outcome: timing.Completed, StatusCode: 200, AttemptCount: 2}
-	empty := timing.Snapshot{Outcome: timing.Completed, StatusCode: 200, ZeroOutput: new(true)}
-	// Independent budgets leave space even when ordinary traffic and errors spike.
-	require.Equal(t, 6, admit(normal, epoch))
-	require.Equal(t, 12, admit(retry, epoch))
-	require.Equal(t, 12, admit(empty, epoch))
-	require.Equal(t, 0, admit(normal, epoch.Add(5*time.Second)))
-	require.Equal(t, 1, admit(timing.Snapshot{StatusCode: 503}, epoch.Add(5*time.Second)))
-	require.Equal(t, 1, admit(empty, epoch.Add(5*time.Second)))
-	require.Equal(t, 1, admit(normal, epoch.Add(10*time.Second)))
-	require.Equal(t, 6, admit(normal, epoch.Add(time.Hour)))
-	for _, s := range []timing.Snapshot{{Outcome: timing.Canceled}, {Outcome: timing.Failed}, {Outcome: timing.Incomplete}} {
-		require.True(t, b.allow(&s, epoch.Add(time.Hour)))
-	}
-	var low sampler
-	for i := range 100 {
-		require.True(t, low.allow(&normal, epoch.Add(time.Duration(i)*10*time.Second)))
-	}
-}
-
-func TestSamplingUnderConcurrentLoad(t *testing.T) {
-	var b sampler
-	var wg sync.WaitGroup
-	now := time.Now()
-	accepted := make(chan struct{}, 64)
-	for range 16 {
-		wg.Go(func() {
-			s := timing.Snapshot{Outcome: timing.Completed, ZeroOutput: new(true)}
-			for range 1024 {
-				if b.allow(&s, now) {
-					select {
-					case accepted <- struct{}{}:
-					default:
-					}
-				}
-			}
-		})
-	}
-	wg.Wait()
-	require.Len(t, accepted, 12)
-}
-
-func BenchmarkSaturatedSampling(b *testing.B) {
-	h := &Handler{queue: make(chan timing.Snapshot, queueSize)}
-	s := timing.Snapshot{APIKeyID: 1, Outcome: timing.Completed, StatusCode: 200}
-	b.ReportAllocs()
-	b.RunParallel(func(pb *testing.PB) {
-		for pb.Next() {
-			h.enqueue(s)
-		}
-	})
 }

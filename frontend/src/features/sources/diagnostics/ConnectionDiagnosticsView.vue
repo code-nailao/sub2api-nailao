@@ -11,9 +11,11 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatDateTime } from '@/utils/format'
-import { listConnections, type ConnectionPage, type ConnectionQuery, type Outcome } from './api'
+import { listConnections, type ConnectionPage, type ConnectionQuery } from './api'
+import CollectionSettings from './CollectionSettings.vue'
 import ConnectionDetailDrawer from './ConnectionDetailDrawer.vue'
-import { actualCost, duration, outcomeClass, useDiagnosticText } from './messages'
+import DiagnosticId from './DiagnosticId.vue'
+import { actualCost, coverageLabel, duration, firstTiming, outcomeClass, totalTiming, useDiagnosticText } from './messages'
 import { diagnosticRequestId } from './requestId'
 
 const route = useRoute()
@@ -27,58 +29,73 @@ const periods = computed(() => [1, 6, 24, 72, 168].map(value => ({
 })))
 const options = [
   { key: 'upstream', name: 'upstream_request_id', label: 'upstreamOnly' },
+  { key: 'sampled', name: 'sampled_only', label: 'sampledOnly' },
+  { key: 'slow', name: 'slow_only', label: 'slowOnly' },
   { key: 'zero', name: 'zero_output', label: 'zeroSignal' },
   { key: 'errors', name: 'errors_only', label: 'errorSignal' }
 ] as const
 const columns = computed(() => [
   { key: 'request', label: diagText('request') },
   { key: 'model', label: diagText('modelAccount') },
-  { key: 'outcome', label: diagText('outcome') },
-  { key: 'signals', label: diagText('signals') },
   { key: 'latency', label: diagText('latency') },
-  { key: 'cost', label: diagText('cost') },
+  { key: 'coverage', label: diagText('timingCoverage') },
+  { key: 'outcome', label: diagText('outcome') },
+  { key: 'cost', label: diagText('cost'), class: 'diagnostic-cost' },
   { key: 'actions', label: t('common.actions') }
 ])
 
 function defaults(id = '') {
-  return { id, account: '', hours: id ? 168 : 24, upstream: false, zero: false, errors: false }
+  return { id, account: '', hours: id ? 168 : 24, upstream: false, zero: false, errors: false, sampled: false, slow: false }
 }
 const filters = ref(defaults())
+const accountId = computed(() => {
+  const value = filters.value.account.trim()
+  const id = Number(value)
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : undefined
+})
 const validation = ref('')
-// Pagination and refresh use the last submitted filters, never a partially edited form.
 const query = shallowRef<ConnectionQuery>()
-const result = shallowRef<ConnectionPage>()
+const displayed = shallowRef<{ query: ConnectionQuery; data: ConnectionPage }>()
+const result = computed(() => displayed.value?.data)
+const rows = computed(() => result.value?.items.map(row => ({
+  ...row,
+  coverageLabel: coverageLabel(row),
+  timings: [totalTiming(row), firstTiming(row)].filter(timing => timing != null),
+  cost: actualCost(row, true)
+})) ?? [])
 const selected = ref<string>()
+const settingsOpen = ref(false)
 const loading = ref(false)
 const failure = ref('')
 const table = ref<InstanceType<typeof DataTable>>()
 const resultsTop = ref<HTMLElement>()
-const page = computed(() => query.value?.page ?? 1)
+const page = computed(() => displayed.value?.query.page ?? query.value?.page ?? 1)
 const atLimit = computed(() => page.value >= 20)
+const changingResults = computed(() => loading.value && displayed.value?.query !== query.value)
 let request: AbortController | undefined
 
 async function load(params: ConnectionQuery, openUnique = false) {
   request?.abort()
   const current = new AbortController()
   request = current
-  selected.value = undefined
-  const refresh = params === query.value
-  const paginating = query.value && query.value.page !== params.page
-  if (!refresh) result.value = undefined
+  const refresh = params === displayed.value?.query
+  const paginating = displayed.value && displayed.value.query.page !== params.page
+  if (!refresh) selected.value = undefined
   query.value = params
   failure.value = ''
   loading.value = true
   try {
     const data = await listConnections(params, current.signal)
     if (current.signal.aborted) return
-    result.value = data
+    displayed.value = { query: params, data }
     if (openUnique && !data.truncated && !data.has_more && data.items.length === 1) {
       selected.value = data.items[0].id
     }
   } catch (error) {
     if (current.signal.aborted) return
     const badRequest = (error as { status?: number })?.status === 400
-    failure.value = result.value ? 'refreshFailed' : badRequest ? 'invalidQuery' : 'loadFailed'
+    if (!refresh) displayed.value = undefined
+    failure.value = refresh ? 'refreshFailed' : badRequest ? 'invalidQuery' : 'loadFailed'
   } finally {
     if (!current.signal.aborted) loading.value = false
   }
@@ -95,21 +112,22 @@ async function load(params: ConnectionQuery, openUnique = false) {
 function search() {
   const draft = filters.value
   const id = diagnosticRequestId(draft.id)
-  const account = draft.account.trim()
   if ((draft.id.trim() || draft.upstream) && !id) {
     validation.value = 'invalidId'
     return
   }
-  if (account && (!/^[1-9]\d*$/.test(account) || !Number.isSafeInteger(Number(account)))) {
+  if (draft.account.trim() && accountId.value == null) {
     validation.value = 'invalidAccount'
     return
   }
   validation.value = ''
   const params: ConnectionQuery = { page: 1, page_size: pageSize, hours: draft.hours }
   if (id) params[draft.upstream ? 'upstream_request_id' : 'request_id'] = id
-  if (account) params.account_id = Number(account)
+  if (accountId.value != null) params.account_id = accountId.value
   if (draft.zero) params.zero_output = true
   if (draft.errors) params.errors_only = true
+  if (draft.sampled) params.sampled_only = true
+  if (draft.slow) params.slow_only = true
   void load(params, !!id)
 }
 
@@ -133,7 +151,7 @@ watch(() => route.query.request_id, value => {
     request?.abort()
     selected.value = undefined
     query.value = undefined
-    result.value = undefined
+    displayed.value = undefined
     loading.value = false
     failure.value = ''
     validation.value = 'invalidId'
@@ -162,68 +180,101 @@ onBeforeUnmount(() => request?.abort())
   <AppLayout>
     <TablePageLayout class="diagnostics-page">
       <template #filters>
-        <h1 class="mb-3 text-lg font-semibold text-highlighted lg:hidden">{{ t('nav.requestDiagnostics') }}</h1>
         <form class="console-toolbar card space-y-3 p-4" autocomplete="off" @submit.prevent="submit()">
-          <div class="flex flex-wrap items-center gap-3">
-            <label class="relative min-w-0 basis-full sm:flex-1 sm:basis-48">
-              <Icon name="search" size="md" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden="true" />
-              <input v-model="filters.id" name="request_id" class="input pl-10" spellcheck="false"
-                :aria-label="diagText('idSearch')" :placeholder="diagText('idSearch')" :aria-invalid="validation === 'invalidId'" />
-            </label>
-            <input v-model="filters.account" name="account_id" inputmode="numeric" class="input min-w-24 flex-1 sm:min-w-28 sm:max-w-32"
-              :placeholder="diagText('account')" :aria-label="diagText('account')" :aria-invalid="validation === 'invalidAccount'" />
-            <Select v-model="filters.hours" :options="periods" :searchable="false" :aria-label="diagText('period')" class="w-36" />
-            <div class="flex w-full items-center gap-2 sm:w-auto">
-              <button type="submit" class="btn btn-primary flex-1 sm:flex-none">{{ diagText('search') }}</button>
-              <button type="button" class="btn btn-secondary flex-1 sm:flex-none" @click="submit(true)">{{ t('common.reset') }}</button>
-              <SourcesAdminRefreshButton v-if="query" class="min-w-9" :loading="loading" @refresh="refresh" />
+          <div class="grid min-w-0 gap-3 lg:flex lg:items-start">
+            <div class="flex items-center justify-between gap-3 lg:contents">
+              <h1 class="text-lg font-semibold text-highlighted lg:hidden">{{ t('nav.requestDiagnostics') }}</h1>
+              <button type="button" class="btn btn-secondary ml-auto shrink-0 lg:order-last" aria-haspopup="dialog" @click="settingsOpen = true">
+                <Icon name="cog" size="sm" aria-hidden="true" /> {{ diagText('collectionSettings') }}
+              </button>
+            </div>
+            <div class="flex min-w-0 flex-wrap items-center gap-2 lg:flex-1">
+              <label class="relative min-w-0 basis-full sm:flex-1 sm:basis-48">
+                <Icon name="search" size="md" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden="true" />
+                <input v-model="filters.id" name="request_id" class="input pl-10" spellcheck="false"
+                  :aria-label="diagText('idSearch')" :placeholder="diagText('idSearch')" :aria-invalid="validation === 'invalidId'" />
+              </label>
+              <input v-model="filters.account" name="account_id" inputmode="numeric" class="input min-w-24 flex-1 sm:min-w-28 sm:max-w-32"
+                :placeholder="diagText('account')" :aria-label="diagText('account')" :aria-invalid="validation === 'invalidAccount'" />
+              <Select v-model="filters.hours" :options="periods" :searchable="false" :aria-label="diagText('period')" class="w-36" />
+              <div class="flex w-full items-center gap-2 sm:w-auto">
+                <button type="submit" class="btn btn-primary flex-1 sm:flex-none">{{ diagText('search') }}</button>
+                <button type="button" class="btn btn-secondary flex-1 sm:flex-none" @click="submit(true)">{{ t('common.reset') }}</button>
+                <SourcesAdminRefreshButton v-if="query" class="min-w-9" :loading="loading" @refresh="refresh" />
+              </div>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-toned">
-            <label v-for="option in options" :key="option.key" class="inline-flex cursor-pointer items-center gap-2">
-              <input v-model="filters[option.key]" type="checkbox" :name="option.name" class="size-4 accent-primary" />
+            <label v-for="option in options" :key="option.key" class="inline-flex cursor-pointer items-center gap-2"
+              :title="option.key === 'slow' ? diagText('slowFilterNote') : undefined">
+              <input v-model="filters[option.key]" type="checkbox" :name="option.name" class="size-4 accent-primary"
+                :aria-describedby="option.key === 'slow' ? 'diagnostics-slow-filter' : undefined" />
               {{ diagText(option.label) }}
             </label>
+            <span id="diagnostics-slow-filter" class="sr-only">{{ diagText('slowFilterNote') }}</span>
           </div>
           <p v-if="validation" class="text-sm text-error" role="alert">{{ diagText(validation) }}</p>
-          <p class="text-xs leading-5 text-muted">{{ diagText('scope') }} {{ diagText('signalNote') }}</p>
+          <p class="text-xs leading-5 text-muted">
+            {{ diagText('scope') }}
+            <template v-if="result?.retention_hours">{{ diagText('retention', { n: result.retention_hours }) }}</template>
+            {{ diagText('sampleLimits') }}
+          </p>
         </form>
       </template>
 
       <template #table>
-        <div ref="resultsTop" class="scroll-mt-20" />
+        <div ref="resultsTop" class="scroll-mt-20" role="status">
+          <span v-if="loading && result" class="sr-only">{{ t('common.loading') }}</span>
+        </div>
         <SourcesAdminLoadError v-if="failure" :message="diagText(failure)" @retry="refresh" />
         <DataTable v-if="query && (!failure || result)" ref="table" row-key="id" :columns="columns"
-          :loading="loading && !result" :data="result?.items ?? []" :expandable-actions="false">
+          :loading="loading && !result" :data="rows" :expandable-actions="false">
           <template #cell-request="{ row }">
             <time class="block tabular-nums" :datetime="row.created_at">{{ formatDateTime(row.created_at, undefined, locale) }}</time>
-            <code class="mt-1 block max-w-40 truncate text-xs text-muted 2xl:max-w-56" :title="row.request_id">{{ row.request_id || '—' }}</code>
+            <div v-if="row.request_id" class="max-w-40 text-muted 2xl:max-w-56">
+              <DiagnosticId :value="row.request_id" :label="diagText('requestId')" truncate />
+            </div>
           </template>
           <template #cell-model="{ row }">
-            <span class="block max-w-32 truncate font-medium 2xl:max-w-48" :title="row.model">{{ row.model || '—' }}</span>
-            <span class="mt-1 block text-xs text-muted">{{ row.account_id == null ? '—' : '#' + row.account_id }}</span>
-          </template>
-          <template #cell-outcome="{ row }">
-            <span :class="['badge', outcomeClass[row.outcome as Outcome]]">{{ diagText('status.' + row.outcome) }}</span>
-            <span class="mt-1 block text-xs text-muted">HTTP {{ row.status_code ?? '—' }}</span>
-          </template>
-          <template #cell-signals="{ row }">
-            <div class="flex flex-col items-end gap-1 md:items-start">
-              <span v-if="row.has_error" class="badge badge-warning">{{ diagText('errorSignal') }}</span>
-              <span v-if="row.zero_output === true" class="badge badge-gray">{{ diagText('zeroSignal') }}</span>
-              <span v-if="!row.has_error && row.zero_output !== true" class="text-muted">—</span>
+            <div class="diagnostic-cell">
+              <span v-if="row.model" class="block max-w-32 truncate font-medium 2xl:max-w-48" :title="row.model">{{ row.model }}</span>
+              <span v-if="row.account_id != null" class="block text-xs text-muted">#{{ row.account_id }}</span>
             </div>
           </template>
           <template #cell-latency="{ row }">
-            <div class="tabular-nums">{{ duration(row.total_ms) }}</div>
-            <div class="mt-1 text-xs text-muted tabular-nums">{{ duration(row.first_token_ms) }}</div>
+            <dl class="diagnostic-cell space-y-1">
+              <div v-for="timing in row.timings" :key="timing.label" class="flex items-baseline justify-between gap-2.5 text-xs">
+                <dt class="text-muted">{{ diagText(timing.label) }}</dt>
+                <dd class="shrink-0 font-medium tabular-nums text-highlighted">{{ duration(timing.ms) }}</dd>
+              </div>
+            </dl>
+          </template>
+          <template #cell-coverage="{ row }">
+            <div class="diagnostic-cell space-y-1">
+              <span v-if="row.coverageLabel" :class="['badge', row.coverage === 'full' ? 'badge-primary' : 'badge-gray']">{{ diagText(row.coverageLabel) }}</span>
+              <span v-if="row.slow" class="block text-xs font-medium text-primary">{{ diagText('slowSignal') }}</span>
+            </div>
+          </template>
+          <template #cell-outcome="{ row }">
+            <div class="diagnostic-cell flex flex-col items-end gap-1 md:items-start">
+              <span v-if="row.outcome && row.outcome !== 'unknown'" :class="['badge', outcomeClass[row.outcome as keyof typeof outcomeClass]]">
+                {{ diagText('status.' + row.outcome) }}
+              </span>
+              <span v-if="row.status_code != null" class="text-xs text-muted">HTTP {{ row.status_code }}</span>
+              <span v-if="row.attempt_count > 1" class="text-xs font-medium text-default">{{ diagText('retryCount', { n: row.attempt_count }) }}</span>
+              <span v-else-if="row.sample_reason === 'retry'" class="text-xs font-medium text-default">{{ diagText('retrySignal') }}</span>
+              <span v-if="row.has_error" class="text-xs text-amber-700 dark:text-amber-300">{{ diagText('errorSignal') }}</span>
+              <span v-if="row.zero_output === true" class="text-xs text-muted">{{ diagText('zeroSignal') }}</span>
+            </div>
           </template>
           <template #cell-cost="{ row }">
-            <span class="tabular-nums">{{ actualCost(row) }}</span>
-            <span v-if="row.billing_type" class="mt-1 block text-xs text-muted">{{ diagText(row.billing_type) }}</span>
+            <div class="diagnostic-cell">
+              <span v-if="row.cost != null" :title="row.actual_cost" class="tabular-nums">{{ row.cost }}</span>
+              <span v-if="row.billing_type" class="block text-xs text-muted">{{ diagText(row.billing_type) }}</span>
+            </div>
           </template>
           <template #cell-actions="{ row }">
-            <button type="button" class="btn btn-secondary btn-sm min-h-10 w-full md:min-h-8 md:w-auto" @click="selected = row.id">
+            <button type="button" class="btn btn-ghost btn-sm min-h-10 w-full md:min-h-8 md:w-auto" :disabled="changingResults" @click="selected = row.id">
               {{ diagText('details') }} <Icon name="chevronRight" size="xs" aria-hidden="true" />
             </button>
           </template>
@@ -250,10 +301,18 @@ onBeforeUnmount(() => request?.abort())
       </template>
     </TablePageLayout>
     <ConnectionDetailDrawer :id="selected" @close="selected = undefined" />
+    <CollectionSettings :show="settingsOpen" :account-id="accountId" @close="settingsOpen = false" @saved="refresh" />
   </AppLayout>
 </template>
 
 <style scoped>
+.diagnostics-page :deep([data-field]:has(.diagnostic-cell:empty)) { display: none; }
+/* Keep the action column from covering part of a decimal amount when
+   the desktop table first replaces mobile cards. Full cost stays in details. */
+@media (min-width: 768px) and (max-width: 899px), (min-width: 1024px) and (max-width: 1179px) {
+  .diagnostics-page :deep(.diagnostic-cost) { display: none; }
+  .diagnostics-page :deep(th) { white-space: nowrap; }
+}
 @media (min-width: 768px) and (max-width: 1279px) {
   .diagnostics-page :deep(:is(th, td)) { padding-inline: 0.5rem; }
 }

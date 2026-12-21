@@ -1,6 +1,10 @@
 package service
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
+)
 
 func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 	s.pluginManager = manager
@@ -26,6 +30,7 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	if err := applyCodexRequestCompression(request, account); err != nil {
 		return nil, err
 	}
+	timing.MarkHTTPDispatch(request.Context())
 	response, err := s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
 	// Supplier-side identifiers of the request that carries a rejection-fee hold.
 	observeUpstreamRejectionResponse(request.Context(), response)

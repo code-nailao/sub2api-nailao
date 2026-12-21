@@ -4325,10 +4325,11 @@
     {
       "path": "backend/internal/service/openai_plugin_transport.go",
       "features": [
-        "grok_content_rejection_billing"
+        "grok_content_rejection_billing",
+        "request_diagnostics"
       ],
-      "sha256": "2c4f08126c43b33a8a3129c52500eea50b4fc6ea9f862334cf39cdc0b09a7166",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "sha256": "f8b1cbcc0283af05dbd88c92d07a3f09f96d9f37abb77ddf14de3952a14e0f52",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks the HTTP client dispatch boundary only when the diagnostics transport observer is present."
     },
     {
       "path": "backend/internal/service/openai_profit_control.go",
@@ -14297,10 +14298,11 @@
         "sources_notifications",
         "sources_tickets",
         "sources_official_status",
-        "console_history_access"
+        "console_history_access",
+        "request_diagnostics"
       ],
-      "sha256": "a7bef5748f86c582667b4ed12963362865ff5786ffb51b3ec20f7b484465c50a",
-      "reason": "Verify route mounting and console-only access for both roles. Confirm session restrictions for both notification and original file routes. Verify that ticket images require interactive console access on both route groups. Check official status console restrictions alongside existing support routes. Tests the following behavior. Wires session-only personal history and rebate reads separately from administrator diagnostics."
+      "sha256": "0f4c14fc1c845e1e8460e2f676d64876870e10b4c70e09d5f0d319337f36f076",
+      "reason": "Verify route mounting and console-only access for both roles. Confirm session restrictions for both notification and original file routes. Verify that ticket images require interactive console access on both route groups. Check official status console restrictions alongside existing support routes. Tests the following behavior. Wires session-only personal history and rebate reads separately from administrator diagnostics. Checks administrator session enforcement for diagnostic policy reads and writes."
     },
     {
       "path": "backend/internal/service/sources_invoice_refund.go",
@@ -16069,6 +16071,14 @@
       "reason": "Bounds short-lived timing samples by slot and indexes recent records and correlation identifiers."
     },
     {
+      "path": "backend/migrations/300_sources_timing_collection.sql",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "08e1bf28d47fbc103685b43017da7e09fbcbc9acdfc7d1d447bb531523b10749",
+      "reason": "Adds independent bounded sample slots, indexed scoped lookup, one versioned policy, shared admission cursors and hourly aggregate health without modifying the old ring."
+    },
+    {
       "path": "backend/internal/handler/endpoint.go",
       "features": [
         "request_diagnostics"
@@ -16089,104 +16099,168 @@
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "f30f6661914abb5821786fc06a01275af184a0f8c2e5efe5f7480e07bff48934",
-      "reason": "Tests the following behavior. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions."
+      "sha256": "66d421423ee56145c07e71108989715d3cef81edfa2b4a250d29f2dd1c0dd754",
+      "reason": "Checks observed ordering across failover and ensures admission failures do not invent output observations."
     },
     {
       "path": "backend/internal/service/sources_responses_timing.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "07155522e4cb25c2ca022bcadaf3dedc30d6069367f7bb36519f1f21a6e98b66",
-      "reason": "Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions."
+      "sha256": "a13305760f8e775f386ecc5bed328d1d7756533deee16dc79eb0476a5550c6e2",
+      "reason": "Observes semantic events independently of TTFT mode, uses the same clock for simultaneous milestones and separates pending tool items from useful output."
     },
     {
       "path": "backend/internal/service/sources_responses_timing_test.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "4dd993d5697fc659a1dac48a647ac7ccfcf24165516a096c061d34fd9c75065c",
-      "reason": "Tests the following behavior. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions."
+      "sha256": "d30a092e05a8f31d78bfc377569368d8ca7cef56af9a5d3f4b80ff02da8a07b8",
+      "reason": "Exercises actual HTTP connection waits, preamble and content events, both TTFT modes, buffered output, compact requests, tool progress and unchanged delivery decisions."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/recorder.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "fd0178e415bf4b9f958b3d84571ab6b82511e91c5e0167eabeb6d4216c728f94",
-      "reason": "Tracks bounded attempt metrics, visible output, explicit empty responses and cancellation without retaining payloads."
+      "sha256": "38399a1e06eecb753d7deff84edf915104becdcf9d0ad30724f3672a893f9257",
+      "reason": "Records semantic and effective output independently and keeps forward and individual attempt start offsets."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/recorder_test.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "1d10a5834e9f8f38dd3f15ccc1015fb3a49c975b1b5698edce7a5a350b9910ff",
-      "reason": "Tests the following behavior. Tracks bounded attempt metrics, visible output, explicit empty responses and cancellation without retaining payloads."
+      "sha256": "a7ae6d2f4c9d1c38776daca3a59b7f7387e9f9fed45c544fe3d4140672800086",
+      "reason": "Covers offset order, bounded retries and late transport callbacks without modifying completed snapshots."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/snapshot.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "b3d94fcdab4308c0b9454e749bf87bc551d089386f241e3a43b9c3ff14febe9a",
-      "reason": "Tracks bounded attempt metrics, visible output, explicit empty responses and cancellation without retaining payloads."
+      "sha256": "fdfe94bd3e45d06b9d9442990679bdda8906381dfb3d183e0ec6bbf1bf439b4f",
+      "reason": "Defines optional semantic timing and monotonic attempt offsets with explicit timing origins."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/transport.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "423a90bd42b5e034e044f388a3783cda5a715e06af3c1ca03f42d44a7281bfcd",
-      "reason": "Tracks bounded attempt metrics, visible output, explicit empty responses and cancellation without retaining payloads."
+      "sha256": "795c152a2d83167a45ab76809602698241b5b51f830889ab9038acab7330e542",
+      "reason": "Keeps connection and byte offsets and late callbacks isolated within each HTTP dispatch."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/handler.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "201df8f03e93f46f182fc9b445d9267678da13cf6a2e4feec5c03bd404dcdb3e",
-      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence."
+      "sha256": "1e211d67b8f560c5d9e29b0a469768a0b294b39e32a684d235b4a63f7200b035",
+      "reason": "Scopes collection policy reads and writes to administrators and validates gateway-only and slow-start filters."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/handler_test.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "bc9eb35532ed7ec8aa350f3fec3413e0517508e929e9e3b13cde8bbfaca56b06",
-      "reason": "Tests the following behavior. Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence. Checks result types and mock database teardown."
+      "sha256": "357ecd33baf2082e5a2d282d6087edca471a784d4fd8b27ce7b34263283ad4f9",
+      "reason": "Exercises settings permission checks, filter validation, bounded handoff, writer shutdown and health flush behavior."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/postgres_integration_test.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "abd4aa2e5baf565d25458b680db5da0f1686f2235a16795ce52d2c8f519e8499",
-      "reason": "Tests the following behavior. Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence."
+      "sha256": "dbafd0b3341142c4dfa4d2958e71fb094b228f88bc3a0f87a2e1c080247ab9c7",
+      "reason": "Checks the additive migration twice, nullable timelines, safe slot reuse, privacy and compatibility with the legacy writer."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/query.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "18130fef276ecc26b5bbfa6d57a777cb008b5c3b538434e1602010178b2dbc0e",
-      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence. Propagates row closure errors when a bounded read stops early."
+      "sha256": "74478f6a916b4b282eb8bfcf55d273234267c5e2439b7e58356c2e0714c76176",
+      "reason": "Combines legacy and partitioned timing history with indexed billing correlation, exact namespace matching and bounded signal filtering."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/store.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "c7d685f64e002509d512d8822a33384811ca40b96dda97cf23bea574ebe8038a",
-      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence."
+      "sha256": "c3b594d3311f5cc6c3511514d0688c30a4243de7baefe5325d3c300670fb7ce2",
+      "reason": "Drains a nonblocking queue into bounded transactional batches with shared admission, per-pool slot reuse and aggregate drop accounting."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/sampling_test.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "db842c00f82063555221128724340442f064ed22b7c5e5208fe21a675e7aa9b0",
+      "reason": "Exercises priority and focus isolation, concurrent bursts, slot wraparound, failure metrics and hot-path benchmarks."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/sampling.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "042ddcbd0f8f6b90441d87621052b4ca7aadd8b044e73914138e7f2ba7009206",
+      "reason": "Reserves independent capacity and admission rates for slow starts, errors, disconnects, retries, zero output, ordinary samples and temporary focus."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/retention.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "51cc4b5250d20b34a2c3ee27071088c8d683f0da9560f862e92c13e30fb35cd0",
+      "reason": "Lets only the background owner expire old samples and reduce excess capacity using bounded indexed batches under a consistent policy."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/intervals_test.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "7b67b75befbbc8527bbd56d604fae36b962eb512ecbacbf7abe0eb4ae56bd7af",
+      "reason": "Checks usage-only subtraction, inconsistent clocks, retry offsets and exact coverage of the gateway duration."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/intervals.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "f9374e396d9459869a53524bc62d5153fec515a10c278a9972d74294fe4e673c",
+      "reason": "Partitions only compatible observations into non-overlapping durations, without inferring a client receive time or missing HTTP result."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/health.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "ad4a9d7091cca4a4f8cc876a2068538acb25b07b287d3d7d06b7a9e28a6a1562",
+      "reason": "Refreshes policy across processes and merges only aggregate collection outcomes into bounded hourly buckets."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/collection_integration_test.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "3176abd411708adf478fb8268351dd0dd610a2e477fc21b56128f63353dbedd1",
+      "reason": "Verifies settings concurrency, multi-writer admission, hourly counters, indexed joins, legacy retention, combined filters and isolation under truncation in PostgreSQL."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/collection.go",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "26be73b63a7785287af328296ff6f07928cce9a1624720604c060004ba9e9779",
+      "reason": "Validates and persists revision-checked collection policy and optional account focus with server-side expiry."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/view.go",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "037bd2f98d04a0c8120c2ed2fc689b5c0c35c1e0edb3589b939819c924478eb6",
-      "reason": "Provides sampled asynchronous timing persistence, expiration and administrator-only correlation with sanitized usage and error evidence. Keeps the final attempt identifier separate from historical errors."
+      "sha256": "ca58d029685ab1b858a98db0d1ea187f21254ac4212221e4e3b9f7f6697dd91a",
+      "reason": "Identifies gateway and forwarding clocks, coverage, observed stages and sample reason, suppressing cross-source association on incomplete expansion."
     },
     {
       "path": "frontend/src/features/sources/billing/BillingView.vue",
@@ -16257,40 +16331,104 @@
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "0303be69ca7446dc608c6852a83c1f9cf5c6b0e111c125c81a152d7315142022",
-      "reason": "Shows scoped request lookups, nullable stage measurements, attempts, zero-output evidence, operations links and billing context."
+      "sha256": "78af961e5bc14cffbf1b8dcf8d688763cab13bd9b8c44a69901766ef8a7c726a",
+      "reason": "Combines duration and stage evidence in a single timing card and omits absent metadata, empty sections and repeated copy controls."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/ConnectionDiagnosticsView.vue",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "8edea23cff1ae77cea32af6d0cb80ad28836027e77e78000e90326c81b0469c1",
-      "reason": "Shows scoped request lookups, nullable stage measurements, attempts, zero-output evidence, operations links and billing context."
+      "sha256": "e41b62dc12cd9b268ea3efa6cf9259c44ea9e877dae8cd12c54a13f8fe74387e",
+      "reason": "Keeps the previous page stable while querying and displays coverage, slow filters and the collection settings entry."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/__tests__/ConnectionDiagnosticsView.spec.ts",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "e37f38b46ebe4c1684ad87a65d8712fab7e48be97fdff45caf0dae5d8c555291",
-      "reason": "Tests the following behavior. Shows scoped request lookups, nullable stage measurements, attempts, zero-output evidence, operations links and billing context."
+      "sha256": "0112d747e3d67ceb28fc5e3c439225c61835458ab81d994f4b03f9b81df3f195",
+      "reason": "Tests real and partial stage coverage, legacy fallback, usage-only clocks, keyboard copy, stable refresh and filter behavior."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/api.ts",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "c9cd45b0078d0655be2bdd63384a8ca6894fe6755e35d9b5ccf84965841dc908",
-      "reason": "Shows scoped request lookups, nullable stage measurements, attempts, zero-output evidence, operations links and billing context."
+      "sha256": "f3b707cad65d2cd78f41dac392dd431dd53df08301d781656d7838ed22818233",
+      "reason": "Types timing coverage, clock-specific durations, disjoint intervals, observed semantic time and sample filters."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/messages.ts",
       "features": [
         "request_diagnostics"
       ],
-      "sha256": "f588160936771c20f814236ac2094b5be00e907c8caa1b9cca79db8eec5dcc7b",
-      "reason": "Shows scoped request lookups, nullable stage measurements, attempts, zero-output evidence, operations links and billing context."
+      "sha256": "42b1353d43d7cf846857993d9b544f26298938fa72a55be153a7d2ba1c463366",
+      "reason": "Provides bilingual timing definitions, coverage and phase labels, with lossless millisecond display."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/__tests__/ConnectionTimingBreakdown.spec.ts",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "cae42d51aae2f6ee27e344571e62bf1d70da7b6bf70dd74ab76e38c5e5f03e16",
+      "reason": "Checks non-overlapping percentages, missing measurements, tooltip linkage, keyboard navigation, dismissal and language changes."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/DiagnosticId.vue",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "ddb25cbbce5a59a4c3285d6f5f800de92e20585ffb0b53da747d8808c6dc640e",
+      "reason": "Shares accessible identifier truncation and copy controls between the list and detail drawer."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/timingChart.ts",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "046de2a3c164a1701705b08af62b80b0951e6b7851c0e96dbd9ff6773be8af51",
+      "reason": "Maps overlapping raw measurements to the relevant timing interval without double counting percentages."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/ConnectionTimingBreakdown.vue",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "22f1e8bac0fdafd241b821adf68f57b70151e2409a14bc06dc0509b24c17c813",
+      "reason": "Links single-row duration bars and the overview to an animated chart-themed tooltip for pointer, touch and keyboard interaction."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/__tests__/CollectionSettings.spec.ts",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "c0f46fd614363ada9542a713785029e6b5caed14609aa5281b9c7bcdfa12a5c7",
+      "reason": "Covers focus prefill, validation, version conflicts, keyboard access, localization, stale loads and duplicate submissions."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/settingsMessages.ts",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "8b17fbef1550820c07f2df64f103e23a2faba32302c31251206ee0addf9bdf8e",
+      "reason": "Localizes collection limits, focus expiry, status counters and save conflicts."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/settingsApi.ts",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "26d10db4136ae6e2f8174bc0cb1e53ceb7cb49f1e368b58ba4901b4ad803c3fc",
+      "reason": "Separates policy reads, revisioned updates and explicit focus mutations from request queries."
+    },
+    {
+      "path": "frontend/src/features/sources/diagnostics/CollectionSettings.vue",
+      "features": [
+        "request_diagnostics"
+      ],
+      "sha256": "6bd052337c861c20e0b580c8749211b84a64ae8481e1d97aa959148b94f81f1a",
+      "reason": "Provides a lazy administrator dialog for bounded collection settings, temporary account focus and aggregate health, with stale-write handling."
     },
     {
       "path": "frontend/src/features/sources/diagnostics/requestId.ts",

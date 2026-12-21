@@ -63,7 +63,7 @@ const maxTimingFrameBytes = 256 << 10
 
 // Read the original terminal shape before the gateway normalizes missing output
 // into an empty array. Only boolean evidence and fixed outcome codes survive.
-func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, prewarm bool) {
+func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, prewarm bool, at time.Time) {
 	if r == nil {
 		return
 	}
@@ -104,12 +104,12 @@ func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, 
 	}
 	output := reply.Get("output")
 	if r.NeedsVisible() && reply.Get("output_text").Str != "" {
-		r.Visible()
+		r.VisibleAt(at)
 	}
 	if r.NeedsVisible() && output.IsArray() {
 		output.ForEach(func(_, item gjson.Result) bool {
-			if timingItemVisible(item) {
-				r.Visible()
+			if timingItemVisible(item, true) {
+				r.VisibleAt(at)
 				return false
 			}
 			return true
@@ -121,6 +121,9 @@ func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, 
 	}
 	if status != "completed" && (event == "json" || status != "") {
 		return
+	}
+	if event != "json" && root.IsObject() {
+		r.SemanticAt(at)
 	}
 	if !r.NeedsVisible() || prewarm {
 		r.Terminal(timing.Completed, false)
@@ -136,41 +139,77 @@ func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, 
 	r.Terminal(timing.Completed, empty)
 }
 
-func timingItemVisible(item gjson.Result) bool {
+func timingItemVisible(item gjson.Result, final bool) bool {
 	kind := item.Get("type").String()
-	if kind == "message" {
+	switch kind {
+	case "message":
 		return openAIResponsesMessageItemHasVisibleText(item)
+	case "function_call", "custom_tool_call":
+		// A final named no-argument call can be acted on, but an added
+		// skeleton is only semantic progress, not usable output.
+		status := item.Get("status").Str
+		if final && item.Get("name").Str != "" && (status == "" || status == "completed") {
+			return true
+		}
+	case "compaction", "compaction_summary":
+		if item.Get("encrypted_content").Str != "" {
+			return true
+		}
 	}
-	return strings.HasSuffix(kind, "_call") || openAIStreamItemHasVisibleOutput(item)
+	return openAIStreamItemHasVisibleOutput(item)
 }
 
 func observeResponsesEvent(r *timing.Recorder, event string, data []byte, visible bool, prewarm bool) {
 	if r == nil {
 		return
 	}
-	if visible && r.NeedsVisible() {
-		r.Visible()
-	}
-	if openAIStreamEventTypeIsTerminal(event) {
-		observeResponsesTerminal(r, event, data, prewarm)
+	terminal := openAIStreamEventTypeIsTerminal(event)
+	if !terminal && ((!r.NeedsSemantic() && !r.NeedsVisible()) || openAIStreamEventIsMetadata(event)) {
 		return
 	}
-	if !r.NeedsVisible() || openAIStreamEventIsMetadata(event) {
+	at := time.Now()
+	if visible {
+		r.VisibleAt(at)
+	}
+	if terminal {
+		observeResponsesTerminal(r, event, data, prewarm, at)
 		return
 	}
+	needsVisible := r.NeedsVisible()
 	if len(data) > maxTimingFrameBytes {
+		if needsVisible {
+			r.MissingOutputEvidence()
+		}
+		return
+	}
+
+	semantic := r.NeedsSemantic() && strings.HasPrefix(event, "response.")
+	itemEvent := needsVisible && (event == "response.output_item.added" || event == "response.output_item.done")
+	refusalEvent := needsVisible && event == "response.refusal.done"
+	if !semantic && !itemEvent && !refusalEvent {
+		return
+	}
+	payload := strings.TrimSpace(openAIWSPayloadStringView(data))
+	if payload == "" || payload == "[DONE]" {
+		return
+	}
+	if !strings.HasPrefix(payload, "{") || !gjson.Valid(payload) {
 		r.MissingOutputEvidence()
 		return
 	}
-	switch event {
-	case "response.output_item.added", "response.output_item.done":
-		if timingItemVisible(parseRawJSONView(data).Get("item")) {
-			r.Visible()
+	if semantic {
+		r.SemanticAt(at)
+	}
+	if itemEvent {
+		item := gjson.Get(payload, "item")
+		if timingItemVisible(item, event == "response.output_item.done") {
+			r.VisibleAt(at)
+		} else if strings.HasSuffix(item.Get("type").Str, "_call") {
+			// An incomplete tool observation is not proof of an empty turn.
+			r.MissingOutputEvidence()
 		}
-	case "response.refusal.done":
-		if parseRawJSONView(data).Get("refusal").Str != "" {
-			r.Visible()
-		}
+	} else if refusalEvent && gjson.Get(payload, "refusal").Str != "" {
+		r.VisibleAt(at)
 	}
 }
 
@@ -201,7 +240,7 @@ func observeBufferedResponses(ctx context.Context, observer *upstreamResponseMod
 	} else {
 		observer.ObserveOpenAI(body, strings.TrimSpace(gjson.GetBytes(body, "type").String()))
 		if r != nil {
-			observeResponsesTerminal(r, "json", body, openAICachePrewarm(ctx))
+			observeResponsesTerminal(r, "json", body, openAICachePrewarm(ctx), time.Now())
 		}
 	}
 }
