@@ -359,6 +359,10 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	if platform == service.PlatformGemini {
 		fs := NewFailoverState(h.maxAccountSwitchesGemini, hasBoundSession)
 		fs.SetBoundAccountID(sessionBoundAccountID)
+		stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)
+		defer func() {
+			stickyGuard.RollbackIfUnserved(c.Request.Context(), reqLog)
+		}()
 
 		// 单账号分组首次 503 就不设模型限流标记，避免设 29s 限流导致后续请求连续快速失败；
 		// 是否单账号分组在 antigravity 账号遇到 503 或模型限流预检查时才判定。
@@ -417,6 +421,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 			account := selection.Account
+			stickyGroupID := selectionGroupID(selection, apiKey.GroupID)
+			stickyGuard.RecordSelection(stickyGroupID, selection)
 			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
 				return
 			}
@@ -527,8 +533,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// 等待路径保持既有 eager 绑定（无门时 helper 直接绑定）；调度器已
 			// 抢槽的直达路径无门时由选号内部绑定，这里只在门下补准入后绑定。
 			if selection.ProfitGateActive() || !selection.Acquired {
-				if err := h.gatewayService.BindStickySessionAfterProfitAdmission(admissionCtx, apiKey.GroupID, sessionKey, account.ID); err != nil {
+				bound, err := h.gatewayService.BindStickySessionAfterProfitAdmissionStatus(admissionCtx, stickyGroupID, sessionKey, account.ID)
+				if err != nil {
 					reqLog.Warn("gateway.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+				} else {
+					stickyGuard.RecordPostAdmissionBind(stickyGroupID, bound, account.ID)
 				}
 			}
 			// 账号槽位/等待计数需要在超时或断开时安全回收
@@ -571,6 +580,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 					switch action {
 					case FailoverContinue:
+						if h.gatewayService.ShouldClearStickyAccount(account, reqModel) {
+							stickyGuard.MarkAccountCleared(stickyGroupID, account.ID)
+						}
 						continue
 					case FailoverExhausted:
 						h.handleFailoverExhausted(c, fs.LastFailoverErr, service.PlatformGemini, streamStarted)
@@ -616,6 +628,15 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 
+			stickyGuard.MarkServed()
+			if stickyGuard.ShouldRefreshOnSuccess(stickyGroupID, account.ID) {
+				bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
+				replaceable := stickyGuard.ReplaceableAccountIDs(stickyGroupID, account.ID, nil)
+				if bindErr := h.gatewayService.BindStickySessionUnlessRebound(bindCtx, stickyGroupID, sessionKey, account.ID, replaceable); bindErr != nil {
+					reqLog.Warn("gateway.bind_sticky_session_failed", zap.Int64("account_id", account.ID), zap.Error(bindErr))
+				}
+				cancelBind()
+			}
 			// 捕获请求信息（用于异步记录，避免在 goroutine 中访问 gin.Context）
 			userAgent := c.GetHeader("User-Agent")
 			clientIP := ip.GetClientIP(c)
@@ -703,7 +724,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	// generic 调度器共用同一谓词（ctx 携带候选池且无 resolved 平台）；非池请求
 	// poolDenials 恒为空、attempt 策略不生效，整条路径零变化。
 	isPoolRequest := service.GenericCompositePoolActive(c.Request.Context())
-	if isPoolRequest && h.rejectCompositePoolCyberSessionBlocked(c, apiKey, body, reqModel, cyberBlockFormatAnthropic) {
+	if h.rejectGatewayCyberSessionBlocked(c, apiKey, body, reqModel, cyberBlockFormatAnthropic) {
 		return
 	}
 	poolDenials := newCompositePoolPlatformDenials()
@@ -729,14 +750,14 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	// 受限的账号被失败请求的 session hash 卡满整个空闲窗口，后续新会话全部被拒。
 	// 成功请求保持既有空闲超时语义（会话按最后活动时间过期）。
 	sessionSlotAccounts := make(map[int64]*service.Account)
-	// 本请求在利润门下实际尝试转发的账号。终值写回只覆盖其中除最终服务账号以外的 ID；
-	// fs.FailedAccountIDs 会被退避重试重置，不能用作这个集合。
-	var attemptedAccountIDs []int64
 	upstreamServedSession := false
+	stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)
 	defer func() {
 		if upstreamServedSession {
+			stickyGuard.MarkServed()
 			return
 		}
+		stickyGuard.RollbackIfUnserved(c.Request.Context(), reqLog)
 		// 客户端可能已断开、请求 ctx 已取消，用独立 ctx 执行释放
 		for _, acc := range sessionSlotAccounts {
 			h.gatewayService.ReleaseAccountSession(context.Background(), acc, sessionKey)
@@ -831,6 +852,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 			account := selection.Account
+			stickyGuard.RecordSelection(schedAPIKey.GroupID, selection)
 			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
 				return
 			}
@@ -1029,8 +1051,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// 等待路径保持既有 eager 绑定（无门时 helper 直接绑定）；调度器已
 			// 抢槽的直达路径无门时由选号内部绑定，这里只在门下补准入后绑定。
 			if selection.ProfitGateActive() || !selection.Acquired {
-				if err := h.gatewayService.BindStickySessionAfterProfitAdmission(admissionCtx, currentAPIKey.GroupID, sessionKey, account.ID); err != nil {
+				bound, err := h.gatewayService.BindStickySessionAfterProfitAdmissionStatus(admissionCtx, schedAPIKey.GroupID, sessionKey, account.ID)
+				if err != nil {
 					reqLog.Warn("gateway.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+				} else {
+					stickyGuard.RecordPostAdmissionBind(schedAPIKey.GroupID, bound, account.ID)
 				}
 			}
 			// 账号槽位/等待计数需要在超时或断开时安全回收
@@ -1150,11 +1175,6 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// 选号按客户端模型，转发按渠道映射后的模型：模型级账号状态按选号模型记录。
 				requestCtx = service.WithGatewaySchedulingModel(requestCtx, reqModel)
 			}
-			// 只记利润门准入的账号：准入时本请求自己写过绑定，failover 后可能留在键里；
-			// 不开门时每次转发前选号都已把键写成当前账号，键里的失败账号只能是别的请求写的
-			if selection.ProfitGateActive() {
-				attemptedAccountIDs = append(attemptedAccountIDs, account.ID)
-			}
 			canCrossFamilyDispatch := compositeOrPoolDispatchActive(isPoolRequest, schedAPIKey)
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
 			writerSizeBeforeForward := c.Writer.Size()
@@ -1200,7 +1220,13 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				accountReleaseFunc()
 			}
 			if delegated {
-				h.recordDelegatedCyberPolicyIfMarked(c, currentAPIKey, account, currentSubscription, reqModel, err != nil, attemptBody, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+				h.recordDelegatedCyberPolicyIfMarked(c, currentAPIKey, account, currentSubscription, reqModel, err != nil && delegatedResult == nil, attemptBody, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+			} else if service.GetOpsCyberPolicy(c) != nil {
+				quotaPlatformForCyber := service.QuotaPlatform(c.Request.Context(), currentAPIKey)
+				if isPoolAttempt {
+					quotaPlatformForCyber = service.QuotaPlatform(attemptPolicy.AttemptCtx, currentAPIKey)
+				}
+				h.recordGatewayCyberPolicyIfMarked(c, currentAPIKey, account, currentSubscription, reqModel, err != nil && result == nil, attemptBody, quotaPlatformForCyber, pricingAt, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
 			}
 
 			// 提交 usage 记录。成功路径与"流中断但 Forward 已观测到 usage 的部分结果"
@@ -1256,6 +1282,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, currentAPIKey)
 				}
 				sessionID := service.ExtractClientSessionID(c)
+				cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 				channelUsageFields := clientRequestedUsageFields(c, billingChannelMapping, reqModel, result.UpstreamModel)
 				h.submitUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
 					if err := h.gatewayService.RecordUsage(ctx, &service.RecordUsageInput{
@@ -1273,6 +1300,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						SessionID:          sessionID,
 						RequestPayloadHash: requestPayloadHash,
 						ForceCacheBilling:  forceCacheBilling,
+						CyberBlocked:       cyberBlocked,
 						APIKeyService:      h.apiKeyService,
 						ChannelUsageFields: channelUsageFields,
 					}); err != nil {
@@ -1350,6 +1378,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						writeFallbackCause = writePromptTooLong
 						retryWithFallback = true
 						// 原分组账号已确定性失败（prompt too long），先释放其会话注册再走兜底分组
+						stickyGuard.ResetForFallbackGroup(c.Request.Context(), reqLog)
 						for _, acc := range sessionSlotAccounts {
 							h.gatewayService.ReleaseAccountSession(context.Background(), acc, sessionKey)
 						}
@@ -1369,6 +1398,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 					switch action {
 					case FailoverContinue:
+						if h.gatewayService.ShouldClearStickyAccount(account, schedReqModel) {
+							stickyGuard.MarkAccountCleared(schedAPIKey.GroupID, account.ID)
+						}
 						// 本次尝试已确定性失败，立即释放该账号的会话注册
 						h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
 						delete(sessionSlotAccounts, account.ID)
@@ -1430,21 +1462,16 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// - 选中账号与粘性账号一致：刷新 TTL
 			// - 粘性账号因负载/RPM 被跳过、选中了其他账号：不覆盖原绑定，
 			//   下次请求粘性账号恢复后仍可命中
-			// 写入只覆盖缺失的键与本请求在利润门下 failover 掉的账号（准入时本请求自己写过它），
-			// 转发期间别的请求改绑的值不动。
-			failedOverAccountIDs := make([]int64, 0, len(attemptedAccountIDs))
-			for _, attemptedAccountID := range attemptedAccountIDs {
-				if attemptedAccountID != account.ID {
-					failedOverAccountIDs = append(failedOverAccountIDs, attemptedAccountID)
-				}
-			}
-			if sessionKey != "" && (sessionBoundAccountID == 0 || sessionBoundAccountID == account.ID) {
+			// 只允许覆盖该分组内本请求写入的临时绑定。
+			stickyGroupID := schedAPIKey.GroupID
+			if stickyGuard.ShouldRefreshOnSuccess(stickyGroupID, account.ID) {
+				replaceable := stickyGuard.ReplaceableAccountIDs(stickyGroupID, account.ID, nil)
 				// Forward has completed; finish the bounded write even if the client disconnects.
 				bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
-				bindErr := h.gatewayService.BindStickySessionUnlessRebound(bindCtx, currentAPIKey.GroupID, sessionKey, account.ID, failedOverAccountIDs)
+				bindErr := h.gatewayService.BindStickySessionUnlessRebound(bindCtx, stickyGroupID, sessionKey, account.ID, replaceable)
 				cancelBind()
 				if bindErr != nil {
-					reqLog.Warn("gateway.bind_sticky_session_failed", zap.Int64("account_id", account.ID), zap.Int("failed_over_account_count", len(failedOverAccountIDs)), zap.Error(bindErr))
+					reqLog.Warn("gateway.bind_sticky_session_failed", zap.Int64("account_id", account.ID), zap.Int("failed_over_account_count", len(replaceable)), zap.Error(bindErr))
 				}
 			}
 
@@ -1473,8 +1500,10 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		groupID = &apiKey.Group.ID
 		platform = apiKey.Group.Platform
 	}
+	ctx := c.Request.Context()
 	if forcedPlatform, ok := middleware2.GetForcePlatformFromContext(c); ok && strings.TrimSpace(forcedPlatform) != "" {
-		platform = forcedPlatform
+		platform = strings.TrimSpace(forcedPlatform)
+		ctx = context.WithValue(ctx, ctxkey.ForcePlatform, platform)
 	} else if groups := smartModelGroups(c); groups != nil {
 		smartRouteModels(c, h, groups)
 		return
@@ -1489,14 +1518,14 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	var policy service.ModelCatalogPolicy
 	if groupID != nil {
 		var err error
-		policy, err = h.gatewayService.ModelCatalogPolicy(c.Request.Context(), *groupID)
+		policy, err = h.gatewayService.ModelCatalogPolicy(ctx, *groupID)
 		if err != nil {
 			writeCatalogUnavailable(c)
 			return
 		}
 	}
 	if platform == service.PlatformComposite && apiKey != nil && apiKey.Group != nil {
-		ids, err := compositeCatalogIDs(c.Request.Context(), h.gatewayService, apiKey.Group, policy, "")
+		ids, err := compositeCatalogIDs(ctx, h.gatewayService, apiKey.Group, policy, "")
 		if err != nil {
 			writeCatalogUnavailable(c)
 			return
@@ -1506,13 +1535,13 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	}
 
 	if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformDeepseek && platform == service.PlatformDeepseek {
-		models := h.gatewayService.GetAvailableDeepSeekModels(c.Request.Context(), groupID)
+		models := h.gatewayService.GetAvailableDeepSeekModels(ctx, groupID)
 		writeModelsList(c, platform, policy.Filter(platform, deepSeekDiscoveryModelIDs(apiKey.Group, models)))
 		return
 	}
 
 	// Get available models from account configurations for the selected group platform.
-	availableModels := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
+	availableModels := h.gatewayService.GetAvailableModels(ctx, groupID, platform)
 	if platform == service.PlatformAnthropic {
 		var group *service.Group
 		if apiKey != nil {
@@ -1524,7 +1553,7 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		} else if len(source) == 0 {
 			source = defaultModelIDsForPlatform(platform)
 		}
-		expanded := h.gatewayService.ExpandAnthropicLongContextModels(c.Request.Context(), group, source)
+		expanded := h.gatewayService.ExpandAnthropicLongContextModels(ctx, group, source)
 		if len(availableModels) > 0 || len(expanded) > len(source) || (group != nil && group.ModelAllowlistEnabled()) {
 			availableModels = expanded
 		}
@@ -1579,16 +1608,20 @@ func (h *GatewayHandler) CodexModels(c *gin.Context) {
 		return
 	}
 
+	ctx := c.Request.Context()
 	forcedPlatform := ""
 	if value, exists := middleware2.GetForcePlatformFromContext(c); exists {
 		forcedPlatform = strings.TrimSpace(value)
+		if forcedPlatform != "" {
+			ctx = context.WithValue(ctx, ctxkey.ForcePlatform, forcedPlatform)
+		}
 	}
-	policy, err := h.gatewayService.ModelCatalogPolicy(c.Request.Context(), apiKey.Group.ID)
+	policy, err := h.gatewayService.ModelCatalogPolicy(ctx, apiKey.Group.ID)
 	if err != nil {
 		writeCatalogUnavailable(c)
 		return
 	}
-	modelIDs, err := h.codexModelIDsForGroup(c.Request.Context(), apiKey.Group, forcedPlatform, policy)
+	modelIDs, err := h.codexModelIDsForGroup(ctx, apiKey.Group, forcedPlatform, policy)
 	if err != nil {
 		writeCatalogUnavailable(c)
 		return
@@ -1598,7 +1631,7 @@ func (h *GatewayHandler) CodexModels(c *gin.Context) {
 		modelIDs = withoutDeepSeekToolModelIDs(modelIDs)
 	}
 	body, err := h.gatewayService.BuildCodexModelsManifestForGroup(
-		c.Request.Context(),
+		ctx,
 		apiKey.Group,
 		forcedPlatform,
 		modelIDs,
@@ -1825,7 +1858,7 @@ func defaultModelIDsForPlatform(platform string) []string {
 		for _, concretePlatform := range domain.CompositePrecedencePlatformIDs() {
 			// TypeSafe is deliberately skipped: jev-latest only works through
 			// /v1/systemone, so the static fallback never advertises it to LLM
-			// clients. compositeAvailableModels lists it when the group can serve it.
+			// clients. compositeCatalogIDs lists it when the group can serve it.
 			if concretePlatform == service.PlatformTypeSafe {
 				continue
 			}

@@ -361,6 +361,27 @@ func (s *GatewayService) readUpstreamErrorBody(resp *http.Response) ([]byte, err
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
 }
 
+// isClaudeSafeguardHTTPResponse checks error bodies before retry and failover
+// decisions. Restore the bounded body for the normal error response handler.
+func (s *GatewayService) isClaudeSafeguardHTTPResponse(resp *http.Response, account *Account, model string) bool {
+	switch resp.StatusCode {
+	case http.StatusBadRequest, http.StatusForbidden:
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		if account == nil || !account.IsBedrock() {
+			return false
+		}
+	default:
+		return false
+	}
+
+	body, _ := s.readUpstreamErrorBody(resp)
+	if resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return isClaudeSafeguardForAccount(account, resp.StatusCode, body, model)
+}
+
 func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, requestedModel ...string) (*ForwardResult, error) {
 	// Upstream returned a non-success HTTP status; count Ollama Cloud / OpenCode Go activity.
 	scheduleOllamaCloudUsageActivity(s.deferredService, account)
@@ -414,9 +435,11 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 		Detail:             upstreamDetail,
 	})
 
-	// 处理上游错误，标记账号状态
+	safeguardHit := MarkClaudeSafeguardErrorForAccount(c, account, resp.StatusCode, body, nil, requestedModel...)
+
+	// 处理上游错误，标记账号状态（请求级 Safeguard 拦截不冷却/禁用账号，避免自定义规则误伤）
 	shouldDisable := false
-	if s.rateLimitService != nil {
+	if !safeguardHit && s.rateLimitService != nil {
 		if len(requestedModel) > 0 {
 			shouldDisable = s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, body, requestedModel[0])
 		} else {
@@ -461,6 +484,16 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 			return nil, fmt.Errorf("upstream error: %d (passthrough rule matched)", resp.StatusCode)
 		}
 		return nil, fmt.Errorf("upstream error: %d (passthrough rule matched) message=%s", resp.StatusCode, summary)
+	}
+
+	if safeguardHit && resp.StatusCode != http.StatusBadRequest {
+		status := http.StatusBadRequest
+		if resp.StatusCode == http.StatusForbidden {
+			status = http.StatusForbidden
+		}
+		message := firstNonEmpty(upstreamMsg, "Request blocked by upstream safeguards")
+		writeGatewayErrorResponse(c, status, "invalid_request_error", message)
+		return nil, fmt.Errorf("claude safeguard: %s", message)
 	}
 
 	// 根据状态码返回适当的自定义错误响应（不透传上游详细信息）
@@ -930,8 +963,13 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 
-		if eventName == "error" {
-			return nil, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
+		if strings.EqualFold(eventName, "error") ||
+			(strings.Contains(dataLine, `"error"`) && gjson.Get(dataLine, "type").String() == "error") {
+			sseErr := &sseStreamErrorEventError{RawData: dataLine}
+			if usage.hasObservedTokens() {
+				sseErr.ObservedUsage = usage
+			}
+			return nil, dataLine, nil, sseErr
 		}
 
 		if dataLine == "" {
@@ -955,6 +993,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if bytes.Contains(dataLineBytes, sseModelFieldBytes) {
 				observer.ObserveAnthropic(dataLineBytes)
 			}
+			MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), dataLineBytes, usage)
 			if strings.EqualFold(eventName, "message_stop") || bytes.Contains(dataLineBytes, sseMessageStopValueBytes) {
 				if anthropicStreamEventIsTerminal(eventName, dataLine) {
 					sawTerminalEvent = true
@@ -981,6 +1020,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 
 		eventType, _ := event["type"].(string)
 		observer.ObserveAnthropic([]byte(dataLine))
+		MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), dataLineBytes, usage)
 		if eventName == "" {
 			eventName = eventType
 		}
@@ -1234,10 +1274,19 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				clear(pendingEventLines)
 				pendingEventLines = pendingEventLines[:0]
 				if err != nil {
+					var sseErr *sseStreamErrorEventError
+					safeguard := errors.As(err, &sseErr) &&
+						isClaudeSafeguardForAccount(account, http.StatusOK, streamEventBytes(sseErr.RawData), mappedModel)
 					if clientDisconnected {
-						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
+						if !safeguard {
+							err = nil
+						}
+						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, err
 					}
 					flushCarry()
+					if safeguard {
+						return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, err
+					}
 					return nil, err
 				}
 
@@ -1625,6 +1674,7 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 
 	mergeRawAnthropicCacheCreationUsage(gjson.GetBytes(body, "usage"), &response.Usage)
 	normalizeAnthropicCompatiblePromptUsage(gjson.GetBytes(body, "usage"), &response.Usage)
+	MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), body, &response.Usage)
 
 	// 兼容 Kimi cached_tokens → cache_read_input_tokens
 	if response.Usage.CacheReadInputTokens == 0 {

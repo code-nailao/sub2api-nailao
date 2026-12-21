@@ -199,6 +199,25 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
+  it.each(['typesafe', 'ollama_cloud'])('按筛选更新 %s 模型限制时清除旧白名单', async (platform) => {
+    const filters = { platform, type: 'apikey' }
+    const wrapper = mountModal({
+      accountIds: [],
+      selectedPlatforms: [],
+      target: { mode: 'filtered', filters, selectedPlatforms: [platform], selectedTypes: ['apikey'] }
+    })
+    await wrapper.get('#bulk-edit-model-restriction-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith({
+      filters,
+      credentials: { model_mapping: {} },
+      extra: { allowed_models: null }
+    })
+    wrapper.unmount()
+  })
+
   it('全部目标为 Grok OAuth 时，官方主机 base_url 作为手动端点切换正常提交', async () => {
     const wrapper = mountModal({
       selectedPlatforms: ['grok'],
@@ -1360,7 +1379,7 @@ describe('BulkEditAccountModal', () => {
     })
 
     await wrapper.setProps({ target: {
-      mode: 'filtered', filters: { platform: 'openai' }, selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'apikey']
+      mode: 'filtered', filters: { platform: 'openai' }, selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'setup-token']
     } })
     expect(wrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(false)
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
@@ -1372,7 +1391,29 @@ describe('BulkEditAccountModal', () => {
     wrapper.unmount()
   })
 
-  it('OpenAI OAuth 批量编辑应支持设置 codex_video_read_bridge 三态并仅对纯 OAuth 可见', async () => {
+  it('混选 OpenAI OAuth 和 API Key 时可清除覆盖，由账号类型决定是否继承', async () => {
+    const filters = { platform: 'openai' }
+    const wrapper = mountModal({
+      accountIds: [],
+      target: { mode: 'filtered', filters, selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'apikey'] }
+    })
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeMixedDesc')
+    const select = wrapper.get<HTMLSelectElement>('[data-testid="bulk-codex-video-read-bridge-select"]')
+    expect(select.findAll('option').map(option => option.attributes('value'))).toEqual(['inherit', 'enabled', 'disabled'])
+    await wrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith({
+      filters,
+      extra: {
+        codex_video_read_bridge: null,
+        codex_video_read_bridge_enabled: null
+      }
+    })
+    wrapper.unmount()
+  })
+
+  it('OpenAI OAuth 批量编辑保留三态，OpenAI API Key 只展示启用和禁用', async () => {
     const setupTokenWrapper = mountModal({
       selectedPlatforms: ['openai'],
       selectedTypes: ['setup-token']
@@ -1423,5 +1464,39 @@ describe('BulkEditAccountModal', () => {
       }
     })
     wrapper.unmount()
+
+    // OpenAI API Key 批量编辑仅展示启用/禁用两态：启用写 true，禁用清为 null
+    const apiKeyWrapper = mountModal({
+      selectedPlatforms: ['openai'],
+      selectedTypes: ['apikey']
+    })
+    expect(apiKeyWrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(true)
+    const apiKeySelect = apiKeyWrapper.get('[data-testid="bulk-codex-video-read-bridge-select"]')
+    expect((apiKeySelect.element as HTMLSelectElement).value).toBe('disabled')
+    expect(apiKeySelect.findAll('option').map(o => o.attributes('value'))).toEqual(['disabled', 'enabled'])
+
+    vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
+    await apiKeyWrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    await apiKeySelect.setValue('enabled')
+    await apiKeyWrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: {
+        codex_video_read_bridge: true,
+        codex_video_read_bridge_enabled: null
+      }
+    })
+
+    vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
+    await apiKeySelect.setValue('disabled')
+    await apiKeyWrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: {
+        codex_video_read_bridge: null,
+        codex_video_read_bridge_enabled: null
+      }
+    })
+    apiKeyWrapper.unmount()
   })
 })

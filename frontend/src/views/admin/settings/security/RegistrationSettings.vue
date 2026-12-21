@@ -219,6 +219,7 @@
         </div>
         <Toggle
           v-model="form.totp_enabled"
+          data-testid="totp-toggle"
           :disabled="!form.totp_encryption_key_configured"
         />
       </div>

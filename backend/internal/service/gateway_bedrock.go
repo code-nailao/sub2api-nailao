@@ -163,7 +163,7 @@ func (s *GatewayService) forwardBedrock(
 		firstTokenMs = streamResult.firstTokenMs
 		clientDisconnect = streamResult.clientDisconnect
 	} else {
-		usage, err = s.handleBedrockNonStreamingResponse(ctx, resp, c, cacheTTLTarget)
+		usage, err = s.handleBedrockNonStreamingResponse(ctx, resp, c, account, cacheTTLTarget)
 		if err != nil {
 			return nil, err
 		}
@@ -222,6 +222,13 @@ func (s *GatewayService) executeBedrockUpstream(
 			})
 		}
 
+		if err := stopNativeAnthropicHostedToolTimeout(c, resp.StatusCode, body, APIProtocolAnthropic); err != nil {
+			_ = resp.Body.Close()
+			return nil, err
+		}
+		if s.isClaudeSafeguardHTTPResponse(resp, account, modelID) {
+			break
+		}
 		if resp.StatusCode >= 400 && resp.StatusCode != 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
 			if attempt < maxRetryAttempts {
 				elapsed := time.Since(retryStart)
@@ -284,14 +291,8 @@ func (s *GatewayService) handleBedrockUpstreamErrors(
 	account *Account,
 	modelKey string,
 ) (*ForwardResult, error) {
-	// 内容过滤由请求内容决定，换号结果相同：不换号，按普通错误返回客户端。
-	if resp.StatusCode >= http.StatusInternalServerError {
-		respBody, _ := s.readUpstreamErrorBody(resp)
-		_ = resp.Body.Close()
-		resp.Body = io.NopCloser(bytes.NewReader(respBody))
-		if isBedrockContentFilterError(resp.StatusCode, respBody) {
-			return s.handleErrorResponse(ctx, resp, c, account, modelKey)
-		}
+	if s.isClaudeSafeguardHTTPResponse(resp, account, modelKey) {
+		return s.handleErrorResponse(ctx, resp, c, account, modelKey)
 	}
 
 	// retry exhausted + failover
@@ -408,6 +409,7 @@ func (s *GatewayService) handleBedrockNonStreamingResponse(
 	ctx context.Context,
 	resp *http.Response,
 	c *gin.Context,
+	account *Account,
 	cacheTTLTarget string,
 ) (*ClaudeUsage, error) {
 	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, anthropicTooLargeError)
@@ -420,6 +422,7 @@ func (s *GatewayService) handleBedrockNonStreamingResponse(
 	body = transformBedrockInvocationMetrics(body)
 
 	usage := parseClaudeUsageFromResponseBody(body)
+	MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), body, usage)
 	if cacheTTLTarget != "" {
 		body = rewriteAnthropicCacheCreationBody(body, usage, cacheTTLTarget, true)
 	}

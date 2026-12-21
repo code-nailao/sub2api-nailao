@@ -88,6 +88,17 @@ func compositeCatalogIDs(ctx context.Context, gateway *service.GatewayService, g
 	if err != nil && policy.Restricted() {
 		return nil, err
 	}
+	// Ordinary discovery uses the upstream account ownership and endpoint-aware
+	// channel filter. The snapshot policy still checks lookup availability,
+	// and retains the exact-alias restriction for smart keys.
+	channelFilter, err := gateway.CompositeListingFilter(ctx, routes, policy)
+	if err != nil {
+		return nil, err
+	}
+	listingPolicy := policy
+	if channelFilter != nil {
+		listingPolicy = service.ModelCatalogPolicy{}
+	}
 	var source []string
 	visible := make(map[string]bool)
 	add := func(platform string, ids []string) {
@@ -96,7 +107,7 @@ func compositeCatalogIDs(ctx context.Context, gateway *service.GatewayService, g
 		}
 		source = append(source, ids...)
 		for _, id := range group.ModelAllowlist.FilterForListing(ids) {
-			if routes.Allows(policy, platform, id) {
+			if routes.Allows(listingPolicy, platform, id) && (channelFilter == nil || channelFilter(id)) {
 				visible[id] = true
 			}
 		}

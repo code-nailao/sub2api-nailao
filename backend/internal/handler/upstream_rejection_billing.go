@@ -25,11 +25,10 @@ func upstreamRejectionAdmissionError(err error) (int, string, string) {
 	}
 }
 
-// The durable result owns the only settlement path, even if cyber metadata was
-// also observed. Keep the cyber event, but do not create a second token bill.
+// A result is handled by the regular usage path, and an active reservation
+// owns settlement even when forwarding returned no result.
 func shouldRecordCyberFallbackUsage(forwardErr error, result *service.OpenAIForwardResult, reservationActive bool) bool {
-	return !reservationActive && forwardErr != nil && (result == nil ||
-		(result.UpstreamRejection == nil && result.UpstreamRejectionReservationID == ""))
+	return !reservationActive && forwardErr != nil && result == nil
 }
 
 func requiresUpstreamRejectionHTTP(apiKey *service.APIKey) bool {

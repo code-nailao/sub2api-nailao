@@ -9,6 +9,7 @@ import (
 	"hash/crc32"
 	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -46,6 +47,9 @@ func (s *GatewayService) handleBedrockStreamingResponse(
 	}
 
 	usage := &ClaudeUsage{}
+	defer func() {
+		UpdateOpsCyberPolicyUsage(c, usage.InputTokens+usage.CacheCreationInputTokens+usage.CacheReadInputTokens, usage.OutputTokens)
+	}()
 	var firstTokenMs *int
 	clientDisconnected := false
 
@@ -123,6 +127,26 @@ func (s *GatewayService) handleBedrockStreamingResponse(
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
 			}
 			if ev.err != nil {
+				if strings.Contains(strings.ToLower(ev.err.Error()), bedrockContentFilterMarker) {
+					errText := sanitizeUpstreamErrorMessage(ev.err.Error())
+					MarkOpsCyberPolicy(c, CyberPolicyMark{
+						Code:           ContentModerationActionClaudeSafeguard,
+						Action:         ContentModerationActionClaudeSafeguard,
+						Category:       ContentModerationActionClaudeSafeguard + ":content_filter",
+						Provider:       claudeAccountPlatform(account),
+						Message:        errText,
+						Body:           errText,
+						UpstreamStatus: http.StatusBadRequest,
+						UpstreamInTok:  usage.InputTokens + usage.CacheCreationInputTokens + usage.CacheReadInputTokens,
+						UpstreamOutTok: usage.OutputTokens,
+					})
+					setOpsUpstreamError(c, http.StatusBadRequest, errText, "")
+					if !clientDisconnected {
+						MarkResponseCommitted(c)
+						writeGatewayErrorResponse(c, http.StatusBadRequest, "invalid_request_error", errText)
+					}
+					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, fmt.Errorf("bedrock stream read error: %w", ev.err)
+				}
 				if clientDisconnected {
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
 				}
@@ -149,6 +173,7 @@ func (s *GatewayService) handleBedrockStreamingResponse(
 
 			// 解析 SSE 事件数据提取 usage
 			parseSSEUsagePassthrough(string(sseData), usage)
+			MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), sseData, usage)
 			if rewritten, changed := rewriteExplicitAnthropicSSECacheCreationLine(string(sseData), cacheTTLTarget, usage); changed {
 				sseData = []byte(rewritten)
 			}
