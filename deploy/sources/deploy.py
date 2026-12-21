@@ -38,10 +38,12 @@ import http.client
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -351,6 +353,70 @@ def finish_handoff_cleanup(*, ignore: bool = False) -> Iterator[Callable[[], boo
 
 
 # --------------------------------------------------------------------------
+# Public assets live outside the private release directory. The launcher can
+# use a restrictive umask for state and secrets. Never change it process-wide.
+
+
+@contextlib.contextmanager
+def _asset_directory(name: str, parent: int | None, *, public: bool, create: bool = False) -> Iterator[int]:
+    created = False
+    if create:
+        try:
+            os.mkdir(name, 0o755, dir_fd=parent)
+            created = True
+        except FileExistsError:
+            pass
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        if created:
+            os.fchmod(fd, 0o755)
+        if public and os.fstat(fd).st_mode & 0o111 != 0o111:
+            raise DeployError(f"public asset directory is not traversable: {name}")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _asset_bytes(parent: int, name: str, *, public: bool) -> bytes:
+    # Reject special files before opening, then check the open descriptor.
+    info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise DeployError(f"expected a regular asset file with a single link: {name}")
+    with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent), "rb") as f:
+        current = os.fstat(f.fileno())
+        if not os.path.samestat(info, current) or current.st_nlink != 1:
+            raise DeployError(f"asset changed while opening: {name}")
+        if public and current.st_mode & 0o444 != 0o444:
+            raise DeployError(f"public asset is not readable: {name}")
+        return f.read()
+
+
+def _stage_assets(directory: int, prefix: str = "") -> Iterator[tuple[str, bytes]]:
+    for name in sorted(os.listdir(directory)):
+        path = prefix + name
+        if stat.S_ISDIR(os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode):
+            with _asset_directory(name, directory, public=False) as subdir:
+                yield from _stage_assets(subdir, path + "/")
+        else:
+            yield path, _asset_bytes(directory, name, public=False)
+
+
+def _append_asset(directory: int, name: str, data: bytes) -> None:
+    # A new URL becomes visible only after all bytes and the mode are in
+    # place. link fails if a concurrent writer already published this name.
+    temp = ".asset-" + secrets.token_hex(16)
+    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fchmod(f.fileno(), 0o644)
+        os.link(temp, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+    finally:
+        os.unlink(temp, dir_fd=directory)
+
+
+# --------------------------------------------------------------------------
 # Side effects (overridden in tests)
 
 
@@ -433,6 +499,40 @@ class Ops:
             self.log(f"DRY-RUN remove {path}")
             return
         Path(path).unlink(missing_ok=True)
+
+    def publish_assets(self, staging: str, destination: str, expected_count: int, *,
+                       verify_only: bool = False) -> str:
+        """Check the exported set and the actual public files, including reused assets."""
+        if self.dry_run:
+            self.log(f"DRY-RUN {'verify' if verify_only else 'publish'} public assets in {destination}")
+            return ""
+        try:
+            with _asset_directory(staging, None, public=False) as root:
+                assets = dict(_stage_assets(root))
+            if not assets or len(assets) != expected_count:
+                raise DeployError("exported asset count differs from the startup receipt")
+            manifest = {}
+            with _asset_directory(destination, None, public=True, create=not verify_only) as root:
+                for path, data in assets.items():
+                    *folders, name = path.split("/")
+                    with contextlib.ExitStack() as stack:
+                        parent = root
+                        for folder in folders:
+                            parent = stack.enter_context(_asset_directory(
+                                folder, parent, public=True, create=not verify_only))
+                        try:
+                            published = _asset_bytes(parent, name, public=True)
+                        except FileNotFoundError:
+                            if verify_only:
+                                raise
+                            _append_asset(parent, name, data)
+                            published = _asset_bytes(parent, name, public=True)
+                        if published != data:
+                            raise DeployError(f"public asset has different content: {path}")
+                        manifest[path] = hashlib.sha256(data).hexdigest()
+            return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+        except OSError as err:
+            raise DeployError(f"cannot publish or verify public assets: {err}") from err
 
     def meminfo_available(self) -> int:
         for line in Path("/proc/meminfo").read_text().splitlines():
@@ -2094,16 +2194,31 @@ class Deployer:
                                                 ["-list-pending-migrations"]), PENDING_PREFIX)
         return [p for p in pending.split(",") if p]
 
-    def export_assets(self, image: str) -> None:
+    def export_assets(self, image: str) -> dict[str, Any]:
         staging = os.path.join(self.cfg.work_dir, "assets-staging")
         self.ops.run(["rm", "-rf", staging], mutate=True)
         self.ops.run(["install", "-d", "-o", self.cfg.user.split(":")[0], "-m", "0755", staging], mutate=True)
         out = self.one_off(image, "serving", ["-export-web-assets", "/export"],
                            extra_mounts=[Mount(staging, "/export", readonly=False)], mutate=True)
+        count = 0
         if not self.ops.dry_run:
-            self.log(f"   exported {self.result_line(out, ASSETS_PREFIX)} asset files (existing ones are kept)")
-        # Union into the served directory: never delete, never overwrite.
-        self.ops.run(["cp", "-Rn", staging + "/.", self.cfg.assets_dir + "/"], mutate=True)
+            raw = self.result_line(out, ASSETS_PREFIX)
+            if not re.fullmatch(r"[1-9][0-9]{0,8}", raw):
+                raise DeployError("invalid exported asset count")
+            count = int(raw)
+        digest = self.ops.publish_assets(staging, self.cfg.assets_dir, count)
+        if not self.ops.dry_run:
+            self.log(f"   verified {count} public assets (existing files are kept)")
+        return {"asset_count": count, "asset_digest": digest}
+
+    def verify_assets(self, receipt: dict[str, Any]) -> None:
+        count = receipt.get("asset_count")
+        if type(count) is not int or count <= 0 or not receipt.get("asset_digest"):
+            raise DeployError("missing asset receipt: abort this hold and prepare it again")
+        digest = self.ops.publish_assets(os.path.join(self.cfg.work_dir, "assets-staging"),
+                                         self.cfg.assets_dir, count, verify_only=True)
+        if digest != receipt["asset_digest"]:
+            raise DeployError("public assets changed since export")
 
     def owner_runtime(self, view: dict[str, Any], *, deadline: float | None = None) -> dict[str, Any] | None:
         return self.runtime_request_before(
@@ -2932,7 +3047,7 @@ class Deployer:
                         out = self.one_off(run_image, role, ["-check-startup"])
                         self.log(f"   {role}: " + self.result_line(out, CHECK_PREFIX)[:120])
             with self.step("export assets"):
-                self.export_assets(run_image)
+                assets = self.export_assets(run_image)
             self._mark(state, target, "start serving")
             with self.step("start serving"):
                 for role in ROLES:
@@ -2951,8 +3066,11 @@ class Deployer:
                                         self.cfg.ready_timeout,
                                         container=target.containers[role] if hold_before_switch else None,
                                         check_health=hold_before_switch)
+            if not self.ops.dry_run:
+                self.verify_assets(assets)
             if hold_before_switch:
-                self.record_hold(state, target, record, fingerprints, allow_public_health_failure, allow_running_backup)
+                self.record_hold(state, target, record, {**fingerprints, **assets},
+                                 allow_public_health_failure, allow_running_backup)
             else:
                 self._finish_switch(state, current, target, record, create_background=True)
             if skip_check:
@@ -3047,7 +3165,7 @@ class Deployer:
         return cid
 
     def record_hold(self, state: dict[str, Any], target: Target, record: dict[str, Any],
-                    fingerprints: dict[str, str], allow_public_health_failure: bool,
+                    fingerprints: dict[str, Any], allow_public_health_failure: bool,
                     allow_running_backup: bool) -> None:
         if not self.ops.dry_run:
             containers = {role: self.check_held_serving(target, role) for role in SERVING_ROLES}
@@ -3141,6 +3259,8 @@ class Deployer:
         current = state["current"]
         try:
             self.check_hold_fingerprints(held)
+            if not self.ops.dry_run:
+                self.verify_assets(held)
             _, missing = self.inspect_or_missing(target.containers["background"])
             if not missing:
                 raise DeployError("could not confirm the target background is absent")
