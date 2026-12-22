@@ -7965,8 +7965,8 @@
         "sources_ui_v2",
         "invoice_delivery_workflow"
       ],
-      "sha256": "2f9fde4a8dcb5064dc7d2eb8c57f050a0810be84e32550dec0ae356584f9f907",
-      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Use Nuxt UI in Vue mode, the local Lucide bundle, Tailwind 4 and a separate gallery build while retaining the SPA toolchain. Constrain Rollup, Picomatch and cross-spawn to compatible patched releases for the shared UI tooling. Use Vite 6.4.6 for the Nuxt UI and Tailwind build integrations. Pin the browser ZIP writer used only when a customer explicitly requests an archive of the current originals."
+      "sha256": "95b98d1b1344a1b97ab3bdbac346bc8237f64595984e15ec77865a8be02331c8",
+      "reason": "Keeps the direct DOMPurify dependency and its transitive override on a patched release for GHSA-hrxw-jjj6-2g2j. No application code or other dependency changes. Moves vue-i18n to a patched 11.4.x and the matching @intlify/message-compiler for GHSA-9qc3-h48f-7h96; no application code changes. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Use Nuxt UI in Vue mode, the local Lucide bundle, Tailwind 4 and a separate gallery build while retaining the SPA toolchain. Constrain Rollup, Picomatch and cross-spawn to compatible patched releases for the shared UI tooling. Use Vite 6.4.6 for the Nuxt UI and Tailwind build integrations. Pin the browser ZIP writer used only when a customer explicitly requests an archive of the current originals. Resolves the main frontend HTML parser dependency to parse5 8.1.1 with its compatible entities dependency."
     },
     {
       "path": "frontend/pnpm-lock.yaml",
@@ -7975,8 +7975,8 @@
         "sources_ui_v2",
         "invoice_delivery_workflow"
       ],
-      "sha256": "dae46e1e3d56c7065a09c1ce70972e15e62549d4e70fba4d85715b5f4aa6c3db",
-      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Lock the UI, Vite adapter, Tailwind compiler and offline icon dependencies for repeatable frontend builds. Resolve pinned transitive tool versions and matching Rollup native packages. Resolve the Vite 6.4.6 application build toolchain, retaining Vitest compatibility for tests. Resolve the pinned client-zip package for on-demand original bundling without changing other package versions."
+      "sha256": "88150d44ef613f143c295c9da23b2d5074c36f8a331becc385513897b68814e5",
+      "reason": "Pins the reviewed DOMPurify 3.5.1 integrity and updates only its dependants to the same patched version for GHSA-hrxw-jjj6-2g2j. Resolves vue-i18n and @intlify/* to 11.4.26 for GHSA-9qc3-h48f-7h96; other dependencies keep their reviewed versions. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Lock the UI, Vite adapter, Tailwind compiler and offline icon dependencies for repeatable frontend builds. Resolve pinned transitive tool versions and matching Rollup native packages. Resolve the Vite 6.4.6 application build toolchain, retaining Vitest compatibility for tests. Resolve the pinned client-zip package for on-demand original bundling without changing other package versions. Resolves the main frontend HTML parser dependency to parse5 8.1.1 with its compatible entities dependency."
     },
     {
       "path": "backend/internal/handler/admin/sources_payment_method_policy.go",
