@@ -3,6 +3,13 @@
     <h4 class="text-sm font-medium">{{ t('deepseekTools.title') }}</h4>
     <label class="flex items-center gap-2"><input v-model="config.enabled" type="checkbox" :disabled="!eligible" />{{ t('deepseekTools.enable') }}</label>
     <div v-if="config.enabled" class="space-y-3">
+      <div class="flex items-start justify-between gap-4">
+        <div class="min-w-0">
+          <label :for="injectionId" class="cursor-pointer text-sm font-medium">{{ t('deepseekTools.autoDefault') }}</label>
+          <p :id="injectionId + '-hint'" class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('deepseekTools.autoHint') }}</p>
+        </div>
+        <Toggle :id="injectionId" v-model="config.auto_inject" :aria-label="t('deepseekTools.autoDefault')" :aria-describedby="injectionId + '-hint'" class="mt-0.5" />
+      </div>
       <p class="text-xs text-gray-500">{{ t('deepseekTools.priceHint') }}</p>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="input-label">{{ t('deepseekTools.searchPrice') }}<input v-model.number="searchPerCall" class="input mt-1" type="number" min="0" step="any" required /></label>
@@ -21,17 +28,18 @@
       </label>
       <p v-if="loadError" class="text-xs text-red-500">{{ t('deepseekTools.accountsError') }}</p>
       <p class="text-xs text-gray-500">{{ t('deepseekTools.accountHint') }}</p>
-      <label class="flex items-center gap-2"><input v-model="config.auto_inject" type="checkbox" />{{ t('deepseekTools.autoDefault') }}</label>
     </div>
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { list } from '@/api/admin/accounts'
+import Toggle from '@/components/common/Toggle.vue'
 import type { DeepSeekToolsConfig } from '@/types'
 import { deepSeekMediaTools } from '@/utils/deepseekTools'
 const { t } = useI18n()
+const injectionId = useId()
 const props = defineProps<{ eligible: boolean }>()
 const config = defineModel<DeepSeekToolsConfig>({ required: true })
 const searchPrice = defineModel<number | null>('searchPrice', { required: true })

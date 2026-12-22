@@ -3,12 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import DeepSeekToolsFields from '../DeepSeekToolsFields.vue'
 import type { DeepSeekToolsConfig } from '@/types'
+import { defaultDeepSeekTools } from '@/utils/deepseekTools'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/admin/accounts', () => ({ list: vi.fn(async (page: number) => ({ items: [{ id: page, name: `Tool account ${page}` }], total: 2 })) }))
 
-function fixture(searchPrice: number | null = null, fetchPrice: number | null = null) {
-  const config = ref<DeepSeekToolsConfig>({ enabled: false, auto_inject: true, account_id: null, fetch_price_per_1k: fetchPrice })
+function fixture(searchPrice: number | null = null, fetchPrice: number | null = null, initial = defaultDeepSeekTools()) {
+  const config = ref<DeepSeekToolsConfig>({ ...initial, fetch_price_per_1k: fetchPrice })
   const search = ref(searchPrice)
   const eligible = ref(true)
   const host = defineComponent({
@@ -20,6 +21,21 @@ function fixture(searchPrice: number | null = null, fetchPrice: number | null = 
 }
 
 describe('DeepSeek group tool settings', () => {
+  it('offers independent tools without implicit chat injection and respects existing overrides', async () => {
+    for (const initial of [defaultDeepSeekTools(), { ...defaultDeepSeekTools(), auto_inject: true }]) {
+      const { wrapper, config } = fixture(null, null, initial)
+      await wrapper.get('input[type=checkbox]').setValue(true)
+      await flushPromises()
+      const toggle = wrapper.get('[role=switch]')
+      expect(config.value.auto_inject).toBe(initial.auto_inject)
+      expect(toggle.attributes('aria-checked')).toBe(String(initial.auto_inject))
+      expect(wrapper.text()).toContain('deepseekTools.autoHint')
+      await toggle.trigger('click')
+      expect(config.value.auto_inject).toBe(!initial.auto_inject)
+      expect(config.value.enabled).toBe(true)
+      wrapper.unmount()
+    }
+  })
   it('initializes both missing prices to 0.006 per call and loads account pages', async () => {
     const { wrapper, config, search } = fixture()
     await wrapper.find('input[type=checkbox]').setValue(true)

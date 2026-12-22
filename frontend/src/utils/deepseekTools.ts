@@ -1,7 +1,7 @@
 import type { DeepSeekToolsConfig } from '@/types'
 
 export const defaultDeepSeekTools = (): DeepSeekToolsConfig => ({
-  enabled: false, auto_inject: true, account_id: null, fetch_price_per_1k: 6,
+  enabled: false, auto_inject: false, account_id: null, fetch_price_per_1k: 6,
   ocr_price_per_1k_pages: null, asr_price_per_hour: null, tts_price_per_10k_chars: null
 })
 /** The standalone document and speech tools, priced in their own units. */

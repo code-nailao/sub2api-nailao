@@ -317,6 +317,7 @@ func fitDeepSeekHostedChatBody(body []byte, limit int64) ([]byte, error) {
 type deepSeekCapture struct {
 	incremental        *deepSeekIncrementalTurn
 	rejectedHTTPStatus int
+	chatParameterError string
 	gin.ResponseWriter
 	header   http.Header
 	body     bytes.Buffer
@@ -328,8 +329,15 @@ func newDeepSeekCapture(w gin.ResponseWriter) *deepSeekCapture {
 	return &deepSeekCapture{ResponseWriter: w, header: make(http.Header), status: 200}
 }
 func (w *deepSeekCapture) Header() http.Header { return w.header }
-func (w *deepSeekCapture) WriteHeader(n int)   { w.status = n }
-func (w *deepSeekCapture) WriteHeaderNow()     {}
+func (w *deepSeekCapture) WriteHeader(n int) {
+	w.status = n
+	// The Chat error writer sends a JSON rejection even if the client asked
+	// for SSE. Do not feed it to the content stream decoder.
+	if n == http.StatusBadRequest && w.incremental != nil && w.incremental.protocol == "chat" && !w.Written() {
+		w.incremental = nil
+	}
+}
+func (w *deepSeekCapture) WriteHeaderNow() {}
 func (w *deepSeekCapture) Write(b []byte) (int, error) {
 	if w.incremental != nil {
 		return w.incremental.write(b)
@@ -384,6 +392,14 @@ func (s *OpenAIGatewayService) deepSeekModelTurn(ctx context.Context, c *gin.Con
 		result, err = s.Forward(ctx, child, account, body)
 	}
 	SetActualOpenAIUpstreamEndpoint(c, GetActualOpenAIUpstreamEndpoint(child))
+	// Only reuse the Chat adapter's already sanitized, client-facing message.
+	// Never expose upstream response bytes, headers or private tool events.
+	if protocol == "chat" && err != nil && result == nil && capture.status == http.StatusBadRequest &&
+		!capture.overflow && IsOpsRequestScopedError(child) && IsResponseCommitted(child) {
+		if rejection := gjson.GetBytes(capture.body.Bytes(), "error"); rejection.Get("type").String() == "invalid_request_error" {
+			capture.chatParameterError = rejection.Get("message").String()
+		}
+	}
 	if value, ok := child.Get(OpsUpstreamErrorsKey); ok {
 		if events, ok := value.([]*OpsUpstreamErrorEvent); ok && len(events) > len(prior) {
 			last := events[len(events)-1]
@@ -691,9 +707,10 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 		incremental = newDeepSeekIncremental(c, protocol, req.Owned, heartbeat, result, started)
 		c.Set(deepSeekIncrementalKey, incremental)
 	}
+	sentParameterError := false
 	defer func() {
 		heartbeat.Stop()
-		if stream && forwardErr != nil && c.Writer.Written() {
+		if stream && forwardErr != nil && !sentParameterError && c.Writer.Written() {
 			writeDeepSeekStreamError(c, protocol, result)
 		}
 	}()
@@ -744,6 +761,14 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			}
 		}
 		if turnErr != nil {
+			if capture.chatParameterError != "" && len(result.DeepSeekModelTurns) == 0 && snapshot.Cost() == 0 &&
+				!req.ToolsUnavailable && (incremental == nil || !incremental.created) {
+				heartbeat.Stop()
+				MarkOpsRequestScopedError(c, "invalid_request_error")
+				writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", capture.chatParameterError)
+				sentParameterError = true
+				return nil, nil, true, turnErr
+			}
 			if errors.Is(turnErr, errDeepSeekHostedBodyLimit) {
 				return result, nil, true, turnErr
 			}
