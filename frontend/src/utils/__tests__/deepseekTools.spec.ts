@@ -7,7 +7,7 @@ describe('DeepSeek tools configuration', () => {
     expect(deepSeekToolsURL('https://user:key@relay.test')).toBe('')
   })
   it('defaults groups off and keeps explicit zero supplier costs', () => {
-    expect(defaultDeepSeekTools().enabled).toBe(false)
+    expect(defaultDeepSeekTools()).toMatchObject({ enabled: false, auto_inject: false })
     expect(defaultDeepSeekTools().fetch_price_per_1k).toBe(6)
     expect(deepSeekToolAccountForm({ deepseek_search_cost_per_call: 0 }).deepseek_search_cost_per_call).toBe(0)
     expect(deepSeekToolAccountForm().deepseek_search_cost_per_call).toBe(null)
