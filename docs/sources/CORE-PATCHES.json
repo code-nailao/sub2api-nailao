@@ -3313,10 +3313,11 @@
     {
       "path": "backend/internal/service/deepseek_chat_native_test.go",
       "features": [
-        "chat_tool_opt_in"
+        "chat_tool_opt_in",
+        "native_chat_sampling_fidelity"
       ],
-      "sha256": "4e0d170fb1834640e2205e6656fb1efc25174f05a4a67fa02a0353eede699eb5",
-      "reason": "Exercises native Chat request and event preservation, measured cache and token usage, explicit tool opt-in, parameter rejection, committed heartbeats and late failure after confirmed work."
+      "sha256": "4bf305d0202a0a9aab4dd8411a8e96cade75e09879e1496b48e460296d2dbe4a",
+      "reason": "Exercises native Chat request and event preservation, measured cache and token usage, explicit tool opt-in, parameter rejection, committed heartbeats and late failure after confirmed work. Checks outbound sampling boundaries, upstream rejection fidelity, hosted Chat and protocol isolation."
     },
     {
       "path": "backend/internal/service/deepseek_chat_tool_pairing.go",
@@ -3976,10 +3977,11 @@
         "deepseek_chat_transport_safety",
         "deepseek_tool_compat",
         "upstream_0231_compat_stream",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "native_chat_sampling_fidelity"
       ],
-      "reason": "Turns DeepSeek thinking off for the one request that forces a tool call, because the provider rejects a forced tool_choice while thinking is on; other requests and other providers are forwarded unchanged. One call at the shared Chat Completions outbound point. For DeepSeek groups with tools off, a Chat transport error permits failover only when delivery tracking confirms the request did not obtain a connection or write request bytes. Makes the protected POST body non-replayable by the underlying HTTP client, including HTTP/2 retries after REFUSED_STREAM. Uses the inbound protocol to keep the existing bridge preparation. In native Chat it respects the final thinking state after forced tool selection and supports aliases on direct DeepSeek routes. Shared OpenCode routes still require a mapped DeepSeek model before adding reasoning placeholders. Native Chat reasoning and tool pairing share the same DeepSeek route classification. Checks the final hosted native Chat body after all edits, attempting JSON whitespace compaction only when it exceeds the configured limit. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Keep the local streaming and usage contracts with upstream idle and terminal handling. Combines wire-format client errors and safety handling with first-output keepalives and metering; retries require a complete unambiguous pre-execution rejection.",
-      "sha256": "5561671fe78a6200cd82f55ef8aceb572a875650153e82ada89b27bda2210ef3"
+      "reason": "Turns DeepSeek thinking off for the one request that forces a tool call, because the provider rejects a forced tool_choice while thinking is on; other requests and other providers are forwarded unchanged. One call at the shared Chat Completions outbound point. For DeepSeek groups with tools off, a Chat transport error permits failover only when delivery tracking confirms the request did not obtain a connection or write request bytes. Makes the protected POST body non-replayable by the underlying HTTP client, including HTTP/2 retries after REFUSED_STREAM. Uses the inbound protocol to keep the existing bridge preparation. In native Chat it respects the final thinking state after forced tool selection and supports aliases on direct DeepSeek routes. Shared OpenCode routes still require a mapped DeepSeek model before adding reasoning placeholders. Native Chat reasoning and tool pairing share the same DeepSeek route classification. Checks the final hosted native Chat body after all edits, attempting JSON whitespace compaction only when it exceeds the configured limit. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Keep the local streaming and usage contracts with upstream idle and terminal handling. Combines wire-format client errors and safety handling with first-output keepalives and metering; retries require a complete unambiguous pre-execution rejection. Preserves sampling temperature for Chat-to-Chat on the DeepSeek platform so the selected upstream validates it; keeps compatibility behavior on other protocols and providers.",
+      "sha256": "29b342fba00202a9292a081508b8d74b1db781eec3f3bf95549bb35e7c0415e9"
     },
     {
       "path": "backend/internal/service/openai_gateway_chat_completions.go",

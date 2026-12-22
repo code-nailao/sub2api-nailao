@@ -165,3 +165,75 @@ func TestDeepSeekChatLateRejectionKeepsEarlierWorkPrivate(t *testing.T) {
 		})
 	}
 }
+
+// A native Chat call must expose the upstream's validation decision instead of
+// quietly changing the sampling behavior or charging for an invalid request.
+func TestDeepSeekNativeChatParameterFidelity(t *testing.T) {
+	for _, field := range []string{
+		`"temperature":-0.2`, `"temperature":2`, `"temperature":2.01`, `"temperature":1e2`,
+		`"temperature":1.999`, `"temperature":0`, `"temperature":"3"`, `"temperature":null`,
+		`"top_p":5`, `"n":3`, `"max_tokens":0`,
+	} {
+		t.Run(field, func(t *testing.T) {
+			input := `{"model":"deepseek-flash","messages":[{"role":"user","content":"fixture"}],` + field + `}`
+			// The fixture rejects its input deliberately. The gateway must preserve
+			// both the request bytes and the response even at valid boundaries.
+			c, w, result, err := runChatWithToolDefault(t, input, false, "inherit", func(body []byte) *http.Response {
+				require.Equal(t, input, string(body))
+				resp := deepSeekFixtureResponse(`{"error":{"type":"invalid_request_error","message":"parameter rejected by upstream"}}`)
+				resp.StatusCode = http.StatusBadRequest
+				return resp
+			})
+			require.Error(t, err)
+			require.Nil(t, result)
+			require.True(t, IsOpsRequestScopedError(c))
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			require.Equal(t, "parameter rejected by upstream", gjson.Get(w.Body.String(), "error.message").String())
+		})
+	}
+}
+
+func TestDeepSeekHostedChatKeepsInvalidTemperature(t *testing.T) {
+	input := `{"model":"deepseek-flash","messages":[{"role":"user","content":"fixture"}],"temperature":3,"stream":true}`
+	_, w, result, err := runChatWithToolDefault(t, input, false, "enabled", func(body []byte) *http.Response {
+		require.Equal(t, 3.0, gjson.GetBytes(body, "temperature").Float())
+		require.True(t, gjson.GetBytes(body, "tools").Exists())
+		resp := deepSeekFixtureResponse(`{"error":{"type":"invalid_request_error","message":"temperature out of range"}}`)
+		resp.StatusCode = http.StatusBadRequest
+		return resp
+	})
+	require.Error(t, err)
+	require.Nil(t, result)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Equal(t, "invalid_request_error", gjson.Get(w.Body.String(), "error.type").String())
+}
+
+func TestDeepSeekTemperatureScopedToNativeChat(t *testing.T) {
+	for _, tc := range []struct {
+		platform, protocol string
+		want               float64
+	}{
+		{PlatformDeepseek, APIProtocolChatCompletions, 3},
+		{PlatformDeepseek, APIProtocolResponses, deepSeekChatTemperatureMax},
+		{PlatformDeepseek, APIProtocolAnthropic, deepSeekChatTemperatureMax},
+		{PlatformOpenCodeGo, APIProtocolChatCompletions, deepSeekChatTemperatureMax},
+		{PlatformOpenAI, APIProtocolChatCompletions, 3},
+	} {
+		t.Run(tc.platform+"/"+tc.protocol, func(t *testing.T) {
+			const input = `{"model":"deepseek-flash","temperature":3,"messages":[{"role":"user","content":"fixture"}]}`
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(input))
+			account := &Account{ID: 4, Platform: tc.platform, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://provider.example/v1"}}
+			upstream := deepSeekHTTPFixture{fn: func(req *http.Request) (*http.Response, error) {
+				body, e := io.ReadAll(req.Body)
+				require.NoError(t, e)
+				require.Equal(t, tc.want, gjson.GetBytes(body, "temperature").Float())
+				return deepSeekFixtureResponse("{}"), nil
+			}}
+			svc := &OpenAIGatewayService{cfg: deepSeekChatFallbackTestConfig(), httpUpstream: upstream}
+			resp, err := svc.sendCCUpstreamRequest(c.Request.Context(), c, account, "https://provider.example/v1/chat/completions", []byte(input), tc.protocol, false, "fixture-only", "", "")
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+		})
+	}
+}

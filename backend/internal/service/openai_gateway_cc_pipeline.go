@@ -248,7 +248,12 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	userAgent string,
 	grokCacheIdentity string,
 ) (*http.Response, error) {
-	body = clampDeepSeekChatTemperature(account, body)
+	// Native DeepSeek Chat must not silently convert a rejected request into
+	// a billable generation. Keep the compatibility clamp for protocol bridges
+	// and other providers, including accounts with mapped models.
+	if inboundProtocol != APIProtocolChatCompletions || account == nil || !account.IsDeepseek() {
+		body = clampDeepSeekChatTemperature(account, body)
+	}
 	if inboundProtocol == APIProtocolChatCompletions {
 		// Forced tool choice can disable thinking. Check the final mode before
 		// adding reasoning to the native Chat history.
