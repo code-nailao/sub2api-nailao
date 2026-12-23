@@ -314,6 +314,56 @@ export function platformBadgeLightClass(p: string): string {
   return isPlatform(p) ? BADGE_LIGHT[p] : BADGE_DEFAULT
 }
 
+/** Group names and their separate rate pills use the same platform palette. */
+export function groupBadgeClass(platform?: string, subscription = false): string {
+  switch (platform) {
+    case 'anthropic':
+      return subscription
+        ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
+        : 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400'
+    case 'openai':
+      return subscription
+        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
+        : 'bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400'
+    case 'gemini':
+      return subscription
+        ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
+        : 'bg-sky-50 text-sky-700 dark:bg-sky-900/20 dark:text-sky-400'
+    case 'antigravity':
+      return subscription
+        ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400'
+        : 'bg-fuchsia-50 text-fuchsia-700 dark:bg-fuchsia-900/20 dark:text-fuchsia-400'
+    case 'grok':
+      return subscription
+        ? 'bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100'
+        : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
+    case 'kimi':
+      return subscription
+        ? 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400'
+        : 'bg-pink-50 text-pink-700 dark:bg-pink-900/20 dark:text-pink-400'
+    case 'zhipu':
+      return subscription
+        ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
+        : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-400'
+    case 'deepseek':
+      return subscription
+        ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400'
+        : 'bg-teal-50 text-teal-700 dark:bg-teal-900/20 dark:text-teal-400'
+    case 'minimax':
+      return subscription
+        ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
+        : 'bg-rose-50 text-rose-700 dark:bg-rose-900/20 dark:text-rose-400'
+    case 'composite':
+      return subscription
+        ? 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/30 dark:text-cyan-300'
+        : 'bg-cyan-50 text-cyan-800 dark:bg-cyan-900/20 dark:text-cyan-300'
+    default:
+      return subscription
+        ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400'
+        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
+  }
+}
+
 export function platformBorderClass(p: string): string {
   return isPlatform(p) ? BORDER[p] : BORDER_DEFAULT
 }

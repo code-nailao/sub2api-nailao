@@ -73,7 +73,8 @@
             active === index && 'ring-2 ring-inset ring-primary-500'
           ]"
           :title="group.description || undefined"
-          @mouseenter="keyboardNavigation = false; active = index"
+          @mousemove="keyboardNavigation = false; active = index"
+          @pointerdown="keyboardNavigation = false"
           @mousedown.prevent
           @click="choose(group)"
         >

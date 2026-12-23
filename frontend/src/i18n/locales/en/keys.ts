@@ -47,10 +47,10 @@ export default {
     namePlaceholder: 'My API Key',
     groupLabel: 'Group',
     rateHint: {
-      down: 'Lower',
-      up: 'Higher',
-      new: 'New',
-      change: 'Group multiplier change'
+      down: 'Rate decreased by {delta}',
+      up: 'Rate increased by {delta}',
+      new: 'New group',
+      newBadge: 'NEW'
     },
     routing: {
       label: 'Smart routing',

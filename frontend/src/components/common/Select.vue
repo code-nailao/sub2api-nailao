@@ -95,9 +95,12 @@
               :aria-selected="isSelected(option)"
               :aria-disabled="isOptionDisabled(option)"
               @click.stop="!isOptionDisabled(option) && selectOption(option)"
-              @mouseenter="handleOptionMouseEnter(option, index)"
+              @mouseenter="!keyboardNavigation && handleOptionHover(option, index)"
+              @mousemove="keyboardNavigation && handleOptionHover(option, index)"
+              @pointerdown="keyboardNavigation = false"
               :class="[
-                'select-option flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-sm text-default transition-colors hover:bg-elevated',
+                'select-option flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-sm text-default transition-colors',
+                !keyboardNavigation && 'hover:bg-elevated',
                 isGroupHeaderOption(option) && 'select-option-group',
                 isSelected(option) && 'select-option-selected',
                 isOptionDisabled(option) && !isGroupHeaderOption(option) && 'select-option-disabled cursor-not-allowed opacity-40',
@@ -371,7 +374,9 @@ watch(filteredOptions, () => {
   if (focusedIndex.value >= 0) scrollToFocused()
 })
 
-const handleOptionMouseEnter = (option: any, index: number) => {
+// Scrolling keyboard focus into view fires mouseenter under a stationary
+// cursor. Only real mouse movement should take control of Enter again.
+const handleOptionHover = (option: any, index: number) => {
   if (isOptionDisabled(option) || isGroupHeaderOption(option)) return
   keyboardNavigation.value = false
   focusedIndex.value = index

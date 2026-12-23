@@ -37,6 +37,23 @@ describe('Select keyboard focus', () => {
     expect(document.activeElement).toBe(wrapper.get('button').element)
   })
 
+  it('keeps keyboard selection when a scrolling row moves under a stationary pointer', async () => {
+    await open(true)
+    await press('ArrowDown')
+    const first = document.querySelector('[role="option"]')!
+    first.dispatchEvent(new MouseEvent('mouseenter'))
+    await press('Enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['beta']])
+  })
+
+  it('hands focus back to a moving mouse after keyboard navigation', async () => {
+    await open(true)
+    await press('ArrowDown')
+    document.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent('mousemove'))
+    await press('Enter')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['alpha']])
+  })
+
   it('allows Escape to close a non-searchable dropdown and restore trigger focus', async () => {
     await open(false)
     await press('Escape')

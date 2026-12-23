@@ -45,6 +45,8 @@
         :aria-label="t('keys.routing.add')"
         class="min-h-0 max-h-64 overflow-y-auto overscroll-contain py-1"
         :style="{ height: searchHeight }"
+        @mousemove="focusedId = null"
+        @pointerdown="focusedId = null"
         @keydown="onKeydown"
       >
         <label
@@ -63,7 +65,7 @@
             :disabled="disabled(group.id)"
             class="mt-1 size-4 shrink-0 cursor-[inherit] accent-primary"
             @change="toggle(group.id)"
-            @focus="focusedId = group.id"
+            @focus="onCandidateFocus($event, group.id)"
             @blur="focusedId = null"
           />
           <KeyGroupOption :group="group" :rates="rates" :show-checkmark="false" :keyboard-focused="focusedId === group.id" />
@@ -138,6 +140,12 @@ watch(query, (text, previous) => {
   else if (!previous && options.value) searchHeight.value = `${options.value.offsetHeight}px`
   if (options.value) options.value.scrollTop = 0
 })
+
+function onCandidateFocus(event: FocusEvent, id: number) {
+  // A pointer click also focuses its checkbox, but only keyboard navigation
+  // should open details without explicitly targeting the hint.
+  focusedId.value = (event.currentTarget as HTMLInputElement).matches(':focus-visible') ? id : null
+}
 
 function toggle(id: number) {
   if (id === props.ids[0] || disabled(id)) return

@@ -5942,12 +5942,20 @@
       "reason": "Fits the shared date range dropdown to the viewport on open and resize while preserving trigger alignment when space allows and leaving date selection and submission unchanged. Use shared controls with the existing date drafts, viewport-aware placement and selection events."
     },
     {
+      "path": "frontend/src/components/common/GroupBadge.vue",
+      "features": [
+        "key_group_signals"
+      ],
+      "sha256": "90f842d7f36efa93aade4fcc9f8b681650e5bcbdacb6c4737df82ee788c2cbba",
+      "reason": "Reuses the existing group badge palette through a shared helper so the key rate and name cannot drift apart."
+    },
+    {
       "path": "frontend/src/components/common/GroupOptionItem.vue",
       "features": [
         "key_group_signals"
       ],
-      "sha256": "cc5afb108e4fce4b1f3823c3a6826e1ccca6c90139da317a82d636c70c2dd4e3",
-      "reason": "Offers a compact opt-in layout with wrapped names, aligned rates and a hint slot while preserving default administrative rows."
+      "sha256": "53091122eea3ab86457c58f336c759879b5cc286b4592cf2388d0e8740475745",
+      "reason": "Offers a wrapping key-list layout with a named hint slot beside the platform-colored rate. Keeps the default administrative layout and colors."
     },
     {
       "path": "frontend/src/components/common/PendingChargesNotice.vue",
@@ -6014,6 +6022,14 @@
       ],
       "sha256": "f9e901fc8090b8fbc8f083e492e9a5e383be339b613b581b9fd8360bdb1e3687",
       "reason": "Unit tests for the recommended-groups picker: order and position, quick successive ticks, search filter."
+    },
+    {
+      "path": "frontend/src/components/common/__tests__/Select.keyboard.spec.ts",
+      "features": [
+        "key_group_signals"
+      ],
+      "sha256": "06d514adaf6ac74607c1484b5f7421d33f3ac015f192d3170a50e8becbeb9059",
+      "reason": "Checks that scrolling under a stationary pointer preserves keyboard selection and actual mouse movement resumes pointer control."
     },
     {
       "path": "frontend/src/components/common/__tests__/UpstreamRejectionNotice.spec.ts",
@@ -7352,6 +7368,14 @@
       ],
       "sha256": "2132bdd0d827a1ff0a242ba2dfa8dd681d04e4fac4e0c8a5c459bd63446747f4",
       "reason": "Shares the selected group summary and peak-window formatting with the homepage, showing the full name, effective rate, description and applicable pricing notes without changing price calculation or visibility."
+    },
+    {
+      "path": "frontend/src/utils/platformColors.ts",
+      "features": [
+        "key_group_signals"
+      ],
+      "sha256": "9f001939702597f8225c0f94a4a5659b4481c73e7c5a817469303c9a2928fcdc",
+      "reason": "Shares the unchanged group palette between name badges and key picker rate pills, including subscription and fallback colors."
     },
     {
       "path": "frontend/src/utils/pricing.ts",
@@ -11869,8 +11893,8 @@
         "key_group_signals",
         "sources_ui_v2"
       ],
-      "sha256": "e833c0afda34ef877c17db54e81f57dca249a5e7602249a92b60351380ae9bc2",
-      "reason": "Use themed buttons and an input with remote filtering, keyboard navigation, custom option slots and IME-safe selection. Exposes keyboard navigation state to the option slot without changing selection or IME handling."
+      "sha256": "a958b6fc78014fd5836881a699d980d7393fcb3a68169f9e68f2e50947c1a2be",
+      "reason": "Use themed buttons and an input with remote filtering, keyboard navigation, custom option slots and IME-safe selection. Exposes keyboard focus to the option slot and preserves the Enter target during keyboard scrolling, retaining regular hover updates during text composition."
     },
     {
       "path": "frontend/src/components/common/TextArea.vue",
@@ -12432,16 +12456,16 @@
       "features": [
         "key_group_signals"
       ],
-      "sha256": "7d607cb87171f3c6c62b495a5d886235c917138a9f7c6a8cc134b4ce87b496e6",
-      "reason": "Checks change priority, age, personal rates, displayed prices and hint taps without selection."
+      "sha256": "0b203f4187a79f755a7a6786d5f52bede37f1124857fbaecc9fbc3c354f2508a",
+      "reason": "Checks precision, direction, hint expiry, personal rates, matching platform colors, peak windows, isolated taps and single-detail focus handoff."
     },
     {
       "path": "frontend/src/features/sources/keys/KeyGroupOption.vue",
       "features": [
         "key_group_signals"
       ],
-      "sha256": "bba29426025be65d2c449b419aa309762f890be7535a35e9d2e1cff202c02c27",
-      "reason": "Combines existing group options with a compact, non-nested localized hint and Nuxt UI popover for native key pickers."
+      "sha256": "7b668288f9a2566cfb22b0e63fc4aa63e81bbbebb4bb8f561f5ed029a6d74c55",
+      "reason": "Shows a single directional delta or new badge before the current multiplier with accessible localized details and exclusive keyboard, hover and touch handling."
     },
     {
       "path": "frontend/src/features/sources/keys/KeyGroupPicker.vue",
@@ -12450,8 +12474,8 @@
         "key_group_signals",
         "sources_ui_v2"
       ],
-      "sha256": "0ef577e8728b9e8f48808f547cfcb84dfc1bbea4dcbc14466496f710864a27a2",
-      "reason": "Track composition through compositionend or change, ignore stale picker events and require explicit selection before changing an available group. Display the route count and use the full editor instead of a destructive quick group swap. Uses shared key group hints in quick reassignment, showing details for the active keyboard option."
+      "sha256": "1eb4363f9c9724f8eae720f498b005410ca3a76a67c68e09fe6864ec13d21b96",
+      "reason": "Track composition through compositionend or change, ignore stale picker events and require explicit selection before changing an available group. Display the route count and use the full editor instead of a destructive quick group swap. Uses shared hints for quick reassignment, keeping keyboard selection during scroll until actual pointer movement."
     },
     {
       "path": "frontend/src/features/sources/keys/KeyLimitFields.vue",
@@ -12557,8 +12581,8 @@
         "key_group_signals",
         "sources_ui_v2"
       ],
-      "sha256": "aff26480a3f9364f1aea297d339e5dd91204c74229e1b0802c8b6cb90b0ebcd0",
-      "reason": "Map group rates and peak windows to shared badges and resolve existing per-key speed tiers. Chooses at most one explicit recent signal and rejects stale, inconsistent or personally inapplicable base-rate changes."
+      "sha256": "4ce0970fda1e24be4b44e91ae0628321c7e2ebd3c351e2724d7b75409059cf77",
+      "reason": "Map group rates and peak windows to shared badges and resolve existing per-key speed tiers. Selects one applicable recent event, computes the absolute rate delta in fixed-precision steps and coordinates the temporary detail across options."
     },
     {
       "path": "frontend/src/features/sources/keys/keyLimits.ts",
@@ -14005,8 +14029,8 @@
         "key_group_signals",
         "sources_ui_v2"
       ],
-      "sha256": "7fe63a6a8aeeb5ac1c366a76c9878e5b363aa3fc15d7c4db5c7d8437500c04b7",
-      "reason": "Organize English messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in English. Explains cross-platform selection, retained choices when switching providers, original-model priority, exact aliases and accessible ordering in English. Localizes optional group change hints in English."
+      "sha256": "b5ce58e699580ca6d5a1ec99c38e20d312b4184ff6b37e831038ed1310304c43",
+      "reason": "Organize English messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in English. Explains cross-platform selection, retained choices when switching providers, original-model priority, exact aliases and accessible ordering in English. Localizes launch and directional rate difference details in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/landing.ts",
@@ -14214,8 +14238,8 @@
         "key_group_signals",
         "sources_ui_v2"
       ],
-      "sha256": "c0e659b0e6cdcd6f457b45c157f227081f77315eb321c6fd120f7212fa5cd0ff",
-      "reason": "Organize Chinese messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in Chinese. Explains cross-platform selection, retained choices when switching providers, original-model priority, exact aliases and accessible ordering in Chinese. Localizes optional group change hints in Chinese."
+      "sha256": "48179e5a71a34f25a102a7c23fb1e267a69fcd06a75491e824f644b7a17d664e",
+      "reason": "Organize Chinese messages for keys so routes load their required strings and complete dictionary consumers keep existing keys. Explain route scoring, actual charges, eligibility, ordering and validation in Chinese. Explains cross-platform selection, retained choices when switching providers, original-model priority, exact aliases and accessible ordering in Chinese. Localizes launch and directional rate difference details in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/landing.ts",
@@ -17395,8 +17419,8 @@
         "api_key_smart_routing",
         "key_group_signals"
       ],
-      "sha256": "790bd77a31e440e99aa69a55a5e7cafc52b8af49f86b74346fe2490c7f4df61f",
-      "reason": "Stages searchable checkbox selections with apply, cancel, keyboard navigation and a stable search area. Renders the same compact option and keyboard detail in the multi-select without changing the route draft."
+      "sha256": "688204e805d0b3a96fd8ee77402a3abe8b6540cdf264a3c8c94bb53a7b1d3601",
+      "reason": "Stages searchable checkbox selections with apply, cancel, keyboard navigation and a stable search area. Reuses the rate row and only shows focus details for keyboard navigation, not pointer checkbox selection."
     },
     {
       "path": "backend/internal/repository/sources_user_sort_budget_test.go",

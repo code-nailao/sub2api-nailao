@@ -47,10 +47,10 @@ export default {
     namePlaceholder: '我的 API 密钥',
     groupLabel: '分组',
     rateHint: {
-      down: '下调',
-      up: '上调',
+      down: '倍率下调 {delta}',
+      up: '倍率上调 {delta}',
       new: '新上线',
-      change: '分组倍率调整'
+      newBadge: 'NEW'
     },
     routing: {
       label: '智能路由',
