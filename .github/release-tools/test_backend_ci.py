@@ -19,7 +19,8 @@ REVISIONS = {"PR_BASE": "a" * 40, "PR_HEAD": "b" * 40, "PUSH_BEFORE": "c" * 40, 
 class SelectionTests(unittest.TestCase):
     def select(self, event, *files):
         diff = b"".join(os.fsencode(name) + b"\0" for name in files)
-        with patch.object(subprocess, "check_output", return_value=diff) as git:
+        with patch.object(subprocess, "check_output", return_value=diff) as git, \
+                patch.object(backend_ci.release_metadata, "candidate", return_value=False):
             selected = backend_ci.select(dict(REVISIONS, GITHUB_EVENT_NAME=event))
         args = git.call_args.args[0]
         self.assertIn("--no-renames", args)
@@ -40,7 +41,7 @@ class SelectionTests(unittest.TestCase):
                     self.assertIn("apple", jobs)
                     self.assertIn("deploy", jobs)
 
-    def test_release_preparation_keeps_all_linux_checks(self):
+    def test_unverified_release_preparation_keeps_all_linux_checks(self):
         for event in ("push", "pull_request"):
             self.assertEqual(self.select(event, ".github/release-tools/component-scopes.json",
                                          "backend/cmd/server/VERSION", "CHANGELOG.md",

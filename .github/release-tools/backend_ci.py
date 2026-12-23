@@ -4,6 +4,8 @@ import re
 import subprocess
 import sys
 
+import release_metadata
+
 LINUX = {"backend", "frontend", "deploy", "tooling"}
 ALL = LINUX | {"apple"}
 APPLE_INPUTS = {
@@ -12,6 +14,7 @@ APPLE_INPUTS = {
     "deploy/tests/apple-container-test.sh",
     ".github/workflows/backend-ci.yml",
     ".github/release-tools/backend_ci.py",
+    ".github/release-tools/release_metadata.py",
     ".github/release-tools/test_backend_ci.py",
 }
 
@@ -48,10 +51,19 @@ def select(env):
         print("No reliable changed paths, running every check", file=sys.stderr)
         return ALL
 
+    if event == "pull_request" and release_metadata.VERSION in files:
+        mode = env.get("RELEASE_METADATA_MODE") or "shadow"
+        if mode not in ("off", "shadow", "enforce"):
+            raise ValueError("unknown release metadata policy")
+        if mode != "off" and release_metadata.candidate(env, files):
+            print(f"Verified release-only changes ({mode})", file=sys.stderr)
+            if mode == "enforce":
+                return {"deploy", "tooling"}
+
     def touches(*prefixes):
         return any(path.startswith(prefixes) for path in files)
 
-    if event == "push" or touches(".github/"):
+    if event == "push" or touches(".github/") or release_metadata.VERSION in files:
         jobs = LINUX.copy()
     else:
         jobs = set()
