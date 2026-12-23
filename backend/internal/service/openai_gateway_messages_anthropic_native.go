@@ -39,7 +39,7 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 	account *Account,
 	body []byte,
 	defaultMappedModel string,
-) (*OpenAIForwardResult, error) {
+) (out *OpenAIForwardResult, forwardErr error) {
 	startTime := time.Now()
 	SetActualOpenAIUpstreamEndpoint(c, "/v1/messages")
 
@@ -59,8 +59,11 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 		}
 		body = rewritten
 	}
-	if normalized, changed := NormalizeGLM53AnthropicThinking(body, upstreamModel); changed {
-		body = normalized
+	preserveBody := account.PreservesMiniMaxBody(APIProtocolAnthropic)
+	if !preserveBody {
+		if normalized, changed := NormalizeGLM53AnthropicThinking(body, upstreamModel); changed {
+			body = normalized
+		}
 	}
 
 	// 记录客户端请求的推理强度：优先 Claude 协议的 output_config.effort；
@@ -73,17 +76,18 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 		billingModel,
 	)
 
-	// 与 Anthropic 平台 passthrough 相同的 pre-filter：剥离空文本块与上游
-	// 无法接受的 web-search 历史块（GLM/Kimi/DeepSeek 对 server_tool_use 400）。
-	body = StripEmptyTextBlocks(body)
-	body = FilterWebSearchHistoryBlocks(body, upstreamModel)
+	if !preserveBody {
+		// 与 Anthropic 平台 passthrough 相同的 pre-filter：剥离空文本块与上游
+		// 无法接受的 web-search 历史块（GLM/Kimi/DeepSeek 对 server_tool_use 400）。
+		body = StripEmptyTextBlocks(body)
+		body = FilterWebSearchHistoryBlocks(body, upstreamModel)
 
-	// thinking 模式下 DeepSeek 要求工具续接历史回传 thinking 块；缺失时上游
-	// 自动恢复失败会返回 400。仅对 DeepSeek 官方账号、thinking 启用时生效。
-	if shouldRepairDeepSeekAnthropicThinking(account, body) {
-		body = ensureDeepSeekAnthropicThinkingBlocks(body)
+		// thinking 模式下 DeepSeek 要求工具续接历史回传 thinking 块；缺失时上游
+		// 自动恢复失败会返回 400。仅对 DeepSeek 官方账号、thinking 启用时生效。
+		if shouldRepairDeepSeekAnthropicThinking(account, body) {
+			body = ensureDeepSeekAnthropicThinkingBlocks(body)
+		}
 	}
-
 	logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] account=%d(%s) platform=%s model=%s upstream=%s stream=%v",
 		account.ID, account.Name, account.Platform, originalModel, upstreamModel, clientStream)
 
@@ -102,7 +106,7 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 	}
 
 	upstreamCtx, releaseUpstreamCtx := detachStreamUpstreamContext(ctx, clientStream)
-	upstreamReq, forwardedBody, err := s.buildNativeAnthropicUpstreamRequest(upstreamCtx, c, account, body, apiKey, targetURL)
+	upstreamReq, forwardedBody, err := s.buildAnthropicRequestWithBodyPolicy(upstreamCtx, c, account, body, apiKey, targetURL, preserveBody)
 	releaseUpstreamCtx()
 	if err != nil {
 		return nil, err
@@ -114,12 +118,27 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 	SetOpsUpstreamEndpoint(c, "/v1/messages")
 	SetOpsUpstreamModel(c, upstreamModel)
 
+	var delivery *httpUpstreamDelivery
+	if preserveBody {
+		upstreamReq.GetBody = nil
+		upstreamReq, delivery = traceHTTPUpstreamDelivery(upstreamReq)
+	}
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
-		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
+		transportErr := s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
+		if delivery != nil && !delivery.definitelyUnsent(err) {
+			stopOpenAIUnknownUpstreamSubmission(c, transportErr)
+		}
+		return nil, transportErr
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if preserveBody {
+		if resp.StatusCode == http.StatusRequestTimeout {
+			return nil, writeHostedToolTimeout(c, forwardedBody, APIProtocolAnthropic)
+		}
+		defer func() { guardMiniMaxBodyResult(c, resp.StatusCode, forwardErr) }()
+	}
 	if err := stopNativeAnthropicHostedToolTimeout(c, resp.StatusCode, forwardedBody, APIProtocolAnthropic); err != nil {
 		return nil, err
 	}
@@ -191,25 +210,33 @@ func (s *OpenAIGatewayService) buildNativeAnthropicUpstreamRequest(
 	targetURL string,
 	sessionBodies ...[]byte,
 ) (*http.Request, []byte, error) {
-	// 能力维度 body sanitize：与 Anthropic 平台 passthrough 相同，按 beta
-	// header 决定是否保留 body 中的 beta 能力字段，避免客户端"body 带字段但
-	// header 忘带 token"的 bug 让第三方上游 400。
-	clientBeta := ""
-	if c != nil && c.Request != nil {
-		clientBeta = getHeaderRaw(c.Request.Header, "anthropic-beta")
-	}
-	if beta, ok := account.HeaderOverrideValue("anthropic-beta"); ok {
-		clientBeta = beta
-	}
-	if sanitized, changed := sanitizeAnthropicBodyForBetaTokens(body, clientBeta); changed {
-		body = sanitized
-	}
+	return s.buildAnthropicRequestWithBodyPolicy(ctx, c, account, body, apiKey, targetURL, false, sessionBodies...)
+}
 
-	// Ollama Cloud DeepSeek 出站 max_tokens clamp：判定与 nativeAnthropicTargetURL
-	// 的 base 取值同源（GetAnthropicProtocolBaseURL，adaptive 时是 Anthropic 协议
-	// 地址而非 CC/Responses 地址），详见 helper 注释。
-	body = clampOllamaCloudAnthropicMessagesMaxTokens(account, account.GetAnthropicProtocolBaseURL(), body)
+func (s *OpenAIGatewayService) buildAnthropicRequestWithBodyPolicy(
+	ctx context.Context, c *gin.Context, account *Account, body []byte,
+	apiKey, targetURL string, preserveBody bool, sessionBodies ...[]byte,
+) (*http.Request, []byte, error) {
+	if !preserveBody {
+		// 能力维度 body sanitize：与 Anthropic 平台 passthrough 相同，按 beta
+		// header 决定是否保留 body 中的 beta 能力字段，避免客户端"body 带字段但
+		// header 忘带 token"的 bug 让第三方上游 400。
+		clientBeta := ""
+		if c != nil && c.Request != nil {
+			clientBeta = getHeaderRaw(c.Request.Header, "anthropic-beta")
+		}
+		if beta, ok := account.HeaderOverrideValue("anthropic-beta"); ok {
+			clientBeta = beta
+		}
+		if sanitized, changed := sanitizeAnthropicBodyForBetaTokens(body, clientBeta); changed {
+			body = sanitized
+		}
 
+		// Ollama Cloud DeepSeek 出站 max_tokens clamp：判定与 nativeAnthropicTargetURL
+		// 的 base 取值同源（GetAnthropicProtocolBaseURL，adaptive 时是 Anthropic 协议
+		// 地址而非 CC/Responses 地址），详见 helper 注释。
+		body = clampOllamaCloudAnthropicMessagesMaxTokens(account, account.GetAnthropicProtocolBaseURL(), body)
+	}
 	// Ollama Cloud 请求期定价预检（api_protocol=anthropic 的独立构造器，覆盖
 	// messages / responses / chat_completions 三条 anthropic 原生直通入站）：未定价
 	// 模型在任何上游 I/O 之前显式 400，且 400 已由 helper 写出。

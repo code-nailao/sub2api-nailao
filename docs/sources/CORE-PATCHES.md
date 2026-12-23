@@ -58,6 +58,11 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `request_diagnostics` 通过 HTTP Responses 的小型采集点、短期样本表和只读查询提供请求阶段分析。计时不可用时不改变原响应。后台独占清理，接流进程退出时先排空队列。
 - `console_history_access` 对齐路由、登录会话、角色和侧栏排序。数据保留、适用范围与回退见[专项说明](USAGE-BILLING.md)。
 
+### MiniMax 同协议请求体
+
+- `minimax_native_body` 只读取 MiniMax API Key 的显式布尔开关。调度快照保留开关，不修改平台、模型白名单或账号选择。复用三种 HTTP 转发和使用量记录；复合池 Messages 在该模式下使用与普通分组相同的原生出口。
+- 兼容字段修正只在适配路径执行。原生请求不因参数错误删除字段重发；无法确认已执行与否时停止重放。后台复用账号选项和 `extra`。范围及验证见[网关说明](GATEWAY-RELIABILITY.md#minimax-请求体透传)。
+
 ### Responses 音视频、时钟与显式缓存
 
 标签：`responses_native_replay`、`responses_audio_compat`、`responses_prompt_cache`、`responses_capability_routing`、`astra_persistent_responses`。
@@ -130,7 +135,11 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ### 密钥分组提示
 
-- `key_group_signals`：密钥分组选项复用原有厂商配色，变化提示放在当前倍率前。保留后台默认布局、专属倍率和高峰窗口。选择框插槽区分键盘移动和默认高亮，自动滚动不会把焦点交给静止的鼠标。无可信事件不展示提示，只改界面，见[适用范围](UI-V2.md#密钥分组选择器)。
+- `key_group_signals`：密钥分组选项复用原有厂商配色，变化提示放在当前倍率前。保留后台默认布局、专属倍率和高峰窗口。选择框插槽区分键盘移动和默认高亮，自动滚动不会把焦点交给静止的鼠标。无可信事件不展示提示，见[适用范围](UI-V2.md#密钥分组选择器)。
+
+### 密钥分组事件
+
+- `key_group_rate_events`：增量迁移只新增分组基础倍率事件表、索引及记录触发器。只读查询限定已有可选范围，在同一语句中排除专属倍率。只有 `GET /groups/available` 拼接可选字段，不扩展共享分组快照。手动刷新并行读取可选分组与专属倍率，丢弃过期响应。边界与验证见[分组变化提示](KEY-SMART-ROUTING.md#分组变化提示)。
 
 ### 创建密钥推荐分组
 
@@ -140,7 +149,8 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `service/domain_constants.go`、`setting_parse.go`、`settings_view.go`、`setting_update.go`、`setting_public.go`，`handler/dto/settings.go`、`handler/setting_handler.go`：沿用模型广场说明文案的设置通路新增两个键 `key_recommended_group_ids`（逗号分隔的 ID 字符串，空即关闭）和 `key_recommended_label`（空即前端内置文案）。公开设置只多出 ID 数组和标签字符串，不带分组名称或倍率；后端不校验分组是否存在或可见。
 - `handler/admin/setting_handler.go`、`setting_handler_update.go`、`setting_handler_audit.go`：管理端以 `[]int64` 读写，更新请求用指针字段，缺省或 `null` 保持原值，空数组或空串清空；变更写入审计键。
 - `server/api_contract_test.go`：管理端设置的 golden 增加两个字段。
-- `frontend/src/views/user/KeysView.vue`：创建弹窗在「厂商」行上方显示分段切换；范围内的分组同时用于厂商卡片计数和分组下拉，切换范围时清掉不在新范围内的已选分组。编辑弹窗与列表筛选仍用全部分组。选择以 `keys.createGroupScope` 记在浏览器本地，读写都包 `try/catch`。
+- `frontend/src/features/sources/keys/KeyGroupFields.vue` 在创建弹窗的厂商说明下方、分组标题上方显示分段切换。按钮等宽，窄屏保留触控高度并允许标签换行，选中态过渡遵循系统的减少动态效果设置。厂商说明按当前宽度预留高度，切换范围触发厂商回退时控件位置保持稳定。范围仍用于厂商卡片计数和分组下拉，单分组模式下切换范围会清掉不在新范围内的已选分组。选择以 `keys.createGroupScope` 记在浏览器本地，读写都包 `try/catch`。编辑弹窗与列表筛选继续使用全部分组。
+- `frontend/src/features/sources/keys/keyRouting.spec.ts` 和 `frontend/src/views/user/__tests__/KeysView.spec.ts` 覆盖切换控件的位置、厂商回退时的焦点、智能路由切换及无推荐和编辑场景。
 - `frontend/src/utils/recommendedGroups.ts`（新增）：求交集、范围选择、范围外已选项清理和本地存储读写的纯函数。
 - `frontend/src/views/admin/SettingsView.vue`：功能页签新增一张卡片，复用 `GroupSelector` 多选推荐分组并提供标签输入框，是唯一的编辑入口。
 - `types/index.ts`、`stores/app.ts`、`api/admin/settings.ts`、`i18n/locales/{zh,en}/dashboard.ts`、`i18n/locales/{zh,en}/admin/settings.ts`：类型、默认值和文案。

@@ -80,6 +80,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import CreateAccountModal from '../CreateAccountModal.vue'
+import DeepSeekToolAccountFields from '../DeepSeekToolAccountFields.vue'
 import AccountWsModeField from '@/features/sources/accounts/AccountWsModeField.vue'
 
 const BaseDialogStub = defineComponent({
@@ -923,6 +924,39 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama'])
     // Ollama Cloud 有专属表单（双额度模式），不得再由平台清单生成一个通用按钮。
     expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
+  })
+
+  it('submits all five precise DeepSeek supplier prices as numbers', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'DeepSeek')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('DeepSeek API key')
+    await wrapper.get('form input[type="password"]').setValue('fixture-key')
+    const fields = wrapper.getComponent(DeepSeekToolAccountFields)
+    await fields.get('input[type="checkbox"]').setValue(true)
+    const inputs = fields.findAll('input[type="number"]')
+    const prices = ['0.0000000001', '0.00125', '0.0000123456', '0.1234567891', '0.0000000345']
+    expect(inputs).toHaveLength(prices.length)
+    for (const [index, input] of inputs.entries()) {
+      await input.setValue(prices[index])
+    }
+
+    wrapper.get<HTMLFormElement>('#create-account-form').element.requestSubmit()
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
+      platform: 'deepseek',
+      type: 'apikey',
+      extra: expect.objectContaining({
+        deepseek_tools_enabled: true,
+        deepseek_search_cost_per_call: 1e-10,
+        deepseek_fetch_cost_per_call: 0.00125,
+        deepseek_ocr_cost_per_1k_pages: 0.0000123456,
+        deepseek_asr_cost_per_hour: 0.1234567891,
+        deepseek_tts_cost_per_10k_chars: 0.0000000345
+      })
+    }))
+    wrapper.unmount()
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {

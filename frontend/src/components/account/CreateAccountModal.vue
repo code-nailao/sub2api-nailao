@@ -815,6 +815,13 @@
         </div>
       </div>
 
+      <AccountOption
+        v-if="isMiniMaxApiKeyAccount"
+        v-model="minimaxBodyPassthrough"
+        :label="t('admin.accounts.minimaxBodyPassthrough.label')"
+        :hint="t('admin.accounts.minimaxBodyPassthrough.hint')"
+      />
+
       <!-- Zhipu 团队版 Coding Plan：组织/项目 ID（可选，填写后额度探测走团队版端点） -->
       <div v-if="form.platform === 'zhipu' && accountMode === 'coding'" class="mt-4">
         <div class="flex items-center">
@@ -3040,6 +3047,7 @@ import GroupSelector from '@/components/common/GroupSelector.vue'
 import AccountRequestSpeedFields from './AccountRequestSpeedFields.vue'
 import AccountIdentityFields from './fields/AccountIdentityFields.vue'
 import AccountModelFields from './fields/AccountModelFields.vue'
+import AccountOption from './fields/AccountOption.vue'
 import AccountQuotaFields from './fields/AccountQuotaFields.vue'
 import AccountSchedulingFields from './fields/AccountSchedulingFields.vue'
 import CustomErrorCodeFields from './fields/CustomErrorCodeFields.vue'
@@ -3893,6 +3901,9 @@ const form = reactive({
   expires_at: null as number | null
 })
 
+const isMiniMaxApiKeyAccount = computed(() => form.platform === 'minimax' && form.type === 'apikey')
+const minimaxBodyPassthrough = ref(false)
+
 const requestSpeedMappings = ref<Record<string, RequestSpeedTier[]>>({})
 const requestSpeedError = ref('')
 const requestSpeedGroups = computed(() => props.groups.filter(group =>
@@ -3985,6 +3996,9 @@ watch(
 )
 
 watch([() => form.platform, () => form.type], quota.resetLimits)
+watch(isMiniMaxApiKeyAccount, (eligible) => {
+  if (!eligible) minimaxBodyPassthrough.value = false
+})
 
 // Reset platform-specific settings when platform changes
 watch(
@@ -4330,6 +4344,7 @@ const resetForm = () => {
   deepSeekToolSettings.value = deepSeekToolAccountForm()
   upstreamRequestIdHeader.value = ''
   nonStreamingRestricted.value = false
+  minimaxBodyPassthrough.value = false
   upstreamBillingAutoProbeEnabled.value = true
   upstreamGroupSyncEnabled.value = false
   createSchedulingThresholdOverrideEnabled.value = false
@@ -4906,7 +4921,11 @@ const handleSubmit = async () => {
   }
 
   form.credentials = credentials
-  const extra = { ...buildAnthropicExtra(buildOpenAIExtra()), ...(form.platform === 'deepseek' ? deepSeekToolSettings.value : {}) }
+  const extra = {
+    ...buildAnthropicExtra(buildOpenAIExtra()),
+    ...(form.platform === 'deepseek' ? deepSeekToolSettings.value : {}),
+    ...(isMiniMaxApiKeyAccount.value && minimaxBodyPassthrough.value ? { minimax_body_passthrough: true } : {})
+  }
   if (supportsAccountQuota(form.type)) {
     quota.writeToExtra(extra, 'create')
   }

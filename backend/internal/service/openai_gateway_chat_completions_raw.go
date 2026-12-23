@@ -118,8 +118,11 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	if upstreamModel != originalModel {
 		upstreamBody = ReplaceModelInBody(body, upstreamModel)
 	}
-	if normalizedBody, normalized := NormalizeGLMOpenAIReasoningEffort(upstreamBody, upstreamModel); normalized {
-		upstreamBody = normalizedBody
+	preserveBody := inboundProtocol == APIProtocolChatCompletions && account.PreservesMiniMaxBody(inboundProtocol)
+	if !preserveBody {
+		if normalizedBody, normalized := NormalizeGLMOpenAIReasoningEffort(upstreamBody, upstreamModel); normalized {
+			upstreamBody = normalizedBody
+		}
 	}
 	if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, upstreamModel, upstreamBody); policyErr != nil {
 		if IsReasoningEffortPolicyDenied(policyErr) {
@@ -132,7 +135,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	}
 
 	// 4. Apply OpenAI fast policy on the CC body
-	if openai.GPT63ModelID(upstreamModel) != "" {
+	if !preserveBody && openai.GPT63ModelID(upstreamModel) != "" {
 		normalized, _, err := normalizeGPT6ResponsesSampling(upstreamBody, upstreamModel)
 		if err != nil {
 			return nil, err
@@ -149,7 +152,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 		return nil, policyErr
 	}
 	upstreamBody = updatedBody
-	if inboundProtocol == APIProtocolChatCompletions && targetsDeepSeekChatModel(account, upstreamBody) {
+	if !preserveBody && inboundProtocol == APIProtocolChatCompletions && targetsDeepSeekChatModel(account, upstreamBody) {
 		pairedBody, err := normalizeDeepSeekChatToolPairingForRequest(ctx, c.Request, upstreamBody)
 		if err != nil {
 			return nil, rejectDeepSeekChatFilter(c, err)
@@ -218,9 +221,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 			return nil, fmt.Errorf("sanitize Grok unsupported fields: %w", err)
 		}
 	}
-	upstreamBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamModel, upstreamBody)
-	upstreamBody = clampOllamaCloudUpstreamMaxTokens(account, upstreamBody)
-
+	if !preserveBody {
+		upstreamBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamModel, upstreamBody)
+		upstreamBody = clampOllamaCloudUpstreamMaxTokens(account, upstreamBody)
+	}
 	logger.L().Debug("openai chat_completions raw: forwarding without protocol conversion",
 		zap.Int64("account_id", account.ID),
 		zap.String("original_model", originalModel),
@@ -234,10 +238,12 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	if err != nil {
 		return nil, err
 	}
-	upstreamBody, err = normalizeStrictChatDeveloperRoles(account, targetURL, upstreamBody)
-	if err != nil {
-		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
-		return nil, err
+	if !preserveBody {
+		upstreamBody, err = normalizeStrictChatDeveloperRoles(account, targetURL, upstreamBody)
+		if err != nil {
+			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return nil, err
+		}
 	}
 	SetActualOpenAIUpstreamEndpoint(c, grokChatRawEndpoint)
 	customUA := account.GetOpenAIUserAgent()
@@ -255,6 +261,12 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	defer func() { _ = resp.Body.Close() }()
 
 	// 7. Handle error response with failover
+	if preserveBody {
+		if resp.StatusCode == http.StatusRequestTimeout {
+			return nil, writeHostedToolTimeout(c, upstreamBody, APIProtocolChatCompletions)
+		}
+		defer func() { guardMiniMaxBodyResult(c, resp.StatusCode, forwardError) }()
+	}
 	if err := stopHostedToolTimeout(c, resp.StatusCode, upstreamBody, APIProtocolChatCompletions); err != nil {
 		return nil, err
 	}

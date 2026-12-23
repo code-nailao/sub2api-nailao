@@ -199,6 +199,12 @@
           </div>
           <p class="input-hint">{{ t(`admin.accounts.cnProviders.apiProtocol.${cnProtocolDescKey}Desc`) }}</p>
         </div>
+        <AccountOption
+          v-if="isMiniMaxApiKeyAccount"
+          v-model="minimaxBodyPassthrough"
+          :label="t('admin.accounts.minimaxBodyPassthrough.label')"
+          :hint="t('admin.accounts.minimaxBodyPassthrough.hint')"
+        />
         <OpenCodeGoProtocolRulesEditor
           v-if="isCNApiKeyAccount && providerRoutesByModel(account.platform) && editApiProtocol === 'adaptive'"
           v-model:rows="editOpenCodeGoProtocolRules"
@@ -249,7 +255,7 @@
                 ? 'sk-proj-...'
                 : account.platform === 'gemini'
                   ? 'AQ.Ab...'
-                  : account.platform === 'antigravity'
+                  : account.platform === 'antigravity' || isMiniMaxApiKeyAccount
                     ? 'sk-...'
                     : account.platform === 'grok'
                       ? 'xai-...'
@@ -1938,6 +1944,7 @@ import GroupSelector from '@/components/common/GroupSelector.vue'
 import AccountRequestSpeedFields from './AccountRequestSpeedFields.vue'
 import AccountIdentityFields from './fields/AccountIdentityFields.vue'
 import AccountModelFields from './fields/AccountModelFields.vue'
+import AccountOption from './fields/AccountOption.vue'
 import AccountQuotaFields from './fields/AccountQuotaFields.vue'
 import AccountSchedulingFields from './fields/AccountSchedulingFields.vue'
 import CustomErrorCodeFields from './fields/CustomErrorCodeFields.vue'
@@ -2598,6 +2605,8 @@ const mixedScheduling = ref(false) // For antigravity accounts: enable mixed sch
 // 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const upstreamRequestIdHeader = ref('')
 const nonStreamingRestricted = ref(false)
+const isMiniMaxApiKeyAccount = computed(() => props.account?.platform === 'minimax' && props.account.type === 'apikey')
+const minimaxBodyPassthrough = ref(false)
 const deepSeekToolSettings = ref(deepSeekToolAccountForm())
 const readUpstreamRequestIdHeader = (extra: unknown): string => {
   const value = (extra as Record<string, unknown> | undefined)?.upstream_request_id_header
@@ -3110,6 +3119,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 	deepSeekToolSettings.value = deepSeekToolAccountForm(extra as Record<string, unknown>)
 	upstreamRequestIdHeader.value = readUpstreamRequestIdHeader(extra)
 	nonStreamingRestricted.value = extra?.supports_non_streaming === false
+  minimaxBodyPassthrough.value = isMiniMaxApiKeyAccount.value && extra?.minimax_body_passthrough === true
 	openAIImagesUrlToB64JsonEnabled.value = extra?.images_url_to_b64_json === true
 	openAIImageSizeTiers.value = readOpenAIImageSizeTiers(extra)
 	autoPause5hThreshold.value = typeof extra?.auto_pause_5h_threshold === 'number' ? extra.auto_pause_5h_threshold * 100 : null
@@ -4546,6 +4556,16 @@ const handleSubmit = async () => {
         ...(updatePayload.extra || props.account.extra || {}),
         supports_non_streaming: !nonStreamingRestricted.value
       }
+    }
+
+    const { minimax_body_passthrough: savedPassthrough = false } = props.account.extra ?? {}
+    if (isMiniMaxApiKeyAccount.value && minimaxBodyPassthrough.value !== savedPassthrough) {
+      updatePayload.extra = {
+        ...(updatePayload.extra || props.account.extra || {}),
+        minimax_body_passthrough: minimaxBodyPassthrough.value
+      }
+    } else if (!isMiniMaxApiKeyAccount.value && updatePayload.extra) {
+      delete (updatePayload.extra as Record<string, unknown>).minimax_body_passthrough
     }
 
     if (

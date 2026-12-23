@@ -1188,7 +1188,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				} else {
 					result, err = h.geminiCompatService.Forward(requestCtx, c, account, attemptBody)
 				}
-			} else if canCrossFamilyDispatch && compositePoolAccountDelegatesToOpenAI(account) {
+			} else if canCrossFamilyDispatch && (compositePoolAccountDelegatesToOpenAI(account) || account.PreservesMiniMaxBody(service.APIProtocolAnthropic)) {
+				// Native MiniMax opt-ins use the same Messages path in mixed pools
+				// so generic Claude compatibility rewrites cannot change their body.
 				// 纯 OpenAI 族账号（无 Anthropic 协议能力）在池激活或跨组切入 composite 时委派 OpenAI 网关的
 				// /v1/messages 兼容链：Anthropic → Responses/CC 协议转换、响应写回与
 				// failover 错误信封都由该链完成，错误信封已是 Anthropic 风格，不再二次包装。

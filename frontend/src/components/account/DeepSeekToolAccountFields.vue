@@ -8,11 +8,16 @@
       <p class="break-all text-xs text-gray-500">{{ t('deepseekTools.urlPreview') }}: {{ preview || '—' }}</p>
       <p class="text-xs text-gray-500">{{ t('deepseekTools.costHint') }}</p>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label class="input-label">{{ t('deepseekTools.searchCost') }}<input v-model.number="costs.deepseek_search_cost_per_call.value" class="input mt-1" type="number" min="0" step="0.001" /></label>
-        <label class="input-label">{{ t('deepseekTools.fetchCost') }}<input v-model.number="costs.deepseek_fetch_cost_per_call.value" class="input mt-1" type="number" min="0" step="0.001" /></label>
+        <label v-for="item in webTools" :key="item.cost" class="input-label">
+          {{ t(`deepseekTools.${item.tool}Cost`) }}
+          <input v-model.number="costs[item.cost].value" class="input mt-1" type="number" inputmode="decimal" min="0" :step="costStep" />
+        </label>
       </div>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label v-for="item in deepSeekMediaTools" :key="item.tool" class="input-label">{{ t(`deepseekTools.${item.tool}Cost`) }}<input v-model.number="costs[item.cost].value" class="input mt-1" type="number" min="0" step="0.01" /></label>
+        <label v-for="item in deepSeekMediaTools" :key="item.cost" class="input-label">
+          {{ t(`deepseekTools.${item.tool}Cost`) }}
+          <input v-model.number="costs[item.cost].value" class="input mt-1" type="number" inputmode="decimal" min="0" :step="costStep" />
+        </label>
       </div>
     </div>
   </section>
@@ -26,10 +31,22 @@ const props = defineProps<{ baseUrl: string }>()
 const form = defineModel<DeepSeekToolAccountForm>({ required: true })
 const preview = computed(() => deepSeekToolsURL(form.value.deepseek_tools_base_url || props.baseUrl))
 // Supplier costs are optional (profit statistics only): an emptied input is null, not "".
-type CostKey = 'deepseek_search_cost_per_call' | 'deepseek_fetch_cost_per_call' | typeof deepSeekMediaTools[number]['cost']
+const costStep = '0.0000000001'
+const webTools = [
+  { tool: 'search', cost: 'deepseek_search_cost_per_call' },
+  { tool: 'fetch', cost: 'deepseek_fetch_cost_per_call' }
+] as const
+type CostKey = (typeof webTools | typeof deepSeekMediaTools)[number]['cost']
+// Number inputs stringify tiny saved rates as exponents. Only expand exact
+// step values: rounding an invalid edit here would silently bypass validation.
+function displayCost(value: number | null) {
+  if (value === null || value <= 0 || value >= 1e-6) return value
+  const plain = value.toFixed(10)
+  return Number(plain) === value ? plain.replace(/0+$/, '') : value
+}
 const cost = (key: CostKey) => computed({
-  get: () => form.value[key],
+  get: () => displayCost(form.value[key]),
   set: v => { form.value[key] = typeof v === 'number' && Number.isFinite(v) ? v : null }
 })
-const costs = Object.fromEntries((['deepseek_search_cost_per_call', 'deepseek_fetch_cost_per_call', ...deepSeekMediaTools.map(item => item.cost)] as CostKey[]).map(key => [key, cost(key)])) as Record<CostKey, ReturnType<typeof cost>>
+const costs = Object.fromEntries([...webTools, ...deepSeekMediaTools].map(({ cost: key }) => [key, cost(key)])) as Record<CostKey, ReturnType<typeof cost>>
 </script>

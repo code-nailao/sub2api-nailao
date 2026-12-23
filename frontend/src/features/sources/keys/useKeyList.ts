@@ -88,6 +88,15 @@ export function useKeyList() {
 
   async function loadGroups() {
     const request = ++groupRequest
+    // Refresh overrides alongside the available groups, not just on mount.
+    // Neither request should block the other or overwrite a newer refresh.
+    void userGroupsAPI.getUserGroupRates()
+      .then(rates => {
+        if (!disposed && request === groupRequest) userGroupRates.value = rates
+      })
+      .catch(error => {
+        if (!disposed && request === groupRequest) console.error('Failed to load user group rates:', error)
+      })
     try {
       const available = await userGroupsAPI.getAvailable()
       if (!disposed && request === groupRequest) groups.value = available
@@ -126,9 +135,6 @@ export function useKeyList() {
 
   onMounted(() => {
     refresh()
-    userGroupsAPI.getUserGroupRates()
-      .then(rates => { if (!disposed) userGroupRates.value = rates })
-      .catch(error => console.error('Failed to load user group rates:', error))
     authAPI.getPublicSettings()
       .then(settings => { if (!disposed) publicSettings.value = settings })
       .catch(error => console.error('Failed to load public settings:', error))

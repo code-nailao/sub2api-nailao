@@ -90,6 +90,35 @@ function render(key: ApiKey | null = null, available = groups, recommended: numb
 }
 
 describe('smart routing in the key editor', () => {
+  it('keeps the creation scope between the provider hint and group heading', async () => {
+    const { wrapper, click } = render(null, groups, [1])
+    const selectors = [
+      '[data-tour="key-form-provider"] p',
+      byTest('key-group-scope'),
+      'label[for="key-form-group"]',
+      '#key-routing-switch',
+      '#key-form-group'
+    ].join(', ')
+    const order = () => wrapper.get('#key-form').findAll(selectors)
+      .map(({ element }) => element.id || element.getAttribute('data-test') || element.tagName)
+    const expected = ['P', 'key-group-scope', 'LABEL', 'key-routing-switch', 'key-form-group']
+    expect(order()).toEqual(expected)
+    const scope = wrapper.get(byTest('key-group-scope'))
+    await click('key-group-scope-all')
+    expect(wrapper.get(byTest('key-group-scope-all')).attributes('aria-pressed')).toBe('true')
+    await wrapper.get('input[name="key-provider"][value="openai"]').setValue()
+    const recommended = wrapper.get<HTMLButtonElement>(byTest('key-group-scope-recommended'))
+    recommended.element.focus()
+    await recommended.trigger('click')
+    expect(wrapper.get<HTMLInputElement>('input[name="key-provider"][value="anthropic"]').element.checked).toBe(true)
+    expect(document.activeElement).toBe(recommended.element)
+    await click('key-smart-routing')
+    expect(order()).toEqual(expected)
+    expect(wrapper.get(byTest('key-group-scope')).element).toBe(scope.element)
+    expect(recommended.attributes('aria-pressed')).toBe('true')
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('keeps the primary across scope and provider changes and sends exactly one ordered create', async () => {
     const { wrapper, add, badges, click, options, submit, openPicker } = render(null, groups, [1, 3, 99])
     await wrapper.get('#key-form-name').setValue('Example')

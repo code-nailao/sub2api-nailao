@@ -2380,6 +2380,17 @@ func (a *Account) IsOveragesEnabled() bool {
 	return false
 }
 
+const MiniMaxBodyPassthroughExtraKey = "minimax_body_passthrough"
+
+// PreservesMiniMaxBody is a body-only opt-in: it never disables model filtering,
+// changes credentials, or selects an upstream protocol. A pinned protocol that
+// differs from the inbound one still needs the normal conversion.
+func (a *Account) PreservesMiniMaxBody(inbound string) bool {
+	return a != nil && a.IsMiniMax() && a.Type == AccountTypeAPIKey &&
+		a.getExtraBool(MiniMaxBodyPassthroughExtraKey) &&
+		resolveUpstreamProtocol(a, inbound, "", nil) == inbound
+}
+
 // IsOpenAIPassthroughEnabled 返回 OpenAI 账号是否启用"自动透传（仅替换认证）"。
 //
 // 新字段：accounts.extra.openai_passthrough。
