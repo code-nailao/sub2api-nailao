@@ -1484,6 +1484,32 @@ describe('user KeysView column settings', () => {
     })
   })
 
+  it('refreshes personal multipliers with group hints and discards late overrides', async () => {
+    let finishOld!: (rates: Record<number, number>) => void
+    getUserGroupRates.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve }))
+    getAvailableGroups.mockResolvedValue([{ id: 3, name: 'Example', platform: 'anthropic' }])
+    const wrapper = await mountView()
+    try {
+      const table = wrapper.getComponent({ name: 'KeyTable' })
+      // Do not delay the list on a slow rates request.
+      expect(table.props('groups')).toHaveLength(1)
+      expect(getUserGroupRates).toHaveBeenCalledOnce()
+      getUserGroupRates.mockResolvedValueOnce({ 3: 0.75 })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(getUserGroupRates).toHaveBeenCalledTimes(2)
+      expect(table.props('userGroupRates')).toEqual({ 3: 0.75 })
+      finishOld({ 3: 0.25 })
+      await flushPromises()
+      expect(table.props('userGroupRates')).toEqual({ 3: 0.75 })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(table.props('userGroupRates')).toEqual({})
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   describe('usage stats loading', () => {
     it('renders the key list without waiting for slow usage stats', async () => {
       let resolveUsage!: (value: { stats: Record<string, unknown> }) => void

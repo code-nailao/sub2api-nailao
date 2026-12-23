@@ -783,10 +783,11 @@
         "deepseek_builtin_tools",
         "upstream_022_request_speed_data",
         "key_anthropic_cache_ttl",
-        "api_key_smart_routing"
+        "api_key_smart_routing",
+        "key_group_rate_events"
       ],
-      "sha256": "1e6ed7bcce3c6bd5b6113a108aae1b0ce9f55bd051b10fa4151e5db9537586f2",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Accepts a cache TTL mode on Key creation and an optional mode on updates; omitted updates preserve existing values. Forward explicit ordered groups on key creation and editing while preserving the distinction between a missing list and a clear."
+      "sha256": "e45692c7f43c3b785366f42bc6e35ab6d9e3f46d27548e2bb589e0725c613dc5",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Accepts a cache TTL mode on Key creation and an optional mode on updates; omitted updates preserve existing values. Forward explicit ordered groups on key creation and editing while preserving the distinction between a missing list and a clear. Returns optional, private key group signals alongside the existing localized and authorized available-group DTO without changing nested or admin group payloads."
     },
     {
       "path": "backend/internal/handler/api_key_name.go",
@@ -1197,6 +1198,14 @@
       ],
       "sha256": "9c1bd8d72a4d8da869eddb0cc3bd7f15d9f200b6f4abd82a5684cc487da57958",
       "reason": "Maps the recommended-group fields into the public settings response. Returns billing navigation order through the existing public settings endpoint. Serves the current site radius in the public settings response. Publishes only site theme policy and user-facing navigation order through public settings. Returns the normalized site neutral selection for the console. Return support modes in the public configuration."
+    },
+    {
+      "path": "backend/internal/handler/sources_key_group_signals_test.go",
+      "features": [
+        "key_group_rate_events"
+      ],
+      "sha256": "1cad77467e07da637564f131f305e6cadfc0bffe550e7238469f71de75c35197",
+      "reason": "Covers authorized ordering, translation, private caching, optional launch fields and the exact public rate-change contract."
     },
     {
       "path": "backend/internal/handler/sources_media_engine.go",
@@ -2194,6 +2203,22 @@
       ],
       "sha256": "951369856e339e28733d64e20a2eb05d090fc3a151bb276e9f1658c400407048",
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
+    },
+    {
+      "path": "backend/internal/repository/sources_key_group_signals.go",
+      "features": [
+        "key_group_rate_events"
+      ],
+      "sha256": "e67719d60cf65ab7f304fc1c43a9c28de2066e4e79a0ec85b9c63e8589452e10",
+      "reason": "Reads only the latest committed change for each permitted group in a single indexed lookup that also excludes personal rate overrides."
+    },
+    {
+      "path": "backend/internal/repository/sources_key_group_signals_integration_test.go",
+      "features": [
+        "key_group_rate_events"
+      ],
+      "sha256": "1389a6d0e438d03939956d2cb4df90b27f934862f71672632e95cfb8543a6c73",
+      "reason": "Exercises precision, rollback, repeated saves, concurrent edits, personal and RPM-only overrides, migration replay and deletion in PostgreSQL."
     },
     {
       "path": "backend/internal/repository/sources_oauth_rotation_integration_test.go",
@@ -4835,6 +4860,22 @@
       ],
       "sha256": "7fcb1da3eb9db3fde124946de16322d122780c3aff08fa54019e83e8004a8aca",
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
+    },
+    {
+      "path": "backend/internal/service/sources_key_group_signals.go",
+      "features": [
+        "key_group_rate_events"
+      ],
+      "sha256": "42dbde89acfd1f25483c23a01f8958113d7460c63f9802b94439fb9d62a161ab",
+      "reason": "Decorates previously authorized groups with at most one recent signal, checking time windows and the current base rate. Treats history as optional and outside billing decisions."
+    },
+    {
+      "path": "backend/internal/service/sources_key_group_signals_test.go",
+      "features": [
+        "key_group_rate_events"
+      ],
+      "sha256": "d1565f53de853e557bac4af6cf5b53333bca45e28e78fd2cc602c87394c13842",
+      "reason": "Verifies strict time boundaries, ordering, visibility, subscription exclusion, stale changes and graceful fallback with missing or failed history."
     },
     {
       "path": "backend/internal/service/sources_key_recommended_groups.go",
@@ -7697,10 +7738,11 @@
         "console_metric_layout",
         "sources_ui_v2",
         "upstream_030_compatibility",
-        "api_key_smart_routing"
+        "api_key_smart_routing",
+        "key_group_rate_events"
       ],
-      "sha256": "934bfb8281c065ccda98ed44f99d19339aaecfb52f493e609ac2944bc59f7f20",
-      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Checks the refreshed list, one success notification, row actions, draft retention and tour advancement after retry. Checks deferred placeholders for both daily and total usage while the list is usable. Cover mobile key actions, IME confirmation before and after rendering, picker reopening, group and tier selection, pending writes, stale responses and form payloads. Verify the legacy disabled status uses the localized inactive label. Ensure a saved recommended-only preference cannot hide groups when recommendations are disabled. Offer the composite client choices through the extracted key import dialog. Verify multi-group summaries and editing from the user key list."
+      "sha256": "0f22c7f90acae2ff40fc9262871ee02d33a56a0130da20a129c1961b85f5eb34",
+      "reason": "Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour. Covers the recommended scope: default, narrowing, restoring all groups, remembered choice, ignored IDs, cleared selection and unchanged edit dialog and list filter. Verifies key tool-injection switch placement, inherited state preservation, explicit on/off requests, and omission for other platforms without changing tool execution policy. Groups advanced Key options in an accessible collapsible section, preserving drafts and revealing invalid fields. Existing advanced settings expand when editing. Adds a Key cache TTL preference for Anthropic groups. Defaults inherit the site policy; omitted updates preserve saved values and other provider selections do not send a TTL change. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Checks the refreshed list, one success notification, row actions, draft retention and tour advancement after retry. Checks deferred placeholders for both daily and total usage while the list is usable. Cover mobile key actions, IME confirmation before and after rendering, picker reopening, group and tier selection, pending writes, stale responses and form payloads. Verify the legacy disabled status uses the localized inactive label. Ensure a saved recommended-only preference cannot hide groups when recommendations are disabled. Offer the composite client choices through the extracted key import dialog. Verify multi-group summaries and editing from the user key list. Covers refresh and removal of personal overrides and ignores delayed data from an obsolete group refresh."
     },
     {
       "path": "frontend/src/views/user/__tests__/UsageView.spec.ts",
@@ -9488,6 +9530,14 @@
       ],
       "sha256": "3ab10d6ca83b455947124e989349cc0e20e7e146b5ea922158c04b597fa39484",
       "reason": "Adds a default-false group non-streaming restriction and preserves existing durable auth-cache invalidation conditions."
+    },
+    {
+      "path": "backend/migrations/305_sources_group_rate_changes.sql",
+      "features": [
+        "key_group_rate_events"
+      ],
+      "sha256": "ee927f3feb69c717a7bfe90092101dce0bce3841f49e181665d86393c772ee12",
+      "reason": "Adds an indexed change history and transactional post-update trigger for real base multiplier edits. Does not infer or backfill history."
     },
     {
       "path": "backend/migrations/group_disable_non_streaming_migration_test.go",
@@ -12604,10 +12654,11 @@
     {
       "path": "frontend/src/features/sources/keys/useKeyList.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "key_group_rate_events"
       ],
-      "sha256": "ba5629d3dac7ab297ef061796d7da07bc0aa74bd42fa3c7b918bcb400052648b",
-      "reason": "Coordinate filtered pages, visible selection, group metadata and asynchronous usage with cancellation and stale-response guards. Render injected endpoints immediately, then refresh them."
+      "sha256": "a6c42c6e598701043d60666bd0fc4725810569d36587376dffbf1556368fde10",
+      "reason": "Coordinate filtered pages, visible selection, group metadata and asynchronous usage with cancellation and stale-response guards. Render injected endpoints immediately, then refresh them. Reloads personal rates together with available groups on explicit refresh without blocking the list or accepting out-of-order replies."
     },
     {
       "path": "frontend/src/features/sources/model-plaza/__tests__/SourcesModelPlazaView.spec.ts",
