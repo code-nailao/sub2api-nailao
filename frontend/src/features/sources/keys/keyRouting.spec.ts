@@ -157,6 +157,31 @@ describe('smart routing in the key editor', () => {
     expect(put).not.toHaveBeenCalled()
   })
 
+  it('finds descriptions and shows details only for the keyboard target without selecting it', async () => {
+    const { wrapper } = render(null, [
+      group(1, { description: 'Alpha' }),
+      group(6, { description: 'Second choice', is_new: true, launched_at: new Date(Date.now() - 60000).toISOString() })
+    ])
+    await wrapper.get('#key-form-group').trigger('click')
+    await flushPromises()
+    const search = wrapper.get('input[role="combobox"]')
+    const hint = () => wrapper.get('[data-group-signal]')
+    expect(hint().attributes('data-state')).toBe('closed')
+    await search.trigger('keydown', { key: 'ArrowDown' })
+    await flushPromises()
+    expect(hint().attributes('data-state')).toBe('open')
+    await search.setValue('Second choice')
+    await flushPromises()
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(1)
+    expect(hint().attributes('data-state')).toBe('closed')
+    await hint().trigger('click')
+    expect(wrapper.get('#key-form-group').attributes('aria-expanded')).toBe('true')
+    await search.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.get('#key-form-group').text()).toContain('Group 6')
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('uses the search dropdown from the keyboard and keeps IME confirmation out of the form', async () => {
     const { wrapper, badges, click } = render()
     await click('key-smart-routing')

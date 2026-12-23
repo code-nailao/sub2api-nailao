@@ -612,6 +612,10 @@ export interface DeepSeekToolsConfig {
 export type RequestSpeedTier = 'fast' | 'ultrafast'
 
 export interface Group {
+  // Optional, viewer-specific hints on available groups. Not pricing inputs.
+  recent_rate_change?: { previous_rate: number; current_rate: number; changed_at: string } | null
+  is_new?: boolean
+  launched_at?: string | null
   request_speed_selection_enabled?: boolean
   default_request_speed_tier?: RequestSpeedTier
   available_request_speed_tiers?: RequestSpeedTier[]

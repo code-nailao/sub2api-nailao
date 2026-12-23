@@ -95,16 +95,24 @@
               :aria-selected="isSelected(option)"
               :aria-disabled="isOptionDisabled(option)"
               @click.stop="!isOptionDisabled(option) && selectOption(option)"
-              @mouseenter="handleOptionMouseEnter(option, index)"
+              @mouseenter="!keyboardNavigation && handleOptionHover(option, index)"
+              @mousemove="keyboardNavigation && handleOptionHover(option, index)"
+              @pointerdown="keyboardNavigation = false"
               :class="[
-                'select-option flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-sm text-default transition-colors hover:bg-elevated',
+                'select-option flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-sm text-default transition-colors',
+                !keyboardNavigation && 'hover:bg-elevated',
                 isGroupHeaderOption(option) && 'select-option-group',
                 isSelected(option) && 'select-option-selected',
                 isOptionDisabled(option) && !isGroupHeaderOption(option) && 'select-option-disabled cursor-not-allowed opacity-40',
                 focusedIndex === index && !isGroupHeaderOption(option) && 'select-option-focused'
               ]"
             >
-              <slot name="option" :option="option" :selected="isSelected(option)">
+              <slot
+                name="option"
+                :option="option"
+                :selected="isSelected(option)"
+                :keyboard-focused="keyboardNavigation && focusedIndex === index"
+              >
                 <Icon
                   v-if="option._creatable"
                   name="search"
@@ -200,6 +208,7 @@ const emit = defineEmits<Emits>()
 const isOpen = ref(false)
 const searchQuery = ref('')
 const focusedIndex = ref(-1)
+const keyboardNavigation = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
 const {
   searchInputRef,
@@ -360,12 +369,16 @@ const findPrevEnabledIndex = (startIndex: number): number => {
 
 watch(filteredOptions, () => {
   if (!isOpen.value) return
+  keyboardNavigation.value = false
   focusedIndex.value = findNextEnabledIndex(0)
   if (focusedIndex.value >= 0) scrollToFocused()
 })
 
-const handleOptionMouseEnter = (option: any, index: number) => {
+// Scrolling keyboard focus into view fires mouseenter under a stationary
+// cursor. Only real mouse movement should take control of Enter again.
+const handleOptionHover = (option: any, index: number) => {
   if (isOptionDisabled(option) || isGroupHeaderOption(option)) return
+  keyboardNavigation.value = false
   focusedIndex.value = index
 }
 
@@ -405,6 +418,7 @@ watch(() => props.disabled, (disabled) => {
 
 watch(isOpen, (open) => {
   if (open) {
+    keyboardNavigation.value = false
     calculateDropdownPosition()
     // Reset focused index to current selection or first item
     if (filteredOptions.value.length === 0) {
@@ -472,6 +486,7 @@ const onTriggerKeyDown = () => {
 const onDropdownKeyDown = (e: KeyboardEvent) => {
   // IMEs may send Enter with keyCode 229 just after compositionend.
   if (e.isComposing || e.keyCode === 229 || isComposing()) return
+  keyboardNavigation.value = e.key === 'ArrowDown' || e.key === 'ArrowUp'
   switch (e.key) {
     case 'ArrowDown':
       e.preventDefault()

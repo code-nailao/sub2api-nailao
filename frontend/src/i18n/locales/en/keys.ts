@@ -46,6 +46,12 @@ export default {
     nameLabel: 'Name',
     namePlaceholder: 'My API Key',
     groupLabel: 'Group',
+    rateHint: {
+      down: 'Rate decreased by {delta}',
+      up: 'Rate increased by {delta}',
+      new: 'New group',
+      newBadge: 'NEW'
+    },
     routing: {
       label: 'Smart routing',
       providerHint: 'Switching providers keeps your selected groups.',

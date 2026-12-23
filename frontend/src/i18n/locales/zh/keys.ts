@@ -46,6 +46,12 @@ export default {
     nameLabel: '名称',
     namePlaceholder: '我的 API 密钥',
     groupLabel: '分组',
+    rateHint: {
+      down: '倍率下调 {delta}',
+      up: '倍率上调 {delta}',
+      new: '新上线',
+      newBadge: 'NEW'
+    },
     routing: {
       label: '智能路由',
       providerHint: '切换厂商后，已选分组会保留。',
