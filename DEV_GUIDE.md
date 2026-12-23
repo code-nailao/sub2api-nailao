@@ -75,6 +75,8 @@ CI 中的后端单元测试使用 `scripts/sources_validation/unit.sh`：它把�
 组合标签数据库回归是独立的后端必过项。在有隔离 Docker 测试环境时，从 `backend/` 运行 `go test ../scripts/sources_validation/combined_postgres*.go` 和 `go run ../scripts/sources_validation/combined_postgres.go`。入口按 Go 工具链实际选择的文件发现 `internal/service` 中仅组合标签编译的顶层测试，不依赖名称前缀；漏跑、重复或跳过即失败。不要连接业务数据库。
 
 
+集成验证使用 `scripts/sources_validation/integration.py`：`other` 从 Go 包清单中精确排除 service，`service` 编译一次后按耗时分为 `TestO` 与补集两个独立进程，运行后校验测试清单。可选的外部测试显式记录跳过，不能计入通过。仓库变量 `CI_INTEGRATION_MODE` 切到串行策略时由 `all` 还原原版完整入口，组合标签数据库检查仍然独立必跑。
+
 集成测试先确认使用专用的数据库、Redis 和网络；真实支付、模型和 SMTP 出口默认不可达。给 interface 加方法后补全测试替身；Ent 生成物和 schema 一起提交，避免只交半套代码。
 
 ### 独立模块与本机联调

@@ -164,6 +164,29 @@ jobs:
           go test ../scripts/sources_validation/combined_postgres*.go
           go run ../scripts/sources_validation/combined_postgres.go
 
+  integration-service:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' && vars.CI_INTEGRATION_MODE != 'serial' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          check-latest: false
+          cache: false
+      - name: Restore Go caches
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-
+      - name: Compile once and run both service partitions
+        run: python3 scripts/sources_validation/integration.py service
+
   integration:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
@@ -187,8 +210,11 @@ jobs:
       - name: Prepare integration images
         run: bash scripts/sources_validation/integration-images.sh all
       - name: Integration tests
-        working-directory: backend
-        run: make test-integration
+        env:
+          SUITE: ${{ vars.CI_INTEGRATION_MODE == 'serial' && 'all' || 'other' }}
+        run: |
+          python3 -m unittest discover -s scripts/sources_validation -p 'test_*.py'
+          python3 scripts/sources_validation/integration.py "$SUITE"
       - name: Save Go caches
         if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
@@ -362,12 +388,13 @@ jobs:
   ci:
     # The single required check must distinguish intentional skips from lost jobs.
     if: always()
-    needs: [changes, tree, issue-link, unit, integration, postgres-combined, golangci-lint, frontend, shell, apple, release-helpers, sources-extensions]
+    needs: [changes, tree, issue-link, unit, integration, integration-service, postgres-combined, golangci-lint, frontend, shell, apple, release-helpers, sources-extensions]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped on purpose
         env:
           RESULTS: ${{ toJSON(needs) }}
+          INTEGRATION_MODE: ${{ vars.CI_INTEGRATION_MODE }}
         run: |
           python3 - <<'PY'
           import json, os, sys
@@ -383,6 +410,8 @@ jobs:
               "apple": ["apple"],
               "tooling": ["release-helpers", "sources-extensions"],
           }
+          if os.environ.get("INTEGRATION_MODE") != "serial":
+              scopes["backend"].append("integration-service")
           required = {"changes", "tree"}
           if event == "pull_request":
               required.add("issue-link")
