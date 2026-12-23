@@ -82,14 +82,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(JOBS["apple"]["if"], "${{ !cancelled() && needs.changes.outputs.apple != 'false' }}")
         self.assertIn("deploy/tests/apple-container-test.sh", JOBS["apple"]["steps"][-1]["run"])
 
-    def gate(self, event, selected, *, missing=None, **results):
+    def gate(self, event, selected, *, missing=None, mode="", **results):
         # Execute the actual aggregation step without duplicating its policy.
         needs = {name: {"result": results.get(name, "success")} for name in JOBS["ci"]["needs"]}
         needs["changes"]["outputs"] = {key: str(key in selected).lower() for key in ALL}
         if missing:
             del needs["changes"]["outputs"][missing]
         run = subprocess.run(["bash", "-ec", JOBS["ci"]["steps"][-1]["run"]], capture_output=True,
-                             env=dict(os.environ, GITHUB_EVENT_NAME=event, RESULTS=json.dumps(needs)))
+                             env=dict(os.environ, GITHUB_EVENT_NAME=event, INTEGRATION_MODE=mode, RESULTS=json.dumps(needs)))
         return run.returncode
 
     def test_combined_tag_regressions_cannot_be_lost(self):
@@ -99,6 +99,17 @@ class WorkflowTests(unittest.TestCase):
         for event in ("pull_request", "push", "workflow_dispatch"):
             for status in ("skipped", "cancelled", "failure"):
                 self.assertNotEqual(self.gate(event, ALL, **{"postgres-combined": status}), 0)
+
+    def test_service_partition_is_required_unless_serial_suite_covers_it(self):
+        steps = JOBS["integration"]["steps"]
+        test = next(step for step in steps if step.get("name") == "Integration tests")
+        self.assertIn("== 'serial' && 'all' || 'other'", test["env"]["SUITE"])
+        self.assertIn("!= 'serial'", JOBS["integration-service"]["if"])
+        skipped = {"integration-service": "skipped"}
+        for event in ("push", "pull_request", "workflow_dispatch"):
+            self.assertNotEqual(self.gate(event, ALL, **skipped), 0)
+            self.assertEqual(self.gate(event, ALL, mode="serial", **skipped), 0)
+            self.assertNotEqual(self.gate(event, ALL, mode="serial", integration="skipped", **skipped), 0)
 
     def test_allowed_skips(self):
         self.assertEqual(self.gate("push", LINUX, apple="skipped", **{"issue-link": "skipped"}), 0)
