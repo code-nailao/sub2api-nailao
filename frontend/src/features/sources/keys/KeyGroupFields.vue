@@ -152,11 +152,12 @@
         <GroupBadge v-if="option" v-bind="(option as GroupOption).badge" class="max-w-full" />
         <span v-else class="text-muted">{{ routing.smart ? t('keys.routing.addPrimary') : t('keys.selectGroup') }}</span>
       </template>
-      <template #option="{ option, selected }">
-        <GroupOptionItem
-          v-bind="(option as GroupOption).badge"
-          :description="(option as GroupOption).description"
+      <template #option="{ option, selected, keyboardFocused }">
+        <KeyGroupOption
+          :group="(option as GroupOption).group"
+          :rates="rates"
           :selected="selected"
+          :keyboard-focused="keyboardFocused"
         />
       </template>
     </Select>
@@ -179,7 +180,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GroupBadge from '@/components/common/GroupBadge.vue'
-import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
+import KeyGroupOption from './KeyGroupOption.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -241,6 +242,7 @@ const visibleGroups = computed(() => props.editing && !routing.value.smart ? pro
 const formGroupOptions = computed(() => visibleGroups.value.map(group => ({
   value: group.id,
   label: group.name,
+  group,
   description: group.description,
   badge: groupBadge(group, props.rates)
 })))

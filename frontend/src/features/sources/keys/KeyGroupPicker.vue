@@ -73,11 +73,16 @@
             active === index && 'ring-2 ring-inset ring-primary-500'
           ]"
           :title="group.description || undefined"
-          @mouseenter="active = index"
+          @mouseenter="keyboardNavigation = false; active = index"
           @mousedown.prevent
           @click="choose(group)"
         >
-          <GroupOptionItem v-bind="groupBadge(group, rates)" :description="group.description" :selected="group.id === row.group_id" />
+          <KeyGroupOption
+            :group="group"
+            :rates="rates"
+            :selected="group.id === row.group_id"
+            :keyboard-focused="keyboardNavigation && active === index"
+          />
         </button>
         <div v-if="!filtered.length" role="status" class="py-4 text-center text-sm text-gray-400 dark:text-gray-500">
           {{ t('keys.noGroupFound') }}
@@ -91,7 +96,7 @@
 import { computed, nextTick, ref, useId, watch, type CSSProperties } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GroupBadge from '@/components/common/GroupBadge.vue'
-import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
+import KeyGroupOption from './KeyGroupOption.vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { ApiKey, Group } from '@/types'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
@@ -115,6 +120,7 @@ const style = ref<CSSProperties>()
 const open = ref(false)
 const query = ref('')
 const active = ref(-1)
+const keyboardNavigation = ref(false)
 const filtered = computed(() => {
   const value = query.value.trim().toLowerCase()
   if (!value) return props.groups
@@ -184,6 +190,7 @@ function handleKeys(event: KeyboardEvent) {
     if (options[active.value]) choose(options[active.value])
     return
   }
+  keyboardNavigation.value = true
   active.value = (active.value + (key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
   scrollToActive()
 }
@@ -195,6 +202,7 @@ watch(open, (visible, _, onCleanup) => {
   query.value = ''
   reposition()
   const stop = watch(filtered, options => {
+    keyboardNavigation.value = false
     const current = query.value ? 0 : options.findIndex(group => group.id === props.row.group_id)
     active.value = Math.max(0, current)
     void nextTick(scrollToActive)

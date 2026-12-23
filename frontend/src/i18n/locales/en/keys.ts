@@ -46,6 +46,12 @@ export default {
     nameLabel: 'Name',
     namePlaceholder: 'My API Key',
     groupLabel: 'Group',
+    rateHint: {
+      down: 'Lower',
+      up: 'Higher',
+      new: 'New',
+      change: 'Group multiplier change'
+    },
     routing: {
       label: 'Smart routing',
       providerHint: 'Switching providers keeps your selected groups.',

@@ -1,5 +1,5 @@
 <template>
-  <div class="flex min-w-0 flex-1 items-start justify-between gap-3">
+  <div class="flex min-w-0 flex-1 items-start justify-between gap-3" :class="{ 'compact-option': compact }">
     <!-- Left: name + description -->
     <div
       class="flex min-w-0 flex-1 flex-col items-start"
@@ -11,11 +11,15 @@
         :platform="platform"
         :subscription-type="subscriptionType"
         :show-rate="false"
+        :truncate="!compact"
         class="groupOptionItemBadge"
+        :class="compact && 'max-w-full items-start! text-left'"
+        :title="compact ? name : undefined"
       />
       <!-- Row 2: description with top spacing -->
       <span
         v-if="description"
+        :class="compact && 'option-description'"
         class="mt-1.5 w-full whitespace-pre-line [overflow-wrap:anywhere] text-left text-xs leading-relaxed text-gray-500 dark:text-gray-400 line-clamp-3"
       >
         {{ description }}
@@ -23,21 +27,33 @@
     </div>
 
     <!-- Right: rate pill + checkmark (vertically centered to first row) -->
-    <div class="flex shrink-0 items-center gap-2 pt-0.5">
-      <div class="flex shrink-0 flex-col items-end gap-1">
+    <div class="flex items-center gap-2" :class="compact ? 'min-w-0 max-w-[48%] shrink-0' : 'shrink-0 pt-0.5'">
+      <div class="flex flex-col items-end gap-1" :class="compact ? 'min-w-0' : 'shrink-0'">
         <!-- Rate pill (platform color) -->
-        <span v-if="rateMultiplier !== undefined" :class="['inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', ratePillClass]">
+        <span
+          v-if="rateMultiplier !== undefined"
+          :class="compact
+            ? 'inline-flex max-w-full flex-wrap items-center justify-end text-right text-[13px] font-medium leading-5 text-highlighted tabular-nums [overflow-wrap:anywhere]'
+            : ['inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', ratePillClass]"
+        >
           <template v-if="hasCustomRate">
-            <span class="mr-1 line-through opacity-50">{{ rateMultiplier }}x</span>
-            <span class="font-bold">{{ userRateMultiplier }}x</span>
+            <span class="mr-1 line-through opacity-50">{{ rateMultiplier }}{{ compact ? '×' : 'x' }}</span>
+            <span class="font-bold">{{ userRateMultiplier }}{{ compact ? '×' : 'x' }}</span>
+          </template>
+          <template v-else-if="compact">
+            <span class="sr-only">{{ t('admin.groups.rateLabel') }} </span>{{ rateMultiplier }}×
           </template>
           <template v-else>
             {{ rateMultiplier }}x {{ t('admin.groups.rateLabel') }}
           </template>
         </span>
+        <slot name="signal" />
         <span
           v-if="hasPeakRate"
-          class="inline-flex items-center whitespace-nowrap rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
+          :class="compact
+            ? 'max-w-full rounded-md px-1.5 text-right [overflow-wrap:anywhere]'
+            : 'whitespace-nowrap rounded-full px-3'"
+          class="inline-flex items-center bg-amber-50 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
           :title="peakRateTitle"
         >
           {{ peakRateText }}
@@ -81,6 +97,7 @@ interface Props {
   description?: string | null
   selected?: boolean
   showCheckmark?: boolean
+  compact?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -142,5 +159,29 @@ const ratePillClass = computed(() => {
 /* Bold the group name inside GroupBadge when used in dropdown option */
 .groupOptionItemBadge :deep(span.truncate) {
   font-weight: 600;
+}
+
+/* In the key picker the brand belongs to the icon. The current rate and
+   occasional status each get their own line, never two competing numbers. */
+.compact-option .groupOptionItemBadge {
+  background: transparent;
+  padding: 0;
+  gap: 0.5rem;
+  line-height: 1.25rem;
+}
+.compact-option .groupOptionItemBadge :deep(span) {
+  color: var(--ui-text-highlighted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.compact-option .groupOptionItemBadge :deep(svg) {
+  margin-top: 0.125rem;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+.compact-option .option-description {
+  margin-top: 0.25rem;
+  padding-inline-start: 1.5rem;
 }
 </style>

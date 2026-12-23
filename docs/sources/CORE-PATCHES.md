@@ -128,6 +128,10 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `views/admin/ChannelsView.vue`：列表默认 `group_order`（升序），去掉 `DataTable` 的默认排序列属性；工具栏新增「按分组顺序」入口，点击后回到第一页并经 `clearSort` 清掉表头箭头；名称、状态、创建时间列排序仍走原有 `handleSort`。
 - 文案在 `i18n/locales/{zh,en}/admin/channels.ts`。测试见 `channel_repo_test.go`、`channel_repo_group_order_integration_test.go`、`DataTable.spec.ts`、`ChannelsView.groupOrder.spec.ts`。
 
+### 密钥分组提示
+
+- `key_group_signals`：分组选项增加仅在密钥选择器启用的紧凑布局，复用平台图标、倍率、峰时段与选择逻辑。选择框插槽区分键盘移动和默认高亮。无可信调价或上线提示时不推断、不展示。只改展示层，见[适用范围](UI-V2.md#密钥分组选择器)。
+
 ### 创建密钥推荐分组
 
 标签：`key_recommended_groups`。

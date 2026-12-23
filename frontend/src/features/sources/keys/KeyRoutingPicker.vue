@@ -63,13 +63,10 @@
             :disabled="disabled(group.id)"
             class="mt-1 size-4 shrink-0 cursor-[inherit] accent-primary"
             @change="toggle(group.id)"
+            @focus="focusedId = group.id"
+            @blur="focusedId = null"
           />
-          <GroupOptionItem
-            v-bind="groupBadge(group, rates)"
-            :description="group.description"
-            :show-checkmark="false"
-            class="[&_.groupOptionItemBadge]:max-w-full"
-          />
+          <KeyGroupOption :group="group" :rates="rates" :show-checkmark="false" :keyboard-focused="focusedId === group.id" />
         </label>
         <p v-if="!filtered.length" role="status" class="px-3 py-5 text-center text-sm text-muted">
           {{ t(groups.length ? 'keys.noGroupFound' : 'keys.routing.empty') }}
@@ -95,10 +92,9 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
-import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
+import KeyGroupOption from './KeyGroupOption.vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { Group } from '@/types'
-import { groupBadge } from './keyGroups'
 import { MAX_ROUTE_GROUPS } from './keyRouting'
 import { isImeKey } from './keyboard'
 
@@ -107,6 +103,7 @@ const emit = defineEmits<{ change: [ids: number[]] }>()
 const { t } = useI18n()
 const open = ref(false)
 const draft = ref<number[]>([])
+const focusedId = ref<number | null>(null)
 const query = ref('')
 const search = ref<HTMLInputElement>()
 const options = ref<HTMLElement>()
@@ -125,6 +122,7 @@ function setOpen(value: boolean) {
   if (value && !open.value) {
     // Keep all providers in the draft. Only the current provider is editable here.
     draft.value = [...props.ids]
+    focusedId.value = null
     query.value = ''
     composing = false
   }

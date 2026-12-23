@@ -14,6 +14,32 @@ export function groupBadge(group: Group, rates: Record<number, number>) {
   }
 }
 
+// Never infer a change from the user's last visit or the group's updated_at.
+// An explicit personal rate (including zero) need not follow the base rate.
+export function groupSignal(group: Group, rates: Record<number, number>, now = Date.now()) {
+  const change = group.recent_rate_change
+  if (change && group.subscription_type === 'standard' && rates[group.id] == null &&
+      Number.isFinite(change.previous_rate) && change.previous_rate >= 0 &&
+      Number.isFinite(change.current_rate) && change.current_rate >= 0 &&
+      change.current_rate === group.rate_multiplier && change.previous_rate !== change.current_rate &&
+      recent(change.changed_at, 48, now)) {
+    return {
+      kind: change.current_rate > change.previous_rate ? 'up' as const : 'down' as const,
+      previous: change.previous_rate,
+      at: change.changed_at
+    }
+  }
+  if (group.is_new === true && group.launched_at && recent(group.launched_at, 24, now)) {
+    return { kind: 'new' as const, at: group.launched_at }
+  }
+  return null
+}
+
+function recent(timestamp: string, hours: number, now: number) {
+  const age = now - Date.parse(timestamp)
+  return age >= 0 && age < hours * 3600000
+}
+
 export function keyRequestSpeed(key: ApiKey, groups: Group[]): RequestSpeedTier | null {
   if (key.group_id === null) return null
   const group = groups.find(group => group.id === key.group_id) ?? key.group
