@@ -11,6 +11,8 @@ class PublicationTests(unittest.TestCase):
         self.source='a'*40
         self.manifest={'source_commit':self.source,'version':'0.2.27'}
         self.ci={'repository':REPOSITORY,'head_sha':self.source,'event':'push','conclusion':'success','status':'completed'}
+        self.ci.update(head_branch='main',path='.github/workflows/backend-ci.yml')
+        self.ci['security_scan']=dict(self.ci,path='.github/workflows/security-scan.yml')
         self.receipt=initial_receipt(self.manifest,'b'*64,self.ci)
         self.image={'repository':REPOSITORIES['main'],'tag':'v0.2.27','digest':'sha256:'+'c'*64,'source_commit':self.source,'platform':'linux/amd64'}
     def test_empty_tag_builds(self):self.assertEqual(decision(None,None),'build')
@@ -57,6 +59,13 @@ class PublicationTests(unittest.TestCase):
         for receipt in (fallback,dict(fallback,event='push',conclusion='success',status='completed')):
             with self.subTest(keys=sorted(receipt)), self.assertRaises(ValueError):
                 initial_receipt(self.manifest,'b'*64,receipt)
+    def test_mandatory_security_receipt(self):
+        security = self.ci['security_scan']
+        for item in (None, self.ci, dict(security, event='schedule'), dict(security, head_branch='topic'),
+                     dict(security, head_sha='b'*40), dict(security, conclusion='cancelled')):
+            with self.assertRaises(ValueError):
+                initial_receipt(self.manifest,'b'*64,dict(self.ci,security_scan=item))
+
     def test_pr_ci_rejected(self):
         with self.assertRaises(ValueError):initial_receipt(self.manifest,'b'*64,dict(self.ci,event='pull_request'))
 
