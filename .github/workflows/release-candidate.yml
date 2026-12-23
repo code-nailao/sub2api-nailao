@@ -1,0 +1,62 @@
+name: Release candidate
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/cmd/server/VERSION']
+  # A rehearsal is never eligible for publication.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-${{ github.sha }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the exact main source
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/sources_release/candidate.py check
+          python3 -B scripts/sources_extensions/fetch_baseline.py
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          check-latest: false
+          cache-dependency-path: |
+            backend/go.sum
+            extensions/sources-media-engine/go.sum
+      - name: Build and verify the complete candidate
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/sources-build"
+          scripts/sources_release/build.sh "$out"
+          python3 -B scripts/sources_release/candidate.py seal "$out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sources-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sources-build/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
