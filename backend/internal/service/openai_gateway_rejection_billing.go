@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
 var ErrUpstreamRejectionBillingUnavailable = errors.New("upstream rejection billing unavailable")
@@ -46,7 +47,9 @@ func (s *OpenAIGatewayService) BeginUpstreamRejectionBilling(ctx context.Context
 		return nil, ErrUpstreamRejectionBillingUnavailable
 	}
 	var basePrice, finalPrice *float64
-	if strings.HasPrefix(model, "grok-imagine-video") {
+	// Classify aliases using the native video family, but keep the original model
+	// in the reservation so owner and payload checks still match on lookup.
+	if model != "" && isGrokVideoBillingModel(xai.CanonicalImagineVideoModel(model)) {
 		info := ParseGrokMediaRequest("application/json", payload)
 		price := key.Group.GetVideoPriceForModel(model, info.Resolution)
 		if price == nil || !validNonnegativeRejectionAmount(*price) {
@@ -62,8 +65,7 @@ func (s *OpenAIGatewayService) BeginUpstreamRejectionBilling(ctx context.Context
 			return nil, ErrUpstreamRejectionInvalid
 		}
 		basePrice, finalPrice = &base, &final
-	}
-	if !strings.HasPrefix(model, "grok-imagine-video") {
+	} else {
 		var options map[string]json.RawMessage
 		if err := json.Unmarshal(payload, &options); err != nil {
 			return nil, ErrUpstreamRejectionInvalid
@@ -130,7 +132,8 @@ func (s *OpenAIGatewayService) FinishUpstreamRejectionBillingAttempt(ctx context
 			s.invalidateUpstreamRejectionCaches(billingCtx, attempt.APIKey, nil)
 			return forwardErr
 		}
-		pendingVideo := strings.HasPrefix(r.Model, "grok-imagine-video") && result.ResponseID != "" && result.VideoCount == 0
+		// Only video admission sets a quote. An explicit zero is still a quote.
+		pendingVideo := attempt.VideoFinalPricePerSecond != nil && result.ResponseID != "" && result.VideoCount == 0
 		mediaCompleted := result.ImageCount > 0 || result.VideoCount > 0 || result.AudioUsage != nil
 		if forwardErr == nil && (result.UpstreamTerminalEvent != "" || mediaCompleted || pendingVideo) && (hasRejectionNormalUsage(result) || pendingVideo) {
 			return nil

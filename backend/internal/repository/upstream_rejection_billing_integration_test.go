@@ -1768,3 +1768,66 @@ func TestUpstreamRejectionUserPendingValidatesPageBoundsAndCursor(t *testing.T) 
 		require.ErrorIs(t, err, service.ErrUpstreamRejectionInvalid)
 	}
 }
+
+func TestUpstreamRejectionVideoAliasSurvivesReloadAndSettlesOnce(t *testing.T) {
+	ctx := t.Context()
+	f := newRejectionBillingFixture(t, 10)
+	f.group.UpstreamRejectionBillingEnabled = true
+	f.group.UpstreamRejectionPrice = f.command().Price
+	f.group.VideoModelPrices = map[string]map[string]float64{
+		service.VideoPriceFamilyGrokImagineVideo15: {"720p": 0.25},
+	}
+	f.group.VideoRateIndependent, f.group.VideoRateMultiplier = true, 1
+	f.key.User, f.key.Group = f.user, f.group
+	f.account.Credentials = map[string]any{"base_url": "https://example.invalid", "api_key": "fixture-only"}
+	f.account.Extra = map[string]any{"upstream_rejection_profile": service.UpstreamRejectionProfileGrokContentV1}
+	gateway := func() *service.OpenAIGatewayService {
+		repo := NewUsageBillingRepository(testEntClient(t), integrationDB)
+		return service.NewOpenAIGatewayService(nil, nil, repo, nil, nil, nil, nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	}
+
+	const alias = "grok-video-1.5"
+	s := gateway()
+	attempt, err := s.BeginUpstreamRejectionBilling(ctx, f.key, f.account, alias,
+		[]byte(`{"model":"grok-video-1.5","resolution":"720p","duration":3}`))
+	require.NoError(t, err)
+	require.NoError(t, s.MarkUpstreamRejectionBillingSent(service.WithUpstreamRejectionBillingAttempt(ctx, attempt)))
+	created := &service.OpenAIForwardResult{ResponseID: uuid.NewString()}
+	require.NoError(t, s.FinishUpstreamRejectionBillingAttempt(ctx, attempt, created, nil))
+	require.NoError(t, s.StoreGrokVideoPendingBilling(ctx, created.ResponseID, f.user.ID, f.key.ID, service.GrokVideoPendingBilling{
+		Model: alias, OriginalModel: alias, VideoDurationSeconds: 3, VideoResolution: "720p",
+		UpstreamRejectionReservationID: created.UpstreamRejectionReservationID,
+		VideoBasePricePerSecond:        created.VideoBasePricePerSecond, VideoFinalPricePerSecond: created.VideoFinalPricePerSecond,
+	}))
+
+	// A new service without the creator's cache must still resolve the owner and price.
+	s = gateway()
+	owner, err := s.ResolveGrokMediaVideoRequestAccount(ctx, f.key.GroupID, created.ResponseID, f.user.ID, f.key.ID)
+	require.NoError(t, err)
+	require.Equal(t, f.account.ID, owner)
+	_, err = s.ResolveGrokMediaVideoRequestAccount(ctx, f.key.GroupID, created.ResponseID, f.user.ID, f.key.ID+1)
+	require.Error(t, err)
+	pending, err := s.LoadGrokVideoPendingBilling(ctx, created.ResponseID, f.user.ID, f.key.ID)
+	require.NoError(t, err)
+	require.NotNil(t, pending)
+	require.Equal(t, alias, pending.Model)
+	require.NotNil(t, pending.VideoFinalPricePerSecond)
+	require.Equal(t, 0.25, *pending.VideoFinalPricePerSecond)
+	c := &attempt.Reservation.UpstreamRejectionReserveCommand
+	assertRejectionMoney(t, f, "9.9", "0.1", "0")
+	cost := float64(pending.VideoDurationSeconds) * *pending.VideoFinalPricePerSecond
+	bill := &service.UsageBillingCommand{
+		RequestID: c.RequestID, UserID: f.user.ID, APIKeyID: f.key.ID, AccountID: f.account.ID,
+		AccountType: service.AccountTypeAPIKey, Model: alias, BalanceCost: cost, APIKeyQuotaCost: cost,
+		RequestPayloadHash: c.RequestPayloadHash, UpstreamRejectionReservationID: pending.UpstreamRejectionReservationID,
+	}
+	for i := range 2 {
+		result, err := f.repo.Apply(ctx, bill)
+		require.NoError(t, err)
+		require.Equal(t, i == 0, result.Applied)
+	}
+	assertRejectionMoney(t, f, "9.25", "0", "0.75")
+	assertRejectionReceiptCount(t, c, "task_bound", 1)
+	assertRejectionReceiptCount(t, c, service.UpstreamRejectionNormal, 1)
+}
