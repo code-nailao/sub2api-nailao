@@ -91,6 +91,14 @@ class WorkflowTests(unittest.TestCase):
                              env=dict(os.environ, GITHUB_EVENT_NAME=event, RESULTS=json.dumps(needs)))
         return run.returncode
 
+    def test_combined_tag_regressions_cannot_be_lost(self):
+        job = JOBS["postgres-combined"]
+        self.assertEqual(job["needs"], "changes")
+        self.assertIn("go run ../scripts/sources_validation/combined_postgres.go", job["steps"][-1]["run"])
+        for event in ("pull_request", "push", "workflow_dispatch"):
+            for status in ("skipped", "cancelled", "failure"):
+                self.assertNotEqual(self.gate(event, ALL, **{"postgres-combined": status}), 0)
+
     def test_allowed_skips(self):
         self.assertEqual(self.gate("push", LINUX, apple="skipped", **{"issue-link": "skipped"}), 0)
         skipped = {name: "skipped" for name in JOBS["ci"]["needs"] if name not in ("changes", "tree", "issue-link")}
