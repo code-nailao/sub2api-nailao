@@ -34,3 +34,7 @@
 ```sh
 python3 -m unittest discover -s scripts/sources_release -p 'test_*.py'
 ```
+
+## Main 版本候选构建
+
+主线版本更新时，`release-candidate.yml` 独立运行同一份完整构建和制品校验，不等待主线测试结束。手动运行只用于演练，不能作为发布来源。构建逐段输出耗时，清单保留构建运行身份、固定工具链、组件范围和版本。只发布 Main 镜像仍需生成完整交付包。候选任务无发布权限，不能创建标签、推送镜像或切换生产流量。
