@@ -12439,10 +12439,11 @@
       "path": "frontend/src/features/sources/keys/KeyGroupFields.vue",
       "features": [
         "sources_ui_v2",
-        "api_key_smart_routing"
+        "api_key_smart_routing",
+        "key_recommended_groups"
       ],
-      "sha256": "abad51ba60b06f61b8f318f409860204194157c2ae8b3114300f50130f177823",
-      "reason": "Limit creation recommendations to available groups, retain provider choices in scope and keep all edit groups available. Expose optional smart routing with cross-platform selection, rate badges and reversible draft state. Keeps primary selection separate and connects the scoped multi-select without dropping other providers."
+      "sha256": "61ad0e0a11f826b749a3d925cd3e52801c5dca0b3a039f239228fc0659b748f6",
+      "reason": "Limit creation recommendations to available groups, retain provider choices in scope and keep all edit groups available. Place the scope below the provider hint and above the group heading with stable hint height, wrapping labels, touch targets and reduced-motion support. Expose optional smart routing with cross-platform selection, rate badges and reversible draft state. Keep primary selection separate and connect the scoped multi-select without dropping other providers."
     },
     {
       "path": "frontend/src/features/sources/keys/KeyGroupPicker.vue",
@@ -17053,10 +17054,11 @@
     {
       "path": "frontend/src/features/sources/keys/keyRouting.spec.ts",
       "features": [
-        "api_key_smart_routing"
+        "api_key_smart_routing",
+        "key_recommended_groups"
       ],
-      "sha256": "108275b417f51ca8db059c316d564b4f835b6e00de53655cc6affb03d9109a57",
-      "reason": "Check key editor drafts, toggling, keyboard ordering, disabled groups, prices and submission compatibility. Checks cross-provider guidance in both editor modes, ordered multi-selection, search and cancellation, candidate limits and real drag or keyboard reordering."
+      "sha256": "fb1dc6723c95a90c622a3ca81ffd97345133617c1995ef94833310c4c75bcd8a",
+      "reason": "Check key editor drafts, toggling, keyboard ordering, disabled groups, prices and submission compatibility. Check cross-provider guidance in both editor modes, ordered multi-selection, search and cancellation, candidate limits and real drag or keyboard reordering. Verify creation scope placement and retained focus when switching back to recommendations changes the active provider."
     },
     {
       "path": "frontend/src/features/sources/keys/keyRouting.ts",
