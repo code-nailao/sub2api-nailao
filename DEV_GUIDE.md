@@ -121,7 +121,9 @@ PR_BODY="$(cat <正文文件>)" python3 scripts/sources_extensions/check_pr_issu
 
 ## 部署脚本检查
 
-主线的常规部署检查在 Ubuntu 上执行。Apple 容器生命周期测试依赖原生 `plutil`，改到 Apple 脚本、测试、夹具或相关 CI 判定逻辑时才需要 macOS。无法确定变更范围时执行完整检查。手动触发 CI 也会执行全量测试。
+主线的常规部署检查在 Ubuntu 上执行。Apple 容器生命周期测试依赖原生 `plutil`，只有 Apple 容器脚本、对应生命周期测试、该脚本直接复制的初始化模板或 `deploy/tests/fixtures/bin/` 夹具的变更才需要 macOS。普通业务、发布元数据、CI 工作流与分类器维护只走 Linux。无法确定变更范围时执行完整检查。手动触发 CI 也会执行全量测试。
+
+区分原生检查耗时：作业创建至首个步骤开始为调度与准备时间，步骤开始至完成为执行时间。无运行器且无步骤是未启动；已有步骤再取消属于运行中断；断言失败按测试失败处理。不要把取消计为成功，未启动时可只重跑失败作业。
 
 调整判定范围时，先安装 `.github/release-tools/requirements-release.txt` 中的依赖，再运行 `python3 .github/release-tools/test_backend_ci.py`。若新增 Apple 测试依赖，将对应路径及测试用例一起补上。
 

@@ -30,16 +30,34 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(args[-3:], [REVISIONS[keys[0]], REVISIONS[keys[1]], "--"])
         return selected
 
-    def test_native_inputs_including_the_workflow_itself(self):
+    def test_native_lifecycle_inputs_and_renames(self):
         for event in ("push", "pull_request"):
             for path in ("deploy/apple-container.sh", "deploy/.env.example",
                          "deploy/tests/apple-container-test.sh", "deploy/tests/fixtures/bin/container",
-                         "deploy/tests/fixtures/bin/curl", ".github/workflows/backend-ci.yml",
-                         ".github/release-tools/backend_ci.py", ".github/release-tools/test_backend_ci.py"):
+                         "deploy/tests/fixtures/bin/curl", "deploy/tests/fixtures/bin/new-command"):
                 with self.subTest(event=event, path=path):
                     jobs = self.select(event, path, "unrelated/renamed")
                     self.assertIn("apple", jobs)
                     self.assertIn("deploy", jobs)
+
+    def test_workflow_maintenance_does_not_queue_an_apple_runner(self):
+        for event in ("pull_request", "push"):
+            for path in (".github/workflows/backend-ci.yml", ".github/workflows/release.yml",
+                         ".github/workflows/release-candidate.yml", ".github/actions/go-cache/action.yml",
+                         ".github/release-tools/backend_ci.py", ".github/release-tools/release_metadata.py",
+                         ".github/release-tools/test_backend_ci.py"):
+                with self.subTest(event=event, path=path):
+                    self.assertEqual(self.select(event, path), LINUX)
+                    self.assertEqual(self.select(event, path, "deploy/apple-container.sh"), ALL)
+            for path in ("backend/main.go", "frontend/index.html", "deploy/clean/RELEASE-NOTES.md",
+                         "deploy/tests/fixtures/unrelated.txt", "deploy/tests/docker-compose-security-test.sh"):
+                with self.subTest(event=event, path=path):
+                    self.assertNotIn("apple", self.select(event, path))
+
+    def test_native_coverage_tracks_script_inputs(self):
+        root = WORKFLOW.parents[2]
+        self.assertIn('"${SCRIPT_DIR}/.env.example"', (root / "deploy/apple-container.sh").read_text())
+        self.assertIn('${TEST_DIR}/fixtures/bin:', (root / "deploy/tests/apple-container-test.sh").read_text())
 
     def test_unverified_release_preparation_keeps_all_linux_checks(self):
         for event in ("push", "pull_request"):
