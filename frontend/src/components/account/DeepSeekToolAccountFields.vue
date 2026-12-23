@@ -37,8 +37,15 @@ const webTools = [
   { tool: 'fetch', cost: 'deepseek_fetch_cost_per_call' }
 ] as const
 type CostKey = (typeof webTools | typeof deepSeekMediaTools)[number]['cost']
+// Number inputs stringify tiny saved rates as exponents. Only expand exact
+// step values: rounding an invalid edit here would silently bypass validation.
+function displayCost(value: number | null) {
+  if (value === null || value <= 0 || value >= 1e-6) return value
+  const plain = value.toFixed(10)
+  return Number(plain) === value ? plain.replace(/0+$/, '') : value
+}
 const cost = (key: CostKey) => computed({
-  get: () => form.value[key],
+  get: () => displayCost(form.value[key]),
   set: v => { form.value[key] = typeof v === 'number' && Number.isFinite(v) ? v : null }
 })
 const costs = Object.fromEntries([...webTools, ...deepSeekMediaTools].map(({ cost: key }) => [key, cost(key)])) as Record<CostKey, ReturnType<typeof cost>>

@@ -40,6 +40,21 @@ describe('DeepSeek tool supplier costs', () => {
     wrapper.unmount()
   })
 
+  it('renders saved small prices as plain decimals without rounding invalid values into valid ones', async () => {
+    const { wrapper, form } = fixture()
+    const input = wrapper.get<HTMLInputElement>('input[type=number]')
+    form.value.deepseek_search_cost_per_call = 1e-10
+    await wrapper.vm.$nextTick()
+    expect(input.element.value).toBe('0.0000000001')
+    form.value.deepseek_search_cost_per_call = 0.00000012
+    await wrapper.vm.$nextTick()
+    expect(input.element.value).toBe('0.00000012')
+    await input.setValue('0.00000000009')
+    expect(input.element.validity.stepMismatch).toBe(true)
+    expect(form.value.deepseek_search_cost_per_call).toBe(9e-11)
+    wrapper.unmount()
+  })
+
   it('are optional for all five tools and empty back to null', async () => {
     const { wrapper, form } = fixture()
     const inputs = wrapper.findAll('input[type=number]')
