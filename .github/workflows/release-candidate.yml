@@ -6,6 +6,15 @@ on:
     paths: ['backend/cmd/server/VERSION']
   # A rehearsal is never eligible for publication.
   workflow_dispatch:
+    inputs:
+      candidate_run:
+        type: string
+        description: Compare an existing manual candidate with an existing dry run
+        required: false
+      reference_run:
+        type: string
+        description: Original release workflow dry run for the same source
+        required: false
 
 permissions:
   contents: read
@@ -15,8 +24,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  compare:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.candidate_run != '' || inputs.reference_run != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compare source, binaries and all static files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate_run }}
+          REFERENCE: ${{ inputs.reference_run }}
+        run: python3 -B scripts/sources_release/compare_rehearsal.py "$CANDIDATE" "$REFERENCE"
+
   candidate:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.candidate_run == '' && inputs.reference_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
