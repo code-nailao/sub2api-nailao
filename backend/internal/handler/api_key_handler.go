@@ -361,15 +361,24 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.apiKeyService.GetAvailableGroups(c.Request.Context(), subject.UserID)
+	groups, signals, err := h.apiKeyService.GetAvailableKeyGroups(c.Request.Context(), subject.UserID)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	out := make([]dto.Group, 0, len(groups))
+	c.Header("Cache-Control", "private, no-store")
+	type availableGroup struct {
+		*dto.Group
+		service.KeyGroupSignal
+	}
+	lang := c.GetHeader("Accept-Language")
+	out := make([]availableGroup, 0, len(groups))
 	for i := range groups {
-		out = append(out, *dto.GroupFromService(&groups[i]).Localized(c.GetHeader("Accept-Language")))
+		out = append(out, availableGroup{
+			Group:          dto.GroupFromService(&groups[i]).Localized(lang),
+			KeyGroupSignal: signals[groups[i].ID],
+		})
 	}
 	response.Success(c, out)
 }
