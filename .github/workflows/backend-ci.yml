@@ -262,7 +262,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' }}
     # The lifecycle test reads the fixture CLI output with native plutil.
-    runs-on: macos-15
+    # This job exercises native plutil and shell semantics, not CPU-specific
+    # application binaries. Keep a native runner even when ARM capacity is tight.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - run: /bin/bash deploy/tests/apple-container-test.sh

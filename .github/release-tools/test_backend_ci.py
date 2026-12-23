@@ -78,7 +78,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(set(JOBS["changes"]["outputs"]), ALL)
         self.assertEqual(JOBS["changes"]["steps"][0]["with"]["fetch-depth"], 0)
         self.assertEqual(JOBS["shell"]["runs-on"], "ubuntu-latest")
-        self.assertEqual(JOBS["apple"]["runs-on"], "macos-15")
+        self.assertEqual(JOBS["apple"]["runs-on"], "macos-15-intel")
         self.assertEqual(JOBS["apple"]["if"], "${{ !cancelled() && needs.changes.outputs.apple != 'false' }}")
         self.assertIn("deploy/tests/apple-container-test.sh", JOBS["apple"]["steps"][-1]["run"])
 
