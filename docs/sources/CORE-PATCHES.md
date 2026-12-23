@@ -136,7 +136,8 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `service/domain_constants.go`、`setting_parse.go`、`settings_view.go`、`setting_update.go`、`setting_public.go`，`handler/dto/settings.go`、`handler/setting_handler.go`：沿用模型广场说明文案的设置通路新增两个键 `key_recommended_group_ids`（逗号分隔的 ID 字符串，空即关闭）和 `key_recommended_label`（空即前端内置文案）。公开设置只多出 ID 数组和标签字符串，不带分组名称或倍率；后端不校验分组是否存在或可见。
 - `handler/admin/setting_handler.go`、`setting_handler_update.go`、`setting_handler_audit.go`：管理端以 `[]int64` 读写，更新请求用指针字段，缺省或 `null` 保持原值，空数组或空串清空；变更写入审计键。
 - `server/api_contract_test.go`：管理端设置的 golden 增加两个字段。
-- `frontend/src/views/user/KeysView.vue`：创建弹窗在「厂商」行上方显示分段切换；范围内的分组同时用于厂商卡片计数和分组下拉，切换范围时清掉不在新范围内的已选分组。编辑弹窗与列表筛选仍用全部分组。选择以 `keys.createGroupScope` 记在浏览器本地，读写都包 `try/catch`。
+- `frontend/src/features/sources/keys/KeyGroupFields.vue` 在创建弹窗的厂商说明下方、分组标题上方显示分段切换。按钮等宽，窄屏保留触控高度并允许标签换行，选中态过渡遵循系统的减少动态效果设置。厂商说明按当前宽度预留高度，切换范围触发厂商回退时控件位置保持稳定。范围仍用于厂商卡片计数和分组下拉，单分组模式下切换范围会清掉不在新范围内的已选分组。选择以 `keys.createGroupScope` 记在浏览器本地，读写都包 `try/catch`。编辑弹窗与列表筛选继续使用全部分组。
+- `frontend/src/features/sources/keys/keyRouting.spec.ts` 和 `frontend/src/views/user/__tests__/KeysView.spec.ts` 覆盖切换控件的位置、厂商回退时的焦点、智能路由切换及无推荐和编辑场景。
 - `frontend/src/utils/recommendedGroups.ts`（新增）：求交集、范围选择、范围外已选项清理和本地存储读写的纯函数。
 - `frontend/src/views/admin/SettingsView.vue`：功能页签新增一张卡片，复用 `GroupSelector` 多选推荐分组并提供标签输入框，是唯一的编辑入口。
 - `types/index.ts`、`stores/app.ts`、`api/admin/settings.ts`、`i18n/locales/{zh,en}/dashboard.ts`、`i18n/locales/{zh,en}/admin/settings.ts`：类型、默认值和文案。

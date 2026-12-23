@@ -1,25 +1,4 @@
 <template>
-  <div
-    v-if="!editing && recommended.length"
-    class="flex w-full rounded-lg bg-gray-100 p-1 dark:bg-dark-700"
-    role="group"
-    :aria-label="t('keys.groupScope.aria')"
-    data-test="key-group-scope"
-  >
-    <button
-      v-for="option in groupScopeOptions"
-      :key="option.value"
-      type="button"
-      class="min-w-0 flex-1 truncate rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-      :class="groupScope === option.value ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-500 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
-      :aria-pressed="groupScope === option.value"
-      :data-test="`key-group-scope-${option.value}`"
-      @click="selectGroupScope(option.value)"
-    >
-      {{ option.label }}
-    </button>
-  </div>
-
   <fieldset v-if="!editing" data-tour="key-form-provider">
     <legend class="input-label">{{ t('keys.providerLabel') }}</legend>
     <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -63,12 +42,43 @@
         </span>
       </label>
     </div>
-    <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400" aria-live="polite">
-      {{ createScopedGroups.length === 0 ? t('common.noGroupsAvailable') : routing.smart ? t('keys.routing.providerHint') : t(`keys.providerHints.${createProvider}`) }}
-    </p>
+    <div class="mt-2 grid grid-cols-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+      <p class="col-start-1 row-start-1" aria-live="polite">
+        {{ createScopedGroups.length === 0 ? t('common.noGroupsAvailable') : routing.smart ? t('keys.routing.providerHint') : t(`keys.providerHints.${createProvider}`) }}
+      </p>
+      <!-- A scope change can switch providers. Reserve room for every hint at the current width. -->
+      <template v-if="recommended.length">
+        <span
+          v-for="hint in providerHintKeys"
+          :key="hint"
+          aria-hidden="true"
+          class="invisible col-start-1 row-start-1"
+        >{{ t(hint) }}</span>
+      </template>
+    </div>
   </fieldset>
 
   <div ref="field">
+    <div
+      v-if="!editing && recommended.length"
+      class="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-700"
+      role="group"
+      :aria-label="t('keys.groupScope.aria')"
+      data-test="key-group-scope"
+    >
+      <button
+        v-for="option in groupScopeOptions"
+        :key="option.value"
+        type="button"
+        class="min-h-11 min-w-0 rounded-md px-2 py-1.5 text-sm font-medium [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-primary-500 motion-safe:transition-[background-color,color,box-shadow] sm:min-h-8 sm:px-3"
+        :class="groupScope === option.value ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-500 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
+        :aria-pressed="groupScope === option.value"
+        :data-test="`key-group-scope-${option.value}`"
+        @click="selectGroupScope(option.value)"
+      >
+        {{ option.label }}
+      </button>
+    </div>
     <div class="mb-2 flex items-center justify-between gap-2">
       <label class="text-sm font-medium text-gray-700 dark:text-gray-300" for="key-form-group">{{ t('keys.groupLabel') }}</label>
       <div class="flex items-center gap-2">
@@ -229,6 +239,10 @@ function selectGroupScope(scope: KeyGroupScope) {
 }
 
 const createProvider = ref<KeyGroupProvider>(primaryGroup.value ? getKeyGroupProvider(primaryGroup.value.platform) : 'anthropic')
+const providerHintKeys = [
+  'keys.routing.providerHint',
+  ...KEY_GROUP_PROVIDERS.map(provider => `keys.providerHints.${provider}`)
+]
 const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map(value => ({
   value,
   label: t(`keys.providers.${value}`),
