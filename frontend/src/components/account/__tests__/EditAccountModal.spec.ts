@@ -62,6 +62,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import EditAccountModal from '../EditAccountModal.vue'
+import DeepSeekToolAccountFields from '../DeepSeekToolAccountFields.vue'
 
 const BaseDialogStub = defineComponent({
   name: 'BaseDialog',
@@ -337,6 +338,55 @@ describe('EditAccountModal', () => {
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it('hydrates and resaves precise DeepSeek supplier prices, including zero and an emptied field', async () => {
+    const account = {
+      ...buildAccount(),
+      platform: 'deepseek',
+      credentials: { account_mode: 'payg', api_protocol: 'chat_completions', base_url: 'https://provider.example/v1' },
+      credentials_status: { has_api_key: true },
+      extra: {
+        deepseek_tools_enabled: true,
+        deepseek_search_cost_per_call: 1e-10,
+        deepseek_fetch_cost_per_call: 0.00125,
+        deepseek_ocr_cost_per_1k_pages: 0.0000123456,
+        deepseek_asr_cost_per_hour: 0.2,
+        deepseek_tts_cost_per_10k_chars: 0.5
+      }
+    }
+    updateAccountMock.mockReset().mockImplementation(async (_id, { extra }) =>
+      JSON.parse(JSON.stringify({ ...account, extra }))
+    )
+    const wrapper = mountModal(account)
+    const fields = wrapper.getComponent(DeepSeekToolAccountFields)
+    const inputs = fields.findAll<HTMLInputElement>('input[type="number"]')
+    expect(inputs.map(input => input.element.valueAsNumber)).toEqual([1e-10, 0.00125, 0.0000123456, 0.2, 0.5])
+    await inputs[1].setValue('0')
+    await inputs[3].setValue('0.1234567891')
+    await inputs[4].setValue('')
+
+    wrapper.get<HTMLFormElement>('#edit-account-form').element.requestSubmit()
+    await flushPromises()
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock).toHaveBeenCalledWith(account.id, expect.objectContaining({
+      extra: expect.objectContaining({
+        ...account.extra,
+        deepseek_fetch_cost_per_call: 0,
+        deepseek_asr_cost_per_hour: 0.1234567891,
+        deepseek_tts_cost_per_10k_chars: null
+      })
+    }))
+    const updated = wrapper.emitted('updated')?.[0]?.[0]
+    expect(updated).toBeDefined()
+    wrapper.unmount()
+
+    const reopened = mountModal(updated)
+    const savedInputs = reopened.getComponent(DeepSeekToolAccountFields).findAll<HTMLInputElement>('input[type="number"]')
+    expect(savedInputs.slice(0, 4).map(input => input.element.valueAsNumber)).toEqual([1e-10, 0, 0.0000123456, 0.1234567891])
+    expect(savedInputs[4].element.value).toBe('')
+    reopened.unmount()
+  })
 
   it('shows the saved restriction as on and restores non-streaming support when turned off', async () => {
     const account = buildAccount()
