@@ -178,6 +178,117 @@ async function fillApiKeyForm(wrapper: VueWrapper) {
   await flushPromises()
 }
 
+describe('MiniMax request body passthrough', () => {
+  function passthroughOption(wrapper: VueWrapper) {
+    return wrapper.findAllComponents(AccountOption).find(option =>
+      option.props('label') === 'admin.accounts.minimaxBodyPassthrough.label'
+    )
+  }
+
+  function passthroughSwitch(wrapper: VueWrapper) {
+    const option = passthroughOption(wrapper)
+    expect(option).toBeDefined()
+    return option!.get('button[role="switch"]')
+  }
+
+  it.each([false, true])('creates a MiniMax API key account with passthrough set to %s', async (enabled) => {
+    const wrapper = create()
+    expect(passthroughOption(wrapper)).toBeUndefined()
+    await button(wrapper, 'MiniMax').trigger('click')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Fixture')
+    await wrapper.get('input[type="password"]').setValue('fixture')
+    await wrapper.get('[data-testid="upstream-request-id-header"]').setValue('X-Fixture-Id')
+    expect(passthroughSwitch(wrapper).attributes('aria-checked')).toBe('false')
+
+    if (enabled) {
+      await passthroughSwitch(wrapper).trigger('click')
+    }
+    await submit(wrapper)
+
+    expect(mocks.create).toHaveBeenCalledOnce()
+    const [payload] = mocks.create.mock.lastCall!
+    expect(payload).toMatchObject({
+      platform: 'minimax',
+      type: 'apikey',
+      extra: { upstream_request_id_header: 'X-Fixture-Id' }
+    })
+    expect(payload.extra.minimax_body_passthrough).toBe(enabled ? true : undefined)
+  })
+
+  it('clears the draft when leaving MiniMax and omits the field for another platform', async () => {
+    const wrapper = create()
+    await button(wrapper, 'MiniMax').trigger('click')
+    await passthroughSwitch(wrapper).trigger('click')
+
+    await button(wrapper, 'Kimi').trigger('click')
+    expect(passthroughOption(wrapper)).toBeUndefined()
+    await button(wrapper, 'MiniMax').trigger('click')
+    expect(passthroughSwitch(wrapper).attributes('aria-checked')).toBe('false')
+
+    await passthroughSwitch(wrapper).trigger('click')
+    await button(wrapper, 'Kimi').trigger('click')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Fixture')
+    await wrapper.get('input[type="password"]').setValue('fixture')
+    await submit(wrapper)
+
+    expect(mocks.create).toHaveBeenCalledOnce()
+    const [payload] = mocks.create.mock.lastCall!
+    expect(payload.platform).toBe('kimi')
+    expect(payload.extra).not.toHaveProperty('minimax_body_passthrough')
+  })
+
+  it('loads true and saves false alongside existing and newly edited extra fields', async () => {
+    const extra = { minimax_body_passthrough: true, fixture_tag: { keep: true } }
+    const wrapper = edit({ platform: 'minimax', extra })
+    expect(passthroughSwitch(wrapper).attributes('aria-checked')).toBe('true')
+
+    await passthroughSwitch(wrapper).trigger('click')
+    await wrapper.get('[data-testid="upstream-request-id-header"]').setValue('X-Fixture-Id')
+    await submit(wrapper)
+
+    expect(mocks.update).toHaveBeenCalledOnce()
+    const [, payload] = mocks.update.mock.lastCall!
+    expect(payload.extra).toEqual(expect.objectContaining({
+      minimax_body_passthrough: false,
+      fixture_tag: { keep: true },
+      upstream_request_id_header: 'X-Fixture-Id'
+    }))
+    expect(extra.minimax_body_passthrough).toBe(true)
+    await wrapper.setProps({ account: { ...account, platform: 'minimax', extra: payload.extra } })
+    expect(passthroughSwitch(wrapper).attributes('aria-checked')).toBe('false')
+  })
+
+  it.each([undefined, false, 'true'])('loads %s as off and can save a boolean opt-in', async (saved) => {
+    const wrapper = edit({ platform: 'minimax', extra: { minimax_body_passthrough: saved } })
+    expect(passthroughSwitch(wrapper).attributes('aria-checked')).toBe('false')
+    await passthroughSwitch(wrapper).trigger('click')
+    await submit(wrapper)
+
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(mocks.update.mock.lastCall?.[1].extra.minimax_body_passthrough).toBe(true)
+  })
+
+  it.each([
+    { platform: 'kimi', type: 'apikey' },
+    { platform: 'minimax', type: 'oauth' }
+  ] as const)('hides and omits the field for $platform $type after switching accounts', async (target) => {
+    const wrapper = edit({ platform: 'minimax' })
+    await passthroughSwitch(wrapper).trigger('click')
+    const extra = { minimax_body_passthrough: true, fixture_tag: true }
+    await wrapper.setProps({ account: { ...account, ...target, extra } })
+    expect(passthroughOption(wrapper)).toBeUndefined()
+
+    await wrapper.get('[data-testid="upstream-request-id-header"]').setValue('X-Fixture-Id')
+    await submit(wrapper)
+
+    expect(mocks.update).toHaveBeenCalledOnce()
+    const [, payload] = mocks.update.mock.lastCall!
+    expect(payload.extra).toMatchObject({ fixture_tag: true, upstream_request_id_header: 'X-Fixture-Id' })
+    expect(payload.extra).not.toHaveProperty('minimax_body_passthrough')
+    expect(extra.minimax_body_passthrough).toBe(true)
+  })
+})
+
 async function createWithQuota() {
   const wrapper = create()
   await fillApiKeyForm(wrapper)

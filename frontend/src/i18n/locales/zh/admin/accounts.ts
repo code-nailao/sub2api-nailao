@@ -155,6 +155,10 @@ export default {
         enableRestriction: '开启限制',
         disableRestriction: '关闭限制'
       },
+      minimaxBodyPassthrough: {
+        label: '透传请求体',
+        hint: '同协议保留原始参数，上游可能拒绝不支持的参数。跨协议仍转换，模型映射和计费规则不变。'
+      },
       priorityQuick: {
         raise: '提高优先级（数值 -1）',
         lower: '降低优先级（数值 +1）',
