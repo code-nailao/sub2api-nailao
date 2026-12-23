@@ -625,6 +625,45 @@ func TestDeepSeekToolSupplierCostsAreOptional(t *testing.T) {
 	require.Zero(t, u.SupplierSearchPrice, "a missing supplier cost counts as 0")
 }
 
+func TestDeepSeekToolSupplierCostsKeepAccountJSONPrecision(t *testing.T) {
+	account := deepSeekToolsTestAccount(11, true)
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"deepseek_tools_enabled": true,
+		"deepseek_search_cost_per_call": 1e-10,
+		"deepseek_fetch_cost_per_call": 0.00125,
+		"deepseek_ocr_cost_per_1k_pages": 0.0000123456,
+		"deepseek_asr_cost_per_hour": 0.1234567891,
+		"deepseek_tts_cost_per_10k_chars": 3.45e-8
+	}`), &account.Extra))
+	require.NoError(t, ValidateDeepSeekToolAccountConfig(account.Platform, account.Type, account.Extra))
+
+	key := deepSeekToolsTestKey(deepSeekToolsAllPrices(), 10)
+	withoutSupplierPrices := deepSeekToolsTestAccount(11, true)
+	for _, tool := range []struct {
+		operation     string
+		supplierPrice func(*DeepSeekToolUsage) float64
+		want          float64
+	}{
+		{DeepSeekToolSearch, func(u *DeepSeekToolUsage) float64 { return u.SupplierSearchPrice }, 1e-10},
+		{DeepSeekToolFetch, func(u *DeepSeekToolUsage) float64 { return u.SupplierFetchPrice }, 0.00125},
+		{DeepSeekToolOCR, func(u *DeepSeekToolUsage) float64 { return u.SupplierOCRPricePer1KPages }, 0.0000123456},
+		{DeepSeekToolASR, func(u *DeepSeekToolUsage) float64 { return u.SupplierASRPricePerHour }, 0.1234567891},
+		{DeepSeekToolTTS, func(u *DeepSeekToolUsage) float64 { return u.SupplierTTSPricePer10KChars }, 3.45e-8},
+	} {
+		t.Run(tool.operation, func(t *testing.T) {
+			usage, err := deepSeekStandaloneSnapshot(key, &account, tool.operation)
+			require.NoError(t, err)
+			require.Equal(t, tool.want, tool.supplierPrice(usage))
+
+			baseline, err := deepSeekStandaloneSnapshot(key, &withoutSupplierPrices, tool.operation)
+			require.NoError(t, err)
+			setDeepSeekToolUnits(usage, tool.operation, 1)
+			setDeepSeekToolUnits(baseline, tool.operation, 1)
+			require.Equal(t, baseline.Cost(), usage.Cost(), "supplier prices do not affect the customer charge")
+		})
+	}
+}
+
 func TestDeepSeekToolsConfigNewPrices(t *testing.T) {
 	price := 6.0
 	base := DeepSeekToolsConfig{Enabled: true, FetchPricePer1K: &price}
