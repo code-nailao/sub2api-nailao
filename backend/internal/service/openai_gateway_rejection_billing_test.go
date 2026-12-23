@@ -259,3 +259,50 @@ func TestUpstreamRejectionFacadeConcurrentRefusalPollUsesWinningReceipt(t *testi
 	require.Equal(t, 7, logs.lastLog.OutputTokens)
 	require.Zero(t, r.captures)
 }
+
+func TestUpstreamRejectionVideoAliasKeepsPendingTaskAndQuote(t *testing.T) {
+	for _, model := range []string{"grok-video-1.5", "grok-imagine-video-1.5", "grok-imagine-video-1.5-preview"} {
+		t.Run(model, func(t *testing.T) {
+			ctx := context.Background()
+			s, repo, key, account := rejectionFacadeFixture()
+			key.Group.VideoModelPrices = map[string]map[string]float64{
+				VideoPriceFamilyGrokImagineVideo15: {"720p": 2},
+			}
+			key.Group.VideoRateIndependent, key.Group.VideoRateMultiplier = true, 0.5
+			body := []byte(`{"model":"` + model + `","resolution":"720p","duration":3}`)
+			attempt, err := s.BeginUpstreamRejectionBilling(ctx, key, account, model, body)
+			require.NoError(t, err)
+			require.NoError(t, s.MarkUpstreamRejectionBillingSent(WithUpstreamRejectionBillingAttempt(ctx, attempt)))
+			// An accepted create has a task ID, but no billable media units yet.
+			result := &OpenAIForwardResult{ResponseID: "video-task"}
+			require.NoError(t, s.FinishUpstreamRejectionBillingAttempt(ctx, attempt, result, nil))
+			require.Equal(t, UpstreamRejectionSent, repo.row.State)
+			require.Zero(t, repo.finalizeCalls)
+			require.Equal(t, model, repo.row.Model)
+			require.Equal(t, repo.row.RequestID, result.UpstreamRejectionReservationID)
+			require.Equal(t, "video-task", result.ResponseID)
+			require.NotNil(t, result.VideoBasePricePerSecond)
+			require.NotNil(t, result.VideoFinalPricePerSecond)
+			require.Equal(t, 2.0, *result.VideoBasePricePerSecond)
+			require.Equal(t, 1.0, *result.VideoFinalPricePerSecond)
+		})
+	}
+}
+
+func TestUpstreamRejectionVideoAliasFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	s, repo, key, account := rejectionFacadeFixture()
+	const model = "grok-video-1.5"
+	body := []byte(`{"model":"grok-video-1.5","resolution":"480p"}`)
+	_, err := s.BeginUpstreamRejectionBilling(ctx, key, account, model, body)
+	require.ErrorIs(t, err, ErrUpstreamRejectionInvalid)
+	require.Zero(t, repo.reserveCalls)
+
+	free := 0.0
+	key.Group.VideoPrice480P = &free
+	attempt, err := s.BeginUpstreamRejectionBilling(ctx, key, account, model, body)
+	require.NoError(t, err)
+	require.NoError(t, s.MarkUpstreamRejectionBillingSent(WithUpstreamRejectionBillingAttempt(ctx, attempt)))
+	require.ErrorIs(t, s.FinishUpstreamRejectionBillingAttempt(ctx, attempt, &OpenAIForwardResult{}, nil), ErrUpstreamRejectionOutcomeUnknown)
+	require.Equal(t, UpstreamRejectionUnknown, repo.row.State)
+}

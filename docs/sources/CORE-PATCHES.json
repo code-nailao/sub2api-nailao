@@ -2306,8 +2306,8 @@
       "features": [
         "grok_content_rejection_billing"
       ],
-      "sha256": "3468b8224c927bd2a06b6d75eac0abb637b1df32acd667d55ae87985e7afd80c",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Tests for this behaviour."
+      "sha256": "bd336babe9d579a96582c0d02b5f44294b613282335956b1953894e95c560a0d",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Tests for this behaviour. Verify owner-scoped retrieval of a video alias after a gateway reload and single settlement in PostgreSQL."
     },
     {
       "path": "backend/internal/repository/upstream_rejection_billing_user_pending.go",
@@ -4147,16 +4147,16 @@
         "grok_content_rejection_billing",
         "api_key_smart_routing"
       ],
-      "sha256": "8b117b5e862ba6e7a07e22925180b811a7fa89adc68b74eac16e544bdfe0c566",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Reuse the selected group's rate snapshot in rejection price resolution."
+      "sha256": "485bbee5dcceb43793cda7f9a07d625dd627b2c34e95a71246b577865cddf1e3",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Reuse the selected group's rate snapshot in rejection price resolution. Use the native video family for alias admission and the frozen quote to recognize accepted asynchronous video tasks."
     },
     {
       "path": "backend/internal/service/openai_gateway_rejection_billing_test.go",
       "features": [
         "grok_content_rejection_billing"
       ],
-      "sha256": "09de70a8983ef157266fae6e2f9a1f6c41d3e1736f6b159d1281f4adff2c99d9",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Tests for this behaviour."
+      "sha256": "b27ed2a15f3d104363a64ceaa90df5865019f6405ab5a70b55901532e678ceda",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Tests for this behaviour. Cover alias admission, immutable identity and quote, and missing price or task ID."
     },
     {
       "path": "backend/internal/service/openai_gateway_request_body.go",
