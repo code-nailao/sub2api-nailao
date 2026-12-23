@@ -237,3 +237,16 @@ func TestSchedulerMetadataAccountDropsInvalidUpstreamBillingProbe(t *testing.T) 
 		require.NotContains(t, metadata.Extra, service.UpstreamBillingProbeExtraKey)
 	}
 }
+
+func TestSchedulerMetadataKeepsMiniMaxBodyModeAndProtocol(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		account := service.Account{Platform: service.PlatformMiniMax, Type: service.AccountTypeAPIKey,
+			Credentials: map[string]any{"api_protocol": service.APIProtocolResponses},
+			Extra:       map[string]any{service.MiniMaxBodyPassthroughExtraKey: enabled},
+		}
+		projected := buildSchedulerMetadataAccount(account)
+		require.Equal(t, enabled, projected.PreservesMiniMaxBody(service.APIProtocolResponses))
+		require.False(t, projected.PreservesMiniMaxBody(service.APIProtocolAnthropic))
+		require.Equal(t, service.APIProtocolResponses, projected.GetAPIProtocol())
+	}
+}

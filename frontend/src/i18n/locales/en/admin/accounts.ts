@@ -157,6 +157,10 @@ export default {
         enableRestriction: 'Enable restriction',
         disableRestriction: 'Disable restriction'
       },
+      minimaxBodyPassthrough: {
+        label: 'Request body passthrough',
+        hint: 'Keep original parameters when protocols match. The upstream may reject unsupported values. Protocol conversion, model mapping and billing rules still apply.'
+      },
       priorityQuick: {
         raise: 'Raise priority (value -1)',
         lower: 'Lower priority (value +1)',

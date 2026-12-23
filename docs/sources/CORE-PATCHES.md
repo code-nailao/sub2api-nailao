@@ -58,6 +58,11 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `request_diagnostics` 通过 HTTP Responses 的小型采集点、短期样本表和只读查询提供请求阶段分析。计时不可用时不改变原响应。后台独占清理，接流进程退出时先排空队列。
 - `console_history_access` 对齐路由、登录会话、角色和侧栏排序。数据保留、适用范围与回退见[专项说明](USAGE-BILLING.md)。
 
+### MiniMax 同协议请求体
+
+- `minimax_native_body` 只读取 MiniMax API Key 的显式布尔开关。调度快照保留开关，不修改平台、模型白名单或账号选择。复用三种 HTTP 转发和使用量记录；复合池 Messages 在该模式下使用与普通分组相同的原生出口。
+- 兼容字段修正只在适配路径执行。原生请求不因参数错误删除字段重发；无法确认已执行与否时停止重放。后台复用账号选项和 `extra`。范围及验证见[网关说明](GATEWAY-RELIABILITY.md#minimax-请求体透传)。
+
 ### Responses 音视频、时钟与显式缓存
 
 标签：`responses_native_replay`、`responses_audio_compat`、`responses_prompt_cache`、`responses_capability_routing`、`astra_persistent_responses`。

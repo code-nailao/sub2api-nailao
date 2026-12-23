@@ -248,39 +248,42 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	userAgent string,
 	grokCacheIdentity string,
 ) (*http.Response, error) {
-	// Native DeepSeek Chat must not silently convert a rejected request into
-	// a billable generation. Keep the compatibility clamp for protocol bridges
-	// and other providers, including accounts with mapped models.
-	if inboundProtocol != APIProtocolChatCompletions || account == nil || !account.IsDeepseek() {
-		body = clampDeepSeekChatTemperature(account, body)
-	}
-	if inboundProtocol == APIProtocolChatCompletions {
-		// Forced tool choice can disable thinking. Check the final mode before
-		// adding reasoning to the native Chat history.
-		body = normalizeDeepSeekForcedToolChoice(account, body)
-		if targetsDeepSeekChatModel(account, body) && gjson.GetBytes(body, "thinking.type").String() != "disabled" {
+	preserveBody := inboundProtocol == APIProtocolChatCompletions && account.PreservesMiniMaxBody(inboundProtocol)
+	if !preserveBody {
+		// Native DeepSeek Chat must not silently convert a rejected request into
+		// a billable generation. Keep the compatibility clamp for protocol bridges
+		// and other providers, including accounts with mapped models.
+		if inboundProtocol != APIProtocolChatCompletions || account == nil || !account.IsDeepseek() {
+			body = clampDeepSeekChatTemperature(account, body)
+		}
+		if inboundProtocol == APIProtocolChatCompletions {
+			// Forced tool choice can disable thinking. Check the final mode before
+			// adding reasoning to the native Chat history.
+			body = normalizeDeepSeekForcedToolChoice(account, body)
+			if targetsDeepSeekChatModel(account, body) && gjson.GetBytes(body, "thinking.type").String() != "disabled" {
+				body = ensureDeepSeekChatReasoningPlaceholders(account, body)
+			}
+			if c.GetBool(deepSeekInternalTurn) {
+				// Check the hosted limit on the final body. Pairing may remove
+				// messages, and placeholders may add bytes.
+				var err error
+				body, err = fitDeepSeekHostedChatBody(body, s.deepSeekHostedBodyLimit())
+				if err != nil {
+					return nil, err
+				}
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
+		} else {
+			// Bridges can lose reasoning plaintext on an encrypted-only cache miss.
+			// Preserve their existing placeholder and forced-tool compatibility.
 			body = ensureDeepSeekChatReasoningPlaceholders(account, body)
+			body = normalizeDeepSeekForcedToolChoice(account, body)
 		}
-		if c.GetBool(deepSeekInternalTurn) {
-			// Check the hosted limit on the final body. Pairing may remove
-			// messages, and placeholders may add bytes.
-			var err error
-			body, err = fitDeepSeekHostedChatBody(body, s.deepSeekHostedBodyLimit())
-			if err != nil {
-				return nil, err
-			}
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		// Bridges can lose reasoning plaintext on an encrypted-only cache miss.
-		// Preserve their existing placeholder and forced-tool compatibility.
-		body = ensureDeepSeekChatReasoningPlaceholders(account, body)
-		body = normalizeDeepSeekForcedToolChoice(account, body)
+		// AI Studio rejects replayed tool calls without a Gemini thought signature.
+		body = ensureGeminiChatThoughtSignatures(account, body)
 	}
-	// AI Studio rejects replayed tool calls without a Gemini thought signature.
-	body = ensureGeminiChatThoughtSignatures(account, body)
 	// Ollama Cloud 请求期定价预检（raw CC 出站）：未定价模型在任何上游 I/O 之前
 	// 显式 400，且 400 已由 helper 写出。非 failover 错误 ⇒ 不换号、不写账号处置。
 	if err := s.enforceOllamaCloudRequestPricingPreflight(ctx, c, account, body); err != nil {
@@ -339,8 +342,8 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 		proxyURL = account.Proxy.URL()
 	}
 	group := apiKeyGroup(getAPIKeyFromContext(c))
-	requireUnsent := account.Platform == PlatformDeepseek && group != nil &&
-		group.Platform == PlatformDeepseek && !group.DeepSeekTools.Enabled
+	requireUnsent := preserveBody || (account.Platform == PlatformDeepseek && group != nil &&
+		group.Platform == PlatformDeepseek && !group.DeepSeekTools.Enabled)
 	var delivery *httpUpstreamDelivery
 	if requireUnsent {
 		// HTTP/2 can retry REFUSED_STREAM before returning to the gateway.
@@ -351,8 +354,12 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
 		transportErr := s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
-		if failoverErr, ok := transportErr.(*UpstreamFailoverError); ok && delivery != nil && !delivery.definitelyUnsent(err) {
-			failoverErr.NextAccountAction = NextAccountStop
+		if delivery != nil && !delivery.definitelyUnsent(err) {
+			if preserveBody {
+				stopOpenAIUnknownUpstreamSubmission(c, transportErr)
+			} else if failoverErr, ok := transportErr.(*UpstreamFailoverError); ok {
+				failoverErr.NextAccountAction = NextAccountStop
+			}
 		}
 		return nil, transportErr
 	}

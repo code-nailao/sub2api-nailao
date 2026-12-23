@@ -591,3 +591,34 @@ func TestCompositePoolMessagesDelegatedReadErrorAfterContent(t *testing.T) {
 	entry := (<-opsErrorLogQueue).entry
 	require.Equal(t, "upstream/provider/upstream_http", entry.ErrorPhase+"/"+entry.ErrorOwner+"/"+entry.ErrorSource)
 }
+
+func TestCompositePoolMiniMaxNativeMessagesBodyMode(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		account := poolAdaptiveKimiAccount(41101, 41011, 0)
+		account.Platform = service.PlatformMiniMax
+		account.Credentials["model_mapping"] = map[string]any{"my-model": "MiniMax-M4"}
+		account.Extra = map[string]any{service.MiniMaxBodyPassthroughExtraKey: enabled}
+		h := newCompositePoolMessagesHarness(t, []*service.Account{account})
+		target, other := h.gwUpstream, h.openAIUpstream
+		if enabled {
+			target, other = other, target
+		}
+		target.respond = func(compositePoolUpstreamCall, int) *http.Response { return anthropicMessagesOKResponse() }
+		body := `{"model":"my-model","max_tokens":64,"messages":[{"role":"user","content":"fixture"}],"thinking":{"type":"enabled","budget_tokens":32},"context_management":{"edits":[]}}`
+		c, r := h.newRequest(t, "/v1/messages", body, service.PlatformAnthropic, service.PlatformMiniMax)
+		h.handler.Messages(c)
+		require.Equal(t, http.StatusOK, r.Code)
+		calls := target.snapshot()
+		require.Len(t, calls, 1)
+		require.Empty(t, other.snapshot())
+		require.Equal(t, "/v1/messages", calls[0].Path)
+		require.Equal(t, account.GetCredential("api_key"), calls[0].APIKeyHeader)
+		if enabled {
+			require.JSONEq(t, strings.Replace(body, "my-model", "MiniMax-M4", 1), string(calls[0].Body))
+		}
+		logs := h.usageRepo.snapshot()
+		require.Len(t, logs, 1)
+		require.Equal(t, 12, logs[0].InputTokens)
+		require.Equal(t, 5, logs[0].OutputTokens)
+	}
+}
