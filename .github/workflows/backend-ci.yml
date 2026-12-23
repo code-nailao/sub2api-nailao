@@ -117,25 +117,13 @@ jobs:
         run: |
           go version | grep -q 'go1.27.5'
       - name: Restore Go caches
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('backend/go.sum') }}-
+          policy: ${{ vars.CI_GO_CACHE_MODE }}
+          family: ${{ matrix.cache }}
+          writer: '${{ matrix.save }}'
       - name: Unit tests
         run: scripts/sources_validation/unit.sh ${{ matrix.shard }}
-      - name: Save Go caches
-        # Pull requests read the cache that main last wrote; only main writes.
-        if: github.ref == 'refs/heads/main' && matrix.save
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
 
   postgres-combined:
     needs: changes
@@ -149,14 +137,10 @@ jobs:
           check-latest: false
           cache: false
       - name: Restore Go caches
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-
+          policy: ${{ vars.CI_GO_CACHE_MODE }}
+          family: unit-service
       - name: Prepare PostgreSQL integration images
         run: bash scripts/sources_validation/integration-images.sh combined
       - name: Require every combined-tag regression
@@ -177,14 +161,10 @@ jobs:
           check-latest: false
           cache: false
       - name: Restore Go caches
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-
+          policy: ${{ vars.CI_GO_CACHE_MODE }}
+          family: unit-service
       - name: Compile once and run both service partitions
         run: python3 scripts/sources_validation/integration.py service
 
@@ -200,14 +180,11 @@ jobs:
           check-latest: false
           cache: false
       - name: Restore Go caches
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-integration-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-${{ runner.os }}-integration-${{ hashFiles('backend/go.sum') }}-
+          policy: ${{ vars.CI_GO_CACHE_MODE }}
+          family: integration
+          writer: 'true'
       - name: Prepare integration images
         run: bash scripts/sources_validation/integration-images.sh all
       - name: Integration tests
@@ -216,14 +193,6 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/sources_validation -p 'test_*.py'
           python3 scripts/sources_validation/integration.py "$SUITE"
-      - name: Save Go caches
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-integration-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
 
   golangci-lint:
     needs: changes
@@ -240,28 +209,18 @@ jobs:
         run: |
           go version | grep -q 'go1.27.5'
       - name: Restore Go caches
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-lint-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-${{ runner.os }}-lint-${{ hashFiles('backend/go.sum') }}-
+          policy: ${{ vars.CI_GO_CACHE_MODE }}
+          family: lint
+          writer: 'true'
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.14.0
+          skip-save-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
           args: --timeout=30m
           working-directory: backend
-      - name: Save Go caches
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-lint-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
 
   frontend:
     needs: changes
@@ -303,7 +262,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' }}
     # The lifecycle test reads the fixture CLI output with native plutil.
-    runs-on: macos-15
+    # This job exercises native plutil and shell semantics, not CPU-specific
+    # application binaries. Keep a native runner even when ARM capacity is tight.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - run: /bin/bash deploy/tests/apple-container-test.sh
@@ -321,6 +282,7 @@ jobs:
       - run: python -m unittest discover -s .github/release-tools -p 'test_release_matrix.py'
       - run: python .github/release-tools/test_backend_ci.py
       - run: python .github/release-tools/test_release_metadata.py
+      - run: python .github/actions/go-cache/test_keys.py
       - run: bash -n .github/release-tools/release-images.sh
 
   sources-extensions:

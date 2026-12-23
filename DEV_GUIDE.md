@@ -77,6 +77,8 @@ CI 中的后端单元测试使用 `scripts/sources_validation/unit.sh`：它把�
 
 集成验证使用 `scripts/sources_validation/integration.py`：`other` 从 Go 包清单中精确排除 service，`service` 编译一次后按耗时分为 `TestO` 与补集两个独立进程，运行后校验测试清单。可选的外部测试显式记录跳过，不能计入通过。仓库变量 `CI_INTEGRATION_MODE` 切到串行策略时由 `all` 还原原版完整入口，组合标签数据库检查仍然独立必跑。
 
+后端作业使用本地组合动作 `.github/actions/go-cache`。模块缓存由依赖和工具链标识，构建缓存按任务族和源码树更新；仅调整版本不新存整份缓存，Go 仍自行核验具体编译输入，任何缓存命中都不代替测试。只有主线 push 的指定作业可保存，PR 仅读取。必要时通过 `CI_GO_CACHE_MODE` 退回旧合并缓存，不清空共享缓存。
+
 集成测试先确认使用专用的数据库、Redis 和网络；真实支付、模型和 SMTP 出口默认不可达。给 interface 加方法后补全测试替身；Ent 生成物和 schema 一起提交，避免只交半套代码。
 
 ### 独立模块与本机联调
@@ -135,3 +137,5 @@ PR_BODY="$(cat <正文文件>)" python3 scripts/sources_extensions/check_pr_issu
 
 
 CHANGELOG 用中文写，面向用户，参考原版 sub2api 的发布说明格式：每个版本一条短总述，条目按「新增功能」「优化改进」「Bug 修复」「破坏性变更」归类，没有的类别不写。写清楚用户能感知到什么变化，不写内部实现细节和纯工程改动。
+
+原生部署脚本检查在 macOS 上运行，测试容器命令由仓库夹具提供，JSON 提取仍使用系统原生 `plutil`。排队和执行分别统计：若作业取消且未分配执行器、没有测试步骤，应先读运行器注解，再仅重跑失败作业；有真实测试失败时必须检查断言，任何取消均不是通过。
