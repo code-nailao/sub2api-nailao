@@ -97,7 +97,7 @@ class MetadataTests(unittest.TestCase):
         self.write("backend/extra.go", "package extra")
         self.assertEqual(self.select(self.commit()), ci.LINUX)
         self.write(".github/workflows/backend-ci.yml", "changed")
-        self.assertEqual(self.select(self.commit()), ci.ALL)
+        self.assertEqual(self.select(self.commit()), ci.LINUX)
 
     def test_existing_tag(self):
         self.git("tag", "v1.2.4")

@@ -8,15 +8,14 @@ import release_metadata
 
 LINUX = {"backend", "frontend", "deploy", "tooling"}
 ALL = LINUX | {"apple"}
+# Only direct lifecycle inputs require native plutil. The init fixture
+# comes from the actual deployment template copied by apple-container.sh.
 APPLE_INPUTS = {
     "deploy/apple-container.sh",
     "deploy/.env.example",
     "deploy/tests/apple-container-test.sh",
-    ".github/workflows/backend-ci.yml",
-    ".github/release-tools/backend_ci.py",
-    ".github/release-tools/release_metadata.py",
-    ".github/release-tools/test_backend_ci.py",
 }
+
 
 
 def changed_files(event, env):
@@ -77,7 +76,7 @@ def select(env):
                 or files & {"docs/sources/CORE-PATCHES.json", ".sources-identity.json", ".upstream-sub2api"}):
             jobs.add("tooling")
 
-    if files & APPLE_INPUTS or touches("deploy/tests/fixtures/"):
+    if files & APPLE_INPUTS or touches("deploy/tests/fixtures/bin/"):
         jobs.add("apple")
     return jobs
 
