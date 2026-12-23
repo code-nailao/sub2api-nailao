@@ -1,0 +1,70 @@
+name: Backend Go cache
+description: Restore caches for every job; only designated main push writers save after success.
+inputs:
+  family:
+    description: Build family
+    required: true
+  writer:
+    description: Whether this job owns its build family
+    default: 'false'
+  policy:
+    description: Use legacy for the original combined per-commit cache
+    default: 'split'
+runs:
+  using: composite
+  steps:
+    - id: keys
+      shell: bash
+      env:
+        CACHE_FAMILY: ${{ inputs.family }}
+        CAN_SAVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.writer == 'true' }}
+        POLICY: ${{ inputs.policy }}
+      run: |
+        set -euo pipefail
+        case "$POLICY" in ''|split|legacy) ;; *) exit 1 ;; esac
+        python3 -B "$GITHUB_ACTION_PATH/keys.py" >> "$GITHUB_OUTPUT"
+        echo "save=$CAN_SAVE" >> "$GITHUB_OUTPUT"
+    - name: Read modules
+      if: inputs.policy != 'legacy' && (steps.keys.outputs.save != 'true' || inputs.family != 'unit-other')
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/go/pkg/mod
+        key: ${{ steps.keys.outputs.module }}
+    - name: Maintain modules on dependency changes
+      if: inputs.policy != 'legacy' && steps.keys.outputs.save == 'true' && inputs.family == 'unit-other'
+      uses: actions/cache@v6
+      with:
+        path: ~/go/pkg/mod
+        key: ${{ steps.keys.outputs.module }}
+    - name: Read build cache
+      if: inputs.policy != 'legacy' && steps.keys.outputs.save != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/go-build
+        key: ${{ steps.keys.outputs.build }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+    - name: Maintain build cache on source changes
+      if: inputs.policy != 'legacy' && steps.keys.outputs.save == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/go-build
+        key: ${{ steps.keys.outputs.build }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+    - name: Restore legacy cache
+      if: inputs.policy == 'legacy' && steps.keys.outputs.save != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ runner.os }}-${{ inputs.family }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+        restore-keys: go-${{ runner.os }}-${{ inputs.family }}-${{ hashFiles('backend/go.sum') }}-
+    - name: Maintain legacy cache
+      if: inputs.policy == 'legacy' && steps.keys.outputs.save == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ runner.os }}-${{ inputs.family }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+        restore-keys: go-${{ runner.os }}-${{ inputs.family }}-${{ hashFiles('backend/go.sum') }}-
