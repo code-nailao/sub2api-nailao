@@ -136,6 +136,34 @@ jobs:
             ~/go/pkg/mod
           key: go-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
 
+  postgres-combined:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          check-latest: false
+          cache: false
+      - name: Restore Go caches
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-unit-service-${{ hashFiles('backend/go.sum') }}-
+      - name: Prepare PostgreSQL integration images
+        run: bash scripts/sources_validation/integration-images.sh combined
+      - name: Require every combined-tag regression
+        working-directory: backend
+        run: |
+          go test ../scripts/sources_validation/combined_postgres*.go
+          go run ../scripts/sources_validation/combined_postgres.go
+
   integration:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
@@ -157,34 +185,10 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-integration-${{ hashFiles('backend/go.sum') }}-
       - name: Prepare integration images
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Pull once before parallel test packages start. Keep Testcontainers'
-          # normal image names and versions regardless of the registry used.
-          prepare_image() {
-            local image="$1" repository="$2" registry
-            if docker image inspect "$image" >/dev/null 2>&1; then return 0; fi
-            for registry in mirror.gcr.io public.ecr.aws/docker docker.io; do
-              if [[ "$registry" == public.ecr.aws/docker && "$repository" != library/* ]]; then continue; fi
-              if timeout 100 docker pull --quiet "$registry/$repository"; then
-                if [[ "$registry" != docker.io ]]; then docker tag "$registry/$repository" "$image"; fi
-                docker image inspect "$image" >/dev/null
-                return 0
-              fi
-            done
-            echo "::error::Failed to fetch $image for integration tests"
-            return 1
-          }
-          prepare_image postgres:18-alpine library/postgres:18-alpine
-          prepare_image postgres:18.1-alpine3.23 library/postgres:18.1-alpine3.23
-          prepare_image redis:8.4-alpine library/redis:8.4-alpine
-          prepare_image testcontainers/ryuk:0.13.0 testcontainers/ryuk:0.13.0
+        run: bash scripts/sources_validation/integration-images.sh all
       - name: Integration tests
         working-directory: backend
-        run: |
-          make test-integration
-          go test -tags=unit,integration -run '^TestVerifiedNativePostgres' ./internal/service
+        run: make test-integration
       - name: Save Go caches
         if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
@@ -358,7 +362,7 @@ jobs:
   ci:
     # The single required check must distinguish intentional skips from lost jobs.
     if: always()
-    needs: [changes, tree, issue-link, unit, integration, golangci-lint, frontend, shell, apple, release-helpers, sources-extensions]
+    needs: [changes, tree, issue-link, unit, integration, postgres-combined, golangci-lint, frontend, shell, apple, release-helpers, sources-extensions]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped on purpose
@@ -373,7 +377,7 @@ jobs:
           print(json.dumps(results, indent=2))
           outputs = needs["changes"]["outputs"]
           scopes = {
-              "backend": ["unit", "integration", "golangci-lint"],
+              "backend": ["unit", "integration", "postgres-combined", "golangci-lint"],
               "frontend": ["frontend"],
               "deploy": ["shell"],
               "apple": ["apple"],
