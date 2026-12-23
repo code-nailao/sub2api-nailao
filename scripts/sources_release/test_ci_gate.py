@@ -31,4 +31,44 @@ class CIGateTests(unittest.TestCase):
         self.assertEqual(evaluate(None),'wait')
 
 
+class DualReceiptTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        import ci_gate
+        self.gate = ci_gate
+        self.runs = [run(i, head_branch='main', repository={'full_name':REPO},
+                         path='.github/workflows/'+name, html_url='fixture', updated_at='fixture')
+                     for i, name in enumerate(ci_gate.WORKFLOWS, 1)]
+        mock = patch.object(ci_gate, 'api', side_effect=self.fetch)
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def fetch(self, endpoint):
+        if '/workflows/' in endpoint:
+            which = 0 if 'backend-ci.yml' in endpoint else 1
+            rows = [self.runs[which]] if self.runs[which] else []
+            return {'total_count':len(rows), 'workflow_runs':rows}
+        return self.runs[int(endpoint.split('/')[-1])-1]
+
+    def test_both_success_required(self):
+        self.assertEqual(self.gate.receipts(REPO, SHA)['security_scan']['id'], 2)
+        self.runs[1] = None
+        self.assertIsNone(self.gate.receipts(REPO, SHA))
+
+    def test_security_source_and_status(self):
+        clean = self.runs[1]
+        for field, bad in [('path', 'other.yml'), ('head_branch','feature'),
+                           ('event','schedule'), ('head_sha','b'*40), ('status','in_progress')]:
+            self.runs[1] = dict(clean, **{field:bad})
+            self.assertIsNone(self.gate.receipts(REPO, SHA))
+        self.runs[1] = dict(clean, conclusion='failure')
+        with self.assertRaises(ValueError):
+            self.gate.receipts(REPO, SHA)
+
+    def test_new_attempt_during_readback(self):
+        from unittest.mock import patch
+        with patch.object(self.gate, 'latest', side_effect=self.runs + [dict(self.runs[0], run_attempt=2)]):
+            self.assertIsNone(self.gate.receipts(REPO, SHA))
+
+
 if __name__ == '__main__': unittest.main()

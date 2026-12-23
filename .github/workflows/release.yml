@@ -90,10 +90,12 @@ jobs:
             [[ "$COMPONENT_REQUEST" == auto || "$COMPONENT_REQUEST" == both ]] || { echo 'This source predates scoped publication' >&2; exit 1; }
             components=main,portal
           fi
-          echo "components=$components" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          {
+            echo "components=$components"
+            echo "sha=$sha"
+            echo "version=$version"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
       - name: Restore immutable inputs for an explicit publication retry
         if: inputs.resume_run_id != ''
         env:
@@ -107,13 +109,32 @@ jobs:
           jq -e --arg sha "$SOURCE_SHA" --arg repo "$REPOSITORY" '.head_sha==$sha and .head_repository.full_name==$repo and .path==".github/workflows/release.yml" and .status=="completed"' original-run.json
           gh run download "$ORIGINAL_RUN" --repo "$REPOSITORY" --name "sources-core-$SOURCE_SHA" --dir "$RUNNER_TEMP/sources-build"
           python3 scripts/sources_release/verify_bundle.py "$RUNNER_TEMP/sources-build" --sha "$SOURCE_SHA"
+      - name: Verify exact candidate before a fresh build
+        id: candidate
+        if: inputs.resume_run_id == '' && steps.identity.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.identity.outputs.sha }}
+          RELEASE_VERSION: ${{ steps.identity.outputs.version }}
+          COMPONENTS: ${{ steps.identity.outputs.components }}
+          CANDIDATE_POLICY: ${{ vars.CI_CANDIDATE_POLICY }}
+        run: |
+          set -euo pipefail
+          if [[ -f scripts/sources_release/reuse_candidate.py ]]; then
+            python3 -B scripts/sources_release/reuse_candidate.py "$RUNNER_TEMP/sources-build"
+          else
+            echo 'reused=false' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v6
+        if: inputs.resume_run_id == '' && steps.candidate.outputs.reused != 'true'
         with:
           node-version: '24'
       - uses: pnpm/action-setup@v6
+        if: inputs.resume_run_id == '' && steps.candidate.outputs.reused != 'true'
         with:
           version: 9.15.9
       - uses: actions/setup-go@v6
+        if: inputs.resume_run_id == '' && steps.candidate.outputs.reused != 'true'
         with:
           go-version-file: backend/go.mod
           check-latest: false
@@ -121,14 +142,16 @@ jobs:
             backend/go.sum
             extensions/sources-media-engine/go.sum
       - name: Verify fixed Go toolchain
+        if: inputs.resume_run_id == '' && steps.candidate.outputs.reused != 'true'
         run: go version | grep -q 'go1.27.5'
       - name: Build Main and Portal, including nested module tests
-        if: inputs.resume_run_id == ''
+        if: inputs.resume_run_id == '' && steps.candidate.outputs.reused != 'true'
         run: scripts/sources_release/build.sh "$RUNNER_TEMP/sources-build"
       - uses: actions/upload-artifact@v7
         with:
           name: sources-core-${{ steps.identity.outputs.sha }}
           path: ${{ runner.temp }}/sources-build/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
 
@@ -149,11 +172,6 @@ jobs:
         with:
           name: sources-core-${{ needs.build.outputs.sha }}
           path: release-input
-      - name: Require the latest exact-source native push CI
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-        run: python3 scripts/sources_release/ci_gate.py --repository "$REPOSITORY" --sha '${{ needs.build.outputs.sha }}' --output ci-receipt.json
       - name: Restore the original partial publication receipt
         if: inputs.resume_run_id != ''
         env:
@@ -165,13 +183,36 @@ jobs:
           gh run download "$ORIGINAL_RUN" --repo "$REPOSITORY" --name "sources-published-$SOURCE_SHA" --dir previous-publication
           test -f previous-publication/published-images.json
       - uses: docker/setup-buildx-action@v3
+      - name: Verify bundle and candidate provenance before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.build.outputs.sha }}
+          COMPONENTS: ${{ needs.build.outputs.components }}
+          ORIGINAL_RUN: ${{ inputs.resume_run_id }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ORIGINAL_RUN" && -f scripts/sources_release/reuse_candidate.py ]]; then
+            python3 -B scripts/sources_release/reuse_candidate.py --confirm release-input
+          else
+            python3 -B scripts/sources_release/verify_bundle.py release-input --sha "$SOURCE_SHA"
+          fi
+      - name: Require exact main push CI and Security Scan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          version=$(cat backend/cmd/server/VERSION)
+          test "$(git rev-parse "refs/tags/v$version^{commit}")" = "$SOURCE_SHA"
+          python3 -B scripts/sources_release/ci_gate.py --repository "$REPOSITORY" --sha "$SOURCE_SHA" --output ci-receipt.json
+          jq -e --arg sha "$SOURCE_SHA" '.security_scan | .head_sha == $sha and .conclusion == "success" and .head_branch == "main"' ci-receipt.json >/dev/null
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify artifact hashes before image construction
-        run: python3 scripts/sources_release/verify_bundle.py release-input --sha '${{ needs.build.outputs.sha }}'
       - name: ${{ needs.build.outputs.components == 'main' && 'Publish fixed Main image, never a floating tag' || 'Publish fixed Main and Portal images, never a floating tag' }}
         env:
           SOURCE_SHA: ${{ needs.build.outputs.sha }}

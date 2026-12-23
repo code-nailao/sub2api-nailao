@@ -50,10 +50,15 @@ def save(path, value):
 def initial_receipt(manifest, manifest_sha, ci):
     # Only a completed, successful native push CI run on this exact source
     # backs publication. Local or substitute validation receipts are refused.
-    if (not isinstance(ci, dict) or 'mode' in ci
-            or ci.get('repository') != REPOSITORY or ci.get('head_sha') != manifest['source_commit']
-            or ci.get('event') != 'push' or ci.get('conclusion') != 'success' or ci.get('status') != 'completed'):
-        raise ValueError('publication requires a successful exact-source native push CI receipt')
+    def trusted(check, workflow):
+        return (isinstance(check, dict) and 'mode' not in check
+                and check.get('repository') == REPOSITORY
+                and check.get('head_sha') == manifest['source_commit']
+                and check.get('event') == 'push' and check.get('head_branch') == 'main'
+                and check.get('path') == '.github/workflows/' + workflow
+                and check.get('conclusion') == 'success' and check.get('status') == 'completed')
+    if not trusted(ci, 'backend-ci.yml') or not trusted(ci.get('security_scan'), 'security-scan.yml'):
+        raise ValueError('publication requires successful native push CI and Security Scan receipts')
     return {'schema':1, 'source_commit':manifest['source_commit'], 'version':manifest['version'],
             'build_manifest_sha256':manifest_sha, 'ci':ci, 'images':{},
             'cutover':False, 'latest_promoted':False, 'studio_manifest_required':True}

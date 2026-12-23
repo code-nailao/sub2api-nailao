@@ -226,8 +226,11 @@ class CleanComponentScopeTests(unittest.TestCase):
                     'files': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
         (bundle / 'build-manifest.json').write_text(json.dumps(manifest))
         ci = root / 'ci.json'
-        ci.write_text(json.dumps({'repository': scoped.IDENTITY['repository'], 'head_sha': 'a' * 40,
-                                 'event': 'push', 'conclusion': 'success', 'status': 'completed'}))
+        receipt = {'repository': scoped.IDENTITY['repository'], 'head_sha': 'a' * 40,
+                   'head_branch': 'main', 'event': 'push', 'conclusion': 'success', 'status': 'completed',
+                   'path': '.github/workflows/backend-ci.yml'}
+        receipt['security_scan'] = dict(receipt, path='.github/workflows/security-scan.yml')
+        ci.write_text(json.dumps(receipt))
         return argparse.Namespace(bundle=str(bundle), output=str(root / 'publication'), sha='a' * 40,
                                   version=version, ci=str(ci), components='auto', resume=None)
 
