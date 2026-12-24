@@ -1,0 +1,37 @@
+/* Keep temporary request locks functional without dimming the whole form.
+   Real validation/permission-disabled states retain their normal appearance. */
+:is(.probe-shell, .probe-policy-shell)[aria-busy="true"] :disabled,
+.probe-shell .probe-scroll[aria-busy="true"] :is(input, textarea, .select-trigger, [role="switch"]):disabled,
+:is(.probe-shell, .probe-policy-shell) button[aria-busy="true"]:disabled {
+  opacity: 1 !important;
+  cursor: progress;
+}
+
+/* The button and its label stay mounted. Fast responses need no loading
+   frame; longer operations get an in-place progress line, never a new row. */
+:is(.probe-shell, .probe-policy-shell) button[aria-busy="true"] {
+  position: relative;
+  overflow: hidden;
+}
+:is(.probe-shell, .probe-policy-shell) button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 12% 3px;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.probe-shell, .probe-policy-shell) button[aria-busy="true"]::after {
+    animation: probe-progress 900ms ease-in-out 180ms infinite both;
+  }
+  .probe-delayed { animation: probe-appear 100ms ease-out 150ms both; }
+  .probe-feedback { animation: probe-appear 140ms ease-out both; }
+}
+@keyframes probe-progress {
+  0% { opacity: 0; transform: translateX(-50%) scaleX(.25); }
+  45% { opacity: .9; transform: translateX(0) scaleX(.65); }
+  100% { opacity: 0; transform: translateX(50%) scaleX(.25); }
+}
+@keyframes probe-appear { from { opacity: 0; } to { opacity: 1; } }

@@ -19,6 +19,7 @@
           @reset-status="bulk.handleBulkResetStatus"
           @refresh-token="bulk.handleBulkRefreshToken"
           @probe-upstream-billing="bulk.handleBulkProbeUpstreamBilling"
+          @probe-plans="dialogs.open({ kind: 'probeBatch', ids: [...selectedIds] })"
           @edit-selected="bulk.openBulkEditSelected"
           @edit-filtered="bulk.openBulkEditFiltered"
           @clear="bulk.clearSelection"

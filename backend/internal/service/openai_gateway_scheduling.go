@@ -1040,11 +1040,14 @@ func resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel string) strin
 }
 
 func (s *OpenAIGatewayService) selectAccountForModelWithExclusions(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, stickyAccountID int64, requiredCapability OpenAIEndpointCapability, preferLowUpstreamRate bool) (*Account, error) {
-	account, stickyHit, err := s.selectAccountForModelWithExclusionsStickyHit(ctx, groupID, platform, sessionHash, requestedModel, excludedIDs, requireCompact, stickyAccountID, requiredCapability, preferLowUpstreamRate)
-	if err == nil && !stickyHit {
-		s.bindLegacyStickyCandidate(ctx, groupID, sessionHash, account, OpenAIUpstreamTransportAny)
-	}
-	return account, err
+	first, fallback := s.accountProbePasses(ctx, groupID, platform, excludedIDs)
+	return pickAccountProbe(first, fallback, func(pass accountProbeRoutingPass) (*Account, error) {
+		account, stickyHit, err := s.selectAccountForModelWithExclusionsStickyHit(pass.ctx, groupID, platform, sessionHash, requestedModel, pass.excluded, requireCompact, stickyAccountID, requiredCapability, preferLowUpstreamRate)
+		if err == nil && !stickyHit {
+			s.bindLegacyStickyCandidate(ctx, groupID, sessionHash, account, OpenAIUpstreamTransportAny)
+		}
+		return account, err
+	})
 }
 
 // selectAccountForModelWithExclusionsStickyHit 返回候选账号和粘性命中状态。
@@ -1295,7 +1298,10 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 	// 分组利润控制：legacy 公共入口同样装门，保证不经
 	// selectAccountWithScheduler 的调用方也无法绕过利润准入。
 	ctx = s.withOpenAIProfitControlGate(ctx, groupID)
-	return s.selectAccountWithLoadAwareness(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excludedIDs, false, "", true, OpenAIUpstreamTransportAny)
+	first, fallback := s.accountProbePasses(ctx, groupID, PlatformOpenAI, excludedIDs)
+	return pickAccountProbe(first, fallback, func(pass accountProbeRoutingPass) (*AccountSelectionResult, error) {
+		return s.selectAccountWithLoadAwareness(pass.ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, pass.excluded, false, "", true, OpenAIUpstreamTransportAny)
+	})
 }
 
 func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, requiredCapability OpenAIEndpointCapability, useUpstreamTokenCost bool, requiredTransport OpenAIUpstreamTransport) (*AccountSelectionResult, error) {
@@ -1674,6 +1680,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 }
 
 func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string) ([]Account, error) {
+	if s.probeGuard != nil && ctx != nil {
+		if pool, ok := ctx.Value(accountProbePoolKey{}).(accountProbePool); ok && pool.groupID == derefGroupID(groupID) && pool.platform == platform {
+			return pool.load()
+		}
+	}
 	if openAICompositePoolActive(ctx) {
 		return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
 	}

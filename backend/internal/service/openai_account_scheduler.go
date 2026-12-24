@@ -2266,7 +2266,23 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	if err := s.ValidatePreviousResponseRequestSpeed(ctx, groupID, previousResponseID); err != nil {
 		return nil, OpenAIAccountScheduleDecision{}, err
 	}
-	selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	// Preserve non-movable response owners. Within each native proxy pass,
+	// exhaust all image-size tiers before restoring probe-isolated accounts.
+	selectPass := func(ctx context.Context) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+		ctx = s.withOpenAISelectionGates(ctx, groupID, requiredImageCapability)
+		first := accountProbeRoutingPass{ctx: ctx, excluded: excludedIDs}
+		var fallback accountProbeRoutingPass
+		if previousResponseCanMove || strings.TrimSpace(previousResponseID) == "" {
+			first, fallback = s.accountProbePasses(ctx, groupID, platform, excludedIDs)
+		}
+		var decision OpenAIAccountScheduleDecision
+		selection, err := pickAccountProbe(first, fallback, func(pass accountProbeRoutingPass) (result *AccountSelectionResult, err error) {
+			result, decision, err = s.selectAccountWithSchedulerBySize(pass.ctx, groupID, previousResponseID, sessionHash, requestedModel, pass.excluded, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+			return result, err
+		})
+		return selection, decision, err
+	}
+	selection, decision, err := selectPass(ctx)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
 		return selection, decision, err
 	}
@@ -2282,7 +2298,7 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 		return selection, decision, err
 	}
 	s.logOpenAIProxyStreamQuarantineFailOpen(requestedModel, blocked)
-	return s.selectAccountWithSchedulerBySize(withOpenAIProxyStreamQuarantineBypass(ctx), groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	return selectPass(withOpenAIProxyStreamQuarantineBypass(ctx))
 }
 
 // selectAccountWithSchedulerBySize runs selectAccountWithSchedulerOnce once per
@@ -2428,6 +2444,26 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 	return selection, true, nil
 }
 
+// Resolve group settings once per native proxy pass, including any probe
+// fallback, so comparing the two pools adds no group configuration queries.
+func (s *OpenAIGatewayService) withOpenAISelectionGates(ctx context.Context, groupID *int64, requiredImageCapability OpenAIImagesCapability) context.Context {
+	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
+	ctx = s.withOpenAIGroupPrivacyRequirement(ctx, groupID)
+	ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)
+	// 分组利润控制：唯一文本调度入口的防御性装门。handler 文本
+	// 入口已在请求开始经 WithOpenAIRequestPricingContext 装门并固定 pricingAt，
+	// 此处对同分组门直接复用（failover 重入阈值稳定），仅为不经 handler 装配的
+	// 内部调用兜底。图片/视频调度不在利润门范围：requiredImageCapability 非空的
+	// Images 调度不装门；其他使用 Responses 能力的文本请求（包括原生远程压缩）
+	// 仍须装门。其余媒体路径通过 WithOpenAIProfitControlSuppressed 显式跳过。
+	if requiredImageCapability == "" {
+		ctx = s.withOpenAIProfitControlGate(ctx, groupID)
+	}
+	return ctx
+}
+
+// selectAccountWithSchedulerOnce requires the gates installed by
+// selectAccountWithScheduler. Keep direct callers on that entry point.
 func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	ctx context.Context,
 	groupID *int64,
@@ -2443,18 +2479,6 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
-	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
-	ctx = s.withOpenAIGroupPrivacyRequirement(ctx, groupID)
-	ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)
-	// 分组利润控制：唯一文本调度入口的防御性装门。handler 文本
-	// 入口已在请求开始经 WithOpenAIRequestPricingContext 装门并固定 pricingAt，
-	// 此处对同分组门直接复用（failover 重入阈值稳定），仅为不经 handler 装配的
-	// 内部调用兜底。图片/视频调度不在利润门范围：requiredImageCapability 非空的
-	// Images 调度不装门；其他使用 Responses 能力的文本请求（包括原生远程压缩）
-	// 仍须装门。其余媒体路径通过 WithOpenAIProfitControlSuppressed 显式跳过。
-	if requiredImageCapability == "" {
-		ctx = s.withOpenAIProfitControlGate(ctx, groupID)
-	}
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	decision := OpenAIAccountScheduleDecision{}
 	preserveStickyBinding := preserveOpenAIGuardianParentBinding(ctx, sessionHash) || openAIImageSizeSpilloverPass(ctx)

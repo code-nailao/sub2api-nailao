@@ -6,6 +6,12 @@ export default {
     settings: {
       title: '系统设置',
       description: '管理注册、邮箱验证、默认值和 SMTP 设置',
+      probes: {
+        title: 'OpenAI 模型探针',
+        hint: '为新计划设置模型、题库和检测间隔，或预览后批量应用到已有账号。',
+        banks: '检测题库',
+        settings: '模型探针设置',
+      },
       tabs: {
         general: '通用设置',
         appearance: '外观与导航',

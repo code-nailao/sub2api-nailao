@@ -299,6 +299,23 @@ export default {
       accountSchedulingThresholdOverrideValue: 'Account threshold percent',
       accountSchedulingThresholdOverrideDisabledHint:
         'Use 1-100. The account becomes temporarily unschedulable after reaching this usage percent; 100 disables it for this account.',
+      quality: {
+        settings: 'Model probe settings', batch: 'Bulk probe settings',
+        metrics: 'Metrics', probe: 'Probe under name', banks: 'Question banks',
+        window: 'Business traffic in the last 24 hours, with a 5-minute error window. No sample is shown as —. Excludes probes. Metrics refresh about every 30 seconds.',
+        tps: 'Avg. TPS', cache: 'Cache hit', five: '5m errors', overall: 'All errors', burst: 'Late bursts',
+        tpsHint: 'Mean output tokens per second after the first token, for successful text streams with timing data.',
+        cacheHint: 'Cache read tokens divided by input, cache write and cache read tokens combined, weighted by tokens.',
+        fiveHint: 'Provider failures over 5 min, excluding recovered attempts, customer credit, policy and input errors.',
+        overallHint: 'Provider failure ratio over 24h based on available usage and error records.',
+        burstHint: 'Text streams with 64+ tokens: first token after 5s or more, at least 90% of elapsed time, with at most 1s left. This signal never triggers isolation.',
+        samples: 'Samples: {count}', ratio: '{part} / {count}', inspect: '{name} · {status}, inspect probes',
+        start: 'Select a model and question bank', retry: 'Failed · retry',
+        empty: 'Not run', passed: 'Passed', incorrect: 'Wrong', running: 'Testing', error: 'Error', unknown: 'Review', reviewed: 'Reviewed',
+        isolated: 'Isolated', fallback: 'Group fallback', scheduled: 'Scheduled', paused: 'Probes paused',
+        stopped: 'Stopped', reserve: 'Standby', recovering: 'Recovery {n}/3',
+        reserveHint: 'Isolated. Only serves requests when no other account in this group is eligible. Three correct answers restore priority. View schedule.'
+      },
       columns: {
         name: 'Name',
         id: 'Account ID',

@@ -30,6 +30,10 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### 账号指标与模型探针
+
+- `account_quality_probes` 仅在管理端提供只读业务指标、合成题库与按账号检测。调度侧读取独立隔离快照，保持原账号状态、准入和最后可用候选。查看[判定、批量和回退边界](ACCOUNT-PROBES.md)。
+
 ### 原生图片交付恢复
 
 - `image_delivery_recovery` 把原生异步结果转存、待核验和发布与生成请求分开。沿用用户及密钥归属校验、Redis 条件写入和原生计费。对象存储只在原目标核验，异常副本受配额和时限保护，唯一后台分批清理。见[交付与恢复](GATEWAY-RELIABILITY.md#交付与恢复)。

@@ -6,11 +6,13 @@ import type { Account, AccountListItem } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AccountBulkEditTarget } from './useAccountBulkActions'
 
-export type AccountTool = 'create' | 'sync' | 'import' | 'export' | 'rules' | 'tls'
+export type AccountTool = 'create' | 'sync' | 'import' | 'export' | 'rules' | 'tls' | 'probeBanks' | 'probeSettings'
 type DetailKind = 'edit' | 'test' | 'stats'
 type AccountDialog =
   | { kind: AccountTool }
   | { kind: DetailKind | 'schedule' | 'reauth' | 'delete' | 'shadow' | 'temp' | 'balance', account: Account }
+  | { kind: 'probeBatch', ids: number[] }
+  | { kind: 'probe', account: Pick<Account, 'id' | 'name' | 'platform' | 'group_ids' | 'type' | 'schedulable'>, schedule?: boolean }
   | { kind: 'bulk', target: AccountBulkEditTarget }
 
 type PendingDialog = { kind: DetailKind, id: number } | { kind: 'filtered', id?: never }

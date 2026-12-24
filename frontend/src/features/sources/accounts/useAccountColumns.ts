@@ -8,7 +8,7 @@ const HIDDEN_COLUMNS_KEY = 'account-hidden-columns'
 const HIDDEN_COLUMNS_VERSION_KEY = 'account-hidden-columns-version'
 const HIDDEN_COLUMNS_CURRENT_VERSION = 'scheduler-score-hidden-by-default'
 
-export function useAccountColumns() {
+export function useAccountColumns(hasOpenAI: () => boolean = () => false) {
   const { t } = useI18n()
   const authStore = useAuthStore()
   const hiddenColumns = reactive(new Set<string>())
@@ -69,6 +69,7 @@ export function useAccountColumns() {
       { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
       { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
       { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true },
+      ...(hasOpenAI() ? [{ key: 'quality_metrics', label: t('admin.accounts.quality.metrics'), sortable: false }] : []),
       { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false }
     ]
     if (!authStore.isSimpleMode) {
@@ -93,9 +94,12 @@ export function useAccountColumns() {
   })
 
   // Columns that can be toggled (exclude select, name, and actions)
-  const toggleableColumns = computed(() =>
-    allColumns.value.filter(col => col.key !== 'select' && col.key !== 'name' && col.key !== 'actions')
-  )
+  const toggleableColumns = computed(() => {
+    const choices = allColumns.value.filter(col => col.key !== 'select' && col.key !== 'name' && col.key !== 'actions')
+    // The probe is a name-cell detail, not another horizontal column.
+    if (hasOpenAI()) choices.unshift({ key: 'quality_probe', label: t('admin.accounts.quality.probe'), sortable: false })
+    return choices
+  })
 
   // Filtered columns based on visibility
   const cols = computed(() =>

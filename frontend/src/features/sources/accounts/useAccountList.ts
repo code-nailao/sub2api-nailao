@@ -20,6 +20,7 @@ import { useAccountAutoRefresh } from './useAccountAutoRefresh'
 import { useAccountColumns } from './useAccountColumns'
 import { useAccountRates } from './useAccountRates'
 import { useAccountUsage } from './useAccountUsage'
+import { useQualityBatch } from './quality/useQualityBatch'
 
 const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
   return (
@@ -50,7 +51,6 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
   const route = useRoute()
   const authStore = useAuthStore()
   const groups = ref<AdminGroup[]>([])
-  const columns = useAccountColumns()
   const table = useTableLoader<AccountListItem, AccountParams>({
     // The balance overview links here with /admin/accounts?search=<name>.
     initialParams: initialAccountParams(route?.query?.search),
@@ -61,6 +61,8 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     }
   })
   const { items: accounts, params, loading, pagination } = table
+  const columns = useAccountColumns(() => accounts.value.some(account => account.platform === 'openai'))
+  const quality = useQualityBatch(accounts, columns.isColumnVisible, () => authStore.user?.id)
   const selection = useTableSelection<AccountListItem>({ rows: accounts, getId: account => account.id })
   const balances = useAccountBalances(accounts, () => authStore.user?.id)
   const usage = useAccountUsage(accounts, columns.isColumnVisible)
@@ -231,6 +233,7 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
       hasPendingListSync.value = false
     }
     rates.upstreamBillingNow.value = Date.now()
+    void quality.refresh()
     await usage.refreshTodayStatsBatch()
   }
 
@@ -239,6 +242,7 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     if (!loaded || disposed) return
     usage.usageManualRefreshToken.value++
     void balances.load()
+    void quality.refresh()
   }
 
   async function syncPendingListChanges() {
@@ -253,7 +257,7 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
   })
 
   return {
-    accounts, groups, params, pagination, loading, columns, selection, balances, usage, rates, refresh,
+    accounts, groups, params, pagination, loading, columns, selection, balances, usage, rates, refresh, quality,
     hasPendingListSync, filterPending, load, reload, debouncedReload, handlePageChange, handlePageSizeChange,
     handleSort, toggleColumn, handleManualRefresh, syncPendingListChanges, handleAccountUpdated, handleAccountError,
     updateSchedulableInList

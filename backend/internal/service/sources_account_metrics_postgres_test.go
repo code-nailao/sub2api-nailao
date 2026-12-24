@@ -1,0 +1,240 @@
+//go:build integration
+
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/migrations"
+	"github.com/stretchr/testify/require"
+)
+
+func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
+	// Reuse the service suite's disposable, private Unix-socket-only cluster.
+	// No application DSN, preexisting tables, timing samples or probe history.
+	db := imageBufferPostgres(t)
+	for _, name := range []string{
+		"001_init.sql", "003_subscription.sql", "010_add_usage_logs_aggregated_indexes.sql",
+		"027_usage_billing_consistency.sql", "029_usage_log_image_fields.sql", "033_ops_monitoring_vnext.sql",
+		"036_ops_error_logs_add_is_count_tokens.sql", "060_add_usage_log_openai_ws_mode.sql",
+		"061_add_usage_log_request_type.sql", "079_ops_error_logs_add_endpoint_fields.sql", "081_create_channels.sql",
+		"087_usage_log_billing_mode.sql", "089_usage_log_image_output_tokens.sql", "170_add_grok_video_pricing_controls.sql",
+		"172_video_per_second_billing_metadata.sql", "188_allow_live_usage_request_type.sql", "249_group_service_tiers.sql",
+	} {
+		migration, err := migrations.FS.ReadFile(name)
+		require.NoError(t, err)
+		_, err = db.ExecContext(t.Context(), string(migration))
+		require.NoError(t, err, name)
+	}
+	_, err := db.ExecContext(t.Context(), `
+		INSERT INTO users(email, password_hash) VALUES ('fixture', '');
+		INSERT INTO api_keys(user_id, key, name) VALUES (1, 'a', 'fixture'), (1, 'b', 'fixture');
+		INSERT INTO accounts(name, platform, type) SELECT 'fixture', 'fixture', 'fixture' FROM generate_series(1, 12)`)
+	require.NoError(t, err)
+	now := time.Date(2026, 1, 2, 0, 2, 0, 0, time.FixedZone("fixture", 8*3600))
+	insert := func(t *testing.T, stmt string) {
+		t.Helper()
+		_, err := db.ExecContext(t.Context(), stmt, now)
+		require.NoError(t, err)
+	}
+	load := func(t *testing.T, ids ...int64) map[int64]AccountQualityMetrics {
+		t.Helper()
+		got, err := LoadAccountQualityMetrics(t.Context(), db, ids, now)
+		require.NoError(t, err)
+		return got
+	}
+
+	t.Run("rolling windows, token weighting, zero tail and empty accounts", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, request_id, actual_cost, created_at,
+			 request_type, stream, first_token_ms, duration_ms, output_tokens, input_tokens, cache_creation_tokens, cache_read_tokens)
+			SELECT 1, 1, account, 'fixture', ref, 1, $1::timestamptz - age::interval, kind, streaming, ttft, elapsed, tokens, input, writes, hits
+			FROM (VALUES
+			  (1, 'start', '24 hours', 2, true, 9000, 10000, 64, 10, 20, 70),
+			  (1, 'short', '5 minutes', 3, true, 0, 2000, 20, 900, 0, 0),
+			  (1, 'zero-tail', '1 minute', 0, true, 5000, 5000, 64, 0, 0, 0),
+			  (1, 'expired', '24 hours 1 microsecond', 2, true, 1, 2, 1, 1, 0, 0),
+			  (1, 'end', '0 seconds', 2, true, 1, 2, 1, 1, 0, 0),
+			  (2, 'sync', '5 minutes 1 microsecond', 1, false, NULL, 500, 10, 10, 0, 0),
+			  (10, 'off-page', '1 minute', 2, true, 1, 2, 1, 1, 0, 0)
+			) v(account, ref, age, kind, streaming, ttft, elapsed, tokens, input, writes, hits)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id, request_id, created_at, error_owner, error_phase, error_type, status_code, upstream_status_code)
+			SELECT account, ref, $1::timestamptz - age::interval, 'provider', phase, etype, status, upstream
+			FROM (VALUES
+			  (1, 'rate', '24 hours', 'upstream', 'rate_limit_error', 429, 429),
+			  (1, 'timeout', '5 minutes', 'network', 'api_error', 504, NULL),
+			  (1, 'expired', '24 hours 1 microsecond', 'upstream', 'api_error', 502, 503),
+			  (1, 'end', '0 seconds', 'upstream', 'api_error', 502, 503),
+			  (1, 'future', '-1 minute', 'upstream', 'api_error', 502, 503),
+			  (3, 'auth', '1 minute', 'account_auth', 'authentication_error', 503, 0),
+			  (10, 'off-page', '1 minute', 'upstream', 'api_error', 502, 503)
+			) v(account, ref, age, phase, etype, status, upstream)`)
+		got := load(t, 3, 2, 1, 4, 1, 0, -1)
+		require.Equal(t, map[int64]AccountQualityMetrics{
+			1: {Requests: 5, Errors: 2, ErrorRate: new(40.0), Requests5m: 3, Errors5m: 1, ErrorRate5m: new(100.0 / 3),
+				AvgTPS: new(37.0), TPSSamples: 2, CacheRate: new(7.0), CacheSamples: 2,
+				StreamSamples: 2, Bursts: 2, BurstRate: new(100.0)},
+			2: {Requests: 1, ErrorRate: new(0.0), CacheRate: new(0.0), CacheSamples: 1},
+			3: {Requests: 1, Errors: 1, ErrorRate: new(100.0), Requests5m: 1, Errors5m: 1, ErrorRate5m: new(100.0)},
+			4: {},
+		}, got)
+	})
+
+	t.Run("only measured text streams and valid prompts", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, actual_cost, created_at, request_type, stream, openai_ws_mode,
+			 first_token_ms, duration_ms, output_tokens, image_count, image_size, image_output_tokens, video_count, billing_mode, input_tokens, cache_read_tokens)
+			SELECT 1, 1, 5, 'fixture', 1, $1::timestamptz - interval '1 hour',
+			       kind, true, ws, ttft, elapsed, tokens, images, CASE WHEN images > 0 THEN '1K' END,
+			       image_tokens, videos, mode, input, hits
+			FROM (VALUES
+			  (0, true, 5000, 5500, 63, NULL, 0, 0, NULL, 2147483647, 2147483647),
+			  (2, false, NULL, 5500, 64, 0, 0, 0, NULL, -1, 2),
+			  (2, false, 5000, NULL, 64, 0, 0, 0, NULL, 2, -1),
+			  (2, false, -1, 5500, 64, 0, 0, 0, NULL, 0, 0),
+			  (2, false, 5000, 4999, 64, 0, 0, 0, NULL, 0, 0),
+			  (2, false, 0, 0, 64, 0, 0, 0, NULL, 0, 0),
+			  (2, false, 5000, 5500, 0, 0, 0, 0, NULL, 0, 0),
+			  (1, false, 5000, 5500, 64, 0, 0, 0, NULL, 0, 0),
+			  (5, false, 5000, 5500, 64, 0, 0, 0, NULL, 0, 0),
+			  (2, false, 5000, 5500, 64, 0, 1, 0, NULL, 0, 0),
+			  (2, false, 5000, 5500, 64, 1, 0, 0, 'image', 0, 0),
+			  (2, false, 5000, 5500, 64, 0, 0, 1, 'token', 0, 0),
+			  (2, false, 5000, 5500, 64, 0, 0, 0, 'video', 0, 0)
+			) v(kind, ws, ttft, elapsed, tokens, images, image_tokens, videos, mode, input, hits)`)
+		m := load(t, 5)[5]
+		require.Equal(t, AccountQualityMetrics{Requests: 13, ErrorRate: new(0.0), AvgTPS: new(126.0),
+			TPSSamples: 1, CacheSamples: 1, CacheRate: new(50.0)}, m)
+	})
+
+	t.Run("buffering thresholds are inclusive and overflow safe", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, actual_cost, created_at, stream, first_token_ms, duration_ms, output_tokens)
+			SELECT 1, 1, 6, 'fixture', 1, $1::timestamptz - interval '1 minute', true, ttft, elapsed, 64
+			FROM (VALUES (5000, 5500), (4999, 5000), (8999, 9999), (10000, 11001),
+			             (2147483646, 2147483647), (0, 1000), (9000, 10000)) v(ttft, elapsed)`)
+		m := load(t, 6)[6]
+		require.EqualValues(t, 7, m.StreamSamples)
+		require.EqualValues(t, 7, m.TPSSamples)
+		require.EqualValues(t, 3, m.Bursts)
+		require.Equal(t, new(300.0/7), m.BurstRate)
+		require.Nil(t, m.CacheRate)
+	})
+
+	t.Run("no account attribution for denials, client errors or recovered attempts", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, actual_cost, created_at, request_type, billing_snapshot, input_tokens)
+			SELECT 1, 1, 7, 'fixture', cost, $1::timestamptz - interval '1 minute', kind, snapshot::jsonb, 9
+			FROM (VALUES (0, 2, NULL), (1, 4, NULL), (1, 1, '{"charge_kind":"content_rejection"}'),
+			             (1, 2, '{"charge_kind":"upstream_rejection"}')) v(cost, kind, snapshot)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id, created_at, error_owner, error_phase, error_source, status_code, upstream_status_code, error_type,
+			 is_count_tokens, is_business_limited, request_type, error_message, upstream_error_message)
+			SELECT 7, $1::timestamptz - interval '1 minute', owner, phase, source, status, upstream, etype,
+			       counting, limited, kind, msg, detail
+			FROM (VALUES
+			  ('provider','upstream',NULL,200,503,'upstream_error',false,false,NULL,NULL,NULL),
+			  ('provider','account_auth','gateway',200,0,'authentication_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,503,503,'api_error',true,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,429,429,'rate_limit_error',false,true,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,403,403,'cyber_policy',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,503,503,'api_error',false,false,4,NULL,NULL),
+			  ('provider','upstream',NULL,403,403,'permission_error',false,false,NULL,NULL,'CONTENT_POLICY_VIOLATION'),
+			  ('provider','upstream',NULL,502,403,'api_error',false,false,NULL,'rejected by the safety system',NULL),
+			  ('provider','upstream',NULL,499,502,'api_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream','downstream_http',502,502,'api_error',false,false,NULL,NULL,NULL),
+			  ('provider','network',NULL,502,NULL,'api_error',false,false,NULL,'context canceled',NULL),
+			  ('client','upstream',NULL,502,502,'api_error',false,false,NULL,NULL,NULL),
+			  ('platform','routing','gateway',503,NULL,'api_error',false,false,NULL,NULL,NULL),
+			  ('provider','request','client_request',429,NULL,'rate_limit_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,400,NULL,'api_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,502,422,'upstream_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,502,503,'invalid_request_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,502,503,'api_error',false,false,NULL,'context_length_exceeded',NULL),
+			  ('provider','upstream',NULL,502,503,'api_error',false,false,NULL,NULL,'invalid_prompt'),
+			  ('provider','upstream',NULL,502,402,'upstream_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,502,503,'billing_error',false,false,NULL,NULL,NULL),
+			  ('provider','upstream',NULL,429,429,'rate_limit_error',false,false,NULL,NULL,'insufficient_quota'),
+			  ('provider','upstream',NULL,502,503,'api_error',false,false,NULL,'out of credits',NULL)
+			) v(owner, phase, source, status, upstream, etype, counting, limited, kind, msg, detail)`)
+		// A policy event may be in-band, or recorded only on non-billable usage.
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, request_id, actual_cost, request_type, created_at)
+			SELECT 1, 1, 7, 'fixture', ref, cost, kind, $1::timestamptz - interval '1 minute'
+			FROM (VALUES ('local:in-band',1,2),('local:blocked',0,4)) v(ref, cost, kind)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(api_key_id, account_id, request_id, error_phase, error_type, status_code, created_at)
+			SELECT 1, 7, ref, 'upstream', etype, status, $1::timestamptz - interval '1 minute'
+			FROM (VALUES ('in-band','cyber_policy',200),('blocked','upstream_error',502)) v(ref, etype, status)`)
+		require.Equal(t, map[int64]AccountQualityMetrics{7: {}}, load(t, 7))
+	})
+
+	t.Run("latest outcome wins without double counting billed partial streams", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, request_id, actual_cost, created_at, stream,
+			 first_token_ms, duration_ms, output_tokens, input_tokens, request_type)
+			SELECT 1, key_id, 8, 'fixture', ref, 1, $1::timestamptz - interval '1 hour', true, 1000, 2000, 100, 100, kind
+			FROM (VALUES (1,'client:dup',2), (1,'local:dup',2), (2,'client:dup',2),
+			             (1,'client:recovered',2), (1,'local:ignored',2), (1,'local:failed',2),
+			             (1,'client:blocked',4), (1,NULL,2), (1,NULL,2)) v(key_id, ref, kind)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id, api_key_id, created_at, request_id, client_request_id, error_owner, error_phase, error_type, status_code)
+			SELECT account, 1, $1::timestamptz - age::interval, gateway, client, 'provider', 'upstream', 'upstream_error', status
+			FROM (VALUES
+			  (8, '1 hour', 'old', 'dup', 502), (8, '1 minute', 'new', 'dup', 504),
+			  (8, '1 minute', 'failed', NULL, 502), (8, '1 minute', 'failed', '', 502),
+			  (8, '1 minute', 'ignored', NULL, 499), (8, '1 minute', NULL, 'blocked', 502),
+			  (8, '1 minute', 'a', 'recovered', 503), (8, '1 minute', 'a', 'recovered', 200),
+			  (8, '1 minute', NULL, NULL, 502), (8, '1 minute', '', '', 502),
+			  (9, '1 minute', 'new', 'dup', 502)
+			) v(account, age, gateway, client, status)`)
+		got := load(t, 8, 9)
+		require.Equal(t, AccountQualityMetrics{Requests: 9, Errors: 4, ErrorRate: new(400.0 / 9),
+			Requests5m: 4, Errors5m: 4, ErrorRate5m: new(100.0), AvgTPS: new(100.0), TPSSamples: 5,
+			CacheSamples: 5, CacheRate: new(0.0), StreamSamples: 5, BurstRate: new(0.0)}, got[8])
+		require.Equal(t, AccountQualityMetrics{Requests: 1, Errors: 1, ErrorRate: new(100.0),
+			Requests5m: 1, Errors5m: 1, ErrorRate5m: new(100.0)}, got[9])
+	})
+
+	t.Run("an unbilled placeholder cannot hide an outage", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs (user_id, api_key_id, account_id, model, request_id, created_at)
+			VALUES (1, 1, 4, 'fixture', 'local:outage', $1::timestamptz - interval '1 minute')`)
+		insert(t, `INSERT INTO ops_error_logs
+			(api_key_id, account_id, request_id, error_phase, error_type, status_code, upstream_error_message, created_at)
+			VALUES (1, 4, 'outage', 'upstream', 'api_error', 502, 'load balancer unreachable', $1::timestamptz - interval '1 minute')`)
+		require.Equal(t, AccountQualityMetrics{Requests: 1, Errors: 1, ErrorRate: new(100.0),
+			Requests5m: 1, Errors5m: 1, ErrorRate5m: new(100.0)}, load(t, 4)[4])
+	})
+
+	t.Run("retain upstream authentication, timeout and capacity failures", func(t *testing.T) {
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id, error_owner, error_phase, error_type, status_code, upstream_status_code, created_at)
+			SELECT 11, 'provider', 'upstream', 'upstream_error', 502, upstream, $1::timestamptz - interval '1 hour'
+			FROM (VALUES (401), (403), (408), (429), (529)) v(upstream)`)
+		require.Equal(t, AccountQualityMetrics{Requests: 5, Errors: 5, ErrorRate: new(100.0)}, load(t, 11)[11])
+	})
+
+	t.Run("text input with an image result contributes to cache but not stream speed", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, actual_cost, stream, first_token_ms, duration_ms, output_tokens,
+			 input_tokens, cache_creation_tokens, cache_read_tokens, image_count, image_size, created_at)
+			VALUES (1, 1, 12, 'fixture', 1, true, 5000, 5500, 64, 5, 5, 10, 1, '1K', $1::timestamptz - interval '1 hour')`)
+		require.Equal(t, AccountQualityMetrics{Requests: 1, ErrorRate: new(0.0), CacheSamples: 1, CacheRate: new(50.0)}, load(t, 12)[12])
+	})
+
+	t.Run("cancel a blocked query without returning empty metrics", func(t *testing.T) {
+		tx, err := db.BeginTx(t.Context(), nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		_, err = tx.ExecContext(t.Context(), "LOCK TABLE usage_logs IN ACCESS EXCLUSIVE MODE")
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		got, err := LoadAccountQualityMetrics(ctx, db, []int64{1}, now)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Nil(t, got)
+	})
+}

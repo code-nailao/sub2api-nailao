@@ -69,6 +69,15 @@
           >
             {{ accountDisplayEmail(row) }}
           </span>
+          <AccountProbeCell
+            v-if="row.platform === 'openai' && list.columns.isColumnVisible('quality_probe')"
+            :name="row.name"
+            :summary="quality.rows.value[row.id]"
+            :loading="quality.loading.value"
+            :unavailable="quality.failed.value"
+            @retry="quality.reload"
+            @open="dialogs.open({ kind: 'probe', account: row })"
+          />
         </div>
       </template>
       <template #cell-notes="{ value }">
@@ -77,6 +86,23 @@
       </template>
       <template #cell-platform_type="{ row }">
         <AccountPlatformCell :row="row" />
+      </template>
+      <template #header-quality_metrics="{ column }">
+        <div class="flex items-center gap-1">
+          {{ column.label }} <span class="text-[11px] font-normal text-gray-500">24h</span>
+          <HelpTooltip :content="t('admin.accounts.quality.window')" width-class="w-64" />
+        </div>
+      </template>
+      <template #cell-quality_metrics="{ row }">
+        <AccountQualityCell
+          v-if="row.platform === 'openai'"
+          :metrics="quality.rows.value[row.id]?.metrics"
+          :loading="quality.loading.value"
+          :as-of="quality.asOf.value"
+          :unavailable="quality.failed.value || quality.metricsUnavailable.value"
+          @retry="quality.reload"
+        />
+        <span v-else class="text-gray-400">—</span>
       </template>
       <template #cell-capacity="{ row }">
         <AccountCapacityCell :account="row" />
@@ -96,9 +122,25 @@
         </div>
       </template>
       <template #cell-schedulable="{ row }">
-        <button role="switch" :aria-checked="row.schedulable" @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
-          <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
-        </button>
+        <div class="flex flex-col items-start gap-1.5 max-sm:items-end">
+          <button role="switch" :aria-checked="row.schedulable" @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
+            <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
+          </button>
+          <span v-if="!row.schedulable" class="text-[11px] text-muted">{{ t('admin.accounts.quality.stopped') }}</span>
+          <button
+            v-else-if="row.platform === 'openai' && quality.rows.value[row.id]?.isolated"
+            type="button"
+            aria-haspopup="dialog"
+            class="inline-flex flex-col items-start gap-0.5 rounded text-[11px] leading-4 text-amber-700 transition-colors hover:text-amber-900 focus-visible:outline-primary dark:text-amber-400 dark:hover:text-amber-300"
+            :title="t('admin.accounts.quality.reserveHint')"
+            @click.stop="dialogs.open({ kind: 'probe', account: row, schedule: true })"
+          >
+            <span class="inline-flex items-center gap-1 font-medium"><Icon name="shield" size="xs" aria-hidden="true" />{{ t('admin.accounts.quality.reserve') }}</span>
+            <span class="tabular-nums">{{ !quality.rows.value[row.id].scheduled
+              ? t('admin.accounts.quality.paused')
+              : t('admin.accounts.quality.recovering', { n: quality.rows.value[row.id].correct_streak }) }}</span>
+          </button>
+        </div>
       </template>
       <template #cell-today_stats="{ row }">
         <AccountTodayStatsCell
@@ -310,6 +352,8 @@ import type { Account, AccountListItem, AccountSchedulerGroupScore, Proxy as Acc
 import { ACCOUNT_SORT_STORAGE_KEY } from './accountFilters'
 import AccountSelectionCheckbox from './AccountSelectionCheckbox.vue'
 import AccountPlatformCell from './AccountPlatformCell.vue'
+import AccountQualityCell from './quality/AccountQualityCell.vue'
+import AccountProbeCell from './quality/AccountProbeCell.vue'
 import type { AccountDialogs } from './useAccountDialogs'
 import type { AccountList } from './useAccountList'
 import type { AccountRowActions } from './useAccountRowActions'
@@ -323,7 +367,7 @@ const appStore = useAppStore()
 const { t } = useI18n()
 const { openingEditAccount } = dialogs
 const {
-  accounts, loading, filterPending, groups, balances, selection, handleSort,
+  accounts, loading, filterPending, groups, balances, selection, handleSort, quality,
   handleAccountUpdated, handleAccountError
 } = list
 const { cols } = list.columns

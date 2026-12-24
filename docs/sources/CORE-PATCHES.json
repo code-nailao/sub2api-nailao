@@ -126,6 +126,7 @@
     {
       "path": "backend/cmd/server/wire_gen.go",
       "features": [
+        "account_quality_probes",
         "account_wallet_overview",
         "account_wallet_refresh",
         "background_handoff_read_only",
@@ -143,8 +144,8 @@
         "upstream_0231_roles",
         "user_dashboard_rollups"
       ],
-      "sha256": "85c5be0bda444651f76d64d9f27e88d665966476d8d57e65c54a89c5f1c05622",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Pass the existing database connection to the console handlers. Inject the existing backup object store configuration into the invoice handler. Wires the application database, Redis client and dashboard configuration into the user usage repository. Pass the existing balance and authentication cache services to invoice workflows. Drains the bounded timing queue before releasing database resources during application shutdown. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Inject the existing database and scheduler into the native image delivery service."
+      "sha256": "b2f9dd2a6a64a21c82ddae5ff878883a9b36d89cf52490e6a83b8ef3015c5226",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Pass the existing database connection to the console handlers. Inject the existing backup object store configuration into the invoice handler. Wires the application database, Redis client and dashboard configuration into the user usage repository. Pass the existing balance and authentication cache services to invoice workflows. Drains the bounded timing queue before releasing database resources during application shutdown. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Inject the existing database and scheduler into the native image delivery service. Mirrors the account test provider's database dependency in generated server wiring."
     },
     {
       "path": "backend/cmd/server/wire_gen_test.go",
@@ -2637,20 +2638,21 @@
     {
       "path": "backend/internal/server/routes/admin.go",
       "features": [
+        "account_quality_probes",
         "account_wallet_historical_cleanup",
         "account_wallet_overview",
         "account_wallet_refresh",
+        "admin_account_capability_checks",
+        "admin_dashboard_activity",
+        "admin_usage_diagnostic_lookup",
         "gateway_capacity_reject_aggregation",
         "media_engine_native_boundary",
         "model_plaza_reference_prices",
         "monitor_v1_ordering",
-        "admin_dashboard_activity",
-        "sources_support",
-        "admin_account_capability_checks",
-        "admin_usage_diagnostic_lookup"
+        "sources_support"
       ],
-      "sha256": "bc036d6269451f4998462a7e4b2159e55db39bdc34ec53a449ae64a07c1bd006",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list."
+      "sha256": "de17dfccc78bf46de99aca97ee05352e282cec2d7d783dc097c48003a60d9518",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list. Registers the account quality, bank and schedule endpoints under existing admin authentication."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -3955,14 +3957,15 @@
     {
       "path": "backend/internal/service/openai_account_scheduler.go",
       "features": [
-        "upstream_022_request_speed_gateway",
         "account_non_streaming_routing",
+        "account_quality_probes",
         "group_non_streaming_restriction",
-        "upstream_030_compatibility",
-        "openai_sticky_transport"
+        "openai_sticky_transport",
+        "upstream_022_request_speed_gateway",
+        "upstream_030_compatibility"
       ],
-      "sha256": "499b53565b551dd6b811a13d817bd6e69510691e64cce000a1c308e4d086188e",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Defer sticky binding to a compatible candidate while retaining local selection and pricing checks. Keep valid HTTP bindings when only the requested WebSocket transport is incompatible at either sticky check. Retain group and account invalidation and allow compatible replacements."
+      "sha256": "7670400397ec22b3cda1d541fdcd6cfaeefdb92ee9d2c7afa171acffd9f9aff0",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Defer sticky binding to a compatible candidate while retaining local selection and pricing checks. Keep valid HTTP bindings when only the requested WebSocket transport is incompatible at either sticky check. Retain group and account invalidation and allow compatible replacements. Applies probe fallback across native selection tiers without relocating fixed response owners or repeating group-gate reads."
     },
     {
       "path": "backend/internal/service/openai_alpha_search.go",
@@ -4248,19 +4251,21 @@
     {
       "path": "backend/internal/service/openai_gateway_scheduling.go",
       "features": [
-        "upstream_022_request_speed_gateway",
         "account_non_streaming_routing",
-        "group_non_streaming_restriction",
+        "account_quality_probes",
+        "api_key_smart_routing",
         "composite_snapshot_read",
-        "upstream_030_compatibility",
-        "api_key_smart_routing"
+        "group_non_streaming_restriction",
+        "upstream_022_request_speed_gateway",
+        "upstream_030_compatibility"
       ],
-      "sha256": "f80d346348481b238ef784d9c9f0b6addc88b90763284a800a03b9f2f25eb5c9",
-      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Batches composite platform lookups on hot snapshots and applies the same platform thresholds and quota filters as individual reads. Defer sticky binding to a compatible candidate while retaining local selection and pricing checks. Rechecks smart model eligibility when the original scheduler selects or refreshes a compatible account."
+      "sha256": "f45b483a1287a33c6d0aecbcab47bf9396d84a957a4e2b6b735d07d310e53f2e",
+      "reason": "Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Batches composite platform lookups on hot snapshots and applies the same platform thresholds and quota filters as individual reads. Defer sticky binding to a compatible candidate while retaining local selection and pricing checks. Rechecks smart model eligibility when the original scheduler selects or refreshes a compatible account. Uses the same preference in legacy selection and reuses the native candidate read for the fallback pass."
     },
     {
       "path": "backend/internal/service/openai_gateway_service.go",
       "features": [
+        "account_quality_probes",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "group_service_tier_pricing",
@@ -4270,8 +4275,8 @@
         "upstream_0231_video_bridge",
         "upstream_030_compatibility"
       ],
-      "sha256": "85fe617a4d8e9bd566e379bda26075f57ad2f331089eb374c7db661466d218be",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Carries a private, per-turn billing key for completions that lack a reliable response ID. Owns bounded process-local memory for explicit Responses capability refusals. Names the fallback billing key for both failed and successful WebSocket turns without a response ID. Preserve request-tier rules and aggregate accounting for optional per-turn pricing. Adds explicit account-only video relay and capability preflight. Keeps local file ownership checks and the paid inference body non-replayable."
+      "sha256": "dc83e333067e7b743d6b1bdd9b5b9e0e9888fa10e767f536fb4503a6aa0a9a06",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Carries a private, per-turn billing key for completions that lack a reliable response ID. Owns bounded process-local memory for explicit Responses capability refusals. Names the fallback billing key for both failed and successful WebSocket turns without a response ID. Preserve request-tier rules and aggregate accounting for optional per-turn pricing. Adds explicit account-only video relay and capability preflight. Keeps local file ownership checks and the paid inference body non-replayable. Holds the independent short-lived account routing preference cache."
     },
     {
       "path": "backend/internal/service/openai_gateway_upstream_errors.go",
@@ -4732,13 +4737,14 @@
     },
     {
       "path": "backend/internal/service/scheduled_test_runner_service.go",
-      "sha256": "3ff8953ca084368d4b4b74ca58fe1e1db068bda9d793036ba87a887966c39231",
+      "sha256": "16be0813a2e4c93df6bf037164193b6f47c01fbe39b6ef1aa1151829ea61ffe5",
       "features": [
+        "account_quality_probes",
         "native_process_lifecycle",
         "release_handoff_p1",
         "upstream_0231_leader"
       ],
-      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Adds the one-shot -list-pending-migrations and -check-startup commands used when handing traffic to a new build, and makes OAuth refreshes, channel probes and scheduled tests stop promptly and cleanly on shutdown. Stop cancels in-flight scheduled tests and the pending start delay; an interrupted run saves nothing and the plan stays due. Combines leader coordination with cancellation of probes on background handoff; an interrupted run must not advance the schedule."
+      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Adds the one-shot -list-pending-migrations and -check-startup commands used when handing traffic to a new build, and makes OAuth refreshes, channel probes and scheduled tests stop promptly and cleanly on shutdown. Stop cancels in-flight scheduled tests and the pending start delay; an interrupted run saves nothing and the plan stays due. Combines leader coordination with cancellation of probes on background handoff; an interrupted run must not advance the schedule. Binds opt-in probe scans to the native background scheduler and its shutdown fence."
     },
     {
       "path": "backend/internal/service/scheduled_test_runner_stop_test.go",
@@ -5403,6 +5409,7 @@
     {
       "path": "backend/internal/service/wire.go",
       "features": [
+        "account_quality_probes",
         "account_wallet_overview",
         "account_wallet_refresh",
         "deepseek_builtin_tools",
@@ -5414,8 +5421,8 @@
         "upstream_022_request_speed_root_upstream_integration",
         "upstream_0231_roles"
       ],
-      "sha256": "f53706ea084e1aa55a300d3703988f85e26838fcfabd221cf0fb3922b10e3049",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Injects the shared OAuth refresh API into the service used by manual refresh handlers. It also wires the sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Register expiry pruning of encrypted recovery copies only on the existing background owner."
+      "sha256": "a324430cfe7ca11ffb22e4106d39b4bc8e772e4e2f9907dfb9bce8c3c770ac20",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Injects the shared OAuth refresh API into the service used by manual refresh handlers. It also wires the sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Register expiry pruning of encrypted recovery copies only on the existing background owner. Reuses the existing database and gateway to attach account quality and invalidate committed routing changes."
     },
     {
       "path": "backend/internal/web/embed_on.go",
@@ -5966,12 +5973,13 @@
     {
       "path": "frontend/src/components/common/BaseDialog.vue",
       "features": [
+        "account_quality_probes",
         "account_upstream_balance",
         "key_more_settings",
         "sources_ui_v2"
       ],
-      "sha256": "1d735b88156486c87bda4810d65f76b49f28a1d81e5b2a25f735bfd91d95e73f",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Exposes an optional body class so the Key dialog can reserve scrollbar space without changing other dialogs. Render dialog content with Nuxt UI while preserving stacked dialogs, scroll locking, drawer placement and focus restoration. Trap keyboard focus in the top visible layer, restore openers on close and retire inactive layers."
+      "sha256": "a4433d0c6c558acd90c659269f713fe732255bee9ea084b68a4929b89a478645",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Exposes an optional body class so the Key dialog can reserve scrollbar space without changing other dialogs. Render dialog content with Nuxt UI while preserving stacked dialogs, scroll locking, drawer placement and focus restoration. Trap keyboard focus in the top visible layer, restore openers on close and retire inactive layers. Adds an opt-in disabled close button that preserves header height while an editor saves."
     },
     {
       "path": "frontend/src/components/common/DataTable.vue",
@@ -6837,6 +6845,7 @@
       "features": [
         "account_load_factor_quick_edit",
         "account_non_streaming_routing",
+        "account_quality_probes",
         "admin_account_capability_checks",
         "admin_list_toolbar",
         "group_non_streaming_restriction",
@@ -6845,8 +6854,8 @@
         "upstream_0231_account_ui",
         "upstream_030_compatibility"
       ],
-      "sha256": "bba5c4fa8432970a4b7af2fa187bbb83ffe1d77ed7cd871294108677781e2762",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English."
+      "sha256": "b6a6143314ee3c247c05f1466bab39d907f8460e558a856d304a52d55762ae04",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English. Provides English account metric definitions, probe results, routing labels and action names."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
@@ -6885,6 +6894,7 @@
     {
       "path": "frontend/src/i18n/locales/en/admin/settings.ts",
       "features": [
+        "account_quality_probes",
         "console_appearance_preferences",
         "console_corner_radius",
         "console_sidebar_order",
@@ -6904,8 +6914,8 @@
         "upstream_0231_settings",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "76ebe2f38c38ee5faa46e7fa69f31df92ab978e68d8e074152037131788d1303",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds English descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in English and removes the superseded billing-only sorting labels. Organize English messages for admin/settings so routes load their required strings and complete dictionary consumers keep existing keys. Explain the recommendation switch and preserved selections in English. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Explain independent support mode choices in English. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI."
+      "sha256": "be5be9e126a7060029e99aa969bdccc539a00bc26535f9559f310294a96306a8",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds English text for the recommended groups settings card. Clarifies the shared recommendation setting and the existing all-groups initial scope of Main model plaza. Adds English labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds English descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in English and removes the superseded billing-only sorting labels. Organize English messages for admin/settings so routes load their required strings and complete dictionary consumers keep existing keys. Explain the recommendation switch and preserved selections in English. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Explain independent support mode choices in English. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI. Labels the model probe settings entry in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/channelMonitorV2.ts",
@@ -7034,6 +7044,7 @@
       "features": [
         "account_load_factor_quick_edit",
         "account_non_streaming_routing",
+        "account_quality_probes",
         "admin_account_capability_checks",
         "admin_list_toolbar",
         "group_non_streaming_restriction",
@@ -7042,8 +7053,8 @@
         "upstream_0231_account_ui",
         "upstream_030_compatibility"
       ],
-      "sha256": "79a7581bfd6d9078224c79eca2335018b1349e5cd84245790bee5fcaaeeb1008",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese."
+      "sha256": "12545308f330f8f543459566e25f57d2c1236e683b3ebfb2d28f5c455045bcd0",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese. Provides Chinese account metric definitions, probe results, routing labels and action names."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -7082,6 +7093,7 @@
     {
       "path": "frontend/src/i18n/locales/zh/admin/settings.ts",
       "features": [
+        "account_quality_probes",
         "console_appearance_preferences",
         "console_corner_radius",
         "console_sidebar_order",
@@ -7101,8 +7113,8 @@
         "upstream_0231_settings",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "a0faa628243f0db9613a7f38607312619ba9755b3e1be50118503ca38b1c74b5",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds Chinese descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in Chinese and removes the superseded billing-only sorting labels. Organize Chinese messages for admin/settings so routes load their required strings and complete dictionary consumers keep existing keys. Explain the recommendation switch and preserved selections in Chinese. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Explain independent support mode choices in Chinese. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI."
+      "sha256": "832e8ecc8eb2e48bc0528a8f7795583dcebc98bfd4829a7690a522146aa70a77",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains the USDT network new-order toggle and its separation from provider configuration and existing orders. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Locale strings. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds Chinese text for the recommended groups settings card. Clarifies that the recommendation list and label are shared by homepage pricing, model plaza and new-key selection, and that Main starts with all groups. Adds Chinese labels and guidance for per-method display names. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Labels V2 protocol, merchant private key, platform public key and immutable instance/refund limitations. Explicit V2 hosted checkout selection preserves legacy protocol and saved payment modes. Explains that pausing new payments preserves existing order verification. Adds Chinese descriptions, reset and preview labels for the console corner setting. Labels the Appearance and navigation tab in Chinese and removes the superseded billing-only sorting labels. Organize Chinese messages for admin/settings so routes load their required strings and complete dictionary consumers keep existing keys. Explain the recommendation switch and preserved selections in Chinese. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Explain independent support mode choices in Chinese. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI. Labels the model probe settings entry in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/channelMonitorV2.ts",
@@ -7478,13 +7490,14 @@
       "path": "frontend/src/views/admin/AccountsView.vue",
       "features": [
         "account_load_factor_quick_edit",
+        "account_quality_probes",
         "account_upstream_balance",
         "account_wallet_overview",
         "admin_list_toolbar",
         "sources_ui_v2"
       ],
-      "sha256": "39bb3a126c210e9c3507910300d20b6e356c187ddf68ee236465cf59e7caf5a5",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff. Keeps the auto-refresh panel within the viewport and supports keyboard dismissal and visible checks in both account toolbar menus. Compose the Sources account manager and preserve page width while account dialogs lock scrolling."
+      "sha256": "1d4ffa7b79e884ec9def6e8fb3fc7173985656df2fc01cfd5e13a513cb781f69",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff. Keeps the auto-refresh panel within the viewport and supports keyboard dismissal and visible checks in both account toolbar menus. Compose the Sources account manager and preserve page width while account dialogs lock scrolling. Opens bulk probe configuration with a copy of the selected account IDs."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -7527,26 +7540,27 @@
     {
       "path": "frontend/src/views/admin/SettingsView.vue",
       "features": [
+        "account_quality_probes",
+        "admin_console_navigation",
+        "console_appearance_preferences",
+        "console_corner_radius",
+        "console_sidebar_order",
+        "console_theme_presets",
         "group_service_tier_pricing",
         "key_recommended_groups",
+        "local_theme_preferences",
         "model_plaza_cn_note",
         "model_plaza_reference_prices",
         "monitor_timing",
         "payment_ethereum_option",
         "payment_method_recharge_policy",
         "payment_usdt_network_checkout_pause",
+        "sources_ui_v2",
         "user_console_navigation_and_keys",
-        "verified_native_payment",
-        "admin_console_navigation",
-        "local_theme_preferences",
-        "console_corner_radius",
-        "console_appearance_preferences",
-        "console_sidebar_order",
-        "console_theme_presets",
-        "sources_ui_v2"
+        "verified_native_payment"
       ],
-      "sha256": "8cdb9533a9173aac42f584ac8900d43eb870772ba44ccfd8f1285da1488bd4ee",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Fits the save dock to the button radius and padding while preserving a square configuration. Groups theme preview, role-specific menu ordering and custom links in a dedicated tab and submits only edited presentation fields through existing settings verification. Loads and submits only changed neutral and accent values in the existing appearance tab. Loads the selected settings tab on demand, retains visited drafts and keeps the themed tab strip and save dock keyboard accessible. Keep the previous settings panel visible but inert until the selected tab loads, stabilize the save dock and avoid overflow-induced tab movement."
+      "sha256": "2e715707096ecb0cc4e18fcdda932e562d64429098aadf3f9fb9029eb5696c9a",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Fits the save dock to the button radius and padding while preserving a square configuration. Groups theme preview, role-specific menu ordering and custom links in a dedicated tab and submits only edited presentation fields through existing settings verification. Loads and submits only changed neutral and accent values in the existing appearance tab. Loads the selected settings tab on demand, retains visited drafts and keeps the themed tab strip and save dock keyboard accessible. Keep the previous settings panel visible but inert until the selected tab loads, stabilize the save dock and avoid overflow-induced tab movement. Supports direct navigation to the gateway settings tab containing model probe controls."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -8605,18 +8619,20 @@
     },
     {
       "path": "backend/internal/server/middleware/audit_log.go",
-      "sha256": "29aee0f7e5a5b6411a0f3a3419f887cb44c69ff4830916b1f4694e9b86fa3b1d",
-      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Omit private billing and ticket message payloads from the request audit stream.",
+      "sha256": "7cf365c9bff9184eb403aa5e14c94d1d2b066bc638f143a67c9272673ee44430",
+      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Omit private billing and ticket message payloads from the request audit stream. Excludes private quiz bodies, account lists and probe forms from the admin audit payload.",
       "features": [
+        "account_quality_probes",
         "account_wallet_refresh",
         "sources_support"
       ]
     },
     {
       "path": "backend/internal/server/middleware/audit_log_test.go",
-      "sha256": "588531ba6ec0c9e99757f912220acf8ec7784cf402553444b69b35dc784ff177",
-      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Verify the privacy boundary on personal and administrative console routes.",
+      "sha256": "330495b7aa199fba6b405b53d8a48a9ca30c04394354221d035efb143875f1eb",
+      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Verify the privacy boundary on personal and administrative console routes. Checks audit redaction for probe routes without excluding unrelated account endpoints.",
       "features": [
+        "account_quality_probes",
         "account_wallet_refresh",
         "sources_support"
       ]
@@ -10820,19 +10836,21 @@
     {
       "path": "frontend/src/components/admin/account/AccountBulkActionsBar.vue",
       "features": [
+        "account_quality_probes",
         "admin_list_toolbar",
         "sources_ui_v2"
       ],
-      "sha256": "88c7c81aba12b84a096658cdd132393f56866bfff4427f42f0f74ec03e294803",
-      "reason": "Keeps account selection controls on one line and labels selected and filtered updates separately. Moves secondary actions into a keyboard-accessible menu without changing event payloads. Keep bulk controls at a stable height and report menu visibility to pause background updates."
+      "sha256": "7568751561b38016651a544176b228e9b72941203bd5c2fc03d0b81968384d7f",
+      "reason": "Keeps account selection controls on one line and labels selected and filtered updates separately. Moves secondary actions into a keyboard-accessible menu without changing event payloads. Keep bulk controls at a stable height and report menu visibility to pause background updates. Offers probe plans for an explicit selection after account selection completes."
     },
     {
       "path": "frontend/src/components/admin/account/__tests__/AccountBulkActionsBar.spec.ts",
       "features": [
+        "account_quality_probes",
         "admin_list_toolbar"
       ],
-      "sha256": "01c0b920e0261905c87431315aab1bbb2ef183fa336db313e11102ec463ac29a",
-      "reason": "Exercises selection, filtered editing, all original secondary action events, disabled entries and keyboard focus on wide and narrow toolbars."
+      "sha256": "0045a432fdce9bcd1a5c5f878798f4466e8b69725e930c0fa68a316c538b8bd7",
+      "reason": "Exercises selection, filtered editing, all original secondary action events, disabled entries and keyboard focus on wide and narrow toolbars. Checks that the bulk probe menu emits the dedicated plan event."
     },
     {
       "path": "frontend/src/components/layout/TablePageLayout.vue",
@@ -12132,27 +12150,30 @@
     {
       "path": "frontend/src/features/sources/accounts/AccountDialogHost.vue",
       "features": [
+        "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "73ba448e4af44d5dcacaaed55d19ebe4e8de9d22938603b1fe3d97ff49460d03",
-      "reason": "Bind account dialogs, proxy counts, schedule options, wallet management and export confirmation to the active action. Load creation, editing and bulk editor implementations on demand with delayed feedback, stale-open protection and retry."
+      "sha256": "5657cbf14bc55319b8fb92041b70fdebf00d3d1cda763402e5b82bf5b325c632",
+      "reason": "Bind account dialogs, proxy counts, schedule options, wallet management and export confirmation to the active action. Load creation, editing and bulk editor implementations on demand with delayed feedback, stale-open protection and retry. Lazy loads account probes, bank management and batch settings with viewer-scoped lifetime and summary refresh."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListTable.vue",
       "features": [
+        "account_quality_probes",
         "sources_ui_v2",
         "upstream_0231_quota"
       ],
-      "sha256": "62d34ce96906029109dbd922bc7776feabb6157093e7624bbdc4e927e3883b46",
-      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns."
+      "sha256": "dac54ffffaab53a0ec328c78d805c59404eaa12e4f7fc9187572a07671c6e8b9",
+      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Displays compact probe history, passive metrics and routing hold or manual-stop information on account rows."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListToolbar.vue",
       "features": [
+        "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "0e8bfd6385844feec7801c5ef42713e773e4ecfea845d8c0dfbebb06b8da9751",
-      "reason": "Coordinate filter events, refresh controls, column visibility and viewport-aware account tools."
+      "sha256": "215267e643787ac42b94a9a2d8cad53810caaf3777f58aff6d0c342e65e7af4c",
+      "reason": "Coordinate filter events, refresh controls, column visibility and viewport-aware account tools. Provides shortcuts to the same global probe settings and question library from account management."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountPlatformCell.vue",
@@ -12197,27 +12218,30 @@
     {
       "path": "frontend/src/features/sources/accounts/useAccountColumns.ts",
       "features": [
+        "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "327b3b2f73535e128028289e8d20bd8c2bc5e0e7e76761d2adf427ec3ee685b9",
-      "reason": "Preserve column preferences, simple mode visibility and opt-in scheduler scores."
+      "sha256": "98ef9fb3495da0ca6291da6837f71e2a3f1c25da8292a046d2faad5ba42c8415",
+      "reason": "Preserve column preferences, simple mode visibility and opt-in scheduler scores. Keeps metrics and the inline model probe independently configurable on supported pages."
     },
     {
       "path": "frontend/src/features/sources/accounts/useAccountDialogs.ts",
       "features": [
+        "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "35bc998df57a92d4fe784518ad1dffd595c6ead921dfcfa85a84cd0e790eeb83",
-      "reason": "Coordinate active dialogs and menus and discard superseded account detail and preview requests."
+      "sha256": "7e0efe2dc107095b4aa7df4be96346d6e2649d8e6a17ee524a54c8c15abc8262",
+      "reason": "Coordinate active dialogs and menus and discard superseded account detail and preview requests. Types the single-account, library, template and explicit selection dialogs."
     },
     {
       "path": "frontend/src/features/sources/accounts/useAccountList.ts",
       "features": [
+        "account_quality_probes",
         "sources_ui_v2",
         "upstream_0231_quota"
       ],
-      "sha256": "e6a0532258a8c637e636f35844268273b928eadb229698f0a68b86636d68dd17",
-      "reason": "Reset pagination as soon as account filters are committed, reject stale page changes until matching results arrive, and preserve polling, compliance prompts and read error handling. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns."
+      "sha256": "01ac58deff13917dd768e6e8a35341a163659b923578f26d58eb9adb996ae619",
+      "reason": "Reset pagination as soon as account filters are committed, reject stale page changes until matching results arrive, and preserve polling, compliance prompts and read error handling. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Refreshes visible account signals alongside the existing manual and automatic list refresh."
     },
     {
       "path": "frontend/src/features/sources/accounts/useAccountRates.ts",
@@ -12987,10 +13011,11 @@
     {
       "path": "frontend/src/views/admin/settings/GatewayTab.vue",
       "features": [
+        "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "013cc8b027111cb969d19990a826f332b8ed7a0c225eef375ab799536e8d2e05",
-      "reason": "Coordinates gateway section validation, independent cards and edited search configuration."
+      "sha256": "b748c63e211307b5c34b33acd7f702052315bfbf0e9818f6240305bf93a9f1b6",
+      "reason": "Coordinates gateway section validation, independent cards and edited search configuration. Hosts probe configuration separately from general gateway settings saves."
     },
     {
       "path": "frontend/src/views/admin/settings/GeneralTab.vue",
@@ -16668,9 +16693,10 @@
     },
     {
       "path": "backend/internal/service/account_test_service.go",
-      "sha256": "43186cabf209f4d091d4c7937465d36dde83f5e6e01d340a8ac5d521678d557e",
-      "reason": "Keeps capability state local to the account test service and shares the PCM WAV header builder with the existing silent fixture. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy.",
+      "sha256": "d1d1b56a80a4ff580214f75dc943cdec7df52fa54fdc928ab5830a1390f17478",
+      "reason": "Keeps capability state local to the account test service and shares the PCM WAV header builder with the existing silent fixture. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy. Shares the existing text-test target, request headers and payload builders with probes while keeping native test reconciliation separate.",
       "features": [
+        "account_quality_probes",
         "admin_account_capability_checks",
         "upstream_0231_account_models"
       ]
@@ -16770,6 +16796,406 @@
       "features": [
         "admin_account_capability_checks"
       ]
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_account_quality.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "fc6be0cf8c421d1b02f7aa030893d8552e0d9b1e6b65969b87d99a5cfb2a9cde",
+      "reason": "Handles no-store, full-admin requests for account metrics, library edits, runs, review, defaults and previewed plans with bounded request decoding."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_account_quality_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "86db8e821fa046b1c5f9f7e36a08909176269f555689dccc98b9adf63fb017f4",
+      "reason": "Verifies restricted access and rejects run requests carrying question or answer fields."
+    },
+    {
+      "path": "backend/internal/service/sources_account_metrics.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "a83d30feb5a1e0d954309ee20e8b4f30dc1591b427e184efb4203c5c5c0677ee",
+      "reason": "Aggregates measured stream speed, cache, short and daily provider errors and late-output signals from attributable usage and error records."
+    },
+    {
+      "path": "backend/internal/service/sources_account_metrics_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e4859e0b61a6ec67ab856f007eeac501c91e08997582c67fcfec99e6dcf4742f",
+      "reason": "Validates real SQL window boundaries, exclusions, deduplication, partial usage, burst thresholds and cancellation."
+    },
+    {
+      "path": "backend/internal/service/sources_account_metrics_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "9867daa5b9839f238a4014bad6d9b9545248ab02647c63cf2c8c35c542c96ccc",
+      "reason": "Checks missing samples, immutable ID normalization and failure semantics of the account metrics reader."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_bulk.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "5fe3d3b6697df1fd6423c0bd510016bad8853f8d308b82bcfc8c5c094b61581a",
+      "reason": "Previews bounded cursor pages and applies reviewed changes atomically per page, preserving existing schedules and streaks."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_defaults.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "95d6687fbe236b99e779c55d591cd75b67922d500eee6f129a69ad32ba1ebe89",
+      "reason": "Validates and versions global defaults without enabling paid probes or overwriting plans."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_plans.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "cd2503fabcd5ab5673636267d07b8e604b773dd9c49a420fcde8eb271114fb5f",
+      "reason": "Serializes plan edits, reads consistent history, fences unresolved draws and records explicit review without replay."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_pools.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c0db870f7690623ab9928cca4e18c114b4195407d716a725112be81f998003a2",
+      "reason": "Normalizes bank sets and rotates a single draw across the selected banks under revision locks."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_routing.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "69623ef14f1daf4d39b9896fbb568804ba45fad4bad438356d920e50f4d1a51a",
+      "reason": "Caches scoped isolation preferences and restores only native-eligible fallback candidates after an empty selection."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_routing_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "ead3891cf0771ab397469f7d60c2440f6de7e618d53c5c4c8a7ecd6695472f6a",
+      "reason": "Exercises grouped fallback, native exclusions, pinned owners, proxy gates, cache failure and scheduling read budgets."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_run.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e3837feebf0f62eccdb064a44d2cb2b9ef6412f8179db554c501e51f5bcbb4d0",
+      "reason": "Reserves one draw before transport, compares the exact visible answer locally, applies streaks and freezes ambiguous results."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_scheduling.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e27fc330c5e9a20559002047b75549bffc06afa59a2a75c2f98af1f021ae0fc7",
+      "reason": "Scans due slots by keyset with bounded pacing, reserves manual capacity and recovers abandoned runs without resubmitting them."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c153d4d276f424fcaba41912b1cc59e51ed3edf493b0a9fa10dfda8a4d56c016",
+      "reason": "Sends only a synthetic question through the configured text route, without model discovery, retry or native account health writes."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport_stream.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "ad62dae505728a3deaffd570c6afc1b1156ce67a1f6d6e16c8e7da3bf2992209",
+      "reason": "Interprets completed text streams, reconciles answer snapshots, skips reasoning and metadata, and rejects conflicting or truncated output."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "93cd1c51b0af64c2df192d837ee9f6daecc593c3dfe02c72b9f8c2bae9b2911e",
+      "reason": "Covers metadata interleaving, repeated snapshots, empty output, refusal, interruption and first-visible-token timing."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "02d463a6d6b1e212e74dc30e459dfd7fc70a017112526352bed48308bbcae9a3",
+      "reason": "Checks outbound text formats, model mapping, proxy, header privacy, single submission and timing with synthetic transports."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e6493ab098c581d1223d00d0e5ece1e544caddc08efd3826be58f6f3491c32f7",
+      "reason": "Defines admin probe data, local model suggestions and versioned, quota-bounded question bank management."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality_batch.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "26ffd8f03d170346b01b83e932c367bfdefe3dfc7099a7cb8ae7dd934ce85a30",
+      "reason": "Fetches recent status without answer bodies, with a bounded shared cache for optional account metrics."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "8c7b7ed4a88c58a15de707ffe2cbf132eb0db60f16e6340ce0f74c665e9ae772",
+      "reason": "Verifies PostgreSQL claims, unknown-result holds, rotation, guard transitions, cross-page scheduling and resumable large selections."
+    },
+    {
+      "path": "backend/migrations/306_sources_account_probes.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c620b8dcd85b346b8424946144cf76728ca397b635d074566a4745ad42f195e4",
+      "reason": "Adds versioned banks, opt-in plans, draw snapshots and a unique pending reservation per account."
+    },
+    {
+      "path": "backend/migrations/307_sources_account_probe_receipts.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "3c44774511c51e7b5a826fd2c9b5baf8404b3eb6ded1b790fa5e33694f2cd238",
+      "reason": "Retains compact manual idempotency receipts after a run leaves visible history."
+    },
+    {
+      "path": "backend/migrations/308_sources_account_probe_pools.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "0fcc3956f7108f302c9d6889824854eead39ecc233a5c40a863551a724e8b22a",
+      "reason": "Extends plans and runs with multiple bank selections and records hold start times; older single-bank rows remain readable."
+    },
+    {
+      "path": "backend/migrations/309_sources_account_probe_defaults.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c1b8c86cdb32e699eec263db1ad3c3a4512d64f379659d021dc2e13fefc4b2f4",
+      "reason": "Stores the single optional prefill template independently from account schedules and spending consent."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/AccountProbeCell.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e2327ed962ec27d4567864616470150adbdb72fee6e85d209dcf8510f3617efb",
+      "reason": "Shows five recent outcomes under the account name and opens manual inspection without dispatching."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/AccountProbeDialog.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c9ad7e08d77affd3d83e4edea781c5d1eb5f0f1bfe80f8514f41fc8be1223efc",
+      "reason": "Coordinates stable, keyboard-accessible probe tabs, account lifetimes and unsaved drafts."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/AccountQualityCell.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "ac9abde391e3eb2a15829ed86ca63d3d2f7fc57ffd979df7e258655bd0e46e08",
+      "reason": "Formats passive measurements with sample counts and explicit missing or unavailable states."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeAccountPanel.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "246ef50219ce549e3a44c175833a47da7fb87a1b0dce2600e5bd9284e801675a",
+      "reason": "Exposes model and bank choices, opt-in scheduling, cost confirmation, group fallback and recovery controls."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeBankManager.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "a3f0dfe14b5c6cca1dfeef6fd4f4b7f54556c6652c26133526ae7903fe266e68",
+      "reason": "Manages versioned bank drafts, individual questions and safe editing across saves and tab changes."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeBankPicker.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c250083a548265d65f642ad1c922cf641413fed900d7c3a571452070337f1acf",
+      "reason": "Selects multiple banks with searchable keyboard and touch controls, preserving missing choices until resolved."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeHistory.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7d113db82e4e80152613c79f22f4a115c814567206c8f3b8e6f334dd04f96ea5",
+      "reason": "Presents collapsed, animated draw snapshots with timing, local grading and explicit unknown-result review."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbePolicyDialog.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "3074ac967baa24fc0bf4865da24528d939e76085e2575971806fe21689599217",
+      "reason": "Separates template saves from reviewed batches, reports progress and supports explicit remaining-account reconciliation."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbePolicyPreview.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "4f14313ffb27bf27fd3f927515a75c7eb0438186f69600cf0d371750ac118841",
+      "reason": "Searches and pages through account actions locally without changing the approved scope or estimated requests."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeQuestionImport.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "6ba17d5843d4c9dca8862743ef4ab5f2cee7692df19836569b5f84622ce8c6eb",
+      "reason": "Validates pasted questions and previews them with accessible animated disclosure before appending to a draft."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeSettingsCard.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f70ddc12d0b65e5afec9165a568143adb5ff0d143ed5f07f5caab69572ac540f",
+      "reason": "Opens defaults and bank management on demand without modifying generic settings."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeVerdict.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "543dc1d66dfd3fa9688e69cbd0865b31642f8c40d81240460e38f8a4a16fd252",
+      "reason": "Distinguishes answer outcomes, unresolved runs, manual stops and authoritative routing recovery."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/AccountProbeDialog.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "fea3bc68821c5190b7f151ea41a6f8ebb9958f67688e0a9de62da6f23a398b45",
+      "reason": "Exercises selection, consent, stale reads, isolation review, disclosure motion, form stability and bank editing."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbePolicyDialog.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "d35a7e03832ce625e1bfe7b63e9e1cab7772daead9f76a10d396910671fd0aa4",
+      "reason": "Tests independent defaults, full selections, cursor splits, one approval, interrupted writes and reconciliation without replay."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbeVerdict.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "cdef19edf0dd7897b494a54d644e486c90b646d90683502be9d7114c4e4d1c44",
+      "reason": "Verifies plan matching and prioritization of unknown, paused and held states in the verdict."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/accountQualityList.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "340b3840455ba15018e11ed154e7124f3324541ea66c871c8021a16112512913",
+      "reason": "Tests viewer changes, bounded summary requests, partial failure and rendering of metrics and recent probes."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/probeBank.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7a097169362e4e44c155711abc63617413623e23d4d18eb8db7ffea0d8b31039",
+      "reason": "Covers question validation, normalization, duplicate codes and strict import previews."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/api.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7e6739b3dd7546605860681e20a27690fece07f377c03cebd15b0e7a0a721d20",
+      "reason": "Types private admin resources, paging cursors and cost-confirmed writes with unique manual operation keys."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probeBank.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c19caeda2be15f0154c8f4904b515700a3456557c2987695245b6d8a39b781c8",
+      "reason": "Normalizes local drafts and validates structured question imports without changing server snapshots."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probeBatches.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f63d56f8d10d6b33fc804ebb3c9ab9c519715bd9360f83ef47a81224c1d22e20",
+      "reason": "Splits selected IDs or follows ordered server cursors, requiring complete verified pages before cost approval."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probeMessages.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "bb3266c7ee78aba7ca09f564f9aa2e97504fef93098fb95fa63c856d5684af48",
+      "reason": "Localizes the per-account probe, review, validation and question bank workflows."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probePending.css",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "584a49caa1477602ddd2b5c17da7d3a61eb0ac15b5139a43be6e1e7caf182953",
+      "reason": "Prevents temporary form locks from flashing and shows delayed in-place progress with reduced-motion support."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probePolicy.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e56744f8ea8ff19df862aa38c5fec9c68c20d9833090d4be00473f92865d03fb",
+      "reason": "Keeps template and batch drafts independent, serializes reviewed writes and retains only unconfirmed IDs after interruption."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probePolicyMessages.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "9bc4cd3c5d7ff442c00c1cec6448d6d87152b698e9cc1471c55ff53a824a9922",
+      "reason": "Localizes preview totals, skip reasons, progress, consent and batch recovery guidance."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/useProbeAccount.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f7c9a2ff1f69073917b74c6c4e6142c851e9c4e36292991ea632d3605b1ce6c8",
+      "reason": "Synchronizes manual results and guard state while protecting drafts, unknown outcomes and account changes."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/useQualityBatch.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "5ea2f464fa08ed7a60ed555bb5d798edb9be2dd3507f2df0fa4a2b77589fbf38",
+      "reason": "Coalesces page-sized status and metrics reads with cancellation on navigation or viewer changes."
     },
     {
       "path": "backend/internal/handler/sources_astra_turn_test.go",

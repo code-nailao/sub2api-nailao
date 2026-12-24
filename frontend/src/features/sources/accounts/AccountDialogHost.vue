@@ -127,13 +127,29 @@
       <span>{{ t('admin.accounts.dataExportIncludeProxies') }}</span>
     </label>
   </ConfirmDialog>
+  <ProbePolicyDialog
+    v-if="policyVisited"
+    :open="active?.kind === 'probeSettings' || active?.kind === 'probeBatch'"
+    :account-ids="active?.kind === 'probeBatch' ? active.ids : undefined"
+    @close="close('probeSettings'); close('probeBatch')"
+    @changed="list.quality.reload()"
+  />
+  <AccountProbeDialog
+    v-if="probeVisited"
+    :open="active?.kind === 'probe' || active?.kind === 'probeBanks'"
+    :account="active?.kind === 'probe' ? active.account : null"
+    :groups="groups"
+    :show-schedule="active?.kind === 'probe' && active.schedule"
+    @close="close('probe'); close('probeBanks')"
+    @changed="list.quality.reload()"
+  />
   <ErrorPassthroughRulesModal :show="active?.kind === 'rules'" @close="close('rules')" />
   <TLSFingerprintProfilesModal :show="active?.kind === 'tls'" @close="close('tls')" />
   <TotpStepUpDialog :controller="accountExportStepUp" />
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
@@ -176,7 +192,23 @@ const { accounts, groups, balances, handleAccountUpdated, reload } = list
 const { selectedIds: selIds } = list.selection
 const bulkTarget = computed(() => active.value?.kind === 'bulk' ? active.value.target : undefined)
 const balanceAccount = computed(() => active.value?.kind === 'balance' ? active.value.account : null)
-watch(() => authStore.user?.id, () => close('balance'))
+const AccountProbeDialog = defineAsyncComponent(() => import('./quality/AccountProbeDialog.vue'))
+const ProbePolicyDialog = defineAsyncComponent(() => import('./quality/ProbePolicyDialog.vue'))
+const policyVisited = ref(false)
+const probeVisited = ref(false)
+watch(active, dialog => {
+  if (dialog?.kind === 'probeSettings' || dialog?.kind === 'probeBatch') policyVisited.value = true
+  if (dialog?.kind === 'probe' || dialog?.kind === 'probeBanks') probeVisited.value = true
+}, { immediate: true })
+watch(() => authStore.user?.id, () => {
+  close('balance')
+  close('probe')
+  close('probeBanks')
+  close('probeSettings')
+  close('probeBatch')
+  policyVisited.value = false
+  probeVisited.value = false
+})
 
 // Editors own setup-time configuration reads. Do not mount them with a closed
 // dialog on the list route. After first open, normal show/close transitions,
