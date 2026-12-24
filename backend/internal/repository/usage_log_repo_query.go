@@ -126,13 +126,16 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		args = append(args, filters.UsageLogID)
 	}
 	if lookup := filters.RequestLookup; lookup != "" {
-		requestIDs := []string{lookup}
-		// A bare ID may have been stored with a billing namespace.
-		if !strings.HasPrefix(lookup, "client:") && !strings.HasPrefix(lookup, "local:") {
-			requestIDs = append(requestIDs, "client:"+lookup, "local:"+lookup)
-		}
+		requestIDs := usageBillingIDs(lookup)
 		conditions = append(conditions, fmt.Sprintf("(request_id = ANY($%d) OR upstream_request_id = $%d)", len(args)+1, len(args)+2))
 		args = append(args, pq.Array(requestIDs), lookup)
+	}
+	if filters.PersonalRequestID != "" {
+		conditions = append(conditions, fmt.Sprintf("request_id = ANY($%d)", len(args)+1))
+		args = append(args, pq.Array(usageBillingIDs(filters.PersonalRequestID)))
+	}
+	if filters.RequestPrefix != "" {
+		conditions, args = appendUsagePrefix(conditions, args, filters.RequestPrefix)
 	}
 	conditions, args = appendUsageLogModelWhereCondition(conditions, args, filters.Model, filters.ModelFilterSource)
 	conditions, args = appendRequestTypeOrStreamWhereCondition(conditions, args, filters.RequestType, filters.Stream)
@@ -161,6 +164,8 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		err  error
 	)
 	switch {
+	case filters.RequestPrefix != "" || filters.PersonalRequestID != "":
+		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params)
 	case filters.UsageLogID != 0:
 		// The primary key matches at most one row, so page the same result we count.
 		logs, err = r.queryUsageLogs(ctx, "SELECT "+usageLogSelectColumns+" FROM usage_logs "+whereClause, args...)

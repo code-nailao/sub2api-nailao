@@ -4,6 +4,7 @@
     <div class="console-toolbar flex min-w-0 flex-wrap items-end gap-4">
       <!-- Left: filters (allowed to wrap to multiple rows) -->
       <div class="grid min-w-0 flex-1 basis-full grid-cols-1 items-end gap-3 min-[375px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:basis-[52rem]">
+        <slot v-if="mode === 'usage'" name="before-user" />
         <!-- User Search -->
         <div ref="userSearchRef" class="usage-filter-dropdown relative min-w-0 min-[375px]:col-span-2 sm:col-span-1">
           <label for="usage-user" class="input-label">{{ t('admin.usage.userFilter') }}</label>
@@ -189,10 +190,10 @@
         </button>
         <slot name="after-reset" />
         <template v-if="mode === 'usage'">
-          <button type="button" @click="$emit('cleanup')" class="btn btn-danger">
+          <button v-if="!disableCleanup" type="button" @click="$emit('cleanup')" class="btn btn-danger">
             {{ t('admin.usage.cleanup.button') }}
           </button>
-          <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
+          <button type="button" @click="$emit('export')" :disabled="exporting || disableExport" class="btn btn-primary">
             {{ t('usage.exportExcel') }}
           </button>
         </template>
@@ -217,6 +218,8 @@ interface Props {
   exporting: boolean
   startDate: string
   endDate: string
+  disableCleanup?: boolean
+  disableExport?: boolean
   showActions?: boolean
   modelOptions?: string[]
   /**
