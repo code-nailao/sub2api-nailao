@@ -311,6 +311,36 @@ describe('AccountProbeCell', () => {
     expect(view.get('button').text()).toBe(copy.unknown)
   })
 
+  it('mutes old probe results on a stopped row, retaining history and current review or isolation', async () => {
+    const recent = [point('error'), point('passed'), point('running')]
+    const view = mountProbe(summary({ recent, scheduled: true }))
+    await view.setProps({ schedulable: false })
+    const badge = view.get('button')
+    expect(badge.text()).toBe(copy.scheduledOff)
+    expect(badge.classes()).toContain('text-muted')
+    expect(badge.findAll('span.rounded-full').every(bar => bar.classes('bg-gray-200'))).toBe(true)
+    expect(badge.attributes('title').split('\n')[0]).toBe(copy.scheduledOff)
+    expect(badge.attributes('title')).toContain(copy.error)
+    expect(badge.attributes('title')).toContain(copy.passed)
+    await badge.trigger('click')
+    expect(view.emitted('open')).toHaveLength(1)
+
+    await view.setProps({ summary: summary({ recent, isolated: true, paused_reason: 'account_unavailable' }) })
+    expect(badge.text()).toBe(copy.isolated)
+    expect(badge.attributes('title')).not.toContain(copy.fallback)
+    expect(badge.attributes('aria-label')).toContain(copy.scheduledOff)
+    await view.setProps({ summary: summary({ isolated: true, recent: [point('passed'), point('unknown')] }) })
+    expect(badge.text()).toBe(copy.unknown)
+    expect(badge.attributes('aria-label')).toContain(copy.scheduledOff)
+  })
+
+  it('describes a stopped account with no plan or history in the present tense', async () => {
+    const view = mountProbe(summary())
+    await view.setProps({ schedulable: false })
+    expect(view.get('button').text()).toBe(copy.scheduledOff)
+    expect(view.get('button').attributes('title')).toBe(copy.scheduledOff)
+  })
+
   it('opens without triggering the parent row and stays usable during refresh', async () => {
     const row = document.createElement('div')
     const rowClick = vi.fn()

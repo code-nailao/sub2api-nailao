@@ -105,6 +105,11 @@ func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []in
 	if err = pendingProbe(ctx, tx, a.ID); err != nil {
 		return nil, err
 	}
+	if due != nil {
+		if err = lockScheduledProbeAccount(ctx, tx, a.ID); err != nil {
+			return nil, err
+		}
+	}
 	versions, err := probeBankVersions(ctx, tx, pool)
 	if err != nil {
 		return nil, err

@@ -314,7 +314,7 @@ export default {
         samples: 'Samples: {count}', ratio: '{part} / {count}', inspect: '{name} · {status}, inspect probes',
         start: 'Select a model and question bank', retry: 'Failed · retry',
         empty: 'Not run', passed: 'Passed', incorrect: 'Wrong', running: 'Testing', error: 'Error', unknown: 'Review', reviewed: 'Reviewed',
-        isolated: 'Isolated', fallback: 'Group fallback', scheduled: 'Scheduled', paused: 'Probes paused',
+        isolated: 'Isolated', fallback: 'Group fallback', scheduled: 'Scheduled', scheduledOff: 'Scheduled probes off', paused: 'Probes paused',
         stopped: 'Stopped', reserve: 'Standby', recovering: 'Recovery {n}/3',
         reserveHint: 'Isolated. Only serves requests when no other account in this group is eligible. Three correct answers restore priority. View schedule.'
       },

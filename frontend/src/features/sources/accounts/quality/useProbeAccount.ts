@@ -3,6 +3,7 @@ import { defaultProbeMinutes, qualityAPI, type PlanInput, type ProbeBank, type P
 
 interface AccountProps {
   accountId: number
+  schedulable?: boolean
   view: 'run' | 'schedule'
   banks?: ProbeBank[]
   bankDirty: boolean
@@ -74,13 +75,15 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
   })
   const validMinutes = computed(() => /^\d+$/.test(draft.minutes.trim()) && +draft.minutes >= 3 && +draft.minutes <= 1440)
   const plan = computed(() => details.value?.plan ?? null)
+  const routingStopped = computed(() => props.schedulable === false)
+  const planEnabled = computed(() => !!plan.value?.enabled && !routingStopped.value)
   const planBankIds = computed(() => plan.value ? savedIds(plan.value) : [])
   const matchesPlan = (value: Target) => plan.value?.model === value.model && sameIds(planBankIds.value, value.bank_ids)
-  const guardApplies = computed(() => plan.value?.enabled && plan.value.guard_enabled && !plan.value.paused_reason && matchesPlan(manual))
+  const guardApplies = computed(() => planEnabled.value && plan.value?.guard_enabled && !plan.value.paused_reason && matchesPlan(manual))
   const history = computed(() => details.value?.history ?? [])
   const unresolved = computed(() => history.value.find(r => r.status === 'unknown' && !r.reviewed_at))
   const needsReview = computed(() => !!unresolved.value || plan.value?.paused_reason === 'unknown_result')
-  const heldIsolation = computed(() => !!plan.value?.isolated && !plan.value.enabled && !needsReview.value)
+  const heldIsolation = computed(() => !!plan.value?.isolated && !planEnabled.value && !needsReview.value)
   const releaseGuard = computed(() => {
     const current = plan.value
     if (!current || (!current.guard_enabled && !current.isolated)) return false
@@ -90,19 +93,20 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
   const planState = computed(() => {
     if (!details.value || planUnverified.value) return
     if (needsReview.value || plan.value?.paused_reason) return 'paused'
-    return plan.value?.enabled ? 'on' : 'off'
+    return planEnabled.value ? 'on' : 'off'
   })
   const busy = computed(() => !!pending.value && pending.value !== 'load')
   const ready = computed(() => !!details.value && !pending.value)
   const hasTarget = computed(() => selectedBanks.value.length > 0 && selectedBankIds.value.length <= maxProbeBanks &&
     !missingBank.value && !!target.value.model && !invalidModel.value)
   const canStart = computed(() => !needsReview.value && !inProgress.value && !runError.value && !loadFailed.value)
+  const canEnableSchedule = computed(() => !routingStopped.value && canStart.value)
   const canRun = computed(() => props.view === 'run' && ready.value && hasTarget.value && canStart.value)
   const canReview = computed(() => props.view === 'run' && ready.value && !loadFailed.value && !runError.value &&
     unresolved.value?.account_id === props.accountId && reviewSent.value !== unresolved.value.id)
   const canSave = computed(() => props.view === 'schedule' && ready.value && !planUnverified.value && (dirty.value || heldIsolation.value) &&
     hasTarget.value && validMinutes.value && !needsReview.value && planMessage.value !== 'planConflict' &&
-    ((!draft.enabled && !releaseGuard.value) || canStart.value))
+    (draft.enabled ? canEnableSchedule.value : !releaseGuard.value || canStart.value))
 
   function chooseBanks(ids: number[]) {
     const next = sortedIds(ids)
@@ -145,14 +149,14 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
   // the disabled switches, including when toggling a saved schedule off and on.
   let guardOnEnable = false
   function toggleSchedule(enabled: boolean) {
-    if (!ready.value || (enabled && !canStart.value)) return
+    if (!ready.value || (enabled && !canEnableSchedule.value)) return
     linkedSchedule.value = false
     draft.enabled = enabled
     draft.guard_enabled = enabled && guardOnEnable
   }
 
   function toggleGuard(enabled: boolean) {
-    if (!ready.value || (enabled && !canStart.value)) return
+    if (!ready.value || (enabled && !canEnableSchedule.value)) return
     if (enabled && !draft.enabled) {
       linkedSchedule.value = true
       draft.enabled = true
@@ -169,7 +173,7 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
     const config = defaults.value
     guardOnEnable = saved?.guard_enabled ?? config?.guard_enabled ?? false
     const fallback = models.value.includes(preferredModel) ? preferredModel : models.value[0]
-    const enabled = !!saved?.enabled && !saved.paused_reason && !needsReview.value
+    const enabled = !!saved?.enabled && !saved.paused_reason && !needsReview.value && !routingStopped.value
     const previous = initial.value.bank_ids
     const first = props.banks?.[0]
     const fallbackIds = previous.length || !first ? previous : [first.id]
@@ -185,18 +189,23 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
     planMessage.value = undefined
   }
 
-  function pauseDraft() {
-    // Approval to spend and the guard must not survive a result requiring review.
-    // Other edits, including the model, bank and interval, stay in the draft.
+  function clearScheduleDraft() {
     linkedSchedule.value = false
     draft.enabled = initial.value.enabled = false
     draft.guard_enabled = initial.value.guard_enabled = false
   }
 
+  watch(routingStopped, stopped => {
+    if (!stopped) return
+    clearScheduleDraft()
+    guardOnEnable = plan.value?.guard_enabled ?? defaults.value?.guard_enabled ?? false
+    void load()
+  })
+
   function keepResult(result: ProbeRun) {
     if (!details.value) return
     details.value = { ...details.value, history: [result, ...history.value.filter(r => r.id !== result.id)].slice(0, 30) }
-    if (needsReview.value) pauseDraft()
+    if (needsReview.value) clearScheduleDraft()
   }
 
   async function load(reset = false, recent?: ProbeRun) {
@@ -217,7 +226,7 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
       details.value = data
       planUnverified.value = loadFailed.value = false
       runError.value = undefined
-      if (needsReview.value) pauseDraft()
+      if (needsReview.value) clearScheduleDraft()
       if (first || reset || !dirty.value) setDraft(data.plan)
       else if ((data.plan?.revision ?? 0) !== draft.revision) {
         // Acknowledgement itself advances the revision. Carry edits across
@@ -272,7 +281,7 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
       await qualityAPI.acknowledge(props.accountId, runId)
       if (retired) return
       reviewSent.value = runId
-      pauseDraft()
+      clearScheduleDraft()
       changed()
     } catch {
       runError.value = 'reviewFailed'
@@ -317,7 +326,8 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
     details, pending, loadFailed, planUnverified, runError, planMessage, draft, dirty, target, selectedBankIds,
     missingBank, bankById, planBankIds, chooseBanks, guardApplies, heldIsolation, releaseGuard,
     models, invalidModel, unlistedDefault, validMinutes, plan, history, unresolved, needsReview, inProgress,
-    planState, busy, ready, canStart, canRun, canReview, canSave, chooseBank, load, run, acknowledge, savePlan,
+    planState, planEnabled, routingStopped, busy, ready, canEnableSchedule, canRun, canReview, canSave,
+    chooseBank, load, run, acknowledge, savePlan,
     linkedSchedule, toggleSchedule, toggleGuard
   }
 }

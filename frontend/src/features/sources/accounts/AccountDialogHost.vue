@@ -137,7 +137,7 @@
   <AccountProbeDialog
     v-if="probeVisited"
     :open="active?.kind === 'probe' || active?.kind === 'probeBanks'"
-    :account="active?.kind === 'probe' ? active.account : null"
+    :account="probeAccount"
     :groups="groups"
     :show-schedule="active?.kind === 'probe' && active.schedule"
     @close="close('probe'); close('probeBanks')"
@@ -192,6 +192,11 @@ const { accounts, groups, balances, handleAccountUpdated, reload } = list
 const { selectedIds: selIds } = list.selection
 const bulkTarget = computed(() => active.value?.kind === 'bulk' ? active.value.target : undefined)
 const balanceAccount = computed(() => active.value?.kind === 'balance' ? active.value.account : null)
+const probeAccount = computed(() => {
+  const dialog = active.value
+  if (dialog?.kind !== 'probe') return null
+  return accounts.value.find(account => account.id === dialog.account.id) ?? dialog.account
+})
 const AccountProbeDialog = defineAsyncComponent(() => import('./quality/AccountProbeDialog.vue'))
 const ProbePolicyDialog = defineAsyncComponent(() => import('./quality/ProbePolicyDialog.vue'))
 const policyVisited = ref(false)

@@ -8,6 +8,7 @@ import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
+import { qualityAPI, type QualityBatch, type QualitySummary } from '@/features/sources/accounts/quality/api'
 import Pagination from '@/components/common/Pagination.vue'
 import Select from '@/components/common/Select.vue'
 import AccountsView from '../AccountsView.vue'
@@ -17,6 +18,7 @@ const api = vi.hoisted(() => ({
   listWithEtag: vi.fn(),
   getById: vi.fn(),
   getAvailableModels: vi.fn(),
+  setSchedulable: vi.fn(),
   bulkUpdate: vi.fn(),
   batchDelete: vi.fn(),
   batchClearError: vi.fn(),
@@ -25,7 +27,7 @@ const api = vi.hoisted(() => ({
   getUpstreamBillingProbeSettings: vi.fn(async () => ({ enabled: true }))
 }))
 const showError = vi.hoisted(() => vi.fn())
-const auth = vi.hoisted(() => ({ isSimpleMode: false }))
+const auth = vi.hoisted(() => ({ isSimpleMode: false, user: undefined as { id: number } | undefined }))
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
@@ -82,6 +84,7 @@ let wrapper: Awaited<ReturnType<typeof mountView>>
 const row = (id: number) => wrapper.get('[data-row-id="' + id + '"]')
 const checkbox = (id: number) => row(id).get<HTMLInputElement>('input[type="checkbox"]')
 const bar = () => wrapper.getComponent(AccountBulkActionsBar)
+const bulkEditTrigger = () => bar().get('button[aria-label="' + zh.admin.accounts.bulkActions.editSelected + '"]')
 const modal = () => wrapper.getComponent({ name: 'BulkEditAccountModal' })
 const searchInput = () => wrapper.getComponent(AccountTableFilters).get<HTMLInputElement>('input')
 const doc = () => new DOMWrapper(document.body)
@@ -101,10 +104,12 @@ async function submitPriority() {
 
 beforeEach(() => {
   auth.isSimpleMode = false
+  auth.user = undefined
   localStorage.clear()
   vi.clearAllMocks()
   api.list.mockReset().mockResolvedValue(page())
   api.getBatchTodayStats.mockResolvedValue({ stats: {} })
+  api.setSchedulable.mockReset()
   api.bulkUpdate.mockReset().mockResolvedValue({ success: 2, failed: 0 })
   api.batchDelete.mockReset()
   api.batchClearError.mockReset()
@@ -116,6 +121,84 @@ afterEach(() => {
   wrapper?.unmount()
   vi.restoreAllMocks()
   vi.useRealTimers()
+})
+
+describe('AccountsView scheduled probes after a routing update', () => {
+  const copy = zh.admin.accounts.quality
+  const asOf = '2099-01-01T00:00:00Z'
+  const scheduled: QualitySummary = {
+    metrics: null, scheduled: true, next_run_at: asOf, paused_reason: '',
+    guard_enabled: false, isolated: false, wrong_streak: 0, correct_streak: 0,
+    recent: [{ status: 'passed', started_at: asOf, model: 'fixture', first_token_ms: null, duration_ms: null }]
+  }
+  const stopped = { ...scheduled, scheduled: false, next_run_at: null }
+  const snapshot = (summary: QualitySummary): QualityBatch => ({
+    rows: { 1: summary, 3: scheduled }, as_of: asOf, metrics_unavailable: false
+  })
+  const badge = (id: number) => row(id).get('[data-test="account-quality-probe"]')
+  const routingSwitch = (id: number) => row(id).get('[role="switch"]')
+
+  beforeEach(async () => {
+    auth.user = { id: 1 }
+    api.list.mockResolvedValue(page([first, third]))
+    vi.spyOn(qualityAPI, 'batch').mockResolvedValue(snapshot(scheduled))
+    wrapper = await mountView()
+  })
+
+  it('shows a single stop immediately and prevents an earlier snapshot from reviving the schedule on re-enable', async () => {
+    const read = vi.mocked(qualityAPI.batch)
+    const afterStop = deferred<QualityBatch>()
+    const afterEnable = deferred<QualityBatch>()
+    read.mockReturnValueOnce(afterStop.promise).mockReturnValueOnce(afterEnable.promise)
+    api.setSchedulable.mockResolvedValueOnce({ ...first, schedulable: false }).mockResolvedValueOnce(first)
+    expect(badge(1).text()).toBe(copy.passed)
+
+    await routingSwitch(1).trigger('click')
+    await flushPromises()
+    expect(api.setSchedulable).toHaveBeenLastCalledWith(1, false)
+    expect(routingSwitch(1).attributes('aria-checked')).toBe('false')
+    expect(badge(1).text()).toBe(copy.scheduledOff)
+    expect(read).toHaveBeenCalledTimes(2)
+    const stopReadSignal = read.mock.calls[1][2]
+
+    await routingSwitch(1).trigger('click')
+    await flushPromises()
+    expect(api.setSchedulable).toHaveBeenLastCalledWith(1, true)
+    expect(routingSwitch(1).attributes('aria-checked')).toBe('true')
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(stopReadSignal.aborted).toBe(true)
+    afterStop.resolve(snapshot(scheduled))
+    await flushPromises()
+    expect(badge(1).attributes('title').split('\n')).not.toContain(copy.scheduled)
+
+    afterEnable.resolve(snapshot(stopped))
+    await flushPromises()
+    expect(badge(1).attributes('title').split('\n')).not.toContain(copy.scheduled)
+  })
+
+  it('shows a batch stop only on successful rows, then reads the retained isolation from the server', async () => {
+    const read = vi.mocked(qualityAPI.batch)
+    const afterStop = deferred<QualityBatch>()
+    read.mockReturnValueOnce(afterStop.promise)
+    api.bulkUpdate.mockResolvedValueOnce({ success: 1, failed: 1, success_ids: [1], failed_ids: [3] })
+    await checkbox(1).setValue(true)
+    await checkbox(3).setValue(true)
+    bar().vm.$emit('toggle-schedulable', false)
+    await flushPromises()
+    expect(api.bulkUpdate).toHaveBeenCalledWith([1, 3], { schedulable: false })
+    expect(routingSwitch(1).attributes('aria-checked')).toBe('false')
+    expect(badge(1).text()).toBe(copy.scheduledOff)
+    expect(routingSwitch(3).attributes('aria-checked')).toBe('true')
+    expect(badge(3).text()).toBe(copy.passed)
+    expect(bar().props('selectedIds')).toEqual([3])
+    expect(read).toHaveBeenCalledTimes(2)
+
+    afterStop.resolve(snapshot({ ...stopped, isolated: true, guard_enabled: true, paused_reason: 'account_unavailable' }))
+    await flushPromises()
+    expect(badge(1).text()).toBe(copy.isolated)
+    expect(badge(1).attributes('title')).toContain(copy.scheduledOff)
+    expect(badge(1).attributes('title')).not.toContain(copy.fallback)
+  })
 })
 
 describe('AccountsView selection while a batch is pending', () => {
@@ -327,7 +410,9 @@ describe('AccountsView list and dialog boundaries', () => {
 
       if (name === 'EditAccountModal') api.getById.mockResolvedValue(first)
       if (name === 'BulkEditAccountModal') await checkbox(1).setValue(true)
-      const trigger = wrapper.findAll('button').find(button => button.text() === label)!
+      const trigger = name === 'BulkEditAccountModal'
+        ? bulkEditTrigger()
+        : wrapper.findAll('button').find(button => button.text() === label)!
       trigger.element.focus()
       await trigger.trigger('click')
       await started.promise
@@ -368,7 +453,7 @@ describe('AccountsView list and dialog boundaries', () => {
     await checkbox(1).setValue(true)
     expect(header.element.indeterminate).toBe(true)
     expect(bar().props('selectedIds')).toEqual([1])
-    const edit = bar().findAll('button').find(button => button.text() === zh.admin.accounts.bulkActions.editSelected)!
+    const edit = bulkEditTrigger()
     edit.element.focus()
     await edit.trigger('click')
     await waitForBulkEdit()

@@ -138,6 +138,26 @@ func pendingProbe(ctx context.Context, tx *sql.Tx, id int64) error {
 	return errProbeInProgress
 }
 
+// Recheck the durable scheduling flag after the repository read, before
+// taking plan locks. An administrative stop takes the account row first too.
+// Skip a concurrent edit rather than waiting with the probe transaction open.
+func lockScheduledProbeAccount(ctx context.Context, tx *sql.Tx, id int64) error {
+	var eligible bool
+	err := tx.QueryRowContext(ctx, `SELECT schedulable AND status='active'
+		FROM accounts WHERE id=$1 AND platform='openai' AND deleted_at IS NULL
+		FOR SHARE SKIP LOCKED`, id).Scan(&eligible)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errProbeConflict
+	}
+	if err != nil {
+		return err
+	}
+	if !eligible {
+		return errProbeAccount
+	}
+	return nil
+}
+
 func (s *AccountQualityService) SavePlan(ctx context.Context, id int64, p ProbePlan, confirmCost bool) (*ProbePlan, error) {
 	p.Model = strings.TrimSpace(p.Model)
 	pool, err := normalizeProbePool(p.BankID, p.BankIDs)
@@ -169,6 +189,11 @@ func (s *AccountQualityService) SavePlan(ctx context.Context, id int64, p ProbeP
 	// Disabling the guard must not implicitly acknowledge an unknown charge.
 	if err = pendingProbe(ctx, tx, id); err != nil {
 		return nil, err
+	}
+	if p.Enabled {
+		if err = lockScheduledProbeAccount(ctx, tx, id); err != nil {
+			return nil, err
+		}
 	}
 	// Lock bank before plan, in the same order as library edits and claims.
 	if _, err = probeBankVersions(ctx, tx, pool); err != nil {

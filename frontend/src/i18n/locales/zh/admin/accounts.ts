@@ -181,7 +181,7 @@ export default {
         samples: '样本 {count}', ratio: '{part} / {count}', inspect: '{name} · {status}，查看模型探针',
         start: '选择模型和题库，开始检测', retry: '加载失败，重试',
         empty: '未检测', passed: '正常', incorrect: '答错', running: '检测中', error: '异常', unknown: '待核对', reviewed: '已核对',
-        isolated: '已隔离', fallback: '组内保底', scheduled: '定时检测', paused: '检测暂停',
+        isolated: '已隔离', fallback: '组内保底', scheduled: '定时检测', scheduledOff: '定时检测未开启', paused: '检测暂停',
         stopped: '已停调', reserve: '仅保底', recovering: '恢复 {n}/3',
         reserveHint: '自动隔离中，仅在同组无其他可用账号时接单。连续答对 3 次后恢复。点击查看定时计划。'
       },

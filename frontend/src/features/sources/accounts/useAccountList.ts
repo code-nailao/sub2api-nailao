@@ -208,6 +208,7 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     invalidatePoll()
     const idSet = new Set(accountIds)
     accounts.value = accounts.value.map((account) => (idSet.has(account.id) ? { ...account, schedulable } : account))
+    quality.refreshAfterScheduling(idSet, schedulable)
   }
 
   async function refreshAccountsIncrementally() {

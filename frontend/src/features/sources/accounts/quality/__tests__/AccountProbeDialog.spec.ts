@@ -448,7 +448,7 @@ describe('probe bank selection', () => {
   })
 
   it('shows verdict above the short single-run hint only on the run page and explains rotation only for multiple banks', async () => {
-    api.details.mockResolvedValueOnce({ ...details, plan })
+    api.details.mockResolvedValueOnce({ ...details, plan: { ...plan, enabled: false, next_run_at: null, paused_reason: 'account_unavailable' } })
     const { view, i18n } = render({ account: { ...account, type: 'oauth', schedulable: false } })
     i18n.global.locale.value = 'zh'
     await flushPromises()
@@ -458,7 +458,7 @@ describe('probe bank selection', () => {
     expect(verdict.element.compareDocumentPosition(select(view, 'bank').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(actionHint(view, '检测一次')).toContain('可能产生上游费用，不会启用定时计划')
     expect(actionHint(view, '检测一次')).toContain('标准答案仅在本站比对')
-    expect(actionHint(view, '检测一次')).toContain('可能影响优先调度')
+    expect(actionHint(view, '检测一次')).not.toContain('可能影响优先调度')
     expect(view.text()).not.toContain('连续答错')
     expect(view.text()).not.toContain('轮换')
     await openBanks(view)
@@ -654,6 +654,58 @@ describe('reviewing an isolated schedule', () => {
 })
 
 describe('account probe session', () => {
+  it('blocks schedule and linked isolation on a stopped account while keeping manual probes available', async () => {
+    const { view, i18n } = render({ account: { ...account, schedulable: false }, showSchedule: true })
+    await flushPromises()
+    const scheduleSwitch = select(view, 'enable')
+    const guardSwitch = select(view, 'guard')
+    expect(scheduleSwitch.element.disabled).toBe(true)
+    expect(guardSwitch.element.disabled).toBe(true)
+    expect(view.text()).toContain('Enable account scheduling before turning on scheduled probes or automatic isolation.')
+    await scheduleSwitch.trigger('click')
+    await guardSwitch.trigger('click')
+    expect(scheduleSwitch.attributes('aria-checked')).toBe('false')
+    expect(guardSwitch.attributes('aria-checked')).toBe('false')
+    expect(api.savePlan).not.toHaveBeenCalled()
+    i18n.global.locale.value = 'zh'
+    await flushPromises()
+    expect(view.text()).toContain('请先开启账号调度，再启用定时检测或自动隔离。')
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+
+    api.run.mockResolvedValue(run)
+    await tab(view, 'run')
+    await submitOnce(view, 'Run once')
+    expect(api.run).toHaveBeenCalledOnce()
+    expect(view.text()).toContain('Mismatch')
+    await view.setProps({ account: { ...account, schedulable: true } })
+    await tab(view, 'schedule')
+    expect(select(view, 'enable').element.disabled).toBe(false)
+    expect(select(view, 'enable').attributes('aria-checked')).toBe('false')
+    expect(select(view, 'guard').attributes('aria-checked')).toBe('false')
+    expect(api.savePlan).not.toHaveBeenCalled()
+  })
+
+  it('clears a linked draft opt-in when the account is stopped without discarding its interval edit', async () => {
+    const { view } = render({ account: { ...account, schedulable: true }, showSchedule: true })
+    await flushPromises()
+    await field(view, 'minutes').setValue('31')
+    await select(view, 'guard').trigger('click')
+    expect(select(view, 'enable').attributes('aria-checked')).toBe('true')
+    expect(button(view, 'Save and enable').element.disabled).toBe(false)
+
+    await view.setProps({ account: { ...account, schedulable: false } })
+    await flushPromises()
+    expect(select(view, 'enable').attributes('aria-checked')).toBe('false')
+    expect(select(view, 'guard').attributes('aria-checked')).toBe('false')
+    expect(field(view, 'minutes').element.value).toBe('31')
+    await view.setProps({ account: { ...account, schedulable: true } })
+    expect(select(view, 'enable').attributes('aria-checked')).toBe('false')
+    expect(select(view, 'guard').attributes('aria-checked')).toBe('false')
+    expect(api.details).toHaveBeenCalledTimes(2)
+    expect(api.savePlan).not.toHaveBeenCalled()
+  })
+
   it('only reads when open, ignores unsupported accounts and stale reads, and tracks the locale', async () => {
     const old = deferred<ProbeDetails>()
     api.details.mockReturnValueOnce(old.promise)
