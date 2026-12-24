@@ -27,10 +27,11 @@ type probeTextStream struct {
 	textDone   bool // a final visible text/item snapshot was received
 	// Only an initial, empty in-progress stream with a padding delta can
 	// precede the real response. This exception never follows actual output.
-	placeholder  bool
-	paddingDelta bool
-	restarted    bool
-	detail       string // allowlisted diagnostic only, never the raw event or error message
+	placeholder    bool
+	paddingMessage *probePaddingMessage
+	paddingDelta   bool
+	restarted      bool
+	detail         string // allowlisted diagnostic only, never the raw event or error message
 }
 
 // Some text relays pad frames or answers with a BOM, zero-width space or
@@ -173,6 +174,9 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 	if !s.acceptResponseIdentity(kind, v) {
 		return false, s.invalid("response_id_conflict")
 	}
+	if !s.checkMessageBoundary(kind, v) {
+		return false, s.invalid("output_conflict")
+	}
 	return s.consumeResponses(kind, v)
 }
 
@@ -200,9 +204,7 @@ func (s *probeTextStream) acceptResponseIdentity(kind string, v gjson.Result) bo
 				s.placeholder = false
 			}
 		case "response.output_item.added":
-			s.placeholder = v.Get("item.type").Str == "message" && v.Get("item.role").Str == "assistant" &&
-				v.Get("item.status").Str == "in_progress" && v.Get("item.content").IsArray() && v.Get("item.content.#").Int() == 0 &&
-				v.Get("item.phase").Str != "commentary"
+			s.placeholder = probeMessageStart(v.Get("item")) && v.Get("item.phase").Str != "commentary"
 		case "response.content_part.added":
 			s.placeholder = v.Get("part.type").Str == "output_text" && v.Get("part.text").Type == gjson.String && trimProbeAnswer(v.Get("part.text").Str) == ""
 		case "response.output_text.delta":

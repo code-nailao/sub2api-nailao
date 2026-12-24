@@ -16855,6 +16855,14 @@
       "reason": "Validates and versions global defaults without enabling paid probes or overwriting plans."
     },
     {
+      "path": "backend/internal/service/sources_account_probe_padding.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "9b6dd6fcc10a6f9fdac9b4d3f95ac371311002c33f74ffb3733c08ee08d13c51",
+      "reason": "Validates independent blank and final messages, reasoning identities and positions, lifecycle snapshots and terminal output."
+    },
+    {
       "path": "backend/internal/service/sources_account_probe_plans.go",
       "features": [
         "account_quality_probes"
@@ -16915,8 +16923,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "180e48416e98a577b9aef10257448f1115d51e95371eadd37f1f65b51859371d",
-      "reason": "Validates stream structure and terminal snapshots, permits empty progress markers and bounded padding without accepting conflicting output."
+      "sha256": "1c2a10d4ef6c4c9d3224153530afeaef69e66a8d76172145374707fd8197b867",
+      "reason": "Validates text stream snapshots and checks independent message boundaries before consuming response content."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
@@ -18750,8 +18758,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "218d5a921764d227e21d4a0846d7ccd6759a920241b20d66ad7b68a5ff36d18c",
-      "reason": "Checks synthetic marker frames, blank preambles, credential-safe failure reasons, slow streams and ambiguous completion handling."
+      "sha256": "61dc93af174ac41f056bf831bd98de6d53cf5e5c9bca771558c59e9a261eb262",
+      "reason": "Tests stream boundaries, reasoning conflicts, lifecycle snapshots, explicit failures and first-visible timing."
     },
     {
       "path": "backend/internal/service/sources_account_probe_exclusions_postgres_test.go",
