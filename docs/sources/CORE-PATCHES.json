@@ -18237,6 +18237,30 @@
       ],
       "sha256": "7b668288f9a2566cfb22b0e63fc4aa63e81bbbebb4bb8f561f5ed029a6d74c55",
       "reason": "Shows a single directional delta or new badge before the current multiplier with accessible localized details and exclusive keyboard, hover and touch handling."
+    },
+    {
+      "path": "backend/internal/pkg/claude/sampling.go",
+      "features": [
+        "claude_56_probe_sampling"
+      ],
+      "sha256": "e82e85eeb018ceb7ccb656766a020bb21488315c713d7971f5b3243828ffe6b3",
+      "reason": "Backports the probe-only temperature omission for exact Opus and Sonnet 5.6 IDs and their normalized forms without changing shared effort, gateway or pricing rules."
+    },
+    {
+      "path": "backend/internal/pkg/claude/sampling_test.go",
+      "features": [
+        "claude_56_probe_sampling"
+      ],
+      "sha256": "921a7f74363b825ae70ab91ceae4a908fece59ac1b9648edae90e765df58cabe",
+      "reason": "Checks exact, dotted, prefixed, thinking and dated 5.6 probe IDs against lookalike versions, invalid dates, previews and other families."
+    },
+    {
+      "path": "backend/internal/service/account_test_service_payload_test.go",
+      "features": [
+        "claude_56_probe_sampling"
+      ],
+      "sha256": "69808a8f0c29223b3fb0bcc6f85be889b192d971f2e3b339840f71d4d4a217e0",
+      "reason": "Checks both probe payload builders and records simulated official, custom and passthrough API-key Messages probes to verify temperature follows the mapped model without changing probe identity."
     }
   ],
   "scope": [
