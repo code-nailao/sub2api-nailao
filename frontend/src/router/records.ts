@@ -1,5 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
 
+const teamsView = () => import('@/features/sources/teams/TeamsView.vue')
 const ticketsView = () => import('@/features/sources/tickets/TicketsView.vue')
 const invoicesView = () => import('@/features/sources/invoices/InvoicesView.vue')
 const invoiceAccess = { requiresAuth: true, requiresAdmin: false, requiresPayment: true }
@@ -194,6 +195,18 @@ export const routes: RouteRecordRaw[] = [
       titleKey: 'dashboard.title',
       descriptionKey: 'dashboard.welcomeMessage'
     }
+  },
+  {
+    path: '/teams/:id(\\d+)?',
+    name: 'Teams',
+    component: teamsView,
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Teams', titleKey: 'nav.teams' }
+  },
+  {
+    path: '/admin/teams/:id(\\d+)?',
+    name: 'AdminTeams',
+    component: teamsView,
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Team Management', titleKey: 'nav.adminTeams' }
   },
   {
     path: '/keys',

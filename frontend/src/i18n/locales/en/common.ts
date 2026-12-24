@@ -219,6 +219,8 @@ export default {
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
+    teams: 'Teams',
+    adminTeams: 'Team Management',
     batchImage: 'Batch Images',
     usage: 'Usage',
     redeem: 'Redeem',

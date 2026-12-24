@@ -2345,6 +2345,10 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 		headers = responseHeaders[0].Clone()
 	}
 	statusCode, shouldDisable := s.handleOpenAIStreamTerminalAccountSideEffects(c, account, payload, message, headers, canonicalModel)
+	if statusCode == http.StatusTooManyRequests && c != nil && c.Request != nil && c.Writer != nil && HasPersonalSpend(c.Request.Context()) &&
+		!IsResponseCommitted(c) && !c.Writer.Written() && explicitPersonalRateRejection(payload) {
+		observePersonalAttempt(c.Request.Context(), "stream_rejected", statusCode)
+	}
 	// 流内 failed 事件承载于 HTTP 200；使用事件的语义状态更新账号健康，
 	// 再由 failover 引擎按 StatusCode/RetryableOnSameAccount 决定恢复策略。
 	message = s.recordOpenAIStreamUpstreamError(c, account, passthrough, upstreamRequestID, "failover", payload, message)

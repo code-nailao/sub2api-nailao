@@ -4,6 +4,7 @@ package payment
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -188,22 +189,31 @@ type PaymentNotification struct {
 	Metadata map[string]string
 }
 
+// ErrRefundRejected is reserved for an explicit, authoritative negative
+// response. Transport and malformed-response errors are indeterminate.
+var ErrRefundRejected = errors.New("refund rejected")
+
 // RefundRequest contains the parameters for requesting a refund.
 type RefundRequest struct {
-	TradeNo string
-	OrderID string
-	Amount  string // Refund amount formatted to 2 decimal places
-	Reason  string
+	AttemptID   string
+	Currency    string
+	RequestedAt time.Time
+	TradeNo     string
+	OrderID     string
+	Amount      string // Refund amount formatted for the original currency
+	Reason      string
 }
 
 // RefundQueryRequest contains identifiers needed to query a previously
 // requested refund.
 type RefundQueryRequest struct {
-	TradeNo  string
-	OrderID  string
-	RefundID string
-	Amount   string
-	// RequestedAt 为退款进入 pending 的时间；零值表示未知。
+	AttemptID string
+	Currency  string
+	TradeNo   string
+	OrderID   string
+	RefundID  string
+	Amount    string
+	// RequestedAt 为提交时间，旧记录使用待确认审计时间。
 	RequestedAt time.Time
 }
 

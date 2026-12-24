@@ -477,6 +477,22 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
+	if p.APIKey.IsTeamKey() {
+		if cmd == nil || repo == nil {
+			return false, ErrBillingServiceUnavailable
+		}
+		hold, err := p.APIKey.team.billingHold(p, usageLog)
+		if err != nil {
+			return false, err
+		}
+		// The hold identity survives detached usage workers and upstream
+		// request ID changes. Recompute the fingerprint with that identity.
+		usageLog.RequestID = hold.RequestID
+		cmd.TeamHold, cmd.TeamUsage = hold, usageLog
+		cmd.RequestID, cmd.RequestFingerprint = hold.RequestID, ""
+	} else if p.User != nil && p.User.Role == "team_wallet" {
+		return false, ErrBillingServiceUnavailable
+	}
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 	}
@@ -524,6 +540,10 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 
 func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *billingDeps, result *UsageBillingApplyResult) {
 	if p == nil || p.Cost == nil || deps == nil {
+		return
+	}
+	if p.APIKey.IsTeamKey() {
+		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
 		return
 	}
 
@@ -1051,6 +1071,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
 	}, s.billingDeps(), s.usageBillingRepo)
 
+	if apiKey.IsTeamKey() {
+		return billingErr
+	}
 	if billingErr != nil {
 		usageLog.ActualCost = 0
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")

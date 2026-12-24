@@ -742,6 +742,17 @@ func (s *BillingCacheService) IncrementUserPlatformQuotaUsage(userID int64, plat
 // 订阅模式：检查缓存用量未超过限额（Group限额从参数传入）
 // platform 为请求的目标平台（如 "anthropic"），传空串 "" 时跳过 user × platform quota 检查。
 func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user *User, apiKey *APIKey, group *Group, subscription *UserSubscription, platform string) error {
+	if apiKey.IsTeamKey() {
+		if subscription != nil || !apiKey.team.matches(apiKey, user, group) || (s.cfg != nil && s.cfg.RunMode == config.RunModeSimple) {
+			return ErrBillingServiceUnavailable
+		}
+		if user.Balance <= 0 {
+			return ErrInsufficientBalance
+		}
+		// The reservation transaction checks the authoritative wallet, member
+		// and key limits. Personal balance/platform caches are unrelated.
+		return s.checkRPM(ctx, user, group)
+	}
 	// 简易模式默认跳过所有计费检查. An explicit key-window opt-in keeps
 	// balance/subscription/platform checks bypassed while enforcing the three
 	// API-key monetary windows from the database source of truth.

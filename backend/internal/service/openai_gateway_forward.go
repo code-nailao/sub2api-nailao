@@ -49,6 +49,11 @@ func (s *OpenAIGatewayService) forwardWithDeepSeekTools(ctx context.Context, c *
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (out *OpenAIForwardResult, forwardErr error) {
+	defer func() {
+		if forwardErr != nil && PersonalDispatchBlocked(ctx) {
+			stopOpenAIUnknownUpstreamSubmission(c, forwardErr)
+		}
+	}()
 	required := responsesRetryCapabilities(c)
 	if required != 0 && !account.IsOpenAI() {
 		return nil, required.failure(NextAccountRetry)
@@ -157,6 +162,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	wsDecision := s.getOpenAIWSProtocolResolver().Resolve(account)
 	// 仅允许 WS 入站请求走 WS 上游，避免出现 HTTP -> WS 协议混用。
 	wsDecision = resolveOpenAIWSDecisionByClientTransport(wsDecision, GetOpenAIClientTransport(c))
+	if IsTeamRequest(ctx) && (wsDecision.Transport == OpenAIUpstreamTransportResponsesWebsocketV2 || wsDecision.Transport == OpenAIUpstreamTransportResponsesWebsocket) {
+		return nil, ErrBillingServiceUnavailable
+	}
 	// 执行作用域必须取自客户端原始身份：后面的账号 namespace 改写与指纹收敛会改掉
 	// 请求体里的 client_metadata / prompt_cache_key，用改写后的值取键会让不同会话
 	// 落到同一个键，也会与 WS 接入路径按原始报文算出的键对不上。

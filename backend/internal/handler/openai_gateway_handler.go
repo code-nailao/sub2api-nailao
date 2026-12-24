@@ -292,7 +292,7 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if requestID, _ := parent.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
-	return base
+	return service.CarryPersonalSpend(parent, base)
 }
 
 // wrapUsageRecordTaskContext 包装计费任务：复制请求级 context 值，并接管请求的在途余额预留引用。
@@ -304,7 +304,10 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	}
 	done := func() {}
 	if parent != nil {
-		done = service.InflightReservationFromContext(parent).Acquire()
+		service.AcquireTeamUsage(parent)
+		inflightDone := service.InflightReservationFromContext(parent).Acquire()
+		spendDone := service.AcquirePersonalSpend(parent)
+		done = func() { inflightDone(); spendDone() }
 	}
 	requestContext := usageRecordContext(parent, context.Background())
 	return func(ctx context.Context) {
@@ -728,7 +731,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	// 余额模式在途预留：防止并发请求在预检时看到同一份余额而集体透支。
 	var inflightEstimate service.InflightEstimateRequest
-	if h.billingCacheService != nil && h.billingCacheService.InflightReservationEnabled() {
+	if apiKey.IsTeamKey() || service.PersonalEstimateRequired(pricingCtx) || (h.billingCacheService != nil && h.billingCacheService.InflightReservationEnabled()) {
 		if videoRead {
 			inflightEstimate = videoReadInflightEstimate(reqModel, body)
 		} else {
@@ -4630,6 +4633,10 @@ func getContextInt64(c *gin.Context, key string) (int64, bool) {
 }
 
 func (h *OpenAIGatewayHandler) submitUsageRecordTask(parent context.Context, task service.UsageRecordTask) {
+	if service.IsTeamRequest(parent) {
+		h.submitMandatoryUsageRecordTask(parent, task)
+		return
+	}
 	if task == nil {
 		return
 	}
@@ -5811,7 +5818,9 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 	recordProvider := mark.EffectiveProvider(accountPlatform)
 	recordAction := mark.EffectiveAction()
 	recordCategory := mark.EffectiveCategory()
+	spendDone := acquirePolicyBilling(requestCtx, forwardErrored && gwSvc != nil)
 	go func() {
+		defer spendDone()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), 30*time.Second)
 		defer cancel()
 		if cmSvc != nil {
