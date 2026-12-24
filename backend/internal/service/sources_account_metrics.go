@@ -27,40 +27,82 @@ type AccountQualityMetrics struct {
 	Bursts        int64    `json:"bursts"`
 }
 
-// LoadAccountQualityMetrics reads one consistent snapshot for the supplied
-// page. Both windows are rolling, start-inclusive and end-exclusive. Request
-// totals include eligible usage and attributable failures, not retries. AvgTPS is
-// the mean of per-stream output rates after TTFT. CacheRate is prompt-token
-// weighted; CacheSamples counts contributing requests, not tokens.
+const (
+	accountQualityPageLimit    = 100
+	accountQualityQueryTimeout = 3 * time.Second
+	// Raw rows, before filtering or deduplication. Never publish a truncated
+	// window as an exact rate. These are per-account limits, not sample sizes.
+	accountQualityUsageLimit = 1_000_000
+	accountQualityOpsLimit   = 100_000
+)
+
+// LoadAccountQualityMetrics reads one consistent snapshot. Both rolling windows
+// are start-inclusive and end-exclusive. A missing reading is not a zero count.
+// AvgTPS divides total output by total elapsed seconds (including TTFT) for the
+// same successful text streams. Only burst detection requires a valid TTFT.
 func LoadAccountQualityMetrics(ctx context.Context, db *sql.DB, ids []int64, now time.Time) (map[int64]AccountQualityMetrics, error) {
 	ids = normalizeInt64IDs(ids)
-	result := make(map[int64]AccountQualityMetrics, len(ids))
 	if len(ids) == 0 {
-		return result, nil
+		return map[int64]AccountQualityMetrics{}, nil
 	}
-	if db == nil {
-		return nil, errors.New("account quality: database unavailable")
-	}
-	for _, id := range ids {
-		result[id] = AccountQualityMetrics{}
-	}
-
-	now = now.UTC()
-	rows, err := db.QueryContext(ctx, accountQualityMetricsSQL, pq.Array(ids), now.Add(-24*time.Hour), now, now.Add(-5*time.Minute))
+	values, err := queryAccountQualityMetrics(ctx, db, ids, now, accountQualityUsageLimit, accountQualityOpsLimit)
 	if err != nil {
-		// lib/pq may report only a server-side query cancellation.
+		return nil, err
+	}
+	if len(values) != len(ids) {
+		return nil, errors.New("account quality: window exceeds read budget")
+	}
+	return values, nil
+}
+
+// The list can use complete readings for other accounts if one window is too
+// large. Any SQL, scan or cancellation error still invalidates the entire query.
+func queryAccountQualityMetrics(ctx context.Context, db *sql.DB, ids []int64, now time.Time, usageLimit, opsLimit int) (map[int64]AccountQualityMetrics, error) {
+	if db == nil || len(ids) == 0 || len(ids) > accountQualityPageLimit {
+		return nil, errors.New("account quality: invalid metrics read")
+	}
+	ctx, cancel := context.WithTimeout(ctx, accountQualityQueryTimeout)
+	defer cancel()
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Scope these choices to this read only. A bitmap + sort may visit every
+	// matching row before LIMIT, even on a very hot account. Prefer ordered
+	// range scans on the existing (account_id, created_at) indexes.
+	if _, err = tx.ExecContext(ctx, accountQualityReadSettings); err != nil {
+		return nil, err
+	}
+	now = now.UTC()
+	rows, err := tx.QueryContext(ctx, accountQualityMetricsSQL, pq.Array(ids),
+		now.Add(-24*time.Hour), now, now.Add(-5*time.Minute), usageLimit, opsLimit)
+	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
+	result := make(map[int64]AccountQualityMetrics, len(ids))
+	pending := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		pending[id] = true
+	}
 	for rows.Next() {
 		var id int64
 		var m AccountQualityMetrics
+		var tooLarge bool
 		if err := rows.Scan(&id, &m.Requests, &m.Errors, &m.Requests5m, &m.Errors5m,
-			&m.AvgTPS, &m.TPSSamples, &m.CacheRate, &m.CacheSamples, &m.StreamSamples, &m.Bursts); err != nil {
+			&m.AvgTPS, &m.TPSSamples, &m.CacheRate, &m.CacheSamples, &m.StreamSamples, &m.Bursts, &tooLarge); err != nil {
 			return nil, err
+		}
+		if !pending[id] {
+			return nil, errors.New("account quality: unexpected metrics row")
+		}
+		delete(pending, id)
+		if tooLarge {
+			continue
 		}
 		m.ErrorRate = accountQualityPercent(m.Errors, m.Requests)
 		m.ErrorRate5m = accountQualityPercent(m.Errors5m, m.Requests5m)
@@ -73,6 +115,12 @@ func LoadAccountQualityMetrics(ctx context.Context, db *sql.DB, ids []int64, now
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(pending) != 0 {
+		return nil, errors.New("account quality: incomplete metrics read")
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -83,15 +131,23 @@ func accountQualityPercent(n, total int64) *float64 {
 	return new(100 * float64(n) / float64(total))
 }
 
-// Scope both scans by (account_id, created_at). Only the ops side needs
-// deduplication: usage_logs is unique by (request_id, api_key_id). The
-// request-type exclusions mirror channel monitor V2, including cyber blocks.
-// Use resolveUsageBillingRequestID's namespaces, never a provider ID or time
-// proximity. A terminal failure can have billable partial usage; it wins over
-// that usage. A recovered attempt (final status < 400) must not mask success.
+const accountQualityReadSettings = `
+SET LOCAL lock_timeout = '250ms';
+SET LOCAL statement_timeout = '3s';
+SET LOCAL jit = off;
+SET LOCAL enable_bitmapscan = off;
+SET LOCAL enable_seqscan = off`
+
+// One indexed range per account, not one full-window join/sort for the page.
+// Deduplicate before checking terminal status: a later recovery wins. Correlate
+// only in resolveUsageBillingRequestID's namespaces. A terminal failure trumps
+// partial paid usage; even unpaid denials must disqualify matching errors.
 const accountQualityMetricsSQL = `
-WITH ops_window AS (
-    SELECT account_id, api_key_id, id, created_at,
+SELECT page.id, metrics.*
+FROM unnest($1::bigint[]) AS page(id)
+CROSS JOIN LATERAL (
+WITH ops_window AS MATERIALIZED (
+    SELECT api_key_id, id, created_at, is_count_tokens,
            -- A streamed policy block can have a 2xx wire status. Unlike a
            -- recovered attempt it also disqualifies matching paid usage.
            status_code >= 400 OR request_type IN (4, 6)
@@ -125,26 +181,20 @@ WITH ops_window AS (
                '%client closed%', '%client abort%'
            ]) AS attributable
     FROM ops_error_logs
-    WHERE account_id IS NOT NULL AND account_id = ANY($1::bigint[])
-      AND created_at >= $2 AND created_at < $3 AND NOT is_count_tokens
-    -- Project flags before ranking; do not sort wide error messages.
-    OFFSET 0
-), ranked_ops AS (
-    -- Keep unidentified rows separate without generating correlation keys.
-    SELECT account_id, api_key_id, billing_id, created_at, terminal, attributable,
-           row_number() OVER (
-               PARTITION BY account_id, api_key_id, billing_id, CASE WHEN billing_id IS NULL THEN id END
-               ORDER BY created_at DESC, id DESC
-           ) AS seq
+    WHERE account_id = page.id AND created_at >= $2 AND created_at < $3
+    ORDER BY created_at DESC LIMIT ($6::bigint + 1)
+), latest_ops AS (
+    -- Keep unidentified events separate, even with a missing API key.
+    SELECT DISTINCT ON (api_key_id, billing_id, CASE WHEN billing_id IS NULL THEN id END)
+           api_key_id, billing_id, created_at, terminal, attributable
     FROM ops_window
+    WHERE NOT is_count_tokens
+    ORDER BY api_key_id, billing_id, CASE WHEN billing_id IS NULL THEN id END, created_at DESC, id DESC
 ), usage_window AS (
-    -- Same success proxy as usageLogSuccessFilterUL; even zero-cost policy
-    -- rows can rule out an otherwise attributable error. Project only the
-    -- denial flag rather than carrying billing snapshots through the join.
-    SELECT account_id, api_key_id, request_id, created_at, actual_cost > 0 AS paid,
+    SELECT api_key_id, request_id, created_at, actual_cost > 0 AS paid,
            request_type IN (4, 6) OR COALESCE(billing_snapshot->>'charge_kind', '')
                IN ('upstream_rejection', 'content_rejection') AS denied,
-           cache_read_tokens, output_tokens, first_token_ms, duration_ms,
+           cache_read_tokens, output_tokens, first_token_ms,
            CASE WHEN input_tokens >= 0 AND cache_creation_tokens >= 0 AND cache_read_tokens >= 0
                 THEN input_tokens::float8 + cache_creation_tokens + cache_read_tokens END AS prompt_tokens,
            -- Explicit SSE/WS types win over legacy flags. Live sessions and
@@ -153,38 +203,38 @@ WITH ops_window AS (
                      AND (request_type IN (2, 3) OR (request_type = 0 AND (stream OR openai_ws_mode)))
                      AND COALESCE(image_count, 0) = 0 AND image_output_tokens = 0 AND video_count = 0
                      AND COALESCE(billing_mode, '') NOT IN ('image', 'video')
-                     AND duration_ms > 0 AND first_token_ms BETWEEN 0 AND duration_ms
-                THEN duration_ms - first_token_ms END AS tail_ms
+                     AND duration_ms > 0 THEN duration_ms END AS text_ms
     FROM usage_logs
-    WHERE account_id = ANY($1::bigint[]) AND created_at >= $2 AND created_at < $3
+    WHERE account_id = page.id AND created_at >= $2 AND created_at < $3
+    ORDER BY created_at DESC LIMIT ($5::bigint + 1)
 ), samples AS (
-    SELECT COALESCE(e.account_id, u.account_id) AS account_id,
+    -- Keep ineligible rows until the final overflow check. Each usage row
+    -- can match at most one latest event, so used counts the raw input.
+    SELECT u.created_at IS NOT NULL AS used,
            COALESCE(e.created_at, u.created_at) AS created_at,
-           e.account_id IS NOT NULL AS failed,
-           u.cache_read_tokens, u.output_tokens, u.first_token_ms, u.duration_ms,
-           CASE WHEN e.account_id IS NULL THEN u.prompt_tokens END AS prompt_tokens,
-           CASE WHEN e.account_id IS NULL THEN u.tail_ms END AS tail_ms
+           e.created_at IS NULL AND u.denied IS NOT TRUE AND u.paid AS success,
+           e.created_at IS NOT NULL AND u.denied IS NOT TRUE AND e.attributable AS failed,
+           u.cache_read_tokens, u.prompt_tokens, u.output_tokens, u.first_token_ms, u.text_ms,
+           CASE WHEN u.output_tokens >= 64 AND u.first_token_ms BETWEEN 0 AND u.text_ms
+                THEN u.text_ms - u.first_token_ms END AS tail_ms
     FROM usage_window u
-    FULL JOIN (
-        SELECT account_id, api_key_id, billing_id, created_at, attributable
-        FROM ranked_ops WHERE seq = 1 AND terminal
-    ) e
-      ON e.account_id = u.account_id AND e.api_key_id = u.api_key_id AND e.billing_id = u.request_id
-    WHERE u.denied IS NOT TRUE
-      AND CASE WHEN e.account_id IS NULL THEN u.paid ELSE e.attributable END
-    -- Keep the narrow projection before aggregation. Inlining the full join
-    -- can cause PostgreSQL to sort every usage row instead of hashing by page.
+    FULL JOIN (SELECT * FROM latest_ops WHERE terminal) e
+      ON e.api_key_id = u.api_key_id AND e.billing_id = u.request_id
     OFFSET 0
 )
-SELECT account_id,
-       count(*), count(*) FILTER (WHERE failed),
-       count(*) FILTER (WHERE created_at >= $4), count(*) FILTER (WHERE created_at >= $4 AND failed),
-       avg(1000::float8 * output_tokens / NULLIF(tail_ms, 0)), count(*) FILTER (WHERE tail_ms > 0),
-       100::float8 * sum(cache_read_tokens) FILTER (WHERE prompt_tokens > 0) / NULLIF(sum(prompt_tokens), 0),
-       count(*) FILTER (WHERE prompt_tokens > 0),
-       -- A measured zero tail is meaningful for buffering, not for division.
-       count(*) FILTER (WHERE output_tokens >= 64 AND tail_ms IS NOT NULL),
-       count(*) FILTER (WHERE output_tokens >= 64 AND tail_ms <= 1000 AND first_token_ms >= 5000
-                        AND first_token_ms::bigint * 10 >= duration_ms::bigint * 9)
+SELECT count(*) FILTER (WHERE success OR failed), count(*) FILTER (WHERE failed),
+       count(*) FILTER (WHERE (success OR failed) AND created_at >= $4),
+       count(*) FILTER (WHERE failed AND created_at >= $4),
+       -- Both sums use exactly the same successful streams.
+       1000::float8 * sum(output_tokens) FILTER (WHERE success AND text_ms IS NOT NULL)
+           / NULLIF(sum(text_ms) FILTER (WHERE success), 0),
+       count(text_ms) FILTER (WHERE success),
+       100::float8 * sum(cache_read_tokens) FILTER (WHERE success AND prompt_tokens > 0)
+           / NULLIF(sum(prompt_tokens) FILTER (WHERE success), 0),
+       count(*) FILTER (WHERE success AND prompt_tokens > 0),
+       count(tail_ms) FILTER (WHERE success),
+       count(*) FILTER (WHERE success AND tail_ms <= 1000 AND first_token_ms >= 5000
+                        AND first_token_ms::bigint * 10 >= text_ms::bigint * 9),
+       count(*) FILTER (WHERE used) > $5 OR EXISTS (SELECT FROM ops_window OFFSET $6 LIMIT 1) AS too_large
 FROM samples
-GROUP BY account_id`
+) metrics`

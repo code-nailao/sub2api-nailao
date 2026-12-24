@@ -22,6 +22,7 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 		"061_add_usage_log_request_type.sql", "079_ops_error_logs_add_endpoint_fields.sql", "081_create_channels.sql",
 		"087_usage_log_billing_mode.sql", "089_usage_log_image_output_tokens.sql", "170_add_grok_video_pricing_controls.sql",
 		"172_video_per_second_billing_metadata.sql", "188_allow_live_usage_request_type.sql", "249_group_service_tiers.sql",
+		"306_sources_account_probes.sql", "310_sources_account_quality_visibility.sql",
 	} {
 		migration, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
@@ -31,7 +32,7 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO users(email, password_hash) VALUES ('fixture', '');
 		INSERT INTO api_keys(user_id, key, name) VALUES (1, 'a', 'fixture'), (1, 'b', 'fixture');
-		INSERT INTO accounts(name, platform, type) SELECT 'fixture', 'fixture', 'fixture' FROM generate_series(1, 12)`)
+		INSERT INTO accounts(name, platform, type) SELECT 'fixture', 'fixture', 'fixture' FROM generate_series(1, 20)`)
 	require.NoError(t, err)
 	now := time.Date(2026, 1, 2, 0, 2, 0, 0, time.FixedZone("fixture", 8*3600))
 	insert := func(t *testing.T, stmt string) {
@@ -75,7 +76,7 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 		got := load(t, 3, 2, 1, 4, 1, 0, -1)
 		require.Equal(t, map[int64]AccountQualityMetrics{
 			1: {Requests: 5, Errors: 2, ErrorRate: new(40.0), Requests5m: 3, Errors5m: 1, ErrorRate5m: new(100.0 / 3),
-				AvgTPS: new(37.0), TPSSamples: 2, CacheRate: new(7.0), CacheSamples: 2,
+				AvgTPS: new(148.0 / 17), TPSSamples: 3, CacheRate: new(7.0), CacheSamples: 2,
 				StreamSamples: 2, Bursts: 2, BurstRate: new(100.0)},
 			2: {Requests: 1, ErrorRate: new(0.0), CacheRate: new(0.0), CacheSamples: 1},
 			3: {Requests: 1, Errors: 1, ErrorRate: new(100.0), Requests5m: 1, Errors5m: 1, ErrorRate5m: new(100.0)},
@@ -106,8 +107,38 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 			  (2, false, 5000, 5500, 64, 0, 0, 0, 'video', 0, 0)
 			) v(kind, ws, ttft, elapsed, tokens, images, image_tokens, videos, mode, input, hits)`)
 		m := load(t, 5)[5]
-		require.Equal(t, AccountQualityMetrics{Requests: 13, ErrorRate: new(0.0), AvgTPS: new(126.0),
-			TPSSamples: 1, CacheSamples: 1, CacheRate: new(50.0)}, m)
+		require.Equal(t, AccountQualityMetrics{Requests: 13, ErrorRate: new(0.0), AvgTPS: new(255000.0 / 21499),
+			TPSSamples: 4, CacheSamples: 1, CacheRate: new(50.0)}, m)
+	})
+
+	t.Run("TPS includes waiting and uses the same streams in both sums", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, request_id, actual_cost, created_at, request_type,
+			 first_token_ms, duration_ms, output_tokens, billing_mode)
+			SELECT 1, 1, 13, 'fixture', ref, cost, $1::timestamptz - interval '1 hour', kind, ttft, duration, tokens, mode
+			FROM (VALUES
+			  ('local:tail',1,2,8999,9000,90,NULL),
+			  ('local:missing',1,3,NULL,1000,110,NULL),
+			  ('local:zero',1,2,0,0,500,NULL),
+			  ('local:negative',1,2,NULL,-1,500,NULL),
+			  ('local:no-duration',1,2,1,NULL,500,NULL),
+			  ('local:sync',1,1,NULL,1000,500,NULL),
+			  ('local:image',1,2,1,1000,500,'image'),
+			  ('local:video',1,2,1,1000,500,'video'),
+			  ('local:tps-failed',1,2,1,1000,500,NULL),
+			  ('local:denied',1,4,1,1000,500,NULL),
+			  ('local:unpaid',0,2,1,1000,500,NULL),
+			  ('local:empty',1,2,1,1000,0,NULL)
+			) v(ref,cost,kind,ttft,duration,tokens,mode)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id,api_key_id,request_id,created_at,error_phase,error_type,status_code)
+			VALUES (13,1,'tps-failed',$1::timestamptz - interval '1 minute','upstream','api_error',502)`)
+		got := load(t, 13)[13]
+		require.EqualValues(t, 2, got.TPSSamples)
+		require.Equal(t, new(20.0), got.AvgTPS)
+		require.EqualValues(t, 1, got.StreamSamples)
+		require.EqualValues(t, 1, got.Bursts)
+		require.Equal(t, new(100.0), got.BurstRate)
 	})
 
 	t.Run("buffering thresholds are inclusive and overflow safe", func(t *testing.T) {
@@ -193,7 +224,7 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 			) v(account, age, gateway, client, status)`)
 		got := load(t, 8, 9)
 		require.Equal(t, AccountQualityMetrics{Requests: 9, Errors: 4, ErrorRate: new(400.0 / 9),
-			Requests5m: 4, Errors5m: 4, ErrorRate5m: new(100.0), AvgTPS: new(100.0), TPSSamples: 5,
+			Requests5m: 4, Errors5m: 4, ErrorRate5m: new(100.0), AvgTPS: new(50.0), TPSSamples: 5,
 			CacheSamples: 5, CacheRate: new(0.0), StreamSamples: 5, BurstRate: new(0.0)}, got[8])
 		require.Equal(t, AccountQualityMetrics{Requests: 1, Errors: 1, ErrorRate: new(100.0),
 			Requests5m: 1, Errors5m: 1, ErrorRate5m: new(100.0)}, got[9])
@@ -223,6 +254,68 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 			 input_tokens, cache_creation_tokens, cache_read_tokens, image_count, image_size, created_at)
 			VALUES (1, 1, 12, 'fixture', 1, true, 5000, 5500, 64, 5, 5, 10, 1, '1K', $1::timestamptz - interval '1 hour')`)
 		require.Equal(t, AccountQualityMetrics{Requests: 1, ErrorRate: new(0.0), CacheSamples: 1, CacheRate: new(50.0)}, load(t, 12)[12])
+	})
+
+	t.Run("budget checks raw rows without discarding other accounts", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id,api_key_id,account_id,model,created_at,request_type,actual_cost)
+			SELECT 1,1,14,'fixture',$1::timestamptz - interval '1 hour',kind,1
+			FROM (VALUES (2),(2),(4)) v(kind)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id,api_key_id,request_id,created_at,error_phase,error_type,status_code,is_count_tokens)
+			SELECT 14,1,'repeat',$1::timestamptz - interval '1 minute','upstream','api_error',502,counting
+			FROM (VALUES (true),(false),(false)) v(counting)`)
+		got, err := queryAccountQualityMetrics(t.Context(), db, []int64{14, 15}, now, 3, 3)
+		require.NoError(t, err)
+		require.Equal(t, load(t, 14, 15), got)
+		require.EqualValues(t, 3, got[14].Requests)
+		// Duplicate, denied and otherwise ineligible rows still cost a read.
+		for _, limits := range [][2]int{{2, 3}, {3, 2}} {
+			got, err = queryAccountQualityMetrics(t.Context(), db, []int64{14, 15}, now, limits[0], limits[1])
+			require.NoError(t, err)
+			require.Equal(t, map[int64]AccountQualityMetrics{15: {}}, got)
+		}
+	})
+
+	t.Run("batch keeps valid readings and probe summaries on a lock timeout", func(t *testing.T) {
+		_, err := db.ExecContext(t.Context(), `
+			UPDATE accounts SET platform='openai' WHERE id BETWEEN 16 AND 19;
+			UPDATE accounts SET deleted_at=now() WHERE id=19;
+			INSERT INTO usage_logs (user_id, api_key_id, account_id, model, actual_cost, created_at, request_type, duration_ms, output_tokens)
+			VALUES (1,1,16,'fixture',1,now()-interval '1 hour',2,5000,100);
+			INSERT INTO sources_account_probe_runs
+			(account_id,request_key,source,status,bank_id,bank_name,bank_version,bank_revision,category,question,model)
+			VALUES (17,'synthetic','manual','passed',1,'fixture','v1',1,'','{}','fixture')`)
+		require.NoError(t, err)
+		svc := &AccountQualityService{db: db}
+		first, err := svc.Batch(t.Context(), []int64{16, 16, 18, 19, 20}, true)
+		require.NoError(t, err)
+		require.Len(t, first.Rows, 2)
+		require.False(t, first.MetricsUnavailable)
+		require.Equal(t, "ok", first.Rows[16].MetricsStatus)
+		require.Equal(t, new(20.0), first.Rows[16].Metrics.AvgTPS)
+		require.NotNil(t, first.Rows[18].Metrics)
+		require.Nil(t, first.Rows[18].Metrics.AvgTPS)
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		_, err = tx.ExecContext(t.Context(), "LOCK TABLE usage_logs IN ACCESS EXCLUSIVE MODE")
+		require.NoError(t, err)
+		probes, err := svc.Batch(t.Context(), []int64{17}, false)
+		require.NoError(t, err)
+		require.False(t, probes.MetricsUnavailable)
+		require.Empty(t, probes.Rows[17].MetricsStatus)
+		require.Nil(t, probes.Rows[17].Metrics)
+
+		next, err := svc.Batch(t.Context(), []int64{17, 16}, true)
+		require.NoError(t, err)
+		require.True(t, next.MetricsUnavailable)
+		require.Equal(t, first.Rows[16].Metrics, next.Rows[16].Metrics)
+		require.Equal(t, first.Rows[16].Metrics.AsOf, next.AsOf)
+		require.Nil(t, next.Rows[17].Metrics)
+		require.Equal(t, "timeout", next.Rows[17].MetricsStatus)
+		require.Equal(t, "passed", next.Rows[17].Recent[0].Status)
 	})
 
 	t.Run("cancel a blocked query without returning empty metrics", func(t *testing.T) {

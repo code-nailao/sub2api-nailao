@@ -27,14 +27,15 @@ import (
 type qualityPGFixture struct {
 	AccountRepository
 	HTTPUpstream
-	db      *sql.DB
-	svc     *AccountQualityService
-	bank    *ProbeBank
-	plan    *ProbePlan
-	calls   atomic.Int32
-	answer  string
-	status  int
-	onFirst func(*http.Request)
+	db        *sql.DB
+	svc       *AccountQualityService
+	bank      *ProbeBank
+	plan      *ProbePlan
+	calls     atomic.Int32
+	answer    string
+	status    int
+	cutStream bool
+	onFirst   func(*http.Request)
 }
 
 func (f *qualityPGFixture) GetByID(ctx context.Context, id int64) (*Account, error) {
@@ -63,6 +64,9 @@ func (f *qualityPGFixture) GetByIDs(ctx context.Context, ids []int64) ([]*Accoun
 func (f *qualityPGFixture) DoWithTLS(req *http.Request, _ string, _ int64, _ int, _ *tlsfingerprint.Profile) (*http.Response, error) {
 	if f.calls.Add(1) == 1 && f.onFirst != nil {
 		f.onFirst(req)
+	}
+	if f.cutStream {
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 	}
 	if f.status != 0 {
 		return &http.Response{StatusCode: f.status, Body: http.NoBody}, nil
@@ -100,9 +104,9 @@ func (f *qualityPGFixture) details(t *testing.T, id int64) *ProbeDetails {
 
 func TestAccountQualityPostgres(t *testing.T) {
 	db := imageBufferPostgres(t)
-	for _, name := range []string{"001_init.sql", "005_schema_parity.sql",
-		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql",
-		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql"} {
+	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql",
+		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql",
+		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql"} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.ExecContext(t.Context(), string(raw))
@@ -495,11 +499,46 @@ func TestAccountQualityPostgres(t *testing.T) {
 		require.Zero(t, f.calls.Load())
 	})
 
+	t.Run("explicit failures retain receipts and the next independent draw", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		require.Equal(t, "incorrect", f.run(t, 1).Status)
+		for i, status := range []int{http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusRequestTimeout, http.StatusForbidden} {
+			f.status = status
+			run := f.run(t, i+2)
+			require.Equal(t, "error", run.Status)
+			require.Equal(t, fmt.Sprintf("upstream_%d", status), run.ErrorCode)
+			require.Equal(t, run, f.run(t, i+2))
+			require.EqualValues(t, i+2, f.calls.Load(), "receipt must not resubmit")
+			d := f.details(t, 1)
+			require.True(t, d.Plan.Enabled)
+			require.True(t, d.Plan.GuardEnabled)
+			require.Empty(t, d.Plan.PausedReason)
+			require.Zero(t, d.Plan.WrongStreak)
+			require.False(t, d.Plan.Isolated)
+			require.Equal(t, *f.plan.NextRunAt, *d.Plan.NextRunAt)
+		}
+		_, err := f.db.ExecContext(ctx, "UPDATE sources_account_probe_plans SET next_run_at=now() WHERE account_id=1")
+		require.NoError(t, err)
+		f.status = http.StatusServiceUnavailable
+		require.NoError(t, f.svc.runDue(ctx))
+		d := f.details(t, 1)
+		require.Equal(t, "scheduled", d.History[0].Source)
+		require.Equal(t, "upstream_503", d.History[0].ErrorCode)
+		require.True(t, d.Plan.Enabled)
+		require.True(t, d.Plan.NextRunAt.After(time.Now()))
+		require.NoError(t, f.svc.runDue(ctx))
+		require.EqualValues(t, 6, f.calls.Load(), "no immediate retry")
+		f.status = 0
+		f.answer = f.bank.Questions[0].Answer
+		require.Equal(t, "passed", f.run(t, 8).Status)
+		require.Equal(t, 1, f.details(t, 1).Plan.CorrectStreak)
+	})
+
 	t.Run("uncertainty cannot silently release a routing hold", func(t *testing.T) {
 		f := fresh(t)
 		f.run(t, 1)
 		require.Equal(t, "isolated", f.run(t, 2).GuardAction)
-		f.status = http.StatusBadGateway
+		f.cutStream = true
 		unknown := f.run(t, 3)
 		require.Equal(t, "unknown", unknown.Status)
 		disabled := *f.details(t, 1).Plan
@@ -779,11 +818,11 @@ func TestAccountQualityPostgres(t *testing.T) {
 
 	t.Run("reviewed request survives history rollover", func(t *testing.T) {
 		f := fresh(t)
-		f.status = http.StatusRequestTimeout
+		f.cutStream = true
 		unknown := f.run(t, 1)
 		require.Equal(t, "unknown", unknown.Status)
 		require.NoError(t, f.svc.Acknowledge(t.Context(), 1, unknown.ID))
-		f.status = 0
+		f.cutStream = false
 		for i := range accountProbeHistorySize {
 			f.run(t, i+2)
 		}

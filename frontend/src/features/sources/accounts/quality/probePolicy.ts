@@ -1,17 +1,22 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { getAll as getAdminGroups } from '@/api/admin/groups'
 import { getModelsByPlatform } from '@/composables/useModelWhitelist'
+import { sortGroupsByAdminOrder } from '@/utils/recommendedGroups'
 import {
-  defaultProbeMinutes, qualityAPI, type ProbeBank, type ProbeBatchInput, type ProbeDefaults
+  defaultProbeMinutes, qualityAPI, type ProbeBank, type ProbeBatchInput, type ProbeDefaults, type ProbeExistingAction
 } from './api'
 import { maxProbeBanks } from './useProbeAccount'
-import { previewProbeBatches, type ProbeReview } from './probeBatches'
+import { changesInterval, previewProbeBatches, sameGroupScope, type ProbeReview } from './probeBatches'
 
+export const probePolicyModes = ['interval', 'replace', 'schedule', 'guard'] as const
+export const probePolicyTabs = ['defaults', 'groups', 'all'] as const
+export type ProbePolicyGroup = { id: number; name: string }
 const preferredModel = 'gpt-6.3-astra'
 const nonText = /(^|[._:/-])(images?|imagine|dall-?e|audio|speech|tts|stt|whisper|transcribe|realtime|voice|video|sora|veo|seedance|embeddings?|moderation|search|tools?)([._:/-]|$)/i
 const textModels = getModelsByPlatform('openai').filter(name => !nonText.test(name))
 
 type Notice = 'saved' | 'applied' | 'saveFailed' | 'previewFailed' | 'applyUnknown' | 'previewExpired' |
-  'invalidModel' | 'missingBank' | 'partial' | 'partialUnknown' | 'completed'
+  'invalidModel' | 'missingBank' | 'partial' | 'partialUnknown' | 'completed' | 'groupConflict' | 'groupUnknown'
 
 function makeDraft(saved?: ProbeDefaults, banks?: ProbeBank[]) {
   if (!saved?.revision) return {
@@ -21,6 +26,17 @@ function makeDraft(saved?: ProbeDefaults, banks?: ProbeBank[]) {
   return {
     minutes: String(saved.interval_minutes), bank_ids: [...saved.bank_ids],
     model: saved.model, guard_enabled: saved.guard_enabled
+  }
+}
+
+function makeBatchDraft(saved?: ProbeDefaults, banks?: ProbeBank[]) {
+  return {
+    ...makeDraft(saved, banks),
+    mode: 'interval' as typeof probePolicyModes[number],
+    scheduleEnabled: true,
+    guardOnlyEnabled: true,
+    // Replacing settings must not implicitly start new billable schedules.
+    createFor: { interval: true, replace: false }
   }
 }
 
@@ -36,15 +52,44 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
   // An explicitly empty selection must never fall through to all accounts.
   const selected = computed(() => props.accountIds !== undefined)
   const ids = computed(() => [...new Set(props.accountIds ?? [])])
-  const all = ref(false)
-  const batch = computed(() => selected.value || all.value)
+  const tab = ref<typeof probePolicyTabs[number]>('defaults')
+  const scope = computed(() => selected.value ? 'selected' : tab.value)
+  const batch = computed(() => scope.value !== 'defaults')
+  const grouped = computed(() => scope.value === 'groups')
+  const groups = shallowRef<ProbePolicyGroup[]>()
+  const loadingGroups = ref(false)
+  const groupIds = ref<number[]>([])
+  const chosenGroups = computed(() => {
+    const wanted = new Set(groupIds.value)
+    return groups.value?.filter(group => wanted.has(group.id)) ?? []
+  })
   const saved = shallowRef<ProbeDefaults>()
   const banks = shallowRef<ProbeBank[]>()
   const defaultsDraft = ref(makeDraft())
-  const batchDraft = ref(makeDraft())
-  const draft = computed(() => batch.value ? batchDraft.value : defaultsDraft.value)
-  const createMissing = ref(true)
-  const needsTarget = computed(() => !batch.value || createMissing.value)
+  // Switching from one group to the entire fleet must never carry an
+  // explicit replacement, enable or isolation action over to that scope.
+  const groupDraft = ref(makeBatchDraft())
+  const batchDraft = ref(makeBatchDraft())
+  const policy = computed(() => grouped.value ? groupDraft.value : batchDraft.value)
+  const draft = computed(() => batch.value ? policy.value : defaultsDraft.value)
+  const existingAction = computed<ProbeExistingAction>(() => {
+    const { mode, scheduleEnabled, guardOnlyEnabled } = policy.value
+    if (mode === 'schedule') return scheduleEnabled ? 'enable' : 'disable'
+    if (mode === 'guard') return guardOnlyEnabled ? 'guard_on' : 'guard_off'
+    return mode
+  })
+  const createMissing = computed({
+    get: () => {
+      const { mode, createFor } = policy.value
+      return mode === 'interval' || mode === 'replace' ? createFor[mode] : false
+    },
+    set: (create: boolean) => {
+      const { mode, createFor } = policy.value
+      if (mode === 'interval' || mode === 'replace') createFor[mode] = create
+    }
+  })
+  const needsInterval = computed(() => !batch.value || changesInterval(existingAction.value))
+  const needsTarget = computed(() => !batch.value || policy.value.mode === 'replace' || createMissing.value)
   const pending = ref<'load' | 'save' | 'preview' | 'apply'>()
   const writing = computed(() => pending.value === 'save' || pending.value === 'apply')
   const notice = ref<Notice>()
@@ -53,10 +98,11 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
   const remaining = shallowRef<{ ids: number[]; processed: number }>()
   const batchNumber = ref(0)
   const completed = ref(0)
-  const confirming = ref(false)
   let request = 0
+  let groupRequest = 0
 
   const scopeError = computed(() => {
+    if (grouped.value && groupIds.value.length !== chosenGroups.value.length) return 'invalidGroups'
     if (!selected.value) return undefined
     if (!ids.value.length || ids.value.some(id => !Number.isSafeInteger(id) || id <= 0)) return 'emptySelection'
     return undefined
@@ -79,11 +125,13 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
     if (!chosen.length || chosen.length > maxProbeBanks || chosen.some(id => !bankById.value.has(id))) return 'missingBank'
     return undefined
   })
-  const ready = computed(() => props.open && !!saved.value && !pending.value && !scopeError.value && validMinutes.value &&
+  const ready = computed(() => props.open && !pending.value && !scopeError.value &&
+    (!grouped.value || (!loadingGroups.value && !!chosenGroups.value.length)) &&
+    (!needsInterval.value || (!!saved.value && validMinutes.value)) &&
     (!needsTarget.value || (!modelError.value && !bankError.value)))
   const canSave = computed(() => ready.value && !batch.value && !saveConflict.value)
   const canPreview = computed(() => ready.value && batch.value && !review.value)
-  const canConfirm = computed(() => ready.value && batch.value && !!(review.value?.result.creates || review.value?.result.updates))
+  const canApply = computed(() => ready.value && batch.value && !!(review.value?.result.creates || review.value?.result.updates))
 
   function invalidate() {
     if (pending.value === 'preview' || pending.value === 'apply') {
@@ -91,13 +139,13 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
       pending.value = undefined
     }
     review.value = undefined
-    confirming.value = false
     notice.value = undefined
   }
   // A draft edit, even one immediately reversed, retires any in-flight preview.
   const selectionKey = computed(() => ids.value.join(','))
-  watch([draft, createMissing], invalidate, { deep: true, flush: 'sync' })
-  watch([batch, selectionKey], () => {
+  watch([draft, groupIds], invalidate, { deep: true, flush: 'sync' })
+  watch([scope, selectionKey], ([, key], [, previous]) => {
+    if (key !== previous) batchDraft.value = makeBatchDraft(saved.value, banks.value)
     remaining.value = undefined
     invalidate()
   }, { flush: 'sync' })
@@ -105,9 +153,31 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
   function seed(settings: ProbeDefaults) {
     saved.value = settings
     defaultsDraft.value = makeDraft(settings, banks.value)
-    batchDraft.value = makeDraft(settings, banks.value)
+    batchDraft.value = makeBatchDraft(settings, banks.value)
+    groupDraft.value = makeBatchDraft(settings, banks.value)
     saveConflict.value = false
   }
+
+  async function loadGroups() {
+    if (!props.open || !grouped.value || loadingGroups.value || writing.value) return
+    const id = ++groupRequest
+    loadingGroups.value = true
+    groupIds.value = []
+    groups.value = undefined
+    try {
+      const list = await getAdminGroups('openai')
+      if (id !== groupRequest) return
+      const eligible = list.filter(group => group.platform === 'openai' && group.status === 'active' &&
+        Number.isSafeInteger(group.id) && group.id > 0 && group.name.trim())
+      if (new Set(eligible.map(group => group.id)).size !== eligible.length) return
+      groups.value = sortGroupsByAdminOrder(eligible).map(({ id, name }) => ({ id, name }))
+    } catch {
+      // Keep failed reads distinct from a successfully loaded empty list.
+    } finally {
+      if (id === groupRequest) loadingGroups.value = false
+    }
+  }
+  watch(grouped, active => { if (active && !groups.value) void loadGroups() })
 
   async function load() {
     if (!props.open || writing.value) return
@@ -125,22 +195,28 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
 
   watch([() => props.open, selected], () => {
     request++
+    groupRequest++
     pending.value = undefined
-    all.value = false
+    tab.value = 'defaults'
+    groups.value = undefined
+    loadingGroups.value = false
+    groupIds.value = []
     remaining.value = undefined
-    createMissing.value = true
+    groupDraft.value = makeBatchDraft()
+    batchDraft.value = makeBatchDraft()
     invalidate()
     if (props.open) void load()
   }, { immediate: true })
-  onScopeDispose(() => { request++ })
+  onScopeDispose(() => { request++; groupRequest++ })
 
   function fields() {
     const { minutes, bank_ids, model, guard_enabled } = draft.value
     return {
-      interval_minutes: Number(minutes),
+      // Required by the wire format even for actions that retain each plan's interval.
+      interval_minutes: needsInterval.value ? Number(minutes) : defaultProbeMinutes,
       bank_ids: needsTarget.value ? [...bank_ids].sort((a, b) => a - b) : [],
       model: needsTarget.value ? model : '',
-      guard_enabled: needsTarget.value && guard_enabled
+      guard_enabled: needsTarget.value ? guard_enabled : existingAction.value === 'guard_on'
     }
   }
 
@@ -171,7 +247,11 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
     notice.value = undefined
     const rest = remaining.value
     const input: ProbeBatchInput = {
-      ...fields(), all_openai: !rest && !selected.value, account_ids: [...(rest?.ids ?? ids.value)], create_missing: createMissing.value
+      ...fields(), all_openai: !rest && scope.value === 'all', account_ids: [...(rest?.ids ?? ids.value)],
+      ...(grouped.value && { group_ids: chosenGroups.value.map(group => group.id) }),
+      create_missing: createMissing.value,
+      // Older servers reject unknown JSON fields. Never retry a new action as an interval edit.
+      ...(existingAction.value !== 'interval' && { existing_action: existingAction.value })
     }
     try {
       const snapshot = await previewProbeBatches(input, () => id === request, n => { batchNumber.value = n })
@@ -184,9 +264,8 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
   }
 
   async function apply() {
-    if (!confirming.value || !canConfirm.value || !review.value) return
-    const { batches, result } = review.value
-    confirming.value = false
+    if (!canApply.value || !review.value) return
+    const { input, batches, result } = review.value
     pending.value = 'apply'
     const id = ++request
     let processed = 0
@@ -198,7 +277,8 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
         if (batch.result.creates || batch.result.updates) {
           const ack = await qualityAPI.applyPlans(batch.input, batch.result.change_id)
           if (id !== request) return
-          if (ack?.change_id !== batch.result.change_id) throw new Error('Unconfirmed probe batch')
+          if (ack?.change_id !== batch.result.change_id ||
+              (result.group_scope && !sameGroupScope(result.group_scope, ack.group_scope))) throw new Error('Unconfirmed probe batch')
           wrote = true
         }
         processed += batch.result.items.length
@@ -209,7 +289,12 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
     } catch (error) {
       if (id !== request) return
       const failure = batchFailure(error, true)
-      if (batches.length > 1 || remaining.value) {
+      if (input.group_ids) {
+        // Membership can change between pages. Pin the group filter and
+        // require a complete new review, never a retry by stale member IDs.
+        completed.value = processed
+        notice.value = failure === 'applyUnknown' ? 'groupUnknown' : 'groupConflict'
+      } else if (batches.length > 1 || remaining.value) {
         // Never replay a write on a timeout. The next action only reads the
         // unconfirmed IDs and requires new consent for its revised estimate.
         remaining.value = {
@@ -228,8 +313,9 @@ export function useProbePolicy(props: { open: boolean; accountIds?: number[] }, 
   }
 
   return {
-    selected, ids, all, batch, saved, banks, draft, createMissing, needsTarget, pending, writing, notice, saveConflict,
-    review, remaining, batchNumber, completed, confirming, scopeError, validMinutes, modelOptions, modelError, bankById, bankError,
-    canSave, canPreview, canConfirm, invalidate, load, save, preview, apply
+    selected, ids, tab, batch, grouped, groupIds, groups, loadingGroups, loadGroups, saved, banks, draft, policy, existingAction,
+    createMissing, needsTarget, needsInterval, pending, writing, notice, saveConflict,
+    review, remaining, batchNumber, completed, scopeError, validMinutes, modelOptions, modelError, bankById, bankError,
+    canSave, canPreview, canApply, invalidate, load, save, preview, apply
   }
 }

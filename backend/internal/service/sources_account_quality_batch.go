@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"sort"
-	"strconv"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/lib/pq"
-	"golang.org/x/sync/singleflight"
 )
 
 type probePoint struct {
@@ -23,7 +21,9 @@ type probePoint struct {
 }
 
 type accountQualityRow struct {
-	Metrics       *AccountQualityMetrics `json:"metrics"`
+	AccountQualityExclusion
+	Metrics       *qualityMetricSnapshot `json:"metrics"`
+	MetricsStatus string                 `json:"metrics_status,omitempty"`
 	Recent        []probePoint           `json:"recent"`
 	Scheduled     bool                   `json:"scheduled"`
 	PausedReason  string                 `json:"paused_reason"`
@@ -40,75 +40,203 @@ type AccountQualityBatch struct {
 	MetricsUnavailable bool                         `json:"metrics_unavailable"`
 }
 
+const (
+	qualityMetricFresh       = 30 * time.Second
+	qualityMetricMaxAge      = 90 * time.Second
+	qualityMetricPageTimeout = 6 * time.Second
+	qualityMetricChunk       = 10
+	qualityMetricCacheSize   = 4096
+	qualityMetricConcurrency = 2
+)
+
+type qualityMetricSnapshot struct {
+	AccountQualityMetrics
+	AsOf  time.Time `json:"as_of"`
+	Stale bool      `json:"stale,omitempty"`
+}
+
 type qualityMetricsEntry struct {
-	at   time.Time
-	rows map[int64]AccountQualityMetrics
+	snapshot *qualityMetricSnapshot
+	status   string
+	nextRead time.Time
+}
+
+// An overlapping page joins only reads it needs. Dropping the last waiter
+// cancels the SQL too; rapid navigation cannot keep abandoned reads running.
+type qualityMetricRead struct {
+	ids     []int64
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
 }
 
 type qualityMetricCache struct {
 	mu      sync.Mutex
-	entries map[string]qualityMetricsEntry
+	entries map[int64]qualityMetricsEntry
+	pending map[int64]*qualityMetricRead
+	slots   chan struct{}
 	active  int
-	group   singleflight.Group
 }
 
-func (m *qualityMetricCache) get(ctx context.Context, db *sql.DB, ids []int64) (qualityMetricsEntry, error) {
-	key := make([]byte, 0, len(ids)*8)
-	for _, id := range ids {
-		key = strconv.AppendInt(key, id, 10)
-		key = append(key, ',')
+func (m *qualityMetricCache) get(ctx context.Context, db *sql.DB, ids []int64) (map[int64]qualityMetricsEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	k := string(key)
-	// A changing page should not cancel the query for another administrator
-	// viewing the same set. At most two short telemetry reads per process.
-	ready := m.group.DoChan(k, func() (any, error) {
-		now := time.Now().UTC()
-		m.mu.Lock()
-		if v, ok := m.entries[k]; ok && now.Sub(v.at) < 30*time.Second {
-			m.mu.Unlock()
-			return v, nil
+	m.mu.Lock()
+	if m.entries == nil {
+		m.entries = make(map[int64]qualityMetricsEntry)
+		m.pending = make(map[int64]*qualityMetricRead)
+		m.slots = make(chan struct{}, qualityMetricConcurrency)
+	}
+	now := time.Now()
+	waiting := make(map[*qualityMetricRead]bool)
+	var missing []int64
+	for _, id := range ids {
+		if now.Before(m.entries[id].nextRead) {
+			continue
 		}
-		if m.active >= 2 {
-			m.mu.Unlock()
-			return nil, errProbeCapacity
+		if r := m.pending[id]; r != nil {
+			waiting[r] = true
+		} else {
+			missing = append(missing, id)
 		}
+	}
+	// At most one short queue behind the two running queries. Leave capacity
+	// failures uncached so a subsequent page can use a newly released slot.
+	if len(missing) > 0 && m.active < 2*qualityMetricConcurrency {
+		load, cancel := context.WithTimeout(context.WithoutCancel(ctx), qualityMetricPageTimeout)
+		r := &qualityMetricRead{ids: missing, done: make(chan struct{}), cancel: cancel}
+		for _, id := range missing {
+			m.pending[id] = r
+		}
+		waiting[r] = true
 		m.active++
-		m.mu.Unlock()
-		defer func() { m.mu.Lock(); m.active--; m.mu.Unlock() }()
-		load, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
-		defer cancel()
-		data, err := LoadAccountQualityMetrics(load, db, ids, now)
-		if err != nil {
-			return nil, err
+		go m.load(load, db, r)
+	}
+	for r := range waiting {
+		r.waiters++
+	}
+	m.mu.Unlock()
+
+	for r := range waiting {
+		select {
+		case <-r.done:
+		case <-ctx.Done():
 		}
-		value := qualityMetricsEntry{at: now, rows: data}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for r := range waiting {
+		r.waiters--
+		if r.waiters == 0 {
+			r.cancel()
+			m.detach(r)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := make(map[int64]qualityMetricsEntry, len(ids))
+	for _, id := range ids {
+		entry := m.entries[id]
+		if !now.Before(entry.nextRead) {
+			entry.status = "busy"
+		}
+		out[id] = entry
+	}
+	return out, nil
+}
+
+func (m *qualityMetricCache) detach(r *qualityMetricRead) {
+	for _, id := range r.ids {
+		if m.pending[id] == r {
+			delete(m.pending, id)
+		}
+	}
+}
+
+func (m *qualityMetricCache) load(ctx context.Context, db *sql.DB, r *qualityMetricRead) {
+	defer func() {
+		r.cancel()
 		m.mu.Lock()
-		if len(m.entries) >= 64 || m.entries == nil {
-			m.entries = make(map[string]qualityMetricsEntry)
-		}
-		m.entries[k] = value
+		m.detach(r)
+		m.active--
+		close(r.done)
 		m.mu.Unlock()
-		return value, nil
-	})
+	}()
 	select {
+	case m.slots <- struct{}{}:
+		defer func() { <-m.slots }()
+	case <-time.After(250 * time.Millisecond):
+		return
 	case <-ctx.Done():
-		return qualityMetricsEntry{}, ctx.Err()
-	case result := <-ready:
-		if result.Err != nil {
-			return qualityMetricsEntry{}, result.Err
+		return
+	}
+
+	// Small sequential groups isolate failures without a query per account.
+	// A single deadline covers all groups, including time waiting for a slot.
+	for ids := range slices.Chunk(r.ids, qualityMetricChunk) {
+		at := time.Now().UTC()
+		var data map[int64]AccountQualityMetrics
+		err := ctx.Err()
+		if err == nil {
+			data, err = queryAccountQualityMetrics(ctx, db, ids, at, accountQualityUsageLimit, accountQualityOpsLimit)
 		}
-		entry, ok := result.Val.(qualityMetricsEntry)
-		if !ok {
-			return qualityMetricsEntry{}, errors.New("account quality: invalid metrics snapshot")
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return
 		}
-		return entry, nil
+		m.mu.Lock()
+		for _, id := range ids {
+			if m.pending[id] != r {
+				continue
+			}
+			entry := m.entries[id]
+			switch v, ok := data[id]; {
+			case err != nil:
+				entry.status = qualityMetricFailure(err)
+				entry.nextRead = time.Now().Add(3 * time.Second)
+			case !ok:
+				entry.status = "limit"
+				entry.nextRead = at.Add(qualityMetricFresh)
+			default:
+				entry = qualityMetricsEntry{snapshot: &qualityMetricSnapshot{AccountQualityMetrics: v, AsOf: at},
+					status: "ok", nextRead: at.Add(qualityMetricFresh)}
+			}
+			m.entries[id] = entry
+			delete(m.pending, id)
+		}
+		m.trim()
+		m.mu.Unlock()
+	}
+}
+
+func qualityMetricFailure(err error) string {
+	var pg *pq.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &pg) && (pg.Code == "57014" || pg.Code == "55P03")) {
+		return "timeout"
+	}
+	return "error"
+}
+
+// Evict the oldest quarter under pressure, not every page on a cache miss.
+func (m *qualityMetricCache) trim() {
+	if len(m.entries) <= qualityMetricCacheSize {
+		return
+	}
+	ids := make([]int64, 0, len(m.entries))
+	for id := range m.entries {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(i, j int64) int { return m.entries[i].nextRead.Compare(m.entries[j].nextRead) })
+	for _, id := range ids[:len(ids)-qualityMetricCacheSize*3/4] {
+		delete(m.entries, id)
 	}
 }
 
 // The account list reads only status and timing summaries. In particular,
 // never include the question, expected answer, output or provider credentials.
 func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeMetrics bool) (*AccountQualityBatch, error) {
-	if len(ids) < 1 || len(ids) > 100 {
+	if len(ids) < 1 || len(ids) > accountQualityPageLimit {
 		return nil, errProbeInvalid
 	}
 	for _, id := range ids {
@@ -116,7 +244,13 @@ func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeM
 			return nil, errProbeInvalid
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id,
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	excluded, err := ReadAccountQualityExclusions(probeCtx, s.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(probeCtx, `SELECT a.id,
       COALESCE(p.enabled,false),COALESCE(p.paused_reason,''),p.next_run_at,
       COALESCE(p.guard_enabled,false),COALESCE(p.isolated,false),COALESCE(p.wrong_streak,0),COALESCE(p.correct_streak,0),
       r.status,r.started_at,r.model,r.first_token_ms,r.duration_ms,r.reviewed_at IS NOT NULL
@@ -146,7 +280,10 @@ func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeM
 		}
 		if result.Rows[id] == nil {
 			row.Recent = make([]probePoint, 0, 5)
-			visible = append(visible, id)
+			row.AccountQualityExclusion = excluded[id]
+			if !row.MetricsHidden {
+				visible = append(visible, id)
+			}
 			result.Rows[id] = &row
 		}
 		if status != nil && started != nil && model != nil {
@@ -160,17 +297,37 @@ func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeM
 	if !includeMetrics || len(visible) == 0 {
 		return result, nil
 	}
-	sort.Slice(visible, func(i, j int) bool { return visible[i] < visible[j] })
 	values, err := s.metricCache.get(ctx, s.db, visible)
 	if err != nil {
-		result.MetricsUnavailable = true
-		return result, nil
+		return nil, err
 	}
-	result.AsOf = values.at
-	for id, m := range values.rows {
-		if row := result.Rows[id]; row != nil {
-			row.Metrics = &m
+	result.applyMetrics(values, time.Now().UTC())
+	return result, nil
+}
+
+func (b *AccountQualityBatch) applyMetrics(values map[int64]qualityMetricsEntry, now time.Time) {
+	b.AsOf = now
+	for id, row := range b.Rows {
+		if row.MetricsHidden {
+			continue
+		}
+		entry := values[id]
+		if entry.status == "" {
+			entry.status = "error"
+		}
+		row.MetricsStatus = entry.status
+		if entry.status != "ok" {
+			b.MetricsUnavailable = true
+		}
+		// Neither retries nor repeated failures renew the measurement time.
+		if entry.snapshot == nil || now.Sub(entry.snapshot.AsOf) >= qualityMetricMaxAge {
+			continue
+		}
+		reading := *entry.snapshot
+		reading.Stale = entry.status != "ok"
+		row.Metrics = &reading
+		if reading.AsOf.Before(b.AsOf) {
+			b.AsOf = reading.AsOf
 		}
 	}
-	return result, nil
 }

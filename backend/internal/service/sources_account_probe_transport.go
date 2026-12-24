@@ -22,10 +22,14 @@ type AccountProbeObservation struct {
 	FirstTokenMS *int64
 	DurationMS   int64
 	ErrorCode    string
+	// A fixed diagnostic code, never provider-controlled text or IDs.
+	detail string
 }
 
 const (
-	probeTransportTimeout = time.Minute
+	// Leave time for final persistence before stale-claim recovery at two
+	// minutes. Some valid reasoning responses take longer than a minute.
+	probeTransportTimeout = 90 * time.Second
 	probeMaxStreamBytes   = 1 << 20
 	probeMaxOutputRunes   = 2048
 	probeMaxTokens        = 2048
@@ -55,7 +59,13 @@ func probePlainText(text string) bool {
 // refresh usage, rate-limit the account, log supplier errors or retry.
 func (s *AccountTestService) ObserveOpenAIAccount(ctx context.Context, account *Account, model, prompt string) (obs AccountProbeObservation) {
 	started := time.Now()
-	defer func() { obs.DurationMS = time.Since(started).Milliseconds() }()
+	sent := false
+	defer func() {
+		obs.DurationMS = time.Since(started).Milliseconds()
+		if !sent && (obs.ErrorCode == "canceled" || obs.ErrorCode == "timeout" || obs.ErrorCode == "transport_error") {
+			obs.detail = "not_sent"
+		}
+	}()
 
 	if account == nil || !account.IsOpenAI() || account.IsSyntheticUITest() || (account.Status != "" && !account.IsActive()) ||
 		(!account.IsOpenAIOAuthLike() && !account.IsOpenAIApiKey()) {
@@ -129,9 +139,19 @@ func (s *AccountTestService) ObserveOpenAIAccount(ctx context.Context, account *
 	if getHeaderRaw(req.Header, "accept") == "" {
 		req.Header.Set("Accept", "text/event-stream")
 	}
+	if err := ctx.Err(); err != nil {
+		obs.ErrorCode = probeTransportError(ctx, err, "canceled")
+		return
+	}
+	sent = true
 	resp, err := s.doOpenAIAccountTestUpstream(req, resolveAccountProxyURL(account), account, true)
 	if resp != nil && resp.Body != nil {
 		defer func() { _ = resp.Body.Close() }()
+	}
+	// A known HTTP refusal wins over a concurrent caller cancellation.
+	if resp != nil && resp.StatusCode >= 400 && resp.StatusCode <= 599 {
+		obs.ErrorCode = "upstream_" + strconv.Itoa(resp.StatusCode)
+		return
 	}
 	if err != nil || resp == nil || ctx.Err() != nil {
 		obs.ErrorCode = probeTransportError(ctx, err, "transport_error")
@@ -174,11 +194,13 @@ func (obs *AccountProbeObservation) readProbeResponse(ctx context.Context, start
 	mediaType, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
 	if resp.Body == nil || (mediaType != "" && !strings.EqualFold(strings.TrimSpace(mediaType), "text/event-stream")) {
 		obs.ErrorCode = "invalid_response"
+		obs.detail = "unexpected_content_type"
 		return
 	}
 	stream := probeTextStream{started: started, chat: target.chat}
 	obs.ErrorCode = stream.read(ctx, resp.Body)
 	obs.FirstTokenMS = stream.first
+	obs.detail = stream.detail
 	if obs.ErrorCode != "" {
 		return
 	}

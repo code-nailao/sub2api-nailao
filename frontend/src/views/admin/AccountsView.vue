@@ -12,6 +12,7 @@
       <template #table>
         <AccountBulkActionsBar
           :selected-ids="selectedIds"
+          :probe-eligible="bulk.probeEligible.value"
           :total-results="pagination.total"
           :selecting-all="bulk.selectingAllResults.value"
           :all-results-selected="bulk.allResultsSelected.value"
@@ -19,7 +20,7 @@
           @reset-status="bulk.handleBulkResetStatus"
           @refresh-token="bulk.handleBulkRefreshToken"
           @probe-upstream-billing="bulk.handleBulkProbeUpstreamBilling"
-          @probe-plans="dialogs.open({ kind: 'probeBatch', ids: [...selectedIds] })"
+          @probe-plans="bulk.openProbeBatch"
           @edit-selected="bulk.openBulkEditSelected"
           @edit-filtered="bulk.openBulkEditFiltered"
           @clear="bulk.clearSelection"

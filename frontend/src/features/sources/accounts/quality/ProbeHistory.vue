@@ -4,16 +4,18 @@ import Icon from '@/components/icons/Icon.vue'
 import { cancelDisclosure, collapseHeight, disposeDisclosure, expandHeight } from '@/features/sources/key-settings/disclosureMotion'
 import { formatDateTime } from '@/utils/format'
 import type { ProbeRun } from './api'
+import { probeDiagnostic } from './probeDiagnostics'
 import { useProbeText } from './probeMessages'
 
 const props = defineProps<{
   runs: ProbeRun[]
   reviewId?: number
-  reviewSent?: number
+  canReview?: boolean
+  reviewing?: boolean
   disabled: boolean
   loading: boolean
 }>()
-const emit = defineEmits<{ refresh: []; review: [] }>()
+const emit = defineEmits<{ refresh: []; review: [runId: number] }>()
 const { tr, locale } = useProbeText()
 const uid = useId()
 const vDisposeDisclosure = { beforeUnmount: disposeDisclosure }
@@ -53,12 +55,17 @@ function ms(value: number | null) {
             <span class="size-1.5 shrink-0 rounded-full bg-current"></span>{{ tr('status.' + row.status) }}
           </span>
           <time :datetime="row.started_at" class="tabular-nums text-muted">{{ formatDateTime(row.started_at, undefined, locale) }}</time>
-          <span class="truncate font-medium text-highlighted">{{ row.question.title }}</span>
+          <span class="min-w-0">
+            <span class="block truncate font-medium text-highlighted">{{ row.question.title }}</span>
+            <span v-if="row.error_code" class="block truncate text-xs text-muted">
+              {{ probeDiagnostic(row.error_code, locale).text }}
+            </span>
+          </span>
           <span class="flex min-w-0 items-center gap-2 text-xs text-muted">
             <span v-if="row.guard_action === 'isolated' || row.guard_action === 'restored'" :class="row.guard_action === 'isolated' ? 'text-warning' : 'text-success'">
               {{ tr(row.guard_action) }}
             </span>
-            <span v-else-if="row.id === reviewId" class="text-warning">{{ tr('review') }}</span>
+            <span v-else-if="row.id === reviewId" class="text-warning">{{ tr('pendingReview') }}</span>
             <span v-else-if="row.reviewed_at">{{ tr('reviewed') }}</span>
             <span v-else>{{ tr(row.source) }}</span>
             <span class="truncate tabular-nums">TTFT {{ ms(row.first_token_ms) }}</span>
@@ -74,8 +81,9 @@ function ms(value: number | null) {
           <div v-show="expanded === row.id" :id="uid + '-run-' + row.id" v-dispose-disclosure :inert="expanded !== row.id || undefined">
             <div class="space-y-3 p-3 [overflow-wrap:anywhere] sm:p-4">
               <div v-if="row.id === reviewId" class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-warning">{{ tr('status.unknown') }} · {{ tr(row.source) }}</span>
-                <button type="button" class="btn btn-secondary btn-sm" :disabled="disabled || reviewSent === row.id" @click="emit('review')">
+                <p :id="uid + '-review-' + row.id" class="min-w-40 flex-1 text-xs leading-5 text-muted">{{ tr('reviewMessage') }}</p>
+                <button type="button" class="btn btn-secondary btn-sm ml-auto" :disabled="disabled || !canReview || expanded !== row.id"
+                  :aria-busy="reviewing" :aria-describedby="uid + '-review-' + row.id" @click="emit('review', row.id)">
                   {{ tr('review') }}
                 </button>
               </div>
@@ -97,14 +105,20 @@ function ms(value: number | null) {
               <dl class="grid gap-3 sm:grid-cols-2">
                 <div>
                   <dt class="mb-1 text-xs text-muted">{{ tr('output') }}</dt>
-                  <dd class="whitespace-pre-wrap">{{ row.output || (row.status === 'running' ? '—' : tr('noOutput')) }}</dd>
-                  <dd v-if="row.error_code" class="text-xs text-error">{{ row.error_code }}</dd>
+                  <dd class="whitespace-pre-wrap">{{ row.output || (row.status === 'running' ? '—' : tr(row.error_code ? 'notGraded' : 'noOutput')) }}</dd>
                 </div>
                 <div>
                   <dt class="mb-1 text-xs text-muted">{{ tr('answer') }}</dt>
                   <dd class="whitespace-pre-wrap">{{ row.question.answer }}</dd>
                 </div>
               </dl>
+              <div v-if="row.error_code" class="space-y-1 border-t border-default pt-3 text-xs leading-5 text-muted">
+                <div class="flex flex-wrap items-baseline gap-x-2">
+                  <span class="font-medium text-highlighted">{{ probeDiagnostic(row.error_code, locale).text }}</span>
+                  <code class="select-all">{{ probeDiagnostic(row.error_code, locale).code }}</code>
+                </div>
+                <p>{{ tr(row.status === 'unknown' ? 'uncertainHint' : 'failedHint') }}</p>
+              </div>
               <p v-if="row.reviewed_at" class="text-xs text-muted">
                 {{ tr('reviewed') }} · <time :datetime="row.reviewed_at">{{ formatDateTime(row.reviewed_at, undefined, locale) }}</time>
               </p>

@@ -80,7 +80,7 @@ const makeAccounts = (count: number) => Array.from({ length: count }, (_, index)
 }))
 
 const AccountBulkActionsBarStub = {
-  props: ['selectedIds', 'totalResults', 'selectingAll', 'allResultsSelected'],
+  props: ['selectedIds', 'probeEligible', 'totalResults', 'selectingAll', 'allResultsSelected'],
   emits: ['select-all-results', 'select-page', 'clear', 'refresh-token'],
   template: `
     <div>
@@ -192,6 +192,25 @@ describe('admin AccountsView select all filtered results', () => {
       await flushPromises()
       expect(batchRefresh).toHaveBeenLastCalledWith(expectedIds)
     }
+    wrapper.unmount()
+  })
+
+  it.each(['openai', 'anthropic', ''] as const)('checks every selected platform, including off-page %s', async platform => {
+    const all = makeAccounts(21).map((item, i) => ({ ...item, platform: i === 20 ? platform : 'openai' }))
+    listAccounts.mockImplementation(async (_page: number, size: number) => ({
+      items: size === 1000 ? all : all.slice(0, 20), total: 21, page: 1, page_size: size, pages: size === 1000 ? 1 : 2
+    }))
+    const wrapper = mountView()
+    await flushPromises()
+    const eligible = () => wrapper.getComponent(AccountBulkActionsBarStub).props('probeEligible')
+    expect(eligible()).toBe(false)
+    await wrapper.get('[data-test="select-page"]').trigger('click')
+    expect(eligible()).toBe(true)
+    await wrapper.get('[data-test="select-all-results"]').trigger('click')
+    await flushPromises()
+    expect(eligible()).toBe(platform === 'openai')
+    await wrapper.get('[data-test="clear"]').trigger('click')
+    expect(eligible()).toBe(false)
     wrapper.unmount()
   })
 

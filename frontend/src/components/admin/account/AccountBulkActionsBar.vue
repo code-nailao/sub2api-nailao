@@ -6,11 +6,12 @@
   >
     <span
       role="status"
-      class="tabular-nums text-primary-900 dark:text-primary-100"
-      :class="{ 'text-sm': !narrow, 'sr-only': narrow && !count && canSelectAll }"
+      class="shrink-0 tabular-nums text-primary-900 dark:text-primary-100"
+      :class="{ 'text-sm': !narrow, 'sr-only': compactCount || (narrow && !count && canSelectAll) }"
     >
       {{ summary }}
     </span>
+    <span v-if="compactCount" aria-hidden="true" :title="summary" class="tabular-nums">{{ count }}</span>
     <button
       v-if="count"
       type="button"
@@ -39,9 +40,22 @@
       type="button"
       class="btn btn-primary btn-sm ml-auto"
       :class="{ 'px-1.5': narrow }"
+      :aria-label="t('admin.accounts.bulkActions.editSelected')"
+      :title="t('admin.accounts.bulkActions.editSelected')"
       @click="$emit('edit-selected')"
     >
-      {{ t('admin.accounts.bulkActions.editSelected') }}
+      <Icon v-if="compactEdit" name="edit" size="sm" aria-hidden="true" />
+      <template v-else>{{ t('admin.accounts.bulkActions.editSelected') }}</template>
+    </button>
+    <button
+      v-if="count && probeEligible"
+      type="button"
+      class="btn btn-secondary btn-sm"
+      :class="{ 'px-1.5': narrow }"
+      :disabled="selectingAll"
+      @click="$emit('probe-plans')"
+    >
+      {{ t('admin.accounts.quality.batch') }}
     </button>
     <button
       v-if="!collapsed"
@@ -108,6 +122,7 @@ import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 
 const props = defineProps<{
   selectedIds: number[]
+  probeEligible: boolean
   totalResults: number
   selectingAll: boolean
   allResultsSelected: boolean
@@ -128,13 +143,15 @@ const emit = defineEmits([
   'probe-plans'
 ])
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const bar = ref<HTMLElement>()
 const { width } = useElementSize(bar, undefined, { box: 'border-box' })
 const count = computed(() => props.selectedIds.length)
 const canSelectAll = computed(() => !props.allResultsSelected && props.totalResults > count.value)
-const narrow = computed(() => width.value < 576)
-const collapsed = computed(() => count.value > 0 && width.value < 928)
+const narrow = computed(() => width.value < (count.value && locale.value === 'en' ? 768 : 576))
+const compactEdit = computed(() => width.value < (locale.value === 'en' ? 448 : 336))
+const compactCount = computed(() => count.value > 0 && width.value < (locale.value === 'en' ? 368 : 288))
+const collapsed = computed(() => count.value > 0 && width.value < (locale.value === 'en' ? 1024 : 928))
 const filteredLabel = computed(() => t('admin.accounts.bulkActions.editFiltered'))
 const summary = computed(() => {
   if (!count.value) return t('admin.accounts.bulkEdit.title')
@@ -143,7 +160,7 @@ const summary = computed(() => {
       ? t('admin.accounts.bulkActions.selectedAllShort', { count: count.value })
       : t('admin.accounts.bulkActions.selectedAll', { count: count.value })
   }
-  return narrow.value
+  return narrow.value || (locale.value === 'en' && !collapsed.value && width.value < 1152)
     ? t('admin.accounts.selectedCount', { count: count.value })
     : t('admin.accounts.bulkActions.selected', { count: count.value })
 })
@@ -178,7 +195,6 @@ const menuActions = computed<Action[]>(() => [
   { label: t('admin.accounts.bulkActions.resetStatus'), run: () => emit('reset-status'), divider: collapsed.value },
   { label: t('admin.accounts.bulkActions.refreshToken'), run: () => emit('refresh-token') },
   { label: t('admin.accounts.bulkActions.probeUpstreamBilling'), run: () => emit('probe-upstream-billing') },
-  { label: t('admin.accounts.quality.batch'), run: () => emit('probe-plans'), disabled: props.selectingAll },
   { label: t('admin.accounts.bulkActions.enableScheduling'), run: () => emit('toggle-schedulable', true) },
   { label: t('admin.accounts.bulkActions.disableScheduling'), run: () => emit('toggle-schedulable', false) },
   { label: t('admin.accounts.bulkActions.delete'), run: () => emit('delete'), danger: true },

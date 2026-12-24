@@ -125,6 +125,13 @@ func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []in
 	if err != nil {
 		return nil, err
 	}
+	// A hidden, unscheduled account cannot incur a new probe via a stale
+	// dialog. Existing receipts have already returned above, without a send.
+	if due == nil && (plan == nil || !plan.Enabled) {
+		if err = checkProbeEnrollment(ctx, tx, a.ID); err != nil {
+			return nil, err
+		}
+	}
 	source := "manual"
 	if due != nil {
 		if plan == nil || !plan.Enabled || plan.NextRunAt == nil || !plan.NextRunAt.Equal(due.Next) ||
@@ -193,23 +200,25 @@ func gradeProbe(r *ProbeRun, obs AccountProbeObservation) {
 	r.FirstTokenMS = obs.FirstTokenMS
 	r.DurationMS = &obs.DurationMS
 	r.ErrorCode = obs.ErrorCode
+	if obs.detail != "" {
+		r.ErrorCode = obs.detail
+	}
 	r.Status = "error"
-	switch obs.ErrorCode {
-	case "timeout", "canceled", "transport_error", "invalid_response", "incomplete", "response_too_large", "upstream_408":
+	// An explicit HTTP or protocol failure is a completed diagnostic, not
+	// evidence of a wrong answer. Never retry it; the next due draw is a
+	// separate request. Freeze only genuinely unconfirmed exchanges.
+	switch r.ErrorCode {
+	case "timeout", "canceled", "transport_error", "incomplete", "interrupted":
 		r.Status = "unknown"
 	case "":
-		r.Output = strings.TrimSpace(obs.Output)
+		r.Output = trimProbeAnswer(obs.Output)
 		switch {
 		case r.Output == "":
 			r.ErrorCode = "empty_output"
-		case r.Output == strings.TrimSpace(r.Question.Answer):
+		case r.Output == trimProbeAnswer(r.Question.Answer):
 			r.Status = "passed"
 		default:
 			r.Status = "incorrect"
-		}
-	default:
-		if strings.HasPrefix(obs.ErrorCode, "upstream_5") {
-			r.Status = "unknown"
 		}
 	}
 }

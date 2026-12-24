@@ -25,6 +25,32 @@ type probeTextStream struct {
 	runes      int
 	commentary bool
 	textDone   bool // a final visible text/item snapshot was received
+	// Only an initial, empty in-progress stream with a padding delta can
+	// precede the real response. This exception never follows actual output.
+	placeholder  bool
+	paddingDelta bool
+	restarted    bool
+	detail       string // allowlisted diagnostic only, never the raw event or error message
+}
+
+// Some text relays pad frames or answers with a BOM, zero-width space or
+// word joiner. Never remove interior characters or Unicode direction controls.
+func probePadding(r rune) bool {
+	return r == '\uFEFF' || r == '\u200B' || r == '\u2060'
+}
+
+func trimProbeAnswer(text string) string {
+	return strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || probePadding(r) })
+}
+
+func (s *probeTextStream) invalid(detail string) string {
+	s.detail = detail
+	return "invalid_response"
+}
+
+func (s *probeTextStream) truncated() string {
+	s.detail = "upstream_incomplete"
+	return "incomplete"
 }
 
 // Frame boundaries matter: EOF is not a blank line and a complete terminal
@@ -45,27 +71,38 @@ func (s *probeTextStream) read(ctx context.Context, body io.Reader) string {
 			}
 			return probeTransportError(ctx, err, "transport_error")
 		}
-		if bytesRead == len(line) {
-			line = strings.TrimPrefix(line, "\uFEFF")
-		}
 		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		// Only a physical blank line dispatches an event. Never synthesize
+		// a boundary by trimming an otherwise non-empty line.
+		if line != "" {
+			line = strings.TrimLeftFunc(line, probePadding)
+			if line == "" {
+				if parser.eventType == "" && len(parser.dataLines) == 0 {
+					continue
+				}
+				return s.invalid("invalid_sse")
+			}
+		}
 		if !utf8.ValidString(line) || strings.ContainsRune(line, '\r') ||
 			(parser.eventType != "" && strings.HasPrefix(line, "event:")) {
-			return "invalid_response"
+			return s.invalid("invalid_sse")
 		}
 		if line == "" {
 			switch parser.eventType {
 			case "error", "response.failed":
+				if parser.eventType == "response.failed" {
+					s.detail = "response_failed"
+				}
 				return "upstream_error"
 			case "response.incomplete":
-				return "incomplete"
+				return s.truncated()
 			}
 			if parser.eventType != "" && len(parser.dataLines) == 0 {
-				return "invalid_response"
+				return s.invalid("invalid_sse")
 			}
 		} else if line[0] != ':' && !strings.HasPrefix(line, "data:") && !strings.HasPrefix(line, "event:") &&
 			!strings.HasPrefix(line, "id:") && !strings.HasPrefix(line, "retry:") {
-			return "invalid_response"
+			return s.invalid("invalid_sse")
 		}
 		frame, ok := parser.AddLine(line)
 		if !ok {
@@ -79,7 +116,8 @@ func (s *probeTextStream) read(ctx context.Context, body io.Reader) string {
 }
 
 func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
-	if strings.TrimSpace(frame.Data) == "[DONE]" {
+	frame.Data = strings.TrimFunc(frame.Data, func(r rune) bool { return probePadding(r) || r == ' ' || r == '\t' || r == '\n' || r == '\r' })
+	if frame.Data == "[DONE]" {
 		if !s.chat || !s.stopped || (frame.EventType != "" && frame.EventType != "message") {
 			return false, "incomplete"
 		}
@@ -87,10 +125,10 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 	}
 	raw := []byte(frame.Data)
 	if !json.Valid(raw) {
-		return false, "invalid_response"
+		return false, s.invalid("invalid_event_json")
 	}
 	if _, duplicate := requestmodel.ConflictingField("", raw); duplicate {
-		return false, "invalid_response"
+		return false, s.invalid("conflicting_fields")
 	}
 	v := gjson.Parse(frame.Data)
 	kind := v.Get("type").Str
@@ -98,26 +136,86 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 		kind = frame.EventType
 	}
 	if !v.IsObject() || (frame.EventType != "" && frame.EventType != "message" && frame.EventType != kind) {
-		return false, "invalid_response"
+		return false, s.invalid("event_type_conflict")
 	}
-	if kind == "error" || kind == "response.failed" || v.Get("status").Str == "failed" || v.Get("error").Type != gjson.Null ||
-		v.Get("response.error").Type != gjson.Null || v.Get("response.status").Str == "failed" {
+	if kind == "response.failed" || kind == "response.cancelled" || kind == "response.canceled" {
+		s.detail = "response_failed"
 		return false, "upstream_error"
 	}
-	if kind == "response.incomplete" || v.Get("status").Str == "incomplete" || v.Get("response.incomplete_details").Type != gjson.Null ||
-		v.Get("response.status").Str == "incomplete" {
-		return false, "incomplete"
+	if kind == "error" || v.Get("error").Type != gjson.Null || v.Get("response.error").Type != gjson.Null || v.Get("item.error").Type != gjson.Null {
+		return false, "upstream_error"
+	}
+	for _, path := range []string{"status", "response.status", "item.status"} {
+		switch v.Get(path).Str {
+		case "failed", "cancelled", "canceled":
+			s.detail = "response_failed"
+			return false, "upstream_error"
+		case "incomplete":
+			return false, s.truncated()
+		}
+	}
+	if kind == "response.incomplete" || v.Get("response.incomplete_details").Type != gjson.Null || v.Get("incomplete_details").Type != gjson.Null {
+		return false, s.truncated()
+	}
+	if kind == "response.done" || kind == "response.completed" || kind == "response.output_item.done" {
+		for _, path := range []string{"status", "response.status", "item.status"} {
+			if value := v.Get(path); value.Exists() && value.Str != "completed" {
+				return false, s.invalid("terminal_status_conflict")
+			}
+		}
 	}
 	if s.chat {
 		if !s.acceptID(v.Get("id")) {
-			return false, "invalid_response"
+			return false, s.invalid("response_id_conflict")
 		}
 		return false, s.consumeChat(v)
 	}
-	if !s.acceptID(v.Get("response.id")) || !s.acceptID(v.Get("response_id")) {
-		return false, "invalid_response"
+	if !s.acceptResponseIdentity(kind, v) {
+		return false, s.invalid("response_id_conflict")
 	}
 	return s.consumeResponses(kind, v)
+}
+
+// A few relays send a synthetic in-progress message and a blank delta while
+// waiting for the model. Allow one fresh created event after precisely that
+// prelude, not an arbitrary ID switch or an extra output segment.
+func (s *probeTextStream) acceptResponseIdentity(kind string, v gjson.Result) bool {
+	id := v.Get("response.id")
+	if kind == "response.created" && id.Type == gjson.String && id.Str != "" {
+		empty := v.Get("response.status").Str == "in_progress" && v.Get("response.output").IsArray() &&
+			v.Get("response.output.#").Int() == 0 && v.Get("response.output_text").Type == gjson.Null &&
+			!s.textDone && s.first == nil && !s.commentary
+		if s.id != "" && id.Str != s.id && !s.restarted && s.placeholder && s.paddingDelta && empty &&
+			s.text.Len() > 0 && trimProbeAnswer(s.text.String()) == "" {
+			s.id = ""
+			s.text.Reset()
+			s.restarted = true
+		}
+		s.placeholder = !s.restarted && empty && s.id == ""
+		s.paddingDelta = false
+	} else if s.placeholder {
+		switch kind {
+		case "response.in_progress":
+			if v.Get("response.output.#").Int() > 0 || v.Get("response.output_text").Type != gjson.Null {
+				s.placeholder = false
+			}
+		case "response.output_item.added":
+			s.placeholder = v.Get("item.type").Str == "message" && v.Get("item.role").Str == "assistant" &&
+				v.Get("item.status").Str == "in_progress" && v.Get("item.content").IsArray() && v.Get("item.content.#").Int() == 0 &&
+				v.Get("item.phase").Str != "commentary"
+		case "response.content_part.added":
+			s.placeholder = v.Get("part.type").Str == "output_text" && v.Get("part.text").Type == gjson.String && trimProbeAnswer(v.Get("part.text").Str) == ""
+		case "response.output_text.delta":
+			fragment := v.Get("delta")
+			s.placeholder = fragment.Type == gjson.String && trimProbeAnswer(fragment.Str) == "" && v.Get("phase").Str != "commentary"
+			s.paddingDelta = s.paddingDelta || fragment.Str != ""
+		case "ping", "keepalive", "responsesapi.websocket_timing", "response.audio.done":
+			// Identity and marker payloads are checked below and by consumeResponses.
+		default:
+			s.placeholder = false
+		}
+	}
+	return s.acceptID(id) && s.acceptID(v.Get("response_id"))
 }
 
 func (s *probeTextStream) acceptID(value gjson.Result) bool {
@@ -134,18 +232,22 @@ func (s *probeTextStream) acceptID(value gjson.Result) bool {
 // A done event or terminal snapshot may repeat the full answer. A conflict is
 // not a second text fragment and neither version is safe to grade.
 func (s *probeTextStream) add(text string, snapshot bool) string {
-	if !s.chat && !snapshot && s.textDone && text != "" {
+	if !s.chat && !snapshot && s.textDone && trimProbeAnswer(text) != "" {
 		// Don't append a second item or a late delta to a complete answer.
-		return "invalid_response"
+		return s.invalid("output_conflict")
 	}
-	if snapshot && text != "" {
+	if snapshot {
+		// Padding-only deltas can precede a full answer; a done snapshot,
+		// even blank, is authoritative and can never be replaced by text.
+		current := trimProbeAnswer(s.text.String())
+		alreadyDone := s.textDone
 		s.textDone = true
-	}
-	if snapshot && s.text.Len() != 0 {
-		if s.text.String() != text {
-			return "invalid_response"
+		if alreadyDone || current != "" {
+			if current != trimProbeAnswer(text) {
+				return s.invalid("output_conflict")
+			}
+			return ""
 		}
-		return ""
 	}
 	s.runes += utf8.RuneCountInString(text)
 	if s.runes > probeMaxOutputRunes {
@@ -170,7 +272,7 @@ func probeHasVisibleText(text string) bool {
 // leave malformed or nested tags for the fail-closed output check.
 func (s *probeTextStream) visibleText(final bool) (string, bool) {
 	text := s.text.String()
-	start := strings.TrimLeftFunc(text, unicode.IsSpace)
+	start := strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || probePadding(r) })
 	if s.chat && strings.HasPrefix(start, "<") {
 		for _, tag := range []string{"think", "thinking", "reasoning", "analysis"} {
 			open := "<" + tag + ">"
@@ -231,7 +333,7 @@ func (s *probeTextStream) consumeChat(v gjson.Result) string {
 	}
 	if reason := choice.Get("finish_reason"); reason.Type != gjson.Null {
 		if reason.Str != "stop" {
-			return "incomplete"
+			return s.truncated()
 		}
 		s.stopped = true
 	}
@@ -258,6 +360,19 @@ func (s *probeTextStream) consumeResponses(kind string, v gjson.Result) (bool, s
 	}
 	switch kind {
 	case "response.output_text.annotation.added", "ping":
+		return false, ""
+	case "response.audio.done", "responsesapi.websocket_timing":
+		// Some text-only relays emit a marker before the first output or
+		// send websocket timing before completion. Neither is an answer or
+		// a terminal. Do not silently ignore real audio or tool payloads.
+		if !probeAssistantText(v) {
+			return false, s.invalid("unexpected_payload")
+		}
+		for _, key := range []string{"data", "delta", "audio_delta", "transcript", "output", "output_text", "content", "text", "item", "part", "response", "tool_call", "arguments"} {
+			if v.Get(key).Type != gjson.Null {
+				return false, s.invalid("unexpected_payload")
+			}
+		}
 		return false, ""
 	case "response.output_item.added", "response.output_item.done":
 		item := v.Get("item")
@@ -315,7 +430,7 @@ func (s *probeTextStream) consumeResponses(kind string, v gjson.Result) (bool, s
 		return true, s.completeResponses(v.Get("response"))
 	default:
 		if !strings.HasPrefix(kind, "response.reasoning") {
-			return false, "invalid_response"
+			return false, s.invalid("unsupported_event")
 		}
 	}
 	return false, ""
@@ -357,8 +472,8 @@ func (s *probeTextStream) completeResponses(response gjson.Result) string {
 		// Never grade a delta alone against an explicitly empty snapshot.
 		if output.Get("#").Int() == 0 && s.textDone {
 			if summary := response.Get("output_text"); summary.Exists() &&
-				(summary.Type != gjson.String || summary.Str != s.text.String()) {
-				return "invalid_response"
+				(summary.Type != gjson.String || trimProbeAnswer(summary.Str) != trimProbeAnswer(s.text.String())) {
+				return s.invalid("output_conflict")
 			}
 			return ""
 		}
@@ -376,8 +491,8 @@ func (s *probeTextStream) completeResponses(response gjson.Result) string {
 		if code := s.add(text.String(), true); code != "" {
 			return code
 		}
-		if summary := response.Get("output_text"); summary.Exists() && (summary.Type != gjson.String || summary.Str != text.String()) {
-			return "invalid_response"
+		if summary := response.Get("output_text"); summary.Exists() && (summary.Type != gjson.String || trimProbeAnswer(summary.Str) != trimProbeAnswer(text.String())) {
+			return s.invalid("output_conflict")
 		}
 		return ""
 	}

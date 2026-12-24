@@ -28,12 +28,17 @@ export function bankInput({ name, category, version, revision, questions }: Bank
   }
 }
 
+function trimAnswer(value: string) {
+  // Match the server: ignore boundary padding, never join digits inside an answer.
+  return value.replace(/^[\s\u200B\u2060]+|[\s\u200B\u2060]+$/gu, '')
+}
+
 function trimQuestion({ code, title, prompt, answer }: ProbeQuestion) {
-  return { code: code.trim(), title: title.trim(), prompt: prompt.trim(), answer: answer.trim() }
+  return { code: code.trim(), title: title.trim(), prompt: prompt.trim(), answer: trimAnswer(answer) }
 }
 
 export function fieldIssue(field: Field, value: string): FieldIssue | undefined {
-  const text = value.trim()
+  const text = field === 'answer' ? trimAnswer(value) : value.trim()
   if (!text && field !== 'category') return 'required'
   // Avoid silently changing a pasted multi-line title in a single-line control.
   if (/[^\P{Cc}\t\r\n]|\p{Cs}|\p{Bidi_Control}/u.test(text) ||

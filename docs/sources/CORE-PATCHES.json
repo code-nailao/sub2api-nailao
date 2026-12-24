@@ -2651,8 +2651,8 @@
         "monitor_v1_ordering",
         "sources_support"
       ],
-      "sha256": "de17dfccc78bf46de99aca97ee05352e282cec2d7d783dc097c48003a60d9518",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list. Registers the account quality, bank and schedule endpoints under existing admin authentication."
+      "sha256": "ae5be8502cb3a8e7e6139bb3b31e0e3e957cbace7d80250569466784614b5119",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list. Registers the account quality, bank and schedule endpoints under existing admin authentication. Registers authenticated group visibility endpoints for probe and metric settings."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -6854,8 +6854,8 @@
         "upstream_0231_account_ui",
         "upstream_030_compatibility"
       ],
-      "sha256": "b6a6143314ee3c247c05f1466bab39d907f8460e558a856d304a52d55762ae04",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English. Provides English account metric definitions, probe results, routing labels and action names."
+      "sha256": "1bd207e4472421f8088c2a8cfeffd3786366cb6658ea1ee6a20ed5ad309f1f99",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English. Provides English account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
@@ -7053,8 +7053,8 @@
         "upstream_0231_account_ui",
         "upstream_030_compatibility"
       ],
-      "sha256": "12545308f330f8f543459566e25f57d2c1236e683b3ebfb2d28f5c455045bcd0",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese. Provides Chinese account metric definitions, probe results, routing labels and action names."
+      "sha256": "896dd7e00686a5d91dc6c342c9ebce75aa88b157975542540dac62611633d001",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese. Provides Chinese account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -7496,8 +7496,8 @@
         "admin_list_toolbar",
         "sources_ui_v2"
       ],
-      "sha256": "1d4ffa7b79e884ec9def6e8fb3fc7173985656df2fc01cfd5e13a513cb781f69",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff. Keeps the auto-refresh panel within the viewport and supports keyboard dismissal and visible checks in both account toolbar menus. Compose the Sources account manager and preserve page width while account dialogs lock scrolling. Opens bulk probe configuration with a copy of the selected account IDs."
+      "sha256": "de9247da5bb93d46589ccec1380791a93ce0b9b5a162af3689cce272366e20f8",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff. Keeps the auto-refresh panel within the viewport and supports keyboard dismissal and visible checks in both account toolbar menus. Compose the Sources account manager and preserve page width while account dialogs lock scrolling. Opens bulk probe configuration with a copy of the selected account IDs. Gates selected-account probe configuration on an exclusively OpenAI selection."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -10840,8 +10840,8 @@
         "admin_list_toolbar",
         "sources_ui_v2"
       ],
-      "sha256": "7568751561b38016651a544176b228e9b72941203bd5c2fc03d0b81968384d7f",
-      "reason": "Keeps account selection controls on one line and labels selected and filtered updates separately. Moves secondary actions into a keyboard-accessible menu without changing event payloads. Keep bulk controls at a stable height and report menu visibility to pause background updates. Offers probe plans for an explicit selection after account selection completes."
+      "sha256": "f7b6ddf90f9d82e5e87b6842f534d129352891c487b2c9b4628b2c1924597fda",
+      "reason": "Keeps account selection controls on one line and labels selected and filtered updates separately. Moves secondary actions into a keyboard-accessible menu without changing event payloads. Keep bulk controls at a stable height and report menu visibility to pause background updates. Offers probe plans for an explicit selection after account selection completes. Exposes the bulk probe action only for an explicitly eligible selection and preserves other compact actions."
     },
     {
       "path": "frontend/src/components/admin/account/__tests__/AccountBulkActionsBar.spec.ts",
@@ -10849,8 +10849,8 @@
         "account_quality_probes",
         "admin_list_toolbar"
       ],
-      "sha256": "0045a432fdce9bcd1a5c5f878798f4466e8b69725e930c0fa68a316c538b8bd7",
-      "reason": "Exercises selection, filtered editing, all original secondary action events, disabled entries and keyboard focus on wide and narrow toolbars. Checks that the bulk probe menu emits the dedicated plan event."
+      "sha256": "5927224c3ae77b305a55837292590cc071403ca16c06a4323613e9f2b062238e",
+      "reason": "Exercises selection, filtered editing, all original secondary action events, disabled entries and keyboard focus on wide and narrow toolbars. Tests platform-specific action visibility, keyboard access, selection state and narrow layouts."
     },
     {
       "path": "frontend/src/components/layout/TablePageLayout.vue",
@@ -12163,8 +12163,8 @@
         "sources_ui_v2",
         "upstream_0231_quota"
       ],
-      "sha256": "dac54ffffaab53a0ec328c78d805c59404eaa12e4f7fc9187572a07671c6e8b9",
-      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Displays compact probe history, passive metrics and routing hold or manual-stop information on account rows."
+      "sha256": "110dce0af3eedf450b78060f60fce2173f3041ad86e0345399a60e8efabbe877",
+      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Displays compact probe history, passive metrics and routing hold or manual-stop information on account rows. Suppresses excluded metrics and unused badges while retaining active, paused and isolated management controls."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListToolbar.vue",
@@ -12172,8 +12172,8 @@
         "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "215267e643787ac42b94a9a2d8cad53810caaf3777f58aff6d0c342e65e7af4c",
-      "reason": "Coordinate filter events, refresh controls, column visibility and viewport-aware account tools. Provides shortcuts to the same global probe settings and question library from account management."
+      "sha256": "14de36c91c7a36fc8e9b525dd65d678f44e301c784c07958439f43168fb1610f",
+      "reason": "Coordinate filter events, refresh controls, column visibility and viewport-aware account tools. Provides shortcuts to the same global probe settings and question library from account management. Adds the administrator group exclusion editor and reloads quality rows after saving."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountPlatformCell.vue",
@@ -12210,10 +12210,11 @@
     {
       "path": "frontend/src/features/sources/accounts/useAccountBulkActions.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "account_quality_probes"
       ],
-      "sha256": "38132d0ca6ee2f24a58289907a467255f9143c14a4e58486c9f87dbdb77d2941",
-      "reason": "Snapshot bulk targets and remove only confirmed successes from the live cross-page selection, preserving new selections, deselections and unresolved items across reload failures."
+      "sha256": "5adf30813d231bada2304f0d9e0d77f45ee091734214ed83aa5340d099b57856",
+      "reason": "Snapshot bulk targets and remove only confirmed successes from the live cross-page selection, preserving new selections, deselections and unresolved items across reload failures. Tracks all selected platform types across pages before allowing the probe action."
     },
     {
       "path": "frontend/src/features/sources/accounts/useAccountColumns.ts",
@@ -16818,32 +16819,32 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "a83d30feb5a1e0d954309ee20e8b4f30dc1591b427e184efb4203c5c5c0677ee",
-      "reason": "Aggregates measured stream speed, cache, short and daily provider errors and late-output signals from attributable usage and error records."
+      "sha256": "7d79e8c4443b5d44306d7fc9590fb39c1dce378e7988e20813131b387cbd2521",
+      "reason": "Computes weighted end-to-end token throughput and independent cache, failure and burst samples with bounded indexed reads."
     },
     {
       "path": "backend/internal/service/sources_account_metrics_postgres_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "e4859e0b61a6ec67ab856f007eeac501c91e08997582c67fcfec99e6dcf4742f",
-      "reason": "Validates real SQL window boundaries, exclusions, deduplication, partial usage, burst thresholds and cancellation."
+      "sha256": "1057b72c1bd9fd0d794ab244b63cdd093ca91c6ea8c920cc3604f1621a738282",
+      "reason": "Exercises elapsed-time weighting, sample limits, stream exclusions and exact error correlation on isolated PostgreSQL."
     },
     {
       "path": "backend/internal/service/sources_account_metrics_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "9867daa5b9839f238a4014bad6d9b9545248ab02647c63cf2c8c35c542c96ccc",
-      "reason": "Checks missing samples, immutable ID normalization and failure semantics of the account metrics reader."
+      "sha256": "4900725c7d23e22bf4cc6dc7bce15c33574dcd78af70989b4ab68e49f4a1a52d",
+      "reason": "Checks quality input bounds, complete samples and safe percentage calculation."
     },
     {
       "path": "backend/internal/service/sources_account_probe_bulk.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "5fe3d3b6697df1fd6423c0bd510016bad8853f8d308b82bcfc8c5c094b61581a",
-      "reason": "Previews bounded cursor pages and applies reviewed changes atomically per page, preserving existing schedules and streaks."
+      "sha256": "f85d45fe50815b6187436ba69ebeffdec91b6bf450b963325080914e8a5d177f",
+      "reason": "Checks eligibility, group exclusions, concurrency and preview identity before atomic per-page schedule updates."
     },
     {
       "path": "backend/internal/service/sources_account_probe_defaults.go",
@@ -16858,8 +16859,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "cd2503fabcd5ab5673636267d07b8e604b773dd9c49a420fcde8eb271114fb5f",
-      "reason": "Serializes plan edits, reads consistent history, fences unresolved draws and records explicit review without replay."
+      "sha256": "350e631494aaf71cd3d1acba57c7f135aa1cc9cbe1c695c950747f898e79f7de",
+      "reason": "Protects account plan edits and unknown-result review, enforcing group enrollment settings on activation."
     },
     {
       "path": "backend/internal/service/sources_account_probe_pools.go",
@@ -16890,8 +16891,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "e3837feebf0f62eccdb064a44d2cb2b9ef6412f8179db554c501e51f5bcbb4d0",
-      "reason": "Reserves one draw before transport, compares the exact visible answer locally, applies streaks and freezes ambiguous results."
+      "sha256": "c6a6b42cb39a54ce151b27f1e3f14f49cc4a162654fc4a4f4d4e83eead6a89d1",
+      "reason": "Persists one draw per receipt and grades validated output; distinguishes explicit errors from unconfirmed delivery without replay."
     },
     {
       "path": "backend/internal/service/sources_account_probe_scheduling.go",
@@ -16906,16 +16907,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "c153d4d276f424fcaba41912b1cc59e51ed3edf493b0a9fa10dfda8a4d56c016",
-      "reason": "Sends only a synthetic question through the configured text route, without model discovery, retry or native account health writes."
+      "sha256": "847d63cfcf03c7057e28d37adf756d3e74a7f0875b27d8303a3f741ac4147917",
+      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "ad62dae505728a3deaffd570c6afc1b1156ce67a1f6d6e16c8e7da3bf2992209",
-      "reason": "Interprets completed text streams, reconciles answer snapshots, skips reasoning and metadata, and rejects conflicting or truncated output."
+      "sha256": "180e48416e98a577b9aef10257448f1115d51e95371eadd37f1f65b51859371d",
+      "reason": "Validates stream structure and terminal snapshots, permits empty progress markers and bounded padding without accepting conflicting output."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
@@ -16938,24 +16939,24 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "e6493ab098c581d1223d00d0e5ece1e544caddc08efd3826be58f6f3491c32f7",
-      "reason": "Defines admin probe data, local model suggestions and versioned, quota-bounded question bank management."
+      "sha256": "dfba832f0df2cb9ea6d8edbcd7b27ccdfb30e98d12c59c8da009909b7e5b5b2b",
+      "reason": "Validates administrator question banks, normalizes answer boundaries and exposes local model choices."
     },
     {
       "path": "backend/internal/service/sources_account_quality_batch.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "26ffd8f03d170346b01b83e932c367bfdefe3dfc7099a7cb8ae7dd934ce85a30",
-      "reason": "Fetches recent status without answer bodies, with a bounded shared cache for optional account metrics."
+      "sha256": "b2f9699a22a24223e570a4eb3590aafb747dd872c3bd0ec78cc0f3cc9f331347",
+      "reason": "Returns visibility-aware status summaries and bounded metrics, with per-account caching and a stale-data ceiling."
     },
     {
       "path": "backend/internal/service/sources_account_quality_postgres_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "8c7b7ed4a88c58a15de707ffe2cbf132eb0db60f16e6340ce0f74c665e9ae772",
-      "reason": "Verifies PostgreSQL claims, unknown-result holds, rotation, guard transitions, cross-page scheduling and resumable large selections."
+      "sha256": "0f0fbb9b212204567e03fa5a769ff60bc2a36c6b3765a0700ea43357849d2677",
+      "reason": "Verifies non-replay receipts, independent future draws after explicit errors, and isolation protection on unconfirmed outcomes."
     },
     {
       "path": "backend/migrations/306_sources_account_probes.sql",
@@ -17010,16 +17011,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "ac9abde391e3eb2a15829ed86ca63d3d2f7fc57ffd979df7e258655bd0e46e08",
-      "reason": "Formats passive measurements with sample counts and explicit missing or unavailable states."
+      "sha256": "6f6d4b1d4a1a9487bf32420bd5674df62dd6c2a6c8897e6bdbff0751af2c466c",
+      "reason": "Displays actual measurement time, stale and unavailable states, and independent per-row retry messages."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbeAccountPanel.vue",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "246ef50219ce549e3a44c175833a47da7fb87a1b0dce2600e5bd9284e801675a",
-      "reason": "Exposes model and bank choices, opt-in scheduling, cost confirmation, group fallback and recovery controls."
+      "sha256": "57f633970551df76d939917f189c6270c4a9d1e951299c560df29c2ad157c132",
+      "reason": "Submits intentional single-account actions directly with in-place cost and isolation effects and retains dirty-draft protection."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbeBankManager.vue",
@@ -17042,24 +17043,24 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "7d113db82e4e80152613c79f22f4a115c814567206c8f3b8e6f334dd04f96ea5",
-      "reason": "Presents collapsed, animated draw snapshots with timing, local grading and explicit unknown-result review."
+      "sha256": "7fda7d48bd9709b8e1bd0a4f926a68f11bccc5fd6931c8473cb738006280715c",
+      "reason": "Shows sanitized explanations and binds single-click review to the selected immutable run."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbePolicyDialog.vue",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "3074ac967baa24fc0bf4865da24528d939e76085e2575971806fe21689599217",
-      "reason": "Separates template saves from reviewed batches, reports progress and supports explicit remaining-account reconciliation."
+      "sha256": "e85516dd4426f9c2f84498f6665941ab903861246e63d549a88a992fd99f99d3",
+      "reason": "Provides separate defaults, group, and account actions with inline costs and one explicit apply button after preview."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbePolicyPreview.vue",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "4f14313ffb27bf27fd3f927515a75c7eb0438186f69600cf0d371750ac118841",
-      "reason": "Searches and pages through account actions locally without changing the approved scope or estimated requests."
+      "sha256": "0d933ad20e4476cdced19390559d429d80f52c7ec71b130367c1162a3849f832",
+      "reason": "Renders de-duplicated scope, proposed operations, affected settings, requests and skipped reasons without changing the selection."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbeQuestionImport.vue",
@@ -17074,8 +17075,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "f70ddc12d0b65e5afec9165a568143adb5ff0d143ed5f07f5caab69572ac540f",
-      "reason": "Opens defaults and bank management on demand without modifying generic settings."
+      "sha256": "2cf6d34e5b6c4245fb7d0278dfbd9aeb26913304cc22a1e1fe048eac5d7b807c",
+      "reason": "Links the separate group display policy alongside defaults and the bank library."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbeVerdict.vue",
@@ -17090,16 +17091,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "fea3bc68821c5190b7f151ea41a6f8ebb9958f67688e0a9de62da6f23a398b45",
-      "reason": "Exercises selection, consent, stale reads, isolation review, disclosure motion, form stability and bank editing."
+      "sha256": "c38524a800a01319de619d47239c87e93b927f8ae22db24672701ab7b1d017bd",
+      "reason": "Verifies single-submit probes, review identity, no unintended retries, dirty drafts and isolation transitions."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbePolicyDialog.spec.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "d35a7e03832ce625e1bfe7b63e9e1cab7772daead9f76a10d396910671fd0aa4",
-      "reason": "Tests independent defaults, full selections, cursor splits, one approval, interrupted writes and reconciliation without replay."
+      "sha256": "378d08303b0431e22d06fe9bdc3a0e3b2698b593a35257f09b96c68c578a847b",
+      "reason": "Tests action-specific costs, group cursor integrity, one-step application and interrupted preview reconciliation."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbeVerdict.spec.ts",
@@ -17114,8 +17115,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "340b3840455ba15018e11ed154e7124f3324541ea66c871c8021a16112512913",
-      "reason": "Tests viewer changes, bounded summary requests, partial failure and rendering of metrics and recent probes."
+      "sha256": "a9c2b754390e53053be076906b5c80cdd7bcfa589a6e2fd88d01730cc518792a",
+      "reason": "Checks cache refresh behavior, late response cancellation, measurement timestamps and individual diagnostic states."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/probeBank.spec.ts",
@@ -17130,32 +17131,32 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "7e6739b3dd7546605860681e20a27690fece07f377c03cebd15b0e7a0a721d20",
-      "reason": "Types private admin resources, paging cursors and cost-confirmed writes with unique manual operation keys."
+      "sha256": "77dbc4ce9646e9e0fea49cbb93165acb4bf4e76a07a9ecc39372057022ba5107",
+      "reason": "Defines grouped batch requests, preview receipts, per-row metric status and the manual probe deadline."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probeBank.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "c19caeda2be15f0154c8f4904b515700a3456557c2987695245b6d8a39b781c8",
-      "reason": "Normalizes local drafts and validates structured question imports without changing server snapshots."
+      "sha256": "c30cf4e49a9f676effa20db3c57bcea69a1fe17541a76263069ea1f6910b0c94",
+      "reason": "Trims known answer padding and rejects invisible-only answers while preserving interior characters."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probeBatches.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "f63d56f8d10d6b33fc804ebb3c9ab9c519715bd9360f83ef47a81224c1d22e20",
-      "reason": "Splits selected IDs or follows ordered server cursors, requiring complete verified pages before cost approval."
+      "sha256": "73f2d8158a9aed38e6577b08802f2dde45d857c0f1ddf48d383d82edac8f0bac",
+      "reason": "Validates account scopes, group membership receipts, projected costs and cursor integrity across batches."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probeMessages.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "bb3266c7ee78aba7ca09f564f9aa2e97504fef93098fb95fa63c856d5684af48",
-      "reason": "Localizes the per-account probe, review, validation and question bank workflows."
+      "sha256": "ddfb3e5ec07fb9ad7a2704d448fec37e65b3ced3a579feff2977f0a397996ddd",
+      "reason": "Localizes direct actions, in-place cost estimates, failure and recovery messaging."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probePending.css",
@@ -17170,32 +17171,32 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "e56744f8ea8ff19df862aa38c5fec9c68c20d9833090d4be00473f92865d03fb",
-      "reason": "Keeps template and batch drafts independent, serializes reviewed writes and retains only unconfirmed IDs after interruption."
+      "sha256": "3a82a622875303eb0389d5622a00eecce8c225ea85595db3561736cd98ca00b6",
+      "reason": "Separates policy drafts, action payloads, group loading, preview lifetime and conflict-safe application."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probePolicyMessages.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "9bc4cd3c5d7ff442c00c1cec6448d6d87152b698e9cc1471c55ff53a824a9922",
-      "reason": "Localizes preview totals, skip reasons, progress, consent and batch recovery guidance."
+      "sha256": "9f89c51e0f2392b0d19fbfb865d7254319aef7c4e3766b4c7878903f11e17937",
+      "reason": "Localizes grouped selection, independent actions, exclusions, progress and request estimates."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/useProbeAccount.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "f7c9a2ff1f69073917b74c6c4e6142c851e9c4e36292991ea632d3605b1ce6c8",
-      "reason": "Synchronizes manual results and guard state while protecting drafts, unknown outcomes and account changes."
+      "sha256": "f150938202e08c8a25d8889c2ccb72a4c5a13527fceed93b48c595bb329cb37e",
+      "reason": "Guards single-click submissions and ties review to the displayed unresolved run without activating a schedule."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/useQualityBatch.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "5ea2f464fa08ed7a60ed555bb5d798edb9be2dd3507f2df0fa4a2b77589fbf38",
-      "reason": "Coalesces page-sized status and metrics reads with cancellation on navigation or viewer changes."
+      "sha256": "8ece67403cdb0a85bc7c71aca45d7bc1cd72afb5fd5d75958c7c0870d93ba503",
+      "reason": "Retains fresh overlapping readings while canceling obsolete page loads and keeping stale timestamps intact."
     },
     {
       "path": "backend/internal/handler/sources_astra_turn_test.go",
@@ -18687,6 +18688,182 @@
       ],
       "sha256": "69808a8f0c29223b3fb0bcc6f85be889b192d971f2e3b339840f71d4d4a217e0",
       "reason": "Checks both probe payload builders and records simulated official, custom and passthrough API-key Messages probes to verify temperature follows the mapped model without changing probe identity."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_account_quality_visibility.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "64f7da4a1c7fd437d55c4111d97bc36e9e7da8c02937a443013e5c4b646bb282",
+      "reason": "Binds full administrator visibility reads and revision-checked edits, requiring both exclusion lists."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_account_quality_visibility_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "8dda7413ff004f4a5920e3241dfdd2233be03ffc5d366b9e3888a2bda607259b",
+      "reason": "Verifies visibility permissions, missing fields and malformed selection rejection."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_bulk_actions.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "2c727c890744d3267b2de6412f8e9caebaa3b873fd25af7409de0c6bdbff0e8a",
+      "reason": "Defines explicit schedule actions, safe skip reasons, affected fields and per-plan request estimates."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_bulk_groups.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "1a91d6ec46e8aa2427d9bbc8fbf8dd866a34cdce76b4f2841bdc921b9a2788e6",
+      "reason": "Resolves ordered active groups and distinct account IDs; binds group membership to preview and locks it during apply."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_bulk_groups_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "d7a0970e052d33f60df9281d9951e2b70c50e12173b329cae7bbdf9d944d9bdd",
+      "reason": "Covers group selection, deduplication, pagination, membership drift and write conflicts in PostgreSQL."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_bulk_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "4ec261f3267e6d825ceecfa4b43361b7ba20f9a68ec525ce16f49dc5c1a1e6d7",
+      "reason": "Verifies isolated schedule actions, races, receipts, field preservation and page recovery against PostgreSQL."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_bulk_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "a3d490aeca150798634af1b15087a0b1ddd4ca502d7fc08ac003d48f4495e2fa",
+      "reason": "Tests request and scope validation, per-action decisions, skip reasons and daily projection."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_compat_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "218d5a921764d227e21d4a0846d7ccd6759a920241b20d66ad7b68a5ff36d18c",
+      "reason": "Checks synthetic marker frames, blank preambles, credential-safe failure reasons, slow streams and ambiguous completion handling."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_exclusions_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "78d98b4b2032b31cac42c45062e045449676a61e6496768e2887ff1d931343eb",
+      "reason": "Covers group exclusions across list reads, enrollment, manual requests, stale previews and mixed memberships."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality_batch_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "707be617cbb80b4cfd0437d13ed0fa2d0652aa8eb70af4a930c98edc0f2090bf",
+      "reason": "Exercises overlapping reads, cancellation, capacity, stale age limits and partial metric failures."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality_visibility.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "36361d987e206c2448e67c40e80225e8929d0876327f22c674d77073629ca11a",
+      "reason": "Persists independent administrator exclusion lists and resolves active group membership without changing schedules or routing."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality_visibility_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7bfe1271f2b548a8f6812e0739a45e58d5685c3976b9c702cb9646b21b02ca96",
+      "reason": "Tests atomic visibility revisions, enrollment checks, disabled groups and multi-group semantics on PostgreSQL."
+    },
+    {
+      "path": "backend/migrations/310_sources_account_quality_visibility.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "863ae93b8e2466173e0e1f97bc9271053afb624f866a01760dd0421710da1b59",
+      "reason": "Creates an additive revisioned singleton for opt-in probe and metrics exclusions with empty defaults."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbePolicyGroupPicker.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "fc7cab2ea9eae61ec932e20f8ec5f2098baf5b4b4f8245b6224f06f0e59ebc7f",
+      "reason": "Presents a sorted, searchable multi-group picker with keyboard support and selection feedback."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/QualityVisibilityDialog.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7c54787c3385b6f02bd56d1650bcc823ff6f38e950c85edfb20fcd41f249e913",
+      "reason": "Lets administrators edit independent group exclusions, retain unavailable entries and handle revision conflicts."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/QualityVisibilityDialog.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "777b8cb3a0eea85e70e4a25cfed054a4499a6635d5882411092623546c850380",
+      "reason": "Tests administrator-only group settings, sorting, search, independent lists, stale edits and failure handling."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/QualityVisibilityRows.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c9388d3510902b8f31a258b7ba44256e14455e1a8eb1c810f48c2d49ecefeeab",
+      "reason": "Checks excluded row rendering without losing active protection, review or error controls."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/probeDiagnostics.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "912f9b1a76c74c3b80aea4b3aef896b3ddc07e7c001445cb2a06512d2dcb9818",
+      "reason": "Pins sanitized error labels and exact comparison of answer boundaries."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probeDiagnostics.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "62b87a62a2ac9605665e33ecf98f19d679e043c9f240f6b3bc26ead700ebdd7c",
+      "reason": "Maps known probe failures to localized, bounded explanations without exposing untrusted error messages."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/useVisibilityDialog.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e149d6c7529ead1db132c986feec7fb7959e9c2071e315a8e3322055425bcef8",
+      "reason": "Lazily opens the group policy for administrators and clears it on identity changes."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/visibilityApi.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "5a9cddad6958057006a37cf7c62c472a791504472bdd1755a7c6aeaff5056a5f",
+      "reason": "Validates visibility revisions and both exclusion lists on authenticated reads and writes."
+    },
+    {
+      "path": "frontend/src/views/admin/__tests__/AccountsView.selectAllResults.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "62951a989b7506f18fd1188f4577a8b134858e9279fa72e883d46fd3ad3b652f",
+      "reason": "Exercises cross-page eligibility and hides the probe action for mixed or unrecognized platforms."
     }
   ],
   "scope": [

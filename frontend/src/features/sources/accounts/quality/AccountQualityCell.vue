@@ -1,12 +1,9 @@
 <template>
   <div class="w-[8.5rem] max-w-full text-xs tabular-nums">
-    <div v-if="loading && !metrics" class="space-y-1 py-0.5 motion-safe:animate-pulse" aria-busy="true">
+    <div v-if="loading && (!metrics || expired)" class="space-y-1 py-0.5 motion-safe:animate-pulse" aria-busy="true">
       <div v-for="i in 5" :key="i" class="h-3 rounded bg-gray-100 dark:bg-dark-700" />
     </div>
-    <button v-else-if="unavailable" type="button" class="text-xs text-gray-500 hover:text-primary-600" @click.stop="$emit('retry')">
-      {{ t('admin.accounts.quality.retry') }}
-    </button>
-    <dl v-else-if="metrics" class="leading-4">
+    <dl v-else-if="metrics && !expired" class="leading-4">
       <div v-for="line in lines" :key="line.name" class="flex cursor-help items-center justify-between gap-2" :title="line.description">
         <dt class="shrink-0 text-muted">{{ t('admin.accounts.quality.' + line.name) }}</dt>
         <dd :class="tone(line)" class="whitespace-nowrap font-medium">
@@ -14,19 +11,62 @@
         </dd>
       </div>
     </dl>
-    <span v-else class="text-gray-400">—</span>
+    <span v-else-if="!unavailable && !fallback" class="text-gray-400">—</span>
+    <time v-if="fallback && !expired" :datetime="measuredAt" class="block text-[11px] text-amber-700 dark:text-amber-400">
+      {{ formatDateTimeToMinute(measuredAt, locale) }}
+    </time>
+    <span v-if="!loading && status === 'limit'" class="block text-xs text-muted" :title="t('admin.accounts.quality.metricsLimitHint')">
+      {{ t('admin.accounts.quality.metricsLimit') }}
+    </span>
+    <button
+      v-else-if="!loading && (fallback || (unavailable && !metrics))"
+      type="button"
+      class="text-left text-xs text-muted hover:text-primary"
+      @click.stop="$emit('retry')"
+    >
+      {{ retryText }}
+    </button>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDateTimeToMinute } from '@/utils/format'
-import type { AccountQualityMetrics } from './api'
+import type { MetricStatus } from './api'
+import type { MetricReading } from './useQualityBatch'
 
-const props = defineProps<{ metrics?: AccountQualityMetrics | null; asOf: string; loading: boolean; unavailable: boolean }>()
+const props = defineProps<{ metrics?: MetricReading | null; status?: MetricStatus; asOf: string; loading: boolean; unavailable: boolean }>()
 defineEmits<{ retry: [] }>()
 const { t, locale } = useI18n()
+const retryText = computed(() => {
+  switch (props.status) {
+    case 'busy': return t('admin.accounts.quality.metricsBusy')
+    case 'timeout': return t('admin.accounts.quality.metricsTimeout')
+    default: return t('admin.accounts.quality.retry')
+  }
+})
+const measuredAt = computed(() => props.metrics?.as_of || props.asOf)
+
+// A different row or slice can be unavailable. Only a retained reading
+// (or an unmarked legacy response) should show the retry state.
+const fallback = computed(() => !!props.metrics && (
+  props.metrics.stale || (props.unavailable && !props.metrics.as_of)
+))
+const expired = ref(false)
+watch([fallback, measuredAt], ([stale, at], _, onCleanup) => {
+  expired.value = false
+  if (!stale) return
+  // Match the service ceiling, measured from the reading, not from retry.
+  const remaining = 90_000 - Math.max(0, Date.now() - Date.parse(at))
+  if (!Number.isFinite(remaining) || remaining <= 0) {
+    expired.value = true
+    return
+  }
+  const timer = setTimeout(() => { expired.value = true }, remaining)
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true })
+
 interface Line {
   name: string
   value: number | null
@@ -40,7 +80,7 @@ const lines = computed(() => {
     const description = [
       t('admin.accounts.quality.' + name + 'Hint'),
       t('admin.accounts.quality.' + (part == null ? 'samples' : 'ratio'), { count, part: part ?? 0 }),
-      formatDateTimeToMinute(props.asOf, locale.value)
+      formatDateTimeToMinute(measuredAt.value, locale.value)
     ].filter(Boolean).join(' · ')
     return { name, value, count, description }
   }

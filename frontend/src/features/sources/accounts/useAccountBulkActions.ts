@@ -75,18 +75,34 @@ export function useAccountBulkActions(list: AccountList, dialogs: AccountDialogs
   // Keep only platform/type for selected rows across pages. The full account
   // and the table's current page must never determine a cross-page edit.
   let kinds = new Map<number, AccountKind>()
-  watch(selectedSet, selected => {
-    cancelSelectAll()
+  const probeEligible = ref(false)
+  watch([selectedSet, accounts], ([selected, rows], [previous]) => {
+    if (selected !== previous) cancelSelectAll()
     if (!selected.size) {
       kinds.clear()
       selectedAllResultIDs.value = null
     } else {
-      for (const { id, platform, type } of accounts.value) {
+      for (const { id, platform, type } of rows) {
         if (selected.has(id)) kinds.set(id, { platform, type })
         else kinds.delete(id)
       }
     }
+    // Check the complete selection, including off-page rows. Missing
+    // metadata must never turn a mixed selection into an OpenAI-only one.
+    probeEligible.value = selected.size > 0
+    for (const id of selected) {
+      if (kinds.get(id)?.platform !== 'openai') {
+        probeEligible.value = false
+        break
+      }
+    }
   }, { flush: 'sync' })
+
+  function openProbeBatch() {
+    if (probeEligible.value && !selectingAllResults.value) {
+      dialogs.open({ kind: 'probeBatch', ids: [...selectedSet.value] })
+    }
+  }
 
   function clearSelection() {
     cancelSelectAll()
@@ -224,7 +240,7 @@ export function useAccountBulkActions(list: AccountList, dialogs: AccountDialogs
   }
 
   return {
-    selectingAllResults, allResultsSelected, clearSelection, handleSelectAllResults,
+    selectingAllResults, allResultsSelected, probeEligible, openProbeBatch, clearSelection, handleSelectAllResults,
     openBulkEditSelected, openBulkEditFiltered, handleBulkUpdated, handleBulkDelete, handleBulkResetStatus,
     handleBulkRefreshToken, handleBulkProbeUpstreamBilling, handleBulkToggleSchedulable
   }

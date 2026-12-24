@@ -1,13 +1,22 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import type { AccountListItem } from '@/types'
-import { qualityAPI, type QualitySummary } from './api'
+import { qualityAPI, type AccountQualityMetrics, type QualitySummary } from './api'
+
+export interface MetricReading extends AccountQualityMetrics {
+  as_of?: string
+  stale?: boolean
+}
+
+interface QualityRow extends QualitySummary {
+  metrics: MetricReading | null
+}
 
 export function useQualityBatch(
   accounts: Readonly<Ref<AccountListItem[]>>,
   visible: (column: string) => boolean,
   viewer: () => number | undefined
 ) {
-  const rows = shallowRef<Record<number, QualitySummary>>({})
+  const rows = shallowRef<Record<number, QualityRow>>({})
   const failed = ref(false)
   const loading = ref(false)
   const metricsUnavailable = ref(false)
@@ -21,6 +30,7 @@ export function useQualityBatch(
     : [])
   let active: AbortController | undefined
   let disposed = false
+  let previousViewer: number | undefined
   const identity = computed(() => [viewer(), metrics.value, ids.value.join(',')].join(':'))
 
   async function refresh() {
@@ -31,7 +41,7 @@ export function useQualityBatch(
     active = controller
     loading.value = true
     try {
-      const next: Record<number, QualitySummary> = {}
+      const next: Record<number, QualityRow> = {}
       let unavailable = false
       let measured = ''
       // Respect large custom page sizes without fanning out concurrent queries.
@@ -47,7 +57,16 @@ export function useQualityBatch(
       metricsUnavailable.value = unavailable
       failed.value = false
     } catch {
-      if (!controller.signal.aborted) failed.value = true
+      if (controller.signal.aborted) return
+      // A transport failure retains the last snapshot, not a successful
+      // refresh. Do not renew its timestamp or mark other slices as fresh.
+      const retained = { ...rows.value }
+      for (const id of page) {
+        const row = retained[id]
+        if (row?.metrics) retained[id] = { ...row, metrics: { ...row.metrics, stale: true } }
+      }
+      rows.value = retained
+      failed.value = true
     } finally {
       if (active === controller) {
         loading.value = false
@@ -68,7 +87,22 @@ export function useQualityBatch(
 
   watch(identity, () => {
     cancel()
-    rows.value = {}
+    const currentViewer = viewer()
+    const overlap: Record<number, QualityRow> = {}
+    // Keep only fresh rows still on screen during a filter/page transition.
+    // Never reuse rows across administrators, or skip the probe status read.
+    if (currentViewer && currentViewer === previousViewer && metrics.value) {
+      const now = Date.now()
+      for (const id of ids.value) {
+        const row = rows.value[id]
+        const reading = row?.metrics
+        if (!reading?.as_of || reading.stale) continue
+        const age = now - Date.parse(reading.as_of)
+        if (age >= 0 && age < 30_000) overlap[id] = row
+      }
+    }
+    previousViewer = currentViewer
+    rows.value = overlap
     failed.value = false
     metricsUnavailable.value = false
     asOf.value = ''
