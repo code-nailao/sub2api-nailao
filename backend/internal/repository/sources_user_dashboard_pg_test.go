@@ -27,7 +27,7 @@ func sourcesDashboardPostgres(t *testing.T) *sql.DB {
 
 // The same test runs in the integration suite and with -tags=dashboardpg on a
 // development machine. All connections go to a new Unix-socket-only cluster.
-func sourcesUserPostgres(t *testing.T) *sql.DB {
+func sourcesTemporaryPostgres(t *testing.T) *sql.DB {
 	t.Helper()
 	bin, err := exec.Command("pg_config", "--bindir").Output()
 	require.NoError(t, err)
@@ -50,7 +50,13 @@ func sourcesUserPostgres(t *testing.T) *sql.DB {
 	db, err := sql.Open("postgres", "host="+root+" user=dashboard_test dbname=postgres sslmode=disable TimeZone=UTC statement_timeout=10000")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	_, err = db.Exec(`
+	return db
+}
+
+func sourcesUserPostgres(t *testing.T) *sql.DB {
+	t.Helper()
+	db := sourcesTemporaryPostgres(t)
+	_, err := db.Exec(`
 		CREATE TABLE accounts (id bigint PRIMARY KEY, platform text);
 		CREATE TABLE api_keys (user_id bigint, status text, deleted_at timestamptz);
 		INSERT INTO api_keys VALUES (1,'active',NULL), (1,'inactive',NULL), (1,'active',now()), (2,'active',NULL);

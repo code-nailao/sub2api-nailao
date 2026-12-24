@@ -83,6 +83,9 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 		// 同 api_key_auth.go：早退中断前也写入 Ops 回退 key，便于错误日志展示
 		// user/group/platform。
 		SetOpsFallbackAPIKey(c, apiKey)
+		if !admitTeamRoute(c, apiKey, cfg, true) {
+			return
+		}
 
 		// disabled / 未知状态 → 无条件拦截（expired 和 quota_exhausted 留给计费阶段，
 		// 与主中间件 api_key_auth.go 保持一致）。
@@ -225,6 +228,19 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 				abortWithGoogleError(c, 403, "Insufficient account balance")
 				return
+			}
+			if personalSpendRequest(c, apiKey) {
+				ctx, done, err := apiKeyService.BeginPersonalSpend(c.Request.Context(), apiKey.User.ID, apiKey.ID)
+				if err != nil {
+					if errors.Is(err, service.ErrInsufficientBalance) {
+						abortWithGoogleError(c, 403, "Insufficient account balance")
+					} else {
+						abortWithGoogleError(c, 503, "Unable to verify balance")
+					}
+					return
+				}
+				defer done()
+				c.Request = c.Request.WithContext(ctx)
 			}
 		}
 

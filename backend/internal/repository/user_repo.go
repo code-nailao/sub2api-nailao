@@ -178,7 +178,7 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 }
 
 func (r *userRepository) GetByID(ctx context.Context, id int64) (*service.User, error) {
-	m, err := r.client.User.Query().Where(dbuser.IDEQ(id)).Only(ctx)
+	m, err := r.client.User.Query().Where(dbuser.IDEQ(id), dbuser.RoleNEQ("team_wallet")).Only(ctx)
 	if err != nil {
 		return nil, translatePersistenceError(err, service.ErrUserNotFound, nil)
 	}
@@ -196,7 +196,7 @@ func (r *userRepository) GetByID(ctx context.Context, id int64) (*service.User, 
 
 func (r *userRepository) GetByIDIncludeDeleted(ctx context.Context, id int64) (*service.User, error) {
 	ctx = mixins.SkipSoftDelete(ctx)
-	m, err := r.client.User.Query().Where(dbuser.IDEQ(id)).Only(ctx)
+	m, err := r.client.User.Query().Where(dbuser.IDEQ(id), dbuser.RoleNEQ("team_wallet")).Only(ctx)
 	if err != nil {
 		return nil, translatePersistenceError(err, service.ErrUserNotFound, nil)
 	}
@@ -213,7 +213,7 @@ func (r *userRepository) GetByIDIncludeDeleted(ctx context.Context, id int64) (*
 
 func (r *userRepository) GetByEmail(ctx context.Context, email string) (*service.User, error) {
 	matches, err := r.client.User.Query().
-		Where(userEmailLookupPredicate(email)).
+		Where(userEmailLookupPredicate(email), dbuser.RoleNEQ("team_wallet")).
 		Order(dbent.Asc(dbuser.FieldID)).
 		All(ctx)
 	if err != nil {
@@ -293,7 +293,7 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 	}
 	oldEmail := existing.Email
 
-	updateOp := txClient.User.UpdateOneID(userIn.ID)
+	updateOp := txClient.User.UpdateOneID(userIn.ID).Where(dbuser.RoleNEQ("team_wallet"))
 	if fields.Email {
 		updateOp = updateOp.SetEmail(userIn.Email)
 	}
@@ -501,6 +501,9 @@ func (r *userRepository) deleteUser(ctx context.Context, exec *dbent.Client, id 
 		return err
 	}
 
+	if err := guardTeamAccountDeletion(ctx, exec, id); err != nil {
+		return err
+	}
 	identityIDs, err := exec.AuthIdentity.Query().
 		Where(authidentity.UserIDEQ(id)).
 		IDs(ctx)
@@ -547,7 +550,7 @@ func (r *userRepository) ListWithFilters(ctx context.Context, params pagination.
 		userCtx = mixins.SkipSoftDelete(ctx)
 	}
 
-	q := r.client.User.Query()
+	q := r.client.User.Query().Where(dbuser.RoleNEQ("team_wallet"))
 
 	if filters.UserID > 0 {
 		q = q.Where(dbuser.IDEQ(filters.UserID))
@@ -947,7 +950,7 @@ func (r *userRepository) filterUsersByAttributes(ctx context.Context, attrs map[
 
 func (r *userRepository) UpdateBalance(ctx context.Context, id int64, amount float64) error {
 	client := clientFromContext(ctx, r.client)
-	update := client.User.Update().Where(dbuser.IDEQ(id)).AddBalance(amount)
+	update := client.User.Update().Where(dbuser.IDEQ(id), dbuser.RoleNEQ("team_wallet")).AddBalance(amount)
 	// Track cumulative recharge amount for percentage-based notifications
 	if amount > 0 {
 		update = update.AddTotalRecharged(amount)
@@ -1062,7 +1065,7 @@ func (r *userRepository) AdjustBalance(ctx context.Context, id int64, delta floa
 	const updateSQL = `
 		UPDATE users
 		SET balance = balance + $1, updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL AND balance + $1 >= 0
+		WHERE id = $2 AND deleted_at IS NULL AND role <> 'team_wallet' AND balance + $1 >= 0
 		RETURNING balance - $1, balance
 	`
 	change, ok, err := scanBalanceChange(ctx, clientFromContext(ctx, r.client), updateSQL, delta, id)
@@ -1094,7 +1097,7 @@ func (r *userRepository) SetBalance(ctx context.Context, id int64, value float64
 	const updateSQL = `
 		UPDATE users AS u
 		SET balance = $1, updated_at = NOW()
-		FROM (SELECT id, balance FROM users WHERE id = $2 AND deleted_at IS NULL) AS prev
+		FROM (SELECT id, balance FROM users WHERE id = $2 AND deleted_at IS NULL AND role <> 'team_wallet') AS prev
 		WHERE u.id = prev.id AND u.deleted_at IS NULL
 		RETURNING prev.balance, u.balance
 	`
@@ -1111,7 +1114,7 @@ func (r *userRepository) SetBalance(ctx context.Context, id int64, value float64
 // currentBalance 读取用户当前余额，用户不存在时返回 ErrUserNotFound。
 func (r *userRepository) currentBalance(ctx context.Context, id int64) (balance float64, err error) {
 	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx,
-		`SELECT balance FROM users WHERE id = $1 AND deleted_at IS NULL`, id)
+		`SELECT balance FROM users WHERE id = $1 AND deleted_at IS NULL AND role <> 'team_wallet'`, id)
 	if err != nil {
 		return 0, err
 	}

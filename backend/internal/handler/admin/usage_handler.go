@@ -247,6 +247,11 @@ func (h *UsageHandler) list(c *gin.Context, resolve func(context.Context, string
 		ExactTotal:            exactTotal,
 	}
 
+	if !filters.SetRequestPrefix(query) {
+		response.BadRequest(c, "Invalid request_prefix or prefix date range")
+		return
+	}
+
 	records, result, err := h.usageService.ListWithFilters(c.Request.Context(), params, filters)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -271,7 +276,7 @@ func (h *UsageHandler) list(c *gin.Context, resolve func(context.Context, string
 		}
 	}
 
-	if usageLogID != 0 || requestLookup != "" {
+	if usageLogID != 0 || requestLookup != "" || filters.RequestPrefix != "" {
 		// Legacy rows can contain arbitrary header values in either ID field.
 		for i := range records {
 			records[i].RequestID = timing.SafeID(records[i].RequestID)
@@ -280,7 +285,9 @@ func (h *UsageHandler) list(c *gin.Context, resolve func(context.Context, string
 			}
 		}
 	}
-	response.Paginated(c, adminUsageLogResponses(c, records), result.Total, page, pageSize)
+	data := response.NewPaginatedData(adminUsageLogResponses(c, records), result.Total, page, pageSize)
+	data.TotalIsLowerBound = result.TotalIsLowerBound
+	response.Success(c, data)
 }
 
 // Stats handles getting usage statistics with filters

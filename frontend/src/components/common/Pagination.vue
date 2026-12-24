@@ -5,9 +5,11 @@
         {{ t('pagination.previous') }}
       </UButton>
       <span class="tabular-nums">
-        {{ t('pagination.pageOf', { page, total: totalPages }) }}
+        {{ totalIsLowerBound
+          ? t('pagination.pageOfAtLeast', { page, total: totalPages })
+          : t('pagination.pageOf', { page, total: totalPages }) }}
       </span>
-      <UButton type="button" color="neutral" variant="outline" :disabled="page >= totalPages" @click="goToPage(page + 1)">
+      <UButton type="button" color="neutral" variant="outline" :aria-label="t('pagination.next')" :disabled="page >= totalPages" @click="goToPage(page + 1)">
         {{ t('pagination.next') }}
       </UButton>
     </div>
@@ -19,7 +21,7 @@
           <span class="font-medium">{{ fromItem }}</span>
           {{ t('pagination.to') }}
           <span class="font-medium">{{ toItem }}</span>
-          {{ t('pagination.of') }}
+          {{ totalIsLowerBound ? t('pagination.ofAtLeast') : t('pagination.of') }}
           <span class="font-medium">{{ total }}</span>
           {{ t('pagination.results') }}
         </p>
@@ -111,6 +113,7 @@ const { t } = useI18n()
 
 interface Props {
   total: number
+  totalIsLowerBound?: boolean
   page: number
   pageSize: number
   pageSizeOptions?: number[]
@@ -124,6 +127,7 @@ interface Emits {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  totalIsLowerBound: false,
   pageSizeOptions: () => getConfiguredTablePageSizeOptions(),
   showPageSizeSelector: true,
   showJump: false

@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -141,6 +143,33 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 //   - db: 数据库连接
 //   - fsys: 包含迁移文件的文件系统（通常是 embed.FS）
 func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
+	return runMigrations(ctx, db, fsys, nil)
+}
+
+// ApplySourcesDeploymentMigrations checks the exact plan under the runner lock.
+// Only embedded SQL is eligible for the deployment budget.
+func ApplySourcesDeploymentMigrations(ctx context.Context, db *sql.DB, approved []string) error {
+	if len(approved) == 0 {
+		return errors.New("explicit migration approval required")
+	}
+	return runMigrations(ctx, db, migrations.FS, slices.Clone(approved))
+}
+
+func deploymentMigrationBudget(verified []string) time.Duration {
+	if slices.Contains(verified, usageRequestPrefixMigration) {
+		return 720 * time.Second
+	}
+	return 120 * time.Second
+}
+
+func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []string) error {
+	start := time.Now()
+	ctx := parent
+	if approved != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(parent, start.Add(deploymentMigrationBudget(nil)))
+		defer cancel()
+	}
 	if db == nil {
 		return errors.New("nil sql db")
 	}
@@ -163,6 +192,22 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 		defer cancel()
 		_ = pgAdvisoryUnlock(unlockCtx, lockConn)
 	}()
+
+	extended := false
+	if approved != nil {
+		if err := CheckSourcesDeploymentMigrationPlan(ctx, lockConn, approved); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if budget := deploymentMigrationBudget(approved); budget > deploymentMigrationBudget(nil) {
+			extended = true
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(parent, start.Add(budget))
+			defer cancel()
+		}
+	}
 
 	// 创建迁移记录表（如果不存在）。
 	// 该表记录所有已应用的迁移及其校验和。
@@ -222,12 +267,22 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 					name, existing, checksum, name, name,
 				)
 			}
+			if name == usageRequestPrefixMigration {
+				// A previous runner may have recorded a failed concurrent build.
+				// Report drift without rewriting history or replaying approved DDL.
+				if err := checkUsageRequestPrefixIndex(ctx, lockConn, false); err != nil {
+					return fmt.Errorf("verify recorded migration %s: %w", name, err)
+				}
+			}
 			continue // 迁移已应用且校验和匹配，跳过
 		}
 		if !errors.Is(rowErr, sql.ErrNoRows) {
 			return fmt.Errorf("check migration %s: %w", name, rowErr)
 		}
 
+		if approved != nil && !slices.Contains(approved, name) {
+			return fmt.Errorf("unapproved pending migration: %s", name)
+		}
 		nonTx, err := validateMigrationExecutionMode(name, content)
 		if err != nil {
 			return fmt.Errorf("validate migration %s: %w", name, err)
@@ -249,8 +304,18 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 				if stripSQLLineComment(trimmed) == "" {
 					continue
 				}
-				if _, err := lockConn.ExecContext(ctx, trimmed); err != nil {
+				if extended && name == usageRequestPrefixMigration {
+					err = execUsagePrefixCreate(ctx, lockConn, trimmed)
+				} else {
+					_, err = lockConn.ExecContext(ctx, trimmed)
+				}
+				if err != nil {
 					return fmt.Errorf("apply migration %s (non-tx statement %d): %w", name, i+1, err)
+				}
+			}
+			if name == usageRequestPrefixMigration {
+				if err := checkUsageRequestPrefixIndex(ctx, lockConn, false); err != nil {
+					return fmt.Errorf("verify migration %s before recording: %w", name, err)
 				}
 			}
 			if _, err := lockConn.ExecContext(ctx, "INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)", name, checksum); err != nil {
@@ -287,6 +352,33 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 	return nil
 }
 
+func execUsagePrefixCreate(ctx context.Context, conn *sql.Conn, stmt string) (err error) {
+	const create = `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_usage_logs_request_prefix
+    ON usage_logs (request_id COLLATE "C", created_at)`
+	if stripSQLLineComment(stmt) != create {
+		return errors.New("unexpected usage prefix migration statement")
+	}
+	var prior string
+	if err = conn.QueryRowContext(ctx, "SHOW statement_timeout").Scan(&prior); err != nil {
+		return err
+	}
+	// SET can take effect even if its response is lost. Restore before catalog
+	// verification and discard the session if its state is uncertain.
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, resetErr := conn.ExecContext(cleanup, "SELECT pg_catalog.set_config('statement_timeout', $1, false)", prior); resetErr != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			err = errors.Join(err, fmt.Errorf("restore statement_timeout: %w", resetErr))
+		}
+	}()
+	if _, err = conn.ExecContext(ctx, "SET statement_timeout = '600s'"); err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, create)
+	return err
+}
+
 type migrationConnection interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
@@ -296,6 +388,8 @@ type migrationConnection interface {
 
 func prepareNonTransactionalMigration(ctx context.Context, db migrationConnection, name string) error {
 	switch name {
+	case usageRequestPrefixMigration:
+		return checkUsageRequestPrefixIndex(ctx, db, true)
 	case paymentOrdersOutTradeNoUniqueMigration:
 		return preparePaymentOrdersOutTradeNoUniqueMigration(ctx, db)
 	case schedulerOutboxPendingDedupKeyMigration:
@@ -341,7 +435,9 @@ func preparePaymentOrdersOutTradeNoUniqueMigration(ctx context.Context, db migra
 }
 
 func dropInvalidIndexIfPresent(ctx context.Context, db migrationConnection, indexName string) error {
-	invalid, err := indexIsInvalid(ctx, db, indexName)
+	// The catalog probe is scoped to public. Keep the optional schema
+	// qualifier on the DROP so an earlier search_path entry cannot shadow it.
+	invalid, err := indexIsInvalid(ctx, db, strings.TrimPrefix(indexName, "public."))
 	if err != nil {
 		return fmt.Errorf("check invalid index %s: %w", indexName, err)
 	}

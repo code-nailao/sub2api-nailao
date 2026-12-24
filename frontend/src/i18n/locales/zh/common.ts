@@ -219,6 +219,8 @@ export default {
     dashboard: '仪表盘',
     announcements: '公告',
     apiKeys: 'API 密钥',
+    teams: '团队协作',
+    adminTeams: '团队管理',
     batchImage: '批量生图',
     usage: '使用记录',
     redeem: '兑换',

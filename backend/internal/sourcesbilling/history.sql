@@ -103,6 +103,14 @@ WITH redemptions AS MATERIALIZED (
     WHERE round(debit,8)>0
 
     UNION ALL
+    -- The personal side of a transfer has the opposite sign. Team spend
+    -- belongs to the wallet account and never appears in personal usage.
+    SELECT 't'||id, created_at, 'team_'||action, -amount, NULL, NULL, NULL
+    FROM sources_team_ledger
+    WHERE actor_user_id=$1 AND action<>'usage' AND created_at >= $2 AND created_at < $3
+      AND $5 IN ('','team_deposit','team_withdraw')
+
+    UNION ALL
     -- Match UsageBillingMonetaryScale per request, before summing. Do not
     -- use dashboard totals, which also include subscription usage.
     SELECT 'u'||to_char((created_at AT TIME ZONE $4)::date,'YYYY-MM-DD'),

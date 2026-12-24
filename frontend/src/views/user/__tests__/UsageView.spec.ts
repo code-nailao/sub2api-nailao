@@ -33,6 +33,8 @@ const {
 }))
 
 const messages: Record<string, string> = {
+  inputLabel: 'Request ID',
+  search: 'Find',
   'admin.dashboard.timeRange': 'Time range',
   'admin.dashboard.granularity': 'Granularity',
   'admin.dashboard.day': 'Day',
@@ -156,6 +158,7 @@ function mountUsageView(attachTo?: HTMLElement, billingDate?: string) {
     global: {
       stubs: {
         AppLayout: simpleStub,
+        RouterLink: true,
         Pagination: true,
         PendingChargesNotice: true,
         Select: true,
@@ -306,10 +309,10 @@ describe('user UsageView', () => {
       'endpoint-distribution-chart-stub', 'token-usage-trend-stub', 'pending-charges-notice-stub',
       '.input-label', 'button', 'usage-table-stub', 'pagination-stub',
     ].join(', '))
-    expect(sections.map(section => section.text() || section.element.localName)).toEqual([
+    expect(sections.map(section => section.text() || section.attributes('aria-label') || section.element.localName)).toEqual([
       'date-range-picker-stub', 'model-distribution-chart-stub', 'group-distribution-chart-stub',
       'endpoint-distribution-chart-stub', 'token-usage-trend-stub', 'pending-charges-notice-stub',
-      'API Key', 'Model', 'Group', 'Type', 'Request Kind', 'Billing type', 'Billing mode',
+      'Request ID', 'Find', 'API Key', 'Model', 'Group', 'Type', 'Request Kind', 'Billing type', 'Billing mode',
       'Refresh', 'Reset', 'Columns', 'Export CSV', 'Usage records', 'Error records',
       'usage-table-stub', 'pagination-stub',
     ])
@@ -320,6 +323,82 @@ describe('user UsageView', () => {
     expect(wrapper.get('.tab-active').text()).toBe('Usage records')
     expect(listMyErrorRequests).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it('scopes exact and prefix searches to filtered usage details, drops stale results and clears on reset', async () => {
+    const view = mountUsageView()
+    await flushPromises()
+    const input = view.get<HTMLInputElement>('input[name="request_lookup"]')
+    const form = view.get('form[role="search"]')
+    expect(form.find('router-link-stub').exists()).toBe(false)
+    expect(form.element.parentElement?.firstElementChild).toBe(form.element)
+    const model = view.findAllComponents(Select).find(select => select.props('placeholder') === 'All models')!
+    model.vm.$emit('update:modelValue', 'demo')
+    model.vm.$emit('change')
+    await flushPromises()
+    query.mockClear()
+    getStats.mockClear()
+    let finish!: (value: unknown) => void
+    query.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await input.setValue('=msg_demo_001')
+    await form.trigger('submit')
+    expect(query.mock.calls[0][0]).toMatchObject({
+      request_id: 'msg_demo_001', page: 1, model: 'demo', start_date: expect.any(String), end_date: expect.any(String),
+    })
+    expect(query.mock.calls[0][0]).not.toHaveProperty('request_lookup')
+    await input.setValue('^msg_demo')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(query.mock.calls[0][1].signal.aborted).toBe(true)
+    finish({ items: [{ id: 99 }], total: 1 })
+    await flushPromises()
+    expect(view.getComponent(UsageTable).props('data')).toEqual([usageLog])
+    expect(query.mock.lastCall?.[0]).toMatchObject({ request_prefix: 'msg_demo', model: 'demo' })
+    expect(getStats).not.toHaveBeenCalled()
+    await input.setValue('unsubmitted')
+    ;(view.vm as any).handlePageChange(2)
+    await flushPromises()
+    expect(query.mock.lastCall?.[0]).toMatchObject({ request_prefix: 'msg_demo', page: 2 })
+    await form.get('button[type="button"]').trigger('click')
+    expect(query.mock.lastCall?.[0]).toMatchObject({ model: 'demo', page: 1 })
+    expect(query.mock.lastCall?.[0]).not.toHaveProperty('request_prefix')
+    await input.trigger('paste', { clipboardData: { getData: () => 'msg_demo_002' } })
+    expect(query.mock.lastCall?.[0].request_id).toBe('msg_demo_002')
+    await view.findAll('button').find(b => b.text() === 'Reset')!.trigger('click')
+    expect(input.element.value).toBe('')
+    expect(query.mock.lastCall?.[0]).not.toHaveProperty('request_id')
+    expect(query.mock.lastCall?.[0]).not.toHaveProperty('model')
+    view.unmount()
+  })
+
+  it('does not widen invalid prefix requests and distinguishes no matches from failures', async () => {
+    const view = mountUsageView()
+    await flushPromises()
+    const form = view.get('form[role="search"]')
+    const input = form.get('input')
+    query.mockClear()
+    await input.setValue('^client:tiny')
+    await form.trigger('submit')
+    expect(form.get('[role="alert"]').text()).toBe('shortPrefix')
+    expect(query).not.toHaveBeenCalled()
+    view.getComponent(DateRangePicker).vm.$emit('change', { startDate: '2025-01-01', endDate: '2025-01-08' })
+    await flushPromises()
+    query.mockClear()
+    await input.setValue('^msg_demo')
+    await form.trigger('submit')
+    expect(form.get('[role="alert"]').text()).toBe('prefixRange')
+    expect(query).not.toHaveBeenCalled()
+    query.mockResolvedValueOnce({ items: [], total: 0 })
+    view.getComponent(DateRangePicker).vm.$emit('change', { startDate: '2025-01-01', endDate: '2025-01-07' })
+    await flushPromises()
+    expect(view.text()).toContain('noPersonalMatch')
+    query.mockRejectedValueOnce({ reason: 'USAGE_REQUEST_TOO_BROAD' })
+    await form.trigger('submit')
+    await flushPromises()
+    expect(view.text()).toContain('tooBroad')
+    expect(view.text()).not.toContain('noPersonalMatch')
+    expect(view.findComponent(UsageTable).exists()).toBe(false)
+    view.unmount()
   })
 
   it('keeps balance filters across charts and records and ignores late responses after a change', async () => {
@@ -668,6 +747,34 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = originalRevokeObjectURL
     vi.unstubAllGlobals()
     clickSpy.mockRestore()
+  })
+
+  it('exports only the submitted request filter and its safe billing ID column', async () => {
+    const view = mountUsageView()
+    await flushPromises()
+    const input = view.get('input[name="request_lookup"]')
+    await input.setValue('^req-user')
+    await view.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    await input.setValue('new-draft')
+    const originalURL = window.URL
+    let content = ''
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:usage-export', revokeObjectURL: vi.fn() })
+    vi.stubGlobal('Blob', vi.fn((parts: string[]) => { content = parts.join('') }))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      await (view.vm as any).exportToCSV()
+      expect(query.mock.lastCall?.[0]).toMatchObject({ request_prefix: 'req-user', page_size: 1000 })
+      expect(content).toContain('Request ID,Time,')
+      expect(content).toContain('req-user-export,')
+      expect(content).not.toContain('Upstream')
+      expect(click).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+      window.URL = originalURL
+      click.mockRestore()
+      view.unmount()
+    }
   })
 
   it('keeps formula-injection protection for dangerous exported values', async () => {

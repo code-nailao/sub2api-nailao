@@ -334,22 +334,30 @@ func (r *pluginRuntime) roundTrip(ctx context.Context, request *http.Request, pr
 			RequestSent: true,
 		}
 	}
+	// Validate the original RPC map before canonicalizing HTTP field names:
+	// Header.Values only consults canonical keys and would miss lower-case aliases.
+	expectedLength, lengthErr := pluginResponseLength(start)
+	if lengthErr != nil {
+		cancel()
+		return nil, lengthErr
+	}
+	responseHeaders := headersFromPlugin(start.Headers)
 	pipeReader, pipeWriter := io.Pipe()
 	body := &pluginResponseBody{
 		reader: pipeReader,
 		cancel: cancel,
 		done:   r.finishRequest,
 	}
-	go receivePluginResponseBody(stream, pipeWriter, sendErr)
+	go receivePluginResponseBody(stream, pipeWriter, sendErr, expectedLength)
 	return &http.Response{
 		Status:        start.Status,
 		StatusCode:    int(start.StatusCode),
 		Proto:         start.Protocol,
 		ProtoMajor:    int(start.ProtocolMajor),
 		ProtoMinor:    int(start.ProtocolMinor),
-		Header:        headersFromPlugin(start.Headers),
+		Header:        responseHeaders,
 		Body:          body,
-		ContentLength: start.ContentLength,
+		ContentLength: expectedLength,
 		Request:       request,
 	}, nil
 }
@@ -413,11 +421,17 @@ func sendPluginRequestBody(stream pluginv1.TransportPlugin_ForwardClient, body i
 	return stream.CloseSend()
 }
 
-func receivePluginResponseBody(stream pluginv1.TransportPlugin_ForwardClient, writer *io.PipeWriter, sendErr <-chan error) {
+func receivePluginResponseBody(stream pluginv1.TransportPlugin_ForwardClient, writer *io.PipeWriter, sendErr <-chan error, expectedLengths ...int64) {
 	defer func() { _ = writer.Close() }()
+	expected := int64(-1)
+	if len(expectedLengths) > 0 {
+		expected = expectedLengths[0]
+	}
+	var received int64
 	for {
 		frame, err := stream.Recv()
 		if err == io.EOF {
+			_ = writer.CloseWithError(io.ErrUnexpectedEOF)
 			return
 		}
 		if err != nil {
@@ -425,18 +439,36 @@ func receivePluginResponseBody(stream pluginv1.TransportPlugin_ForwardClient, wr
 			return
 		}
 		if chunk := frame.GetBodyChunk(); len(chunk) > 0 {
+			received += int64(len(chunk))
+			if expected >= 0 && received > expected {
+				_ = writer.CloseWithError(io.ErrUnexpectedEOF)
+				return
+			}
 			if _, err := writer.Write(chunk); err != nil {
 				return
 			}
 			continue
 		}
-		if frame.GetEnd() != nil {
-			select {
-			case err := <-sendErr:
-				if err != nil {
-					_ = writer.CloseWithError(normalizePluginRPCError(stream.Context(), "发送插件请求体", err, true))
+		if end := frame.GetEnd(); end != nil {
+			if end.BytesReceived < 0 || (end.BytesReceived > 0 && end.BytesReceived != received) {
+				_ = writer.CloseWithError(io.ErrUnexpectedEOF)
+				return
+			}
+			if expected >= 0 && received != expected {
+				_ = writer.CloseWithError(io.ErrUnexpectedEOF)
+				return
+			}
+			if sendErr != nil {
+				select {
+				case err := <-sendErr:
+					if err != nil {
+						_ = writer.CloseWithError(normalizePluginRPCError(stream.Context(), "发送插件请求体", err, true))
+					}
+				case <-stream.Context().Done():
+					_ = writer.CloseWithError(stream.Context().Err())
+				case <-time.After(3 * time.Second):
+					_ = writer.CloseWithError(io.ErrUnexpectedEOF)
 				}
-			default:
 			}
 			return
 		}
@@ -480,8 +512,56 @@ func headersFromPlugin(headers map[string]*pluginv1.HeaderValues) http.Header {
 	out := make(http.Header, len(headers))
 	for key, values := range headers {
 		if values != nil {
-			out[key] = append([]string(nil), values.Values...)
+			canonical := http.CanonicalHeaderKey(key)
+			out[canonical] = append(out[canonical], values.Values...)
 		}
 	}
 	return out
+}
+
+// Counts describe exactly the body_chunk bytes delivered by the plugin, before
+// any host decompression. Proto3 has no scalar presence: Start zero without a
+// header and End zero are unspecified, not proof of an empty body. A header 0
+// is an explicit empty declaration. Every supplied header alias counts.
+func pluginResponseLength(start *pluginv1.ForwardResponseStart) (int64, error) {
+	invalid := func() (int64, error) {
+		return 0, &PluginTransportError{Code: "PLUGIN_INVALID_LENGTH", RequestSent: true}
+	}
+	if start == nil || start.ContentLength < -1 {
+		return invalid()
+	}
+	expected := start.ContentLength
+	if expected == 0 {
+		expected = -1
+	}
+	var declarations []string
+	for key, values := range start.Headers {
+		if !strings.EqualFold(key, "Content-Length") {
+			continue
+		}
+		if values == nil || len(values.Values) == 0 {
+			return invalid()
+		}
+		declarations = append(declarations, values.Values...)
+	}
+	if len(declarations) > 1 {
+		return invalid()
+	}
+	if len(declarations) == 1 {
+		value := strings.Trim(declarations[0], " \t")
+		if value == "" {
+			return invalid()
+		}
+		for _, c := range value {
+			if c < '0' || c > '9' {
+				return invalid()
+			}
+		}
+		declared, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || (expected >= 0 && expected != declared) {
+			return invalid()
+		}
+		expected = declared
+	}
+	return expected, nil
 }

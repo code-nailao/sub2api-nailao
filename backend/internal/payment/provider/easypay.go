@@ -7,6 +7,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -415,7 +416,7 @@ func (e *EasyPay) Refund(ctx context.Context, req payment.RefundRequest) (*payme
 			if firstErr == nil {
 				firstErr = err
 			}
-			if i+1 < len(attempts) && isEasyPayRefundOrderNotFound(err) {
+			if i+1 < len(attempts) && errors.Is(err, payment.ErrRefundRejected) && isEasyPayRefundOrderNotFound(err) {
 				continue
 			}
 			return nil, err
@@ -497,7 +498,12 @@ func parseEasyPayRefundResponse(status int, body []byte, successCode int) error 
 		if msg == "" {
 			msg = summary
 		}
-		return fmt.Errorf("easypay refund failed (HTTP %d): %s", status, msg)
+		failure := fmt.Errorf("easypay refund failed (HTTP %d): %s", status, msg)
+		// Missing or nonintegral codes provide no evidence of a rejection.
+		if _, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(resp.Code))); err == nil {
+			return fmt.Errorf("%w: %w", payment.ErrRefundRejected, failure)
+		}
+		return failure
 	}
 	return nil
 }

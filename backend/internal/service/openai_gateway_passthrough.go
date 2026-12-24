@@ -149,7 +149,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	upstreamTerminalEvent := ""
 	requestedModel := reqModel
 	smartSelection := IsSmartModelSelection(ctx) || smartOpenAIRequest(c)
-	upstreamPassthroughModel := ""
 	if isOpenAIResponsesCompactPath(c) {
 		compactMappedModel := s.initialPassthroughCompactModel(account, reqModel, smartSelection)
 		if compactMappedModel != "" && compactMappedModel != reqModel {
@@ -158,7 +157,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return nil, fmt.Errorf("set compact passthrough model: %w", setErr)
 			}
 			body = nextBody
-			upstreamPassthroughModel = compactMappedModel
 			attemptImageIntentInvalidated = true
 		}
 	}
@@ -375,19 +373,23 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 
 	agentTaskRecoveryTried := false
 	compactModelFallbackDisabled := smartSelection
-	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
+	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body, canonicalImageIntentBody)
+	ctx, toolLimit := rejectedFieldRetryState.observeToolLimit(ctx)
 	var resp *http.Response
 	var usage *OpenAIUsage
 	var terminalErr error
 	var firstTokenMs *int
 	responseID := ""
+	upstreamPassthroughModel := ""
 	imageCount := 0
 	var imageOutputSizes []string
 	for {
 		actualModel := strings.TrimSpace(gjson.GetBytes(body, "model").String())
 		if actualModel == "" {
-			actualModel = reqModel
+			actualModel = strings.TrimSpace(reqModel)
 		}
+		upstreamPassthroughModel = actualModel
+		beginUpstreamResponseModelObservation(c)
 		SetOpsUpstreamModel(c, actualModel)
 		// HTTP passthrough uses the wire model, not the account's normal
 		// mapping. Re-evaluate after OAuth normalization and compact fallback.
@@ -409,7 +411,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 
 		var delivery *httpUpstreamDelivery
-		if persistent {
+		if persistent || toolLimit != nil {
 			upstreamReq.GetBody = nil
 			upstreamReq, delivery = traceHTTPUpstreamDelivery(upstreamReq)
 		}
@@ -419,7 +421,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			// Transport-level failure (proxy/DNS/TCP/TLS — no HTTP response). Convert to
 			// a failover so the handler switches to a healthy account.
 			transportErr := s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
-			if persistent && (resp != nil || !openAIUpstreamAttemptDefinitelyUnsent(delivery, err)) {
+			if (persistent || toolLimit != nil) && (resp != nil || !openAIUpstreamAttemptDefinitelyUnsent(delivery, err)) {
 				stopOpenAIUnknownUpstreamSubmission(c, transportErr)
 			}
 			return nil, transportErr
@@ -441,6 +443,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			}
 			if account.GetUpstreamRejectionProfile() != "" {
 				observedHTTPStatus = resp.StatusCode
+			}
+			if rejectedFieldRetryState.stopToolLimitHTTPReplay(ctx, c, resp, body, probeBody, complete) {
+				return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, body, probeBody)
 			}
 			if complete {
 				if rejected := astraPersistentRejection(c, account, actualModel, body, canonicalImageIntentBody, resp.StatusCode, probeBody, true); rejected != nil {
@@ -478,7 +483,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				s.appendOpenAICompactFallbackRetryOps(c, account, resp, probeBody, upstreamMsg, true)
 				fromModel := strings.TrimSpace(gjson.GetBytes(body, "model").String())
 				body = retryBody
-				upstreamPassthroughModel = fallbackModel
 				compactModelFallbackDisabled = true
 				SetOpsUpstreamModel(c, fallbackModel)
 				logger.LegacyPrintf(
@@ -508,6 +512,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, body, probeBody)
 		}
 
+		if toolLimit != nil {
+			resp.Body = newToolLimitSSEBody(resp.Body, s.cfg)
+		}
 		if mapping, ok := openAIResponsesClientToolMapping(c); ok && isEventStreamResponse(resp.Header) {
 			maxLineSize := defaultMaxLineSize
 			if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
@@ -557,14 +564,23 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return partial, handleErr
 			}
 
+			if toolLimit != nil && handleErr != nil {
+				meter := toolLimit.stop(c, handleErr)
+				if meter == nil || result == nil {
+					_ = resp.Body.Close()
+					return nil, handleErr
+				}
+				result.usage = meter
+				result.upstreamTerminalEvent = toolLimit.failure
+				terminalErr, handleErr = handleErr, nil
+			}
 			if handleErr != nil {
-				if retryBody, fallbackModel, retry, policyErr := s.applyOpenAIPassthroughCompactFallbackFromSignal(
+				if retryBody, _, retry, policyErr := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					ctx, c, account, requestedModel, body, handleErr, compactModelFallbackDisabled, resp,
 				); policyErr != nil {
 					return nil, policyErr
 				} else if retry && account.GetUpstreamRejectionProfile() == "" {
 					body = retryBody
-					upstreamPassthroughModel = fallbackModel
 					compactModelFallbackDisabled = true
 					continue
 				}
@@ -613,14 +629,23 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return partial, handleErr
 			}
 
+			if toolLimit != nil && handleErr != nil {
+				meter := toolLimit.stop(c, handleErr)
+				if meter == nil || result == nil {
+					_ = resp.Body.Close()
+					return nil, handleErr
+				}
+				result.usage = meter
+				result.upstreamTerminalEvent = toolLimit.failure
+				terminalErr, handleErr = handleErr, nil
+			}
 			if handleErr != nil {
-				if retryBody, fallbackModel, retry, policyErr := s.applyOpenAIPassthroughCompactFallbackFromSignal(
+				if retryBody, _, retry, policyErr := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					ctx, c, account, requestedModel, body, handleErr, compactModelFallbackDisabled, resp,
 				); policyErr != nil {
 					return nil, policyErr
 				} else if retry && account.GetUpstreamRejectionProfile() == "" {
 					body = retryBody
-					upstreamPassthroughModel = fallbackModel
 					compactModelFallbackDisabled = true
 					continue
 				}
@@ -645,7 +670,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	}
 	defer func() { _ = resp.Body.Close() }()
 	serviceTier := extractOpenAIServiceTierFromBody(body)
-	s.bindHTTPResponseAccount(ctx, c, account, responseID)
+	if toolLimit == nil || terminalErr == nil {
+		s.bindHTTPResponseAccount(ctx, c, account, responseID)
+	}
 
 	// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
 	if !account.IsShadow() {
@@ -2318,6 +2345,10 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 		headers = responseHeaders[0].Clone()
 	}
 	statusCode, shouldDisable := s.handleOpenAIStreamTerminalAccountSideEffects(c, account, payload, message, headers, canonicalModel)
+	if statusCode == http.StatusTooManyRequests && c != nil && c.Request != nil && c.Writer != nil && HasPersonalSpend(c.Request.Context()) &&
+		!IsResponseCommitted(c) && !c.Writer.Written() && explicitPersonalRateRejection(payload) {
+		observePersonalAttempt(c.Request.Context(), "stream_rejected", statusCode)
+	}
 	// 流内 failed 事件承载于 HTTP 200；使用事件的语义状态更新账号健康，
 	// 再由 failover 引擎按 StatusCode/RetryableOnSameAccount 决定恢复策略。
 	message = s.recordOpenAIStreamUpstreamError(c, account, passthrough, upstreamRequestID, "failover", payload, message)
@@ -2421,6 +2452,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	originalModel string,
 	mappedModel string,
 ) (result *openaiStreamingResultPassthrough, resultErr error) {
+	toolLimit := toolLimitObservationFrom(ctx)
 	rejectionObserver := newUpstreamRejectionSSEObserver(account, resp.StatusCode)
 	defer func() {
 		rejectionObserver.Finish()
@@ -2628,6 +2660,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			dataBytes := streamEventBytes(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			if failure := toolLimit.streamFailure(rawEventType, dataBytes); failure != nil {
+				dataBytes = failure
+				rawEventType = "response.failed"
+				data = string(dataBytes)
+				line = "data: " + data
+				trimmedData = data
+			}
 			observer.ObserveOpenAI(dataBytes, rawEventType)
 			upstreamData := dataBytes
 			if needModelReplace {
@@ -2709,8 +2748,15 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 						UpstreamOutTok: usage.OutputTokens,
 					})
 				}
+				if toolLimit != nil {
+					stopKeepalive()
+					stopOpenAIUnknownUpstreamSubmission(c, nil)
+				}
 				outputStarted := openAIStreamClientOutputStarted(c, clientOutputStarted)
-				if !outputStarted && !cyberHit && rejectionObserver.Evidence() == nil {
+				if !outputStarted && toolLimit != nil && !cyberHit && rejectionObserver.Evidence() == nil {
+					s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, toolLimit.failureKind(), dataBytes, failedMessage)
+				}
+				if toolLimit == nil && !outputStarted && !cyberHit && rejectionObserver.Evidence() == nil {
 					if compactErr := newOpenAICompactFallbackSignal(c, dataBytes, failedMessage); compactErr != nil {
 						return resultWithUsage(), compactErr
 					}
@@ -2731,7 +2777,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 						}
 					}
 				}
-				if !outputStarted {
+				if toolLimit == nil && !outputStarted {
 					shouldFailover := false
 					if !cyberHit && rejectionObserver.Evidence() == nil && !responsesAudioStreamRejection(ctx, dataBytes) {
 						if eventType == "error" {
@@ -2974,8 +3020,12 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	originalModel string,
 	mappedModel string,
 ) (result *openaiNonStreamingResultPassthrough, resultErr error) {
-	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	o := toolLimitObservationFrom(ctx)
+	body, err := readUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError, o.observePartial)
 	if err != nil {
+		if o != nil && openAIUsageHasTokens(&o.usage) {
+			return &openaiNonStreamingResultPassthrough{usage: &o.usage, OpenAIUsage: &o.usage}, err
+		}
 		return nil, err
 	}
 	rejection := observeUpstreamRejectionBody(account, resp.StatusCode, body)
@@ -2999,6 +3049,11 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 		observer = beginUpstreamResponseModelObservation(c)
 	}
 	observeBufferedResponses(ctx, observer, body)
+	if rejection == nil {
+		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, true); failure != nil {
+			return &openaiNonStreamingResultPassthrough{usage: meter, OpenAIUsage: meter}, failure
+		}
+	}
 
 	// Detect SSE responses from upstream and convert to JSON.
 	// Some upstreams (e.g. other sub2api instances) may return SSE even when

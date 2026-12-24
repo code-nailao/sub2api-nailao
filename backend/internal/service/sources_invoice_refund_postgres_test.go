@@ -8,6 +8,7 @@ import (
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
@@ -43,12 +44,19 @@ func TestInvoiceRefundPostgres(t *testing.T) {
 			defer func() { _ = tx.Rollback() }()
 			_, err = tx.PaymentOrder.Query().Where(paymentorder.IDEQ(f.order.ID)).ForUpdate().OnlyID(ctx)
 			require.NoError(t, err)
+			holderRows, err := tx.QueryContext(ctx, `SELECT pg_backend_pid()`)
+			require.NoError(t, err)
+			require.True(t, holderRows.Next())
+			var holder int
+			require.NoError(t, holderRows.Scan(&holder))
+			require.NoError(t, holderRows.Close())
 			done := make(chan error, 1)
 			go func() { done <- refund(ctx) }()
 			require.Eventually(t, func() bool {
-				rows, err := client.QueryContext(ctx, `SELECT EXISTS (
-					SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-					AND wait_event_type='Lock' AND query ILIKE '%payment_orders%FOR UPDATE%')`)
+				// Observe this exact lock holder. The server may truncate SQL text.
+				rows, err := client.QueryContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+ WHERE datname=current_database() AND wait_event_type='Lock'
+ AND $1=ANY(pg_blocking_pids(pid)))`, holder)
 				if err != nil {
 					return false
 				}
@@ -89,6 +97,9 @@ func TestInvoiceRefundPostgres(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, OrderStatusRefunded, order.Status)
 			require.Equal(t, 1, f.wallet.deductCalls)
+			require.Zero(t, f.wallet.balance)
+			require.Equal(t, 1, countRefundAuditsForTest(t, ctx, client, f.order.ID, "REFUND_DISPATCH"))
+			require.Equal(t, 1, countRefundAuditsForTest(t, ctx, client, f.order.ID, "REFUND_SUCCESS"))
 			require.Equal(t, 1, f.provider.refundCalls)
 		})
 	}
@@ -96,6 +107,21 @@ func TestInvoiceRefundPostgres(t *testing.T) {
 	t.Run("failed commit prevents side effects", func(t *testing.T) {
 		ctx := t.Context()
 		f := newInvoiceRefundFixture(t, client, "refund-commit")
+		// This fixture must perform a real transactional debit: a counter cannot
+		// be rolled back when the deferred constraint aborts COMMIT.
+		require.NoError(t, client.User.UpdateOneID(f.order.UserID).SetBalance(f.order.Amount).Exec(ctx))
+		attempted := 0
+		f.svc.userRepo = &mockUserRepo{
+			getByIDUser: &User{ID: f.order.UserID, Balance: f.order.Amount},
+			deductAvailableBalanceFn: func(ctx context.Context, id int64, value float64) (float64, error) {
+				tx := dbent.TxFromContext(ctx)
+				require.NotNil(t, tx)
+				attempted++
+				require.NoError(t, tx.User.UpdateOneID(id).AddBalance(-value).Exec(ctx))
+				require.Zero(t, tx.User.GetX(ctx, id).Balance)
+				return value, nil
+			},
+		}
 		_, err := client.ExecContext(ctx, `CREATE FUNCTION reject_claim() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN RAISE EXCEPTION 'reject commit'; END $$;
 			CREATE CONSTRAINT TRIGGER reject_claim AFTER UPDATE ON payment_orders
@@ -103,6 +129,10 @@ func TestInvoiceRefundPostgres(t *testing.T) {
 		require.NoError(t, err)
 		require.ErrorContains(t, f.request(ctx), "commit refund claim")
 		require.ErrorContains(t, f.execute(ctx), "commit refund claim")
+		require.Equal(t, 1, attempted)
+		require.Equal(t, f.order.Amount, client.User.GetX(ctx, f.order.UserID).Balance)
+		require.Zero(t, countRefundAuditsForTest(t, ctx, client, f.order.ID, "REFUND_DISPATCH"))
+		require.Zero(t, countRefundAuditsForTest(t, ctx, client, f.order.ID, "REFUND_SUCCESS"))
 		f.requireUnchanged(t)
 	})
 }

@@ -35,20 +35,23 @@ type openAIResponsesRejectedFieldRetryState struct {
 	budget         *openAIResponsesRejectedFieldRetryBudget
 	initialBody    []byte
 	seenBodyHashes map[[sha256.Size]byte]struct{}
+	limited        bool
 }
 
 type openAIResponsesRejectedFieldRetryBudget struct {
-	mu       sync.Mutex
-	attempts int
+	mu               sync.Mutex
+	attempts         int
+	toolLimitSeen    bool
+	toolLimitRemoved bool
 }
 
 const openAIResponsesRejectedFieldRetryBudgetContextKey = "openai_responses_rejected_field_retry_budget"
 
 // openAIResponsesRejectedFieldRetryStateForRequest returns a fresh loop guard
 // for one account attempt backed by the inbound request's shared retry budget.
-// A later account may apply the same compatibility transform, while all account
-// attempts together remain bounded.
-func openAIResponsesRejectedFieldRetryStateForRequest(c *gin.Context, initialBody []byte) *openAIResponsesRejectedFieldRetryState {
+// Ordinary transforms share the budget. Removing a tool limit is permitted
+// at most once across all account attempts for this request.
+func openAIResponsesRejectedFieldRetryStateForRequest(c *gin.Context, initialBody []byte, original ...[]byte) *openAIResponsesRejectedFieldRetryState {
 	var budget *openAIResponsesRejectedFieldRetryBudget
 	if c != nil {
 		if existing, ok := c.Get(openAIResponsesRejectedFieldRetryBudgetContextKey); ok {
@@ -61,15 +64,20 @@ func openAIResponsesRejectedFieldRetryStateForRequest(c *gin.Context, initialBod
 			c.Set(openAIResponsesRejectedFieldRetryBudgetContextKey, budget)
 		}
 	}
-	return newOpenAIResponsesRejectedFieldRetryStateWithBudget(initialBody, budget)
+	return newOpenAIResponsesRejectedFieldRetryStateWithBudget(initialBody, budget, original...)
 }
 
 func newOpenAIResponsesRejectedFieldRetryState(initialBody []byte) *openAIResponsesRejectedFieldRetryState {
 	return newOpenAIResponsesRejectedFieldRetryStateWithBudget(initialBody, &openAIResponsesRejectedFieldRetryBudget{})
 }
 
-func newOpenAIResponsesRejectedFieldRetryStateWithBudget(initialBody []byte, budget *openAIResponsesRejectedFieldRetryBudget) *openAIResponsesRejectedFieldRetryState {
+func newOpenAIResponsesRejectedFieldRetryStateWithBudget(initialBody []byte, budget *openAIResponsesRejectedFieldRetryBudget, original ...[]byte) *openAIResponsesRejectedFieldRetryState {
+	budget.mu.Lock()
+	defer budget.mu.Unlock()
+	budget.toolLimitSeen = budget.toolLimitSeen || hasResponsesToolLimit(initialBody) ||
+		(len(original) > 0 && hasResponsesToolLimit(original[0]))
 	return &openAIResponsesRejectedFieldRetryState{
+		limited:     budget.toolLimitSeen,
 		budget:      budget,
 		initialBody: initialBody,
 	}
@@ -129,6 +137,21 @@ func normalizeOpenAIResponsesRejectedFieldRetryBody(statusCode int, body, respon
 		return nil, "", false, nil
 	}
 
+	request := parseRawJSONView(body)
+	switch classifyToolLimitRejection(statusCode, responseBody, request.Get("max_tool_calls").Exists(), false) {
+	case toolLimitStop:
+		return nil, "", false, nil
+	case toolLimitRejected:
+		if hasDuplicateJSONObjectKeys(request) {
+			return nil, "", false, nil
+		}
+		next, err := sjson.DeleteBytes(body, "max_tool_calls")
+		if err != nil {
+			return nil, "", false, fmt.Errorf("delete rejected max_tool_calls: %w", err)
+		}
+		return next, "max_tool_calls parameter rejection", true, nil
+	}
+
 	code := strings.ToLower(strings.TrimSpace(extractUpstreamErrorCode(responseBody)))
 	message := strings.ToLower(strings.TrimSpace(extractUpstreamErrorMessage(responseBody)))
 	param := strings.ToLower(strings.TrimSpace(gjson.GetBytes(responseBody, "error.param").String()))
@@ -172,19 +195,15 @@ func normalizeOpenAIResponsesRejectedFieldRetryBody(statusCode int, body, respon
 		if index, ok := openAIResponsesRejectedStatusIndex(param); ok {
 			return removeOpenAIResponsesRejectedStatusAtIndex(body, index)
 		}
-		if param == "max_output_tokens" && gjson.GetBytes(body, "max_output_tokens").Exists() {
-			retryBody, err := sjson.DeleteBytes(body, "max_output_tokens")
-			if err != nil {
-				return nil, "", false, fmt.Errorf("delete rejected max_output_tokens: %w", err)
+		switch param {
+		case "max_output_tokens", "truncation":
+			if gjson.GetBytes(body, param).Exists() {
+				retryBody, err := sjson.DeleteBytes(body, param)
+				if err != nil {
+					return nil, "", false, fmt.Errorf("delete rejected %s: %w", param, err)
+				}
+				return retryBody, param + " parameter rejection", true, nil
 			}
-			return retryBody, "max_output_tokens parameter rejection", true, nil
-		}
-		if param == "truncation" && gjson.GetBytes(body, "truncation").Exists() {
-			retryBody, err := sjson.DeleteBytes(body, "truncation")
-			if err != nil {
-				return nil, "", false, fmt.Errorf("delete rejected truncation: %w", err)
-			}
-			return retryBody, "truncation parameter rejection", true, nil
 		}
 		if retryBody, reason, changed, err := removeOpenAIResponsesRejectedCacheParam(body, param); changed || err != nil {
 			return retryBody, reason, changed, err
