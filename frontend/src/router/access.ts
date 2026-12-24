@@ -1,4 +1,5 @@
 import { supportRedirect } from '@/features/sources/console/supportModes'
+import { rememberInvitation } from '@/features/sources/teams/invite'
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { getSetupStatus } from '@/api/setup'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
@@ -115,6 +116,10 @@ export async function resolveRouteRedirect(
   }
 
   if (to.meta.requiresAuth === false) return resolvePublicRedirect(to, auth, app)
+  if (to.path === '/teams' && to.fullPath.includes('#invite=')) {
+    rememberInvitation(to.fullPath)
+    return auth.isAuthenticated ? '/teams' : { path: '/login', query: { redirect: '/teams' } }
+  }
   if (!auth.isAuthenticated) return loginRedirect(to)
   if (to.meta.requiresAdmin === true) {
     if (!auth.isAdmin) return '/dashboard'
@@ -128,6 +133,7 @@ export async function resolveRouteRedirect(
   }
 
   const dashboard = auth.isAdmin ? '/admin/dashboard' : '/dashboard'
+  if (auth.isSimpleMode && /^\/teams(?:\/|$)/i.test(to.path)) return dashboard
   const settings = app.publicSettingsLoaded ? app.cachedPublicSettings : null
   if (requiresPayment && settings?.payment_enabled === false) return dashboard
   const supportTarget = supportRedirect(to.meta, settings, dashboard)

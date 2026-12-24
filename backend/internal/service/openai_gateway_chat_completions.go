@@ -108,6 +108,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	defaultMappedModel string,
 	compatPromptCacheTenantIsolated bool,
 ) (out *OpenAIForwardResult, forwardErr error) {
+	defer func() {
+		if forwardErr != nil && PersonalDispatchBlocked(ctx) {
+			stopOpenAIUnknownUpstreamSubmission(c, forwardErr)
+		}
+	}()
 	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
 	defer func() {
 		StampFixedUpstreamRequestTier(ctx, out)
@@ -1262,7 +1267,13 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		observer.ObserveOpenAI([]byte(payload), event.Type)
 		refusalDetector.ObservePayload([]byte(payload))
 		s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
+		parsedTeamUsage := usage
 		meter.observe([]byte(payload), &event, &usage)
+		// The typed Chat conversion lacks separate reasoning counters.
+		// Preserve the native parser's proven total on the team billing path.
+		if observer.team != nil && isOpenAICompatResponsesTerminalEvent(event.Type) {
+			usage = parsedTeamUsage
+		}
 
 		isTerminalEvent := isOpenAICompatResponsesTerminalEvent(event.Type)
 		if isTerminalEvent {

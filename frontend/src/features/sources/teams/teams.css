@@ -1,0 +1,38 @@
+.team-page, .team-form { min-width: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.team-page { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr); }
+.team-page h2, .team-page h3 { font-size: 16px; font-weight: 600; color: var(--console-strong); }
+.team-page h2 { font-size: 20px; }
+.team-panel { min-width: 0; border: 1px solid var(--console-line); border-radius: var(--console-radius-card); background: var(--console-surface); padding: 1.125rem; }
+.team-actions, .team-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; min-width: 0; }
+.team-row { justify-content: space-between; gap: 1rem; }
+.team-row > *, .team-actions > * { min-width: 0; max-width: 100%; }
+.team-stack > .team-row { padding-block: 1rem; }
+.team-stack > .team-row + .team-row { border-top: 1px solid var(--console-line); }
+.team-stack > .team-row:last-child { padding-bottom: 0; }
+.team-form { display: grid; gap: 1rem; }
+.team-form label, .team-filters label { display: grid; gap: .35rem; min-width: 0; font-weight: 500; }
+.team-form label:has(input[type=checkbox]) { display: flex; align-items: center; gap: .5rem; }
+.team-form :is(input,select,textarea), .team-filters .input { min-width: 0; font-weight: 400; }
+.team-form input[type=checkbox] { width: 1rem; height: 1rem; accent-color: var(--ui-primary); }
+.team-filters { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; }
+.team-filters label { flex: 1 1 8rem; font-size: 13px; }
+.team-muted { font-size: 13px; color: var(--console-muted); }
+.team-badge { display: inline-flex; align-items: center; border-radius: var(--console-radius-control); color: var(--console-text); background: var(--console-soft); padding: 3px 8px; font-size: 12px; font-weight: 500; }
+.team-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill,minmax(min(100%,21rem),1fr)); }
+.team-tabs { display: flex; flex-wrap: wrap; gap: 0 1.25rem; border-bottom: 1px solid var(--console-line); }
+.team-tabs button { flex-shrink: 0; color: var(--console-muted); font-weight: 500; padding: .7rem 0; border-bottom: 2px solid transparent; }
+.team-tabs button[aria-pressed=true] { color: var(--console-active-icon); border-color: currentColor; }
+@media (hover: hover) { .team-tabs button:hover { color: var(--console-active-icon); } }
+.team-table { overflow: auto; }
+.team-table table { width: 100%; text-align: start; font-size: 13px; font-variant-numeric: tabular-nums; }
+.team-table :is(td,th) { border-bottom: 1px solid var(--console-line); text-align: left; white-space: nowrap; padding: .8rem .75rem; }
+.team-table th { font-weight: 500; color: var(--console-muted); background: var(--console-soft); }
+.team-page .btn:disabled, .team-form .btn:disabled { cursor: not-allowed; opacity: .55; }
+@media (max-width: 640px) {
+  .team-panel { padding: .875rem; }
+  .team-row { gap: .75rem; }
+  .team-filters label { flex-basis: 100%; }
+  .team-tabs { display: grid; grid-template-columns: repeat(auto-fit,minmax(6rem,1fr)); gap: .25rem; border: 0; }
+  .team-tabs button { padding: .5rem .25rem; border: 1px solid var(--console-line); border-radius: var(--console-radius-control); }
+  .team-tabs button[aria-pressed=true] { background: var(--console-selected); }
+}

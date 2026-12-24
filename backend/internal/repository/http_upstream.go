@@ -317,17 +317,48 @@ func (s *httpUpstreamService) upstreamDrainTimeout() time.Duration {
 // doUpstreamRequest owns cancellation for one attempt, without cancelling the
 // caller's context (which may be detached for billing or reused for retries).
 func doUpstreamRequest(client *http.Client, req *http.Request, drainTimeouts ...time.Duration) (*http.Response, error) {
+	if err := service.BeginPersonalDispatch(req.Context()); err != nil {
+		return nil, err
+	}
+	if err := service.BeginTeamUpstream(req.Context()); err != nil {
+		return nil, err
+	}
+	teamObserver := service.TraceTeamResponse(req.Context())
 	var drainTimeout time.Duration
 	if len(drainTimeouts) > 0 {
 		drainTimeout = drainTimeouts[0]
 	}
+	req, observe := service.TracePersonalDispatch(req)
+	if observe != nil || service.IsTeamRequest(req.Context()) {
+		// Redirects and automatic replay of a body must not create a second
+		// paid attempt below the durable admission boundary.
+		clone := *client
+		clone.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &clone
+	}
 	ctx, cancel := pkghttputil.NewUpstreamAttemptContext(req.Context(), drainTimeout)
 	resp, err := servertiming.Do(client, req.WithContext(ctx))
+	finishInspection := service.StartProtectedResponseInspection(ctx, resp)
+	defer finishInspection()
+	if resp != nil && err == nil {
+		decompressResponseBody(resp)
+	}
+	if observe != nil {
+		observe(resp, err)
+	}
+	if err == nil && resp != nil {
+		status := resp.StatusCode
+		if service.IsTeamRequest(ctx) {
+			status = service.VerifiedRejectionStatus(resp)
+		}
+		teamObserver(status, resp.Header.Get("X-Request-ID"))
+	} else if err != nil {
+		teamObserver(0, "")
+	}
 	if err != nil {
 		cancel()
 		return resp, err
 	}
-	decompressResponseBody(resp)
 	resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, cancel: cancel}
 	return resp, nil
 }
@@ -415,7 +446,7 @@ func httpClientWithGrokAccessDeniedFallback(client *http.Client) *http.Client {
 }
 
 func (t *grokAccessDeniedFallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.base.RoundTrip(req)
+	resp, err := t.base.RoundTrip(noPersonalReplay(req))
 	if err != nil || !isGrokCLIAccessDeniedFallbackCandidate(req, resp) {
 		return resp, err
 	}
@@ -425,11 +456,21 @@ func (t *grokAccessDeniedFallbackTransport) RoundTrip(req *http.Request) (*http.
 		return resp, nil
 	}
 
+	if (service.HasPersonalSpend(req.Context()) || service.IsTeamRequest(req.Context())) && service.VerifiedRejectionStatus(resp) != resp.StatusCode {
+		return resp, nil
+	}
 	fallbackReq, err := newGrokOfficialAPIFallbackRequest(req)
 	if err != nil {
 		return resp, nil
 	}
-	fallbackResp, fallbackErr := t.base.RoundTrip(fallbackReq)
+	fallbackResp, fallbackErr := t.base.RoundTrip(noPersonalReplay(fallbackReq))
+	if service.HasPersonalSpend(req.Context()) || service.IsTeamRequest(req.Context()) {
+		// Do not hide an ambiguous fallback behind the original known 403.
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return fallbackResp, fallbackErr
+	}
 	if fallbackErr != nil {
 		slog.Debug("grok_cli_access_denied_api_fallback_failed", "path", req.URL.EscapedPath(), "error", fallbackErr)
 		return resp, nil
@@ -446,6 +487,15 @@ func (t *grokAccessDeniedFallbackTransport) RoundTrip(req *http.Request) (*http.
 	}
 	slog.Warn("grok_cli_access_denied_api_fallback_succeeded", "method", req.Method, "path", req.URL.EscapedPath())
 	return fallbackResp, nil
+}
+
+func noPersonalReplay(req *http.Request) *http.Request {
+	if req == nil || (!service.HasPersonalSpend(req.Context()) && !service.IsTeamRequest(req.Context())) || req.GetBody == nil {
+		return req
+	}
+	clone := req.WithContext(req.Context())
+	clone.GetBody = nil
+	return clone
 }
 
 func isGrokCLICompatibilityAccessDenied(body []byte) bool {

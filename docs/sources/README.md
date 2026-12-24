@@ -29,6 +29,7 @@
 - [UI-V2.md](UI-V2.md)：Main 与 Portal 的展示体系、页面职责、组件预览和回退边界。
 - [USAGE-BILLING.md](USAGE-BILLING.md)：个人流水、返利、管理员消费汇总、诊断采样及回退。
 - [USER-DASHBOARD.md](USER-DASHBOARD.md)：用户仪表盘历史与今日缓存、小时及日汇总、补算与验收。
+- [TEAMS.md](TEAMS.md) 介绍控制台协作、角色与邀请、共享钱包、站管和参考差异。[TEAM-KEYS.md](TEAM-KEYS.md) 说明团队密钥、协议准入、预占及结算。
 - [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：站点主题预设、中性色、账号偏好与侧栏排序。
 - [ACCOUNT-PROBES.md](ACCOUNT-PROBES.md)：账号指标、全局默认与批量计划、题库和隔离保底。
 - [UPSTREAM-BALANCE.md](UPSTREAM-BALANCE.md)：用个人访问令牌查询上游账号余额。

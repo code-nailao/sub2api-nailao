@@ -971,6 +971,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if result == nil {
 				return errors.New("websocket http bridge turn result is nil")
 			}
+			completePersonalStep(bridgeCtx)
 			historyLost = !cacheTurn || collector.overflow
 			if historyLost || result.wsFallbackBillingID != "" {
 				bridgeReplayInput, bridgeAccountFailoverInput = nil, nil

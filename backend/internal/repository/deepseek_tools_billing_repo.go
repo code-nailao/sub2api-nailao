@@ -105,6 +105,9 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 			if err = r.applyUsageBillingEffects(ctx, tx, out.Command, out.Result); err != nil {
 				return nil, err
 			}
+			if err = recordPersonalCharge(ctx, tx, out.Command, service.PersonalSpendID(ctx, out.Command.UserID)); err != nil {
+				return nil, err
+			}
 		}
 		if err = execUsageLogInsertNoResult(ctx, tx, prepareUsageLogInsert(out.Usage)); err != nil {
 			return nil, err
