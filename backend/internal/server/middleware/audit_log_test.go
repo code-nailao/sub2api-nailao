@@ -258,6 +258,13 @@ func TestPrivateConsolePayload(t *testing.T) {
 		"/api/v1/invoices/headers/:id": true, "/api/v1/admin/invoices/credits": true,
 		"/api/v1/tickets": true, "/api/v1/admin/tickets/:id/messages": true,
 		"/api/v1/admin/tickets-configuration": false, "/api/v1/admin/orders": false,
+		"/api/v1/admin/accounts/probe-defaults":      true,
+		"/api/v1/admin/accounts/probe-plans/preview": true, "/api/v1/admin/accounts/probe-plans/apply": true,
+		"/api/v1/admin/accounts/quality-batch": true, "/api/v1/admin/accounts/probe-banks": true,
+		"/api/v1/admin/accounts/probe-banks/:bank": true, "/api/v1/admin/accounts/:id/quality-probe": true,
+		"/api/v1/admin/accounts/:id/quality-probe/plan": true, "/api/v1/admin/accounts/:id/quality-probe/run": true,
+		"/api/v1/admin/accounts/:id/quality-probe/:run/acknowledge": true,
+		"/api/v1/admin/accounts/:id/quality-probe-other":            false, "/api/v1/admin/accounts/:id/test": false,
 	} {
 		if privateConsolePayload(path) != want {
 			t.Errorf("unexpected audit body policy on %s", path)

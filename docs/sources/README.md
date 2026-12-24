@@ -30,6 +30,7 @@
 - [USAGE-BILLING.md](USAGE-BILLING.md)：个人流水、返利、管理员消费汇总、诊断采样及回退。
 - [USER-DASHBOARD.md](USER-DASHBOARD.md)：用户仪表盘历史与今日缓存、小时及日汇总、补算与验收。
 - [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：站点主题预设、中性色、账号偏好与侧栏排序。
+- [ACCOUNT-PROBES.md](ACCOUNT-PROBES.md)：账号指标、全局默认与批量计划、题库和隔离保底。
 - [UPSTREAM-BALANCE.md](UPSTREAM-BALANCE.md)：用个人访问令牌查询上游账号余额。
 - [UPSTREAM-DIFF.md](UPSTREAM-DIFF.md)：全仓与原版的路径对照方法。
 - [WORKSPACE.md](WORKSPACE.md)：分支、工作区与文档分工。

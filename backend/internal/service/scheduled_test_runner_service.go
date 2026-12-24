@@ -95,6 +95,12 @@ func (s *ScheduledTestRunnerService) Start() {
 			logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] not started (invalid schedule): %v", err)
 			return
 		}
+		// Use the same owner and shutdown fence without delaying native tests.
+		if quality := s.accountTestSvc.AccountQuality(); quality != nil {
+			if _, err := c.AddFunc("* * * * *", func() { quality.tick(s.stopCtx) }); err != nil {
+				logger.LegacyPrintf("service.scheduled_test_runner", "Account probe schedule unavailable")
+			}
+		}
 		s.cron = c
 		s.cron.Start()
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] started (tick=every minute)")

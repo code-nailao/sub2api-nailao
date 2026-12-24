@@ -137,6 +137,18 @@
                     {{ t('admin.accounts.toolActions') }}
                   </div>
                 </div>
+                <button class="account-tools-menu-item" @click="openTool('probeSettings')">
+                  <span class="account-tools-menu-icon bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
+                    <Icon name="beaker" size="sm" />
+                  </span>
+                  <span class="flex-1 text-left">{{ t('admin.accounts.quality.settings') }}</span>
+                </button>
+                <button class="account-tools-menu-item" @click="openTool('probeBanks')">
+                  <span class="account-tools-menu-icon bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
+                    <Icon name="book" size="sm" />
+                  </span>
+                  <span class="flex-1 text-left">{{ t('admin.accounts.quality.banks') }}</span>
+                </button>
                 <button class="account-tools-menu-item" @click="openTool('rules')">
                   <span class="account-tools-menu-icon bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-300">
                     <Icon name="shield" size="sm" />

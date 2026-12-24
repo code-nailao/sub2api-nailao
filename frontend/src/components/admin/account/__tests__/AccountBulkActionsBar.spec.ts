@@ -96,6 +96,7 @@ describe('AccountBulkActionsBar', () => {
       ['批量重置状态', 'reset-status'],
       ['批量刷新令牌', 'refresh-token'],
       ['探测上游倍率', 'probe-upstream-billing'],
+      ['批量设置模型探针', 'probe-plans'],
       ['批量启用调度', 'toggle-schedulable', true],
       ['批量停止调度', 'toggle-schedulable', false],
       ['批量删除', 'delete'],

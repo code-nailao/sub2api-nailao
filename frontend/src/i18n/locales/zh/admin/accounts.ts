@@ -166,6 +166,23 @@ export default {
         failed: '更新优先级失败'
       },
       groupCountTotal: '共 {count} 个分组',
+      quality: {
+        settings: '模型探针设置', batch: '批量设置模型探针',
+        metrics: '账号指标', probe: '模型探针（名称下方）', banks: '检测题库',
+        window: '来自近 24 小时的业务记录，短窗口为 5 分钟。无有效样本显示 —，探针不计入。指标约每 30 秒更新。',
+        tps: '平均 TPS', cache: '平均缓存', five: '5 分错误率', overall: '总错误率', burst: '疑似憋字率',
+        tpsHint: '有计时的成功文本流：每次输出 Token 数除以首字后的秒数，再取平均。',
+        cacheHint: '缓存读取 Token 占输入、缓存写入与缓存读取总和的比例，按 Token 加权。',
+        fiveHint: '近 5 分钟归属上游的失败占比。排除已恢复、用户余额、策略和参数错误。',
+        overallHint: '近 24 小时归属上游的失败占比，按可用的用量与错误记录统计。',
+        burstHint: '文本流输出至少 64 Token，首字等待至少 5 秒、占总耗时至少 90%，且余下输出不超过 1 秒。仅为延迟信号，不参与自动隔离。',
+        samples: '样本 {count}', ratio: '{part} / {count}', inspect: '{name} · {status}，查看模型探针',
+        start: '选择模型和题库，开始检测', retry: '加载失败，重试',
+        empty: '未检测', passed: '正常', incorrect: '答错', running: '检测中', error: '异常', unknown: '待核对', reviewed: '已核对',
+        isolated: '已隔离', fallback: '组内保底', scheduled: '定时检测', paused: '检测暂停',
+        stopped: '已停调', reserve: '仅保底', recovering: '恢复 {n}/3',
+        reserveHint: '自动隔离中，仅在同组无其他可用账号时接单。连续答对 3 次后恢复。点击查看定时计划。'
+      },
       columns: {
         name: '名称',
         id: '账号ID',

@@ -131,8 +131,9 @@ const panels = shallowReactive<Partial<Record<SettingsTab, Component>>>({ genera
 const failedPanel = ref<SettingsTab>();
 const pending = new Set<SettingsTab>();
 
+const initialTab = new URLSearchParams(window.location.search).get("tab");
 const activeTab = ref<SettingsTab>(
-  new URLSearchParams(window.location.search).get("tab") === "appearance" ? "appearance" : "general",
+  initialTab === "appearance" || initialTab === "gateway" ? initialTab : "general",
 );
 
 // Keep the last mounted editor in place, inert, until the selected module is

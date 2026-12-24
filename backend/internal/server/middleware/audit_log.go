@@ -369,5 +369,9 @@ func privateConsolePayload(route string) bool {
 	route = strings.TrimPrefix(route, "/api/v1/")
 	route = strings.TrimPrefix(route, "admin/")
 	segment, _, _ := strings.Cut(route, "/")
-	return segment == "invoices" || segment == "tickets"
+	return segment == "invoices" || segment == "tickets" ||
+		route == "accounts/quality-batch" || route == "accounts/probe-defaults" ||
+		strings.HasPrefix(route, "accounts/probe-plans/") ||
+		route == "accounts/probe-banks" || strings.HasPrefix(route, "accounts/probe-banks/") ||
+		route == "accounts/:id/quality-probe" || strings.HasPrefix(route, "accounts/:id/quality-probe/")
 }

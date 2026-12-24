@@ -6,6 +6,12 @@ export default {
     settings: {
       title: 'System Settings',
       description: 'Manage registration, email verification, default values, and SMTP settings',
+      probes: {
+        title: 'OpenAI model probes',
+        hint: 'Choose the model, banks and interval for new schedules, or preview changes before applying them to existing accounts.',
+        banks: 'Question banks',
+        settings: 'Model probe settings',
+      },
       tabs: {
         general: 'General',
         appearance: 'Appearance & navigation',

@@ -1,0 +1,263 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/lib/pq"
+)
+
+const probePlanColumns = `bank_id,model,enabled,interval_minutes,revision,next_run_at,paused_reason,
+guard_enabled,isolated,wrong_streak,correct_streak,streak_bank_revision,streak_model,
+COALESCE(NULLIF(bank_ids,'{}'), ARRAY[bank_id]),isolated_at`
+
+const probeRunColumns = `id,account_id,bank_id,model,actual_model,format,status,source,started_at,
+first_token_ms,duration_ms,error_code,bank_name,bank_version,bank_revision,category,question,output,reviewed_at,guard_action,
+COALESCE(NULLIF(bank_ids,'{}'), ARRAY[bank_id])`
+
+type probeReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func readProbePlan(ctx context.Context, r probeReader, id int64, lock bool) (*ProbePlan, error) {
+	query := "SELECT " + probePlanColumns + " FROM sources_account_probe_plans WHERE account_id=$1"
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var p ProbePlan
+	err := r.QueryRowContext(ctx, query, id).Scan(&p.BankID, &p.Model, &p.Enabled, &p.IntervalMinutes, &p.Revision,
+		&p.NextRunAt, &p.PausedReason, &p.GuardEnabled, &p.Isolated, &p.WrongStreak, &p.CorrectStreak, &p.streakBankRevision, &p.streakModel,
+		pq.Array(&p.BankIDs), &p.IsolatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func scanProbeRun(row interface{ Scan(...any) error }) (*ProbeRun, error) {
+	var r ProbeRun
+	var raw []byte
+	err := row.Scan(&r.ID, &r.AccountID, &r.BankID, &r.Model, &r.ActualModel, &r.Format, &r.Status, &r.Source, &r.StartedAt,
+		&r.FirstTokenMS, &r.DurationMS, &r.ErrorCode, &r.BankName, &r.BankVersion, &r.BankRevision, &r.Category, &raw,
+		&r.Output, &r.ReviewedAt, &r.GuardAction, pq.Array(&r.BankIDs))
+	if err != nil {
+		return nil, err
+	}
+	if err = json.Unmarshal(raw, &r.Question); err != nil {
+		return nil, err
+	}
+	r.DrawNo = r.ID
+	return &r, nil
+}
+
+func (s *AccountQualityService) Details(ctx context.Context, id int64) (*ProbeDetails, error) {
+	a, err := s.account(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	plan, err := readProbePlan(ctx, tx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	out := &ProbeDetails{Plan: plan, Models: accountProbeModels(a), History: make([]ProbeRun, 0)}
+	if plan == nil {
+		out.Defaults, err = readProbeDefaults(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+probeRunColumns+` FROM sources_account_probe_runs
+        WHERE account_id=$1 ORDER BY id DESC LIMIT $2`, id, accountProbeHistorySize)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		run, err := scanProbeRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		if plan != nil && plan.Isolated && plan.IsolatedAt == nil && run.GuardAction == "isolated" {
+			// A single-bank hold may predate the dedicated timestamp.
+			plan.IsolatedAt = &run.StartedAt
+		}
+		out.History = append(out.History, *run)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}
+
+// All writers for one account take a transaction-scoped lock before reading
+// its plan or claiming a draw. Never hold a lock across an upstream call.
+func beginProbeTx(ctx context.Context, db *sql.DB, id int64) (*sql.Tx, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	var ok bool
+	err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock_shared(hashtextextended('sources:quality:bulk',0))
+		AND pg_try_advisory_xact_lock(hashtextextended('sources:quality:'||$1::text,0))`, id).Scan(&ok)
+	if err != nil || !ok {
+		_ = tx.Rollback()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errProbeInProgress
+	}
+	return tx, nil
+}
+
+func pendingProbe(ctx context.Context, tx *sql.Tx, id int64) error {
+	var status string
+	err := tx.QueryRowContext(ctx, `SELECT status FROM sources_account_probe_runs
+        WHERE account_id=$1 AND (status='running' OR (status='unknown' AND reviewed_at IS NULL))`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if status == "unknown" {
+		return errProbeUnresolved
+	}
+	return errProbeInProgress
+}
+
+func (s *AccountQualityService) SavePlan(ctx context.Context, id int64, p ProbePlan, confirmCost bool) (*ProbePlan, error) {
+	p.Model = strings.TrimSpace(p.Model)
+	pool, err := normalizeProbePool(p.BankID, p.BankIDs)
+	if err != nil {
+		return nil, err
+	}
+	p.BankID, p.BankIDs = pool[0], pool
+	if p.Revision < 0 || p.IntervalMinutes < 3 || p.IntervalMinutes > 1440 ||
+		!probeTextModel(p.Model) || (p.Enabled && !confirmCost) || (p.GuardEnabled && !p.Enabled) {
+		return nil, errProbeInvalid
+	}
+	a, err := s.account(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if p.Enabled {
+		if !a.IsSchedulable() || a.IsSyntheticUITest() || (!a.IsOpenAIOAuthLike() && !a.IsOpenAIApiKey()) {
+			return nil, errProbeAccount
+		}
+		if !probeModelAvailable(a, p.Model) {
+			return nil, errProbeModel
+		}
+	}
+	tx, err := beginProbeTx(ctx, s.db, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Disabling the guard must not implicitly acknowledge an unknown charge.
+	if err = pendingProbe(ctx, tx, id); err != nil {
+		return nil, err
+	}
+	// Lock bank before plan, in the same order as library edits and claims.
+	if _, err = probeBankVersions(ctx, tx, pool); err != nil {
+		return nil, err
+	}
+	current, err := readProbePlan(ctx, tx, id, true)
+	if err != nil {
+		return nil, err
+	}
+	if (current == nil && p.Revision != 0) || (current != nil && p.Revision != current.Revision) {
+		return nil, errProbeConflict
+	}
+	if !p.Enabled {
+		// A dormant draft may be disabled after a mapping has been removed.
+		// The guard is never a way to turn a manual scheduling flag back on.
+		p.GuardEnabled = false
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO sources_account_probe_plans AS p
+        (account_id,bank_id,model,enabled,interval_minutes,guard_enabled,bank_ids,next_run_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $4 THEN now()+$5::int*interval '1 minute' END)
+        ON CONFLICT(account_id) DO UPDATE SET
+        bank_id=EXCLUDED.bank_id,bank_ids=EXCLUDED.bank_ids,model=EXCLUDED.model,enabled=EXCLUDED.enabled,interval_minutes=EXCLUDED.interval_minutes,
+        revision=p.revision+1,next_run_at=EXCLUDED.next_run_at,paused_reason='',guard_enabled=EXCLUDED.guard_enabled,
+        isolated=$8,isolated_at=CASE WHEN $8 THEN p.isolated_at END,
+        wrong_streak=0,correct_streak=0,streak_model='',streak_bank_revision=0`,
+		id, p.BankID, p.Model, p.Enabled, p.IntervalMinutes, p.GuardEnabled, pq.Array(pool),
+		current != nil && current.Isolated && p.GuardEnabled && current.Model == p.Model && slices.Equal(current.BankIDs, pool))
+	if err != nil {
+		return nil, err
+	}
+	saved, err := readProbePlan(ctx, tx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.invalidateRouting()
+	return saved, nil
+}
+
+func (s *AccountQualityService) invalidateRouting() {
+	if s.invalidate != nil {
+		s.invalidate()
+	}
+}
+
+// Acknowledging an uncertain completion is not a replay. The next scheduled
+// purchase always requires an explicit new opt-in by the administrator.
+func (s *AccountQualityService) Acknowledge(ctx context.Context, id, runID int64) error {
+	if _, err := s.account(ctx, id); err != nil {
+		return err
+	}
+	tx, err := beginProbeTx(ctx, s.db, id)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	r, err := tx.ExecContext(ctx, `UPDATE sources_account_probe_runs SET reviewed_at=now()
+         WHERE id=$1 AND account_id=$2 AND status='unknown' AND reviewed_at IS NULL`, runID, id)
+	if err != nil {
+		return err
+	}
+	n, err := r.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errProbeConflict
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE sources_account_probe_plans SET paused_reason='',revision=revision+1,
+        enabled=false,next_run_at=NULL,guard_enabled=isolated,wrong_streak=0,correct_streak=0
+        WHERE account_id=$1 AND paused_reason='unknown_result'`, id)
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.invalidateRouting()
+	return nil
+}
+
+// Return the minimum scheduling information necessary for batch execution.
+type dueQualityProbe struct {
+	AccountID int64
+	BankID    int64
+	BankIDs   []int64
+	Model     string
+	Revision  int64
+	Next      time.Time
+}

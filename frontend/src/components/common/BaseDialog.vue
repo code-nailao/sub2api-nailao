@@ -37,6 +37,8 @@
               square
               class="-mr-2 shrink-0 p-2 text-muted hover:text-highlighted"
               aria-label="Close modal"
+              :disabled="closeButtonDisabled"
+              :class="{ 'disabled:opacity-100! disabled:cursor-progress': closeButtonDisabled }"
               @click="emit('close')"
             >
               <Icon name="x" size="md" aria-hidden="true" />
@@ -88,6 +90,7 @@ interface Props {
   closeOnEscape?: boolean
   closeOnClickOutside?: boolean
   showCloseButton?: boolean
+  closeButtonDisabled?: boolean
   zIndex?: number
   placement?: 'center' | 'right'
   bodyClass?: string

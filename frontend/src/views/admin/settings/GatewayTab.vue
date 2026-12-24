@@ -1,4 +1,5 @@
 <template>
+  <ProbeSettingsCard />
   <OverloadCooldownSettings />
   <RateLimit429CooldownSettings />
   <StreamTimeoutSettings />
@@ -18,6 +19,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useSettingsTab } from "./useSettingsTab";
+import ProbeSettingsCard from "@/features/sources/accounts/quality/ProbeSettingsCard.vue";
 import OverloadCooldownSettings from "./gateway/OverloadCooldownSettings.vue";
 import RateLimit429CooldownSettings from "./gateway/RateLimit429CooldownSettings.vue";
 import StreamTimeoutSettings from "./gateway/StreamTimeoutSettings.vue";

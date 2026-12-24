@@ -124,7 +124,8 @@ const emit = defineEmits([
   'toggle-schedulable',
   'reset-status',
   'refresh-token',
-  'probe-upstream-billing'
+  'probe-upstream-billing',
+  'probe-plans'
 ])
 
 const { t } = useI18n()
@@ -177,6 +178,7 @@ const menuActions = computed<Action[]>(() => [
   { label: t('admin.accounts.bulkActions.resetStatus'), run: () => emit('reset-status'), divider: collapsed.value },
   { label: t('admin.accounts.bulkActions.refreshToken'), run: () => emit('refresh-token') },
   { label: t('admin.accounts.bulkActions.probeUpstreamBilling'), run: () => emit('probe-upstream-billing') },
+  { label: t('admin.accounts.quality.batch'), run: () => emit('probe-plans'), disabled: props.selectingAll },
   { label: t('admin.accounts.bulkActions.enableScheduling'), run: () => emit('toggle-schedulable', true) },
   { label: t('admin.accounts.bulkActions.disableScheduling'), run: () => emit('toggle-schedulable', false) },
   { label: t('admin.accounts.bulkActions.delete'), run: () => emit('delete'), danger: true },

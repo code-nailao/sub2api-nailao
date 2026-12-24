@@ -285,6 +285,7 @@ func ProvideAccountTestService(
 	openAIGatewayService *OpenAIGatewayService,
 	settingService *SettingService,
 	pluginManager *PluginManager,
+	db *sql.DB,
 ) *AccountTestService {
 	service := NewAccountTestService(
 		accountRepo,
@@ -300,6 +301,11 @@ func ProvideAccountTestService(
 	service.SetOpenAIGatewayService(openAIGatewayService)
 	service.SetSettingService(settingService)
 	service.SetPluginManager(pluginManager)
+	guard := newAccountProbeRoutingGuard(db)
+	if openAIGatewayService != nil {
+		openAIGatewayService.probeGuard = guard
+	}
+	service.quality = newAccountQualityService(db, service, guard.invalidate)
 	return service
 }
 
