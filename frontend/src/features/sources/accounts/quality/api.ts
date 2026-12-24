@@ -71,21 +71,34 @@ export interface ProbeDefaults {
   guard_enabled: boolean
   revision: number
 }
+export type ProbeExistingAction = 'interval' | 'replace' | 'enable' | 'disable' | 'guard_on' | 'guard_off'
 export interface ProbeBatchInput extends Omit<ProbeDefaults, 'revision'> {
   all_openai: boolean
   after_account_id?: number
   account_ids: number[]
+  group_ids?: number[]
   create_missing: boolean
+  existing_action?: ProbeExistingAction
 }
 export interface ProbeBatchItem {
   account_id: number
   name: string
   action: 'create' | 'update' | 'skip'
+  existing_action?: ProbeExistingAction
+  changed_fields?: string[]
   reason: '' | 'unsupported' | 'unavailable' | 'busy' | 'unknown' | 'paused' | 'no_plan' | 'unchanged' | 'model_unavailable'
+    | 'isolated' | 'disabled' | 'excluded'
+  // Resulting status, but the interval *before* this change (zero if no plan).
   enabled: boolean
   interval_minutes: number
 }
+export interface ProbeGroupScope {
+  groups: { id: number; name: string }[]
+  account_count: number
+  scope_id: string
+}
 export interface ProbeBatchSummary {
+  group_scope?: ProbeGroupScope
   items: ProbeBatchItem[]
   creates: number
   updates: number
@@ -122,7 +135,10 @@ export interface AccountQualityMetrics {
 }
 
 export type ProbePoint = Pick<ProbeRun, 'status' | 'started_at' | 'model' | 'first_token_ms' | 'duration_ms'> & { reviewed?: boolean }
+export type MetricStatus = 'ok' | 'timeout' | 'busy' | 'limit' | 'error'
+
 export interface QualitySummary {
+  metrics_status?: MetricStatus
   metrics: AccountQualityMetrics | null
   recent: ProbePoint[]
   scheduled: boolean
@@ -199,7 +215,7 @@ export const qualityAPI = {
     const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
     const { data } = await apiClient.post<ProbeRun>(probe(accountID) + '/run', {
       ...input, request_key: key, confirm_cost: true
-    }, { timeout: 85000 })
+    }, { timeout: 110000 })
     return data
   }
 }

@@ -13,6 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func expectQualityQuery(mock sqlmock.Sqlmock) *sqlmock.ExpectedQuery {
+	mock.ExpectBegin()
+	mock.ExpectExec(accountQualityReadSettings).WillReturnResult(sqlmock.NewResult(0, 0))
+	return mock.ExpectQuery(accountQualityMetricsSQL)
+}
+
 func TestLoadAccountQualityMetricsEmpty(t *testing.T) {
 	got, err := LoadAccountQualityMetrics(t.Context(), nil, []int64{-1, 0}, time.Now())
 	require.NoError(t, err)
@@ -31,12 +37,14 @@ func TestLoadAccountQualityMetricsBatch(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	ids := []int64{3, 1, 3, 0, -1, 2}
 	rows := sqlmock.NewRows([]string{"account_id", "requests", "errors", "requests_5m", "errors_5m",
-		"avg_tps", "tps_samples", "cache_rate", "cache_samples", "stream_samples", "bursts"}).
-		AddRow(1, 8, 2, 2, 1, 3.25, 5, 0.0, 6, 4, 0).
-		AddRow(2, 1, 0, 0, 0, nil, 0, nil, 0, 0, 0)
-	mock.ExpectQuery(accountQualityMetricsSQL).
-		WithArgs("{1,2,3}", now.Add(-24*time.Hour), now, now.Add(-5*time.Minute)).
+		"avg_tps", "tps_samples", "cache_rate", "cache_samples", "stream_samples", "bursts", "too_large"}).
+		AddRow(1, 8, 2, 2, 1, 3.25, 5, 0.0, 6, 4, 0, false).
+		AddRow(2, 1, 0, 0, 0, nil, 0, nil, 0, 0, 0, false).
+		AddRow(3, 0, 0, 0, 0, nil, 0, nil, 0, 0, 0, false)
+	expectQualityQuery(mock).
+		WithArgs("{1,2,3}", now.Add(-24*time.Hour), now, now.Add(-5*time.Minute), accountQualityUsageLimit, accountQualityOpsLimit).
 		WillReturnRows(rows).RowsWillBeClosed()
+	mock.ExpectCommit()
 	got, err := LoadAccountQualityMetrics(t.Context(), db, ids, now)
 	require.NoError(t, err)
 	require.Equal(t, []int64{3, 1, 3, 0, -1, 2}, ids)
@@ -55,7 +63,7 @@ func TestLoadAccountQualityMetricsBatch(t *testing.T) {
 }
 
 func TestLoadAccountQualityMetricsNeverReturnsPartialResults(t *testing.T) {
-	db, mock, err := sqlmock.New()
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
@@ -65,17 +73,33 @@ func TestLoadAccountQualityMetricsNeverReturnsPartialResults(t *testing.T) {
 	require.Nil(t, got)
 
 	failure := errors.New("interrupted statistics read")
-	rows := sqlmock.NewRows(make([]string, 11)).
-		AddRow(1, 1, 1, 1, 1, nil, 0, nil, 0, 0, 0).
-		AddRow(2, 1, 1, 1, 1, nil, 0, nil, 0, 0, 0).
+	rows := sqlmock.NewRows(make([]string, 12)).
+		AddRow(1, 1, 1, 1, 1, nil, 0, nil, 0, 0, 0, false).
+		AddRow(2, 1, 1, 1, 1, nil, 0, nil, 0, 0, 0, false).
 		RowError(1, failure)
-	mock.ExpectQuery("WITH ops_window").WillReturnRows(rows).RowsWillBeClosed()
+	expectQualityQuery(mock).WillReturnRows(rows).RowsWillBeClosed()
+	mock.ExpectRollback()
 	got, err = LoadAccountQualityMetrics(t.Context(), db, []int64{1, 2}, time.Now())
 	require.ErrorIs(t, err, failure)
 	require.Nil(t, got)
-	mock.ExpectQuery("WITH ops_window").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1)).RowsWillBeClosed()
+	expectQualityQuery(mock).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1)).RowsWillBeClosed()
+	mock.ExpectRollback()
 	got, err = LoadAccountQualityMetrics(t.Context(), db, []int64{1}, time.Now())
 	require.Error(t, err)
+	require.Nil(t, got)
+
+	// No aggregate row is a broken read, not a silent zero sample.
+	expectQualityQuery(mock).WillReturnRows(sqlmock.NewRows(make([]string, 12)))
+	mock.ExpectRollback()
+	got, err = LoadAccountQualityMetrics(t.Context(), db, []int64{1}, time.Now())
+	require.ErrorContains(t, err, "incomplete")
+	require.Nil(t, got)
+
+	expectQualityQuery(mock).WillReturnRows(sqlmock.NewRows(make([]string, 12)).
+		AddRow(1, 1, 0, 0, 0, nil, 0, nil, 0, 0, 0, true))
+	mock.ExpectCommit()
+	got, err = LoadAccountQualityMetrics(t.Context(), db, []int64{1}, time.Now())
+	require.ErrorContains(t, err, "budget")
 	require.Nil(t, got)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

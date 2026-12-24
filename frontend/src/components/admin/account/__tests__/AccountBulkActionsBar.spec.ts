@@ -18,7 +18,7 @@ async function mountBar(width: number, locale = 'zh', selectedIds: number[] = []
   barWidth.value = width
   wrapper = mount(AccountBulkActionsBar, {
     attachTo: document.body,
-    props: { selectedIds, totalResults: 12, selectingAll: false, allResultsSelected: false },
+    props: { selectedIds, probeEligible: true, totalResults: 12, selectingAll: false, allResultsSelected: false },
     global: {
       plugins: [createI18n({ legacy: false, locale, messages: { zh: { admin: zh }, en: { admin: en } } })]
     }
@@ -84,9 +84,35 @@ describe('AccountBulkActionsBar', () => {
     expect(wrapper.find('[aria-haspopup]').exists()).toBe(false)
   })
 
+  it.each([[288, 'en', 'Bulk probe settings'], [358, 'zh', '批量设置探针'], [1044, 'zh', '批量设置探针']] as const)(
+    'keeps probe settings on the bar at %i px and disabled during select-all', async (width, locale, label) => {
+      await mountBar(width, locale, [1])
+      expect(wrapper.text()).toContain(label)
+      button(label).click()
+      expect(wrapper.emitted('probe-plans')).toEqual([[]])
+      await wrapper.setProps({ selectingAll: true })
+      expect(button(label).disabled).toBe(true)
+      button(label).click()
+      expect(wrapper.emitted('probe-plans')).toHaveLength(1)
+      await wrapper.get('[aria-haspopup="menu"]').trigger('click')
+      expect(menu()?.textContent).not.toContain(label)
+      await wrapper.setProps({ selectedIds: [] })
+      expect(wrapper.text()).not.toContain(label)
+    }
+  )
+
+  it('removes the probe action without removing other batch controls for mixed platforms', async () => {
+    await mountBar(1044, 'zh', [1, 2])
+    await wrapper.setProps({ probeEligible: false })
+    expect(wrapper.text()).not.toContain('批量设置探针')
+    expect(wrapper.text()).toContain('更新所选')
+    await wrapper.setProps({ selectedIds: [1], probeEligible: true })
+    expect(wrapper.text()).toContain('批量设置探针')
+  })
+
   it('keeps every secondary action reachable in the narrow menu with its original payload', async () => {
     await mountBar(358, 'zh', [1])
-    expect(wrapper.findAll('button')).toHaveLength(3)
+    expect(wrapper.findAll('button')).toHaveLength(4)
     button('更新所选').click()
     expect(wrapper.emitted('edit-selected')).toEqual([[]])
     expect(wrapper.emitted('edit-filtered')).toBeUndefined()
@@ -96,7 +122,6 @@ describe('AccountBulkActionsBar', () => {
       ['批量重置状态', 'reset-status'],
       ['批量刷新令牌', 'refresh-token'],
       ['探测上游倍率', 'probe-upstream-billing'],
-      ['批量设置模型探针', 'probe-plans'],
       ['批量启用调度', 'toggle-schedulable', true],
       ['批量停止调度', 'toggle-schedulable', false],
       ['批量删除', 'delete'],

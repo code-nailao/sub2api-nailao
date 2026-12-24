@@ -40,7 +40,7 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
   const pending = ref<'load' | 'run' | 'save' | 'review'>()
   const loadFailed = ref(false)
   const planUnverified = ref(false)
-  const runError = ref<'runFailed' | 'runBlocked' | 'reviewFailed'>()
+  const runError = ref<'runFailed' | 'runBlocked' | 'reviewFailed' | 'groupExcluded'>()
   const reviewSent = ref<number>()
   const planMessage = ref<'saved' | 'planFailed' | 'planConflict' | 'invalidTextModel' | 'unavailable' | 'missingBank'>()
 
@@ -98,6 +98,8 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
     !missingBank.value && !!target.value.model && !invalidModel.value)
   const canStart = computed(() => !needsReview.value && !inProgress.value && !runError.value && !loadFailed.value)
   const canRun = computed(() => props.view === 'run' && ready.value && hasTarget.value && canStart.value)
+  const canReview = computed(() => props.view === 'run' && ready.value && !loadFailed.value && !runError.value &&
+    unresolved.value?.account_id === props.accountId && reviewSent.value !== unresolved.value.id)
   const canSave = computed(() => props.view === 'schedule' && ready.value && !planUnverified.value && (dirty.value || heldIsolation.value) &&
     hasTarget.value && validMinutes.value && !needsReview.value && planMessage.value !== 'planConflict' &&
     ((!draft.enabled && !releaseGuard.value) || canStart.value))
@@ -253,8 +255,9 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
       if (plan.value && result.status !== 'unknown') await load(false, result)
       else keepResult(result)
     } catch (error) {
-      const status = (error as { status?: number })?.status
-      runError.value = status && [400, 403, 404, 409, 429].includes(status) ? 'runBlocked' : 'runFailed'
+      const failure = error as { status?: number; reason?: string }
+      if (failure?.reason === 'PROBE_GROUP_EXCLUDED') runError.value = 'groupExcluded'
+      else runError.value = failure?.status && [400, 403, 404, 409, 429].includes(failure.status) ? 'runBlocked' : 'runFailed'
       return
     } finally {
       pending.value = undefined
@@ -262,7 +265,8 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
   }
 
   async function acknowledge(runId: number) {
-    if (retired || !ready.value || runId !== unresolved.value?.id || reviewSent.value === runId) return
+    // A late click may belong to a row replaced by a refresh. Never retarget it.
+    if (retired || !canReview.value || runId !== unresolved.value?.id) return
     pending.value = 'review'
     try {
       await qualityAPI.acknowledge(props.accountId, runId)
@@ -297,6 +301,7 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
       switch (failure?.reason) {
         case 'PROBE_MODEL_INVALID': planMessage.value = 'invalidTextModel'; break
         case 'PROBE_ACCOUNT_UNAVAILABLE': planMessage.value = 'unavailable'; break
+        case 'PROBE_GROUP_EXCLUDED': runError.value = 'groupExcluded'; break
         case 'PROBE_BANK_NOT_FOUND': planMessage.value = 'missingBank'; break
         case 'PROBE_BUSY':
         case 'PROBE_UNRESOLVED': runError.value = 'runBlocked'; break
@@ -309,10 +314,10 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
 
   void load()
   return {
-    details, pending, loadFailed, planUnverified, runError, reviewSent, planMessage, draft, dirty, target, selectedBankIds,
-    selectedBanks, missingBank, bankById, planBankIds, chooseBanks, guardApplies, heldIsolation, releaseGuard,
+    details, pending, loadFailed, planUnverified, runError, planMessage, draft, dirty, target, selectedBankIds,
+    missingBank, bankById, planBankIds, chooseBanks, guardApplies, heldIsolation, releaseGuard,
     models, invalidModel, unlistedDefault, validMinutes, plan, history, unresolved, needsReview, inProgress,
-    planState, busy, ready, canStart, canRun, canSave, chooseBank, load, run, acknowledge, savePlan,
+    planState, busy, ready, canStart, canRun, canReview, canSave, chooseBank, load, run, acknowledge, savePlan,
     linkedSchedule, toggleSchedule, toggleGuard
   }
 }

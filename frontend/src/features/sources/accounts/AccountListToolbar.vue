@@ -143,6 +143,12 @@
                   </span>
                   <span class="flex-1 text-left">{{ t('admin.accounts.quality.settings') }}</span>
                 </button>
+                <button v-if="canEditVisibility" type="button" class="account-tools-menu-item" aria-haspopup="dialog" @click="openTool('qualityVisibility')">
+                  <span class="account-tools-menu-icon bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
+                    <Icon name="eyeOff" size="sm" aria-hidden="true" />
+                  </span>
+                  <span class="flex-1 text-left">{{ visibilityLabel }}</span>
+                </button>
                 <button class="account-tools-menu-item" @click="openTool('probeBanks')">
                   <span class="account-tools-menu-icon bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
                     <Icon name="book" size="sm" />
@@ -190,6 +196,10 @@
       </template>
     </AccountTableActions>
   </div>
+  <QualityVisibilityDialog
+    v-if="canEditVisibility && visibilityOpen !== undefined" :open="visibilityOpen"
+    @close="visibilityOpen = false" @changed="list.quality.reload"
+  />
   <div
     v-if="hasPendingListSync"
     class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200"
@@ -213,6 +223,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { autoRefreshIntervals } from './useAccountAutoRefresh'
+import { QualityVisibilityDialog, useVisibilityDialog } from './quality/useVisibilityDialog'
 import type { AccountTool } from './useAccountDialogs'
 import type { AccountList } from './useAccountList'
 
@@ -223,6 +234,7 @@ const emit = defineEmits<{
   menuChange: [open: boolean]
 }>()
 const { t } = useI18n()
+const { visibilityLabel, canEditVisibility, visibilityOpen } = useVisibilityDialog()
 const { params, groups, balances, loading, toggleColumn, handleManualRefresh, hasPendingListSync, syncPendingListChanges } = list
 const { selectedCount } = list.selection
 const { isColumnVisible, toggleableColumns } = list.columns
@@ -297,15 +309,16 @@ const toggleAccountToolsDropdown = () => {
   showAccountToolsDropdown.value = nextVisible
 }
 
-function openTool(kind: AccountTool) {
+function openTool(kind: AccountTool | 'qualityVisibility') {
   if (showAccountToolsDropdown.value) accountToolsTriggerRef.value?.focus({ preventScroll: true })
   showAccountToolsDropdown.value = false
   showAutoRefreshDropdown.value = false
-  emit('tool', kind)
+  if (kind === 'qualityVisibility') visibilityOpen.value = true
+  else emit('tool', kind)
 }
 
-watch([showAccountToolsDropdown, showAutoRefreshDropdown], ([tools, refresh]) => {
-  emit('menuChange', tools || refresh)
+watch([showAccountToolsDropdown, showAutoRefreshDropdown, visibilityOpen], ([tools, refresh, editing]) => {
+  emit('menuChange', tools || refresh || !!editing)
 })
 
 watch(showAccountToolsDropdown, (visible, _, onCleanup) => {

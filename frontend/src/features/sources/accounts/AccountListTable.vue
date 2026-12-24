@@ -70,11 +70,11 @@
             {{ accountDisplayEmail(row) }}
           </span>
           <AccountProbeCell
-            v-if="row.platform === 'openai' && list.columns.isColumnVisible('quality_probe')"
+            v-if="row.platform === 'openai' && list.columns.isColumnVisible('quality_probe') && showProbe(qualityRows[row.id])"
             :name="row.name"
-            :summary="quality.rows.value[row.id]"
+            :summary="qualityRows[row.id]"
             :loading="quality.loading.value"
-            :unavailable="quality.failed.value"
+            :unavailable="quality.failed.value && !qualityRows[row.id]"
             @retry="quality.reload"
             @open="dialogs.open({ kind: 'probe', account: row })"
           />
@@ -91,18 +91,22 @@
         <div class="flex items-center gap-1">
           {{ column.label }} <span class="text-[11px] font-normal text-gray-500">24h</span>
           <HelpTooltip :content="t('admin.accounts.quality.window')" width-class="w-64" />
+          <button v-if="quality.failed.value && !quality.loading.value && !Object.keys(qualityRows).length" type="button" class="text-xs text-muted hover:text-primary"
+            @click.stop="quality.reload">{{ t('admin.accounts.quality.retry') }}</button>
         </div>
       </template>
       <template #cell-quality_metrics="{ row }">
+        <span v-if="row.platform !== 'openai'" class="text-gray-400">—</span>
+        <!-- Until the first snapshot arrives we cannot tell which cells must remain empty. -->
         <AccountQualityCell
-          v-if="row.platform === 'openai'"
-          :metrics="quality.rows.value[row.id]?.metrics"
+          v-else-if="qualityRows[row.id] && !qualityRows[row.id]?.metrics_hidden"
+          :metrics="qualityRows[row.id]?.metrics"
+          :status="qualityRows[row.id]?.metrics_status"
           :loading="quality.loading.value"
           :as-of="quality.asOf.value"
           :unavailable="quality.failed.value || quality.metricsUnavailable.value"
           @retry="quality.reload"
         />
-        <span v-else class="text-gray-400">—</span>
       </template>
       <template #cell-capacity="{ row }">
         <AccountCapacityCell :account="row" />
@@ -354,6 +358,7 @@ import AccountSelectionCheckbox from './AccountSelectionCheckbox.vue'
 import AccountPlatformCell from './AccountPlatformCell.vue'
 import AccountQualityCell from './quality/AccountQualityCell.vue'
 import AccountProbeCell from './quality/AccountProbeCell.vue'
+import type { QualityVisibilityRow } from './quality/visibilityApi'
 import type { AccountDialogs } from './useAccountDialogs'
 import type { AccountList } from './useAccountList'
 import type { AccountRowActions } from './useAccountRowActions'
@@ -371,6 +376,15 @@ const {
   handleAccountUpdated, handleAccountError
 } = list
 const { cols } = list.columns
+const qualityRows = computed<Record<number, QualityVisibilityRow | undefined>>(() => quality.rows.value)
+
+function showProbe(row?: QualityVisibilityRow): boolean {
+  if (!row?.probe_hidden) return true
+  // A manual run may be awaiting review even without a scheduled plan.
+  return Boolean(row.scheduled || row.paused_reason || row.isolated ||
+    row.recent?.some(point => point.status === 'running' || (point.status === 'unknown' && !point.reviewed)))
+}
+
 const { probingUpstreamBilling, upstreamBillingProbeGloballyEnabled, upstreamBillingNow, handleProbeUpstreamBilling } = list.rates
 const {
   todayStatsByAccountId, todayStatsLoading, todayStatsError, usageManualRefreshToken,

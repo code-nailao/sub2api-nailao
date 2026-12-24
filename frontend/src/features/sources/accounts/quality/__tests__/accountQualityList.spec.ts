@@ -6,6 +6,7 @@ import zh from '@/i18n/locales/zh/admin/accounts'
 import type { AccountListItem } from '@/types'
 import AccountProbeCell from '../AccountProbeCell.vue'
 import AccountQualityCell from '../AccountQualityCell.vue'
+import { formatDateTimeToMinute } from '@/utils/format'
 import { qualityAPI, type AccountQualityMetrics, type ProbePoint, type QualityBatch, type QualitySummary } from '../api'
 import { useQualityBatch } from '../useQualityBatch'
 
@@ -388,6 +389,98 @@ describe('AccountQualityCell', () => {
   it('uses the sample count for each window independently', () => {
     const view = mountMetrics({ ...metrics, requests_5m: 0, errors_5m: 0, error_rate_5m: 0 })
     expectReadings(view, { ...readings, five: '—' })
+  })
+
+  it('uses end-to-end TPS independently of samples with first-token timing', () => {
+    const view = mountMetrics({ ...metrics, avg_tps: 20, tps_samples: 2, stream_samples: 0, burst_rate: null })
+    expectReadings(view, { ...readings, tps: '20.0 t/s', burst: '—' })
+    expect(view.get('dl [title]').attributes('title')).toContain(copy.tpsHint)
+  })
+
+  it('does not hide a fresh account when a different slice fails', async () => {
+    const view = mountMetrics(null, true)
+    const reading = { ...metrics, as_of: earlier }
+    await view.setProps({ metrics: reading, loading: false, unavailable: true })
+    expectReadings(view, readings)
+    expect(view.get('dl [title]').attributes('title')).toContain(formatDateTimeToMinute(earlier, 'zh'))
+    expect(view.find('button').exists()).toBe(false)
+    expect(view.find('time').exists()).toBe(false)
+    await view.setProps({ metrics: null })
+    expect(view.get('button').text()).toBe(copy.retry)
+    expect(view.find('dl').exists()).toBe(false)
+  })
+
+  it('marks stale data and expires it from the original measurement, even when retried', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    vi.setSystemTime(Date.parse(earlier) + 88_000)
+    const view = mountMetrics(null)
+    const reading = { ...metrics, as_of: earlier, stale: true }
+    await view.setProps({ metrics: reading, unavailable: true })
+    expectReadings(view, readings)
+    expect(view.get('time').attributes('datetime')).toBe(earlier)
+    await view.get('button').trigger('click')
+    expect(view.emitted('retry')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    await view.setProps({ loading: true })
+    expect(view.find('time').exists()).toBe(true)
+    await view.setProps({ metrics: { ...reading }, loading: false })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.find('dl').exists()).toBe(false)
+    expect(view.find('time').exists()).toBe(false)
+    expect(view.get('button').text()).toBe(copy.retry)
+    await view.setProps({ metrics: { ...metrics, as_of: new Date().toISOString() }, unavailable: false })
+    expectReadings(view, readings)
+    expect(view.find('button').exists()).toBe(false)
+  })
+
+  it('reuses only same-viewer fresh overlapping rows until the new page arrives', async () => {
+    const reading = { ...metrics, as_of: new Date().toISOString() }
+    batch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }), 2: summary({ metrics: reading }) }))
+    const refresh = pendingBatch()
+    const { accounts, viewer, state } = setup([account(1), account(2)])
+    await flushPromises()
+    accounts.value = [account(2), account(3)]
+    expect(Object.keys(state.rows.value)).toEqual(['2'])
+    expect(state.loading.value).toBe(true)
+    refresh.resolve(result({ 2: summary({ metrics: reading }), 3: summary() }))
+    await flushPromises()
+    expect(Object.keys(state.rows.value)).toEqual(['2', '3'])
+    batch.mockResolvedValueOnce(result({}))
+    viewer.value = 2
+    expect(state.rows.value).toEqual({})
+    await flushPromises()
+  })
+
+  it('does not display a retained transport failure as a fresh reading forever', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    vi.setSystemTime(Date.parse(earlier) + 89_000)
+    const reading = { ...metrics, as_of: earlier }
+    batch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }) }))
+    const { state } = setup()
+    await flushPromises()
+    batch.mockRejectedValueOnce(new Error('read failed'))
+    await state.refresh()
+    expect(state.rows.value[1].metrics?.stale).toBe(true)
+    const view = mountMetrics(state.rows.value[1].metrics)
+    await view.setProps({ unavailable: state.failed.value })
+    expectReadings(view, readings)
+    expect(view.get('time').attributes('datetime')).toBe(earlier)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view.find('dl').exists()).toBe(false)
+    expect(view.get('button').text()).toBe(copy.retry)
+  })
+
+  it('shows query failure reasons without offering useless retries for truncated windows', async () => {
+    const view = mountMetrics(null, false)
+    await view.setProps({ unavailable: true, status: 'busy' })
+    expect(view.get('button').text()).toBe(copy.metricsBusy)
+    await view.setProps({ status: 'timeout' })
+    expect(view.get('button').text()).toBe(copy.metricsTimeout)
+    await view.setProps({ status: 'limit' })
+    expect(view.find('button').exists()).toBe(false)
+    expect(view.text()).toContain(copy.metricsLimit)
   })
 
   it('keeps known metrics during refresh and emits retry on unavailable metrics', async () => {

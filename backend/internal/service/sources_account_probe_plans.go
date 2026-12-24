@@ -181,6 +181,14 @@ func (s *AccountQualityService) SavePlan(ctx context.Context, id int64, p ProbeP
 	if (current == nil && p.Revision != 0) || (current != nil && p.Revision != current.Revision) {
 		return nil, errProbeConflict
 	}
+	// The group policy is never a silent stop. An existing active plan
+	// can still be managed and explicitly disabled. Re-enrollment and new
+	// schedules, including a stale open dialog, must respect the current policy.
+	if p.Enabled && (current == nil || !current.Enabled) {
+		if err = checkProbeEnrollment(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	if !p.Enabled {
 		// A dormant draft may be disabled after a mapping has been removed.
 		// The guard is never a way to turn a manual scheduling flag back on.

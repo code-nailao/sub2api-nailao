@@ -13,6 +13,7 @@ import { bankLabel } from './probeBank'
 import ProbeBankPicker from './ProbeBankPicker.vue'
 import ProbeHistory from './ProbeHistory.vue'
 import ProbeVerdict from './ProbeVerdict.vue'
+import { probeDiagnostic } from './probeDiagnostics'
 import { useProbeText } from './probeMessages'
 import { maxProbeBanks, useProbeAccount } from './useProbeAccount'
 
@@ -30,10 +31,10 @@ const emit = defineEmits<{ changed: []; manage: []; history: [] }>()
 const uid = useId()
 const { tr, locale } = useProbeText()
 const {
-  details, pending, loadFailed, planUnverified, runError, reviewSent, planMessage, draft, dirty, target, selectedBankIds,
-  selectedBanks, missingBank, bankById, planBankIds, chooseBanks, guardApplies, heldIsolation, releaseGuard,
+  details, pending, loadFailed, planUnverified, runError, planMessage, draft, dirty, target, selectedBankIds,
+  missingBank, bankById, planBankIds, chooseBanks, guardApplies, heldIsolation, releaseGuard,
   models, invalidModel, unlistedDefault, validMinutes, plan, history, unresolved, needsReview, inProgress,
-  planState, busy, ready, canStart, canRun, canSave, chooseBank, load, run, acknowledge, savePlan,
+  planState, busy, ready, canStart, canRun, canReview, canSave, chooseBank, load, run, acknowledge, savePlan,
   linkedSchedule, toggleGuard, toggleSchedule
 } = useProbeAccount(props, () => emit('changed'))
 defineExpose({ busy, ready, dirty, planState, selectedBankIds, chooseBank })
@@ -50,10 +51,29 @@ const planBanks = computed(() => planBankIds.value.map(id => {
   return bank ? bankLabel(bank) : tr('unavailableBank', { id })
 }).join(' / '))
 const saveLabel = computed(() => {
-  if (heldIsolation.value && !draft.enabled) return tr(dirty.value ? 'saveAndRelease' : 'release')
-  return tr(draft.enabled && !plan.value?.enabled ? 'enablePlan' : 'savePlan')
+  if (needsReview.value) return tr('savePlan')
+  const liftsIsolation = releaseGuard.value && plan.value?.isolated
+  if (draft.enabled && !plan.value?.enabled) return tr(liftsIsolation ? 'enableAndRelease' : 'enablePlan')
+  if (!draft.enabled && plan.value?.enabled) return tr(liftsIsolation ? 'stopAndRelease' : 'stopPlan')
+  if (liftsIsolation) return tr(dirty.value ? 'saveAndRelease' : 'release')
+  if (releaseGuard.value) return tr('disableGuard')
+  return tr(draft.guard_enabled && !plan.value?.guard_enabled ? 'enableGuard' : 'savePlan')
 })
-const guardWarning = computed(() => tr(plan.value?.isolated ? 'guardRelease' : 'guardOff'))
+const planNote = computed(() => {
+  if (!draft.enabled) {
+    if (!dirty.value || releaseGuard.value || needsReview.value) return ''
+    return tr(plan.value?.enabled ? 'stopHint' : 'saveOffHint')
+  }
+  if (!validMinutes.value) return ''
+  const minutes = Number(draft.minutes)
+  return tr('planCost', { minutes, daily: Math.ceil(1440 / minutes) })
+})
+const guardWarning = computed(() => {
+  if (needsReview.value || !releaseGuard.value) return ''
+  if (!plan.value?.isolated) return tr('guardOff')
+  if (!draft.enabled) return tr('releaseMessage')
+  return tr(draft.guard_enabled ? 'guardRelease' : 'guardOffAndRelease')
+})
 const panel = useTemplateRef<HTMLElement>('panel')
 const offsets = { run: 0, schedule: 0 }
 watch(() => props.view, (view, previous) => {
@@ -61,41 +81,10 @@ watch(() => props.view, (view, previous) => {
   nextTick(() => { if (panel.value) panel.value.scrollTop = offsets[view] })
 })
 
-const confirmation = ref<'run' | 'enable' | 'release' | 'review' | 'reset'>()
-const confirmText = computed(() => {
-  switch (confirmation.value) {
-    case 'run': return {
-      title: tr('runTitle'), message: [tr('runHint'), rotation.value, tr('runCost')].filter(Boolean).join(' '), action: tr('runOnce')
-    }
-    case 'enable': {
-      const minutes = Number(draft.minutes)
-      return {
-        title: tr(plan.value?.enabled ? 'updatePlanTitle' : 'planTitle'),
-        message: [tr('planCost', { minutes, daily: Math.ceil(1440 / minutes) }), rotation.value].filter(Boolean).join(' '),
-        action: saveLabel.value
-      }
-    }
-    case 'release': return plan.value?.isolated
-      ? { title: tr('releaseTitle'), message: tr('releaseMessage'), action: tr(dirty.value ? 'saveAndRelease' : 'release') }
-      : { title: tr('stopPlanTitle'), message: guardWarning.value, action: tr('savePlan') }
-    case 'review': return { title: tr('reviewTitle'), message: tr('reviewMessage'), action: tr('review') }
-    case 'reset': return { title: tr('resetPlan'), message: tr('resetPlanMessage'), action: tr('resetPlan') }
-    default: return undefined
-  }
-})
-function requestSave() {
-  if (!canSave.value) return
-  if (draft.enabled) confirmation.value = 'enable'
-  else if (releaseGuard.value) confirmation.value = 'release'
-  else void savePlan()
-}
-function confirm() {
-  const action = confirmation.value
-  confirmation.value = undefined
-  if (action === 'run') void run()
-  if ((action === 'enable' && draft.enabled) || (action === 'release' && !draft.enabled)) void savePlan()
-  if (action === 'review' && unresolved.value) void acknowledge(unresolved.value.id)
-  if (action === 'reset') void load(true)
+const confirmReset = ref(false)
+function reloadPlan() {
+  if (dirty.value) confirmReset.value = true
+  else void load(true)
 }
 </script>
 
@@ -112,7 +101,10 @@ function confirm() {
     <div ref="panel" class="probe-scroll min-h-0 flex-1 px-4 sm:px-6" :aria-busy="!!pending">
       <ProbeVerdict v-if="view === 'run'" :history="history" :plan="planUnverified ? null : plan" :account-type="accountType" :schedulable="schedulable" />
       <section v-if="needsReview || pausedReason" role="alert" class="flex flex-wrap items-center justify-between gap-2 border-b border-default py-3 text-xs leading-5 text-warning">
-        <span class="min-w-40 flex-1">{{ needsReview ? tr('unknown_result') : pausedReason }}</span>
+        <span class="min-w-40 flex-1">
+          <strong v-if="unresolved?.error_code" class="block font-medium">{{ probeDiagnostic(unresolved.error_code, locale).text }}</strong>
+          {{ needsReview ? tr('unknown_result') : pausedReason }}
+        </span>
         <button v-if="view === 'schedule' && needsReview" type="button" class="btn btn-secondary btn-sm" @click="emit('history')">
           {{ tr('viewHistory') }}
         </button>
@@ -127,7 +119,7 @@ function confirm() {
           :disabled="!ready || (!draft.enabled && !canStart)" @update:model-value="toggleSchedule" />
       </div>
 
-      <section class="space-y-2 border-b border-default py-4">
+      <section :aria-label="accountName" class="space-y-2 border-b border-default py-4">
         <div v-if="banks?.length === 0" class="flex flex-wrap items-center justify-between gap-3">
           <span class="text-muted">{{ tr('noBank') }}</span>
           <button type="button" class="btn btn-secondary" :disabled="busy" @click="emit('manage')">
@@ -152,13 +144,18 @@ function confirm() {
           </div>
           <button v-if="view === 'run'" type="button" class="btn btn-primary min-w-28"
             :disabled="!canRun" :aria-busy="pending === 'run'" :aria-label="pending === 'run' ? tr('running') : undefined"
-            @click="confirmation = 'run'">
+            :aria-describedby="banks?.length ? uid + '-run-note' : undefined" @click="$event.detail <= 1 && run()">
             <Icon name="play" size="sm" aria-hidden="true" />
             {{ tr('runOnce') }}
           </button>
           <Input v-else :id="uid + '-minutes'" v-model="draft.minutes" class="min-w-0 sm:w-40" :label="tr('interval')"
             inputmode="numeric" :disabled="!ready" autocomplete="off" />
         </div>
+        <div v-if="banks?.length && view === 'run'" :id="uid + '-run-note'" class="text-xs leading-5 text-muted">
+          <p>{{ tr('runHint') }} {{ rotation }}</p>
+          <p v-if="guardApplies && !needsReview && !planUnverified" class="text-amber-800 dark:text-amber-300">{{ tr('guardApplies') }}</p>
+        </div>
+        <p v-else-if="rotation" class="text-xs leading-5 text-muted">{{ rotation }}</p>
         <p v-if="missingBank" role="alert" class="text-xs text-error">{{ tr('missingBank') }}</p>
         <p v-if="bankDirty" class="text-xs text-warning">{{ tr('savedOnly') }}</p>
         <p v-if="invalidModel" role="alert" class="text-xs text-error">{{ tr(invalidModel) }}</p>
@@ -171,9 +168,6 @@ function confirm() {
           </button>
         </p>
         <p v-else-if="inProgress" role="status" class="text-xs text-muted">{{ tr('runningHint') }}</p>
-        <p v-else-if="banks?.length && (view === 'run' || rotation)" class="text-xs leading-5 text-muted">
-          <span v-if="view === 'run'">{{ tr('runHint') }}</span> {{ rotation }}
-        </p>
       </section>
 
       <div v-if="loadFailed" role="alert" class="mt-3 flex items-center justify-between gap-2 text-xs text-error">
@@ -182,8 +176,8 @@ function confirm() {
       </div>
       <ProbeHistory
         v-show="view === 'run'" :runs="history" :review-id="unresolved?.id"
-        :disabled="!ready" :review-sent="reviewSent" :loading="pending === 'load'"
-        @refresh="load()" @review="confirmation = 'review'"
+        :disabled="!ready" :can-review="canReview" :reviewing="pending === 'review'" :loading="pending === 'load'"
+        @refresh="load()" @review="acknowledge"
       />
 
       <template v-if="view === 'schedule'">
@@ -191,8 +185,7 @@ function confirm() {
           <div class="min-w-0">
             <label :for="uid + '-guard'" class="font-medium text-highlighted">{{ tr('guard') }}</label>
             <p :id="uid + '-guard-note'" class="mt-1 text-xs leading-5 text-muted">{{ tr('guardHint') }}</p>
-            <p v-if="heldIsolation && !draft.enabled" class="mt-1 text-xs leading-5 text-warning">{{ tr('heldIsolation') }}</p>
-            <p v-else-if="releaseGuard && !needsReview" class="mt-1 text-xs leading-5 text-warning">{{ guardWarning }}</p>
+            <p v-if="heldIsolation && !draft.enabled" class="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">{{ tr('heldIsolation') }}</p>
           </div>
           <Toggle :id="uid + '-guard'" :model-value="draft.guard_enabled"
             :disabled="!ready || (!draft.guard_enabled && !canStart)" :aria-label="tr('guard')"
@@ -249,42 +242,28 @@ function confirm() {
       </template>
     </div>
 
-    <div v-if="view === 'schedule'" class="flex flex-wrap items-center justify-between gap-3 border-t border-default px-4 py-3 sm:px-6">
-      <p v-if="planMessage && planMessage !== 'saved'" role="alert" class="min-w-32 flex-1 text-xs text-error">{{ tr(planMessage) }}</p>
-      <span v-else role="status" class="text-xs text-muted">{{ dirty ? tr('unsaved') : planMessage ? tr(planMessage) : '' }}</span>
-      <button v-if="planMessage === 'planConflict'" type="button" class="btn btn-secondary" :disabled="!ready" @click="confirmation = 'reset'">
+    <div v-if="view === 'schedule'" class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-default px-4 py-3 sm:px-6">
+      <div :id="uid + '-save-note'" class="min-w-40 flex-1 text-xs leading-5 text-muted">
+        <p v-if="planMessage && planMessage !== 'saved'" role="alert" class="text-error">{{ tr(planMessage) }}</p>
+        <span v-else role="status" class="mr-2 empty:hidden">{{ dirty ? tr('unsaved') : planMessage ? tr(planMessage) : '' }}</span>
+        <template v-if="planMessage !== 'planConflict'">
+          <span v-if="planNote" class="tabular-nums">{{ planNote }}</span>
+          <p v-if="guardWarning" class="text-amber-800 dark:text-amber-300">{{ guardWarning }}</p>
+        </template>
+      </div>
+      <button v-if="planMessage === 'planConflict'" type="button" class="btn btn-secondary ml-auto" :disabled="!ready" @click="reloadPlan">
         {{ tr('resetPlan') }}
       </button>
-      <button v-else type="button" class="btn btn-primary min-w-28" :disabled="!canSave"
-        :aria-busy="pending === 'save'" :aria-label="pending === 'save' ? tr('saving') : undefined" @click="requestSave">
+      <button v-else type="button" class="btn btn-primary ml-auto min-w-28" :disabled="!canSave" :aria-describedby="uid + '-save-note'"
+        :aria-busy="pending === 'save'" :aria-label="pending === 'save' ? tr('saving') : undefined" @click="$event.detail <= 1 && savePlan()">
         {{ saveLabel }}
       </button>
     </div>
   </template>
 
   <ConfirmDialog
-    v-if="confirmText" show :title="confirmText.title" :message="confirmText.message"
-    :confirm-text="confirmText.action" :cancel-text="tr('cancel')" :danger="confirmation === 'reset' || confirmation === 'release'"
-    @cancel="confirmation = undefined" @confirm="confirm"
-  >
-    <div v-if="confirmation === 'review' && unresolved" class="space-y-1 text-sm [overflow-wrap:anywhere]">
-      <p>{{ tr('account') }} · {{ accountName }}</p>
-      <p>{{ formatDateTime(unresolved.started_at, undefined, locale) }} · {{ unresolved.model }}</p>
-      <p>{{ unresolved.bank_name }} · {{ unresolved.bank_version }} · {{ unresolved.question.title }}</p>
-    </div>
-    <dl v-else-if="confirmation !== 'reset' && selectedBanks.length" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm [overflow-wrap:anywhere]">
-      <dt class="text-muted">{{ tr('account') }}</dt><dd>{{ accountName }}</dd>
-      <dt class="text-muted">{{ tr('bank') }}</dt>
-      <dd class="max-h-40 space-y-1 overflow-y-auto overscroll-contain" :tabindex="selectedBanks.length > 1 ? 0 : undefined">
-        <p v-for="bank in selectedBanks" :key="bank.id">{{ bankLabel(bank) }} · {{ tr('revision', { n: bank.revision }) }}</p>
-      </dd>
-      <dt class="text-muted">{{ tr('model') }}</dt><dd>{{ target.model }}</dd>
-      <template v-if="confirmation === 'enable'">
-        <dt class="text-muted">{{ tr('guard') }}</dt><dd>{{ tr(draft.guard_enabled ? 'on' : 'off') }}</dd>
-      </template>
-    </dl>
-    <p v-if="bankDirty && (confirmation === 'run' || confirmation === 'enable' || confirmation === 'release')" class="text-sm text-warning">{{ tr('savedOnly') }}</p>
-    <p v-if="confirmation === 'run' && guardApplies" class="text-sm text-warning">{{ tr('guardApplies') }}</p>
-    <p v-if="confirmation === 'enable' && releaseGuard" class="text-sm text-warning">{{ guardWarning }}</p>
-  </ConfirmDialog>
+    v-if="confirmReset" show danger :title="tr('resetPlan')" :message="tr('resetPlanMessage')"
+    :confirm-text="tr('resetPlan')" :cancel-text="tr('cancel')"
+    @cancel="confirmReset = false" @confirm="confirmReset = false; load(true)"
+  />
 </template>

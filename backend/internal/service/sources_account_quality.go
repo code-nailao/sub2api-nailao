@@ -174,6 +174,7 @@ func validateProbeBank(b *ProbeBank) error {
 	seen := make(map[string]bool, len(b.Questions))
 	for i := range b.Questions {
 		q := &b.Questions[i]
+		q.Answer = trimProbeAnswer(q.Answer)
 		if !valid(&q.Code, 32) || !valid(&q.Title, 120) || !valid(&q.Prompt, 4000) || !valid(&q.Answer, 512) {
 			return errProbeBankInvalid
 		}
