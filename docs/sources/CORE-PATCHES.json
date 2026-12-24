@@ -671,38 +671,40 @@
     {
       "path": "backend/internal/handler/admin/setting_handler.go",
       "features": [
+        "console_appearance_preferences",
+        "console_corner_radius",
+        "console_sidebar_order",
+        "console_theme_presets",
         "group_service_tier_pricing",
         "key_recommended_groups",
         "model_plaza_cn_note",
         "monitor_timing",
+        "passkey_setting_isolation",
         "payment_usdt_network_checkout_pause",
-        "user_console_navigation_and_keys",
-        "console_corner_radius",
-        "console_appearance_preferences",
-        "console_sidebar_order",
-        "console_theme_presets",
+        "sources_support_modes",
         "sources_tickets",
-        "sources_support_modes"
+        "user_console_navigation_and_keys"
       ],
-      "sha256": "640bcf88283981850ad9fd90590052c79bcff241b312cb27ac5c5950480dd682",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Returns the recommended-group settings in the admin settings read. Reads the saved per-network USDT checkout pauses separately from the legacy provider selection list. Returns the stored billing menu order to administrators. Returns the site console corner radius in administrator settings. Returns the site theme policy and both sidebar orders to the administrator settings editor. Returns the site neutral selection to the appearance editor. Return the recommendation switch and original selections to administrators. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Return independent support modes in the administrator settings response."
+      "sha256": "58a7ab9ad6dde1d2029f171356e3924952ba7d4717118eb76b961d1b35431bee",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Returns the recommended-group settings in the admin settings read. Reads the saved per-network USDT checkout pauses separately from the legacy provider selection list. Returns the stored billing menu order to administrators. Returns the site console corner radius in administrator settings. Returns the site theme policy and both sidebar orders to the administrator settings editor. Returns the site neutral selection to the appearance editor. Return the recommendation switch and original selections to administrators. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Return independent support modes in the administrator settings response. Share the standard admin settings response after a confirmed login configuration commit."
     },
     {
       "path": "backend/internal/handler/admin/setting_handler_audit.go",
       "features": [
+        "console_appearance_preferences",
+        "console_corner_radius",
+        "console_sidebar_order",
+        "console_theme_presets",
         "key_recommended_groups",
         "model_plaza_cn_note",
         "monitor_timing",
-        "user_console_navigation_and_keys",
-        "console_corner_radius",
-        "console_appearance_preferences",
-        "console_sidebar_order",
-        "console_theme_presets",
+        "passkey_setting_isolation",
+        "sources_support_modes",
         "sources_tickets",
-        "sources_support_modes"
+        "user_console_navigation_and_keys"
       ],
-      "sha256": "306584275a977fb3abd7f805ada49842c6007428ca581991b32ab7842867855e",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Records changes to the recommended-group settings in the settings audit keys. Reports changes of the billing menu order field in the settings audit. Reports changes to the site console corner radius by key. Reports changes to the default palette, mode, customization policy and each sidebar order by field name. Records changes to the site neutral setting by key. Track changes to the recommendation switch independently of selected groups. Audit administrator changes to the ticket creation policy. Record only changed support mode keys during settings updates."
+      "sha256": "ed56e747f900dd9058558a1055bbed991eb680ca64a189effcb565ece5523cf1",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Records changes to the recommended-group settings in the settings audit keys. Reports changes of the billing menu order field in the settings audit. Reports changes to the site console corner radius by key. Reports changes to the default palette, mode, customization policy and each sidebar order by field name. Records changes to the site neutral setting by key. Track changes to the recommendation switch independently of selected groups. Audit administrator changes to the ticket creation policy. Record only changed support mode keys during settings updates. Restrict mixed sign-in change reporting to the keys actually submitted for storage. Record only committed login keys and exclude omitted settings from legacy change reports."
     },
     {
       "path": "backend/internal/handler/admin/setting_handler_group_tier_test.go",
@@ -738,14 +740,15 @@
         "key_recommended_groups",
         "model_plaza_cn_note",
         "monitor_timing",
+        "passkey_setting_isolation",
         "payment_usdt_network_checkout_pause",
         "sources_support_modes",
         "sources_tickets",
         "upstream_0231_settings",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "85e0008c5e93f156f978aa3cf626ed10e333a58d99e82d45f9267227e8cded22",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Accepts the recommended-group settings as optional fields: omitted or null keeps the stored value, an empty list or string clears it, and the list is normalized on write. Saves and returns the optional USDT new-order pause list; omission retains the current list and an empty list clears it. Handles the optional billing order field, preserving the previous setting for older clients and returning the updated order. Accepts a bounded integer corner radius. Missing or null values retain prior settings. A radius-only update preserves unrelated legacy settings, and mixed saves return the updated value. Validates and merges partial presentation updates through the existing settings and audit flow without rewriting unrelated settings. Validates the optional neutral setting and returns it after a full update. Accept an optional recommendation switch and delegate partial recommendation edits to the console settings merge. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Validate incoming ticket and invoice modes and return saved values. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI."
+      "sha256": "1299a59ab7c93e9a2cfed3ab2994e20814a6aefd1c96e115a5e9c65a431cf623",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Accepts the recommended-group settings as optional fields: omitted or null keeps the stored value, an empty list or string clears it, and the list is normalized on write. Saves and returns the optional USDT new-order pause list; omission retains the current list and an empty list clears it. Handles the optional billing order field, preserving the previous setting for older clients and returning the updated order. Accepts a bounded integer corner radius. Missing or null values retain prior settings. A radius-only update preserves unrelated legacy settings, and mixed saves return the updated value. Validates and merges partial presentation updates through the existing settings and audit flow without rewriting unrelated settings. Validates the optional neutral setting and returns it after a full update. Accept an optional recommendation switch and delegate partial recommendation edits to the console settings merge. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Validate incoming ticket and invoice modes and return saved values. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI. Isolate Passkey-only writes, omit the switch on unrelated saves and preserve inherited OIDC and session controls on mixed edits. Resolve the active OIDC policy for partial edits, reject edits to a disabled provider and select validated keys for atomic mixed sign-in saves. Preserve omitted OIDC security values on ordinary saves, allow intentional zero skew and cleared claim paths, and audit login changes before reloading."
     },
     {
       "path": "backend/internal/handler/admin/sources_openai_manual_refresh_test.go",
@@ -7515,6 +7518,7 @@
         "model_plaza_cn_note",
         "model_plaza_reference_prices",
         "monitor_timing",
+        "passkey_setting_isolation",
         "payment_ethereum_option",
         "payment_method_recharge_policy",
         "payment_usdt_network_checkout_pause",
@@ -7522,8 +7526,8 @@
         "user_console_navigation_and_keys",
         "verified_native_payment"
       ],
-      "sha256": "2e715707096ecb0cc4e18fcdda932e562d64429098aadf3f9fb9029eb5696c9a",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Fits the save dock to the button radius and padding while preserving a square configuration. Groups theme preview, role-specific menu ordering and custom links in a dedicated tab and submits only edited presentation fields through existing settings verification. Loads and submits only changed neutral and accent values in the existing appearance tab. Loads the selected settings tab on demand, retains visited drafts and keeps the themed tab strip and save dock keyboard accessible. Keep the previous settings panel visible but inert until the selected tab loads, stabilize the save dock and avoid overflow-induced tab movement. Supports direct navigation to the gateway settings tab containing model probe controls."
+      "sha256": "728fa5af915025808bad0d153a7a20baa7dc1e8965db328ea3acedabb41d8b11",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds a native BEpusdt (USDT) payment provider and verifies payments before fulfilment: active order lookup, one payment-proof transaction with unique receipts, configuration versions for older orders, late and duplicate callback handling, a pending-verification order state and durable post-commit compensation. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the only editing entry for the recommended groups: a features-tab card that reuses GroupSelector and a switch label input. Mounts the isolated reference-price editor in model-plaza settings without changing the existing general-settings save flow. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Exposes the existing Ethereum payment protocol in the administrator payment-method choices using the existing translation. Replaces the legacy USDT badges with independent network checkout controls saved only when edited; provider configuration stays separate. Binds billing menu order to the existing settings form and save action. Shares console colors on the sticky tab strip and save dock. Supports horizontal tab navigation without scrolling the document and wraps narrow settings controls. Fits the save dock to the button radius and padding while preserving a square configuration. Groups theme preview, role-specific menu ordering and custom links in a dedicated tab and submits only edited presentation fields through existing settings verification. Loads and submits only changed neutral and accent values in the existing appearance tab. Loads the selected settings tab on demand, retains visited drafts and keeps the themed tab strip and save dock keyboard accessible. Keep the previous settings panel visible but inert until the selected tab loads, stabilize the save dock and avoid overflow-induced tab movement. Supports direct navigation to the gateway settings tab containing model probe controls. Show a persistent warning and prevent resubmission when a committed login settings change cannot be read back."
     },
     {
       "path": "frontend/src/views/admin/UsageView.vue",
@@ -7591,6 +7595,7 @@
         "console_theme_presets",
         "key_recommended_groups",
         "monitor_timing",
+        "passkey_setting_isolation",
         "payment_method_recharge_policy",
         "payment_usdt_network_checkout_pause",
         "sources_support",
@@ -7599,8 +7604,8 @@
         "upstream_0231_settings",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "51a4f5da8f1ec82a79a291be12ebff958f8369347ea53670b93532627a18e895",
-      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings. Checks isolated theme and custom menu changes, saving an explicit disabled policy and reopening the unified order editor with legacy compatibility. Covers legacy fallback, scoped preset saves, preview isolation and editing the neutral by itself. Exercises field-level saves, cached drafts, incomplete TTFT responses, hidden SMTP values, and both save orders with the real payment provider dialog. Exercise delayed tab changes, draft restoration, save guards and horizontal strip stability. Include the new destinations when testing the settings menu editor. Test the admin-only quota setting and defaults, including zero and omission. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI."
+      "sha256": "ebf1270861a285600c8d1dfc62efdbd7920d8df2c9dd5188166a0a6966fad18f",
+      "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Tests for this behaviour. Covers loading and saving the recommended-group settings and mocks the auth store that GroupSelector reads. Adds per-visible-method recharge fee and benefit settings, server quotes with stale-confirmation checks, transactional order freezing and public pricing projections; payment UI and focused tests use the same quote. Checks that pausing or resuming a network sends only the new checkout setting and does not change a provider instance. Tests editing the order in the dialog, applying to the settings form and reopening the saved configuration. Tests tab-strip scrolling, keyboard focus and save dock visibility without submitting settings. Covers administrator form persistence, zero, validation, legacy reads, failed saves and refresh of published settings. Checks isolated theme and custom menu changes, saving an explicit disabled policy and reopening the unified order editor with legacy compatibility. Covers legacy fallback, scoped preset saves, preview isolation and editing the neutral by itself. Exercises field-level saves, cached drafts, incomplete TTFT responses, hidden SMTP values, and both save orders with the real payment provider dialog. Exercise delayed tab changes, draft restoration, save guards and horizontal strip stability. Include the new destinations when testing the settings menu editor. Test the admin-only quota setting and defaults, including zero and omission. Integrates the added search settings and audit labels without persisting omitted switches or unloaded tab defaults in the split settings UI. Require the security panel to submit only the Passkey switch in both directions. Check precise OIDC and Passkey payloads and retention of the pending edits after a conflict. Verify read-only recovery and suppression of duplicate writes when confirmation succeeds without the full settings snapshot."
     },
     {
       "path": "frontend/src/views/admin/ops/OpsDashboard.vue",
@@ -13183,10 +13188,11 @@
     {
       "path": "frontend/src/views/admin/settings/security/OidcSettings.vue",
       "features": [
+        "passkey_setting_isolation",
         "sources_ui_v2"
       ],
-      "sha256": "a46f80dc2b0863b67a8412206c480e23b697b14836626d3b9c1b98c7bb9eaa28",
-      "reason": "Preserves loaded OIDC validation fields without inventing missing switches or clearing unsubmitted secrets."
+      "sha256": "8a8901b3a58db516120c447f195d9dba9f15f9f4dfe29a079a25823824c15f8c",
+      "reason": "Preserves loaded OIDC validation fields without inventing missing switches or clearing unsubmitted secrets. Send only dirty OIDC fields so a stale tab cannot replay unedited login policies."
     },
     {
       "path": "frontend/src/views/admin/settings/security/PanelRateLimitSettings.vue",
@@ -13240,10 +13246,11 @@
     {
       "path": "frontend/src/views/admin/settings/useSettingsPage.ts",
       "features": [
+        "passkey_setting_isolation",
         "sources_ui_v2"
       ],
-      "sha256": "f85d9c87edd9b799ac81e77ecccbc1a56c1c3ec9325494e1a16b838a02add2b3",
-      "reason": "Retains the shared sidebar settings reader and verified save lock, merges responses and preserves the known or submitted first-token mode. Share the initial pending read with the sidebar. Join the active layout settings request when available and use a view-local reader for standalone mounting."
+      "sha256": "4f3e39a8a148b05bf05394d0da9b71648b9a0a6ec2d311dec1e8a64638f17d6c",
+      "reason": "Retains the shared sidebar settings reader and verified save lock, merges responses and preserves the known or submitted first-token mode. Share the initial pending read with the sidebar. Join the active layout settings request when available and use a view-local reader for standalone mounting. Explain OIDC conflicts without clearing the pending security panel edits or reporting success. Handle a committed settings receipt with a GET and preserve drafts if the read fails."
     },
     {
       "path": "frontend/src/views/admin/settings/useSettingsTab.ts",
@@ -13456,10 +13463,11 @@
     {
       "path": "frontend/src/views/user/ProfileView.vue",
       "features": [
+        "passkey_profile_refresh",
         "sources_ui_v2"
       ],
-      "sha256": "8a6a1195ac3a780e7bb9d5d6cd0d745f8927bad516901a6cfad318bf0944ad82",
-      "reason": "Keep the support contact readable on small screens within the existing profile layout."
+      "sha256": "84f69b42e0608c162b0c24a7b28f1c6e42e4c478b9223d80dd28b377c07efac9",
+      "reason": "Keep the support contact readable on small screens within the existing profile layout. Refresh the Passkey switch when the profile opens because the serving process can inject settings cached before an admin change. Preserve unrelated cached display settings if the refresh fails."
     },
     {
       "path": "frontend/src/views/user/SubscriptionsView.vue",
@@ -19157,6 +19165,62 @@
       ],
       "sha256": "cf5b97a359dc731274945c98914d3394fca6e2e803a53425041d9d254d411eed",
       "reason": "Separates unsent draft input from the request parameters committed to usage details and exports."
+    },
+    {
+      "path": "backend/internal/handler/admin/setting_handler_auth_source_defaults_test.go",
+      "features": [
+        "passkey_setting_isolation"
+      ],
+      "sha256": "c2c00128d64f74db187e995445e50d6f8e3e554a4f0ab55a3e6575e99048145c",
+      "reason": "Exercise the atomic login settings contract and verify that older installations keep inherited security policies absent."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_login_settings.go",
+      "features": [
+        "passkey_setting_isolation"
+      ],
+      "sha256": "c811400061b46f1ebee95f00bcf3bc41b5caba7febc5a570386873687e9db0b5",
+      "reason": "Audit confirmed login changes before reading back and return a key-only receipt if the updated snapshot is unavailable."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_passkey_settings_test.go",
+      "features": [
+        "passkey_setting_isolation"
+      ],
+      "sha256": "3c6b67b71acfbd7134d250466b029d18ee462374241e05a6b549ef0fedb44b18",
+      "reason": "Check legacy and fresh settings with the actual OIDC resolver, explicit edits, step-up authorization and interleaved administrator writes. Exercise two interleaved admin handlers, mixed sign-in edits on legacy data, invalid fields and retries without writing unrelated settings. Exercise legacy OIDC policy combinations, claim clearing, zero skew, late conflicts, rollback and confirmed writes with failed readback."
+    },
+    {
+      "path": "backend/internal/repository/sources_login_settings.go",
+      "features": [
+        "passkey_setting_isolation"
+      ],
+      "sha256": "e63c5420c09e6323c0bafc07db74175ffa6de74d62f89f8481c9aa673ce01f8c",
+      "reason": "Check effective OIDC enablement and upsert actual login-setting differences in one transaction, including legacy missing rows."
+    },
+    {
+      "path": "backend/internal/service/setting_oauth.go",
+      "features": [
+        "passkey_setting_isolation"
+      ],
+      "sha256": "e57c3f7bbb6ebe177e0490d4cebff03c99593a3d4ff9261e7ff428909d86b8aa",
+      "reason": "Remove obsolete write defaults that could disable inherited OIDC validation during unrelated edits."
+    },
+    {
+      "path": "backend/internal/service/sources_passkey.go",
+      "features": [
+        "passkey_setting_isolation"
+      ],
+      "sha256": "b9416e4e41fecf32a006e3898099376029e08e6f09ac58d48bb1fb843f901b06",
+      "reason": "Persist only the validated Passkey switch, including a preconfigured off state, using the existing console writer and invalidation callback. Validate mixed edits and atomically upsert only submitted settings, rejecting unsupported combinations before writing. Use transactional login settings storage and distinguish successful writes from later cache refresh failures without logging setting values."
+    },
+    {
+      "path": "frontend/src/views/user/__tests__/ProfileView.spec.ts",
+      "features": [
+        "passkey_profile_refresh"
+      ],
+      "sha256": "fb825d8bd4cfb9b94d5d4563d0b5196f2d2c3b323f108b67a5e6f7da7e2b9d96",
+      "reason": "Check that the profile follows the refreshed Passkey switch in both directions and retains unrelated contact text when the refresh fails."
     },
     {
       "path": "backend/internal/repository/custom_admin_key_permissions_test.go",

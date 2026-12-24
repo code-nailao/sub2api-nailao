@@ -469,14 +469,15 @@ var settingKeyJSONAliases = map[string]string{
 // rely on being rewritten on every save to re-normalize fail-closed security
 // state (see TestUpdateSettingsMalformedForwardedClientIPHeadersRemainFailClosedWhenOmitted).
 // Only the value-typed fields are indistinguishable from a deliberate clear.
-var settingKeyByJSONName = buildSettingKeyByJSONName()
+var settingKeyByJSONName = buildSettingKeyByJSONName(false)
+var allSettingKeysByJSONName = buildSettingKeyByJSONName(true)
 
-func buildSettingKeyByJSONName() map[string]string {
+func buildSettingKeyByJSONName(includePointers bool) map[string]string {
 	t := reflect.TypeOf(UpdateSettingsRequest{})
 	out := make(map[string]string, t.NumField())
 	for i := 0; i < t.NumField(); i++ {
 		field := t.Field(i)
-		if field.Type.Kind() == reflect.Pointer {
+		if !includePointers && field.Type.Kind() == reflect.Pointer {
 			continue
 		}
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
@@ -583,6 +584,30 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	passkeyEnabled := consoleSettingValue(service.SettingKeyPasskeyEnabled, req.PasskeyEnabled, previousSettings.PasskeyEnabled, omitted)
+	_, passkeyField := sentFields[service.SettingKeyPasskeyEnabled]
+	hasPasskey := passkeyField || req.PasskeyEnabled != nil
+	if req.PasskeyEnabled != nil && passkeyEnabled {
+		configured, _, _ := h.settingService.PasskeyConfiguration()
+		if !configured {
+			response.BadRequest(c, "Passkey sign-in requires a valid WebAuthn RP ID and allowed HTTPS origins in the deployment configuration")
+			return
+		}
+	}
+	if hasPasskey && len(sentFields) == 1 {
+		// A masked false still needs persisting before the RP is configured.
+		if req.PasskeyEnabled != nil {
+			changed, err := h.settingService.UpdatePasskeyEnabled(c.Request.Context(), passkeyEnabled)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
+			h.respondCommittedLoginSettings(c, changed, false)
+			return
+		}
+		h.GetSettings(c)
+		return
+	}
 	customMenuJSON, err := req.customMenuJSON(previousSettings.CustomMenuItems, omitted)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -597,7 +622,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
-		h.auditSettingsUpdate(c, previousSettings, &after, nil, nil, auditReq)
+		h.auditSettingsUpdate(c, previousSettings, &after, nil, nil, auditReq, omitted)
 		h.GetSettings(c)
 		return
 	}
@@ -643,20 +668,9 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	if req.StepUpEnabled != nil {
 		stepUpEnabled = *req.StepUpEnabled
 	}
-	passkeyEnabled := previousSettings.PasskeyEnabled
-	if req.PasskeyEnabled != nil {
-		passkeyEnabled = *req.PasskeyEnabled
-	}
 	registrationEmailDomainQuotaEnabled := previousSettings.RegistrationEmailDomainQuotaEnabled
 	if req.RegistrationEmailDomainQuotaEnabled != nil {
 		registrationEmailDomainQuotaEnabled = *req.RegistrationEmailDomainQuotaEnabled
-	}
-	if passkeyEnabled {
-		configured, _, _ := h.settingService.PasskeyConfiguration()
-		if !configured {
-			response.BadRequest(c, "Passkey sign-in requires a valid WebAuthn RP ID and allowed HTTPS origins in the deployment configuration")
-			return
-		}
 	}
 	forwardedClientIPHeaders := append([]string(nil), previousSettings.ForwardedClientIPHeaders...)
 	if req.ForwardedClientIPHeaders != nil {
@@ -1207,10 +1221,56 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 
 	// Generic OIDC 参数验证
-	oidcUsePKCE, oidcValidateIDToken, err := h.settingService.OIDCSecurityWriteDefaults(c.Request.Context())
-	if err != nil {
-		response.ErrorFrom(c, err)
+	oidcUsePKCE, oidcValidateIDToken := previousSettings.OIDCConnectUsePKCE, previousSettings.OIDCConnectValidateIDToken
+	oidcEdited := false
+	for field, raw := range sentFields {
+		if !strings.HasPrefix(field, "oidc_connect_") {
+			continue
+		}
+		if string(raw) == "null" {
+			omitted[field] = struct{}{}
+		} else if field != service.SettingKeyOIDCConnectEnabled {
+			oidcEdited = true
+		}
+	}
+	supplied := func(key string) bool {
+		raw, ok := sentFields[key]
+		return ok && string(raw) != "null"
+	}
+	oidcSwitchSent := supplied(service.SettingKeyOIDCConnectEnabled)
+	// Legacy forms can echo an unchanged enable flag alongside unrelated settings.
+	loginPatch := hasPasskey || oidcEdited || (oidcSwitchSent && (len(sentFields) == 1 || req.OIDCConnectEnabled != previousSettings.OIDCConnectEnabled))
+	if oidcEdited && !oidcSwitchSent {
+		// The enable flag is a validation input, not an implicit write.
+		req.OIDCConnectEnabled = previousSettings.OIDCConnectEnabled
+	}
+	if oidcEdited && !req.OIDCConnectEnabled && (!oidcSwitchSent || req.OIDCConnectUsePKCE != nil || req.OIDCConnectValidateIDToken != nil) {
+		response.ErrorFrom(c, service.ErrOIDCSettingsChanged)
 		return
+	}
+	// An ordinary save must not turn inherited OIDC policy into explicit rows.
+	if req.OIDCConnectUsePKCE == nil {
+		omitted[service.SettingKeyOIDCConnectUsePKCE] = struct{}{}
+	}
+	if req.OIDCConnectValidateIDToken == nil {
+		omitted[service.SettingKeyOIDCConnectValidateIDToken] = struct{}{}
+	}
+	// Zero skew and empty claim paths are valid edits. Only absent or null
+	// fields inherit the snapshot for validation and the legacy audit diff.
+	if !supplied(service.SettingKeyOIDCConnectClockSkewSeconds) {
+		req.OIDCConnectClockSkewSeconds = previousSettings.OIDCConnectClockSkewSeconds
+	} else if req.OIDCConnectClockSkewSeconds < 0 || req.OIDCConnectClockSkewSeconds > 600 {
+		response.BadRequest(c, "OIDC clock skew seconds must be between 0 and 600")
+		return
+	}
+	if !supplied(service.SettingKeyOIDCConnectUserInfoEmailPath) {
+		req.OIDCConnectUserInfoEmailPath = previousSettings.OIDCConnectUserInfoEmailPath
+	}
+	if !supplied(service.SettingKeyOIDCConnectUserInfoIDPath) {
+		req.OIDCConnectUserInfoIDPath = previousSettings.OIDCConnectUserInfoIDPath
+	}
+	if !supplied(service.SettingKeyOIDCConnectUserInfoUsernamePath) {
+		req.OIDCConnectUserInfoUsernamePath = previousSettings.OIDCConnectUserInfoUsernamePath
 	}
 	if req.OIDCConnectEnabled {
 		req.OIDCConnectProviderName = strings.TrimSpace(req.OIDCConnectProviderName)
@@ -1243,20 +1303,11 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		req.OIDCConnectFrontendRedirectURL = strings.TrimSpace(firstNonEmpty(req.OIDCConnectFrontendRedirectURL, previousSettings.OIDCConnectFrontendRedirectURL, "/auth/oidc/callback"))
 		req.OIDCConnectTokenAuthMethod = strings.ToLower(strings.TrimSpace(firstNonEmpty(req.OIDCConnectTokenAuthMethod, previousSettings.OIDCConnectTokenAuthMethod, "client_secret_post")))
 		req.OIDCConnectAllowedSigningAlgs = strings.TrimSpace(firstNonEmpty(req.OIDCConnectAllowedSigningAlgs, previousSettings.OIDCConnectAllowedSigningAlgs, "RS256,ES256,PS256"))
-		req.OIDCConnectUserInfoEmailPath = strings.TrimSpace(firstNonEmpty(req.OIDCConnectUserInfoEmailPath, previousSettings.OIDCConnectUserInfoEmailPath))
-		req.OIDCConnectUserInfoIDPath = strings.TrimSpace(firstNonEmpty(req.OIDCConnectUserInfoIDPath, previousSettings.OIDCConnectUserInfoIDPath))
-		req.OIDCConnectUserInfoUsernamePath = strings.TrimSpace(firstNonEmpty(req.OIDCConnectUserInfoUsernamePath, previousSettings.OIDCConnectUserInfoUsernamePath))
 		if req.OIDCConnectUsePKCE != nil {
 			oidcUsePKCE = *req.OIDCConnectUsePKCE
 		}
 		if req.OIDCConnectValidateIDToken != nil {
 			oidcValidateIDToken = *req.OIDCConnectValidateIDToken
-		}
-		if req.OIDCConnectClockSkewSeconds == 0 {
-			req.OIDCConnectClockSkewSeconds = previousSettings.OIDCConnectClockSkewSeconds
-			if req.OIDCConnectClockSkewSeconds == 0 {
-				req.OIDCConnectClockSkewSeconds = 120
-			}
 		}
 
 		if req.OIDCConnectClientID == "" {
@@ -1319,10 +1370,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		case "", "client_secret_post", "client_secret_basic", "none":
 		default:
 			response.BadRequest(c, "OIDC Token Auth Method must be one of client_secret_post/client_secret_basic/none")
-			return
-		}
-		if req.OIDCConnectClockSkewSeconds < 0 || req.OIDCConnectClockSkewSeconds > 600 {
-			response.BadRequest(c, "OIDC clock skew seconds must be between 0 and 600")
 			return
 		}
 		if oidcValidateIDToken && req.OIDCConnectAllowedSigningAlgs == "" {
@@ -2147,6 +2194,26 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		},
 		ForceEmailOnThirdPartySignup: boolValueOrDefault(req.ForceEmailOnThirdPartySignup, previousAuthSourceDefaults.ForceEmailOnThirdPartySignup),
 	}
+	if loginPatch {
+		if hasPaymentFields(req) || req.OpenAIFastPolicySettings != nil {
+			response.BadRequest(c, "Save login settings separately from other settings.")
+			return
+		}
+		loginKeys := make(map[string]struct{}, len(sentFields))
+		for field, raw := range sentFields {
+			if string(raw) == "null" {
+				continue
+			}
+			loginKeys[allSettingKeysByJSONName[field]] = struct{}{}
+		}
+		changed, err := h.settingService.UpdateLoginSettings(c.Request.Context(), settings, loginKeys, oidcEdited && !oidcSwitchSent)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		h.respondCommittedLoginSettings(c, changed, true)
+		return
+	}
 	if err := h.settingService.UpdateSettingsWithAuthSourceDefaultsOmitting(c.Request.Context(), settings, authSourceDefaults, omitted); err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -2205,7 +2272,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		}
 	}
 
-	h.auditSettingsUpdate(c, previousSettings, settings, previousAuthSourceDefaults, authSourceDefaults, auditReq)
+	h.auditSettingsUpdate(c, previousSettings, settings, previousAuthSourceDefaults, authSourceDefaults, auditReq, omitted)
 
 	// 重新获取设置返回
 	updatedSettings, err := h.settingService.GetAllSettings(c.Request.Context())
