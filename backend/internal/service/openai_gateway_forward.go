@@ -196,6 +196,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if legacyIngressChanged {
 			body = legacyIngressBody
 		}
+		if account.IsOpenAI() {
+			cleaned, _, cleanErr := dropOpenAIPlaceholderTools(body)
+			if cleanErr != nil {
+				return nil, cleanErr
+			}
+			body = cleaned
+		}
 		// 在分流到 passthrough / Codex transform / 原生 ChatCompletions 之前统一修正
 		// 显式为 null 的工具 Schema type，否则 upstream 的 400 会被归一成可重试的 502，
 		// 同一份坏定义在账号池里反复重放。
@@ -1252,7 +1259,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// Allow one retry after a reset only if the transport proves that the
 	// original submission never reached the upstream.
 	connectionResetRetryUsed := false
-	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
+	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body, canonicalImageIntentBody)
+	ctx, toolLimit := rejectedFieldRetryState.observeToolLimit(ctx)
 	for {
 		// A compact fallback or an accepted field correction can change the
 		// outgoing attempt. History and pre-policy effort never govern retries.
@@ -1311,11 +1319,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				_ = resp.Body.Close()
 			}
 			headerGuard.close()
-			return nil, s.newOpenAIFirstOutputTimeoutError(
+			failure := s.newOpenAIFirstOutputTimeoutError(
 				ctx, c, account, opsUpstreamProxyID(account), opsUpstreamProxyName(account),
 				startTime, originalModel, reasoningEffortValue,
 				firstOutputTimeout, "response_headers", nil,
 			)
+			if toolLimit != nil {
+				stopOpenAIUnknownUpstreamSubmission(c, failure)
+			}
+			return nil, failure
 		}
 		if err != nil {
 			if resp != nil && resp.Body != nil {
@@ -1354,6 +1366,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			complete = complete && (resp.ContentLength <= 0 || resp.ContentLength == int64(len(respBody)))
 			if imageIntent && resp.StatusCode == http.StatusRequestTimeout {
 				return stopOpenAIImageSubmissionAfterTimeout(c, resp, s.redactAgentIdentitySensitiveBody(ctx, account, respBody))
+			}
+			if rejectedFieldRetryState.stopToolLimitHTTPReplay(ctx, c, resp, body, respBody, complete) {
+				result, err := s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
+				stopOpenAIUnknownUpstreamSubmission(c, err)
+				return result, err
 			}
 			if complete {
 				if rejected := astraPersistentRejection(c, account, upstreamModel, body, canonicalImageIntentBody, resp.StatusCode, respBody, !cachePrewarm); rejected != nil {
@@ -1484,6 +1501,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		defer func() { _ = resp.Body.Close() }()
 
+		if toolLimit != nil {
+			resp.Body = newToolLimitSSEBody(resp.Body, s.cfg)
+		}
 		if mapping, ok := openAIResponsesClientToolMapping(c); ok && isEventStreamResponse(resp.Header) {
 			maxLineSize := defaultMaxLineSize
 			if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
@@ -1517,6 +1537,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			if errors.Is(err, errSourcesResponseID) || tooLarge {
 				// Preserve confirmed usage on this non-replayable protocol failure.
+				terminalErr, err = err, nil
+			}
+			if toolLimit != nil && err != nil {
+				meter := toolLimit.stop(c, err)
+				if meter == nil || streamResult == nil {
+					return nil, err
+				}
+				streamResult.usage = meter
 				terminalErr, err = err, nil
 			}
 			if err != nil {
@@ -1570,6 +1598,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			searchCount = streamResult.searchCount
 		} else {
 			nonStreamResult, err := s.handleNonStreamingResponse(ctx, resp, c, account, originalModel, upstreamModel)
+			if toolLimit != nil && err != nil {
+				meter := toolLimit.stop(c, err)
+				if meter == nil || nonStreamResult == nil {
+					return nil, err
+				}
+				nonStreamResult.usage = meter
+				terminalErr, err = err, nil
+			}
 			if err != nil {
 				if signal, ok := asOpenAICompactFallbackSignal(err); ok {
 					if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
@@ -1596,7 +1632,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			imageOutputSizes = nonStreamResult.imageOutputSizes
 			searchCount = nonStreamResult.searchCount
 		}
-		s.bindHTTPResponseAccount(ctx, c, account, responseID)
+		if toolLimit == nil || terminalErr == nil {
+			s.bindHTTPResponseAccount(ctx, c, account, responseID)
+		}
 
 		// Extract and save Codex usage snapshot from response headers (for OAuth accounts).
 		// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
@@ -1642,6 +1680,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// when search_price_per_1k is configured (nil price → $0 from CalculateSearchCost).
 		if searchCount > 0 && account != nil && account.IsGrok() {
 			forwardResult.SearchCount = searchCount
+		}
+		if toolLimit != nil && terminalErr != nil {
+			forwardResult.UpstreamTerminalEvent = toolLimit.failure
 		}
 		stampOpenAIResponsesUpstreamEndpoint(c, forwardResult)
 		return forwardResult, terminalErr

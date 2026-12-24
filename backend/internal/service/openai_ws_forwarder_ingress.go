@@ -908,6 +908,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			bridgeCtx := context.WithValue(ctx, sourcesResponseModeKey{}, currentBridgePayload.responseMode)
 			bridgeCtx = context.WithValue(bridgeCtx, sourcesAstraHTTPStreamKey{}, optionalStringValue(currentBridgePayload.astraEffort) == sourcesPersistentEffort)
+			// Account-specific normalization may already have removed the
+			// original limit. Carry only the bit, scoped to this turn.
+			if hasResponsesToolLimit(currentBridgePayload.rawForHash) {
+				bridgeCtx = context.WithValue(bridgeCtx, wsBridgeToolLimitKey{}, true)
+			}
 			result, bridgeErr := s.proxyOpenAIWSHTTPBridgeTurn(
 				bridgeCtx,
 				c,
@@ -924,7 +929,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				collector,
 				writeClientMessage,
 			)
-			if bridgeErr != nil && isOpenAIWSSessionPreempted(ctx) {
+			preempted := bridgeErr != nil && isOpenAIWSSessionPreempted(ctx)
+			if preempted && !result.HasWSBridgePartialUsage() {
 				return errOpenAIWSSessionPreempted
 			}
 			if result != nil {
@@ -939,6 +945,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			if hooks != nil && hooks.AfterTurn != nil {
 				hooks.AfterTurn(turn, result, bridgeErr)
+			}
+			if preempted {
+				return errOpenAIWSSessionPreempted
 			}
 			if bridgeErr != nil {
 				var failoverErr *UpstreamFailoverError
@@ -1327,12 +1336,14 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				s.handleOpenAIWSErrorEventTransientFailure(ctx, account, mappedModel, lease.HandshakeHeaders(), upstreamMessage)
 				errCodeRaw, errTypeRaw, errMsgRaw := parseOpenAIWSErrorEventFields(upstreamMessage)
 				statusCode := openAIWSRejectedFieldRetryHTTPStatus(upstreamMessage)
-				if !wroteDownstream && !clientDisconnected && eventCount == 1 {
+				canRetry := !wroteDownstream && !clientDisconnected && eventCount == 1 && ctx.Err() == nil
+				terminateOnRelayedError = rejectedFieldRetryState.stopToolLimitReplay(statusCode, payload, upstreamMessage, canRetry)
+				if canRetry && !terminateOnRelayedError {
 					if rejected := astraPersistentRejection(c, account, mappedModel, payload, firstClientMessage, statusCode, upstreamMessage, turn == 1 && !initialTurnBound); rejected != nil {
 						return nil, rejected
 					}
 				}
-				if !wroteDownstream && statusCode == http.StatusBadRequest && rejectedFieldRetryState != nil {
+				if canRetry && !terminateOnRelayedError && statusCode == http.StatusBadRequest {
 					retryBody, retryReason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(
 						statusCode,
 						payload,
@@ -1370,7 +1381,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					}
 				}
 				errCode, errType, errMessage := summarizeOpenAIWSErrorEventFieldsFromRaw(errCodeRaw, errTypeRaw, errMsgRaw)
-				recoverablePrevNotFound := fallbackReason == openAIWSIngressStagePreviousResponseNotFound &&
+				recoverablePrevNotFound := !terminateOnRelayedError && fallbackReason == openAIWSIngressStagePreviousResponseNotFound &&
 					allowPrevResponseRecovery &&
 					turnPreviousResponseID != "" &&
 					!wroteDownstream
@@ -1424,7 +1435,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 						false,
 					)
 				}
-				if !wroteDownstream && isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw) {
+				if !terminateOnRelayedError && !wroteDownstream && isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw) {
 					lease.MarkBroken()
 					return nil, s.newOpenAIWSRateLimitFailoverError(account, lease.HandshakeHeaders(), upstreamMessage, errMsgRaw)
 				}
@@ -1773,7 +1784,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return true
 	}
 	retryIngressTurn := func(relayErr error, turn int, connID string) bool {
-		if !isOpenAIWSIngressTurnRetryable(relayErr) || turnRetry >= 1 {
+		if rejectedFieldRetryState.limited || !isOpenAIWSIngressTurnRetryable(relayErr) || turnRetry >= 1 {
 			return false
 		}
 		if isStrictAffinityTurn(currentPayload) {

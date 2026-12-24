@@ -11,6 +11,7 @@ package handler
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -95,6 +96,11 @@ func newOpenAIKeepaliveTestHandler(t *testing.T, upstream service.HTTPUpstream, 
 		}
 	}
 	accounts := []service.Account{newAccount(1, 0), newAccount(2, 1), newAccount(3, 2)}
+	return newResponsesPoolHandler(t, upstream, accounts)
+}
+
+func newResponsesPoolHandler(t *testing.T, upstream service.HTTPUpstream, accounts []service.Account) (*OpenAIGatewayHandler, *compositePoolUsageLogRepo) {
+	t.Helper()
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.StreamKeepaliveInterval = 1
 	usage := &compositePoolUsageLogRepo{}
@@ -175,4 +181,40 @@ func TestOpenAIGatewayHandlerResponsesPassthroughKeepaliveFailoverAcrossAttempts
 	require.Equal(t, 1, strings.Count(body, "event: response.completed"), "成功流只允许一个 completed")
 	require.NotContains(t, body, "response.failed", "可换号的首输出前错误不得写给客户端")
 	require.NotContains(t, body, "Overloaded", "可换号的首输出前错误不得写给客户端")
+}
+
+func TestResponsesToolLimitStopsAccountSwitch(t *testing.T) {
+	for _, pass := range []bool{false, true} {
+		for _, stream := range []bool{false, true} {
+			t.Run(fmt.Sprintf("pass=%t/stream=%t", pass, stream), func(t *testing.T) {
+				// A model availability error normally moves to another account.
+				// Metering and the conflicting field rejection preclude replay.
+				up := &openAIPassthroughKeepaliveUpstream{responses: []*http.Response{{
+					StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}},
+					Body: io.NopCloser(strings.NewReader(`{"error":{"code":"model_not_found","message":"Unsupported parameter: max_tool_calls"},"usage":{"output_tokens":3}}`)),
+				}}}
+				var accounts []service.Account
+				for i := 1; i <= 2; i++ {
+					accounts = append(accounts, service.Account{
+						ID: int64(i), Name: "local", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+						Status: service.StatusActive, Schedulable: true, Priority: i, Concurrency: 1,
+						Credentials: map[string]any{"api_key": "fixture", "pool_mode": true, "pool_mode_retry_status_codes": []any{400}},
+						Extra:       map[string]any{"openai_passthrough": pass},
+					})
+				}
+				h, usage := newResponsesPoolHandler(t, up, accounts)
+				c, rec, _ := newOpenAIPassthroughKeepaliveContext(t)
+				body := fmt.Sprintf(`{"model":"gpt-5.1","stream":%t,"max_tool_calls":1,"tools":[{"type":"web_search"}],"input":"test"}`, stream)
+				c.Request = httptest.NewRequest(http.MethodPost, "/openai/v1/responses", strings.NewReader(body))
+				c.Request.Header.Set("Content-Type", "application/json")
+				h.Responses(c)
+				require.Len(t, up.callIDs(), 1)
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+				response := rec.Result()
+				defer func() { _ = response.Body.Close() }()
+				require.Equal(t, "false", response.Header.Get("X-Should-Retry"))
+				require.Empty(t, usage.snapshot())
+			})
+		}
+	}
 }

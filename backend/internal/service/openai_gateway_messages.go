@@ -493,6 +493,12 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 			break
 		}
 		respBody, upstreamMsg, completeErrorBody = s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if account.GetUpstreamRejectionProfile() == "" && rejectedFieldRetryState.stopToolLimitHTTPReplay(ctx, c, resp, responsesBody, respBody, completeErrorBody) {
+			defer func() { _ = resp.Body.Close() }()
+			result, err := s.handleAnthropicErrorResponse(resp, c, account, billingModel, upstreamModel)
+			stopOpenAIUnknownUpstreamSubmission(c, err)
+			return result, err
+		}
 		if account.GetUpstreamRejectionProfile() != "" || !completeErrorBody || (ctx != nil && ctx.Err() != nil) ||
 			IsResponseCommitted(c) || isOpenAICompatHTTPPolicyRejection(account, resp.StatusCode, respBody, upstreamModel) {
 			break

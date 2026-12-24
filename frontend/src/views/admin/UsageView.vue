@@ -224,7 +224,7 @@
                 </EmptyState>
               </template>
             </UsageTable>
-            <Pagination v-if="pagination.total > 0 && (!lookupActive || (!singleLookup && !loading))" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
+            <Pagination v-if="pagination.total > 0 && (!lookupActive || (!singleLookup && !loading))" :page="pagination.page" :total="pagination.total" :total-is-lower-bound="pagination.totalIsLowerBound" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
           </div>
         </div>
         <div v-if="!lookupActive" v-show="activeTab === 'errors'" class="overflow-hidden rounded-b-2xl">
@@ -436,7 +436,7 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ start_date: startDate.value, end_date: endDate.value })
-const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
+const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalIsLowerBound: false })
 const singleLookup = computed(() => lookupActive.value && pagination.total === 1)
 const sortState = reactive({
   sort_by: 'created_at',
@@ -579,6 +579,7 @@ const { loading, failed: logsFailed, load: requestLogs, cancel: cancelLogs } = u
   apply(res) {
     usageLogs.value = res.items
     pagination.total = res.total
+    pagination.totalIsLowerBound = res.total_is_lower_bound === true
     const target = lookupRoute.value
     if (!lookupDraftEdited && target.mode === 'lookup' && target.params.usage_log_id && !target.params.request_lookup) {
       lookupDraft.value = usageRequestLookupId(res.items[0]?.request_id)
@@ -1150,6 +1151,7 @@ const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyl
 function resetUsageResults() {
   usageLogs.value = []
   pagination.total = 0
+  pagination.totalIsLowerBound = false
   pagination.page = 1
 }
 

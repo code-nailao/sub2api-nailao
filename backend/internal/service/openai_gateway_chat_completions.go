@@ -502,6 +502,12 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		if attemptResp.StatusCode == http.StatusBadRequest {
 			respBody, upstreamMsg, completeErrorBody = s.readOpenAIUpstreamErrorWithCompleteness(attemptResp)
 			errBodyRead = true
+			if rejectedFieldRetryState.stopToolLimitHTTPReplay(ctx, c, attemptResp, responsesBody, respBody, completeErrorBody) {
+				resp, cancelUpstream = attemptResp, attemptCancel
+				result, err := s.handleChatCompletionsErrorResponse(resp, c, account, billingModel, upstreamModel)
+				stopOpenAIUnknownUpstreamSubmission(c, err)
+				return result, err
+			}
 			if completeErrorBody && json.Valid(respBody) && (ctx == nil || ctx.Err() == nil) && !IsResponseCommitted(c) &&
 				!isOpenAICompatHTTPPolicyRejection(account, attemptResp.StatusCode, respBody, upstreamModel) {
 				retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(attemptResp.StatusCode, responsesBody, respBody)
