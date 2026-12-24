@@ -79,10 +79,8 @@ func probeBatchGroupPage(ctx context.Context, db probeReader, groupIDs []int64, 
 	if !cursorValid || (after > 0 && len(ids) == 0) {
 		return nil, nil, errProbeConflict
 	}
-	digest := sha256.New()
-	digest.Write(labels)
-	digest.Write(membership)
-	scope.ScopeID = hex.EncodeToString(digest.Sum(nil))
+	digest := sha256.Sum256(append(labels, membership...))
+	scope.ScopeID = hex.EncodeToString(digest[:])
 	return ids, &scope, nil
 }
 
