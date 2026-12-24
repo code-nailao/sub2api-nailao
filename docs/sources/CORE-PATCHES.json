@@ -16798,6 +16798,406 @@
       ]
     },
     {
+      "path": "backend/internal/handler/admin/sources_account_quality.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "fc6be0cf8c421d1b02f7aa030893d8552e0d9b1e6b65969b87d99a5cfb2a9cde",
+      "reason": "Handles no-store, full-admin requests for account metrics, library edits, runs, review, defaults and previewed plans with bounded request decoding."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_account_quality_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "86db8e821fa046b1c5f9f7e36a08909176269f555689dccc98b9adf63fb017f4",
+      "reason": "Verifies restricted access and rejects run requests carrying question or answer fields."
+    },
+    {
+      "path": "backend/internal/service/sources_account_metrics.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "a83d30feb5a1e0d954309ee20e8b4f30dc1591b427e184efb4203c5c5c0677ee",
+      "reason": "Aggregates measured stream speed, cache, short and daily provider errors and late-output signals from attributable usage and error records."
+    },
+    {
+      "path": "backend/internal/service/sources_account_metrics_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e4859e0b61a6ec67ab856f007eeac501c91e08997582c67fcfec99e6dcf4742f",
+      "reason": "Validates real SQL window boundaries, exclusions, deduplication, partial usage, burst thresholds and cancellation."
+    },
+    {
+      "path": "backend/internal/service/sources_account_metrics_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "9867daa5b9839f238a4014bad6d9b9545248ab02647c63cf2c8c35c542c96ccc",
+      "reason": "Checks missing samples, immutable ID normalization and failure semantics of the account metrics reader."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_bulk.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "5fe3d3b6697df1fd6423c0bd510016bad8853f8d308b82bcfc8c5c094b61581a",
+      "reason": "Previews bounded cursor pages and applies reviewed changes atomically per page, preserving existing schedules and streaks."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_defaults.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "95d6687fbe236b99e779c55d591cd75b67922d500eee6f129a69ad32ba1ebe89",
+      "reason": "Validates and versions global defaults without enabling paid probes or overwriting plans."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_plans.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "cd2503fabcd5ab5673636267d07b8e604b773dd9c49a420fcde8eb271114fb5f",
+      "reason": "Serializes plan edits, reads consistent history, fences unresolved draws and records explicit review without replay."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_pools.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c0db870f7690623ab9928cca4e18c114b4195407d716a725112be81f998003a2",
+      "reason": "Normalizes bank sets and rotates a single draw across the selected banks under revision locks."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_routing.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "69623ef14f1daf4d39b9896fbb568804ba45fad4bad438356d920e50f4d1a51a",
+      "reason": "Caches scoped isolation preferences and restores only native-eligible fallback candidates after an empty selection."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_routing_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "ead3891cf0771ab397469f7d60c2440f6de7e618d53c5c4c8a7ecd6695472f6a",
+      "reason": "Exercises grouped fallback, native exclusions, pinned owners, proxy gates, cache failure and scheduling read budgets."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_run.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e3837feebf0f62eccdb064a44d2cb2b9ef6412f8179db554c501e51f5bcbb4d0",
+      "reason": "Reserves one draw before transport, compares the exact visible answer locally, applies streaks and freezes ambiguous results."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_scheduling.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e27fc330c5e9a20559002047b75549bffc06afa59a2a75c2f98af1f021ae0fc7",
+      "reason": "Scans due slots by keyset with bounded pacing, reserves manual capacity and recovers abandoned runs without resubmitting them."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c153d4d276f424fcaba41912b1cc59e51ed3edf493b0a9fa10dfda8a4d56c016",
+      "reason": "Sends only a synthetic question through the configured text route, without model discovery, retry or native account health writes."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport_stream.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "ad62dae505728a3deaffd570c6afc1b1156ce67a1f6d6e16c8e7da3bf2992209",
+      "reason": "Interprets completed text streams, reconciles answer snapshots, skips reasoning and metadata, and rejects conflicting or truncated output."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "93cd1c51b0af64c2df192d837ee9f6daecc593c3dfe02c72b9f8c2bae9b2911e",
+      "reason": "Covers metadata interleaving, repeated snapshots, empty output, refusal, interruption and first-visible-token timing."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_transport_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "02d463a6d6b1e212e74dc30e459dfd7fc70a017112526352bed48308bbcae9a3",
+      "reason": "Checks outbound text formats, model mapping, proxy, header privacy, single submission and timing with synthetic transports."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e6493ab098c581d1223d00d0e5ece1e544caddc08efd3826be58f6f3491c32f7",
+      "reason": "Defines admin probe data, local model suggestions and versioned, quota-bounded question bank management."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality_batch.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "26ffd8f03d170346b01b83e932c367bfdefe3dfc7099a7cb8ae7dd934ce85a30",
+      "reason": "Fetches recent status without answer bodies, with a bounded shared cache for optional account metrics."
+    },
+    {
+      "path": "backend/internal/service/sources_account_quality_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "8c7b7ed4a88c58a15de707ffe2cbf132eb0db60f16e6340ce0f74c665e9ae772",
+      "reason": "Verifies PostgreSQL claims, unknown-result holds, rotation, guard transitions, cross-page scheduling and resumable large selections."
+    },
+    {
+      "path": "backend/migrations/306_sources_account_probes.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c620b8dcd85b346b8424946144cf76728ca397b635d074566a4745ad42f195e4",
+      "reason": "Adds versioned banks, opt-in plans, draw snapshots and a unique pending reservation per account."
+    },
+    {
+      "path": "backend/migrations/307_sources_account_probe_receipts.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "3c44774511c51e7b5a826fd2c9b5baf8404b3eb6ded1b790fa5e33694f2cd238",
+      "reason": "Retains compact manual idempotency receipts after a run leaves visible history."
+    },
+    {
+      "path": "backend/migrations/308_sources_account_probe_pools.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "0fcc3956f7108f302c9d6889824854eead39ecc233a5c40a863551a724e8b22a",
+      "reason": "Extends plans and runs with multiple bank selections and records hold start times; older single-bank rows remain readable."
+    },
+    {
+      "path": "backend/migrations/309_sources_account_probe_defaults.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c1b8c86cdb32e699eec263db1ad3c3a4512d64f379659d021dc2e13fefc4b2f4",
+      "reason": "Stores the single optional prefill template independently from account schedules and spending consent."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/AccountProbeCell.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e2327ed962ec27d4567864616470150adbdb72fee6e85d209dcf8510f3617efb",
+      "reason": "Shows five recent outcomes under the account name and opens manual inspection without dispatching."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/AccountProbeDialog.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c9ad7e08d77affd3d83e4edea781c5d1eb5f0f1bfe80f8514f41fc8be1223efc",
+      "reason": "Coordinates stable, keyboard-accessible probe tabs, account lifetimes and unsaved drafts."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/AccountQualityCell.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "ac9abde391e3eb2a15829ed86ca63d3d2f7fc57ffd979df7e258655bd0e46e08",
+      "reason": "Formats passive measurements with sample counts and explicit missing or unavailable states."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeAccountPanel.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "246ef50219ce549e3a44c175833a47da7fb87a1b0dce2600e5bd9284e801675a",
+      "reason": "Exposes model and bank choices, opt-in scheduling, cost confirmation, group fallback and recovery controls."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeBankManager.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "a3f0dfe14b5c6cca1dfeef6fd4f4b7f54556c6652c26133526ae7903fe266e68",
+      "reason": "Manages versioned bank drafts, individual questions and safe editing across saves and tab changes."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeBankPicker.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c250083a548265d65f642ad1c922cf641413fed900d7c3a571452070337f1acf",
+      "reason": "Selects multiple banks with searchable keyboard and touch controls, preserving missing choices until resolved."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeHistory.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7d113db82e4e80152613c79f22f4a115c814567206c8f3b8e6f334dd04f96ea5",
+      "reason": "Presents collapsed, animated draw snapshots with timing, local grading and explicit unknown-result review."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbePolicyDialog.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "3074ac967baa24fc0bf4865da24528d939e76085e2575971806fe21689599217",
+      "reason": "Separates template saves from reviewed batches, reports progress and supports explicit remaining-account reconciliation."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbePolicyPreview.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "4f14313ffb27bf27fd3f927515a75c7eb0438186f69600cf0d371750ac118841",
+      "reason": "Searches and pages through account actions locally without changing the approved scope or estimated requests."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeQuestionImport.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "6ba17d5843d4c9dca8862743ef4ab5f2cee7692df19836569b5f84622ce8c6eb",
+      "reason": "Validates pasted questions and previews them with accessible animated disclosure before appending to a draft."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeSettingsCard.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f70ddc12d0b65e5afec9165a568143adb5ff0d143ed5f07f5caab69572ac540f",
+      "reason": "Opens defaults and bank management on demand without modifying generic settings."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/ProbeVerdict.vue",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "543dc1d66dfd3fa9688e69cbd0865b31642f8c40d81240460e38f8a4a16fd252",
+      "reason": "Distinguishes answer outcomes, unresolved runs, manual stops and authoritative routing recovery."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/AccountProbeDialog.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "fea3bc68821c5190b7f151ea41a6f8ebb9958f67688e0a9de62da6f23a398b45",
+      "reason": "Exercises selection, consent, stale reads, isolation review, disclosure motion, form stability and bank editing."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbePolicyDialog.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "d35a7e03832ce625e1bfe7b63e9e1cab7772daead9f76a10d396910671fd0aa4",
+      "reason": "Tests independent defaults, full selections, cursor splits, one approval, interrupted writes and reconciliation without replay."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbeVerdict.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "cdef19edf0dd7897b494a54d644e486c90b646d90683502be9d7114c4e4d1c44",
+      "reason": "Verifies plan matching and prioritization of unknown, paused and held states in the verdict."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/accountQualityList.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "340b3840455ba15018e11ed154e7124f3324541ea66c871c8021a16112512913",
+      "reason": "Tests viewer changes, bounded summary requests, partial failure and rendering of metrics and recent probes."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/probeBank.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7a097169362e4e44c155711abc63617413623e23d4d18eb8db7ffea0d8b31039",
+      "reason": "Covers question validation, normalization, duplicate codes and strict import previews."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/api.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "7e6739b3dd7546605860681e20a27690fece07f377c03cebd15b0e7a0a721d20",
+      "reason": "Types private admin resources, paging cursors and cost-confirmed writes with unique manual operation keys."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probeBank.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c19caeda2be15f0154c8f4904b515700a3456557c2987695245b6d8a39b781c8",
+      "reason": "Normalizes local drafts and validates structured question imports without changing server snapshots."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probeBatches.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f63d56f8d10d6b33fc804ebb3c9ab9c519715bd9360f83ef47a81224c1d22e20",
+      "reason": "Splits selected IDs or follows ordered server cursors, requiring complete verified pages before cost approval."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probeMessages.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "bb3266c7ee78aba7ca09f564f9aa2e97504fef93098fb95fa63c856d5684af48",
+      "reason": "Localizes the per-account probe, review, validation and question bank workflows."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probePending.css",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "584a49caa1477602ddd2b5c17da7d3a61eb0ac15b5139a43be6e1e7caf182953",
+      "reason": "Prevents temporary form locks from flashing and shows delayed in-place progress with reduced-motion support."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probePolicy.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e56744f8ea8ff19df862aa38c5fec9c68c20d9833090d4be00473f92865d03fb",
+      "reason": "Keeps template and batch drafts independent, serializes reviewed writes and retains only unconfirmed IDs after interruption."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/probePolicyMessages.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "9bc4cd3c5d7ff442c00c1cec6448d6d87152b698e9cc1471c55ff53a824a9922",
+      "reason": "Localizes preview totals, skip reasons, progress, consent and batch recovery guidance."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/useProbeAccount.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f7c9a2ff1f69073917b74c6c4e6142c851e9c4e36292991ea632d3605b1ce6c8",
+      "reason": "Synchronizes manual results and guard state while protecting drafts, unknown outcomes and account changes."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/useQualityBatch.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "5ea2f464fa08ed7a60ed555bb5d798edb9be2dd3507f2df0fa4a2b77589fbf38",
+      "reason": "Coalesces page-sized status and metrics reads with cancellation on navigation or viewer changes."
+    },
+    {
       "path": "backend/internal/handler/sources_astra_turn_test.go",
       "features": [
         "astra_persistent_responses"
@@ -18263,406 +18663,6 @@
       ],
       "sha256": "7b668288f9a2566cfb22b0e63fc4aa63e81bbbebb4bb8f561f5ed029a6d74c55",
       "reason": "Shows a single directional delta or new badge before the current multiplier with accessible localized details and exclusive keyboard, hover and touch handling."
-    },
-    {
-      "path": "backend/internal/handler/admin/sources_account_quality.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "fc6be0cf8c421d1b02f7aa030893d8552e0d9b1e6b65969b87d99a5cfb2a9cde",
-      "reason": "Handles no-store, full-admin requests for account metrics, library edits, runs, review, defaults and previewed plans with bounded request decoding."
-    },
-    {
-      "path": "backend/internal/handler/admin/sources_account_quality_test.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "86db8e821fa046b1c5f9f7e36a08909176269f555689dccc98b9adf63fb017f4",
-      "reason": "Verifies restricted access and rejects run requests carrying question or answer fields."
-    },
-    {
-      "path": "backend/internal/service/sources_account_metrics.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "a83d30feb5a1e0d954309ee20e8b4f30dc1591b427e184efb4203c5c5c0677ee",
-      "reason": "Aggregates measured stream speed, cache, short and daily provider errors and late-output signals from attributable usage and error records."
-    },
-    {
-      "path": "backend/internal/service/sources_account_metrics_postgres_test.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "e4859e0b61a6ec67ab856f007eeac501c91e08997582c67fcfec99e6dcf4742f",
-      "reason": "Validates real SQL window boundaries, exclusions, deduplication, partial usage, burst thresholds and cancellation."
-    },
-    {
-      "path": "backend/internal/service/sources_account_metrics_test.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "9867daa5b9839f238a4014bad6d9b9545248ab02647c63cf2c8c35c542c96ccc",
-      "reason": "Checks missing samples, immutable ID normalization and failure semantics of the account metrics reader."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_bulk.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "5fe3d3b6697df1fd6423c0bd510016bad8853f8d308b82bcfc8c5c094b61581a",
-      "reason": "Previews bounded cursor pages and applies reviewed changes atomically per page, preserving existing schedules and streaks."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_defaults.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "95d6687fbe236b99e779c55d591cd75b67922d500eee6f129a69ad32ba1ebe89",
-      "reason": "Validates and versions global defaults without enabling paid probes or overwriting plans."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_plans.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "cd2503fabcd5ab5673636267d07b8e604b773dd9c49a420fcde8eb271114fb5f",
-      "reason": "Serializes plan edits, reads consistent history, fences unresolved draws and records explicit review without replay."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_pools.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "c0db870f7690623ab9928cca4e18c114b4195407d716a725112be81f998003a2",
-      "reason": "Normalizes bank sets and rotates a single draw across the selected banks under revision locks."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_routing.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "69623ef14f1daf4d39b9896fbb568804ba45fad4bad438356d920e50f4d1a51a",
-      "reason": "Caches scoped isolation preferences and restores only native-eligible fallback candidates after an empty selection."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_routing_test.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "ead3891cf0771ab397469f7d60c2440f6de7e618d53c5c4c8a7ecd6695472f6a",
-      "reason": "Exercises grouped fallback, native exclusions, pinned owners, proxy gates, cache failure and scheduling read budgets."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_run.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "e3837feebf0f62eccdb064a44d2cb2b9ef6412f8179db554c501e51f5bcbb4d0",
-      "reason": "Reserves one draw before transport, compares the exact visible answer locally, applies streaks and freezes ambiguous results."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_scheduling.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "e27fc330c5e9a20559002047b75549bffc06afa59a2a75c2f98af1f021ae0fc7",
-      "reason": "Scans due slots by keyset with bounded pacing, reserves manual capacity and recovers abandoned runs without resubmitting them."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_transport.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "c153d4d276f424fcaba41912b1cc59e51ed3edf493b0a9fa10dfda8a4d56c016",
-      "reason": "Sends only a synthetic question through the configured text route, without model discovery, retry or native account health writes."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_transport_stream.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "ad62dae505728a3deaffd570c6afc1b1156ce67a1f6d6e16c8e7da3bf2992209",
-      "reason": "Interprets completed text streams, reconciles answer snapshots, skips reasoning and metadata, and rejects conflicting or truncated output."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "93cd1c51b0af64c2df192d837ee9f6daecc593c3dfe02c72b9f8c2bae9b2911e",
-      "reason": "Covers metadata interleaving, repeated snapshots, empty output, refusal, interruption and first-visible-token timing."
-    },
-    {
-      "path": "backend/internal/service/sources_account_probe_transport_test.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "02d463a6d6b1e212e74dc30e459dfd7fc70a017112526352bed48308bbcae9a3",
-      "reason": "Checks outbound text formats, model mapping, proxy, header privacy, single submission and timing with synthetic transports."
-    },
-    {
-      "path": "backend/internal/service/sources_account_quality.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "e6493ab098c581d1223d00d0e5ece1e544caddc08efd3826be58f6f3491c32f7",
-      "reason": "Defines admin probe data, local model suggestions and versioned, quota-bounded question bank management."
-    },
-    {
-      "path": "backend/internal/service/sources_account_quality_batch.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "26ffd8f03d170346b01b83e932c367bfdefe3dfc7099a7cb8ae7dd934ce85a30",
-      "reason": "Fetches recent status without answer bodies, with a bounded shared cache for optional account metrics."
-    },
-    {
-      "path": "backend/internal/service/sources_account_quality_postgres_test.go",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "8c7b7ed4a88c58a15de707ffe2cbf132eb0db60f16e6340ce0f74c665e9ae772",
-      "reason": "Verifies PostgreSQL claims, unknown-result holds, rotation, guard transitions, cross-page scheduling and resumable large selections."
-    },
-    {
-      "path": "backend/migrations/306_sources_account_probes.sql",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "c620b8dcd85b346b8424946144cf76728ca397b635d074566a4745ad42f195e4",
-      "reason": "Adds versioned banks, opt-in plans, draw snapshots and a unique pending reservation per account."
-    },
-    {
-      "path": "backend/migrations/307_sources_account_probe_receipts.sql",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "3c44774511c51e7b5a826fd2c9b5baf8404b3eb6ded1b790fa5e33694f2cd238",
-      "reason": "Retains compact manual idempotency receipts after a run leaves visible history."
-    },
-    {
-      "path": "backend/migrations/308_sources_account_probe_pools.sql",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "0fcc3956f7108f302c9d6889824854eead39ecc233a5c40a863551a724e8b22a",
-      "reason": "Extends plans and runs with multiple bank selections and records hold start times; older single-bank rows remain readable."
-    },
-    {
-      "path": "backend/migrations/309_sources_account_probe_defaults.sql",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "c1b8c86cdb32e699eec263db1ad3c3a4512d64f379659d021dc2e13fefc4b2f4",
-      "reason": "Stores the single optional prefill template independently from account schedules and spending consent."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/AccountProbeCell.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "e2327ed962ec27d4567864616470150adbdb72fee6e85d209dcf8510f3617efb",
-      "reason": "Shows five recent outcomes under the account name and opens manual inspection without dispatching."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/AccountProbeDialog.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "c9ad7e08d77affd3d83e4edea781c5d1eb5f0f1bfe80f8514f41fc8be1223efc",
-      "reason": "Coordinates stable, keyboard-accessible probe tabs, account lifetimes and unsaved drafts."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/AccountQualityCell.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "ac9abde391e3eb2a15829ed86ca63d3d2f7fc57ffd979df7e258655bd0e46e08",
-      "reason": "Formats passive measurements with sample counts and explicit missing or unavailable states."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbeAccountPanel.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "246ef50219ce549e3a44c175833a47da7fb87a1b0dce2600e5bd9284e801675a",
-      "reason": "Exposes model and bank choices, opt-in scheduling, cost confirmation, group fallback and recovery controls."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbeBankManager.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "a3f0dfe14b5c6cca1dfeef6fd4f4b7f54556c6652c26133526ae7903fe266e68",
-      "reason": "Manages versioned bank drafts, individual questions and safe editing across saves and tab changes."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbeBankPicker.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "c250083a548265d65f642ad1c922cf641413fed900d7c3a571452070337f1acf",
-      "reason": "Selects multiple banks with searchable keyboard and touch controls, preserving missing choices until resolved."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbeHistory.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "7d113db82e4e80152613c79f22f4a115c814567206c8f3b8e6f334dd04f96ea5",
-      "reason": "Presents collapsed, animated draw snapshots with timing, local grading and explicit unknown-result review."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbePolicyDialog.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "3074ac967baa24fc0bf4865da24528d939e76085e2575971806fe21689599217",
-      "reason": "Separates template saves from reviewed batches, reports progress and supports explicit remaining-account reconciliation."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbePolicyPreview.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "4f14313ffb27bf27fd3f927515a75c7eb0438186f69600cf0d371750ac118841",
-      "reason": "Searches and pages through account actions locally without changing the approved scope or estimated requests."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbeQuestionImport.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "6ba17d5843d4c9dca8862743ef4ab5f2cee7692df19836569b5f84622ce8c6eb",
-      "reason": "Validates pasted questions and previews them with accessible animated disclosure before appending to a draft."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbeSettingsCard.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "f70ddc12d0b65e5afec9165a568143adb5ff0d143ed5f07f5caab69572ac540f",
-      "reason": "Opens defaults and bank management on demand without modifying generic settings."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/ProbeVerdict.vue",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "543dc1d66dfd3fa9688e69cbd0865b31642f8c40d81240460e38f8a4a16fd252",
-      "reason": "Distinguishes answer outcomes, unresolved runs, manual stops and authoritative routing recovery."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/__tests__/AccountProbeDialog.spec.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "fea3bc68821c5190b7f151ea41a6f8ebb9958f67688e0a9de62da6f23a398b45",
-      "reason": "Exercises selection, consent, stale reads, isolation review, disclosure motion, form stability and bank editing."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbePolicyDialog.spec.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "d35a7e03832ce625e1bfe7b63e9e1cab7772daead9f76a10d396910671fd0aa4",
-      "reason": "Tests independent defaults, full selections, cursor splits, one approval, interrupted writes and reconciliation without replay."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbeVerdict.spec.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "cdef19edf0dd7897b494a54d644e486c90b646d90683502be9d7114c4e4d1c44",
-      "reason": "Verifies plan matching and prioritization of unknown, paused and held states in the verdict."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/__tests__/accountQualityList.spec.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "340b3840455ba15018e11ed154e7124f3324541ea66c871c8021a16112512913",
-      "reason": "Tests viewer changes, bounded summary requests, partial failure and rendering of metrics and recent probes."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/__tests__/probeBank.spec.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "7a097169362e4e44c155711abc63617413623e23d4d18eb8db7ffea0d8b31039",
-      "reason": "Covers question validation, normalization, duplicate codes and strict import previews."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/api.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "7e6739b3dd7546605860681e20a27690fece07f377c03cebd15b0e7a0a721d20",
-      "reason": "Types private admin resources, paging cursors and cost-confirmed writes with unique manual operation keys."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/probeBank.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "c19caeda2be15f0154c8f4904b515700a3456557c2987695245b6d8a39b781c8",
-      "reason": "Normalizes local drafts and validates structured question imports without changing server snapshots."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/probeBatches.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "f63d56f8d10d6b33fc804ebb3c9ab9c519715bd9360f83ef47a81224c1d22e20",
-      "reason": "Splits selected IDs or follows ordered server cursors, requiring complete verified pages before cost approval."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/probeMessages.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "bb3266c7ee78aba7ca09f564f9aa2e97504fef93098fb95fa63c856d5684af48",
-      "reason": "Localizes the per-account probe, review, validation and question bank workflows."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/probePending.css",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "584a49caa1477602ddd2b5c17da7d3a61eb0ac15b5139a43be6e1e7caf182953",
-      "reason": "Prevents temporary form locks from flashing and shows delayed in-place progress with reduced-motion support."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/probePolicy.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "e56744f8ea8ff19df862aa38c5fec9c68c20d9833090d4be00473f92865d03fb",
-      "reason": "Keeps template and batch drafts independent, serializes reviewed writes and retains only unconfirmed IDs after interruption."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/probePolicyMessages.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "9bc4cd3c5d7ff442c00c1cec6448d6d87152b698e9cc1471c55ff53a824a9922",
-      "reason": "Localizes preview totals, skip reasons, progress, consent and batch recovery guidance."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/useProbeAccount.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "f7c9a2ff1f69073917b74c6c4e6142c851e9c4e36292991ea632d3605b1ce6c8",
-      "reason": "Synchronizes manual results and guard state while protecting drafts, unknown outcomes and account changes."
-    },
-    {
-      "path": "frontend/src/features/sources/accounts/quality/useQualityBatch.ts",
-      "features": [
-        "account_quality_probes"
-      ],
-      "sha256": "5ea2f464fa08ed7a60ed555bb5d798edb9be2dd3507f2df0fa4a2b77589fbf38",
-      "reason": "Coalesces page-sized status and metrics reads with cancellation on navigation or viewer changes."
     }
   ],
   "scope": [
