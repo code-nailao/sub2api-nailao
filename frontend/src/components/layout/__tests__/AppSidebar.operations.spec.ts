@@ -10,6 +10,7 @@ const customMenuItems: CustomMenuItem[] = [
   { id: 'help', label: 'Help', url: 'https://example.org/help', visibility: 'admin', icon_svg: '', sort_order: 1 },
 ]
 const state = reactive({
+  teams: { enabled: false },
   route: { path: '/admin/dashboard' },
   tour: { isCurrentStep: vi.fn(() => true), nextStep: vi.fn() },
   app: {
@@ -28,6 +29,7 @@ const state = reactive({
   admin: { opsMonitoringEnabled: true, paymentEnabled: false, adminSidebarOrder: {} as SidebarOrder, customMenuItems, fetch: vi.fn() },
 })
 
+vi.mock('@/features/sources/teams/state', () => ({ useTeams: () => state.teams }))
 vi.mock('@/stores', () => ({
   useAppStore: () => state.app,
   useAuthStore: () => state.auth,
@@ -76,6 +78,7 @@ async function openSearch() {
 }
 
 beforeEach(() => {
+  state.teams.enabled = false
   state.app.cachedPublicSettings.custom_menu_items = customMenuItems
   state.app.sidebarScrollTop = 0
   state.app.cachedPublicSettings.risk_control_enabled = false
@@ -167,11 +170,11 @@ describe('administrator navigation', () => {
     expect(wrapper.find('sidebar-balance-stub').exists()).toBe(true)
   })
 
-  it('keeps just seven direct destinations and four admin modules, with no extra billing link', async () => {
+  it('keeps team administration accessible when collaboration is off, with no extra billing link', async () => {
     state.auth.isSimpleMode = false
     state.admin.paymentEnabled = true
     render()
-    expect(paths('adminCore')).toEqual(['/admin/dashboard', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/admin/settings'])
+    expect(paths('adminCore')).toEqual(['/admin/dashboard', '/admin/users', '/admin/teams', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/admin/settings'])
     expect(wrapper.findAll('.console-section-title').map(el => el.text())).toEqual(['nav.sections.adminCore', 'nav.sections.adminModules'])
     expect(wrapper.findAll('button[aria-expanded].sidebar-link').map(el => el.text())).toEqual(
       ['adminResources', 'adminBusiness', 'adminSystem', 'adminPersonal'].map(name => 'nav.sections.' + name))
@@ -189,7 +192,10 @@ describe('administrator navigation', () => {
 
   it('keeps image review and keys in simple mode when ops monitoring is off', async () => {
     state.admin.opsMonitoringEnabled = false
+    state.teams.enabled = true
     render()
+    expect(paths('adminCore')).toContain('/admin/teams')
+    expect(paths()).not.toContain('/teams')
     expect(paths()).not.toContain('/admin/ops')
     await expand('adminResources')
     expect(modulePaths('adminResources')).toContain('/admin/image-tasks')
@@ -199,6 +205,7 @@ describe('administrator navigation', () => {
     await openSearch()
     const list = wrapper.get('[role=listbox]').text()
     expect(list).toContain('nav.imageTaskReview')
+    expect(list).toContain('nav.adminTeams')
     expect(list).not.toMatch(/nav\.(ops|paymentDashboard|users|myAccount)/)
   })
 
@@ -567,6 +574,7 @@ describe('configured sidebar order', () => {
   })
 
   it('keeps the editor inventory in sync with all sidebar links, including simple-mode exceptions', async () => {
+    state.teams.enabled = true
     state.admin.paymentEnabled = true
     state.auth.isSimpleMode = false
     Object.assign(state.app.cachedPublicSettings, { model_plaza_enabled: true, risk_control_enabled: true, plugin_management_enabled: true })

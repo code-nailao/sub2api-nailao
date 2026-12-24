@@ -111,7 +111,10 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	h.respondSettings(c, settings, authSourceDefaults)
+}
 
+func (h *SettingHandler) respondSettings(c *gin.Context, settings *service.SystemSettings, authSourceDefaults *service.AuthSourceDefaultSettings) {
 	// Check if ops monitoring is enabled (respects config.ops.enabled)
 	opsEnabled := h.opsService != nil && h.opsService.IsMonitoringEnabled(c.Request.Context())
 	defaultSubscriptions := make([]dto.DefaultSubscriptionSetting, 0, len(settings.DefaultSubscriptions))

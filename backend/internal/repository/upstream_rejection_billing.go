@@ -602,6 +602,13 @@ func (r *usageBillingRepository) FinalizeUpstreamRejection(ctx context.Context, 
 			}
 		}
 		amount = row.Price
+		if marker := service.PersonalSpendID(ctx, row.UserID); marker != "" {
+			bill := &service.UsageBillingCommand{UserID: row.UserID, APIKeyID: row.APIKeyID, RequestID: row.RequestID,
+				RequestFingerprint: fingerprint, BalanceCost: row.Price}
+			if err = recordPersonalCharge(ctx, tx, bill, marker); err != nil {
+				return nil, err
+			}
+		}
 	case service.UpstreamRejectionReleased:
 		result.NewBalance, result.FrozenBalance, err = releaseRejectionFunds(ctx, tx, row)
 		if err != nil {

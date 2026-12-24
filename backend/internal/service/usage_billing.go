@@ -17,6 +17,10 @@ var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerpri
 
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
+	PersonalSpendID         string    `json:"-"`
+	PersonalDispatchSeq     int64     `json:"-"`
+	TeamHold                *TeamHold `json:"-"`
+	TeamUsage               *UsageLog `json:"-"`
 	DeepSeekToolFingerprint string
 	ToolAccountID           int64
 	ToolAccountQuotaCost    float64
@@ -154,6 +158,9 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 	}
 	if c.UpstreamRejectionReservationID != "" {
 		raw += "|rejection-hold:" + c.UpstreamRejectionReservationID
+	}
+	if h := c.TeamHold; h != nil {
+		raw += fmt.Sprintf("|team:%d:%d:%d:%s", h.TeamID, h.MemberID, h.GroupID, h.ID)
 	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

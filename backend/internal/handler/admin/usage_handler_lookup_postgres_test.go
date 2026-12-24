@@ -15,6 +15,8 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -139,4 +141,49 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage?request_lookup=gateway-unavailable", nil))
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	require.NotContains(t, rec.Body.String(), context.DeadlineExceeded.Error())
+
+	t.Run("literal prefix, mixed filters, isolation and overflow", func(t *testing.T) {
+		previousResolutions := len(resolutions)
+		raw := insertLog(key1, "msg_page-one", nil, "a-requested", start)
+		qualified := insertLog(key2, "client:msg_page-two", nil, "b-requested", start)
+		insertLog(key1, "msgXpage-three", "msg_page-upstream", "a-requested", start)
+		insertLog(key1, "local:msg_page-four", nil, "a-requested", start.AddDate(0, 0, 1))
+		const prefix = "request_prefix=msg_page&start_date=2025-01-02&end_date=2025-01-02&timezone=UTC"
+		require.Equal(t, int64(2), list(prefix+"&page_size=1", qualified).Total)
+		list(prefix+"&page_size=1&page=2", raw)
+		list(prefix+"&model=b-requested", qualified)
+		list(prefix+"&sort_by=model&sort_order=asc", raw, qualified)
+		list(prefix + "&model=missing")
+		require.Len(t, resolutions, previousResolutions)
+		other := insert("INSERT INTO users (email, password_hash) VALUES ('other@example.invalid', '') RETURNING id")
+		otherKey := insert("INSERT INTO api_keys (user_id, key, name) VALUES ($1, 'fixture-other', 'fixture') RETURNING id", other)
+		insert("INSERT INTO usage_logs (user_id, api_key_id, account_id, request_id, model, created_at) VALUES ($1,$2,$3,'client:msg_page-two','fixture',$4) RETURNING id", other, otherKey, accountID, start)
+		end := start.AddDate(0, 0, 1)
+		for _, filter := range []usagestats.UsageLogFilters{
+			{UserID: userID, PersonalRequestID: "msg_page-two"},
+			{UserID: userID, RequestPrefix: "msg_page-two", StartTime: &start, EndTime: &end},
+			{UserID: userID, PersonalRequestID: "msg_page-upstream"},
+		} {
+			rows, result, err := usageService.ListWithFilters(ctx, pagination.DefaultPagination(), filter)
+			require.NoError(t, err)
+			if filter.PersonalRequestID == "msg_page-upstream" {
+				require.Empty(t, rows)
+				require.Zero(t, result.Total)
+				continue
+			}
+			require.Len(t, rows, 1)
+			require.Equal(t, qualified, rows[0].ID)
+			require.Equal(t, int64(1), result.Total)
+		}
+		_, err := db.ExecContext(ctx, "INSERT INTO usage_logs (user_id, api_key_id, account_id, request_id, model, created_at) SELECT $1,$2,$3,'msg_page-'||i,'fixture',$4 FROM generate_series(1,1001) i", userID, key1, accountID, start)
+		require.NoError(t, err)
+		for _, query := range []string{prefix, prefix + "&request_lookup=msg_page", prefix + "&usage_log_id=1", "request_prefix=msg_page"} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage?"+query, nil))
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			if query == prefix {
+				require.Contains(t, rec.Body.String(), "USAGE_REQUEST_TOO_BROAD")
+			}
+		}
+	})
 }

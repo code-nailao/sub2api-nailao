@@ -745,10 +745,16 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		SimpleModeKeyRateLimitOnly:     simpleModeKeyRateLimitOnly,
 	}
 	if result.DeepSeekTools != nil {
+		if apiKey.IsTeamKey() {
+			return ErrBillingServiceUnavailable
+		}
 		return s.recordDeepSeekUsage(ctx, input, usageLog, params)
 	}
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, params, s.billingDeps(), s.usageBillingRepo)
 
+	if apiKey.IsTeamKey() {
+		return billingErr
+	}
 	if billingErr != nil {
 		if errors.Is(billingErr, ErrUpstreamRejectionWaived) {
 			// The hold was released at its deadline before this usage arrived.

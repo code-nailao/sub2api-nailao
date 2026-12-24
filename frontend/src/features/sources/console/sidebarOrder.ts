@@ -15,6 +15,7 @@ export type SidebarEntry = {
 // These descriptors have no icons, navigation actions or authority to show a link at runtime.
 const userEntries: SidebarEntry[] = [
   { path: '/dashboard', label: 'nav.dashboard' },
+  { path: '/teams', label: 'nav.teams' },
   { path: '/keys', label: 'nav.apiKeys' },
   { path: '/usage', label: 'nav.usage' },
   { path: '/settings/mcp', label: 'mcp.title', flag: 'mcp' },
@@ -34,6 +35,7 @@ const adminEntries: SidebarEntry[] = [
   { path: '/admin/dashboard', label: 'nav.dashboard' },
   { path: '/admin/ops', label: 'nav.ops', flag: 'ops' },
   { path: '/admin/users', label: 'nav.users' },
+  { path: '/admin/teams', label: 'nav.adminTeams' },
   { path: '/admin/groups', label: 'nav.groups' },
   { path: '/admin/accounts', label: 'nav.accounts' },
   { path: '/admin/usage', label: 'nav.usage' },

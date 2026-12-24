@@ -243,9 +243,12 @@ func TestCORS_PreflightAllowedOrigin_ReturnsNoContent(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodOptions, "/", nil)
 	c.Request.Header.Set("Origin", "https://allowed.example.com")
+	c.Request.Header.Set("Access-Control-Request-Method", "POST")
+	c.Request.Header.Set("Access-Control-Request-Headers", "Content-Type, X-Team-Group-Version")
 
 	middleware(c)
 
+	assert.Contains(t, w.Header().Get("Access-Control-Allow-Headers"), "X-Team-Group-Version")
 	assert.Equal(t, http.StatusNoContent, w.Code,
 		"允许的 origin 的 preflight 请求应返回 204")
 }
