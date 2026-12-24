@@ -85,6 +85,22 @@ export function useQualityBatch(
     return refresh()
   }
 
+  function refreshAfterScheduling(accountIds: ReadonlySet<number>, schedulable: boolean) {
+    const affected = ids.value.filter(id => accountIds.has(id))
+    if (!affected.length) return
+    if (!schedulable) {
+      const next = { ...rows.value }
+      for (const id of affected) {
+        const row = next[id]
+        // The stop is committed. Do not show the old schedule if routing
+        // gets switched back on before this read completes.
+        if (row?.scheduled) next[id] = { ...row, scheduled: false, next_run_at: null }
+      }
+      rows.value = next
+    }
+    void reload()
+  }
+
   watch(identity, () => {
     cancel()
     const currentViewer = viewer()
@@ -109,5 +125,5 @@ export function useQualityBatch(
     void refresh()
   }, { immediate: true, flush: 'sync' })
   onScopeDispose(() => { disposed = true; cancel() })
-  return { rows, failed, loading, metricsUnavailable, asOf, refresh, reload }
+  return { rows, failed, loading, metricsUnavailable, asOf, refresh, reload, refreshAfterScheduling }
 }

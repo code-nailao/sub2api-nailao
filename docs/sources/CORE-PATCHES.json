@@ -1636,14 +1636,15 @@
     },
     {
       "path": "backend/internal/repository/account_repo.go",
-      "sha256": "55071d8c27cf800720541c69e4d36942a30501ad9cc42f4bd274b73db569e309",
-      "reason": "Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Uses the scoped administrator transaction for conditional credential persistence and publishes the scheduler snapshot after commit. Reads within the account refresh session and commits the conditional credentials update as a single statement independent of the lock wait. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Retain explicit video capability overrides and clear semantics across account writes and projected snapshots. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns.",
+      "sha256": "f3e97b9d6dd74a4ce2c32695e3dc7c9d6bd9852c8ec2d73f9898bc1f68e9e15f",
+      "reason": "Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Uses the scoped administrator transaction for conditional credential persistence and publishes the scheduler snapshot after commit. Reads within the account refresh session and commits the conditional credentials update as a single statement independent of the lock wait. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Retain explicit video capability overrides and clear semantics across account writes and projected snapshots. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Synchronizes explicit single-account and bulk routing stops with local probe scheduling in the account transaction.",
       "features": [
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_data",
         "upstream_0231_quota",
         "upstream_030_compatibility",
-        "wallet_metadata_edit"
+        "wallet_metadata_edit",
+        "account_quality_probes"
       ]
     },
     {
@@ -6854,8 +6855,8 @@
         "upstream_0231_account_ui",
         "upstream_030_compatibility"
       ],
-      "sha256": "1bd207e4472421f8088c2a8cfeffd3786366cb6658ea1ee6a20ed5ad309f1f99",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English. Provides English account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut."
+      "sha256": "0cca49a2b4176fe7ad25c07b8c9f068de4359e0898515a7bbb83d9e9f018cc11",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English. Provides English account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut. English wording for account quality and disabled scheduled probes."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
@@ -7053,8 +7054,8 @@
         "upstream_0231_account_ui",
         "upstream_030_compatibility"
       ],
-      "sha256": "896dd7e00686a5d91dc6c342c9ebce75aa88b157975542540dac62611633d001",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese. Provides Chinese account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut."
+      "sha256": "116be1be1c0d008d3aa774d47ce037929a0bb2cfd07c440bcd14bb2ac0c6cbbb",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese. Provides Chinese account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut. Chinese wording for account quality and disabled scheduled probes."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -12153,8 +12154,8 @@
         "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "5657cbf14bc55319b8fb92041b70fdebf00d3d1cda763402e5b82bf5b325c632",
-      "reason": "Bind account dialogs, proxy counts, schedule options, wallet management and export confirmation to the active action. Load creation, editing and bulk editor implementations on demand with delayed feedback, stale-open protection and retry. Lazy loads account probes, bank management and batch settings with viewer-scoped lifetime and summary refresh."
+      "sha256": "0421e231a8f62458d3f816d484a452c0cca73b79e4d2be2d09fe4cc53c9f2f84",
+      "reason": "Bind account dialogs, proxy counts, schedule options, wallet management and export confirmation to the active action. Load creation, editing and bulk editor implementations on demand with delayed feedback, stale-open protection and retry. Lazy loads account probes, bank management and batch settings with viewer-scoped lifetime and summary refresh. Uses the live account scheduling state when the probe dialog is open."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListTable.vue",
@@ -12163,8 +12164,8 @@
         "sources_ui_v2",
         "upstream_0231_quota"
       ],
-      "sha256": "110dce0af3eedf450b78060f60fce2173f3041ad86e0345399a60e8efabbe877",
-      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Displays compact probe history, passive metrics and routing hold or manual-stop information on account rows. Suppresses excluded metrics and unused badges while retaining active, paused and isolated management controls."
+      "sha256": "9dba67e68a431fc5ba5354d0f68104db431f9a1d6230985744761b544d3c2512",
+      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Displays compact probe history, passive metrics and routing hold or manual-stop information on account rows. Suppresses excluded metrics and unused badges while retaining active, paused and isolated management controls. Passes the native account scheduling flag through to probe status rendering."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListToolbar.vue",
@@ -12241,8 +12242,8 @@
         "sources_ui_v2",
         "upstream_0231_quota"
       ],
-      "sha256": "01ac58deff13917dd768e6e8a35341a163659b923578f26d58eb9adb996ae619",
-      "reason": "Reset pagination as soon as account filters are committed, reject stale page changes until matching results arrive, and preserve polling, compliance prompts and read error handling. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Refreshes visible account signals alongside the existing manual and automatic list refresh."
+      "sha256": "18df4c1552649495ca0adf7d8119b3350b43195600ca298cacc004c163fbd93f",
+      "reason": "Reset pagination as soon as account filters are committed, reject stale page changes until matching results arrive, and preserve polling, compliance prompts and read error handling. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Refreshes visible account signals alongside the existing manual and automatic list refresh. Refreshes probe summaries after successfully updating individual or selected account routing flags."
     },
     {
       "path": "frontend/src/features/sources/accounts/useAccountRates.ts",
@@ -12848,10 +12849,11 @@
     {
       "path": "frontend/src/views/admin/__tests__/AccountsView.interactions.spec.ts",
       "features": [
-        "sources_ui_v2"
+        "sources_ui_v2",
+        "account_quality_probes"
       ],
-      "sha256": "f7b54a792a178f051c4826a8527c2742df2616745aad5817127d663b81eefb12",
-      "reason": "Exercise account selection during delayed batches and failed reads, next-request IDs, IME commits, immediate refresh, pagination recovery, menu focus and dialog stability. Verify on-demand editors, cancellation, selection and focus with the asynchronous account dialog host."
+      "sha256": "290364e52847f73a3c6cc686c6fe845f039ea0e1b4d2f4d36818dab3bd4b09f4",
+      "reason": "Exercise account selection during delayed batches and failed reads, next-request IDs, IME commits, immediate refresh, pagination recovery, menu focus and dialog stability. Verify on-demand editors, cancellation, selection and focus with the asynchronous account dialog host. Covers single and partial bulk routing stops, stale responses and accessible batch edit controls."
     },
     {
       "path": "frontend/src/views/admin/__tests__/AuditLogView.spec.ts",
@@ -16867,8 +16869,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "350e631494aaf71cd3d1acba57c7f135aa1cc9cbe1c695c950747f898e79f7de",
-      "reason": "Protects account plan edits and unknown-result review, enforcing group enrollment settings on activation."
+      "sha256": "2fac9c10e64f37728b56a55c34d2364df67f9868667345a424f2794873282966",
+      "reason": "Protects account plan edits and unknown-result review, enforcing group enrollment settings on activation. Rechecks scheduling eligibility inside the write transaction, protecting plan enrollment and unknown-result review."
     },
     {
       "path": "backend/internal/service/sources_account_probe_pools.go",
@@ -16899,8 +16901,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "c6a6b42cb39a54ce151b27f1e3f14f49cc4a162654fc4a4f4d4e83eead6a89d1",
-      "reason": "Persists one draw per receipt and grades validated output; distinguishes explicit errors from unconfirmed delivery without replay."
+      "sha256": "96bd9a2733645730974892dfd9bd3680edae66c31c5bf759d97cf4507505c5d3",
+      "reason": "Persists one draw per receipt and grades validated output; distinguishes explicit errors from unconfirmed delivery without replay. Fences scheduled probe claims against concurrent routing stops and preserves the result of a previously accepted request."
     },
     {
       "path": "backend/internal/service/sources_account_probe_scheduling.go",
@@ -17003,8 +17005,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "e2327ed962ec27d4567864616470150adbdb72fee6e85d209dcf8510f3617efb",
-      "reason": "Shows five recent outcomes under the account name and opens manual inspection without dispatching."
+      "sha256": "61a1c0af063a3d3c975cf2974dfeca4facc0c116d311ea1815ae96144cb2f7b3",
+      "reason": "Shows five recent outcomes under the account name and opens manual inspection without dispatching. Separates disabled probe timers from historical results while surfacing pending reviews and isolation."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/AccountProbeDialog.vue",
@@ -17027,8 +17029,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "57f633970551df76d939917f189c6270c4a9d1e951299c560df29c2ad157c132",
-      "reason": "Submits intentional single-account actions directly with in-place cost and isolation effects and retains dirty-draft protection."
+      "sha256": "2121eccd110f3f8c04e41e61c3fdd3b6ca74f1cfc39e9265a48f8f8522cfb1e9",
+      "reason": "Submits intentional single-account actions directly with in-place cost and isolation effects and retains dirty-draft protection. Explains the scheduling prerequisite and prevents linking a paid plan to a stopped account."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbeBankManager.vue",
@@ -17099,8 +17101,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "c38524a800a01319de619d47239c87e93b927f8ae22db24672701ab7b1d017bd",
-      "reason": "Verifies single-submit probes, review identity, no unintended retries, dirty drafts and isolation transitions."
+      "sha256": "c018fe676864f6bf34ad0b29ed8abcdab31586a204efb1cfba525ef4907c103a",
+      "reason": "Verifies single-submit probes, review identity, no unintended retries, dirty drafts and isolation transitions. Tests the scheduling interlock, manual use, historical access and preserved review and hold controls."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbePolicyDialog.spec.ts",
@@ -17123,8 +17125,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "a9c2b754390e53053be076906b5c80cdd7bcfa589a6e2fd88d01730cc518792a",
-      "reason": "Checks cache refresh behavior, late response cancellation, measurement timestamps and individual diagnostic states."
+      "sha256": "9d131a6144534d9d15723f661b876a40279e5e9594c43525f3ade2c3e08a87fe",
+      "reason": "Checks cache refresh behavior, late response cancellation, measurement timestamps and individual diagnostic states. Covers neutral stopped badges without losing history or highest-priority alerts."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/probeBank.spec.ts",
@@ -17163,8 +17165,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "ddfb3e5ec07fb9ad7a2704d448fec37e65b3ced3a579feff2977f0a397996ddd",
-      "reason": "Localizes direct actions, in-place cost estimates, failure and recovery messaging."
+      "sha256": "463991f91666c22531af2492ec4604c17d225c3257eecfe7b6cece78399b1fc5",
+      "reason": "Localizes direct actions, in-place cost estimates, failure and recovery messaging. Explains the account scheduling prerequisite for probe and isolation controls in both languages."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probePending.css",
@@ -17195,16 +17197,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "f150938202e08c8a25d8889c2ccb72a4c5a13527fceed93b48c595bb329cb37e",
-      "reason": "Guards single-click submissions and ties review to the displayed unresolved run without activating a schedule."
+      "sha256": "0057ffdc99d16282d267647b2f7a0e5ac39a8ab879bcdf9068b8478546c36be7",
+      "reason": "Guards single-click submissions and ties review to the displayed unresolved run without activating a schedule. Keeps probe drafts consistent with account scheduling and never re-enables a disabled timer implicitly."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/useQualityBatch.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "8ece67403cdb0a85bc7c71aca45d7bc1cd72afb5fd5d75958c7c0870d93ba503",
-      "reason": "Retains fresh overlapping readings while canceling obsolete page loads and keeping stale timestamps intact."
+      "sha256": "6dc803773092feafdb6fbdbd0f15d4b4e69954432cc223fb1d10bfd6019f0a20",
+      "reason": "Retains fresh overlapping readings while canceling obsolete page loads and keeping stale timestamps intact. Invalidates the affected scheduled flag on confirmed routing changes before reloading probe summaries."
     },
     {
       "path": "backend/internal/handler/sources_astra_turn_test.go",
@@ -18872,6 +18874,30 @@
       ],
       "sha256": "62951a989b7506f18fd1188f4577a8b134858e9279fa72e883d46fd3ad3b652f",
       "reason": "Exercises cross-page eligibility and hides the probe action for mixed or unrecognized platforms."
+    },
+    {
+      "path": "backend/internal/repository/sources_account_probe_stop.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "db51a89023c4872cbd967ee734423761658199efbbd604da8612095178899de8",
+      "reason": "Closes active probe timers and fences late results on routing stop without clearing isolation, history or unresolved receipts."
+    },
+    {
+      "path": "backend/internal/repository/sources_account_probe_stop_integration_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "2b3188c0a9d6c8efa0f8abdf0810d9cfa64912c1a6e9f60a3387439d5fc08d14",
+      "reason": "Verifies transactional stop intent, rollback, caller-owned transactions, restart behavior and preserved probe receipts."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_stop_postgres_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "eabb1a7c7aa9d4f7945eec32c43dd82d1efab059aa192992515244adab9d4ea1",
+      "reason": "Proves stale eligibility cannot enroll a stopped account or spend a scheduled draw across an account edit."
     }
   ],
   "scope": [

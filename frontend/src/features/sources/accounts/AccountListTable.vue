@@ -73,6 +73,7 @@
             v-if="row.platform === 'openai' && list.columns.isColumnVisible('quality_probe') && showProbe(qualityRows[row.id])"
             :name="row.name"
             :summary="qualityRows[row.id]"
+            :schedulable="row.schedulable"
             :loading="quality.loading.value"
             :unavailable="quality.failed.value && !qualityRows[row.id]"
             @retry="quality.reload"

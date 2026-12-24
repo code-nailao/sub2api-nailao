@@ -34,13 +34,15 @@ const {
   details, pending, loadFailed, planUnverified, runError, planMessage, draft, dirty, target, selectedBankIds,
   missingBank, bankById, planBankIds, chooseBanks, guardApplies, heldIsolation, releaseGuard,
   models, invalidModel, unlistedDefault, validMinutes, plan, history, unresolved, needsReview, inProgress,
-  planState, busy, ready, canStart, canRun, canReview, canSave, chooseBank, load, run, acknowledge, savePlan,
+  planState, planEnabled, routingStopped, busy, ready, canEnableSchedule, canRun, canReview, canSave,
+  chooseBank, load, run, acknowledge, savePlan,
   linkedSchedule, toggleGuard, toggleSchedule
 } = useProbeAccount(props, () => emit('changed'))
 defineExpose({ busy, ready, dirty, planState, selectedBankIds, chooseBank })
 
 const modelOptions = computed(() => models.value.map(value => ({ value, label: value })))
 const rotation = computed(() => selectedBankIds.value.length > 1 ? tr('rotateBanks') : '')
+const scheduleHint = computed(() => tr(routingStopped.value ? 'routingStoppedHint' : linkedSchedule.value ? 'linkedHint' : 'planHint'))
 const pausedReason = computed(() => {
   const reason = plan.value?.paused_reason
   if (!reason || needsReview.value) return ''
@@ -53,8 +55,8 @@ const planBanks = computed(() => planBankIds.value.map(id => {
 const saveLabel = computed(() => {
   if (needsReview.value) return tr('savePlan')
   const liftsIsolation = releaseGuard.value && plan.value?.isolated
-  if (draft.enabled && !plan.value?.enabled) return tr(liftsIsolation ? 'enableAndRelease' : 'enablePlan')
-  if (!draft.enabled && plan.value?.enabled) return tr(liftsIsolation ? 'stopAndRelease' : 'stopPlan')
+  if (draft.enabled && !planEnabled.value) return tr(liftsIsolation ? 'enableAndRelease' : 'enablePlan')
+  if (!draft.enabled && planEnabled.value) return tr(liftsIsolation ? 'stopAndRelease' : 'stopPlan')
   if (liftsIsolation) return tr(dirty.value ? 'saveAndRelease' : 'release')
   if (releaseGuard.value) return tr('disableGuard')
   return tr(draft.guard_enabled && !plan.value?.guard_enabled ? 'enableGuard' : 'savePlan')
@@ -62,7 +64,7 @@ const saveLabel = computed(() => {
 const planNote = computed(() => {
   if (!draft.enabled) {
     if (!dirty.value || releaseGuard.value || needsReview.value) return ''
-    return tr(plan.value?.enabled ? 'stopHint' : 'saveOffHint')
+    return tr(planEnabled.value ? 'stopHint' : 'saveOffHint')
   }
   if (!validMinutes.value) return ''
   const minutes = Number(draft.minutes)
@@ -113,10 +115,11 @@ function reloadPlan() {
       <div v-if="view === 'schedule'" class="flex items-center justify-between gap-4 border-b border-default py-5">
         <div class="min-w-0">
           <label :for="uid + '-enable'" class="font-medium text-highlighted">{{ tr('planToggle') }}</label>
-          <p class="mt-1 text-xs leading-5 text-muted" aria-live="polite">{{ tr(linkedSchedule ? 'linkedHint' : 'planHint') }}</p>
+          <p :id="uid + '-enable-note'" class="mt-1 text-xs leading-5 text-muted" aria-live="polite">{{ scheduleHint }}</p>
         </div>
         <Toggle :id="uid + '-enable'" :model-value="draft.enabled" :aria-label="tr('planToggle')"
-          :disabled="!ready || (!draft.enabled && !canStart)" @update:model-value="toggleSchedule" />
+          :disabled="!ready || (!draft.enabled && !canEnableSchedule)" :aria-describedby="uid + '-enable-note'"
+          @update:model-value="toggleSchedule" />
       </div>
 
       <section :aria-label="accountName" class="space-y-2 border-b border-default py-4">
@@ -188,8 +191,8 @@ function reloadPlan() {
             <p v-if="heldIsolation && !draft.enabled" class="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">{{ tr('heldIsolation') }}</p>
           </div>
           <Toggle :id="uid + '-guard'" :model-value="draft.guard_enabled"
-            :disabled="!ready || (!draft.guard_enabled && !canStart)" :aria-label="tr('guard')"
-            :aria-describedby="uid + '-guard-note'" @update:model-value="toggleGuard" />
+            :disabled="!ready || (!draft.guard_enabled && !canEnableSchedule)" :aria-label="tr('guard')"
+            :aria-describedby="uid + '-guard-note' + (routingStopped ? ' ' + uid + '-enable-note' : '')" @update:model-value="toggleGuard" />
         </div>
 
         <section class="rounded-[var(--su-panel-radius)] border border-default bg-elevated/40 p-4 text-xs leading-5">
