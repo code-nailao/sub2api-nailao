@@ -796,12 +796,6 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 	if len(key) == 0 || len(key) > MaxAPIKeyCredentialBytes || !utf8.ValidString(key) {
 		return nil, ErrAPIKeyNotFound
 	}
-	if strings.HasPrefix(key, teamStoredPrefix) {
-		return nil, ErrAPIKeyNotFound
-	}
-	if strings.HasPrefix(key, teamCredentialPrefix) {
-		return s.lookupTeamCredential(ctx, key)
-	}
 	cacheKey := s.authCacheKey(key)
 
 	if entry, ok := s.getAuthCacheEntry(ctx, cacheKey); ok {

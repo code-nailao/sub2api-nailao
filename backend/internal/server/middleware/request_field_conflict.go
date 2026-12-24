@@ -71,11 +71,6 @@ func RejectConflictingRequestFields() gin.HandlerFunc {
 			field, conflict = requestmodel.ConflictingField(c.GetHeader("Content-Type"), body)
 		}
 		if !conflict {
-			if key, ok := GetAPIKeyFromContext(c); ok && key.IsTeamKey() && !teamRequestBodySupported(body) {
-				writeGatewayInvalidRequest(c, http.StatusForbidden, "Team keys support synchronous text requests only")
-				c.Abort()
-				return
-			}
 			c.Next()
 			return
 		}

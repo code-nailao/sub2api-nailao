@@ -65,7 +65,7 @@ func TestNewAlipay(t *testing.T) {
 
 	validConfig := map[string]string{
 		"appId":      "2021001234567890",
-		"privateKey": "fixture",
+		"privateKey": "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC...",
 	}
 
 	// helper to clone and override config fields
@@ -547,16 +547,16 @@ func TestAlipayQueryRefundMapsStatus(t *testing.T) {
 
 	const outRequestNo = "sub2_7-refund-1760500000000000000"
 	ok := alipay.Error{Code: alipay.CodeSuccess, Msg: "Success"}
-	settled := time.Now().Add(-time.Hour)
+	settled := time.Now().Add(-alipayRefundQueryNotFoundGrace - time.Minute)
 	for _, tc := range []struct {
 		name        string
 		rsp         *alipay.TradeFastPayRefundQueryRsp
 		requestedAt time.Time
 		wantStatus  string
 	}{
-		{name: "success", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok, OutTradeNo: "sub2_7", TradeNo: "trade", OutRequestNo: outRequestNo, RefundAmount: "12.50", RefundStatus: alipayRefundStatusSucc}, requestedAt: settled, wantStatus: payment.ProviderStatusSuccess},
+		{name: "success", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok, OutRequestNo: outRequestNo, RefundAmount: "12.50", RefundStatus: alipayRefundStatusSucc}, requestedAt: settled, wantStatus: payment.ProviderStatusSuccess},
 		{name: "record without final status", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok, OutRequestNo: outRequestNo, RefundAmount: "12.50"}, requestedAt: settled, wantStatus: payment.ProviderStatusPending},
-		{name: "no refund record after grace", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok}, requestedAt: settled, wantStatus: payment.ProviderStatusPending},
+		{name: "no refund record after grace", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok}, requestedAt: settled, wantStatus: payment.ProviderStatusFailed},
 		{name: "no refund record within grace", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok}, requestedAt: time.Now().Add(-time.Minute), wantStatus: payment.ProviderStatusPending},
 		{name: "no refund record with unknown request time", rsp: &alipay.TradeFastPayRefundQueryRsp{Error: ok}, wantStatus: payment.ProviderStatusPending},
 	} {
@@ -568,7 +568,7 @@ func TestAlipayQueryRefundMapsStatus(t *testing.T) {
 				return tc.rsp, nil
 			}
 			provider := &Alipay{client: &alipay.Client{}}
-			resp, err := provider.QueryRefund(context.Background(), payment.RefundQueryRequest{OrderID: "sub2_7", TradeNo: "trade", Amount: "12.50", Currency: payment.DefaultPaymentCurrency, RefundID: outRequestNo, RequestedAt: tc.requestedAt})
+			resp, err := provider.QueryRefund(context.Background(), payment.RefundQueryRequest{OrderID: "sub2_7", RefundID: outRequestNo, RequestedAt: tc.requestedAt})
 			if err != nil {
 				t.Fatalf("QueryRefund() error = %v", err)
 			}

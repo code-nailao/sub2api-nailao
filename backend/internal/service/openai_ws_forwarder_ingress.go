@@ -908,11 +908,6 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			bridgeCtx := context.WithValue(ctx, sourcesResponseModeKey{}, currentBridgePayload.responseMode)
 			bridgeCtx = context.WithValue(bridgeCtx, sourcesAstraHTTPStreamKey{}, optionalStringValue(currentBridgePayload.astraEffort) == sourcesPersistentEffort)
-			// Account-specific normalization may already have removed the
-			// original limit. Carry only the bit, scoped to this turn.
-			if hasResponsesToolLimit(currentBridgePayload.rawForHash) {
-				bridgeCtx = context.WithValue(bridgeCtx, wsBridgeToolLimitKey{}, true)
-			}
 			result, bridgeErr := s.proxyOpenAIWSHTTPBridgeTurn(
 				bridgeCtx,
 				c,
@@ -929,8 +924,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				collector,
 				writeClientMessage,
 			)
-			preempted := bridgeErr != nil && isOpenAIWSSessionPreempted(ctx)
-			if preempted && !result.HasWSBridgePartialUsage() {
+			if bridgeErr != nil && isOpenAIWSSessionPreempted(ctx) {
 				return errOpenAIWSSessionPreempted
 			}
 			if result != nil {
@@ -945,9 +939,6 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			if hooks != nil && hooks.AfterTurn != nil {
 				hooks.AfterTurn(turn, result, bridgeErr)
-			}
-			if preempted {
-				return errOpenAIWSSessionPreempted
 			}
 			if bridgeErr != nil {
 				var failoverErr *UpstreamFailoverError
@@ -971,7 +962,6 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if result == nil {
 				return errors.New("websocket http bridge turn result is nil")
 			}
-			completePersonalStep(bridgeCtx)
 			historyLost = !cacheTurn || collector.overflow
 			if historyLost || result.wsFallbackBillingID != "" {
 				bridgeReplayInput, bridgeAccountFailoverInput = nil, nil
@@ -1337,14 +1327,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				s.handleOpenAIWSErrorEventTransientFailure(ctx, account, mappedModel, lease.HandshakeHeaders(), upstreamMessage)
 				errCodeRaw, errTypeRaw, errMsgRaw := parseOpenAIWSErrorEventFields(upstreamMessage)
 				statusCode := openAIWSRejectedFieldRetryHTTPStatus(upstreamMessage)
-				canRetry := !wroteDownstream && !clientDisconnected && eventCount == 1 && ctx.Err() == nil
-				terminateOnRelayedError = rejectedFieldRetryState.stopToolLimitReplay(statusCode, payload, upstreamMessage, canRetry)
-				if canRetry && !terminateOnRelayedError {
+				if !wroteDownstream && !clientDisconnected && eventCount == 1 {
 					if rejected := astraPersistentRejection(c, account, mappedModel, payload, firstClientMessage, statusCode, upstreamMessage, turn == 1 && !initialTurnBound); rejected != nil {
 						return nil, rejected
 					}
 				}
-				if canRetry && !terminateOnRelayedError && statusCode == http.StatusBadRequest {
+				if !wroteDownstream && statusCode == http.StatusBadRequest && rejectedFieldRetryState != nil {
 					retryBody, retryReason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(
 						statusCode,
 						payload,
@@ -1382,7 +1370,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					}
 				}
 				errCode, errType, errMessage := summarizeOpenAIWSErrorEventFieldsFromRaw(errCodeRaw, errTypeRaw, errMsgRaw)
-				recoverablePrevNotFound := !terminateOnRelayedError && fallbackReason == openAIWSIngressStagePreviousResponseNotFound &&
+				recoverablePrevNotFound := fallbackReason == openAIWSIngressStagePreviousResponseNotFound &&
 					allowPrevResponseRecovery &&
 					turnPreviousResponseID != "" &&
 					!wroteDownstream
@@ -1436,7 +1424,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 						false,
 					)
 				}
-				if !terminateOnRelayedError && !wroteDownstream && isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw) {
+				if !wroteDownstream && isOpenAIWSRateLimitError(errCodeRaw, errTypeRaw, errMsgRaw) {
 					lease.MarkBroken()
 					return nil, s.newOpenAIWSRateLimitFailoverError(account, lease.HandshakeHeaders(), upstreamMessage, errMsgRaw)
 				}
@@ -1785,7 +1773,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return true
 	}
 	retryIngressTurn := func(relayErr error, turn int, connID string) bool {
-		if rejectedFieldRetryState.limited || !isOpenAIWSIngressTurnRetryable(relayErr) || turnRetry >= 1 {
+		if !isOpenAIWSIngressTurnRetryable(relayErr) || turnRetry >= 1 {
 			return false
 		}
 		if isStrictAffinityTurn(currentPayload) {

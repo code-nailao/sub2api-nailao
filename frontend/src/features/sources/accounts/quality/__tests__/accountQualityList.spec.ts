@@ -289,6 +289,12 @@ function mountProbe(value?: QualitySummary, loading = false, attachTo?: HTMLElem
 }
 
 describe('AccountProbeCell', () => {
+  it('labels a reviewed timeout as a failed probe', () => {
+    const badge = mountProbe(summary({ isolated: true, recent: [{ ...point('error'), error_code: 'timeout', reviewed: true }] })).get('button')
+    expect(badge.text()).toBe('检测失败（超时）')
+    expect(badge.attributes('title')).toContain('检测失败（超时）')
+  })
+
   it.each([
     ['empty', summary()],
     ['passed', summary({ recent: [point('passed'), point('incorrect')], scheduled: true })],

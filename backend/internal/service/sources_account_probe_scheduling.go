@@ -107,12 +107,12 @@ func (s *AccountQualityService) runDue(ctx context.Context) error {
 
 func (s *AccountQualityService) duePage(ctx context.Context, after dueQualityProbe) ([]dueQualityProbe, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT account_id,bank_id,model,revision,next_run_at,
-		COALESCE(NULLIF(bank_ids,'{}'), ARRAY[bank_id])
+		COALESCE(NULLIF(bank_ids,'{}'), ARRAY[bank_id]), COALESCE($4::timestamptz,now())
 		FROM sources_account_probe_plans p
-		WHERE enabled AND next_run_at<=now() AND (next_run_at,account_id)>($1,$2)
+		WHERE enabled AND next_run_at<=COALESCE($4::timestamptz,now()) AND (next_run_at,account_id)>($1,$2)
 		AND NOT EXISTS (SELECT 1 FROM sources_account_probe_runs r WHERE r.account_id=p.account_id
 			AND (r.status='running' OR (r.status='unknown' AND r.reviewed_at IS NULL)))
-		ORDER BY next_run_at,account_id LIMIT $3`, after.Next, after.AccountID, probeDuePageSize)
+		ORDER BY next_run_at,account_id LIMIT $3`, after.Next, after.AccountID, probeDuePageSize, after.scanAt)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (s *AccountQualityService) duePage(ctx context.Context, after dueQualityPro
 	var work []dueQualityProbe
 	for rows.Next() {
 		var item dueQualityProbe
-		if err := rows.Scan(&item.AccountID, &item.BankID, &item.Model, &item.Revision, &item.Next, pq.Array(&item.BankIDs)); err != nil {
+		if err := rows.Scan(&item.AccountID, &item.BankID, &item.Model, &item.Revision, &item.Next, pq.Array(&item.BankIDs), &item.scanAt); err != nil {
 			return nil, err
 		}
 		work = append(work, item)

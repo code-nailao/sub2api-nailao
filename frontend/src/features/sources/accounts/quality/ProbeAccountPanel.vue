@@ -240,6 +240,7 @@ function reloadPlan() {
           <div v-if="planState === 'on' && plan?.next_run_at" class="col-span-full flex flex-wrap gap-x-3">
             <dt class="text-muted">{{ tr('next') }}</dt>
             <dd><time :datetime="plan.next_run_at">{{ formatDateTime(plan.next_run_at, undefined, locale) }}</time></dd>
+            <dd class="basis-full text-muted">{{ tr('nextHint') }}</dd>
           </div>
         </dl>
       </template>

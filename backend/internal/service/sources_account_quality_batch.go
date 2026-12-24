@@ -12,6 +12,7 @@ import (
 )
 
 type probePoint struct {
+	ErrorCode    string    `json:"error_code,omitempty"`
 	Reviewed     bool      `json:"reviewed,omitempty"`
 	Status       string    `json:"status"`
 	StartedAt    time.Time `json:"started_at"`
@@ -253,10 +254,11 @@ func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeM
 	rows, err := s.db.QueryContext(probeCtx, `SELECT a.id,
       COALESCE(p.enabled,false),COALESCE(p.paused_reason,''),p.next_run_at,
       COALESCE(p.guard_enabled,false),COALESCE(p.isolated,false),COALESCE(p.wrong_streak,0),COALESCE(p.correct_streak,0),
-      r.status,r.started_at,r.model,r.first_token_ms,r.duration_ms,r.reviewed_at IS NOT NULL
+      r.status,r.started_at,r.model,r.first_token_ms,r.duration_ms,r.reviewed_at IS NOT NULL,
+      CASE WHEN r.error_code IN ('timeout','upstream_408','upstream_504') THEN r.error_code ELSE '' END
       FROM accounts a LEFT JOIN sources_account_probe_plans p ON p.account_id=a.id
       LEFT JOIN LATERAL (
-        SELECT id,status,started_at,model,first_token_ms,duration_ms,reviewed_at FROM sources_account_probe_runs
+        SELECT id,status,started_at,model,first_token_ms,duration_ms,reviewed_at,error_code FROM sources_account_probe_runs
         WHERE account_id=a.id ORDER BY id DESC LIMIT 5
       ) r ON true
       WHERE a.id=ANY($1) AND a.platform='openai' AND a.deleted_at IS NULL
@@ -274,7 +276,7 @@ func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeM
 		var started *time.Time
 		var point probePoint
 		err = rows.Scan(&id, &row.Scheduled, &row.PausedReason, &row.NextRunAt, &row.GuardEnabled, &row.Isolated,
-			&row.WrongStreak, &row.CorrectStreak, &status, &started, &model, &point.FirstTokenMS, &point.DurationMS, &point.Reviewed)
+			&row.WrongStreak, &row.CorrectStreak, &status, &started, &model, &point.FirstTokenMS, &point.DurationMS, &point.Reviewed, &point.ErrorCode)
 		if err != nil {
 			return nil, err
 		}

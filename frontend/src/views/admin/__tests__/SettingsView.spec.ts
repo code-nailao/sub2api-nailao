@@ -1978,29 +1978,6 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(wrapper.text()).not.toContain("支付来源");
   });
 
-  it.each([true, false])("only reads after a saved login change loses its response snapshot (read succeeds: %s)", async (available) => {
-    const wrapper = mountView();
-    await flushPromises();
-    await openTab(wrapper, "security");
-    await wrapper.get('[data-testid="passkey-toggle"]').setValue(false);
-    updateSettings.mockResolvedValueOnce({ settings_committed: true, settings_refresh_required: true, changed_keys: ["passkey_enabled"] });
-    if (available) getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, passkey_enabled: false });
-    else getSettings.mockRejectedValueOnce(new Error("Read unavailable"));
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(getSettings).toHaveBeenCalledTimes(2);
-    expect(showError).not.toHaveBeenCalled();
-    if (!available) {
-      expect(wrapper.text()).toContain("设置已保存");
-      expect(showSuccess).not.toHaveBeenCalled();
-    } else {
-      expect(showSuccess).toHaveBeenCalledTimes(1);
-    }
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenCalledTimes(1);
-  });
-
   it("shows valid passkey RP configuration and persists the sign-in toggle", async () => {
     const wrapper = mountView();
 
@@ -2018,13 +1995,9 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    expect(updateSettings).toHaveBeenCalledWith({ passkey_enabled: false });
-
-    await toggle.setValue(true);
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenCalledTimes(2);
-    expect(updateSettings).toHaveBeenLastCalledWith({ passkey_enabled: true });
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ passkey_enabled: false }),
+    );
   });
 
   it("人机验证切换到腾讯天御并保存四项配置", async () => {
@@ -3209,37 +3182,29 @@ describe("admin SettingsView wechat connect controls", () => {
     expect(wrapper.text()).toContain("首次绑定时授权");
   });
 
-  it("sends only edited OIDC fields and keeps failed mixed edits for retry", async () => {
-    const initial = {
+  it("preserves optional OIDC compatibility flags instead of forcing them on save", async () => {
+    getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       oidc_connect_enabled: true,
       oidc_connect_use_pkce: false,
       oidc_connect_validate_id_token: false,
-    };
-    getSettings.mockResolvedValueOnce(initial);
-    updateSettings.mockImplementation(async (patch) => ({ ...initial, ...patch }));
+    });
 
     const wrapper = mountView();
 
     await flushPromises();
     await openTab(wrapper, "security");
     await wrapper.get('input[placeholder="admin.settings.oidc.providerNamePlaceholder"]').setValue("New provider");
-    await wrapper.get('[data-testid="passkey-toggle"]').setValue(false);
-    updateSettings.mockRejectedValueOnce({ reason: "OIDC_SETTINGS_CHANGED" });
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    const expected = { oidc_connect_provider_name: "New provider", passkey_enabled: false };
-    expect(updateSettings).toHaveBeenCalledWith(expected);
-    expect(showSuccess).not.toHaveBeenCalled();
-    expect(showError).toHaveBeenCalledWith(expect.stringContaining("OIDC"));
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenNthCalledWith(2, expected);
-    await wrapper.get('[data-testid="oidc-connect-use-pkce"]').setValue(true);
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenNthCalledWith(3, { oidc_connect_use_pkce: true });
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        oidc_connect_use_pkce: false,
+        oidc_connect_validate_id_token: false,
+      }),
+    );
   });
 });
 

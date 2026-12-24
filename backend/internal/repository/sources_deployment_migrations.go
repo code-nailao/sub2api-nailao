@@ -17,7 +17,7 @@ import (
 // exact reviewed pending set. It never applies SQL or relaxes native historical
 // checksum compatibility. The caller must serialize deployment preparation;
 // ApplyMigrations also obtains the original PostgreSQL migration advisory lock.
-func CheckSourcesDeploymentMigrationPlan(ctx context.Context, db migrationConnection, approved []string) error {
+func CheckSourcesDeploymentMigrationPlan(ctx context.Context, db *sql.DB, approved []string) error {
 	var initialized bool
 	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM atlas_schema_revisions)").Scan(&initialized); err != nil {
 		return fmt.Errorf("deployment requires an initialized Atlas ledger: %w", err)

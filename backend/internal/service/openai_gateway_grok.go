@@ -1373,7 +1373,6 @@ func (s *OpenAIGatewayService) bridgeGrokComposerImageInputs(
 		}
 		descriptions = append(descriptions, description)
 		addOpenAIUsage(&bridgeUsage, usage)
-		completePersonalStep(ctx)
 	}
 
 	if !rewriteGrokComposerImagesAsText(reqBody, descriptions) {

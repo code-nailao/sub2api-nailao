@@ -335,7 +335,6 @@ type OpenAIForwardResult struct {
 	// AudioUsage carries Voice billing units when present.
 	AudioUsage *AudioUsage
 
-	wsBridgePartialUsage         bool
 	wsFallbackBillingID          string
 	wsReplayInput                []json.RawMessage
 	wsReplayInputExists          bool
@@ -343,18 +342,11 @@ type OpenAIForwardResult struct {
 	wsAccountFailoverReplayInput []json.RawMessage
 }
 
-// HasWSBridgePartialUsage identifies confirmed, non-replayable usage on a
-// failed bridge turn. Other protocols may still be attempting failover.
-func (r *OpenAIForwardResult) HasWSBridgePartialUsage() bool {
-	return r != nil && r.wsBridgePartialUsage
-}
-
 // SucceededForScheduling reports whether this result is an upstream success
 // that may clear model-scoped transient state. The zero value remains a success
 // for existing non-WS callers.
 func (r *OpenAIForwardResult) SucceededForScheduling() bool {
-	if r != nil && (r.UpstreamRejection != nil || r.UpstreamTerminalEvent == "response.failed" ||
-		r.UpstreamTerminalEvent == "error" || r.UpstreamTerminalEvent == "stream_incomplete") {
+	if r != nil && r.UpstreamRejection != nil {
 		return false
 	}
 	if r == nil || !r.OpenAIWSMode || r.UpstreamTerminalEvent == "" {

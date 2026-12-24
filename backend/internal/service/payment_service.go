@@ -142,8 +142,6 @@ type RefundPlan struct {
 	SubscriptionID  int64
 	// deductionHeld 表示扣减已在进入 REFUND_PENDING 前执行并保留，终态收敛时不再重复扣减。
 	deductionHeld bool
-	attemptID     string
-	dispatchedAt  time.Time
 }
 
 type RefundResult struct {

@@ -61,18 +61,15 @@ var openAIOAuthForeignModelPrefixes = []string{
 	"yi-",
 }
 
-// kimiK31APIModelID recognizes both the pay-as-you-go and Coding Plan IDs.
-func kimiK31APIModelID(model string) string {
-	switch id := strings.TrimPrefix(strings.ToLower(lastOpenAIModelSegment(model)), "kimi-"); id {
-	case "k3.1-pro", "k3.1-pro-highspeed":
-		return "kimi-" + id
-	default:
-		return ""
-	}
-}
-
+// isKimiK31Model matches only the official K3.1 Pro model IDs, including
+// provider-qualified names. Unknown aliases keep their existing behavior.
 func isKimiK31Model(model string) bool {
-	return kimiK31APIModelID(model) != ""
+	switch strings.ToLower(lastOpenAIModelSegment(model)) {
+	case "k3.1-pro", "k3.1-pro-highspeed":
+		return true
+	default:
+		return false
+	}
 }
 
 // isOpenAIOAuthServableModel 判断「空 model_mapping 的 OpenAI OAuth 账号」能否

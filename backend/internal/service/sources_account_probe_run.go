@@ -53,7 +53,7 @@ func (s *AccountQualityService) execute(ctx context.Context, id int64, in ProbeR
 	if err != nil {
 		return nil, err
 	}
-	if a.IsSyntheticUITest() || !a.IsActive() || (!a.IsOpenAIOAuthLike() && !a.IsOpenAIApiKey()) || (due != nil && !a.IsSchedulable()) {
+	if a.IsSyntheticUITest() || !a.IsActive() || (!a.IsOpenAIOAuthLike() && !a.IsOpenAIApiKey()) {
 		return nil, errProbeAccount
 	}
 	if !probeModelAvailable(a, model) {
@@ -65,13 +65,53 @@ func (s *AccountQualityService) execute(ctx context.Context, id int64, in ProbeR
 	}
 	if claim.account == nil {
 		return claim.run, nil
-	} // HTTP idempotency receipt
+	} // Existing receipt or a deferred schedule, neither needs a send.
 	res := s.observe(ctx, claim.account, model, claim.run.Question.Prompt)
 	// A closing browser must not turn an already paid-for result into a
 	// second submission. Only persist the result, never restart the request.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	return s.finish(saveCtx, claim, res)
+}
+
+// Read under lockScheduledProbeAccount's row lock. The earlier repository
+// snapshot may predate a renewal, a newly exhausted quota or a cleared hold.
+// Leave temporary fields off the hard eligibility check and use the same
+// database clock as the due scan for the latest of the three deadlines.
+func scheduledProbeResume(ctx context.Context, tx *sql.Tx, a *Account, model string) (*time.Time, error) {
+	current := *a
+	current.Extra = nil
+	current.Schedulable = true // Confirmed by the locked row, even if the earlier snapshot was stale.
+	current.RateLimitResetAt, current.OverloadUntil, current.TempUnschedulableUntil = nil, nil, nil
+	var extra []byte
+	var until *time.Time
+	var now time.Time
+	err := tx.QueryRowContext(ctx, `SELECT type,extra,expires_at,auto_pause_on_expired,updated_at,
+        GREATEST(rate_limit_reset_at,overload_until,temp_unschedulable_until),now()
+        FROM accounts WHERE id=$1`, a.ID).Scan(&current.Type, &extra, &current.ExpiresAt, &current.AutoPauseOnExpired, &current.UpdatedAt, &until, &now)
+	if err != nil {
+		return nil, err
+	}
+	if err = json.Unmarshal(extra, &current.Extra); err != nil {
+		return nil, err
+	}
+	if current.Type != a.Type {
+		return nil, errProbeConflict
+	}
+	if current.IsSyntheticUITest() || !current.IsSchedulable() {
+		return nil, errProbeAccount
+	}
+	if !probeModelAvailable(&current, model) {
+		return nil, errProbeModel
+	}
+	if until != nil && until.After(now) {
+		return until, nil
+	}
+	// Do not dispatch using credentials or a proxy superseded since hydration.
+	if !a.UpdatedAt.IsZero() && !current.UpdatedAt.Equal(a.UpdatedAt) {
+		return nil, errProbeConflict
+	}
+	return nil, nil
 }
 
 func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []int64, model, key string, due *dueQualityProbe) (*probeClaim, error) {
@@ -105,8 +145,13 @@ func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []in
 	if err = pendingProbe(ctx, tx, a.ID); err != nil {
 		return nil, err
 	}
+	var resume *time.Time
 	if due != nil {
 		if err = lockScheduledProbeAccount(ctx, tx, a.ID); err != nil {
+			return nil, err
+		}
+		resume, err = scheduledProbeResume(ctx, tx, a, model)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -144,8 +189,8 @@ func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []in
 			return nil, errProbeConflict
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE sources_account_probe_plans SET
-            next_run_at=date_trunc('minute',now())+interval_minutes*interval '1 minute'
-            WHERE account_id=$1 AND enabled AND next_run_at<=now()`, a.ID)
+            next_run_at=COALESCE($2::timestamptz,date_trunc('minute',now())+interval_minutes*interval '1 minute')
+            WHERE account_id=$1 AND enabled AND next_run_at<=now()`, a.ID, resume)
 		if err != nil {
 			return nil, err
 		}
@@ -155,6 +200,10 @@ func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []in
 		}
 		if changed != 1 {
 			return nil, errProbeConflict
+		}
+		if resume != nil {
+			// No run, receipt, draw number or interval charge for a skipped slot.
+			return &probeClaim{}, tx.Commit()
 		}
 		source = "scheduled"
 	}
@@ -211,9 +260,9 @@ func gradeProbe(r *ProbeRun, obs AccountProbeObservation) {
 	r.Status = "error"
 	// An explicit HTTP or protocol failure is a completed diagnostic, not
 	// evidence of a wrong answer. Never retry it; the next due draw is a
-	// separate request. Freeze only genuinely unconfirmed exchanges.
+	// separate request. Timeout ends this draw even if charges remain uncertain.
 	switch r.ErrorCode {
-	case "timeout", "canceled", "transport_error", "incomplete", "interrupted":
+	case "canceled", "transport_error", "incomplete", "interrupted":
 		r.Status = "unknown"
 	case "":
 		r.Output = trimProbeAnswer(obs.Output)
@@ -228,8 +277,13 @@ func gradeProbe(r *ProbeRun, obs AccountProbeObservation) {
 	}
 }
 
+func isProbeTimeoutFailure(r *ProbeRun) bool {
+	return r.Status == "error" && (r.ErrorCode == "timeout" || r.ErrorCode == "upstream_408" || r.ErrorCode == "upstream_504")
+}
+
 // Only tests matching this exact plan can change the soft routing hold.
-// Missing or interrupted answers are never evidence of poor reasoning.
+// The legacy wrong_streak column counts consecutive failures. A timeout
+// counts for routing, but never supplies an answer or changes the grade.
 func updateProbeGuard(p *ProbePlan, r *ProbeRun) {
 	// Any member edit resets the entire pool in SaveBank. Different banks
 	// within a stable rotation need not have the same revision number.
@@ -237,15 +291,15 @@ func updateProbeGuard(p *ProbePlan, r *ProbeRun) {
 		p.WrongStreak, p.CorrectStreak = 0, 0
 	}
 	p.streakBankRevision, p.streakModel = r.BankRevision, r.ActualModel
-	switch r.Status {
-	case "incorrect":
+	switch {
+	case r.Status == "incorrect" || isProbeTimeoutFailure(r):
 		p.CorrectStreak = 0
 		p.WrongStreak = min(p.WrongStreak+1, 2)
 		if p.WrongStreak >= 2 && !p.Isolated {
 			p.Isolated = true
 			r.GuardAction = "isolated"
 		}
-	case "passed":
+	case r.Status == "passed":
 		p.WrongStreak = 0
 		p.CorrectStreak = min(p.CorrectStreak+1, 3)
 		if p.CorrectStreak >= 3 && p.Isolated {
@@ -371,7 +425,7 @@ func (s *AccountQualityService) scheduled(ctx context.Context, d dueQualityProbe
 	default:
 		return err
 	}
-	// An account which was manually disabled, expired or rate limited never
+	// An account which was manually disabled or expired never
 	// becomes schedulable just because a probe was due.
 	_, err = s.db.ExecContext(ctx, `UPDATE sources_account_probe_plans SET enabled=false,next_run_at=NULL,
        paused_reason=$4,revision=revision+1,guard_enabled=isolated,wrong_streak=0,correct_streak=0

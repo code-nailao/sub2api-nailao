@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { localTimeout } from './probeDiagnostics'
 import { defaultProbeMinutes, qualityAPI, type PlanInput, type ProbeBank, type ProbeDetails, type ProbePlan, type ProbeRun } from './api'
 
 interface AccountProps {
@@ -102,8 +103,11 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
   const canStart = computed(() => !needsReview.value && !inProgress.value && !runError.value && !loadFailed.value)
   const canEnableSchedule = computed(() => !routingStopped.value && canStart.value)
   const canRun = computed(() => props.view === 'run' && ready.value && hasTarget.value && canStart.value)
-  const canReview = computed(() => props.view === 'run' && ready.value && !loadFailed.value && !runError.value &&
-    unresolved.value?.account_id === props.accountId && reviewSent.value !== unresolved.value.id)
+  function canReview(row: ProbeRun) {
+    return props.view === 'run' && ready.value && !loadFailed.value && !runError.value &&
+      row.account_id === props.accountId && !row.reviewed_at && reviewSent.value !== row.id &&
+      (row.id === unresolved.value?.id || localTimeout(row))
+  }
   const canSave = computed(() => props.view === 'schedule' && ready.value && !planUnverified.value && (dirty.value || heldIsolation.value) &&
     hasTarget.value && validMinutes.value && !needsReview.value && planMessage.value !== 'planConflict' &&
     (draft.enabled ? canEnableSchedule.value : !releaseGuard.value || canStart.value))
@@ -275,13 +279,16 @@ export function useProbeAccount(props: AccountProps, changed: () => void) {
 
   async function acknowledge(runId: number) {
     // A late click may belong to a row replaced by a refresh. Never retarget it.
-    if (retired || !canReview.value || runId !== unresolved.value?.id) return
+    const row = history.value.find(r => r.id === runId)
+    if (retired || !row || !canReview(row)) return
     pending.value = 'review'
     try {
       await qualityAPI.acknowledge(props.accountId, runId)
       if (retired) return
-      reviewSent.value = runId
-      clearScheduleDraft()
+      if (row.status === 'unknown') {
+        reviewSent.value = runId
+        clearScheduleDraft()
+      }
       changed()
     } catch {
       runError.value = 'reviewFailed'

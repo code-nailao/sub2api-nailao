@@ -66,7 +66,6 @@ const (
 // 不再续期，所以最长持有时间受 TTL 约束（计费任务卡死时预留自动过期）。
 // 所有方法对 nil 接收者安全。
 type InflightReservation struct {
-	personalDone func()
 	// cache 为 nil 表示未登记余额维度的预留。
 	cache     InflightBalanceReservationCache
 	userID    int64
@@ -130,9 +129,6 @@ func (r *InflightReservation) Release() {
 	}
 	r.stopRenewal()
 	r.releaseOnce.Do(func() {
-		if r.personalDone != nil {
-			defer r.personalDone()
-		}
 		r.refs.Store(0)
 		relCtx, relCancel := context.WithTimeout(context.Background(), inflightReservationReleaseTimeout)
 		defer relCancel()
@@ -303,48 +299,6 @@ func (s *BillingCacheService) reserveInflightScope(ctx context.Context, res *Inf
 }
 
 func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, renew, capped bool) (*InflightReservation, error) {
-	// Direct callers also participate in the transfer fence, even with
-	// Redis disabled, a missing estimate, or an expired reservation.
-	if s == nil || user == nil || s.cfg != nil && s.cfg.RunMode == config.RunModeSimple || group != nil && group.IsSubscriptionType() && subscription != nil {
-		return nil, nil
-	}
-	if _, ok := s.userRepo.(personalSpendStore); !ok {
-		return s.reservePersonalCache(ctx, user, group, subscription, estimate, renew, capped)
-	}
-	existing := personalSpendFrom(ctx) != nil
-	marked, done, err := beginPersonalSpend(ctx, s.userRepo, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	p := personalSpendFrom(marked)
-	if p == nil {
-		done()
-		return nil, ErrBillingServiceUnavailable
-	}
-	if p.funded && estimate > 0 && !math.IsNaN(estimate) && !math.IsInf(estimate, 0) {
-		if err = p.store.CheckPersonalEstimate(ctx, user.ID, p.id, estimate); err != nil {
-			done()
-			return nil, err
-		}
-	}
-	if existing {
-		defer done()
-		return s.reservePersonalCache(ctx, user, group, subscription, estimate, renew, capped)
-	}
-	r, err := s.reservePersonalCache(ctx, user, group, subscription, estimate, renew, capped)
-	if err != nil {
-		done()
-		return nil, err
-	}
-	if r == nil {
-		r = &InflightReservation{userID: user.ID, requestID: uuid.NewString(), ttl: defaultInflightReservationTTL}
-		r.refs.Store(1)
-	}
-	r.personalDone = done
-	return r, nil
-}
-
-func (s *BillingCacheService) reservePersonalCache(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, renew, capped bool) (*InflightReservation, error) {
 	cfg, ok := s.inflightReservationConfig()
 	if !ok || user == nil {
 		return nil, nil

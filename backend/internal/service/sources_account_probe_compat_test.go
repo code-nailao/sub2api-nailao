@@ -96,7 +96,7 @@ func TestProbeGradeExplicitAndUnknownErrors(t *testing.T) {
 		gradeProbe(r, AccountProbeObservation{Output: "42", ErrorCode: code})
 		want := "error"
 		switch code {
-		case "timeout", "canceled", "transport_error", "incomplete", "interrupted":
+		case "canceled", "transport_error", "incomplete", "interrupted":
 			want = "unknown"
 		}
 		require.Equal(t, want, r.Status, code)
@@ -104,6 +104,12 @@ func TestProbeGradeExplicitAndUnknownErrors(t *testing.T) {
 		require.Empty(t, r.Output)
 		p := &ProbePlan{WrongStreak: 1, GuardEnabled: true, Enabled: true}
 		updateProbeGuard(p, r)
+		if code == "timeout" || code == "upstream_408" || code == "upstream_504" {
+			require.True(t, p.Isolated)
+			require.Equal(t, 2, p.WrongStreak)
+			require.Equal(t, "isolated", r.GuardAction)
+			continue
+		}
 		require.False(t, p.Isolated)
 		require.Zero(t, p.WrongStreak)
 		require.Empty(t, r.GuardAction)
@@ -134,6 +140,25 @@ func TestProbeDispatchClassification(t *testing.T) {
 		require.Equal(t, "error", run.Status)
 		require.Equal(t, 1, up.count)
 	}
+}
+
+func TestProbeTimeoutBudgetAndCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, a, up := newProbeScript("responses", "")
+		up.handle = func(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		}
+		var run ProbeRun
+		gradeProbe(&run, s.ObserveOpenAIAccount(t.Context(), a, "text", "fixture"))
+		require.Equal(t, "error", run.Status)
+		require.Equal(t, "timeout", run.ErrorCode)
+		require.EqualValues(t, 90000, *run.DurationMS)
+		require.Equal(t, 1, up.count)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.Equal(t, "canceled", probeTransportError(ctx, context.DeadlineExceeded, "transport_error"))
+	})
 }
 
 func TestProbeSlowResponseBudget(t *testing.T) {

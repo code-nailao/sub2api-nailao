@@ -361,7 +361,6 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 
 	effort := extractOpenAIReasoningEffort(reqBody, mappedModel, originalModel)
 	persistent := sourcesAstraPersistentTurn(account, mappedModel, effort)
-	_, limited := payload["max_tool_calls"]
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
@@ -371,10 +370,6 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			truncateOpenAIWSLogValue(err.Error(), openAIWSLogValueMaxLen),
 			resolvePayloadBytes(),
 		)
-		if limited {
-			stopOpenAIUnknownUpstreamSubmission(c, nil)
-			return nil, fmt.Errorf("write tool-limited websocket request: %w", err)
-		}
 		if persistent {
 			return nil, fmt.Errorf("write persistent websocket request: %w", err)
 		}
@@ -616,7 +611,7 @@ readLoop:
 				len(message),
 				wroteDownstream,
 			)
-			if !limited && !wroteDownstream {
+			if !wroteDownstream {
 				return nil, wrapOpenAIWSFallback("invalid_event_json", errors.New("upstream websocket returned malformed Responses event JSON"))
 			}
 			return nil, errors.New("upstream websocket returned malformed Responses event JSON after downstream output")
@@ -646,7 +641,7 @@ readLoop:
 				}
 				break
 			}
-			if !wroteDownstream && !persistent && !limited {
+			if !wroteDownstream && !persistent {
 				return nil, wrapOpenAIWSFallback(classifyOpenAIWSReadFallbackReason(readErr), readErr)
 			}
 			setOpsUpstreamError(c, 0, sanitizeUpstreamErrorMessage(readErr.Error()), "")
@@ -723,12 +718,7 @@ readLoop:
 		}
 
 		if eventType == "error" {
-			status := openAIWSRejectedFieldRetryHTTPStatus(message)
-			stopReplay := classifyToolLimitRejection(status, message, limited, false) == toolLimitStop
-			if stopReplay {
-				stopOpenAIUnknownUpstreamSubmission(c, nil)
-			}
-			if !stopReplay && !clientDisconnected && !wroteDownstream && eventCount == 1 && status == http.StatusBadRequest {
+			if !clientDisconnected && !wroteDownstream && eventCount == 1 && openAIWSRejectedFieldRetryHTTPStatus(message) == http.StatusBadRequest {
 				wire := payloadAsJSONBytes(payload)
 				if rejected := astraPersistentRejection(c, account, mappedModel, wire, wire, http.StatusBadRequest, message, attempt == 1 && turnState == ""); rejected != nil {
 					lease.MarkBroken()
@@ -783,7 +773,7 @@ readLoop:
 			}
 			// error 事件后连接不再可复用，避免回池后污染下一请求。
 			lease.MarkBroken()
-			if !stopReplay && !wroteDownstream && canFallback {
+			if !wroteDownstream && canFallback {
 				return nil, wrapOpenAIWSFallback(fallbackReason, errors.New(errMsg))
 			}
 			statusCode := openAIWSErrorHTTPStatusFromRaw(errCodeRaw, errTypeRaw)
@@ -870,7 +860,7 @@ readLoop:
 				terminalEventCount,
 				wroteDownstream,
 			)
-			if !limited && !wroteDownstream {
+			if !wroteDownstream {
 				return nil, wrapOpenAIWSFallback("missing_final_response", errors.New("no terminal response payload"))
 			}
 			return nil, errors.New("ws finished without final response")

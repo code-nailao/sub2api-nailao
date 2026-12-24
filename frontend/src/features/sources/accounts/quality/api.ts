@@ -134,7 +134,7 @@ export interface AccountQualityMetrics {
   bursts: number
 }
 
-export type ProbePoint = Pick<ProbeRun, 'status' | 'started_at' | 'model' | 'first_token_ms' | 'duration_ms'> & { reviewed?: boolean }
+export type ProbePoint = Pick<ProbeRun, 'status' | 'started_at' | 'model' | 'first_token_ms' | 'duration_ms'> & { reviewed?: boolean; error_code?: 'timeout' | 'upstream_408' | 'upstream_504' | '' }
 export type MetricStatus = 'ok' | 'timeout' | 'busy' | 'limit' | 'error'
 
 export interface QualitySummary {

@@ -585,8 +585,6 @@ func buildOpenAIWSHTTPBridgeFailedEvent(responseID, model string, createdAt int6
 	return body
 }
 
-type wsBridgeToolLimitKey struct{}
-
 func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	ctx context.Context,
 	c *gin.Context,
@@ -771,9 +769,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		ctx, cancel = sourcesAstraWaitContext(ctx, turnStart)
 		defer cancel()
 	}
-	originalLimit, _ := ctx.Value(wsBridgeToolLimitKey{}).(bool)
-	budget := &openAIResponsesRejectedFieldRetryBudget{toolLimitSeen: originalLimit}
-	rejectedFieldRetryState := newOpenAIResponsesRejectedFieldRetryStateWithBudget(body, budget, payload)
+	rejectedFieldRetryState := newOpenAIResponsesRejectedFieldRetryState(body)
 	var resp *http.Response
 	for {
 		upstreamReq, buildErr := buildUpstreamRequest(body)
@@ -781,7 +777,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			return nil, buildErr
 		}
 		var delivery *httpUpstreamDelivery
-		if persistent || rejectedFieldRetryState.limited {
+		if persistent {
 			upstreamReq.GetBody = nil
 			upstreamReq, delivery = traceHTTPUpstreamDelivery(upstreamReq)
 		}
@@ -789,7 +785,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if err != nil {
 			if turn == 1 {
 				transportErr := s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
-				if (persistent || rejectedFieldRetryState.limited) && (budget.toolLimitRemoved || resp != nil || !openAIUpstreamAttemptDefinitelyUnsent(delivery, err)) {
+				if persistent && (resp != nil || !openAIUpstreamAttemptDefinitelyUnsent(delivery, err)) {
 					stopOpenAIUnknownUpstreamSubmission(c, transportErr)
 				}
 				return nil, transportErr
@@ -816,27 +812,25 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				c, body, "ingress_ws_http_bridge_invalid_encrypted_lineage_mark", account.ID, turn,
 			)
 		}
-		complete := bodyErr == nil && len(respBody) < openAIWSHTTPBridgeErrorBodyLimitBytes
-		stopReplay := rejectedFieldRetryState.stopToolLimitHTTPReplay(ctx, nil, resp, body, respBody, complete)
-		if complete && !stopReplay && astraCompleteHTTPRejection(resp, respBody) {
+		if bodyErr == nil && len(respBody) < openAIWSHTTPBridgeErrorBodyLimitBytes && astraCompleteHTTPRejection(resp, respBody) {
 			if rejected := astraPersistentRejection(c, account, actualModel, body, payload, resp.StatusCode, respBody, turn == 1); rejected != nil {
 				return nil, rejected
 			}
-			retryBody, retryReason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, respBody)
-			if retryErr != nil {
-				return nil, fmt.Errorf("normalize websocket http bridge rejected field retry: %w", retryErr)
-			}
-			if changed && rejectedFieldRetryState.Allow(retryBody) {
-				logOpenAIWSModeInfo(
-					"ingress_ws_http_bridge_rejected_field_retry account_id=%d turn=%d reason=%s",
-					account.ID,
-					turn,
-					truncateOpenAIWSLogValue(retryReason, openAIWSLogValueMaxLen),
-				)
-				body = retryBody
-				payloadBytes = len(body)
-				continue
-			}
+		}
+		retryBody, retryReason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, respBody)
+		if retryErr != nil {
+			return nil, fmt.Errorf("normalize websocket http bridge rejected field retry: %w", retryErr)
+		}
+		if changed && rejectedFieldRetryState.Allow(retryBody) {
+			logOpenAIWSModeInfo(
+				"ingress_ws_http_bridge_rejected_field_retry account_id=%d turn=%d reason=%s",
+				account.ID,
+				turn,
+				truncateOpenAIWSLogValue(retryReason, openAIWSLogValueMaxLen),
+			)
+			body = retryBody
+			payloadBytes = len(body)
+			continue
 		}
 
 		upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody)))
@@ -846,9 +840,9 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		// A paid tool submission may already have been accepted before a 408.
 		timedOutSubmission := resp.StatusCode == http.StatusRequestTimeout &&
 			(IsImageGenerationIntentForPlatform(openAIResponsesEndpoint, originalModel, body, account.Platform) || submissionMayRunHostedTools(body))
-		shouldFailover := !stopReplay && !timedOutSubmission && s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody)
+		shouldFailover := !timedOutSubmission && s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody)
 		if account.Platform == PlatformGrok {
-			shouldFailover = !stopReplay && !timedOutSubmission && s.shouldFailoverGrokUpstreamError(resp.StatusCode, respBody)
+			shouldFailover = !timedOutSubmission && s.shouldFailoverGrokUpstreamError(resp.StatusCode, respBody)
 			s.handleGrokAccountUpstreamError(withGrokTeamRateLimitModel(ctx, resolveGrokWSUpstreamModel(account, body, originalModel)), account, resp.StatusCode, resp.Header, respBody)
 			if shouldFailover && (turn == 1 || resp.StatusCode == http.StatusTooManyRequests) {
 				return nil, newOpenAIUpstreamFailoverError(resp.StatusCode, resp.Header, respBody, upstreamMsg, false)
@@ -870,8 +864,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		return nil, fmt.Errorf("upstream http bridge error: status=%d message=%s", resp.StatusCode, upstreamMsg)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	rawBody := resp.Body
-	stopCancelBody := context.AfterFunc(ctx, func() { _ = rawBody.Close() })
+	stopCancelBody := context.AfterFunc(ctx, func() { _ = resp.Body.Close() })
 	defer stopCancelBody()
 	if account.Platform == PlatformGrok {
 		s.updateGrokUsageFromResponse(withGrokTeamRateLimitModel(ctx, resolveGrokWSUpstreamModel(account, body, originalModel)), account, resp.Header, resp.StatusCode)
@@ -952,44 +945,9 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		return result
 	}
 
-	// The limited path receives whole events from the bounded reader. The
-	// legacy path receives physical lines, so snapshot its meter only at an
-	// event boundary. A local limit never proves the attempt was unsent.
-	var confirmedUsage OpenAIUsage
-	var meteredFrames openAICompatSSEFrameParser
-	guarded := func() bool {
-		return rejectedFieldRetryState.limited || openAIUsageHasTokens(&usage) || imageCounter.Count() > 0
-	}
-	interrupted := func(cause error) (*OpenAIForwardResult, error) {
-		if !guarded() && !errors.Is(cause, errOpenAIFirstOutputStageLimit) && !errors.Is(cause, errSSETransportLimit) {
-			return resultWithUsage(), cause
-		}
-		stopOpenAIUnknownUpstreamSubmission(c, cause)
-		if !rejectedFieldRetryState.limited {
-			usage = confirmedUsage
-		}
-		if !openAIUsageHasTokens(&usage) && imageCounter.Count() == 0 {
-			return nil, cause
-		}
-		if upstreamTerminalEvent == "" {
-			upstreamTerminalEvent = "stream_incomplete"
-		}
-		// A socket's HTTP request ID is shared across turns. Reserve a
-		// distinct, stable billing ID if this turn ended before receiving one.
-		if responseID == "" {
-			turnID.withoutID = true
-		}
-		result := resultWithUsage()
-		result.wsBridgePartialUsage = openAIUsageHasTokens(&usage)
-		return result, cause
-	}
-
 	maxLineSize := defaultMaxLineSize
 	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 		maxLineSize = s.cfg.Gateway.MaxLineSize
-	}
-	if rejectedFieldRetryState.limited {
-		resp.Body = newToolLimitSSEBody(resp.Body, s.cfg)
 	}
 	if hasResponsesClientToolMapping(clientToolMapping) {
 		resp.Body = newResponsesClientToolStreamBody(resp.Body, clientToolMapping, maxLineSize, s.cfg)
@@ -1034,25 +992,11 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	for scanner.Scan() {
 		line := scanner.Text()
-		// A legacy stream with an established meter must not replace
-		// it with an unterminated terminal line. The split function
-		// enforces the byte and line limits before the parser runs.
-		if !rejectedFieldRetryState.limited && openAIUsageHasTokens(&confirmedUsage) {
-			frame, ok := meteredFrames.AddLine(line)
-			if !ok {
-				continue
-			}
-			pendingSSEEventType = frame.EventType
-			line = "data: " + frame.Data
-		}
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			continue
 		}
 		if strings.TrimSpace(line) == "" {
-			if !rejectedFieldRetryState.limited && line == "" {
-				confirmedUsage = usage
-			}
 			pendingSSEEventType = ""
 			continue
 		}
@@ -1094,9 +1038,6 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		}
 		if openAIWSMessageShouldParseUsage(eventType, upstreamMessage) {
 			parseOpenAIWSResponseUsageFromCompletedEvent(upstreamMessage, &usage)
-			if !rejectedFieldRetryState.limited && openAIUsageHasTokens(&confirmedUsage) {
-				confirmedUsage = usage
-			}
 		}
 		switch eventType {
 		case "error", "response.failed":
@@ -1164,7 +1105,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			}
 			// A disconnected client needs this attempt drained for usage, not replayed,
 			// even when only non-semantic heartbeats were delivered.
-			if !guarded() && !clientDisconnected && !wroteDownstream && shouldFailover && (turn == 1 || statusCode == http.StatusTooManyRequests) {
+			if !clientDisconnected && !wroteDownstream && shouldFailover && (turn == 1 || statusCode == http.StatusTooManyRequests) {
 				if account.Platform == PlatformGrok {
 					return nil, newOpenAIUpstreamFailoverError(statusCode, resp.Header, upstreamMessage, errMessage, false)
 				}
@@ -1217,13 +1158,15 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				isOpenAIWSTerminalEvent(eventType)
 			if stageBeforeSemanticOutput && !commitStagedMessages && !isKeepalive {
 				if pendingClientMessageBytes+int64(len(clientMessage)) > openAIFirstOutputStageMaxBytes {
-					// Discard the oversized preamble. Never replay the turn to
-					// manufacture a successful terminal from another account.
-					failed := buildOpenAIWSHTTPBridgeFailedEvent(responseID, originalModel, createdAtStamper.Value(), nil, "Upstream response exceeded the staging limit. Do not retry.")
-					if writeClientMessage(failed) == nil {
-						markOpenAIWSClientVisibleFailure(c, "response.failed", failed)
-					}
-					return interrupted(errOpenAIFirstOutputStageLimit)
+					return nil, s.newOpenAIStreamFailoverError(
+						c,
+						account,
+						true,
+						resp.Header.Get("x-request-id"),
+						nil,
+						"OpenAI WS HTTP bridge first-output staging limit exceeded",
+						resp.Header,
+					)
 				}
 				pendingClientMessages = append(pendingClientMessages, append([]byte(nil), clientMessage...))
 				pendingClientMessageBytes += int64(len(clientMessage))
@@ -1255,11 +1198,11 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 							)
 							break
 						}
-						writeErr := wrapOpenAIWSIngressTurnError("write_client", fmt.Errorf("write client websocket event: %w", err), wroteDownstream)
-						if guarded() {
-							return interrupted(writeErr)
-						}
-						return nil, writeErr
+						return nil, wrapOpenAIWSIngressTurnError(
+							"write_client",
+							fmt.Errorf("write client websocket event: %w", err),
+							wroteDownstream,
+						)
 					}
 					if !isKeepalive {
 						wroteDownstream = true
@@ -1272,7 +1215,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		}
 
 		if upstreamEventErr != nil {
-			return interrupted(upstreamEventErr)
+			return resultWithUsage(), upstreamEventErr
 		}
 		if isOpenAIWSTerminalEvent(eventType) && !bareErrorPending {
 			if eventType == "response.failed" {
@@ -1305,28 +1248,28 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	if bareErrorPending {
 		if finalizeErr := finalizeBareError(); finalizeErr != nil {
-			return interrupted(finalizeErr)
+			return resultWithUsage(), finalizeErr
 		}
 		if scanErr := scanner.Err(); scanErr != nil {
-			return interrupted(fmt.Errorf("read upstream http bridge stream after error event: %w", scanErr))
+			return resultWithUsage(), fmt.Errorf("read upstream http bridge stream after error event: %w", scanErr)
 		}
-		return interrupted(errors.New(bareErrorMessage))
+		return resultWithUsage(), errors.New(bareErrorMessage)
 	}
 	if err := scanner.Err(); err != nil {
 		streamErr := fmt.Errorf("read upstream http bridge stream: %w", err)
-		if turn == 1 && !persistent && !guarded() && !clientDisconnected && !wroteDownstream && !errors.Is(err, errSSETransportLimit) {
+		if turn == 1 && !persistent && !clientDisconnected && !wroteDownstream {
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, streamErr, true)
 		}
-		return interrupted(streamErr)
+		return resultWithUsage(), streamErr
 	}
 	terminalErr := errors.New("upstream http bridge stream ended before terminal event")
 	if sawDone {
 		terminalErr = errors.New("upstream http bridge stream sent [DONE] before terminal event")
 	}
-	if turn == 1 && !persistent && !guarded() && !clientDisconnected && !wroteDownstream {
+	if turn == 1 && !persistent && !clientDisconnected && !wroteDownstream {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, terminalErr, true)
 	}
-	return interrupted(terminalErr)
+	return resultWithUsage(), terminalErr
 }
 
 func resolveGrokWSCacheIdentity(c *gin.Context, account *Account, seedPayload, currentPayload []byte, originalModel string) (string, error) {

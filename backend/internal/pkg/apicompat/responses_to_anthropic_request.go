@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
@@ -19,10 +18,11 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 }
 
 func responsesToAnthropicRequest(req *ResponsesRequest, cache *ClaudeCacheBreakpoints) (*AnthropicRequest, error) {
+	isOpus55 := claude.IsOpus55(req.Model)
 	isSonnet55 := claude.IsSonnet55(req.Model)
 	isHaiku55 := claude.IsHaiku55(req.Model)
 	isFableOrMythos52 := claude.IsFable52(req.Model) || claude.IsMythos52(req.Model)
-	isAdaptiveModel := claude.PreservesThinkingSignatures(req.Model)
+	isAdaptiveModel := isOpus55 || isSonnet55 || isHaiku55 || isFableOrMythos52
 	system, messages, err := convertResponsesInputToAnthropicForBridge(req.Instructions, req.Input, isAdaptiveModel, cache)
 	if err != nil {
 		return nil, err
@@ -63,17 +63,14 @@ func responsesToAnthropicRequest(req *ResponsesRequest, cache *ClaudeCacheBreakp
 		out.ToolChoice = tc
 	}
 
-	// Claude 5.5/5.6 and Fable/Mythos 5.2 reject manual thinking.
-	// Fable/Mythos 5.2 and Opus/Sonnet 5.5/5.6 additionally reject
+	// The 5.5 models and Fable/Mythos 5.2 reject manual thinking.
+	// Fable/Mythos 5.2 and Opus/Sonnet 5.5 additionally reject
 	// forced tool use; Haiku 5.5 accepts it (starts with the tool call, no thinking
 	// block). Sonnet 5.5 supports between_tools to disable up-front thinking;
 	// Haiku 5.5 uses disabled (at high effort or below) instead.
 	// Resolve the upstream model before conversion: client aliases need not
 	// identify a Claude model.
 	if isAdaptiveModel {
-		if claude.Claude56ModelID(req.Model) != "" && (req.Temperature != nil || req.TopP != nil) {
-			return nil, fmt.Errorf("%s does not support temperature or top_p; omit both", req.Model)
-		}
 		var choice struct {
 			Type string `json:"type"`
 		}
@@ -417,7 +414,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, marks cl
 				}
 				block = AnthropicContentBlock{Type: "text", Text: part.Text}
 			case "input_image":
-				source := responsesImageSource(part.ImageURL)
+				source := dataURIToAnthropicImageSource(part.ImageURL)
 				if source == nil {
 					cacheAtEnd = nil
 					continue
@@ -663,7 +660,7 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage, marks claudeCac
 			}
 			block = AnthropicContentBlock{Type: "text", Text: p.Text}
 		case "input_image":
-			src := responsesImageSource(p.ImageURL)
+			src := dataURIToAnthropicImageSource(p.ImageURL)
 			if src == nil {
 				continue
 			}
@@ -748,20 +745,6 @@ func fromResponsesCallIDToAnthropic(id string) string {
 		return "toolu_" + id
 	}
 	return id
-}
-
-// responsesImageSource preserves remote images as references. The gateway
-// never downloads them. Document parts still use the data-only converter.
-func responsesImageSource(raw string) *AnthropicImageSource {
-	raw = strings.TrimSpace(raw)
-	if strings.HasPrefix(raw, "data:") {
-		return dataURIToAnthropicImageSource(raw)
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
-		return nil
-	}
-	return &AnthropicImageSource{Type: "url", URL: raw}
 }
 
 // dataURIToAnthropicImageSource parses a data URI into an AnthropicImageSource.
