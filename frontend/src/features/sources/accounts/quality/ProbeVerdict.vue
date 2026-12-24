@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { formatRelativeTime } from '@/utils/format'
+import { failedTimeout, timeoutHint, timeoutLabel } from './probeDiagnostics'
 import type { ProbePlan, ProbeRun } from './api'
 
 const props = withDefaults(defineProps<{
@@ -28,7 +29,7 @@ const en: typeof zh = {
   paused: 'Scheduled probes paused', stopped: 'Routing disabled',
   fallback: 'Priority routing paused (fallback only)', recovery: '. Priority resumes after {target} correct answers in a row. {remaining} more needed.'
 }
-const { t: tr } = useI18n({ useScope: 'local', messages: { zh, en } })
+const { t: tr, locale } = useI18n({ useScope: 'local', messages: { zh, en } })
 const accountLabels: Record<string, string> = { apikey: 'API Key', oauth: 'OAuth', 'setup-token': 'Setup Token' }
 
 // Both snapshots contain sorted pool IDs. A legacy run only proves a single-bank draw.
@@ -49,7 +50,7 @@ const fallback = computed(() => isolated.value && props.schedulable !== false &&
 const run = computed(() => {
   if (needsReview.value) return unresolved.value
   const { plan, history } = props
-  if (!isolated.value || !plan) return history[0]
+  if (failedTimeout(history[0]) || !isolated.value || !plan) return history[0]
   // Keep unrelated manual probes out of the held plan's summary.
   return history.find(r => matchesPlan(r, plan))
 })
@@ -115,12 +116,13 @@ const isolatedAt = computed(() => relative(props.plan?.isolated_at))
     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 tabular-nums">
       <p>
         <strong aria-live="polite" class="text-sm font-semibold" :class="verdict === 'suspected' ? 'text-amber-800 dark:text-amber-300' : 'text-highlighted'">
-          {{ tr('verdict', { result: tr(verdict) }) }}
+          {{ tr('verdict', { result: failedTimeout(run) ? timeoutLabel(locale) : tr(verdict) }) }}
         </strong>
         <template v-if="checkedAt"> · <time :datetime="checkedAt.iso">{{ checkedAt.text }}</time></template>
       </p>
       <span v-if="schedule">{{ schedule }}</span>
     </div>
+    <p v-if="failedTimeout(run)">{{ timeoutHint(locale, run) }}</p>
     <p v-if="fallback" data-test="probe-isolation"
       class="rounded-[var(--su-control-radius)] bg-amber-50 px-2.5 py-1.5 tabular-nums text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">
       <span class="font-medium">{{ tr('fallback') }}</span>

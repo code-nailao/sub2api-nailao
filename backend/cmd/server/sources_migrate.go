@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 )
@@ -27,12 +28,17 @@ func runSourcesMigrationsOnly(approved string) error {
 		return errors.New("migration-only requires the exact approved pending filenames")
 	}
 	// The two-second lock_timeout bounds SQL lock waits; the native
-	// advisory-lock loop is separately bounded by the overall deployment deadline.
+	// advisory-lock loop is separately bounded by the overall context below.
 	// All runner work, including its native advisory lock, uses one connection.
 	db, err := openSourcesDeploymentDB()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	return repository.ApplySourcesDeploymentMigrations(context.Background(), db, strings.Split(approved, ","))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := repository.CheckSourcesDeploymentMigrationPlan(ctx, db, strings.Split(approved, ",")); err != nil {
+		return err
+	}
+	return repository.ApplyMigrations(ctx, db)
 }

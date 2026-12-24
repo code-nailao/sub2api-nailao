@@ -759,9 +759,6 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			if err = s.checkpointDeepSeekUsage(loopCtx, result); err != nil {
 				return result, nil, true, err
 			}
-			if turnErr == nil {
-				completePersonalStep(loopCtx)
-			}
 		}
 		if turnErr != nil {
 			if capture.chatParameterError != "" && len(result.DeepSeekModelTurns) == 0 && snapshot.Cost() == 0 &&
@@ -890,7 +887,6 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 				if err = s.checkpointDeepSeekUsage(loopCtx, result); err != nil {
 					return result, nil, true, err
 				}
-				completePersonalStep(loopCtx)
 			} else if reservations := result.deepSeekBilling.reservations; len(reservations) > reservationCount {
 				reservations[len(reservations)-1].Release()
 			}

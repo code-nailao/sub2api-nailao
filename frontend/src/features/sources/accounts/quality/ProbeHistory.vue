@@ -4,13 +4,13 @@ import Icon from '@/components/icons/Icon.vue'
 import { cancelDisclosure, collapseHeight, disposeDisclosure, expandHeight } from '@/features/sources/key-settings/disclosureMotion'
 import { formatDateTime } from '@/utils/format'
 import type { ProbeRun } from './api'
-import { probeDiagnostic } from './probeDiagnostics'
+import { failedTimeout, localTimeout, probeDiagnostic, timeoutHint, timeoutLabel } from './probeDiagnostics'
 import { useProbeText } from './probeMessages'
 
 const props = defineProps<{
   runs: ProbeRun[]
   reviewId?: number
-  canReview?: boolean
+  canReview?: (row: ProbeRun) => boolean
   reviewing?: boolean
   disabled: boolean
   loading: boolean
@@ -52,7 +52,7 @@ function ms(value: number | null) {
           :aria-expanded="expanded === row.id" :aria-controls="uid + '-run-' + row.id"
           @click="expanded = expanded === row.id ? undefined : row.id">
           <span class="inline-flex items-center gap-1.5 font-medium" :class="tone[row.status]">
-            <span class="size-1.5 shrink-0 rounded-full bg-current"></span>{{ tr('status.' + row.status) }}
+            <span class="size-1.5 shrink-0 rounded-full bg-current"></span>{{ failedTimeout(row) ? timeoutLabel(locale) : tr('status.' + row.status) }}
           </span>
           <time :datetime="row.started_at" class="tabular-nums text-muted">{{ formatDateTime(row.started_at, undefined, locale) }}</time>
           <span class="min-w-0">
@@ -80,9 +80,9 @@ function ms(value: number | null) {
           <!-- A stable, unpadded node can reverse at any height. The divider stays on the row. -->
           <div v-show="expanded === row.id" :id="uid + '-run-' + row.id" v-dispose-disclosure :inert="expanded !== row.id || undefined">
             <div class="space-y-3 p-3 [overflow-wrap:anywhere] sm:p-4">
-              <div v-if="row.id === reviewId" class="flex flex-wrap items-center justify-between gap-2">
+              <div v-if="row.id === reviewId || (localTimeout(row) && !row.reviewed_at)" class="flex flex-wrap items-center justify-between gap-2">
                 <p :id="uid + '-review-' + row.id" class="min-w-40 flex-1 text-xs leading-5 text-muted">{{ tr('reviewMessage') }}</p>
-                <button type="button" class="btn btn-secondary btn-sm ml-auto" :disabled="disabled || !canReview || expanded !== row.id"
+                <button type="button" class="btn btn-secondary btn-sm ml-auto" :disabled="disabled || !canReview?.(row) || expanded !== row.id"
                   :aria-busy="reviewing" :aria-describedby="uid + '-review-' + row.id" @click="emit('review', row.id)">
                   {{ tr('review') }}
                 </button>
@@ -117,7 +117,7 @@ function ms(value: number | null) {
                   <span class="font-medium text-highlighted">{{ probeDiagnostic(row.error_code, locale).text }}</span>
                   <code class="select-all">{{ probeDiagnostic(row.error_code, locale).code }}</code>
                 </div>
-                <p>{{ tr(row.status === 'unknown' ? 'uncertainHint' : 'failedHint') }}</p>
+                <p>{{ failedTimeout(row) ? timeoutHint(locale, row) : tr(row.status === 'unknown' ? 'uncertainHint' : 'failedHint') }}</p>
               </div>
               <p v-if="row.reviewed_at" class="text-xs text-muted">
                 {{ tr('reviewed') }} · <time :datetime="row.reviewed_at">{{ formatDateTime(row.reviewed_at, undefined, locale) }}</time>

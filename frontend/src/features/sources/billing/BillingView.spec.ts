@@ -96,14 +96,9 @@ describe('personal balance history', () => {
       entry('payment', '1', { order_id: 1 }), entry('refund', '-1', { order_id: 1 }),
       entry('invoice_fee', '-1', { invoice_id: 2 }), entry('invoice_refund', '1', { invoice_id: -1 }),
       entry('redeem', '1'), entry('affiliate', '1'), entry('usage', '-1'),
-      entry('admin_credit', '1'), entry('deduction', '-1'), entry('bonus', '1'),
-      entry('team_deposit', '-1'), entry('team_withdraw', '1')
+      entry('admin_credit', '1'), entry('deduction', '-1'), entry('bonus', '1')
     ]))
     await render()
-    const teamRows = wrapper.findAll('.billing-row').slice(-2)
-    expect(teamRows.map(row => row.get('.billing-amount').text())).toEqual(['-$1.00', '+$1.00'])
-    expect(teamRows[0].text()).toContain('转入团队')
-    expect(teamRows[1].text()).toContain('团队转回')
     expect(links()).toEqual(['/orders?order=1', '/orders?order=1', '/invoices/records?invoice=2', '/invoices/records', '/redeem', '/affiliate', '/usage?date=2000-02-29'])
     expect(wrapper.getComponent(Select).props('options').slice(1).map(o => o.value)).toEqual(billingTypes)
     settings.invoice_mode = 'disabled'

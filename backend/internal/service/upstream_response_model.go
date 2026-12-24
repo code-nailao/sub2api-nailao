@@ -26,7 +26,6 @@ const (
 // separate from the final outbound request tier until usage recording resolves
 // the billable tier for the selected credential protocol.
 type upstreamResponseModelObserver struct {
-	team     *teamRequest
 	first    string
 	terminal string
 	conflict bool
@@ -70,9 +69,6 @@ func normalizeObservedUpstreamResponseModel(model string) string {
 }
 
 func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType string) {
-	if o.team != nil {
-		o.team.observeMeter(payload, eventType)
-	}
 	model := firstValidTrimmedGJSONString(payload, "response.model", "model")
 	terminal := isUpstreamResponseModelTerminalEvent(eventType)
 	o.Observe(model, terminal)
@@ -192,9 +188,6 @@ func (o *upstreamResponseModelObserver) Conflict() bool {
 func beginUpstreamResponseModelObservation(c *gin.Context) *upstreamResponseModelObserver {
 	observer := &upstreamResponseModelObserver{}
 	if c != nil {
-		if c.Request != nil {
-			observer.team = teamFromContext(c.Request.Context())
-		}
 		c.Set(upstreamResponseModelObserverContextKey, observer)
 	}
 	return observer

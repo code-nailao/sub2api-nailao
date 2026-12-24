@@ -27,21 +27,22 @@ import (
 type qualityPGFixture struct {
 	AccountRepository
 	HTTPUpstream
-	db        *sql.DB
-	svc       *AccountQualityService
-	bank      *ProbeBank
-	plan      *ProbePlan
-	calls     atomic.Int32
-	answer    string
-	status    int
-	cutStream bool
-	onFirst   func(*http.Request)
+	db           *sql.DB
+	svc          *AccountQualityService
+	bank         *ProbeBank
+	plan         *ProbePlan
+	calls        atomic.Int32
+	answer       string
+	status       int
+	cutStream    bool
+	transportErr error
+	onFirst      func(*http.Request)
 }
 
 func (f *qualityPGFixture) GetByID(ctx context.Context, id int64) (*Account, error) {
 	a := &Account{Credentials: map[string]any{"api_key": "placeholder", "base_url": "https://fixture.invalid/v1"}}
-	err := f.db.QueryRowContext(ctx, `SELECT id, platform, type, status, schedulable FROM accounts
-		WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&a.ID, &a.Platform, &a.Type, &a.Status, &a.Schedulable)
+	err := f.db.QueryRowContext(ctx, `SELECT id, platform, type, status, schedulable, updated_at, rate_limit_reset_at, overload_until, temp_unschedulable_until FROM accounts
+		WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&a.ID, &a.Platform, &a.Type, &a.Status, &a.Schedulable, &a.UpdatedAt, &a.RateLimitResetAt, &a.OverloadUntil, &a.TempUnschedulableUntil)
 	return a, err
 }
 
@@ -64,6 +65,9 @@ func (f *qualityPGFixture) GetByIDs(ctx context.Context, ids []int64) ([]*Accoun
 func (f *qualityPGFixture) DoWithTLS(req *http.Request, _ string, _ int64, _ int, _ *tlsfingerprint.Profile) (*http.Response, error) {
 	if f.calls.Add(1) == 1 && f.onFirst != nil {
 		f.onFirst(req)
+	}
+	if f.transportErr != nil {
+		return nil, f.transportErr
 	}
 	if f.cutStream {
 		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
@@ -105,6 +109,7 @@ func (f *qualityPGFixture) details(t *testing.T, id int64) *ProbeDetails {
 func TestAccountQualityPostgres(t *testing.T) {
 	db := imageBufferPostgres(t)
 	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql",
+		"020_add_temp_unschedulable.sql", "030_add_account_expires_at.sql",
 		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql",
 		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql"} {
 		raw, err := migrations.FS.ReadFile(name)
@@ -350,6 +355,100 @@ func TestAccountQualityPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("temporary windows defer one slot without a draw or catch-up", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		exec := func(q string, args ...any) {
+			t.Helper()
+			_, err := db.ExecContext(ctx, q, args...)
+			require.NoError(t, err)
+		}
+		defer exec("UPDATE accounts SET rate_limit_reset_at=NULL,overload_until=NULL,temp_unschedulable_until=NULL WHERE id=1")
+		exec("UPDATE sources_account_probe_plans SET next_run_at=now()-interval '1 day',isolated=true,isolated_at=now(),correct_streak=2 WHERE account_id=1")
+		before := f.details(t, 1).Plan
+		page, err := f.svc.duePage(ctx, dueQualityProbe{})
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		old := page[0]
+		stale, err := f.GetByID(ctx, 1)
+		require.NoError(t, err)
+		f.svc.accounts = staleProbeAccount{AccountRepository: f, stale: stale}
+		until := time.Now().UTC().Truncate(time.Microsecond).Add(time.Hour)
+		exec("UPDATE accounts SET rate_limit_reset_at=$1,overload_until=$2,temp_unschedulable_until=$3 WHERE id=1", until.Add(-time.Minute), until, until.Add(-2*time.Minute))
+		require.NoError(t, f.svc.scheduled(ctx, old))
+		require.ErrorIs(t, f.svc.scheduled(ctx, old), errProbeConflict)
+		check := func(want time.Time) {
+			t.Helper()
+			require.NoError(t, f.svc.runDue(ctx))
+			d := f.details(t, 1)
+			require.NotNil(t, d.Plan.NextRunAt)
+			require.True(t, want.Equal(*d.Plan.NextRunAt))
+			expected := *before
+			expected.NextRunAt = d.Plan.NextRunAt
+			require.Equal(t, &expected, d.Plan)
+			require.Empty(t, d.History)
+			require.Zero(t, f.calls.Load())
+		}
+		check(until)
+		// Move the previous deadline into the past and extend a different window.
+		for _, column := range []string{"rate_limit_reset_at", "temp_unschedulable_until"} {
+			exec("UPDATE sources_account_probe_plans SET next_run_at=now()-interval '1 minute' WHERE account_id=1")
+			until = until.Add(time.Hour)
+			exec("UPDATE accounts SET "+column+"=$1 WHERE id=1", until)
+			check(until)
+		}
+		// A stale repository hold must not suppress the now eligible locked row.
+		stale.TempUnschedulableUntil = &until
+		exec("UPDATE accounts SET rate_limit_reset_at=now(),overload_until=NULL,temp_unschedulable_until=now()-interval '1 second' WHERE id=1")
+		require.NoError(t, f.svc.runDue(ctx))
+		require.Zero(t, f.calls.Load(), "clearing a hold early must not pull forward the saved due time")
+		exec("UPDATE sources_account_probe_plans SET next_run_at=now() WHERE account_id=1")
+		next, err := f.svc.duePage(ctx, old)
+		require.NoError(t, err)
+		require.Empty(t, next, "one scan must retain its initial cutoff")
+		f.answer = f.bank.Questions[0].Answer
+		require.NoError(t, f.svc.runDue(ctx))
+		require.NoError(t, f.svc.runDue(ctx))
+		d := f.details(t, 1)
+		require.Len(t, d.History, 1)
+		require.Equal(t, "scheduled", d.History[0].Source)
+		require.EqualValues(t, 1, f.calls.Load())
+		require.True(t, d.Plan.Enabled)
+		require.WithinDuration(t, time.Now().Truncate(time.Minute).Add(time.Hour), *d.Plan.NextRunAt, time.Minute)
+	})
+
+	t.Run("temporary holds never override hard stops or change manual probes", func(t *testing.T) {
+		ctx := t.Context()
+		exec := func(q string) { t.Helper(); _, err := db.ExecContext(ctx, q); require.NoError(t, err) }
+		const clear = "UPDATE accounts SET status='active',schedulable=true,expires_at=NULL,extra='{}',rate_limit_reset_at=NULL WHERE id=1"
+		defer exec(clear)
+		for _, set := range []string{"schedulable=false", "status='disabled'", "expires_at=now()-interval '1 hour'", `extra='{"quota_limit":1,"quota_used":1}'`, "schedulable=true"} {
+			exec(clear)
+			f := fresh(t)
+			exec("UPDATE accounts SET rate_limit_reset_at=now()+interval '1 hour'," + set + " WHERE id=1")
+			exec("UPDATE sources_account_probe_plans SET next_run_at=now() WHERE account_id=1")
+			if set == "schedulable=true" {
+				exec("UPDATE sources_account_probe_plans SET bank_ids=ARRAY[bank_id,bank_id+1] WHERE account_id=1")
+			}
+			require.NoError(t, f.svc.runDue(ctx))
+			d := f.details(t, 1)
+			require.False(t, d.Plan.Enabled, set)
+			require.Nil(t, d.Plan.NextRunAt)
+			require.Zero(t, f.calls.Load())
+			if set == "schedulable=true" {
+				require.Equal(t, "bank_missing", d.Plan.PausedReason)
+			} else {
+				require.Equal(t, "account_unavailable", d.Plan.PausedReason)
+			}
+		}
+		exec(clear)
+		f := fresh(t)
+		exec("UPDATE accounts SET overload_until=now()+interval '1 hour' WHERE id=1")
+		defer exec("UPDATE accounts SET overload_until=NULL WHERE id=1")
+		require.Equal(t, "manual", f.run(t, 1).Source)
+		require.Equal(t, "manual", f.run(t, 1).Source)
+		require.EqualValues(t, 1, f.calls.Load())
+	})
+
 	t.Run("runDue advances once and recovers only stale reservations", func(t *testing.T) {
 		ctx, f := t.Context(), fresh(t)
 		f.answer = f.bank.Questions[0].Answer
@@ -499,10 +598,167 @@ func TestAccountQualityPostgres(t *testing.T) {
 		require.Zero(t, f.calls.Load())
 	})
 
+	t.Run("late timeout preserves stop and revision fences", func(t *testing.T) {
+		for _, stop := range []bool{true, false} {
+			ctx, f := t.Context(), fresh(t)
+			f.transportErr = context.DeadlineExceeded
+			f.onFirst = func(*http.Request) {
+				// Simulate a committed stop or revision change after claim, before finish.
+				if stop {
+					_, err := db.ExecContext(ctx, "UPDATE accounts SET schedulable=false WHERE id=1; UPDATE sources_account_probe_plans SET enabled=false,guard_enabled=false,next_run_at=NULL WHERE account_id=1")
+					require.NoError(t, err)
+				}
+				_, err := db.ExecContext(ctx, "UPDATE sources_account_probe_plans SET revision=revision+1 WHERE account_id=1")
+				require.NoError(t, err)
+			}
+			r := f.run(t, 1)
+			require.Equal(t, "error", r.Status)
+			require.Empty(t, r.GuardAction)
+			require.NoError(t, f.svc.Acknowledge(ctx, 1, r.ID))
+			plan := f.details(t, 1).Plan
+			require.Equal(t, !stop, plan.Enabled)
+			require.Equal(t, f.plan.Revision+1, plan.Revision)
+			require.Zero(t, plan.WrongStreak)
+			if stop {
+				require.Nil(t, plan.NextRunAt)
+			}
+		}
+	})
+
+	t.Run("unmatched and unguarded timeouts retain only bounded snapshots", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		f.transportErr = context.DeadlineExceeded
+		in := f.input(f.key(1))
+		in.Model = "other-text"
+		r, err := f.svc.Run(ctx, 1, in)
+		require.NoError(t, err)
+		require.Equal(t, "timeout", r.ErrorCode)
+		require.Zero(t, f.details(t, 1).Plan.WrongStreak)
+		f.plan.GuardEnabled = false
+		_, err = f.svc.SavePlan(ctx, 1, *f.plan, true)
+		require.NoError(t, err)
+		for i := range accountProbeHistorySize {
+			f.run(t, i+2)
+		}
+		d := f.details(t, 1)
+		require.Len(t, d.History, accountProbeHistorySize)
+		require.Zero(t, d.Plan.WrongStreak)
+		require.False(t, d.Plan.Isolated)
+		require.Error(t, f.svc.Acknowledge(ctx, 1, r.ID))
+		before := f.calls.Load()
+		_, err = f.service().Run(ctx, 1, in)
+		require.Error(t, err)
+		require.Equal(t, before, f.calls.Load())
+	})
+
+	t.Run("matching timeout and mismatch pairs isolate and recover", func(t *testing.T) {
+		type result struct {
+			status int
+			err    error
+		}
+		mismatch, local := result{}, result{err: context.DeadlineExceeded}
+		request, gateway := result{status: http.StatusRequestTimeout}, result{status: http.StatusGatewayTimeout}
+		for _, pair := range [][2]result{
+			{local, local}, {mismatch, local}, {local, mismatch},
+			{request, mismatch}, {mismatch, gateway}, {local, request}, {gateway, local}, {request, gateway},
+		} {
+			ctx, f := t.Context(), fresh(t)
+			f.status, f.transportErr = pair[0].status, pair[0].err
+			first := f.run(t, 1)
+			require.Empty(t, first.GuardAction)
+			require.Equal(t, 1, f.details(t, 1).Plan.WrongStreak)
+			f.status, f.transportErr = pair[1].status, pair[1].err
+			_, err := db.ExecContext(ctx, "UPDATE sources_account_probe_plans SET next_run_at=now() WHERE account_id=1")
+			require.NoError(t, err)
+			require.NoError(t, f.svc.runDue(ctx))
+			d := f.details(t, 1)
+			batch, err := f.svc.Batch(ctx, []int64{1}, false)
+			require.NoError(t, err)
+			for i, outcome := range pair {
+				if outcome.status == 0 {
+					continue
+				}
+				row := d.History[1-i]
+				require.Equal(t, "error", row.Status)
+				require.Equal(t, fmt.Sprintf("upstream_%d", outcome.status), row.ErrorCode)
+				require.Equal(t, row.ErrorCode, batch.Rows[1].Recent[1-i].ErrorCode)
+				require.ErrorIs(t, f.svc.Acknowledge(ctx, 1, row.ID), errProbeConflict)
+			}
+			f.status = 0
+			require.Equal(t, "isolated", d.History[0].GuardAction)
+			require.True(t, d.Plan.Isolated)
+			require.True(t, d.Plan.Enabled)
+			require.Equal(t, 2, d.Plan.WrongStreak)
+			f.answer = f.bank.Questions[0].Answer
+			f.transportErr = nil
+			f.run(t, 2)
+			f.run(t, 3)
+			f.transportErr = context.DeadlineExceeded
+			require.Equal(t, "error", f.run(t, 4).Status)
+			d = f.details(t, 1)
+			require.True(t, d.Plan.Isolated)
+			require.Zero(t, d.Plan.CorrectStreak)
+			require.Equal(t, 1, d.Plan.WrongStreak)
+			f.transportErr = nil
+			f.run(t, 5)
+			f.run(t, 6)
+			require.True(t, f.details(t, 1).Plan.Isolated)
+			require.Equal(t, "restored", f.run(t, 7).GuardAction)
+		}
+	})
+
+	t.Run("timeout is reviewable without blocking or reopening", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		f.run(t, 1)
+		require.Equal(t, "isolated", f.run(t, 2).GuardAction)
+		f.answer = f.bank.Questions[0].Answer
+		f.run(t, 3)
+		f.transportErr = context.DeadlineExceeded
+		r := f.run(t, 4)
+		require.Equal(t, "error", r.Status)
+		require.Equal(t, "timeout", r.ErrorCode)
+		require.Equal(t, r.ID, f.run(t, 4).ID)
+		d := f.details(t, 1)
+		require.True(t, d.Plan.Isolated)
+		require.Zero(t, d.Plan.CorrectStreak)
+		require.Equal(t, f.plan.NextRunAt, d.Plan.NextRunAt)
+		_, err := db.ExecContext(ctx, "UPDATE sources_account_probe_plans SET next_run_at=now()-interval '1 day' WHERE account_id=1")
+		require.NoError(t, err)
+		require.NoError(t, f.svc.runDue(ctx))
+		require.NoError(t, f.svc.runDue(ctx))
+		d = f.details(t, 1)
+		require.Equal(t, "scheduled", d.History[0].Source)
+		require.Equal(t, "error", d.History[0].Status)
+		require.True(t, d.Plan.Enabled)
+		require.True(t, d.Plan.NextRunAt.After(time.Now()))
+		batch, err := f.svc.Batch(ctx, []int64{1}, false)
+		require.NoError(t, err)
+		require.Equal(t, "error", batch.Rows[1].Recent[0].Status)
+		require.Equal(t, "timeout", batch.Rows[1].Recent[0].ErrorCode)
+		require.NoError(t, f.svc.Acknowledge(ctx, 1, d.History[0].ID))
+		require.Equal(t, d.Plan, f.details(t, 1).Plan)
+		require.EqualValues(t, 5, f.calls.Load())
+		f.transportErr = context.Canceled
+		u := f.run(t, 5)
+		require.Equal(t, "unknown", u.Status)
+		_, err = db.ExecContext(ctx, "UPDATE sources_account_probe_runs SET error_code='timeout' WHERE id=$1", u.ID)
+		require.NoError(t, err)
+		paused := f.details(t, 1)
+		require.Equal(t, "unknown_result", paused.Plan.PausedReason)
+		require.NoError(t, f.svc.Acknowledge(ctx, 1, r.ID))
+		require.Error(t, f.svc.Acknowledge(ctx, 1, r.ID))
+		after := f.details(t, 1)
+		require.Equal(t, paused.Plan, after.Plan)
+		require.Nil(t, after.History[0].ReviewedAt)
+		require.NotNil(t, after.History[2].ReviewedAt)
+		_, err = f.svc.Run(ctx, 1, f.input(f.key(6)))
+		require.Error(t, err)
+		require.EqualValues(t, 6, f.calls.Load())
+	})
 	t.Run("explicit failures retain receipts and the next independent draw", func(t *testing.T) {
 		ctx, f := t.Context(), fresh(t)
 		require.Equal(t, "incorrect", f.run(t, 1).Status)
-		for i, status := range []int{http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusRequestTimeout, http.StatusForbidden} {
+		for i, status := range []int{http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusTooManyRequests, http.StatusForbidden} {
 			f.status = status
 			run := f.run(t, i+2)
 			require.Equal(t, "error", run.Status)

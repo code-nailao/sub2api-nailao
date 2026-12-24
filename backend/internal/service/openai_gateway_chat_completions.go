@@ -108,11 +108,6 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	defaultMappedModel string,
 	compatPromptCacheTenantIsolated bool,
 ) (out *OpenAIForwardResult, forwardErr error) {
-	defer func() {
-		if forwardErr != nil && PersonalDispatchBlocked(ctx) {
-			stopOpenAIUnknownUpstreamSubmission(c, forwardErr)
-		}
-	}()
 	ctx = withOpenAIStandardRequestTier(ctx, account, body, false, false)
 	defer func() {
 		StampFixedUpstreamRequestTier(ctx, out)
@@ -507,12 +502,6 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		if attemptResp.StatusCode == http.StatusBadRequest {
 			respBody, upstreamMsg, completeErrorBody = s.readOpenAIUpstreamErrorWithCompleteness(attemptResp)
 			errBodyRead = true
-			if rejectedFieldRetryState.stopToolLimitHTTPReplay(ctx, c, attemptResp, responsesBody, respBody, completeErrorBody) {
-				resp, cancelUpstream = attemptResp, attemptCancel
-				result, err := s.handleChatCompletionsErrorResponse(resp, c, account, billingModel, upstreamModel)
-				stopOpenAIUnknownUpstreamSubmission(c, err)
-				return result, err
-			}
 			if completeErrorBody && json.Valid(respBody) && (ctx == nil || ctx.Err() == nil) && !IsResponseCommitted(c) &&
 				!isOpenAICompatHTTPPolicyRejection(account, attemptResp.StatusCode, respBody, upstreamModel) {
 				retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(attemptResp.StatusCode, responsesBody, respBody)
@@ -1267,13 +1256,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		observer.ObserveOpenAI([]byte(payload), event.Type)
 		refusalDetector.ObservePayload([]byte(payload))
 		s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
-		parsedTeamUsage := usage
 		meter.observe([]byte(payload), &event, &usage)
-		// The typed Chat conversion lacks separate reasoning counters.
-		// Preserve the native parser's proven total on the team billing path.
-		if observer.team != nil && isOpenAICompatResponsesTerminalEvent(event.Type) {
-			usage = parsedTeamUsage
-		}
 
 		isTerminalEvent := isOpenAICompatResponsesTerminalEvent(event.Type)
 		if isTerminalEvent {

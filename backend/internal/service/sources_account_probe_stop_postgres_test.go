@@ -49,6 +49,8 @@ func TestProbeStopBetweenReadAndWrite(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, due, 1)
 
+	_, err = db.ExecContext(ctx, "UPDATE accounts SET temp_unschedulable_until=now()+interval '1 hour' WHERE id=1")
+	require.NoError(t, err)
 	// A concurrent uncommitted stop must not dispatch or consume a draw.
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)

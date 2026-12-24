@@ -463,8 +463,8 @@ async function setAndCopyOIDCRedirectUrl() {
 
 useSettingsSection({
   form,
-  // Validate against the server's current settings. Replaying loaded fields
-  // would undo policy edits made in a different tab.
+  // Enabled sign-in configurations are validated as a unit.
+  include: (_key, _changed, loaded) => loaded && form.oidc_connect_enabled,
   load(_, accept) {
     if (accept("oidc_connect_client_secret")) form.oidc_connect_client_secret = "";
   },

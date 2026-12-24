@@ -126,9 +126,6 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// apiKey 已加载（含 User/Group）。即便后续因分组停用/Key 停用/用户停用/
 		// IP 限制等早退中断，也让 Ops 错误日志能回退取到 user/group/platform。
 		SetOpsFallbackAPIKey(c, apiKey)
-		if !admitTeamRoute(c, apiKey, cfg, false) {
-			return
-		}
 
 		// ── 3. 基础鉴权（始终执行） ─────────────────────────────────
 
@@ -311,19 +308,6 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		// ── 7. 设置上下文 → Next ─────────────────────────────────────
 
-		if !skipBilling && subscription == nil && personalSpendRequest(c, apiKey) {
-			ctx, done, err := apiKeyService.BeginPersonalSpend(c.Request.Context(), apiKey.User.ID, apiKey.ID)
-			if err != nil {
-				if errors.Is(err, service.ErrInsufficientBalance) {
-					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
-				} else {
-					AbortWithError(c, 503, "BILLING_UNAVAILABLE", "Unable to verify balance")
-				}
-				return
-			}
-			defer done()
-			c.Request = c.Request.WithContext(ctx)
-		}
 		if subscription != nil {
 			c.Set(string(ContextKeySubscription), subscription)
 		}

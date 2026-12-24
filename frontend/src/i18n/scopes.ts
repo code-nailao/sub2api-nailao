@@ -7,8 +7,6 @@ const affiliateScopes = ['admin/users', 'billing'] as const
 // Both sets of labels live in console, so no auth store is needed at bootstrap.
 const pages: Record<string, readonly LocaleScope[]> = {
   '/dashboard': ['metrics'],
-  '/teams': [],
-  '/admin/teams': [],
   '/keys': ['keys', 'pricing'],
   '/usage': ['metrics', 'pricing', 'pendingCharges'],
   '/redeem': ['personal'],
@@ -74,7 +72,6 @@ export function routeScopes(path: string): LocaleScope[] {
 
   // Detail and form views use local messages and the same shell as their list.
   const scopePath = page
-    .replace(/^(\/(?:admin\/)?teams)\/[^/]+$/, '$1')
     .replace(/^(\/(?:admin\/)?tickets)\/[^/]+$/, '$1')
     .replace(/^\/invoices\/headers\/[^/]+\/edit$/, '/invoices/headers')
   const scopes = pages[scopePath]

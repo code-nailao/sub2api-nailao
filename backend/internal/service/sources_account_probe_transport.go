@@ -224,11 +224,11 @@ func (obs *AccountProbeObservation) readProbeResponse(ctx context.Context, start
 func probeTransportError(ctx context.Context, err error, fallback string) string {
 	var networkError net.Error
 	switch {
+	case ctx.Err() == context.Canceled || errors.Is(err, context.Canceled):
+		return "canceled"
 	case ctx.Err() == context.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded) ||
 		(errors.As(err, &networkError) && networkError.Timeout()):
 		return "timeout"
-	case ctx.Err() == context.Canceled || errors.Is(err, context.Canceled):
-		return "canceled"
 	default:
 		return fallback
 	}

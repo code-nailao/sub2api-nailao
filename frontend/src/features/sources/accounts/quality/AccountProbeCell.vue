@@ -27,6 +27,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDateTimeToMinute } from '@/utils/format'
+import { failedTimeout, timeoutLabel } from './probeDiagnostics'
 import type { QualitySummary } from './api'
 
 const props = withDefaults(defineProps<{
@@ -55,15 +56,19 @@ const state = computed(() => {
   if (routingStopped.value) return summary?.isolated ? 'isolated' : 'scheduledOff'
   if (summary?.paused_reason) return 'paused'
   if (last?.status === 'running') return 'running'
+  if (failedTimeout(last)) return 'error'
   if (summary?.isolated) return 'isolated'
   if (last?.status === 'unknown' && last.reviewed) return 'reviewed'
   return last?.status ?? 'empty'
 })
-const label = computed(() => t('admin.accounts.quality.' + state.value))
+const label = computed(() => state.value === 'error' && failedTimeout(props.summary?.recent[0])
+  ? timeoutLabel(locale.value) : t('admin.accounts.quality.' + state.value))
 const scheduledOff = computed(() => t('admin.accounts.quality.scheduledOff'))
-const accessibleStatus = computed(() => routingStopped.value && state.value !== 'scheduledOff'
-  ? [label.value, scheduledOff.value].join(' · ')
-  : label.value)
+const accessibleStatus = computed(() => state.value === 'error' && props.summary?.isolated
+  ? [label.value, t('admin.accounts.quality.isolated')].join(' · ')
+  : routingStopped.value && state.value !== 'scheduledOff'
+    ? [label.value, scheduledOff.value].join(' · ')
+    : label.value)
 const tone = computed(() => {
   if (state.value === 'passed') return 'text-emerald-700 dark:text-emerald-400'
   if (['incorrect', 'isolated'].includes(state.value)) return 'text-red-600 dark:text-red-400'
@@ -72,7 +77,7 @@ const tone = computed(() => {
 })
 const hint = computed(() => {
   const history = props.summary?.recent.map(p =>
-    [formatDateTimeToMinute(p.started_at, locale.value), p.model, t('admin.accounts.quality.' + p.status)].join(' · ')
+    [formatDateTimeToMinute(p.started_at, locale.value), p.model, failedTimeout(p) ? timeoutLabel(locale.value) : t('admin.accounts.quality.' + p.status)].join(' · ')
   ) ?? []
   if (props.summary?.isolated) history.unshift(t(routingStopped.value ? 'admin.accounts.quality.isolated' : 'admin.accounts.quality.fallback'))
   if (routingStopped.value) history.unshift(scheduledOff.value)

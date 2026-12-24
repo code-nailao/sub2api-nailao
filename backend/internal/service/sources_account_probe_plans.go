@@ -249,8 +249,7 @@ func (s *AccountQualityService) invalidateRouting() {
 	}
 }
 
-// Acknowledging an uncertain completion is not a replay. The next scheduled
-// purchase always requires an explicit new opt-in by the administrator.
+// Only blocking unknowns require a new opt-in after review.
 func (s *AccountQualityService) Acknowledge(ctx context.Context, id, runID int64) error {
 	if _, err := s.account(ctx, id); err != nil {
 		return err
@@ -260,17 +259,20 @@ func (s *AccountQualityService) Acknowledge(ctx context.Context, id, runID int64
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	r, err := tx.ExecContext(ctx, `UPDATE sources_account_probe_runs SET reviewed_at=now()
-         WHERE id=$1 AND account_id=$2 AND status='unknown' AND reviewed_at IS NULL`, runID, id)
-	if err != nil {
-		return err
-	}
-	n, err := r.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
+	var status string
+	err = tx.QueryRowContext(ctx, `UPDATE sources_account_probe_runs SET reviewed_at=now()
+         WHERE id=$1 AND account_id=$2 AND reviewed_at IS NULL
+           AND (status='unknown' OR (status='error' AND error_code='timeout'))
+         RETURNING status`, runID, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
 		return errProbeConflict
+	}
+	if err != nil {
+		return err
+	}
+	// A newer unknown may have paused this plan since the timeout.
+	if status == "error" {
+		return tx.Commit()
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE sources_account_probe_plans SET paused_reason='',revision=revision+1,
         enabled=false,next_run_at=NULL,guard_enabled=isolated,wrong_streak=0,correct_streak=0
@@ -287,6 +289,7 @@ func (s *AccountQualityService) Acknowledge(ctx context.Context, id, runID int64
 
 // Return the minimum scheduling information necessary for batch execution.
 type dueQualityProbe struct {
+	scanAt    *time.Time // Fixed across pages, so a short deferral cannot re-enter this tick.
 	AccountID int64
 	BankID    int64
 	BankIDs   []int64

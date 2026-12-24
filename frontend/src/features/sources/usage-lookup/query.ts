@@ -48,23 +48,3 @@ export function usageDiagnosticsLink(value?: string) {
   const id = diagnosticRequestId(value)
   return { path: '/admin/connections', query: id ? { request_id: id } : {} }
 }
-
-export function parseUsageSearch(value: string) {
-  const input = value.trim()
-  const prefix = input.startsWith('^')
-  const id = usageRequestLookupId(input.replace(/^[=^]/, ''))
-  if (!id) return { error: 'invalidRequestId' } as const
-  if (prefix && id.replace(/^(client|local):/, '').length < 8) {
-    return { error: 'shortPrefix' } as const
-  }
-  return { id, prefix } as const
-}
-
-export function validPrefixRange(start: string, end: string) {
-  const days = (Date.parse(end) - Date.parse(start)) / 86400000
-  return days >= 0 && days < 7
-}
-
-export function isBroadRequestSearch(error: unknown) {
-  return (error as { reason?: string } | null)?.reason === 'USAGE_REQUEST_TOO_BROAD'
-}

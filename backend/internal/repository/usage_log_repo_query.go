@@ -126,16 +126,13 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		args = append(args, filters.UsageLogID)
 	}
 	if lookup := filters.RequestLookup; lookup != "" {
-		requestIDs := usageBillingIDs(lookup)
+		requestIDs := []string{lookup}
+		// A bare ID may have been stored with a billing namespace.
+		if !strings.HasPrefix(lookup, "client:") && !strings.HasPrefix(lookup, "local:") {
+			requestIDs = append(requestIDs, "client:"+lookup, "local:"+lookup)
+		}
 		conditions = append(conditions, fmt.Sprintf("(request_id = ANY($%d) OR upstream_request_id = $%d)", len(args)+1, len(args)+2))
 		args = append(args, pq.Array(requestIDs), lookup)
-	}
-	if filters.PersonalRequestID != "" {
-		conditions = append(conditions, fmt.Sprintf("request_id = ANY($%d)", len(args)+1))
-		args = append(args, pq.Array(usageBillingIDs(filters.PersonalRequestID)))
-	}
-	if filters.RequestPrefix != "" {
-		conditions, args = appendUsagePrefix(conditions, args, filters.RequestPrefix)
 	}
 	conditions, args = appendUsageLogModelWhereCondition(conditions, args, filters.Model, filters.ModelFilterSource)
 	conditions, args = appendRequestTypeOrStreamWhereCondition(conditions, args, filters.RequestType, filters.Stream)
@@ -164,8 +161,6 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		err  error
 	)
 	switch {
-	case filters.RequestPrefix != "" || filters.PersonalRequestID != "":
-		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params)
 	case filters.UsageLogID != 0:
 		// The primary key matches at most one row, so page the same result we count.
 		logs, err = r.queryUsageLogs(ctx, "SELECT "+usageLogSelectColumns+" FROM usage_logs "+whereClause, args...)
@@ -243,19 +238,19 @@ func (r *usageLogRepository) listUsageLogsWithFastPagination(ctx context.Context
 		return nil, nil, err
 	}
 
-	logs, result := trimUsageLogLookahead(logs, params)
-	return logs, result, nil
-}
-
-func trimUsageLogLookahead(logs []service.UsageLog, params pagination.PaginationParams) ([]service.UsageLog, *pagination.PaginationResult) {
-	limit := params.Limit()
-	// Include the extra row in the known minimum, but never send it on this page.
-	result := paginationResultFromTotal(int64(params.Offset())+int64(len(logs)), params)
+	hasMore := false
 	if len(logs) > limit {
-		result.TotalIsLowerBound = true
+		hasMore = true
 		logs = logs[:limit]
 	}
-	return logs, result
+
+	total := int64(offset) + int64(len(logs))
+	if hasMore {
+		// 只保证“还有下一页”，避免对超大表做全量 COUNT(*)。
+		total = int64(offset) + int64(limit) + 1
+	}
+
+	return logs, paginationResultFromTotal(total, params), nil
 }
 
 func usageLogOrderBy(params pagination.PaginationParams) string {

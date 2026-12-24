@@ -914,9 +914,7 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		IdleReadTimeout:        idleTimeout,
 		DisableIdleReadTimeout: s.cfg != nil && idleTimeout == 0,
 		Do: func(req *http.Request) (*http.Response, error) {
-			// The video viewer owns its upload, polling and frame-control
-			// requests. Only the inference callback below is a paid turn.
-			return s.doOpenAIVideoDirectHTTP(videoControlRequest(req), proxyURL, account, false)
+			return s.doOpenAIVideoDirectHTTP(req, proxyURL, account, false)
 		},
 	}
 
@@ -1249,7 +1247,6 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		completePersonalStep(ctx)
 		return turnJSON, nil
 	})
 
@@ -1492,13 +1489,6 @@ func (s *OpenAIGatewayService) prepareOpenAIVideoTurnPayload(
 	serviceTier := normalizeOpenAIServiceTier(view.ServiceTier)
 	reasoningEffort := extractOpenAIReasoningEffortFromView(view, finalModel, billingModel, originalModel)
 	return preparedBody, promptCacheKey, serviceTier, reasoningEffort, nil
-}
-
-func videoControlRequest(req *http.Request) *http.Request {
-	if !HasPersonalSpend(req.Context()) {
-		return req
-	}
-	return req.WithContext(context.WithValue(req.Context(), personalSpendKey{}, (*personalSpend)(nil)))
 }
 
 func (s *OpenAIGatewayService) doOpenAIVideoDirectHTTP(

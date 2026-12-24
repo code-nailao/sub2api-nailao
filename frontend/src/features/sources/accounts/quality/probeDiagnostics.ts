@@ -1,3 +1,29 @@
+import type { ProbePoint, ProbeRun } from './api'
+
+export function failedTimeout(row?: ProbePoint | ProbeRun) {
+  return localTimeout(row) || (row?.status === 'error' && (row.error_code === 'upstream_408' || row.error_code === 'upstream_504'))
+}
+
+export function localTimeout(row?: ProbePoint | ProbeRun) {
+  return row?.status === 'error' && row.error_code === 'timeout'
+}
+
+export function timeoutLabel(locale: string) {
+  return locale.startsWith('zh') ? '检测失败（超时）' : 'Probe failed (timeout)'
+}
+
+export function timeoutHint(locale: string, row?: ProbeRun) {
+  if (row && failedTimeout(row) && !localTimeout(row)) {
+    const status = row.error_code.slice(-3)
+    return locale.startsWith('zh')
+      ? `上游 HTTP ${status} 超时，未判答错，不重试。符合自动隔离条件时计入连续失败。已开启的定时检测照常进行。`
+      : `Upstream HTTP ${status} timeout. No incorrect answer or retry. Counts toward isolation when eligible. Active schedules continue.`
+  }
+  return locale.startsWith('zh')
+    ? '本次超时，未判答错，不重试。符合自动隔离条件时计入连续失败。已开启的定时检测照常进行。上游可能已计费，可在最近 30 条记录内核对。'
+    : 'No incorrect answer or retry. Counts toward isolation when eligible. Active schedules continue. Charges may apply. Review is available for the latest 30 runs.'
+}
+
 // Do not render arbitrary upstream messages, payloads, IDs or unrecognized codes.
 const reasons = {
   not_sent: ['请求发送前已取消', 'Canceled before dispatch'],

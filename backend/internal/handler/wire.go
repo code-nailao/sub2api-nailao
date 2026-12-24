@@ -16,7 +16,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesrebates"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesstatus"
-	"github.com/Wei-Shaw/sub2api/internal/sourcesteams"
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 
 	"github.com/google/wire"
@@ -200,7 +199,6 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
-	verifyHold sourcesteams.HoldCost,
 	db *sql.DB,
 	backup *service.BackupService,
 	billingCacheService *service.BillingCacheService,
@@ -237,7 +235,6 @@ func ProvideHandlers(
 		path = filepath.Join(root, "official-status.json")
 	}
 	return &Handlers{
-		Teams:             &SourcesTeamsHandler{VerifyHold: verifyHold, DB: db, Keys: apiKeyService, Billing: billingCacheService},
 		Billing:           sourcesbilling.New(db),
 		Diagnostics:       sourcesdiagnostics.New(db),
 		Rebates:           sourcesrebates.New(db),
