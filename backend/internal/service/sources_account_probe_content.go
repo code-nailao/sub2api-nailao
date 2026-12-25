@@ -11,11 +11,13 @@ import (
 const probeMaxTextParts = 64
 
 type probeContentPart struct {
-	text     strings.Builder
-	added    bool
-	delta    bool
-	textDone bool
-	partDone bool
+	text          strings.Builder
+	added         bool
+	delta         bool
+	textDone      bool
+	partDone      bool
+	textDoneFrame string
+	partDoneFrame string
 }
 
 func (p *probeContentPart) closed() bool { return p.textDone || p.partDone }
@@ -133,6 +135,9 @@ func (p *probeContentMessage) observe(kind string, v gjson.Result, s *probeTextS
 		}
 		p.responseID = v.Get("response.id").Str
 	}
+	if p.replayedOldPartSnapshot(kind, v) {
+		return ""
+	}
 	if p.itemID != "" && !p.observeSequence(kind, v) {
 		return "content_order"
 	}
@@ -211,6 +216,25 @@ func (p *probeContentMessage) observe(kind string, v gjson.Result, s *probeTextS
 	return ""
 }
 
+// A relay can replay the original numbered snapshot after moving on to
+// another block. Only the exact earlier payload can bypass sequence checking.
+func (p *probeContentMessage) replayedOldPartSnapshot(kind string, v gjson.Result) bool {
+	if kind != "response.output_text.done" && kind != "response.content_part.done" {
+		return false
+	}
+	index, ok := probeIndex(v.Get("content_index"))
+	sequence := v.Get("sequence_number")
+	if !ok || index >= len(p.parts)-1 || p.itemDone || !p.matchesPartIdentity(v) ||
+		!sequence.Exists() || sequence.Int() >= int64(p.sequence) {
+		return false
+	}
+	part := p.parts[index]
+	if kind == "response.output_text.done" {
+		return part.textDoneFrame == v.Raw
+	}
+	return part.partDoneFrame == v.Raw
+}
+
 func (p *probeContentMessage) observeSequence(kind string, v gjson.Result) bool {
 	if value := v.Get("sequence_number"); value.Exists() {
 		seq, err := strconv.Atoi(value.Raw)
@@ -271,12 +295,16 @@ func (p *probeContentMessage) observeReasoningItem(kind string, item gjson.Resul
 	return ""
 }
 
+func (p *probeContentMessage) matchesPartIdentity(v gjson.Result) bool {
+	phase := v.Get("phase")
+	return p.itemID != "" && v.Get("item_id").Str == p.itemID &&
+		v.Get("output_index").Raw == strconv.Itoa(p.outputIndex) &&
+		(!phase.Exists() || phase.Str == p.phase) && probeAssistantText(v)
+}
+
 func (p *probeContentMessage) observePart(kind string, v gjson.Result) (string, string) {
 	index, ok := probeIndex(v.Get("content_index"))
-	phase := v.Get("phase")
-	if p.itemID == "" || p.itemDone || !ok || v.Get("item_id").Str != p.itemID ||
-		v.Get("output_index").Raw != strconv.Itoa(p.outputIndex) ||
-		(phase.Exists() && phase.Str != p.phase) || !probeAssistantText(v) {
+	if p.itemDone || !ok || !p.matchesPartIdentity(v) {
 		return "", "content_identity"
 	}
 	if index == len(p.parts) && (index == 0 || p.parts[index-1].closed()) {
@@ -319,12 +347,12 @@ func (p *probeContentMessage) observePart(kind string, v gjson.Result) (string, 
 			part.added = true
 			return "", ""
 		}
-		return p.snapshot(part, block.Get("text").Str, false)
+		return p.snapshot(part, block.Get("text").Str, v.Raw, false)
 	case "response.output_text.done":
 		if (part.partDone && !part.textDone) || v.Get("text").Type != gjson.String {
 			return "", "content_order"
 		}
-		return p.snapshot(part, v.Get("text").Str, true)
+		return p.snapshot(part, v.Get("text").Str, v.Raw, true)
 	default:
 		if part.closed() || v.Get("delta").Type != gjson.String {
 			return "", "content_order"
@@ -334,12 +362,15 @@ func (p *probeContentMessage) observePart(kind string, v gjson.Result) (string, 
 	}
 }
 
-func (p *probeContentMessage) snapshot(part *probeContentPart, text string, textDone bool) (string, string) {
+func (p *probeContentMessage) snapshot(part *probeContentPart, text, frame string, textDone bool) (string, string) {
 	haveText := part.delta || part.closed()
-	if textDone {
+	if textDone && !part.textDone {
 		part.textDone = true
-	} else {
+		part.textDoneFrame = frame
+	}
+	if !textDone && !part.partDone {
 		part.partDone = true
+		part.partDoneFrame = frame
 	}
 	if haveText {
 		if part.text.String() != text {

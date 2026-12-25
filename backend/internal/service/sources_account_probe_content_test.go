@@ -133,7 +133,17 @@ func TestProbeResponsesContentBoundaries(t *testing.T) {
 		return insert(10, fragment("content_part.done", answerID, 0, 0, text))
 	}
 	staleSequence := fragment("content_part.done", answerID, 0, 0, "")
-	staleSequence["sequence_number"] = 5
+	staleSequence["sequence_number"] = 3
+	originalPartDone := fragment("content_part.done", answerID, 0, 0, "")
+	originalPartDone["sequence_number"] = 5
+	originalTextDone := fragment("output_text.done", answerID, 0, 0, "")
+	originalTextDone["sequence_number"] = 4
+	shiftedTextDone := fragment("output_text.done", answerID, 0, 1, "42")
+	shiftedTextDone["sequence_number"] = 4
+	changedPartDone := fragment("content_part.done", answerID, 0, 0, "different")
+	changedPartDone["sequence_number"] = 5
+	differentDoneType := fragment("output_text.done", answerID, 0, 0, "")
+	differentDoneType["sequence_number"] = 5
 	for _, tc := range []struct {
 		name       string
 		frames     []probeFixtureObject
@@ -147,6 +157,11 @@ func TestProbeResponsesContentBoundaries(t *testing.T) {
 		{"commentary item snapshot conflict", badCommentDone, 9, "content_identity", "", false},
 		{"commentary terminal snapshot conflict", badCommentTerminal, 14, "content_terminal", "", true},
 		{"identical old part snapshot", lateOldSnapshot(""), -1, "", "42", true},
+		{"old part done exact original frame", insert(10, originalPartDone), -1, "", "42", true},
+		{"old text done exact original frame", insert(10, originalTextDone), -1, "", "42", true},
+		{"old sequence changed snapshot", insert(10, changedPartDone), 10, "content_order", "", true},
+		{"old sequence changed kind", insert(10, differentDoneType), 10, "content_order", "", true},
+		{"old sequence changed position", insert(10, shiftedTextDone), 10, "content_order", "", true},
 		{"conflicting old part snapshot", lateOldSnapshot("different"), 10, "content_snapshot", "", true},
 		{"stale sequence on old part snapshot", insert(10, staleSequence), 10, "content_order", "", true},
 		{"empty part then indexed answer", multi(), -1, "", "42", true},

@@ -5036,16 +5036,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "3bfeeeaaba2d7e117a6ad5a99e5536676ca10a413a6f84c634ef2bee8b67891d",
-      "reason": "Tracks indexed text blocks of one Responses assistant message, verifies scoped deltas and snapshots against complete message and response snapshots, and aggregates text in order. Confirms preceding commentary separately and checks exact repeats of earlier closed part snapshots."
+      "sha256": "f5698ad3e8338900fc74f9c1af8f4ad5e8264881f71d6b52606da2fd11224251",
+      "reason": "Tracks indexed text blocks of one Responses assistant message, verifies scoped deltas and snapshots against complete message and response snapshots, and aggregates text in order. Confirms preceding commentary separately and checks exact repeats of earlier closed part snapshots. Verifies exact replay of the original numbered text and part snapshots without moving the sequence backwards."
     },
     {
       "path": "backend/internal/service/sources_account_probe_content_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "124b9781fcf0f71efbc4086dd05bc9fe240b9f34f70e35ba94c51927f458eae2",
-      "reason": "Covers valid indexed text blocks, independent padding, queued silence, idempotent snapshots, text timing and conflicting or incomplete stream evidence with synthetic SSE. Covers an authorized placeholder restart, separately confirmed commentary, and replayed snapshots from earlier parts."
+      "sha256": "a1fda081880335a9a0a3cc66bdf2d1db8700f5c85a355c159b903d6c026752b0",
+      "reason": "Covers valid indexed text blocks, independent padding, queued silence, idempotent snapshots, text timing and conflicting or incomplete stream evidence with synthetic SSE. Covers an authorized placeholder restart, separately confirmed commentary, and replayed snapshots from earlier parts. Verifies exact replay of the original numbered text and part snapshots without moving the sequence backwards."
     },
     {
       "path": "backend/internal/service/sources_anthropic_cache_ttl.go",
