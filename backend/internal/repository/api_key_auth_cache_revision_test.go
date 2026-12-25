@@ -16,7 +16,7 @@ func TestAuthCacheRevisionConditionalWrite(t *testing.T) {
 	ctx := context.Background()
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	defer client.Close()
+	defer func() { require.NoError(t, client.Close()) }()
 	writer, peer := &apiKeyCache{rdb: client}, &apiKeyCache{rdb: client}
 	a, b := "aaaa"+strings.Repeat("1", 60), "aaaa"+strings.Repeat("2", 60)
 	require.Equal(t, authRevisionKey(a), authRevisionKey(b))

@@ -1803,16 +1803,16 @@
       "features": [
         "deepseek_tool_auth_cache"
       ],
-      "sha256": "ac7d4ef7d96fa0f9d588074a427c67409c17f6a89895f12e129e1b7e8a69915f",
-      "reason": "Checks Redis revision conflicts, distinct identities in one bucket, expiration and local-only negative entries."
+      "sha256": "aac14e4804944df10da91af09f56609c88d7b714d41abdace3ded29b380a6948",
+      "reason": "Checks Redis revision conflicts, distinct identities in one bucket, expiration and local-only negative entries. Checks Redis client cleanup in the test."
     },
     {
       "path": "backend/internal/repository/api_key_auth_cache_tools.go",
       "features": [
         "deepseek_tool_auth_cache"
       ],
-      "sha256": "a93db65fcfd83fa2bf575d441251f18c3b49f4786a28b9f43537ca7ff89d01d1",
-      "reason": "Verifies direct key, user and group bindings and reads the current group row version and personal override together. Checks live grants, key mode, expiry and IP rules alongside the group and only returns overrides for a matching snapshot."
+      "sha256": "6725067752f464b957677f420dab30f7a99ade79818b727f96eeb2dd76f304e3",
+      "reason": "Verifies direct key, user and group bindings and reads the current group row version and personal override together. Checks live grants, key mode, expiry and IP rules alongside the group and only returns overrides for a matching snapshot. Closes read-only rows on all exits while retaining Scan and Rows.Err as the query error checks."
     },
     {
       "path": "backend/internal/repository/api_key_cache.go",

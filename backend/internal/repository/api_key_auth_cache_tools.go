@@ -43,7 +43,7 @@ func (r *groupRepository) AuthToolQuote(ctx context.Context, digest string, s *s
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		return nil, rows.Err()
 	}
