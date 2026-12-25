@@ -930,6 +930,103 @@ describe('intelligence controls', () => {
     expect(monitorRequest).toHaveBeenCalledTimes(2)
   })
 
+  const resuming = { ...held, key_id: 7, owner_id: 8 }
+  const unavailable = { ...resuming, revision: resuming.revision + 1, limits_resume_required: false, key_status: 'key_unavailable' }
+  async function denyResume() {
+    await editFirst({ ...settings, plans: [resuming, other] })
+    all('.monitor-form input[type=checkbox]')[1].click()
+    await flush()
+    monitorRequest.mockRejectedValueOnce(new MonitorError(403, 'monitor_key_unavailable'))
+  }
+
+  it('checks a refused resume once and uses the confirmed disabled revision for the next deliberate edit', async () => {
+    await denyResume()
+    monitorRequest.mockResolvedValueOnce({ ...settings, plans: [unavailable, other] })
+    await click('保存配置')
+    expect(monitorRequest.mock.calls).toEqual([
+      ['/settings'], ['/plans/' + plan.id, 'PUT', expect.objectContaining({ enabled: true, revision: resuming.revision })], ['/settings']
+    ])
+    expect(get('.form-error').textContent).toContain('未恢复')
+    expect(get('.form-error').textContent).toContain('主站密钥已不存在')
+    expect(get('.plan-select').textContent).not.toContain('待手动启用')
+    const enable = all('.monitor-form input[type=checkbox]')[1]
+    expect(enable.checked).toBe(false)
+    expect(enable.disabled).toBe(true)
+    expect(button('测糖果').disabled).toBe(true)
+    expect(button('保存配置').disabled).toBe(true)
+    await input('select[aria-label="模型"]', newModel)
+    confirmSave({ ...unavailable, model: newModel, revision: unavailable.revision + 1 })
+    await click('保存配置')
+    expect(monitorRequest.mock.calls[3][2]).toMatchObject({ revision: unavailable.revision, enabled: false, model_only: true })
+  })
+
+  it.each([
+    ['unchanged', resuming], ['stale', { ...unavailable, revision: resuming.revision }],
+    ['different key', { ...unavailable, key_id: 9 }], ['still held', { ...unavailable, limits_resume_required: true }],
+    ['failed read', null],
+  ])('does not infer deletion from a refused resume with %s settings', async (_, row) => {
+    await denyResume()
+    if (row) monitorRequest.mockResolvedValueOnce({ ...settings, plans: [row] })
+    else monitorRequest.mockRejectedValueOnce(new MonitorError(503, 'operation_failed'))
+    await click('保存配置')
+    expect(get('.form-error').textContent).toContain('未恢复')
+    expect(get('.settings-body').textContent).not.toContain('已不存在')
+    expect(all('.monitor-form input[type=checkbox]')[1].checked).toBe(false)
+    expect(monitorRequest.mock.calls.map(([, method]) => method || 'GET')).toEqual(['GET', 'PUT', 'GET'])
+  })
+
+  it('preserves a model edit when an ordinary key rejection is unrelated to resume', async () => {
+    await editFirst({ ...settings, plans: [resuming] })
+    await input('select[aria-label="模型"]', newModel)
+    monitorRequest.mockRejectedValueOnce(new MonitorError(403, 'monitor_key_unavailable'))
+    await click('保存配置')
+    expect(get('select[aria-label="模型"]').value).toBe(newModel)
+    expect(get('.form-error').textContent).toContain('检测密钥不可用')
+    expect(monitorRequest).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not recheck a refused resume when ownership is denied', async () => {
+    await editFirst({ ...settings, plans: [resuming] })
+    all('.monitor-form input[type=checkbox]')[1].click()
+    await flush()
+    monitorRequest.mockRejectedValueOnce(new MonitorError(403, 'plan_owner_required'))
+    await click('保存配置')
+    expect(get('.form-error').textContent).toContain('创建该计划')
+    expect(monitorRequest).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears management data on permission loss during the refused resume readback', async () => {
+    await denyResume()
+    monitorRequest.mockRejectedValueOnce(new MonitorError(403, 'admin_required'))
+    monitorRead.mockResolvedValueOnce({ ...snapshot(false), plans: [other], runs: [] })
+    await click('保存配置')
+    expect(all('.monitor-form, .plan-row, .section-actions button')).toHaveLength(0)
+    expect(get('.inline-notice').textContent).toContain('管理员权限')
+    expect(document.body.textContent).not.toContain('已不存在')
+    expect(monitorRequest.mock.calls.map(([, method]) => method || 'GET')).toEqual(['GET', 'PUT', 'GET'])
+  })
+
+  it.each(['reopen', 'lock'])('ignores a refused resume readback after %s', async mode => {
+    await denyResume()
+    const pending = Promise.withResolvers()
+    monitorRequest.mockReturnValueOnce(pending.promise)
+    await click('保存配置')
+    expect(monitorRequest.mock.calls[2]).toEqual(['/settings'])
+    if (mode === 'reopen') {
+      get('[aria-label="关闭检测设置"]').click()
+      await flush()
+      monitorRequest.mockResolvedValueOnce(settings)
+      await openManager('检测设置')
+      await input('input[aria-label="展示名称"]', '新草稿')
+    } else window.dispatchEvent(new Event('sources:locked'))
+    pending.resolve({ ...settings, plans: [unavailable] })
+    await flush()
+    expect(document.body.textContent).not.toMatch(/已不存在|未恢复/)
+    if (mode === 'reopen') expect(get('input[aria-label="展示名称"]').value).toBe('新草稿')
+    else expect(all('.monitor-form, .plan-row')).toHaveLength(0)
+    expect(monitorRequest.mock.calls.filter(([, method]) => method)).toHaveLength(1)
+  })
+
   it('keeps metadata-only actions separate from an explicit resume while held', async () => {
     const drift = { ...held, quota: 1 }
     await editFirst({ ...settings, plans: [drift] })

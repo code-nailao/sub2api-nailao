@@ -178,9 +178,18 @@ func (s *Server) reconcileIntelligenceLimits(r *http.Request, record intelligenc
 			return result, errLimitsReview
 		}
 	}
-	err = svc.Store.change(func(st *intelligenceState) error {
+	return svc.finishIntelligenceLimitCheck(p, key, missing)
+}
+
+// Main can confirm the original key is gone either during reconciliation or
+// on a later explicit resume. Only that proof releases a held queue without
+// enabling it. The worker will close unsubmitted jobs under its normal rules.
+func (svc *IntelligenceService) finishIntelligenceLimitCheck(p IntelligencePlan, key intelligenceNativeKey, missing bool) (IntelligencePlan, error) {
+	var result IntelligencePlan
+	err := svc.Store.change(func(st *intelligenceState) error {
 		row, ok := st.Plans[p.ID]
-		if !ok || row.Plan.Revision != p.Revision || row.Plan.KeyID != p.KeyID || !row.Plan.LimitsNeedReview {
+		if !ok || row.Plan.Revision != p.Revision || row.Plan.KeyID != p.KeyID || row.Plan.OwnerID != p.OwnerID ||
+			!(row.Plan.LimitsNeedReview || missing && row.Plan.LimitsResumeRequired) {
 			return ErrConflict
 		}
 		row.Plan.Enabled = false

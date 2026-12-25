@@ -245,9 +245,9 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 1. **核对。** 标记仍在时，`settings` 保留原开关，`snapshot` 显示暂停且不预告下一轮，不公开限额和内部原因。手动和定时新任务、排队提交均冻结，已受理的远程任务继续只读轮询。所属管理员使用设置里的最新版本及原样完整表单同步，省略有效期且不带 `model_only`。Portal 只读取主站。旧值、部分目标、凭据不符、回执不完整或读取失败时保持待核对，须查明原操作结果，不能据此再次写入或调高额度。
 2. **单独恢复。** 所有变更项都与目标一致时回填主站实值，保留原型号和其他配置。原本启用或暂停的计划都保存为 `enabled=false`、`limits_resume_required=true`，继续禁止手测和定时提交。需要恢复时，所属管理员核对最新计划，带上对应的 `revision` 与 `previous_model`，只勾选启用再保存。服务端再次核验分组、原 Key、有效性、用量和两项限额。与核对结果不一致时不执行，禁止盲目重试。
-3. **密钥缺失。** 仅当原 Key 详情接口明确返回 HTTP 404、响应 `code` 为 404 且 `reason` 为 `API_KEY_NOT_FOUND`，同步才会将计划停用并标记为 `key_unavailable`。普通 404、无权限、网络异常等仍保持待核对。确认缺失时保留原限额记录、加密凭据、未决变更和任务，不自动创建密钥或删除计划。需要移除时，待现有任务结束后由管理员另行走原有归档删除流程。
+3. **密钥缺失。** 限额核对时，或核对后由所属管理员按当前版本单独尝试恢复时，只有原 Key 详情接口返回 HTTP 404、响应 `code` 为 404 且 `reason` 为 `API_KEY_NOT_FOUND`，才会将计划停用并标记为 `key_unavailable`。恢复时若确认缺失，停用保存成功后返回 403 `monitor_key_unavailable`，表示未恢复。重新读取设置核对最新版本。普通 404、无权限、版本冲突或不确定的响应不会解除原有保护。保留原限额、加密凭据、历史和防重记录，不自动重建密钥或删除计划。未提交的排队任务由调度器按密钥不可用规则结束，已受理任务仍按原任务号查询，结果未知的任务继续保留占位。待在途保护结束后，管理员可按最新版本显式归档删除。
 
-在 Portal 模块执行 `go test -race -count=1 -run 'TestIntelligence(LimitReview|DriftedLimit|RevisionNativeLimitRecovery)' ./internal/portal`，用合成身份、主站回执和临时状态验证暂停投影、限额漂移、迟到或部分写入、重启、缺字段、密钥缺失及明确恢复。
+在 Portal 模块执行 `go test -race -count=1 -run 'TestIntelligence(LimitReview|DriftedLimit|RevisionNativeLimitRecovery|ResumeAfterKeyRemoval|ResumeMissingKeyRequiresProof)' ./internal/portal`，用合成身份、主站回执和临时状态验证暂停投影、限额漂移、迟到或部分写入、重启、缺字段、密钥缺失及明确恢复。
 
 ### 首次升级守护与程序回退
 

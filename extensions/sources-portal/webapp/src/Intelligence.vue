@@ -547,7 +547,28 @@ function editPlan(plan: AdminMonitorPlan) {
 }
 async function saveAndConfirm(current: Current, body: ReturnType<typeof planPayload>, original?: AdminMonitorPlan) {
   const id = original?.id
-  const saved = await monitorRequest<AdminMonitorPlan>('/plans'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body)
+  const saved = await monitorRequest<AdminMonitorPlan>('/plans'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body).catch(async e => {
+    if (!original?.limits_resume_required || !body.enabled || !(e instanceof MonitorError) ||
+        e.status !== 403 || e.code !== 'monitor_key_unavailable' || !current()) throw e
+    // A refused resume can still persist a disabled plan. Only the next
+    // revision of the same plan and key can confirm that the key is gone.
+    form.value.enabled = false
+    const refused = Error('自动检测未恢复。' + e.message)
+    let disabled: AdminMonitorPlan | undefined
+    try {
+      await rereadSettings(current, value => {
+        disabled = value.plans.find(p => p.id === id)
+        if (disabled?.key_status !== 'key_unavailable' || !reconciledLimits(disabled, original)) throw refused
+      })
+    } catch (readError) {
+      if (readError instanceof MonitorError && (readError.status === 401 || readError.code === 'admin_required' ||
+          readError.code === 'model_guard_active')) throw readError
+      throw refused
+    }
+    if (!current() || !disabled) throw refused
+    editPlan(disabled)
+    throw Error('自动检测未恢复。主站密钥已不存在，计划已停用，保留原限额记录。')
+  })
   if (!current()) return
   if (original?.limits_need_review && !reconciledLimits(saved, original)) throw new MonitorError(409, 'key_limits_need_review')
   if (saved.model !== body.model) throw Error('保存返回的型号与选择不一致，请刷新页面核对，暂勿发起检测。')

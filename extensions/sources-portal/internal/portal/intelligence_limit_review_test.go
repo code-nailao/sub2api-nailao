@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func limitReviewBody(t *testing.T, p IntelligencePlan) string {
@@ -421,4 +422,175 @@ func TestIntelligenceLimitReviewIncompleteNativeData(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestIntelligenceResumeAfterKeyRemoval(t *testing.T) {
+	for _, phase := range []string{"empty", "queued", "running", "unknown"} {
+		t.Run(phase, func(t *testing.T) {
+			s, n := intelligenceAPIFixture(t)
+			p := createLegacyPlan(t, s, true)
+			svc := s.Intelligence
+			now := time.Now().UTC()
+			svc.now = func() time.Time { return now }
+			var id string
+			if phase != "empty" {
+				id = enqueueIntelligence(t, svc, p, "candy").ID
+				if phase != "queued" {
+					if err := svc.Store.change(func(st *intelligenceState) error {
+						row := st.Runs[id]
+						row.Run.Status = phase
+						row.Deadline = now.Add(time.Minute)
+						if phase == "running" {
+							row.RemoteID = "synthetic-accepted"
+						}
+						st.Runs[id] = row
+						return nil
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			held := loseLimitReceipt(t, s, p)
+			path := planPathFixture + "/" + p.ID
+			res := request(s, "PUT", path, limitReviewBody(t, held), "fixture-admin", s.PublicOrigin)
+			var checked IntelligencePlan
+			if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &checked) != nil || checked.Enabled || !checked.LimitsResumeRequired {
+				t.Fatal("expected verified, paused plan")
+			}
+			before := svc.Store.snapshot()
+			checked.Enabled = true
+			body := limitReviewBody(t, checked)
+			transport := s.AuthClient.Transport
+			reads := 0
+			s.AuthClient.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+				if req.Method != "GET" {
+					t.Fatalf("unexpected Main write %s", req.Method)
+				}
+				if mainKeyPath.MatchString(req.URL.Path) {
+					reads++
+					return reply(404, `{"code":404,"reason":"API_KEY_NOT_FOUND"}`), nil
+				}
+				return transport.RoundTrip(req)
+			})
+			got := request(s, "PUT", path, body, "fixture-admin", s.PublicOrigin)
+			if got.Code != 403 || !strings.Contains(got.Body.String(), "monitor_key_unavailable") {
+				t.Fatalf("expected explicit resume failure, got %d", got.Code)
+			}
+			want := cloneIntelligenceState(before)
+			row := want.Plans[p.ID]
+			row.Plan.LimitsResumeRequired = false
+			row.Plan.KeyStatus = "key_unavailable"
+			row.Plan.Revision++
+			row.Plan.UpdatedAt = now
+			want.Plans[p.ID] = row
+			want.Revision++
+			if !reflect.DeepEqual(want, svc.Store.snapshot()) {
+				t.Fatal("unexpected change to credentials, schedule, history or request index")
+			}
+			if replay := request(s, "PUT", path, body, "fixture-admin", s.PublicOrigin); replay.Code != 409 || reads != 1 || !reflect.DeepEqual(want, svc.Store.snapshot()) {
+				t.Fatal("stale resume was reapplied")
+			}
+			store, err := OpenIntelligenceStore(s.Service.Store)
+			if err != nil || !reflect.DeepEqual(want, store.snapshot()) {
+				t.Fatal("missing state did not survive reopen", err)
+			}
+			svc.Store = store
+			fake := &intelligenceFake{}
+			svc.provider = fake
+			svc.tick()
+			svc.tick()
+			after := store.snapshot()
+			if !reflect.DeepEqual(before.Requests, after.Requests) || fake.submits != 0 || n.creates != 1 || n.updates != 1 {
+				t.Fatal("recovery replayed an intent or changed a key")
+			}
+			if phase == "queued" {
+				run := after.Runs[id].Run
+				if run.Status != "failed" || run.ErrorCode != "test_paused" {
+					t.Fatal("unsubmitted queue still blocks archive")
+				}
+			}
+			if phase == "running" && (fake.polls != 1 || after.Runs[id].RemoteID != "synthetic-accepted" || after.Runs[id].Run.Status != "running") {
+				t.Fatal("accepted work did not continue by lookup only")
+			}
+			if phase == "unknown" && !reflect.DeepEqual(before.Runs[id], after.Runs[id]) {
+				t.Fatal("unknown task changed")
+			}
+			del := fmt.Sprintf(`{"revision":%d}`, row.Plan.Revision)
+			r := request(s, "DELETE", path, del, "fixture-admin", s.PublicOrigin)
+			if phase == "running" || phase == "unknown" {
+				if r.Code != 409 || !strings.Contains(r.Body.String(), "test_in_progress") {
+					t.Fatal("unresolved work no longer protected")
+				}
+			} else if r.Code != 200 || !strings.Contains(r.Body.String(), "archive_id") {
+				t.Fatal("explicit archive blocked", r.Code)
+			}
+			if !reflect.DeepEqual(after.Runs, store.snapshot().Runs) || !reflect.DeepEqual(before.Requests, store.snapshot().Requests) {
+				t.Fatal("archive lost evidence")
+			}
+			t.Logf("resume=%d archive=%d detector POST=%d GET=%d Main writes after review=0", got.Code, r.Code, fake.submits, fake.polls)
+		})
+	}
+}
+
+func TestIntelligenceResumeMissingKeyRequiresProof(t *testing.T) {
+	s, _ := intelligenceAPIFixture(t)
+	p := createLegacyPlan(t, s, true)
+	held := loseLimitReceipt(t, s, p)
+	path := planPathFixture + "/" + p.ID
+	res := request(s, "PUT", path, limitReviewBody(t, held), "fixture-admin", s.PublicOrigin)
+	var checked IntelligencePlan
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &checked) != nil || !checked.LimitsResumeRequired {
+		t.Fatal("review failed")
+	}
+	checked.Enabled = true
+	body := limitReviewBody(t, checked)
+	before := s.Intelligence.Store.snapshot()
+	const missing = `{"code":404,"reason":"API_KEY_NOT_FOUND"}`
+	transport := s.AuthClient.Transport
+	status, raw, reads := 404, missing, 0
+	s.AuthClient.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "GET" {
+			t.Fatal("unexpected Main write")
+		}
+		if req.Header.Get("Authorization") == "Bearer fixture-other" {
+			return reply(200, `{"code":0,"data":{"id":99,"role":"admin","status":"active"}}`), nil
+		}
+		if mainKeyPath.MatchString(req.URL.Path) {
+			reads++
+			if status == 0 {
+				return nil, ErrTransport
+			}
+			return reply(status, raw), nil
+		}
+		return transport.RoundTrip(req)
+	})
+	reject := func(token, payload string, want int) {
+		t.Helper()
+		got := request(s, "PUT", path, payload, token, s.PublicOrigin)
+		if got.Code != want || !reflect.DeepEqual(before, s.Intelligence.Store.snapshot()) {
+			t.Fatalf("expected rejection %d without mutation, got %d", want, got.Code)
+		}
+	}
+	reject("fixture-user", body, 403)
+	reject("fixture-other", body, 403)
+	reject("fixture-admin", limitReviewBody(t, held), 409)
+	checked.Enabled = false
+	reject("fixture-admin", limitReviewBody(t, checked), 409)
+	if reads != 0 {
+		t.Fatal("read a key before authorizing a current owner resume")
+	}
+	for _, tc := range []struct {
+		code    int
+		payload string
+		want    int
+	}{
+		{404, "", 404}, {404, `{"code":404,"message":"API key not found"}`, 404},
+		{404, `{"code":500,"reason":"API_KEY_NOT_FOUND"}`, 404}, {403, missing, 403}, {409, missing, 409}, {503, missing, 503}, {0, "", 503},
+	} {
+		status, raw = tc.code, tc.payload
+		reject("fixture-admin", body, tc.want)
+	}
+	status, raw = 404, missing
+	s.Intelligence.Store.writer = func(string, any) error { return ErrPersistenceUncertain }
+	reject("fixture-admin", body, 503)
 }

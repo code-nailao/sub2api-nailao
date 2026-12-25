@@ -223,6 +223,13 @@ func (s *Server) saveIntelligencePlan(r *http.Request, id string, in intelligenc
 		return zero, ErrCredential
 	}
 	key, err := s.intelligenceKey(r, record, in, modelOnly)
+	if err == errNativeKeyMissing && record.Plan.LimitsResumeRequired && in.Enabled {
+		if _, saveErr := s.Intelligence.finishIntelligenceLimitCheck(record.Plan, key, true); saveErr != nil {
+			return zero, saveErr
+		}
+		// The disabled state was saved, but the requested resume failed.
+		return zero, ErrCredential
+	}
 	if err != nil {
 		return zero, err
 	}
@@ -369,7 +376,7 @@ func (s *Server) intelligenceKey(r *http.Request, record intelligencePlanRecord,
 		}
 		return key, nil
 	}
-	if modelOnly {
+	if modelOnly || record.Plan.LimitsResumeRequired {
 		return key, ErrCredential
 	}
 	name := "智商测试 · " + record.Operation
