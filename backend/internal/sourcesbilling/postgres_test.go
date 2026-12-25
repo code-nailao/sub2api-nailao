@@ -50,7 +50,7 @@ func postgres(t *testing.T) *sql.DB {
 	for _, name := range []string{"001_init.sql", "003_subscription.sql", "004_add_redeem_code_notes.sql", "005_schema_parity.sql",
 		"033_add_promo_codes.sql", "092_payment_orders.sql", "093_payment_audit_logs.sql", "131_affiliate_rebate_hardening.sql",
 		"241_add_payment_order_bonus_amount.sql", "281_sources_invoices.sql", "282_sources_invoice_credits.sql", "283_sources_admin_deposits.sql",
-		"289_sources_invoice_fees.sql", "301_sources_teams.sql"} {
+		"289_sources_invoice_fees.sql"} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		execSQL(t, db, string(raw))
@@ -272,17 +272,4 @@ func TestDailyBalanceUsagePostgres(t *testing.T) {
 	require.Contains(t, usagePlan, "idx_usage_logs_user_created")
 	require.NotContains(t, usagePlan, "Seq Scan on usage_logs")
 	require.NotContains(t, plan("income"), " on usage_logs")
-}
-
-func TestTeamMovementsInPersonalHistory(t *testing.T) {
-	db := postgres(t)
-	execSQL(t, db, `INSERT INTO users(email,password_hash) VALUES ('fixture-a',''),('fixture-b','');
- INSERT INTO sources_teams(name,owner_user_id,wallet_user_id,max_members,max_api_keys) VALUES ('hidden',1,2,5,5);
- INSERT INTO sources_team_ledger(team_id,actor_user_id,action,amount,team_balance_after,ref_id,note,created_at)
- VALUES(1,1,'deposit',2,2,'hidden-a','hidden','2024-01-01'),(1,1,'withdraw',-1,1,'hidden-b','hidden','2024-01-02');`)
-	require.Equal(t, summary{"1", "2", "-1"}, get(t, db, 1, "").Summary)
-	require.Equal(t, "-2", get(t, db, 1, "&type=team_deposit").Items[0].Amount)
-	require.Equal(t, "1", get(t, db, 1, "&type=team_withdraw").Items[0].Amount)
-	require.Zero(t, get(t, db, 2, "").Total)
-	require.Zero(t, get(t, db, 1, "&type=payment").Total)
 }

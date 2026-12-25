@@ -2,7 +2,7 @@ export default {
   // Error Passthrough Rules
   errorPassthrough: {
     title: 'Error Passthrough Rules',
-    description: 'Configure responses for upstream errors and Composite account selection failures',
+    description: 'Configure how upstream errors are returned to clients',
     createRule: 'Create Rule',
     editRule: 'Edit Rule',
     deleteRule: 'Delete Rule',
@@ -48,7 +48,7 @@ export default {
       errorCodesHint: 'Separate multiple codes with commas',
       keywords: 'Keywords',
       keywordsPlaceholder: 'One keyword per line\ncontext limit\nmodel not supported',
-      keywordsHint: 'One keyword per line, case-insensitive. Use composite_no_available_accounts to limit this rule to 503 responses when a Composite group has no selectable account.',
+      keywordsHint: 'One keyword per line, case-insensitive',
       matchMode: 'Match Mode',
       platforms: 'Platforms',
       platformsHint: 'Leave empty to apply to all platforms',

@@ -153,3 +153,85 @@ func TestObserveOpenAIAccountReadFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestProbeQueuedMarker(t *testing.T) {
+	created := probeSSE(`{"type":"response.created","sequence_number":0,"response":{"id":"","object":"response","created_at":1,"model":"text","status":"queued","output":[]}}`)
+	queued := strings.NewReplacer("response.created", "response.queued", "number\":0", "number\":1").Replace(created)
+	marker := probeSSE(`{"type":"response.audio.delta","sequence_number":2,"delta":"AAAAAAAAAAAAAAAA"}`)
+	stop := probeSSE(`{"type":"response.audio.done","sequence_number":3}`)
+	start := probeSSE(`{"type":"response.created","sequence_number":0,"safety_buffering":true,"response":{"id":"r","status":"in_progress","text":{"format":{"type":"text"}},"tools":[],"output":[]}}`)
+	delta := probeSSE(`{"type":"response.output_text.delta","delta":"42"}`)
+	done := probeSSE(`{"type":"response.output_text.done","text":"42"}`)
+	final := probeSSE(`{"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"reasoning"},{"type":"message","status":"completed","phase":"final_answer","role":"assistant","content":[{"type":"output_text","text":"42"}]}]}}`)
+	prefix := created + queued + marker
+	full := prefix + start + delta + done + final
+	repeat := created + queued + probeSSE(`{"type":"response.audio.done","sequence_number":2}`)
+	lifecycle := prefix + start +
+		probeSSE(`{"type":"response.in_progress","sequence_number":1,"response":{"id":"r","status":"in_progress","output":[]}}`) +
+		probeSSE(`{"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"reasoning","id":"a"}}`) +
+		probeSSE(`{"type":"response.output_item.done","sequence_number":3,"output_index":0,"item":{"type":"reasoning","id":"a"}}`) +
+		probeSSE(`{"type":"response.output_item.added","sequence_number":4,"output_index":1,"item":{"type":"message","role":"assistant","phase":"final_answer","status":"in_progress","id":"b","content":[]}}`) +
+		probeSSE(`{"type":"response.content_part.added","sequence_number":5,"output_index":1,"content_index":0,"item_id":"b","part":{"type":"output_text","text":""}}`) +
+		probeSSE(`{"type":"response.output_text.delta","sequence_number":6,"output_index":1,"content_index":0,"item_id":"b","delta":"42"}`) +
+		probeSSE(`{"type":"response.metadata","sequence_number":7,"response_id":"r","metadata":{}}`) +
+		probeSSE(`{"type":"response.output_text.done","sequence_number":8,"output_index":1,"content_index":0,"item_id":"b","text":"42"}`) +
+		probeSSE(`{"type":"response.content_part.done","sequence_number":9,"output_index":1,"content_index":0,"item_id":"b","part":{"type":"output_text","text":"42"}}`) +
+		probeSSE(`{"type":"response.output_item.done","sequence_number":10,"output_index":1,"item":{"type":"message","id":"b","role":"assistant","phase":"final_answer","status":"completed","content":[{"type":"output_text","text":"42"}]}}`) + final
+
+	for _, tc := range []struct{ name, wire, status string }{
+		{"lifecycle", lifecycle, "passed"},
+		{"done before second queue", repeat + lifecycle, "passed"},
+		{"done without silence", repeat + start + delta + done + final, "passed"},
+		{"late audio after queue", prefix + start + delta + marker + final, "error"},
+		{"audio after start", prefix + start + strings.Replace(marker, "AAAA", "AQAA", 1) + final, "error"},
+		{"done extra field", strings.Replace(repeat, `"sequence_number":2`, `"sequence_number":2,"x":null`, 1) + full, "error"},
+		{"previous id", start + full, "error"},
+		{"queued id", strings.Replace(full, `"id":""`, `"id":"x"`, 1), "error"},
+		{"queued content", strings.Replace(full, `"output":[]`, `"output":[],"text":"42"`, 1), "error"},
+		{"missing queued", created + marker + start + final, "error"},
+		{"bad sequence", strings.Replace(full, `"sequence_number":2`, `"sequence_number":4`, 1), "error"},
+		{"bad reset", prefix + strings.Replace(start, "number\":0", "number\":3", 1) + final, "error"},
+		{"short silence", strings.Replace(full, "AAAAAAAA", "AAAA", 1), "error"},
+		{"done payload", prefix + strings.Replace(stop, `"sequence_number"`, `"payload":null,"sequence_number"`, 1) + start + final, "error"},
+		{"late stop", prefix + start + delta + stop + final, "error"},
+		{"no terminal id", prefix + start + delta + strings.Replace(final, `"id":"r",`, "", 1), "error"},
+		{"summary alone", prefix + start + delta + done + probeSSE(`{"type":"response.completed","response":{"id":"r","status":"completed","output_text":"42"}}`), "error"},
+		{"empty snapshot", prefix + start + delta + done + probeSSE(`{"type":"response.completed","response":{"id":"r","status":"completed","output":[]}}`), "error"},
+		{"metadata conflict", prefix + start + probeSSE(`{"type":"response.metadata","response_id":"x"}`) + final, "error"},
+		{"unknown", prefix + probeSSE(`{"type":"other"}`) + start + final, "error"},
+		{"full", full, "passed"},
+		{"terminal only", prefix + start + final, "passed"},
+		{"repeat", prefix + stop + full, "passed"},
+		{"incorrect", strings.ReplaceAll(full, "42", "43"), "incorrect"},
+		{"missing terminal", prefix + start + delta + done, "unknown"},
+		{"delta only", prefix + start + delta + probeResponseEnd, "error"},
+		{"missing start", prefix + final, "error"},
+		{"id switch", prefix + start + strings.Replace(final, `"r"`, `"s"`, 1), "error"},
+		{"wrong delta", prefix + start + strings.Replace(delta, "42", "43", 1) + final, "error"},
+		{"wrong done", prefix + start + delta + strings.Replace(done, "42", "43", 1) + final, "error"},
+		{"audio", strings.Replace(full, "AAAA", "AQAA", 1), "error"},
+		{"extra", strings.Replace(full, `"delta":`, `"x":null,"delta":`, 1), "error"},
+		{"duplicate", strings.Replace(full, `"delta":`, `"delta":"AAAAAAAAAAAAAAAA","delta":`, 1), "error"},
+		{"late", start + delta + marker + final, "error"},
+		{"failure", prefix + start + probeSSE(`{"type":"response.failed"}`) + final, "error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, a, up := newProbeScript("responses", tc.wire)
+			obs := s.ObserveOpenAIAccount(t.Context(), a, "text", "synthetic prompt")
+			r := &ProbeRun{Question: ProbeQuestion{Answer: "42"}}
+			gradeProbe(r, obs)
+			require.Equal(t, tc.status, r.Status, r.ErrorCode)
+			require.Equal(t, 1, up.count)
+		})
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s := probeTextStream{started: time.Now()}
+		for _, frame := range []string{created, queued, marker, start, delta, done, final} {
+			time.Sleep(time.Second)
+			_, code := s.consume(openAICompatSSEFrame{Data: strings.TrimPrefix(frame, "data: ")})
+			require.Empty(t, code)
+		}
+		require.NotNil(t, s.first)
+		require.Equal(t, int64(5000), *s.first)
+	})
+}

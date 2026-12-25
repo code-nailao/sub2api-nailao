@@ -33,7 +33,7 @@ interface AuthSnapshot {
 
 let inFlightRefresh: Promise<RefreshTokenResponse> | null = null
 
-export function getStoredUserID(): number | null {
+function getStoredUserID(): number | null {
   const rawUser = localStorage.getItem(AUTH_USER_KEY)
   if (!rawUser) {
     return null

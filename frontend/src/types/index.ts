@@ -518,7 +518,6 @@ export interface ApiError {
 export interface PaginatedResponse<T> {
   items: T[]
   total: number
-  total_is_lower_bound?: boolean
   page: number
   page_size: number
   pages: number
@@ -2412,8 +2411,6 @@ export interface UserErrorListParams {
 }
 
 export interface UsageQueryParams {
-  request_id?: string
-  request_prefix?: string
   page?: number
   page_size?: number
   api_key_id?: number

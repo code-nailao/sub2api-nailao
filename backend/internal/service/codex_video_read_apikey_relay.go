@@ -364,7 +364,6 @@ func (s *OpenAIGatewayService) uploadOpenAIAPIKeyVideoFile(
 	if !isValidUpstreamVideoFileID(upstreamFileID) {
 		return "", s.writeOpenAIVideoPostUploadFailure(c, openaivideo.NewPostUploadStatusError(http.StatusBadGateway))
 	}
-	completePersonalStep(ctx)
 	return upstreamFileID, nil
 }
 
@@ -397,7 +396,7 @@ func (s *OpenAIGatewayService) deleteOpenAIAPIKeyVideoFile(
 	if err := s.applyOpenAIAPIKeyVideoFileHeaders(deleteCtx, req, account, token, ""); err != nil {
 		return
 	}
-	resp, err := s.doOpenAIVideoDirectHTTP(videoControlRequest(req), proxyURL, account, false)
+	resp, err := s.doOpenAIVideoDirectHTTP(req, proxyURL, account, false)
 	if err != nil {
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()

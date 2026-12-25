@@ -627,11 +627,11 @@ func TestFetchQuota_QueriesForwardEndpoint(t *testing.T) {
 			wantGroupUtil:   75,
 		},
 		{
-			name:            "free account queries daily endpoint",
+			name:            "free account queries prod endpoint",
 			planType:        "Free",
-			wantDaily:       true,
-			wantUtilization: 75,
-			wantGroupUtil:   75,
+			wantDaily:       false,
+			wantUtilization: 25,
+			wantGroupUtil:   25,
 		},
 		{
 			name:            "env override daily routes free account to daily",

@@ -49,7 +49,7 @@ export interface SettingsPanel {
 }
 
 export function createSettingsPage() {
-  const { t, localText } = useSettingsText();
+  const { t } = useI18n();
   const appStore = useAppStore();
   const adminSettingsStore = useAdminSettingsStore();
   const settingsStepUp = useStepUp();
@@ -59,7 +59,6 @@ export function createSettingsPage() {
   const shared = reactive({ api_base_url: "", email_verify_enabled: false });
   const loading = ref(true);
   const savingTab = ref("");
-  const refreshRequired = ref(false);
   const groups = shallowRef<AdminGroup[]>([]);
   const groupsFailed = ref(false);
   const groupsLoading = ref(false);
@@ -97,16 +96,7 @@ export function createSettingsPage() {
   }
 
   async function updateSettings(request: UpdateSettingsRequest) {
-    let updated = await settingsStepUp.run(() => adminAPI.settings.updateSettings(request));
-    if ("settings_committed" in updated && updated.settings_committed === true) {
-      // The PUT committed. Only read back the current settings, never replay the write.
-      try {
-        updated = await adminAPI.settings.getSettings();
-      } catch (error) {
-        refreshRequired.value = true;
-        throw error;
-      }
-    }
+    const updated = await settingsStepUp.run(() => adminAPI.settings.updateSettings(request));
     const previous = snapshot.value;
     if (!previous) return;
 
@@ -124,23 +114,18 @@ export function createSettingsPage() {
   }
 
   async function savePanel(tab: string, panel: SettingsPanel) {
-    if (refreshRequired.value || savingTab.value || !snapshot.value || !panel?.save) return;
+    if (savingTab.value || !snapshot.value || !panel?.save) return;
     savingTab.value = tab;
     const before = snapshot.value;
     try {
       if (await panel.save()) appStore.showSuccess(t("admin.settings.settingsSaved"));
     } catch (error) {
-      if (refreshRequired.value || isStepUpCancelled(error)) return;
+      if (isStepUpCancelled(error)) return;
       if (isStepUpBlocked(error)) {
         appStore.showError(stepUpBlockReason(error) === "STEP_UP_ADMIN_API_KEY_FORBIDDEN"
           ? t("stepUp.adminApiKeyForbidden") : t("stepUp.notEnabled"));
       } else if ((error as { reason?: string })?.reason === "STEP_UP_ENABLE_REQUIRES_TOTP") {
         appStore.showError(t("admin.settings.security.stepUpEnableRequiresTotp"));
-      } else if ((error as { reason?: string })?.reason === "OIDC_SETTINGS_CHANGED") {
-        appStore.showError(localText(
-          "OIDC 登录已关闭，本次修改未保存。请确认当前设置后重试。",
-          "OIDC sign-in is disabled. No changes were saved. Check the current settings before retrying.",
-        ));
       } else {
         appStore.showError(extractApiErrorMessage(error, t("admin.settings.failedToSave")));
       }
@@ -160,7 +145,7 @@ export function createSettingsPage() {
   }
 
   const page = {
-    snapshot, shared, settingsStepUp, loading, savingTab, refreshRequired, loadSettings, savePanel, updateSettings,
+    snapshot, shared, settingsStepUp, loading, savingTab, loadSettings, savePanel, updateSettings,
     groups, groupsFailed, groupsLoading, loadGroups,
   };
   provide(pageKey, page);

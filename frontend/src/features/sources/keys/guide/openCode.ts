@@ -82,8 +82,6 @@ function adaptiveClaude(name: string, effort = 'high') {
 const anthropicModels = {
   'claude-fable-5-2': adaptiveClaude('Claude Fable 5.2'),
   'claude-mythos-5-2': adaptiveClaude('Claude Mythos 5.2'),
-  'claude-opus-5-6': adaptiveClaude('Claude Opus 5.6', 'medium'),
-  'claude-sonnet-5-6': adaptiveClaude('Claude Sonnet 5.6', 'medium'),
   'claude-opus-5-5': adaptiveClaude('Claude Opus 5.5', 'medium'),
   'claude-sonnet-5-5': adaptiveClaude('Claude Sonnet 5.5')
 }

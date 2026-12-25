@@ -206,21 +206,6 @@ describe('admin UsageView route filters', () => {
     vi.useRealTimers()
   })
 
-  it('marks the fast list total as a lower bound and clears it on the last page', async () => {
-    list.mockResolvedValueOnce({ items: [], total: 21, pages: 2, total_is_lower_bound: true })
-      .mockResolvedValueOnce({ items: [], total: 37, pages: 2 })
-    const wrapper = mountRouteFilteredUsageView()
-    await flushPromises()
-    const pagination = wrapper.getComponent({ name: 'Pagination' })
-    expect(pagination.props('totalIsLowerBound')).toBe(true)
-    expect(list).toHaveBeenCalledWith(expect.objectContaining({ exact_total: false }), expect.anything())
-
-    pagination.vm.$emit('update:page', 2)
-    await flushPromises()
-    expect(pagination.props('total')).toBe(37)
-    expect(pagination.props('totalIsLowerBound')).toBe(false)
-  })
-
   it('shows the routed user while applying user_id to usage requests', async () => {
     routeQuery.user_id = '42'
     getById.mockResolvedValue({ id: 42, email: 'route-user@test.com' })
@@ -1069,30 +1054,6 @@ describe('admin UsageView Excel export', () => {
 
 	afterEach(() => {
 		vi.useRealTimers()
-	})
-
-	it('exports every exact match when fast pagination reports only one extra row', async () => {
-		const previous = currentRoute
-		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'msg_fixture', user_id: '7' }, hash: '' })
-		const wrapper = mountRouteFilteredUsageView()
-		try {
-			await flushPromises()
-			const full = Array.from({ length: 100 }, () => ({ request_id: 'msg_fixture', model: 'demo' }))
-			exportList.mockResolvedValueOnce({ items: full, total: 101 })
-				.mockResolvedValueOnce({ items: full, total: 201 })
-				.mockResolvedValueOnce({ items: full.slice(0, 1), total: 201 })
-			await (wrapper.vm as any).exportToExcel()
-			expect(exportList.mock.calls.map(([params]) => params.page)).toEqual([1, 2, 3])
-			for (const [params] of exportList.mock.calls) {
-				expect(params.request_lookup).toBe('msg_fixture')
-				expect(params).not.toHaveProperty('user_id')
-				expect(params).not.toHaveProperty('start_date')
-			}
-			expect(saveAs).toHaveBeenCalledWith(expect.any(Blob), 'usage_lookup.xlsx')
-		} finally {
-			wrapper.unmount()
-			currentRoute = previous
-		}
 	})
 
 	it('exports requested, sent, response, and mismatch as separate admin columns', async () => {

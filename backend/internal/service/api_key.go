@@ -28,7 +28,6 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 }
 
 type APIKey struct {
-	team                  *teamRequest
 	RequestSpeedTier      *string
 	DeepSeekToolMode      string
 	AnthropicCacheTTLMode string

@@ -12,20 +12,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (h *SettingHandler) auditSettingsUpdate(c *gin.Context, before *service.SystemSettings, after *service.SystemSettings, beforeAuthSourceDefaults *service.AuthSourceDefaultSettings, afterAuthSourceDefaults *service.AuthSourceDefaultSettings, req UpdateSettingsRequest, omitted service.OmittedSettingKeys) {
+func (h *SettingHandler) auditSettingsUpdate(c *gin.Context, before *service.SystemSettings, after *service.SystemSettings, beforeAuthSourceDefaults *service.AuthSourceDefaultSettings, afterAuthSourceDefaults *service.AuthSourceDefaultSettings, req UpdateSettingsRequest) {
 	if before == nil || after == nil {
 		return
 	}
 
 	changed := diffSettings(before, after, beforeAuthSourceDefaults, afterAuthSourceDefaults, req)
-	changed = slices.DeleteFunc(changed, func(field string) bool {
-		_, skipped := omitted[allSettingKeysByJSONName[field]]
-		return skipped
-	})
-	auditChangedSettings(c, changed)
-}
-
-func auditChangedSettings(c *gin.Context, changed []string) {
 	if len(changed) == 0 {
 		return
 	}
@@ -588,9 +580,6 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.ChannelMonitorEnabled != after.ChannelMonitorEnabled {
 		changed = append(changed, "channel_monitor_enabled")
-	}
-	if before.AllowUserViewErrorRequests != after.AllowUserViewErrorRequests {
-		changed = append(changed, service.SettingKeyAllowUserViewErrorRequests)
 	}
 	if before.ChannelMonitorDegradedThresholdSeconds != after.ChannelMonitorDegradedThresholdSeconds {
 		changed = append(changed, "channel_monitor_degraded_threshold_seconds")

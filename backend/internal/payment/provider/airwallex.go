@@ -279,9 +279,6 @@ func (a *Airwallex) Refund(ctx context.Context, req payment.RefundRequest) (*pay
 		Amount:          newAirwallexRequestAmount(amount),
 		Reason:          strings.TrimSpace(req.Reason),
 	}
-	if req.AttemptID != "" {
-		payload.RequestID = req.AttemptID
-	}
 	if payload.Reason == "" {
 		payload.Reason = "refund"
 	}
@@ -292,10 +289,6 @@ func (a *Airwallex) Refund(ctx context.Context, req payment.RefundRequest) (*pay
 	}
 	if strings.TrimSpace(resp.ID) == "" {
 		return nil, fmt.Errorf("airwallex refund: missing refund id")
-	}
-	if req.AttemptID != "" && (resp.RequestID != req.AttemptID || resp.PaymentIntentID != intentID || !resp.Amount.Equal(amount) ||
-		req.Currency != a.currency() || !strings.EqualFold(resp.Currency, req.Currency)) {
-		return nil, fmt.Errorf("unverified refund acknowledgement")
 	}
 	refundResp := &payment.RefundResponse{
 		RefundID: resp.ID,
@@ -320,11 +313,8 @@ func (a *Airwallex) QueryRefund(ctx context.Context, req payment.RefundQueryRequ
 	if err := a.doJSON(ctx, http.MethodGet, "/pa/refunds/"+url.PathEscape(refundID), token, nil, &resp); err != nil {
 		return nil, fmt.Errorf("airwallex query refund: %w", err)
 	}
-	amount, parseErr := decimal.NewFromString(req.Amount)
-	if parseErr != nil || !amount.IsPositive() || !resp.Amount.Equal(amount) || resp.ID != refundID ||
-		req.TradeNo == "" || resp.PaymentIntentID != req.TradeNo || req.Currency != a.currency() || !strings.EqualFold(resp.Currency, req.Currency) ||
-		req.AttemptID != "" && resp.RequestID != req.AttemptID {
-		return &payment.RefundResponse{Status: payment.ProviderStatusPending}, nil
+	if strings.TrimSpace(resp.ID) == "" {
+		resp.ID = refundID
 	}
 	return &payment.RefundResponse{RefundID: resp.ID, Status: airwallexRefundProviderStatus(resp.Status)}, nil
 }
