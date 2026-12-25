@@ -6,15 +6,15 @@
   <title>无限画布 · Sources</title>
   <script src="/ops-assets/studio-appearance.js"></script>
   <link rel="stylesheet" href="/ops-assets/studio.css">
+  <link rel="stylesheet" href="/ops-assets/creation-guide.css">
 </head>
 <body data-surface="canvas" data-state="loading" data-shell-mode="embedded" aria-busy="true">
-  <header id="canvas-controls" aria-label="画布连接" hidden>
+  <nav id="canvas-controls" aria-label="连接恢复" hidden>
     <a id="canvas-home" href="/" target="_top" hidden>返回主站</a>
-    <strong id="canvas-title" hidden>无限画布</strong>
-    <label class="canvas-group">生图分组 <select id="groups" aria-label="生图分组"></select></label>
     <details id="canvas-connection-menu">
       <summary>连接与授权</summary>
       <div class="canvas-connection-actions">
+        <label>恢复已有连接 <select id="groups" aria-label="生图分组"></select></label>
         <button id="canvas-custom" type="button" hidden>自定义连接</button>
         <button id="canvas-manage" type="button" hidden>分组设置</button>
         <a id="keys" href="/keys" target="_top">管理授权</a>
@@ -22,7 +22,7 @@
       </div>
     </details>
     <a id="canvas-open" target="_blank" rel="noopener noreferrer" hidden>独立打开</a>
-  </header>
+  </nav>
   <section id="canvas-status" aria-labelledby="canvas-status-title">
     <span class="canvas-loading-mark" aria-hidden="true"></span>
     <h1 id="canvas-status-title">正在打开无限画布</h1>

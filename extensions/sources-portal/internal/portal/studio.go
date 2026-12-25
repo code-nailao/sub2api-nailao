@@ -20,6 +20,7 @@ type StudioGroup struct {
 	IsExclusive bool   `json:"is_exclusive"`
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
+	Description string `json:"description"`
 	Platform    string `json:"platform"`
 	Status      string `json:"status"`
 	AllowImages bool   `json:"allow_image_generation"`
@@ -85,14 +86,28 @@ func studioMediaEngineSelector(legacyName string) (string, error) {
 }
 
 type studioKey struct {
-	ID        int64      `json:"id"`
-	UserID    int64      `json:"user_id"`
-	GroupID   int64      `json:"group_id"`
-	Key       string     `json:"key"`
-	Name      string     `json:"name"`
-	Status    string     `json:"status"`
-	ExpiresAt *time.Time `json:"expires_at"`
-	Group     *struct {
+	ID          int64      `json:"id"`
+	UserID      int64      `json:"user_id"`
+	GroupID     int64      `json:"group_id"`
+	GroupIDs    []int64    `json:"group_ids"`
+	RouteMode   string     `json:"route_mode"`
+	TeamID      int64      `json:"team_id"`
+	Key         string     `json:"key"`
+	Name        string     `json:"name"`
+	Status      string     `json:"status"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	IPWhitelist []string   `json:"ip_whitelist"`
+	IPBlacklist []string   `json:"ip_blacklist"`
+	Quota       float64    `json:"quota"`
+	QuotaUsed   float64    `json:"quota_used"`
+	RateLimit5h float64    `json:"rate_limit_5h"`
+	RateLimit1d float64    `json:"rate_limit_1d"`
+	RateLimit7d float64    `json:"rate_limit_7d"`
+	Usage5h     float64    `json:"usage_5h"`
+	Usage1d     float64    `json:"usage_1d"`
+	Usage7d     float64    `json:"usage_7d"`
+	Group       *struct {
 		Name     string `json:"name"`
 		Platform string `json:"platform"`
 	} `json:"group"`
@@ -159,12 +174,15 @@ func OpenStudio(dir, origin string, capabilities []StudioCapability, mediaEngine
 	return s, nil
 }
 func (s *Server) studioGroups(r *http.Request) ([]StudioGroup, error) {
+	return s.studioAvailableGroups(r, s.Studio.capabilities())
+}
+
+func (s *Server) studioAvailableGroups(r *http.Request, capabilities []StudioCapability) ([]StudioGroup, error) {
 	var groups []StudioGroup
 	if e := s.mainAPI(r, "GET", "/api/v1/groups/available", nil, "", &groups); e != nil {
 		return nil, e
 	}
 	out := []StudioGroup{}
-	capabilities := s.Studio.capabilities()
 	for _, g := range groups {
 		for _, c := range capabilities {
 			if g.ID == c.GroupID && g.Status == "active" && g.AllowImages && ((c.Engine == "sub2api" && (g.Platform == "openai" || g.Platform == "grok" || g.Platform == "gemini")) || (c.Engine == s.Studio.mediaEngine && (g.Platform == "openai" || g.Platform == "gemini"))) {
@@ -175,64 +193,94 @@ func (s *Server) studioGroups(r *http.Request) ([]StudioGroup, error) {
 	}
 	return out, nil
 }
-func (s *Server) studioConnection(r *http.Request, groupID int64) (studioKey, StudioCapability, error) {
-	user := r.Context().Value(identityKey{}).(Identity)
-	groups, e := s.studioGroups(r)
-	if e != nil {
-		return studioKey{}, StudioCapability{}, e
+
+type studioConnectionRequest struct {
+	GroupID     int64 `json:"group_id"`
+	KeyID       int64 `json:"key_id"`
+	CreateKey   bool  `json:"create_key"`
+	RestoreOnly bool  `json:"restore_only"`
+}
+
+func (s *Server) studioRegisteredCapability(r *http.Request, groupID int64) (StudioCapability, error) {
+	capabilities := s.Studio.capabilities()
+	groups, err := s.studioAvailableGroups(r, capabilities)
+	if err != nil {
+		return StudioCapability{}, err
 	}
-	allowed := false
-	groupName := ""
-	protocol := "openai_images"
-	platform := ""
-	for _, g := range groups {
-		if g.ID == groupID {
-			allowed = true
-			groupName = g.Name
-			platform = g.Platform
-			if g.Platform == "grok" {
-				protocol = "grok_image"
-			}
+	for _, group := range groups {
+		if group.ID != groupID {
+			continue
 		}
-	}
-	if !allowed {
-		return studioKey{}, StudioCapability{}, ErrCredential
-	}
-	var capability StudioCapability
-	for _, c := range s.Studio.capabilities() {
-		if c.GroupID == groupID {
-			capability = c
-			capability.DisplayName = groupName
-			capability.Protocol = protocol
-			// 媒体引擎的Gemini 仍使用原持久任务；普通 Gemini 走原生接口。
-			if platform == "gemini" && c.Engine == "sub2api" {
+		for _, capability := range capabilities {
+			if capability.GroupID != groupID {
+				continue
+			}
+			capability.DisplayName = group.Name
+			capability.Protocol = "openai_images"
+			switch {
+			case group.Platform == "grok":
+				capability.Protocol = "grok_image"
+			case group.Platform == "gemini" && capability.Engine == "sub2api":
+				// 原生 Gemini 同步返回。媒体引擎继续使用原持久任务。
 				capability.Protocol = "gemini_native"
 			}
+			return capability, nil
 		}
 	}
+	return StudioCapability{}, ErrCredential
+}
+
+func studioBindingIndex(userID, groupID int64) string {
+	return fmt.Sprintf("%d:%d", userID, groupID)
+}
+
+func (s *Server) studioConnection(r *http.Request, capability StudioCapability, in studioConnectionRequest) (studioKey, error) {
+	user := r.Context().Value(identityKey{}).(Identity)
+	groupID := in.GroupID
 	st := s.Studio
-	index := fmt.Sprintf("%d:%d", user.ID, groupID)
+	index := studioBindingIndex(user.ID, groupID)
 	unlock, e := st.lock(r.Context(), index)
 	if e != nil {
-		return studioKey{}, capability, e
+		return studioKey{}, e
 	}
 	defer unlock()
 	st.mu.Lock()
 	binding, exists := st.bindings[index]
 	failed := st.failed
 	st.mu.Unlock()
+	if in.RestoreOnly && binding.KeyID == 0 {
+		return studioKey{}, errStudioExistingAuthorizationRequired
+	}
 	if failed != nil {
-		return studioKey{}, capability, ErrPersistenceUncertain
+		return studioKey{}, ErrPersistenceUncertain
+	}
+	if in.CreateKey && binding.KeyID == 0 && !binding.Attempted {
+		now := time.Now()
+		hasKey := false
+		if err := s.studioVisitKeys(r, groupID, func(key studioKey) {
+			hasKey = hasKey || key.studioDirect(user.ID, groupID, now, false)
+		}); err != nil {
+			return studioKey{}, errStudioKeyListUnavailable
+		}
+		if hasKey {
+			return studioKey{}, errStudioExistingKeyAvailable
+		}
 	}
 	if !exists {
 		binding = StudioBinding{UserID: user.ID, GroupID: groupID, Operation: randomID(), CreatedAt: time.Now().UTC()}
 		if e = st.save(index, binding); e != nil {
-			return studioKey{}, capability, e
+			return studioKey{}, e
 		}
 	}
 	var key studioKey
 	if binding.KeyID > 0 {
 		e = s.mainAPI(r, "GET", "/api/v1/keys/"+strconv.FormatInt(binding.KeyID, 10), nil, "", &key)
+		if e == nil && key.ID != binding.KeyID {
+			e = ErrCredential
+		}
+		if in.CreateKey && (errors.Is(e, ErrNotFound) || errors.Is(e, ErrCredential)) {
+			return studioKey{}, errStudioKeyCreationBlocked
+		}
 	} else {
 		// Reconcile an ambiguous create before retrying its idempotent operation. Never
 		// make a new operation ID just because the HTTP response was lost.
@@ -242,41 +290,49 @@ func (s *Server) studioConnection(r *http.Request, groupID int64) (studioKey, St
 		}
 		e = s.mainAPI(r, "GET", "/api/v1/keys?search="+binding.Operation+"&page_size=100", nil, "", &list)
 		if e != nil {
-			return key, capability, e
+			return key, e
 		}
 		for _, candidate := range list.Items {
 			if candidate.Name == name && candidate.GroupID == groupID {
 				if key.ID != 0 {
-					return key, capability, ErrConflict
+					return key, ErrConflict
 				}
 				key = candidate
 			}
 		}
 		if key.ID == 0 {
 			if binding.Attempted {
-				return key, capability, ErrConflict
+				return key, ErrConflict
 			}
 			binding.Attempted = true
 			if e = st.save(index, binding); e != nil {
-				return key, capability, e
+				return key, e
 			}
 			e = s.mainAPI(r, "POST", "/api/v1/keys", map[string]any{"name": name, "group_id": groupID, "expires_in_days": 30}, "studio-"+binding.Operation, &key)
 			if e != nil {
-				return key, capability, e
+				return key, e
 			}
 		}
 		if key.ID > 0 && key.UserID == user.ID && key.GroupID == groupID {
 			binding.KeyID = key.ID
 			if e = st.save(index, binding); e != nil {
-				return studioKey{}, capability, e
+				return studioKey{}, e
 			}
 		}
 	}
 	if e != nil {
-		return studioKey{}, capability, e
+		return studioKey{}, e
 	}
-	if key.ID == 0 || key.UserID != user.ID || key.GroupID != groupID || key.Key == "" || key.Status != "active" || key.ExpiresAt != nil && !key.ExpiresAt.After(time.Now()) {
-		return studioKey{}, capability, ErrCredential
+	if in.CreateKey && !key.studioDirect(user.ID, groupID, time.Now(), false) {
+		return studioKey{}, errStudioKeyCreationBlocked
+	}
+	if key.ID == 0 || key.UserID != user.ID || key.GroupID != groupID || key.Key == "" ||
+		(key.Status != "active" && (!in.RestoreOnly || key.Status != "quota_exhausted")) ||
+		(key.ExpiresAt != nil && !key.ExpiresAt.After(time.Now())) {
+		return studioKey{}, ErrCredential
+	}
+	if in.RestoreOnly {
+		return key, nil
 	}
 	// The operation name is needed until KeyID has been durably saved: a lost
 	// create response must remain reconcilable. Native conditional rename also
@@ -286,7 +342,7 @@ func (s *Server) studioConnection(r *http.Request, groupID int64) (studioKey, St
 			ID   int64  `json:"id"`
 			Name string `json:"name"`
 		}
-		name := studioKeyDisplayName(groupName)
+		name := studioKeyDisplayName(capability.DisplayName)
 		err := s.mainAPI(r, http.MethodPatch, "/api/v1/keys/"+strconv.FormatInt(key.ID, 10)+"/name", map[string]any{"name": name, "expected_name": key.Name, "expected_group_id": groupID}, "", &renamed)
 		if err == nil && renamed.ID == key.ID && renamed.Name == html.EscapeString(name) {
 			key.Name = renamed.Name
@@ -294,7 +350,7 @@ func (s *Server) studioConnection(r *http.Request, groupID int64) (studioKey, St
 		// Unsupported old Main, conflicts, or unknown outcomes never fall back
 		// to unconditional PUT. A later connection re-reads the same saved KeyID.
 	}
-	return key, capability, nil
+	return key, nil
 }
 
 func studioKeyDisplayName(groupName string) string {
@@ -326,13 +382,16 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		user := r.Context().Value(identityKey{}).(Identity)
 		jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": groups, "studio_url": s.StudioURL, "main_origin": s.SubOrigin, "viewer": studioViewer(user), "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin", "manage_id": studioManageID})
 	})
+	mux.HandleFunc("GET /api/studio/guide", s.studioGuide)
 	connection := func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			GroupID     int64 `json:"group_id"`
-			RestoreOnly bool  `json:"restore_only"`
-		}
+		var in studioConnectionRequest
 		if decode(w, r, &in) != nil {
 			jsonResponse(w, 400, map[string]string{"error": "invalid_json"})
+			return
+		}
+		if in.GroupID < 1 || in.KeyID < 0 || in.CreateKey && (in.KeyID > 0 || in.RestoreOnly) ||
+			in.GroupID == studioCustomGroupID && (in.KeyID > 0 || in.CreateKey) {
+			jsonResponse(w, 400, map[string]string{"error": "invalid_studio_connection"})
 			return
 		}
 		var key studioKey
@@ -342,6 +401,7 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		// basePath is set only by a custom connection under a prefix the Studio
 		// client must be given as part of its base address.
 		basePath := ""
+		connectionID := fmt.Sprintf("group-%d", in.GroupID)
 		apiOrigin := s.Studio.APIOrigin
 		if in.GroupID == studioCustomGroupID {
 			// The user's own key: nothing is created here, so a restore and a
@@ -356,31 +416,20 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 				return
 			}
 		} else {
-			if in.RestoreOnly {
-				user := r.Context().Value(identityKey{}).(Identity)
-				s.Studio.mu.Lock()
-				binding := s.Studio.bindings[fmt.Sprintf("%d:%d", user.ID, in.GroupID)]
-				s.Studio.mu.Unlock()
-				if binding.KeyID == 0 {
-					jsonResponse(w, 403, map[string]string{"error": "existing_authorization_required"})
-					return
+			c, e = s.studioRegisteredCapability(r, in.GroupID)
+			if e == nil {
+				if in.KeyID > 0 {
+					key, connectionID, e = s.studioPersonalConnection(r, in)
+				} else {
+					key, e = s.studioConnection(r, c, in)
 				}
 			}
-			key, c, e = s.studioConnection(r, in.GroupID)
 			task = studioTask(c.Engine, c.Protocol)
 		}
 		if e != nil {
-			status := 503
-			if errors.Is(e, ErrCredential) || errors.Is(e, ErrNotFound) {
-				status = 403
-			}
-			if errors.Is(e, ErrConflict) {
-				status = 409
-			}
-			jsonResponse(w, status, map[string]string{"error": "studio_authorization_unavailable", "message": "授权已撤销、过期或创建结果待核对；请查看主站 API 密钥。不会自动重建或换组。"})
+			studioConnectionError(w, e, in)
 			return
 		}
-		id := fmt.Sprintf("group-%d", in.GroupID)
 		models := []map[string]any{}
 		for i, m := range c.Models {
 			models = append(models, map[string]any{"id": m, "label": m, "isDefault": i == 0, "parameters": studioModelParameters(c.Engine == s.Studio.mediaEngine, c.Protocol, m)})
@@ -389,16 +438,15 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		if key.ExpiresAt != nil {
 			transport["expiresAt"] = key.ExpiresAt.Unix()
 		}
-		payload := map[string]any{"version": 2, "surface": "image_studio", "retainGrantedConnections": true, "connections": []any{map[string]any{"id": id, "protocol": c.Protocol, "transport": transport}}, "capabilities": []any{map[string]any{"id": id, "displayName": c.DisplayName, "connectionId": id, "protocol": c.Protocol, "mediaType": "image", "inputModes": []string{"text", "image"}, "models": models, "task": task}}, "defaults": map[string]string{"image": id + ":" + c.Models[0]}, "limits": map[string]int{"maxParallelRequests": 2, "timeoutSeconds": 1800}}
-		payload["selectedConnectionId"] = id
+		payload := map[string]any{"version": 2, "surface": "image_studio", "retainGrantedConnections": true, "connections": []any{map[string]any{"id": connectionID, "protocol": c.Protocol, "transport": transport}}, "capabilities": []any{map[string]any{"id": connectionID, "displayName": c.DisplayName, "connectionId": connectionID, "protocol": c.Protocol, "mediaType": "image", "inputModes": []string{"text", "image"}, "models": models, "task": task}}, "defaults": map[string]string{"image": connectionID + ":" + c.Models[0]}, "limits": map[string]int{"maxParallelRequests": 2, "timeoutSeconds": 1800}}
+		payload["selectedConnectionId"] = connectionID
 		payload["selectActive"] = !in.RestoreOnly
-		payload["authorizationName"] = key.Name
+		payload["authorizationName"] = key.displayName()
+		payload["authorizationKeyId"] = key.ID
 		if r.URL.Path == "/api/canvas/connection" {
 			payload["surface"] = "media"
 			payload["user_id"] = r.Context().Value(identityKey{}).(Identity).ID
 			payload["main_origin"] = s.SubOrigin
-			payload["selectedConnectionId"] = id
-			payload["selectActive"] = !in.RestoreOnly
 		}
 		jsonResponse(w, 200, payload)
 	}

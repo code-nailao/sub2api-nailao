@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStudioFixture as fixture, CUSTOM_ID, SETUP_ID, MANAGE_ID } from './studio.fixture.mjs';
+import { boundKey, guideKey } from './creation-guide.fixture.mjs';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -56,11 +57,12 @@ test('group changes keep one iframe, fence requests/ACKs, and preserve the selec
 });
 
 test('revoked remembered group is never silently replaced and no group is auto-authorized', async () => {
-  const f = await fixture({ remembered: '999' });
-  const shell = await f.integrate();
-  assert.equal(shell.selectedGroupId, null);
-  assert.equal(f.calls.filter((call) => call.path.endsWith('/connection')).length, 0);
-  assert.equal(f.frame.hidden, false);
+  const f = await fixture({ saved: { group: 999, key: boundKey(999) } });
+  assert.equal(f.guide.open, true);
+  assert.equal(f.guide.options.stale, true);
+  assert.equal(connections(f), 0);
+  assert.equal(f.frame.hidden, true);
+  assert.equal(f.frameSets, 0);
 });
 
 test('theme/viewer refresh do not navigate; lock clears the iframe and rejects late messages', async () => {
@@ -192,6 +194,9 @@ test('initial connection failure offers retry without discarding the iframe', as
     : { ok: true, status: 200, data: config(options.body.group_id) } });
   assert.equal(f.document.body.dataset.state, 'recovery');
   assert.equal(f.retry.disabled, false);
+  f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
+  assert.equal(f.last('sub2api:image-studio-shell-config'), undefined);
+  assert.equal(f.document.body.dataset.state, 'recovery');
   failed = false;
   f.retry.onclick();
   await flush();
@@ -314,7 +319,7 @@ test('group settings are an administrator entry and saving republishes the group
 });
 
 test('a saved own-key connection is offered and connected like a group', async () => {
-  const f = await fixture({ custom: 'configured', remembered: String(CUSTOM_ID) });
+  const f = await fixture({ custom: 'configured', saved: { group: CUSTOM_ID, key: boundKey(CUSTOM_ID) } });
   assert.equal(f.calls.find((call) => call.path.endsWith('/connection')).options.body.group_id, CUSTOM_ID);
   const shell = await f.integrate();
   assert.deepEqual(ids(shell.groups), [26, 27, CUSTOM_ID, SETUP_ID]);
@@ -328,17 +333,19 @@ test('a saved own-key connection is offered and connected like a group', async (
 
 test('an account without registered groups is offered its own key, and a lock withdraws the offer', async () => {
   const f = await fixture({ groupList: [], custom: 'available' });
-  assert.equal(f.document.body.dataset.state, 'recovery');
-  assert.match(f.message.textContent, /使用我的密钥/);
-  assert.equal(f.ownKeyButton.hidden, false);
+  assert.equal(f.document.body.dataset.state, 'guide');
+  assert.equal(f.guide.open, true);
+  assert.equal(f.guide.options.groups.length, 0);
+  assert.equal(f.guide.data.custom.enabled, true);
   assert.equal(f.customButton.hidden, false);
   assert.equal(f.manageButton.hidden, true);
   assert.equal(f.manageRecoveryButton.hidden, true);
   f.connectionMenu.open = true;
-  f.ownKeyButton.onclick();
+  f.guide.custom();
   assert.equal(f.settings.at(-1).kind, 'custom');
   assert.equal(f.connectionMenu.open, false);
   f.window.dispatchEvent(new Event('sources:locked'));
+  assert.equal(f.guide.open, false);
   assert.equal(f.ownKeyButton.hidden, true);
   f.ownKeyButton.onclick();
   assert.equal(f.settings.length, 1);
@@ -352,7 +359,7 @@ const staleConnection = { ok: false, status: 409,
   data: { error: 'custom_connection_needs_update', message: '这把密钥所在的分组已经变化，请重新打开“自定义连接”保存一次。' } };
 
 test('a stale own-key connection asks to resave and opens its dialog', async () => {
-  const f = await fixture({ custom: 'configured', remembered: String(CUSTOM_ID), connection: () => staleConnection });
+  const f = await fixture({ custom: 'configured', saved: { group: CUSTOM_ID, key: boundKey(CUSTOM_ID) }, connection: () => staleConnection });
   assert.equal(f.document.body.dataset.state, 'recovery');
   assert.equal(f.message.textContent, staleConnection.data.message);
   assert.equal(f.retry.textContent, '打开自定义连接');
@@ -361,10 +368,10 @@ test('a stale own-key connection asks to resave and opens its dialog', async () 
   assert.equal(f.calls.filter((call) => call.path.endsWith('/connection')).length, 1);
 });
 
-test('a stale connection hint stays after the shell acknowledgement', async () => {
-  const f = await fixture({ custom: 'configured', remembered: String(CUSTOM_ID), connection: () => staleConnection });
+test('a stale connection keeps its action and never publishes an empty shell when the child is ready', async () => {
+  const f = await fixture({ custom: 'configured', saved: { group: CUSTOM_ID, key: boundKey(CUSTOM_ID) }, connection: () => staleConnection });
   f.send({ type: 'sub2api:image-studio-shell-ready', version: 1 });
-  await f.ackShell();
+  assert.equal(f.last('sub2api:image-studio-shell-config'), undefined);
   assert.equal(f.document.body.dataset.state, 'recovery');
   assert.equal(f.message.textContent, staleConnection.data.message);
   assert.equal(f.retry.textContent, '打开自定义连接');
@@ -380,7 +387,7 @@ test('an unrelated 409 keeps the released wording', async () => {
 
 test('a normal failure after a stale connection keeps the resave entry', async () => {
   let stale = true;
-  const f = await fixture({ custom: 'configured', remembered: String(CUSTOM_ID),
+  const f = await fixture({ custom: 'configured', saved: { group: CUSTOM_ID, key: boundKey(CUSTOM_ID) },
     connection: () => stale ? staleConnection : { ok: false, status: 503 } });
   assert.equal(f.retry.textContent, '打开自定义连接');
   stale = false;
@@ -395,7 +402,7 @@ test('a normal failure after a stale connection keeps the resave entry', async (
 
 test('a new acknowledged configuration clears the resave entry', async () => {
   let stale = true;
-  const f = await fixture({ custom: 'configured', remembered: String(CUSTOM_ID),
+  const f = await fixture({ custom: 'configured', saved: { group: CUSTOM_ID, key: boundKey(CUSTOM_ID) },
     connection: (options, config) => stale ? staleConnection : { ok: true, status: 200, data: config(options.body.group_id) } });
   assert.equal(f.retry.textContent, '打开自定义连接');
   stale = false;
@@ -543,4 +550,140 @@ test('Studio restart retires a pending metadata poll and an old settings callbac
   const fresh = await f.ackShell();
   assert.equal(fresh.selectedGroupId, 26);
   assert.equal(fresh.viewer.balance, 1);
+});
+
+test('a new Studio enters the guide and asks for a key only after confirmation', async () => {
+  const f = await fixture({ saved: null, recommended: [27, 999], groupList: [
+    { id: 26, name: 'Images', keys: [], bound_key_id: 0 },
+    { id: 27, name: 'Grok', description: 'For reference images', keys: [], bound_key_id: 0 },
+  ] });
+  assert.equal(f.guide.open, true);
+  assert.equal(f.frameSets, 0);
+  assert.equal(connections(f), 0);
+  assert.deepEqual(ids(f.guide.options.groups), [27, 26]);
+  assert.equal(f.guide.options.groups[0].description, 'For reference images');
+
+  // An unconfirmed or reloaded picker can read metadata any number of times.
+  await f.guide.refresh(27);
+  assert.equal(connections(f), 0);
+  f.guide.choose({ group_id: 27, create_key: true });
+  await flush();
+  assert.deepEqual({ ...f.calls.find(call => call.path.endsWith('/connection')).options.body }, { group_id: 27, create_key: true });
+  await f.integrate();
+  assert.deepEqual(JSON.parse(f.values.get('sources:creation:9:studio')), { group: 27, key: boundKey(27) });
+});
+
+test('Studio reopens the guide when a saved key was revoked after loading the list', async () => {
+  let revoked = false;
+  const f = await fixture({ connection: () => ({
+    ok: false, status: 403, data: { error: 'studio_key_unavailable', message: '请选择另一把密钥。' },
+  }), groupsResponse: () => {
+    const keys = revoked ? [guideKey(2699)] : [guideKey(boundKey(26)), guideKey(2699)];
+    revoked = true;
+    return { ok: true, status: 200, data: { user_id: 9, studio_url: 'https://studio.example', main_origin: 'https://main.example',
+      groups: [{ id: 26, name: 'Images', keys, create_blocked: true }] } };
+  } });
+  assert.equal(f.guide.open, true);
+  assert.equal(f.guide.view.reason, '请选择另一把密钥。');
+  assert.deepEqual(Array.from(f.guide.options.groups[0].keys, key => key.id), [2699]);
+  assert.equal(connections(f), 1);
+  assert.equal(f.frame.hidden, true);
+});
+
+test('Studio uses the chosen new key for the same group after a trusted guide request and saves only the acknowledged choice', async () => {
+  const f = await fixture({ groupList: [
+    { id: 26, name: 'Images', keys: [guideKey(boundKey(26)), guideKey(2699)] },
+  ] });
+  const firstShell = await f.integrate();
+  const type = 'sub2api:open-creation-guide';
+  f.send({ type, version: 1, revision: firstShell.revision }, { fromOrigin: 'https://outside.example' });
+  f.send({ type, version: 1, revision: firstShell.revision }, { from: f.parent });
+  f.send({ type, version: 1, revision: firstShell.revision - 1 });
+  await flush();
+  assert.equal(f.guide.open, false);
+
+  f.send({ type, version: 1, revision: firstShell.revision, reason: 'reconnect' });
+  await flush();
+  assert.equal(f.guide.open, true);
+  assert.equal(f.guide.view.switching, true);
+  assert.match(f.guide.view.reason, /分组和密钥/);
+
+  f.guide.choose({ group_id: 26, key_id: 2699 });
+  const switchingShell = await f.ackShell();
+  assert.equal(connections(f), 1);
+  const request = f.last('sub2api:image-studio-request-group');
+  assert.equal(request.revision, switchingShell.revision);
+  assert.equal(request.groupId, 26);
+  assert.equal(request.keyId, 2699);
+  const reply = { ...select(26, request.revision, 'guide-selection-00001'), keyId: request.keyId };
+  f.send(reply);
+  await flush();
+  assert.equal(connections(f), 2);
+  assert.deepEqual({ ...f.calls.at(-1).options.body }, { group_id: 26, key_id: 2699 });
+  const config = f.last('sub2api:image-studio-config');
+  assert.equal(config.payload.selectedConnectionId, 'group-26-key-2699');
+  const saved = () => JSON.parse(f.values.get('sources:creation:9:studio'));
+  assert.deepEqual(saved(), { group: 26, key: boundKey(26) });
+
+  f.send({ type: 'sub2api:image-studio-config-applied', payload: {
+    status: 'applied', profileId: 'sub2api-image-studio-group-26', requestId: reply.requestId, revision: reply.revision,
+  } });
+  await flush();
+  assert.deepEqual(saved(), { group: 26, key: boundKey(26) });
+
+  await f.ackConnection();
+  const switched = await f.ackShell();
+  assert.equal(switched.selectedGroupId, 26);
+  assert.equal(switched.selectedConnectionId, 'group-26-key-2699');
+  assert.deepEqual(saved(), { group: 26, key: 2699 });
+  assert.equal(f.frameSets, 1);
+});
+
+test('an older Studio group selector cannot create a key for an unbound group', async () => {
+  const f = await fixture({ groupList: [
+    { id: 26, name: 'Images' },
+    { id: 27, name: 'Grok', keys: [], bound_key_id: 0 },
+  ] });
+  const shell = await f.integrate();
+  f.send(select(27, shell.revision, 'legacy-child-select-001'));
+  await flush();
+  assert.equal(connections(f), 1);
+  assert.equal(f.guide.open, true);
+  assert.equal(f.guide.view.preferredId, 27);
+});
+
+test('Studio recovers a task credential without changing the selected group or reopening generation', async () => {
+  const f = await fixture();
+  const shell = await f.integrate();
+  const request = { ...select(27, shell.revision, 'studio-task-restore-01'), keyId: 2799 };
+
+  f.send(request);
+  await flush();
+  assert.equal(connections(f), 1);
+  assert.equal(f.last('sub2api:image-studio-select-group-result').status, 'error');
+
+  f.send({ ...request, requestId: 'studio-task-restore-02', restoreOnly: true });
+  await flush();
+  assert.equal(connections(f), 2);
+  assert.deepEqual({ ...f.calls.at(-1).options.body }, { group_id: 27, key_id: 2799, restore_only: true });
+  assert.equal(f.last('sub2api:image-studio-config').payload.selectedConnectionId, 'group-27-key-2799');
+  await f.ackConnection();
+  const next = await f.ackShell();
+  assert.equal(next.selectedGroupId, 26);
+  assert.equal(next.selectedConnectionId, 'group-26');
+  assert.deepEqual(JSON.parse(f.values.get('sources:creation:9:studio')), { group: 26, key: boundKey(26) });
+});
+
+test('Studio reopens the picker after an unknown key-create result without repeating the write', async () => {
+  const f = await fixture({ saved: null, groupList: [
+    { id: 26, name: 'Images', keys: [], bound_key_id: 0 },
+  ], connection: () => ({ ok: false, status: 503 }) });
+  f.guide.choose({ group_id: 26, create_key: true });
+  await flush();
+  assert.equal(connections(f), 1);
+  assert.equal(f.document.body.dataset.state, 'recovery');
+  f.retry.onclick();
+  await flush();
+  assert.equal(f.guide.open, true);
+  assert.equal(connections(f), 1);
 });

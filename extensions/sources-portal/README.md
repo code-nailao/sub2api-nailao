@@ -9,7 +9,7 @@
 - 管理员内容编辑、预览、草稿、发布、版本恢复和并发冲突检查；配置在扩展存储，不在 Main DB。首页顶部的「服务状态」和「文档」链接在「首页内容 → 基础信息」设置，保存草稿并发布后生效；服务状态支持站内路径、页内锚点或 HTTPS 地址，留空沿用首页服务区域，旧内容与历史版本保持兼容。
 - New API 账号个人访问令牌读取 `/api/user/self` 钱包；`/api/status` 读取单位而不发送PAT。误填模型sk Key拒绝。
 - 原生账号列表余额列与配置抽屉；来源独立加密保存，一来源可绑定多个账号，同站不同钱包分别保存。Main 只提供管理员只读 HMAC 身份标记，换模型 Key/地址需重新确认关联。USD/CNY/TOKENS/CUSTOM、30分钟轮询、5分钟错误退避、手动15秒防抖、最大并发2、保留最后成功值。低额/恢复 outbox 至少一次投递，接收端按事件ID去重。
-- 原版用户 API 发放普通、可见、可撤销的工作台 Key；每人/组30天有效。外部只保存Key ID/操作号，不保存用户JWT或Key。撤销/过期不补建；用户通过原版Key页面管理/续期。
+- 工作台与画布共用首次引导。优先选择本人已有的普通 Key，用户也能主动创建有效期 30 天的工作台 Key。可在原生 API 密钥页查看、续期和撤销。详见[首次创作与连接恢复](#首次创作与连接恢复)。
 - 管理员在工作台/画布页面里在线登记原生分组并选择模型，保存即生效，不需要改服务器文件或重启；媒体引擎分组仍只由登记文件配置。见“在线分组登记”。
 - 自定义连接：用户用自己在本站已有的一把 API 密钥连接工作台/画布，只保存该 Key 的 ID；站点域名固定，用户选择管理员允许的 API 子域名，路径由系统推导。见“自定义连接”。
 
@@ -37,7 +37,17 @@
 
 工作台静态客户端由 `STUDIO_URL` 指向固定 HTTPS 页面，必须与 Main 使用独立源，防止读取 Main 登录存储。同一 Nginx 可以同时提供这两处静态文件。Portal 先规范化协议、主机和端口，再比较工作台和 Canvas 是否与 Main 同源。ASCII 大小写、标准默认端口和 IPv6 的等价写法统一处理。工作台和 Canvas 的配置仍要求 HTTPS，便于在主站页面内嵌并传递授权。同一会话的切组和外观更新保留 iframe。授权校验窗口、源、分组和对应的应用确认（ACK）。
 
-子页重载时按已发布客户端的事件序列恢复，不修改客户端协议：
+### 首次创作与连接恢复
+
+工作台和画布从同源的 `GET /api/studio/guide` 读取当前账号可用且已登记的分组、描述、模型及可复用的个人密钥摘要。引导只读取密钥编号、名称、末尾提示和最近使用时间，不返回密钥正文。Portal 通过当前用户的标准 API 读取分页数据，列表不完整时提示刷新。日常会话检查仍用原有分组接口。
+
+- 首次进入可确认预选项，也可更换分组与密钥。优先考虑当前账号上次选择、有效的旧绑定和其他可用个人密钥，结合主站创建密钥的推荐名单和管理员分组顺序排列。带 IP 规则、达到配额、不可用、多组智能路由或团队密钥不参与普通密钥的自动选择。已保存的自定义连接单独展示。
+- 同一账号、同一工具再次进入时，仅恢复上次已确认且仍然有效的分组与密钥。另一个工具的选择只用于预选。浏览器的引导偏好只记录分组与密钥编号。退出、换账号和切换分组时继续核对会话、来源窗口和回执。
+- 选择已有密钥时传 `group_id` 与 `key_id`，服务端再次核验归属、分组和状态，不修改原绑定。没有可用密钥时，点击「创建密钥并进入」才会传 `create_key: true`，创建前再检查同组密钥。仅打开页面不创建密钥、不提交生图任务。旧绑定失效或创建结果待核实时，去「管理密钥」检查或创建同组密钥，再回到引导刷新列表。旧调用方只传 `group_id` 的协议保持兼容。
+- 原工作台绑定使用 `group-<分组编号>`，同组其他个人密钥使用 `group-<分组编号>-key-<密钥编号>`。任务恢复传原编号和 `restore_only: true`，不创建、不切换、不提交生成。没有原密钥时保留原任务。自定义连接沿用保留编号。
+- 工作台与画布客户端通过受信任窗口发送 `sub2api:open-creation-guide`。工作台的切换经 `sub2api:image-studio-request-group` 交给客户端发起带修订号的选择，确认时核对完整连接标识。画布在内置工具栏展示当前分组，外层不再常驻分组栏。需搭配实现对应协议的独立客户端。先验证配套制品，再启用新 Portal，回退时保留原绑定和用户作品。
+
+子页重载沿用原有的确认顺序。
 
 - Studio 的监听器安装和持久化初始化各可发送一次 `shell-ready`。第二次可能晚于初始 shell 的 ACK，但早于切组。已发布过 shell 后再收到 `ready` 时，Portal 结束旧消息轮次，先发送已确认分组的引导配置，再发送有新请求标识和修订号的 shell。新文档在应用 shell 前接受引导；已接入的文档忽略无请求编号的引导，继续确认新 shell。
 - Canvas 每次托管会话启动时发出 `canvas-ready`。后续启动重新交付上次确认的配置，使用新请求标识，旧 ACK 不确认重载后的配置。
@@ -126,7 +136,7 @@ studio.json是外部能力登记，不授予分组权限；每次仍交原版判
 - 密钥换到平台不兼容的分组后，工作台和画布会提示重新保存。点击“打开自定义连接”调整设置，再点击“保存并连接”。
 - 每个用户一个自定义连接。费用照常由 Main 按该 Key 所在分组从余额扣除，Portal 不参与计费。
 
-两个客户端只接受名为 `group-<正整数>` 的连接，所以自定义连接使用一个保留的分组编号（9×10¹⁵ 以上，不会与 Main 的分组 ID 相交），Studio 分组菜单里的“自定义连接…”“管理工作台分组…”两个入口也是保留编号：选中后 Portal 打开设置弹窗并回复“未切换”，不会授权或换组。登记文件和在线登记都拒绝保留编号。
+为兼容已有连接和任务，自定义连接使用一个保留的分组编号（9×10¹⁵ 以上，不会与 Main 的分组 ID 相交），Studio 分组菜单里的“自定义连接…”“管理工作台分组…”两个入口也是保留编号：选中后 Portal 打开设置弹窗并回复“未切换”，不会授权或换组。登记文件和在线登记都拒绝保留编号。
 
 已有登记或 Studio 客户端在使用早期引擎值的部署，必须为 Portal 与 Main 设置同一个私有变量 `SOURCES_MEDIA_ENGINE_LEGACY_NAME=<旧引擎名>`（`^[a-z0-9]{2,32}$`，不能是 `sub2api`）。设置后登记中旧值与 `media` 都被接受，返回给 Studio 客户端的 `engine` 始终是旧值，客户端不需改动；未设置时只接受并返回 `media`，登记里的旧值会让 Portal 启动失败。该值只放在服务器私有配置里，不写入本仓库。
 
@@ -189,7 +199,7 @@ Canvas 使用相同身份边界，先完成父窗口授权，再打开当前账�
 ```sh
 (cd extensions/sources-portal && go test -race -cover ./... && go vet ./...)
 npm exec --yes --package=pnpm@9.15.9 -- pnpm --dir extensions/sources-portal/webapp install --frozen-lockfile
-(cd extensions/sources-portal && node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs settings.test.mjs webapp/src/plaza.test.mjs webapp/src/PricingPlaza.test.mjs internal/portal/studio-appearance.test.mjs webapp/src/IntelligenceTheme.test.mjs)
+(cd extensions/sources-portal && node --experimental-vm-modules --test session.test.mjs studio.test.mjs canvas.test.mjs creation-guide.test.mjs settings.test.mjs webapp/src/plaza.test.mjs webapp/src/PricingPlaza.test.mjs internal/portal/studio-appearance.test.mjs webapp/src/IntelligenceTheme.test.mjs)
 node --test extensions/sources-ui/model-plaza/plazaDisplay.test.mjs
 python3 scripts/sources_extensions/core_parity.py
 python3 scripts/sources_extensions/check_boundaries.py

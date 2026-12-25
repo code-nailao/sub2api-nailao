@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// Group IDs from this value up never name a Main group. The Studio and Canvas
-// clients accept only connections called group-<positive integer>, so entries
-// that are not Main groups use reserved IDs instead of a second naming scheme.
+// These reserved IDs keep custom settings and legacy connections distinct
+// from Main groups, including connections qualified by a personal key ID.
 const (
 	studioReservedGroupID int64 = 9_000_000_000_000_000
 	// studioCustomGroupID is the user's own-key connection.

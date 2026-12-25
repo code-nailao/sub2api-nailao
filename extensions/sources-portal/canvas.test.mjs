@@ -2,35 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createCanvasFixture as fixture, CUSTOM_ID } from './canvas.fixture.mjs';
+import { boundKey, guideKey } from './creation-guide.fixture.mjs';
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-test('Canvas hides repeated title/helper chrome from first paint and reveals one compact connection row after ACK', async () => {
+test('Canvas keeps its own toolbar and hides the Portal connection row after ACK', async () => {
   const f = await fixture(); f.host();
   assert.equal(f.elements['#canvas-controls'].hidden, true);
-  assert.equal(f.elements['#canvas-title'].hidden, true);
+  assert.equal(f.elements['#canvas-home'].hidden, true);
   assert.equal(f.parentMessages.some(m => m.integrated === true), false);
   f.loaded(); await f.ack();
   assert.equal(f.frame.hidden, false);
-  assert.equal(f.elements['#canvas-controls'].hidden, false);
+  assert.equal(f.elements['#canvas-controls'].hidden, true);
   assert.equal(f.elements['#canvas-status'].hidden, true);
-  assert.equal(f.elements['#canvas-title'].hidden, true);
+  assert.equal(f.elements['#canvas-home'].hidden, true);
   assert.equal(f.parentMessages.at(-1).integrated, true);
   assert.equal(f.elements['#canvas-open'].href, 'https://main.example/custom/canvas?studio_view=standalone');
   assert.equal(f.elements['#keys'].href, 'https://main.example/keys');
   assert.equal(JSON.stringify(f.parentMessages).includes('fixture-key'), false);
 });
-test('Main standalone keeps minimal title/back navigation, while managed child URLs carry no Main credential', async () => {
+test('Main standalone tells the Canvas child which layout to use without sending a Main credential', async () => {
   const f = await fixture(); f.host(1, 'standalone'); f.loaded(); await f.ack();
-  assert.equal(f.elements['#canvas-title'].hidden, false);
-  assert.equal(f.elements['#canvas-home'].hidden, false);
+  assert.equal(f.document.body.dataset.shellMode, 'standalone');
+  assert.equal(f.last('sub2api:media-studio-config').payload.shellMode, 'standalone');
+  assert.equal(f.elements['#canvas-controls'].hidden, true);
   assert.equal(f.elements['#canvas-open'].hidden, true);
   assert.equal(new URL(f.frame.src).searchParams.get('ui_mode'), 'embedded');
   assert.equal(f.frame.src.includes('token'), false);
 });
-test('direct Canvas shell still offers navigation without a Main parent', async () => {
+test('direct Canvas visits enter standalone mode without a Main parent', async () => {
   const f = await fixture({ standalone: true }); f.loaded(); await f.ack();
-  assert.equal(f.elements['#canvas-title'].hidden, false);
-  assert.equal(f.elements['#canvas-home'].hidden, false);
+  assert.equal(f.document.body.dataset.shellMode, 'standalone');
+  assert.equal(f.last('sub2api:media-studio-config').payload.shellMode, 'standalone');
+  assert.equal(f.elements['#canvas-controls'].hidden, true);
   assert.equal(f.parentMessages.length, 0);
 });
 test('same-account group change keeps the actual iframe and already granted connections', async () => {
@@ -53,12 +56,12 @@ test('failed group selection returns to the acknowledged group without destroyin
 });
 test('forged/stale host configs cannot alter the shell or the independent link', async () => {
   const f = await fixture(); f.host(2);
-  f.host(1, 'standalone'); assert.equal(f.elements['#canvas-title'].hidden, true);
+  f.host(1, 'standalone'); assert.equal(f.elements['#canvas-home'].hidden, true);
   f.host(3, 'standalone', { standaloneUrl: 'https://evil.example/custom/canvas?studio_view=standalone' });
   f.host(3, 'standalone', { standaloneUrl: 'https://main.example/custom/canvas?studio_view=standalone&token=private' });
-  assert.equal(f.elements['#canvas-title'].hidden, true);
+  assert.equal(f.elements['#canvas-home'].hidden, true);
   f.send({ type: 'sources:studio-host-config', version: 1, requestId: 'forged-host-request', revision: 8, shellMode: 'standalone', theme: 'light', standaloneUrl: 'https://main.example/custom/canvas?studio_view=standalone' });
-  assert.equal(f.elements['#canvas-title'].hidden, true);
+  assert.equal(f.elements['#canvas-home'].hidden, true);
 });
 test('connection ACK rejects foreign origin, foreign window and stale request IDs', async () => {
   const f = await fixture(); f.host(); f.loaded();
@@ -121,7 +124,7 @@ test('Canvas layout is isolated, responsive and keeps native controls instead of
   const html = await readFile(new URL('./internal/portal/web/canvas.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('./internal/portal/web/studio.css', import.meta.url), 'utf8');
   assert.match(html, /data-surface="canvas" data-state="loading"/);
-  assert.match(html, /id="canvas-title" hidden/); assert.match(html, /<details id="canvas-connection-menu">/);
+  assert.doesNotMatch(html, /id="canvas-title"/); assert.match(html, /<details id="canvas-connection-menu">/);
   assert.match(html, /id="canvas-open"[^>]+hidden/); assert.match(css, /body\[data-surface="canvas"\]>iframe\{flex:1/);
   assert.match(css, /@media\(max-width:560px\)/); assert.match(css, /prefers-reduced-motion:reduce/);
   assert.equal(html.includes('普通、可见、可撤销'), false);
@@ -144,11 +147,11 @@ test('a saved own-key connection is one more entry of the group menu', async () 
 
 test('saving an own-key connection from the empty state connects to it', async () => {
   const f = await fixture({ groups: [], custom: 'available' });
-  assert.equal(f.document.body.dataset.state, 'recovery');
-  assert.match(f.elements['#message'].textContent, /使用我的密钥/);
-  assert.equal(f.elements['#canvas-own-key'].hidden, false);
+  assert.equal(f.document.body.dataset.state, 'guide');
+  assert.equal(f.guide.options.groups.length, 0);
+  assert.equal(f.guide.data.custom.enabled, true);
   assert.equal(connections(f).length, 0);
-  f.elements['#canvas-own-key'].onclick();
+  f.guide.custom();
   assert.equal(f.settings.at(-1).kind, 'custom');
   f.state.custom = 'configured';
   f.settings.at(-1).onSaved(true);
@@ -182,11 +185,14 @@ test('group settings refresh the menu without reconnecting the selected group', 
   assert.equal(f.select.value, '26');
   assert.equal(connections(f).length, before);
   assert.equal(f.frame.hidden, false);
-  // Removing the selected group moves to the first one that is left.
+  // A replacement group must be confirmed before it is connected.
   f.state.groups = [{ id: 27, name: 'Grok' }];
   f.settings.at(-1).onSaved();
-  await flush(); await flush();
-  assert.equal(f.select.value, '27');
+  await flush();
+  assert.equal(f.guide.open, true);
+  assert.deepEqual(Array.from(f.guide.options.groups, group => group.id), [27]);
+  assert.equal(connections(f).length, before);
+  await f.guide.choose({ group_id: 27, key_id: boundKey(27) });
   assert.equal(connections(f).at(-1).options.body.group_id, 27);
 
   const user = await fixture();
@@ -300,7 +306,8 @@ test('non-stale connection failures keep the released wording', async () => {
   f.elements['#canvas-retry'].onclick();
   await flush();
   assert.equal(f.settings.length, 0);
-  assert.equal(connections(f).length, 2);
+  assert.equal(f.guide.open, true);
+  assert.equal(connections(f).length, 1);
 });
 
 test('a Canvas restart cancels an old task restore and starts a new configuration delivery', async () => {
@@ -365,4 +372,79 @@ test('Canvas ignores metadata and settings completions from before the latest re
   assert.equal(reads, 2);
   assert.equal(f.document.body.dataset.state, 'ready');
   assert.equal(f.frame.hidden, false);
+});
+
+test('a new Canvas confirms its recommended group before requesting a new key', async () => {
+  const f = await fixture({ saved: null, recommended: [27], groups: [
+    { id: 26, name: 'Images', keys: [], bound_key_id: 0 },
+    { id: 27, name: 'Grok', keys: [], bound_key_id: 0 },
+  ] });
+  assert.equal(f.guide.open, true);
+  assert.equal(connections(f).length, 0);
+  assert.equal(f.frame.frameSets, 0);
+  assert.deepEqual(Array.from(f.guide.options.groups, group => group.id), [27, 26]);
+
+  await f.guide.choose({ group_id: 27, create_key: true });
+  assert.deepEqual({ ...connections(f)[0].options.body }, { group_id: 27, create_key: true });
+  f.loaded();
+  await f.ack();
+  assert.deepEqual(JSON.parse(f.values.get('sources:creation:9:canvas')), { group: 27, key: boundKey(27) });
+});
+
+test('Canvas keeps prior grants and uses their exact key IDs to restore accepted tasks', async () => {
+  const firstKey = 2698, newKey = 2699;
+  const f = await fixture({ saved: { group: 26, key: firstKey }, groups: [
+    { id: 26, name: 'Images', keys: [guideKey(firstKey), guideKey(newKey)], bound_key_id: 0 },
+  ] });
+  f.host(); f.loaded(); await f.ack();
+  assert.equal(f.guide.open, false);
+  assert.deepEqual({ ...connections(f)[0].options.body }, { group_id: 26, key_id: firstKey });
+
+  const openGuide = { type: 'sub2api:open-creation-guide', version: 1 };
+  f.send(openGuide, { fromOrigin: 'https://outside.example' });
+  f.send(openGuide, { from: f.parent });
+  await flush();
+  assert.equal(f.guide.open, false);
+  f.send(openGuide);
+  await flush();
+  assert.equal(f.guide.open, true);
+
+  await f.guide.choose({ group_id: 26, key_id: newKey });
+  const config = f.last('sub2api:media-studio-config').payload;
+  assert.equal(config.selectedConnectionId, 'group-26-key-2699');
+  assert.equal(config.selectedGroupName, 'Images');
+  assert.deepEqual(Array.from(config.connections, item => item.id), ['group-26-key-2698', 'group-26-key-2699']);
+  const saved = () => JSON.parse(f.values.get('sources:creation:9:canvas'));
+  await f.ack({ profileId: 'sub2api-media-studio-group-26-key-2698' });
+  assert.deepEqual(saved(), { group: 26, key: firstKey });
+  await f.ack();
+  assert.deepEqual(saved(), { group: 26, key: newKey });
+  assert.equal(f.frame.frameSets, 1);
+
+  const requestId = '01234567-1234-1234-1234-000000000067';
+  const restore = { type: 'sub2api:canvas-restore-connection', requestId, connectionId: 'group-26-key-2698' };
+  f.send(restore, { fromOrigin: 'https://outside.example' });
+  f.send({ ...restore, connectionId: 'group-26-key-9007199254740992' });
+  await flush();
+  assert.equal(connections(f).length, 2);
+  f.send(restore);
+  await flush();
+  assert.deepEqual({ ...connections(f).at(-1).options.body }, { group_id: 26, key_id: firstKey, restore_only: true });
+  const restored = f.last('sub2api:media-studio-config').payload;
+  assert.equal(restored.requestId, requestId);
+  assert.equal(restored.selectedConnectionId, 'group-26-key-2698');
+  assert.equal(restored.selectActive, false);
+  assert.deepEqual(saved(), { group: 26, key: newKey });
+});
+
+test('Canvas can recover after an unknown key-create result without repeating the write', async () => {
+  const f = await fixture({ saved: null, groups: [
+    { id: 26, name: 'Images', keys: [], bound_key_id: 0 },
+  ], connection: () => ({ ok: false, status: 503 }) });
+  await f.guide.choose({ group_id: 26, create_key: true });
+  assert.equal(connections(f).length, 1);
+  f.elements['#canvas-retry'].onclick();
+  await flush();
+  assert.equal(f.guide.open, true);
+  assert.equal(connections(f).length, 1);
 });

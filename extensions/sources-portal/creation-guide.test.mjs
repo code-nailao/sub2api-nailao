@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
+import { CUSTOM_ID, guideKey, storageFixture } from './creation-guide.fixture.mjs';
+
+const source = await readFile(new URL('./internal/portal/web/creation-guide.js', import.meta.url), 'utf8');
+
+async function helpers(preferences = {}, surface = 'studio') {
+  const storage = storageFixture(surface, preferences);
+  const module = new vm.SourceTextModule(source, { context: vm.createContext({ localStorage: storage.localStorage }) });
+  await module.link(() => assert.fail('The picker helpers have no dependencies'));
+  await module.evaluate();
+  return { ...storage, ...module.namespace };
+}
+
+function group(id, keys = [], overrides = {}) {
+  return { id, name: `Group ${id}`, description: `Image workflow for ${id}`, keys, ...overrides };
+}
+
+test('the picker favors a reusable key and keeps the group order within each recommendation tier', async () => {
+  const { choices } = await helpers();
+  const data = { user_id: 9, groups: [
+    group(1),
+    group(2),
+    group(3, [guideKey(32), guideKey(31)], { bound_key_id: 31 }),
+    group(4),
+    group(5, [{ ...guideKey(51), last_used_at: '2026-12-21T00:00:00Z' }, { ...guideKey(52), last_used_at: '2026-12-22T00:00:00Z' }]),
+    group(6, [], { create_blocked: true, bound_key_id: 61 }),
+  ] };
+  const result = choices(data, 'studio', [4, 99, 2, 6]);
+  assert.deepEqual(Array.from(result.groups, item => item.id), [3, 5, 2, 4, 1, 6]);
+  assert.deepEqual(Array.from(result.groups.filter(item => item.recommended), item => item.id), [2, 4, 6]);
+  assert.deepEqual(Array.from(result.groups[0].keys, key => key.id), [31, 32]);
+  assert.deepEqual(Array.from(result.groups[1].keys, key => key.id), [52, 51]);
+  assert.deepEqual(data.groups[2].keys.map(key => key.id), [32, 31]);
+  assert.equal(result.resume, null);
+});
+
+test('only this account and surface can reconnect automatically with a still-usable exact key', async () => {
+  const { choices, rememberChoice, values } = await helpers({
+    saved: { group: 2, key: 22 }, otherSaved: { group: 1, key: 11 },
+  });
+  const groups = [group(1, [guideKey(11)]), group(2, [guideKey(21), guideKey(22)], { bound_key_id: 21 })];
+  const resumed = choices({ user_id: 9, groups }, 'studio', []);
+  assert.deepEqual({ ...resumed.resume }, { group_id: 2, key_id: 22 });
+  assert.deepEqual(Array.from(resumed.groups[0].keys, key => key.id), [22, 21]);
+
+  const stale = choices({ user_id: 9, groups: [groups[0], group(2, [guideKey(21)])] }, 'studio', []);
+  assert.equal(stale.resume, null);
+  assert.equal(stale.stale, true);
+
+  const otherUser = choices({ user_id: 10, groups }, 'studio', []);
+  assert.equal(otherUser.resume, null);
+  assert.equal(otherUser.stale, false);
+
+  const anotherSurface = await helpers({ otherSaved: { group: 2, key: 22 } }, 'canvas');
+  const preselected = anotherSurface.choices({ user_id: 9, groups }, 'canvas');
+  assert.equal(preselected.groups[0].keys[0].id, 22);
+  assert.equal(preselected.resume, null);
+
+  rememberChoice(9, 'studio', { selectedConnectionId: 'group-2-key-21', authorizationKeyId: 21, connections: [{ credential: 'secret-fixture' }] });
+  assert.deepEqual(JSON.parse(values.get('sources:creation:9:studio')), { group: 2, key: 21 });
+});
+
+test('legacy selections only preselect eligible connections and custom choices use their reserved ID', async () => {
+  const { choices, boundConnection } = await helpers({ remembered: '2' });
+  const groups = [group(1, [guideKey(11)]), group(2, [guideKey(21)])];
+  const legacy = choices({ user_id: 9, groups }, 'studio', []);
+  assert.equal(legacy.groups[0].id, 2);
+  assert.equal(legacy.resume, null);
+  assert.equal(boundConnection({ groups }, 2), null);
+  const custom = { enabled: true, configured: true, usable: true, group_id: CUSTOM_ID, key: guideKey(99) };
+  const fresh = await helpers({ saved: { group: CUSTOM_ID, key: 99 } });
+  assert.deepEqual({ ...fresh.choices({ user_id: 9, groups, custom }, 'studio').resume }, { group_id: CUSTOM_ID });
+  const unusable = fresh.choices({ user_id: 9, groups, custom: { ...custom, usable: false } }, 'studio');
+  assert.equal(unusable.resume, null);
+  assert.equal(unusable.stale, true);
+});
+
+test('task restoration accepts old and key-specific IDs within the safe integer range', async () => {
+  const { parseConnection } = await helpers();
+  assert.deepEqual({ ...parseConnection(`group-${CUSTOM_ID}`) }, { group_id: CUSTOM_ID });
+  assert.deepEqual({ ...parseConnection('group-26-key-2698') }, { group_id: 26, key_id: 2698 });
+  for (const invalid of [null, 'group-0', 'group-26-key-0', 'group-26-key-06', 'group-26-key-9007199254740992', 'group-9007199254740992', 'group-1/restore']) {
+    assert.equal(parseConnection(invalid), null, String(invalid));
+  }
+});
+
+// The page uses a native modal. jsdom supplies the DOM and form controls, but
+// not the browser's top layer and scroll behavior.
+const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
+
+async function openGuide(groups, view = {}) {
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://main.example/studio', runScripts: 'outside-only' });
+  const { window } = dom;
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  const entry = new vm.SourceTextModule(source, { context: dom.getInternalVMContext() });
+  await entry.link(() => assert.fail('unexpected import'));
+  await entry.evaluate();
+  const selected = [];
+  const picker = entry.namespace.creationGuide('studio', { choose: body => selected.push({ ...body }) });
+  picker.show({ custom: { enabled: true } }, { groups }, view);
+  return { window, picker, selected, get: s => window.document.querySelector(s) };
+}
+
+test('the displayed personal key is selected by ID and untrusted labels are text', async () => {
+  const { window, picker, selected, get } = await openGuide([group(27, [guideKey(23), guideKey(24)],
+    { name: '<img src=x>', description: '<script>untrusted</script>', models: ['image-a'], recommended: true })]);
+  assert.equal(get('img,script'), null);
+  assert.equal(get('.guide-name b').textContent, '<img src=x>');
+  assert.equal(get('.guide-description').textContent, '<script>untrusted</script>');
+  assert.equal(get('.guide-name small').textContent, '推荐');
+  assert.equal(get('.guide-go').textContent, '进入图片工作台');
+  assert.equal(get('[data-action=admin]').hidden, true);
+  const key = get('#guide-key');
+  assert.ok(!key.hidden && key.value === '23');
+  key.value = '24';
+  assert.equal(selected.length, 0);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [{ group_id: 27, key_id: 24 }]);
+  assert.equal(picker.open, false);
+  window.close();
+});
+
+test('the creation action appears only for an eligible group without a key', async () => {
+  const { window, selected, get } = await openGuide([group(1, [guideKey(12)]), group(2, [], { create_blocked: true }), group(3)]);
+  get('input[value="2"]').click();
+  assert.match(get('.guide-go').textContent, /管理密钥/);
+  get('input[value="3"]').click();
+  assert.equal(get('#guide-key').hidden, true);
+  assert.equal(get('#guide-key').options.length, 0);
+  assert.match(get('.guide-detail').textContent, /30 天/);
+  assert.equal(selected.length, 0);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [{ group_id: 3, create_key: true }]);
+  window.close();
+});
+
+test('a picker can be dismissed while switching and is removed on session lock', async () => {
+  for (const switching of [true, false]) {
+    const { window, picker, selected, get } = await openGuide([group(1, [guideKey(12)])], { switching });
+    get('dialog').dispatchEvent(new window.Event('cancel', { cancelable: true }));
+    assert.equal(picker.open, !switching);
+    window.dispatchEvent(new window.Event('sources:locked'));
+    assert.equal(get('dialog'), null);
+    assert.deepEqual(selected, []);
+    window.close();
+  }
+});

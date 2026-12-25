@@ -435,7 +435,7 @@ export function openCustomSettings({ onSaved = () => {}, isCurrent } = {}) {
       void busy(view, "正在保存…", async () => {
         await call("/api/studio/custom", { method: "PUT", body }, messages);
         view.close();
-        onSaved(true);
+        onSaved(true, body.key_id);
       });
     };
     if (data.binding) view.actions.append(button("删除自定义连接", () => void busy(view, "正在删除…", async () => {

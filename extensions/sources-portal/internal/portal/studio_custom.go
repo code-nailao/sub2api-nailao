@@ -246,7 +246,7 @@ func (s *Server) studioCustomKeys(r *http.Request) ([]studioCustomKey, error) {
 		if item.ID < 1 || item.UserID != user.ID || item.Status != "active" || item.ExpiresAt != nil && !item.ExpiresAt.After(time.Now()) {
 			continue
 		}
-		key := studioCustomKey{ID: item.ID, Name: item.Name, GroupID: item.GroupID}
+		key := studioCustomKey{ID: item.ID, Name: item.displayName(), GroupID: item.GroupID}
 		if n := len(item.Key); n >= 12 {
 			key.Hint = item.Key[n-4:]
 		}

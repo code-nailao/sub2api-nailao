@@ -146,10 +146,7 @@ body[data-state="recovery"]:has(> iframe:not([hidden])) :is(#status-title, #canv
   border-bottom: 1px solid var(--studio-border);
 }
 #connection-bar { justify-content: space-between; }
-#canvas-controls { font-size: 13px; }
-#canvas-controls .canvas-group { margin-inline-end: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
-#canvas-controls select { min-width: 120px; max-width: min(320px, 45vw); }
-#canvas-title { font-size: 14px; }
+#canvas-controls { font-size: 13px; justify-content: flex-end; }
 #connection-menu, #canvas-connection-menu { position: relative; }
 :is(#connection-menu, #canvas-connection-menu) > summary {
   display: flex;
@@ -188,9 +185,9 @@ body[data-state="recovery"]:has(> iframe:not([hidden])) :is(#status-title, #canv
   background: var(--studio-surface);
   box-shadow: 0 8px 24px #0002;
 }
-.canvas-connection-actions { width: 180px; }
-.connection-controls label { display: grid; gap: 6px; padding: 4px 6px 10px; color: var(--studio-muted); }
-.connection-controls select { width: 100%; max-width: 100%; color: var(--studio-text); }
+.canvas-connection-actions { width: min(290px, calc(100vw - 24px)); }
+:is(.connection-controls,.canvas-connection-actions) label { display: grid; gap: 6px; padding: 4px 6px 10px; color: var(--studio-muted); }
+:is(.connection-controls,.canvas-connection-actions) select { width: 100%; max-width: 100%; color: var(--studio-text); }
 :is(#connection-menu, #canvas-connection-menu) :is(a, button) {
   border: 0;
   padding: 8px 10px;
@@ -312,8 +309,6 @@ body[data-surface] button.portal-candidate[aria-pressed="true"] {
 
 @media(max-width:560px) {
   #connection-bar, #canvas-controls { padding: 6px 10px; gap: 4px 8px; }
-  #canvas-controls .canvas-group { flex: 1 0 100%; }
-  #canvas-controls select { flex: 1; max-width: none; }
   #canvas-connection-menu { margin-inline-start: auto; }
   body[data-surface], .portal-dialog { --studio-target: 44px; }
   #loading-panel, #canvas-status { padding: 24px 16px; }
