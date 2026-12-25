@@ -166,6 +166,7 @@ func TestCheckConfigSucceedsOnEmptyDataDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.env["PORTAL_DATA_DIR"] = empty
+	f.env["INTELLIGENCE_INITIALIZE_EMPTY"] = "1"
 	if code, stdout, stderr := runCheck(f); code != 0 || stdout != checkConfigOK+"\n" || stderr != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}

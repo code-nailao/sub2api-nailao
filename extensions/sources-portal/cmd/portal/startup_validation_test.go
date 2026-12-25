@@ -315,6 +315,7 @@ func TestStartupInitializesExistingEmptyDataDirectory(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.env["PORTAL_DATA_DIR"] = dir
+			f.env["INTELLIGENCE_INITIALIZE_EMPTY"] = "1"
 			if name == "symlink" {
 				link := filepath.Join(f.root, "linked-state")
 				if err := os.Symlink(dir, link); err != nil {

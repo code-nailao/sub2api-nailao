@@ -60,12 +60,15 @@ func intelligenceFixture(t *testing.T) (*IntelligenceService, *intelligenceFake,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Close() })
-	store, err := OpenIntelligenceStore(owner)
+	store, err := OpenIntelligenceState(owner, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	svc, err := NewIntelligenceService(store, "https://main.example", testIntelligenceProviderOrigin)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnableModelSelection(); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)

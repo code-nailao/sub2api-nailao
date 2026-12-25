@@ -112,6 +112,7 @@ func TestMainOriginLocalControlAndPersistedRestart(t *testing.T) {
 	defer os.RemoveAll(dir)
 	f := newCheckFixture(t)
 	f.dir, f.env["PORTAL_DATA_DIR"] = dir, dir
+	f.env["INTELLIGENCE_INITIALIZE_EMPTY"] = "1"
 	delete(f.env, "STUDIO_CONFIG_FILE")
 	delete(f.env, "PORTAL_HOME_DIR")
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

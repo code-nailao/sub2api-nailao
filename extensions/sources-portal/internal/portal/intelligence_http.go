@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+var errViewerDenied = errors.New("admin_required")
+var errModelGuard = errors.New("model_guard_active")
+var errModelRefresh = errors.New("model_refresh_required")
+var errLimitsReview = errors.New("key_limits_need_review")
+var errIntelligenceOwner = errors.New("plan_owner_required")
+
 type intelligencePlanInput struct {
 	Visibility        *string `json:"visibility"`
 	CreativeEveryFive *bool   `json:"creative_every_five"`
@@ -17,6 +23,8 @@ type intelligencePlanInput struct {
 	GroupID           int64   `json:"group_id"`
 	Name              string  `json:"name"`
 	Model             string  `json:"model"`
+	PreviousModel     string  `json:"previous_model"`
+	ModelOnly         bool    `json:"model_only"`
 	Effort            string  `json:"reasoning_effort"`
 	Enabled           bool    `json:"enabled"`
 	CandySeconds      int     `json:"candy_interval_seconds"`
@@ -39,15 +47,22 @@ type intelligenceNativeKey struct {
 	ExpiresAt  *time.Time `json:"expires_at"`
 }
 
-func validateIntelligenceInput(in intelligencePlanInput) error {
+func validIntelligenceLimits(daily, quota float64) bool {
+	return daily > 0 && quota >= 0 && quota <= 100000 && (quota == 0 || quota >= daily)
+}
+
+func validateIntelligenceInput(in intelligencePlanInput, keepLimits bool) error {
 	if in.Visibility != nil && *in.Visibility != "admin" && *in.Visibility != "authenticated" {
 		return ErrIntelligenceInvalid
 	}
 	interval := func(v int) bool { return v == 0 || v >= 60 && v <= 86400 }
-	if in.GroupID <= 0 || len(in.Name) > 180 || in.Model != intelligenceModel || (in.Effort != "low" && in.Effort != "medium" && in.Effort != "high") ||
+	if !intelligenceModelAllowed(in.Model) {
+		return errIntelligenceModel
+	}
+	if in.GroupID <= 0 || len(in.Name) > 180 || (in.Effort != "low" && in.Effort != "medium" && in.Effort != "high") ||
 		!interval(in.CandySeconds) || !interval(in.PelicanSeconds) || in.CandySeconds+in.PelicanSeconds == 0 ||
 		math.IsNaN(in.DailyLimit) || math.IsInf(in.DailyLimit, 0) || math.IsNaN(in.Quota) || math.IsInf(in.Quota, 0) ||
-		in.DailyLimit <= 0 || in.Quota < 0 || (in.Quota > 0 && in.Quota < in.DailyLimit) || in.Quota > 100000 || in.ExpiresDays < 0 || in.ExpiresDays > 90 {
+		(!keepLimits && !validIntelligenceLimits(in.DailyLimit, in.Quota)) || in.ExpiresDays < 0 || in.ExpiresDays > 90 {
 		return ErrIntelligenceInvalid
 	}
 	return nil
@@ -71,18 +86,26 @@ func (s *Server) saveIntelligencePlan(r *http.Request, id string, in intelligenc
 	s.Intelligence.configMu.Lock()
 	defer s.Intelligence.configMu.Unlock()
 	var zero IntelligencePlan
-	if in.Model == "" {
-		in.Model = intelligenceModel
+	if s.Intelligence.Store.ModelGuard() {
+		return zero, errModelGuard
 	}
-	if in.Effort == "" {
+	if id == "" {
+		if in.ModelOnly || in.PreviousModel != "" {
+			return zero, ErrIntelligenceInvalid
+		}
+		if in.Model == "" {
+			in.Model = intelligenceModel
+		}
+	}
+	if in.Effort == "" && !in.ModelOnly {
 		in.Effort = "medium"
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	if err := validateIntelligenceInput(in); err != nil {
-		return zero, err
+	if id == "" {
+		in.Name = strings.TrimSpace(in.Name)
 	}
 	user := r.Context().Value(identityKey{}).(Identity)
 	store := s.Intelligence.Store
+	var modelOnly bool
 	if id != "" {
 		record, ok := store.snapshot().Plans[id]
 		if !ok || !intelligenceID.MatchString(id) {
@@ -91,31 +114,64 @@ func (s *Server) saveIntelligencePlan(r *http.Request, id string, in intelligenc
 		if record.Plan.Revision != in.Revision {
 			return zero, ErrConflict
 		}
-		if record.Plan.OwnerID != user.ID || record.Plan.GroupID != in.GroupID {
+		if record.Plan.OwnerID != user.ID {
+			return zero, errIntelligenceOwner
+		}
+		if record.Plan.GroupID != in.GroupID {
 			return zero, ErrCredential
 		}
-		if intelligenceVisibilityOnly(record.Plan, in) || intelligencePauseOnly(record.Plan, in) {
-			// Hiding results or pausing execution must remain possible after
-			// the native group/key becomes unavailable. Resuming still validates it.
-			// Keep the latest scheduling state and encrypted credential intact.
-			var result IntelligencePlan
-			err := store.change(func(st *intelligenceState) error {
-				current, exists := st.Plans[id]
-				if !exists || current.Plan.Revision != in.Revision {
-					return ErrConflict
-				}
-				if in.Visibility != nil {
-					current.Plan.Visibility = *in.Visibility
-				}
-				current.Plan.Enabled = in.Enabled
-				current.Plan.Revision++
-				current.Plan.UpdatedAt = s.Intelligence.now()
-				st.Plans[id] = current
-				result = current.Plan
-				return nil
-			})
-			return result, err
+		if in.Model == "" {
+			in.Model = record.Plan.Model
 		}
+		if in.ModelOnly && in.ExpiresDays != 0 {
+			return zero, ErrConflict
+		}
+		if !in.ModelOnly && in.Name != record.Plan.Name {
+			in.Name = strings.TrimSpace(in.Name)
+		}
+		// Old forms always post the legacy literal, even when editing a new
+		// model. Require the original value to confirm an intentional switch.
+		returningToLegacy := in.Model == intelligenceLegacyModel && in.Model != record.Plan.Model
+		if (in.ModelOnly || returningToLegacy || in.PreviousModel != "") && in.PreviousModel != record.Plan.Model {
+			return zero, ErrConflict
+		}
+		// A native read can return limits outside Portal's editing range.
+		// Exact metadata edits never write those limits or enable execution.
+		modelOnly = record.Plan.Model != in.Model && sameIntelligenceFields(record.Plan, in)
+		localOnly := intelligenceVisibilityOnly(record.Plan, in) || intelligencePauseOnly(record.Plan, in)
+		if err := validateIntelligenceInput(in, modelOnly || localOnly || record.Plan.LimitsNeedReview); err != nil {
+			return zero, err
+		}
+		if record.Plan.LimitsNeedReview {
+			if in.ModelOnly || in.ExpiresDays != 0 || in.Model != record.Plan.Model || !sameIntelligenceFields(record.Plan, in) {
+				return zero, errLimitsReview
+			}
+			return s.reconcileIntelligenceLimits(r, record)
+		}
+		// A rollout must fail closed if its inputs would trigger a regular
+		// configuration save (including key provisioning or quota updates).
+		if in.ModelOnly && !modelOnly {
+			return zero, ErrConflict
+		}
+		if localOnly || modelOnly && !record.Plan.Enabled {
+			// A paused plan can be retargeted without provisioning or
+			// enabling its key. Resuming always validates group and key.
+			return s.Intelligence.saveLocalPlanChange(id, in, modelOnly)
+		}
+		if record.Plan.KeyStatus == "key_unavailable" && record.PendingLimits != nil {
+			// Main confirmed loss of this key. Retain its evidence for the
+			// normal explicit archive path instead of trying to rebind it.
+			return zero, ErrCredential
+		}
+		if record.Plan.LimitsResumeRequired {
+			checked := record.Plan
+			checked.Enabled = true
+			if !in.Enabled || in.PreviousModel != checked.Model || in.Model != checked.Model || !sameIntelligenceFields(checked, in) || in.ExpiresDays != 0 {
+				return zero, ErrConflict
+			}
+		}
+	} else if err := validateIntelligenceInput(in, false); err != nil {
+		return zero, err
 	}
 	groups, err := s.intelligenceGroups(r)
 	if err != nil {
@@ -166,22 +222,50 @@ func (s *Server) saveIntelligencePlan(r *http.Request, id string, in intelligenc
 	if record.Plan.OwnerID != user.ID || record.Plan.GroupID != in.GroupID {
 		return zero, ErrCredential
 	}
-	key, err := s.intelligenceKey(r, record, in)
+	key, err := s.intelligenceKey(r, record, in, modelOnly)
+	if err == errNativeKeyMissing && record.Plan.LimitsResumeRequired && in.Enabled {
+		if _, saveErr := s.Intelligence.finishIntelligenceLimitCheck(record.Plan, key, true); saveErr != nil {
+			return zero, saveErr
+		}
+		// The disabled state was saved, but the requested resume failed.
+		return zero, ErrCredential
+	}
 	if err != nil {
 		return zero, err
 	}
-	if key.ID <= 0 || key.UserID != user.ID || key.GroupID != in.GroupID || key.Key == "" || len(key.Key) > 8192 || strings.ContainsAny(key.Key, "\r\n") {
+	if !key.matches(record.Plan) || (in.Enabled && !key.usable(s.Intelligence.now())) {
 		return zero, ErrCredential
 	}
-	// Native keys use quota=0 and expires_at=null for unlimited totals and
-	// lifetime. The positive daily limit remains the monitoring spend boundary.
-	usable := key.Status == "active" && !intelligenceKeyExpired(key.ExpiresAt, s.Intelligence.now()) && key.Quota >= 0 && (key.Quota == 0 || key.QuotaUsed < key.Quota) && key.DailyLimit > 0
-	if in.Enabled && !usable {
-		return zero, ErrCredential
+	if modelOnly || record.Plan.LimitsResumeRequired {
+		secret, err := store.decrypt(record)
+		if err != nil || key.Key != secret {
+			return zero, ErrCredential
+		}
+		if modelOnly {
+			return s.Intelligence.saveLocalPlanChange(id, in, true)
+		}
+		if key.Quota != record.Plan.Quota || key.DailyLimit != record.Plan.DailyLimit {
+			return zero, ErrConflict
+		}
 	}
 	ciphertext, err := store.encrypt(record.Plan, key.Key)
 	if err != nil {
 		return zero, err
+	}
+	wroteLimits := false
+	if record.Plan.KeyID > 0 {
+		patch, err := intelligenceLimitChanges(record.Plan, in, key)
+		if err != nil {
+			return zero, err
+		}
+		if len(patch) > 0 {
+			key, err = s.writeIntelligenceLimits(r, record, key, patch)
+			if err != nil {
+				return zero, err
+			}
+			in.Revision++
+			wroteLimits = true
+		}
 	}
 	var result IntelligencePlan
 	err = store.change(func(st *intelligenceState) error {
@@ -199,14 +283,12 @@ func (s *Server) saveIntelligencePlan(r *http.Request, id string, in intelligenc
 			current.Plan.CreativeEveryFive = *in.CreativeEveryFive
 		}
 		current.Plan.CandySeconds, current.Plan.PelicanSeconds = in.CandySeconds, in.PelicanSeconds
+		current.PendingLimits = nil
+		current.Plan.LimitsNeedReview = false
+		current.Plan.LimitsResumeRequired = false
 		current.Plan.KeyID, current.Plan.ExpiresAt = key.ID, key.ExpiresAt
 		current.Plan.DailyLimit, current.Plan.Quota = key.DailyLimit, key.Quota
-		current.Plan.KeyStatus = key.Status
-		if key.Quota > 0 && key.QuotaUsed >= key.Quota {
-			current.Plan.KeyStatus = "quota_exhausted"
-		} else if intelligenceKeyExpired(key.ExpiresAt, s.Intelligence.now()) {
-			current.Plan.KeyStatus = "expired"
-		}
+		current.Plan.KeyStatus = key.statusAt(s.Intelligence.now())
 		current.Plan.UpdatedAt = s.Intelligence.now()
 		if !wasEnabled && in.Enabled {
 			current.Plan.NextCandy, current.Plan.NextPelican = current.Plan.UpdatedAt, current.Plan.UpdatedAt
@@ -224,7 +306,44 @@ func (s *Server) saveIntelligencePlan(r *http.Request, id string, in intelligenc
 		result = current.Plan
 		return nil
 	})
+	if err != nil && wroteLimits {
+		return zero, errLimitsReview
+	}
 	return result, err
+}
+
+// Mutate only the requested fields on the latest record, preserving the worker's
+// next execution times, any pending tasks and the original encrypted key.
+func (s *IntelligenceService) saveLocalPlanChange(id string, in intelligencePlanInput, modelOnly bool) (IntelligencePlan, error) {
+	var result IntelligencePlan
+	err := s.Store.change(func(st *intelligenceState) error {
+		current, exists := st.Plans[id]
+		if !exists || current.Plan.Revision != in.Revision {
+			return ErrConflict
+		}
+		if modelOnly {
+			current.Plan.Model = in.Model
+		} else {
+			if in.Visibility != nil {
+				current.Plan.Visibility = *in.Visibility
+			}
+			current.Plan.Enabled = in.Enabled
+		}
+		current.Plan.Revision++
+		current.Plan.UpdatedAt = s.now()
+		st.Plans[id] = current
+		result = current.Plan
+		return nil
+	})
+	return result, err
+}
+
+func sameIntelligenceFields(plan IntelligencePlan, in intelligencePlanInput) bool {
+	return plan.Name == in.Name && plan.Effort == in.Effort && plan.Enabled == in.Enabled &&
+		plan.CandySeconds == in.CandySeconds && plan.PelicanSeconds == in.PelicanSeconds &&
+		plan.DailyLimit == in.DailyLimit && plan.Quota == in.Quota &&
+		(in.Visibility == nil || intelligencePlanVisibility(plan) == *in.Visibility) &&
+		(in.CreativeEveryFive == nil || plan.CreativeEveryFive == *in.CreativeEveryFive)
 }
 
 func intelligenceVisibilityOnly(plan IntelligencePlan, in intelligencePlanInput) bool {
@@ -248,23 +367,17 @@ func intelligencePauseOnly(plan IntelligencePlan, in intelligencePlanInput) bool
 		(in.CreativeEveryFive == nil || plan.CreativeEveryFive == *in.CreativeEveryFive)
 }
 
-func (s *Server) intelligenceKey(r *http.Request, record intelligencePlanRecord, in intelligencePlanInput) (intelligenceNativeKey, error) {
+func (s *Server) intelligenceKey(r *http.Request, record intelligencePlanRecord, in intelligencePlanInput, modelOnly bool) (intelligenceNativeKey, error) {
 	var key intelligenceNativeKey
 	if record.Plan.KeyID > 0 {
 		path := "/api/v1/keys/" + strconv.FormatInt(record.Plan.KeyID, 10)
 		if err := s.mainAPI(r, "GET", path, nil, "", &key); err != nil {
 			return key, err
 		}
-		if key.UserID != record.Plan.OwnerID || key.GroupID != record.Plan.GroupID {
-			return key, ErrCredential
-		}
-		if key.Quota != in.Quota || key.DailyLimit != in.DailyLimit {
-			// Existing native limits are authoritative; never reset usage or
-			// replenish the wallet while adjusting a monitoring configuration.
-			err := s.mainAPI(r, "PUT", path, map[string]any{"quota": in.Quota, "rate_limit_1d": in.DailyLimit}, "", &key)
-			return key, err
-		}
 		return key, nil
+	}
+	if modelOnly || record.Plan.LimitsResumeRequired {
+		return key, ErrCredential
 	}
 	name := "智商测试 · " + record.Operation
 	var list struct {
@@ -311,6 +424,14 @@ func (s *Server) intelligenceKey(r *http.Request, record intelligencePlanRecord,
 func intelligenceAPIError(w http.ResponseWriter, err error) {
 	code, status := "intelligence_operation_failed", 503
 	switch {
+	case errors.Is(err, errViewerDenied):
+		code, status = "admin_required", 403
+	case errors.Is(err, errModelGuard), errors.Is(err, errModelRefresh), errors.Is(err, errLimitsReview):
+		code, status = err.Error(), 409
+	case errors.Is(err, errIntelligenceOwner):
+		code, status = "plan_owner_required", 403
+	case errors.Is(err, errIntelligenceModel):
+		code, status = "unsupported_model", 400
 	case errors.Is(err, ErrIntelligenceInvalid):
 		code, status = "invalid_settings", 400
 	case errors.Is(err, ErrCredential):
@@ -362,12 +483,12 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 		if !allowed {
 			return
 		}
-		access, plans, runs, err := s.Intelligence.Store.viewerSnapshot(admin)
+		access, plans, runs, err := s.Intelligence.Store.snapshotForClient(admin, r.URL.Query().Get("model_aware") == "1")
 		if err != nil {
-			intelligenceAPIError(w, ErrResponse)
+			intelligenceAPIError(w, err)
 			return
 		}
-		jsonResponse(w, 200, map[string]any{"plans": plans, "runs": runs, "viewer_access": access, "admin_only": access == "admin", "can_manage": admin, "server_time": s.Intelligence.now()})
+		jsonResponse(w, 200, map[string]any{"plans": plans, "runs": runs, "viewer_access": access, "admin_only": access == "admin", "can_manage": admin, "model_guard": s.Intelligence.Store.ModelGuard(), "server_time": s.Intelligence.now()})
 	}
 	mux.HandleFunc("GET /public/intelligence-tests", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 401, map[string]string{"error": "admin_login_required"})
@@ -391,14 +512,18 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/intelligence-tests/runs/{id}", result)
 	mux.HandleFunc("GET /api/intelligence-tests/settings", func(w http.ResponseWriter, r *http.Request) {
+		state := s.Intelligence.Store.snapshot()
+		if r.URL.Query().Get("model_aware") != "1" && !state.legacyReadable(true) {
+			intelligenceAPIError(w, errModelRefresh)
+			return
+		}
 		groups, err := s.intelligenceGroups(r)
 		if err != nil {
 			intelligenceAPIError(w, err)
 			return
 		}
-		state := s.Intelligence.Store.snapshot()
 		plans := s.Intelligence.settingsPlans(state)
-		jsonResponse(w, 200, map[string]any{"revision": state.SettingsRevision, "admin_only": intelligenceViewerAccess(state) == "admin", "viewer_access": intelligenceViewerAccess(state), "plans": plans, "groups": groups})
+		jsonResponse(w, 200, map[string]any{"revision": state.SettingsRevision, "admin_only": intelligenceViewerAccess(state) == "admin", "viewer_access": intelligenceViewerAccess(state), "plans": plans, "groups": groups, "models": intelligenceModels, "default_model": intelligenceModel, "model_guard": state.Version != intelligenceModelVersion || !s.Intelligence.Store.healthy()})
 	})
 	mux.HandleFunc("GET /api/intelligence-tests/order", func(w http.ResponseWriter, r *http.Request) {
 		order, err := s.Intelligence.Store.orderView()
@@ -408,7 +533,16 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, 200, order)
 	})
-	mux.HandleFunc("PUT /api/intelligence-tests/order", func(w http.ResponseWriter, r *http.Request) {
+	registerWrite := func(pattern string, handler http.HandlerFunc) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if s.Intelligence.Store.ModelGuard() {
+				intelligenceAPIError(w, errModelGuard)
+				return
+			}
+			handler(w, r)
+		})
+	}
+	registerWrite("PUT /api/intelligence-tests/order", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Revision int64    `json:"revision"`
 			PlanIDs  []string `json:"plan_ids"`
@@ -423,7 +557,7 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, 200, map[string]int64{"revision": in.Revision + 1})
 	})
-	mux.HandleFunc("PUT /api/intelligence-tests/settings", func(w http.ResponseWriter, r *http.Request) {
+	registerWrite("PUT /api/intelligence-tests/settings", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Revision     int64  `json:"revision"`
 			AdminOnly    *bool  `json:"admin_only"`
@@ -455,6 +589,11 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
 		var in intelligencePlanInput
+		// A missing or null quota must not be interpreted as a request to lift
+		// a previously configured cumulative limit.
+		if r.Method == http.MethodPut {
+			in.Quota = math.NaN()
+		}
 		if decode(w, r, &in) != nil {
 			intelligenceAPIError(w, ErrIntelligenceInvalid)
 			return
@@ -466,9 +605,9 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, 200, plan)
 	}
-	mux.HandleFunc("POST /api/intelligence-tests/plans", save)
-	mux.HandleFunc("PUT /api/intelligence-tests/plans/{id}", save)
-	mux.HandleFunc("DELETE /api/intelligence-tests/plans/{id}", func(w http.ResponseWriter, r *http.Request) {
+	registerWrite("POST /api/intelligence-tests/plans", save)
+	registerWrite("PUT /api/intelligence-tests/plans/{id}", save)
+	registerWrite("DELETE /api/intelligence-tests/plans/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Revision int64 `json:"revision"`
 		}
@@ -483,7 +622,7 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, 200, out)
 	})
-	mux.HandleFunc("POST /api/intelligence-tests/plans/{id}/clear-history", func(w http.ResponseWriter, r *http.Request) {
+	registerWrite("POST /api/intelligence-tests/plans/{id}/clear-history", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Revision int64    `json:"revision"`
 			RunIDs   []string `json:"run_ids"`
@@ -499,20 +638,38 @@ func (s *Server) intelligenceRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, 200, out)
 	})
-	mux.HandleFunc("POST /api/intelligence-tests/plans/{id}/run", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Benchmark string `json:"benchmark"`
-			RequestID string `json:"request_id"`
+	manual := func(lookup bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Benchmark string `json:"benchmark"`
+				RequestID string `json:"request_id"`
+				Model     string `json:"model"`
+			}
+			if decode(w, r, &in) != nil || len(in.RequestID) < 16 || len(in.RequestID) > 80 {
+				intelligenceAPIError(w, ErrIntelligenceInvalid)
+				return
+			}
+			if lookup {
+				run, err := s.Intelligence.lookupManual(r.PathValue("id"), in.Benchmark, in.RequestID, in.Model)
+				if err != nil {
+					intelligenceAPIError(w, err)
+					return
+				}
+				jsonResponse(w, 200, run)
+				return
+			}
+			// Only the original fixed-model client can omit model on a new intent.
+			if in.Model == "" {
+				in.Model = intelligenceLegacyModel
+			}
+			run, err := s.Intelligence.enqueue(r.PathValue("id"), in.Benchmark, in.RequestID, true, in.Model)
+			if err != nil {
+				intelligenceAPIError(w, err)
+				return
+			}
+			jsonResponse(w, 202, run)
 		}
-		if decode(w, r, &in) != nil || len(in.RequestID) < 16 || len(in.RequestID) > 80 {
-			intelligenceAPIError(w, ErrIntelligenceInvalid)
-			return
-		}
-		run, err := s.Intelligence.Enqueue(r.PathValue("id"), in.Benchmark, in.RequestID, true)
-		if err != nil {
-			intelligenceAPIError(w, err)
-			return
-		}
-		jsonResponse(w, 202, run)
-	})
+	}
+	mux.HandleFunc("POST /api/intelligence-tests/plans/{id}/run", manual(false))
+	mux.HandleFunc("POST /api/intelligence-tests/plans/{id}/run/lookup", manual(true))
 }

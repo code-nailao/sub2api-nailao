@@ -37,7 +37,8 @@ async function render() {
   if (!eligible.value) { content.value = ''; return }
   try {
     if (!content.value && props.load) content.value = await props.load()
-    if (current !== generation || !eligible.value || !content.value) return
+    if (current !== generation || !eligible.value) return
+    if (!content.value?.trim()) { error.value = '本次未产生可展示作品。'; return }
     cancelCreate = schedulePreview(() => {
       if (current !== generation || !eligible.value) return
       channel = crypto.randomUUID()

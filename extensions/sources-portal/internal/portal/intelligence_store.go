@@ -10,12 +10,24 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 )
 
-const intelligenceModel = "gpt-6-astra"
+const (
+	intelligenceModel       = "gpt-6.3-astra"
+	intelligenceLegacyModel = "gpt-6-astra"
+)
+
+// These are request options, not a guarantee that a group accepts a model.
+var intelligenceModels = []string{intelligenceModel, intelligenceLegacyModel}
+var errIntelligenceModel = errors.New("unsupported_model")
+
+func intelligenceModelAllowed(model string) bool {
+	return slices.Contains(intelligenceModels, model)
+}
 
 func intelligenceDrawing(benchmark string) bool {
 	return benchmark == "pelican" || benchmark == "creative"
@@ -38,28 +50,30 @@ var ErrIntelligenceInvalid = errors.New("invalid_intelligence_settings")
 var ErrIntelligencePending = errors.New("intelligence_operation_pending")
 
 type IntelligencePlan struct {
-	Visibility        string     `json:"visibility"`
-	CreativeEveryFive bool       `json:"creative_every_five"`
-	DrawingSequence   uint64     `json:"drawing_sequence"`
-	ID                string     `json:"id"`
-	Revision          int64      `json:"revision"`
-	GroupID           int64      `json:"group_id"`
-	Name              string     `json:"name"`
-	Model             string     `json:"model"`
-	Effort            string     `json:"reasoning_effort"`
-	Enabled           bool       `json:"enabled"`
-	CandySeconds      int        `json:"candy_interval_seconds"`
-	PelicanSeconds    int        `json:"pelican_interval_seconds"`
-	NextCandy         time.Time  `json:"next_candy_at"`
-	NextPelican       time.Time  `json:"next_pelican_at"`
-	KeyID             int64      `json:"key_id"`
-	OwnerID           int64      `json:"owner_id"`
-	DailyLimit        float64    `json:"daily_limit"`
-	Quota             float64    `json:"quota"`
-	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-	KeyStatus         string     `json:"key_status"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	CreatedAt         time.Time  `json:"created_at"`
+	LimitsNeedReview     bool       `json:"limits_need_review,omitempty"`
+	LimitsResumeRequired bool       `json:"limits_resume_required,omitempty"`
+	Visibility           string     `json:"visibility"`
+	CreativeEveryFive    bool       `json:"creative_every_five"`
+	DrawingSequence      uint64     `json:"drawing_sequence"`
+	ID                   string     `json:"id"`
+	Revision             int64      `json:"revision"`
+	GroupID              int64      `json:"group_id"`
+	Name                 string     `json:"name"`
+	Model                string     `json:"model"`
+	Effort               string     `json:"reasoning_effort"`
+	Enabled              bool       `json:"enabled"`
+	CandySeconds         int        `json:"candy_interval_seconds"`
+	PelicanSeconds       int        `json:"pelican_interval_seconds"`
+	NextCandy            time.Time  `json:"next_candy_at"`
+	NextPelican          time.Time  `json:"next_pelican_at"`
+	KeyID                int64      `json:"key_id"`
+	OwnerID              int64      `json:"owner_id"`
+	DailyLimit           float64    `json:"daily_limit"`
+	Quota                float64    `json:"quota"`
+	ExpiresAt            *time.Time `json:"expires_at,omitempty"`
+	KeyStatus            string     `json:"key_status"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	CreatedAt            time.Time  `json:"created_at"`
 }
 
 func intelligenceKeyExpired(expiresAt *time.Time, now time.Time) bool {
@@ -88,10 +102,11 @@ type IntelligenceRun struct {
 }
 
 type intelligencePlanRecord struct {
-	Plan      IntelligencePlan `json:"plan"`
-	Secret    string           `json:"encrypted_key"`
-	Attempted bool             `json:"key_create_attempted"`
-	Operation string           `json:"key_operation"`
+	PendingLimits *intelligenceLimitIntent `json:"pending_limits,omitempty"`
+	Plan          IntelligencePlan         `json:"plan"`
+	Secret        string                   `json:"encrypted_key"`
+	Attempted     bool                     `json:"key_create_attempted"`
+	Operation     string                   `json:"key_operation"`
 }
 
 type intelligenceRunRecord struct {
@@ -107,7 +122,10 @@ type intelligenceRequest struct {
 	At    time.Time `json:"at"`
 }
 
+const intelligenceModelVersion = 2
+
 type intelligenceState struct {
+	ModelSelection   bool                              `json:"model_selection,omitempty"`
 	Version          int                               `json:"version"`
 	Revision         int64                             `json:"revision"`
 	AdminOnly        bool                              `json:"admin_only"`
@@ -136,24 +154,29 @@ type IntelligenceResult struct {
 // The existing Portal lifetime lock owns this store as well. No second writer,
 // database or daemon is introduced.
 type IntelligenceStore struct {
-	mu     sync.Mutex
-	dir    string
-	path   string
-	aead   cipher.AEAD
-	state  intelligenceState
-	failed error
-	writer func(string, any) error
+	mu           sync.Mutex
+	dir          string
+	path         string
+	aead         cipher.AEAD
+	state        intelligenceState
+	verifiedHTML map[string]bool
+	failed       error
+	writer       func(string, any) error
 }
 
 func OpenIntelligenceStore(owner *Store) (*IntelligenceStore, error) {
+	return OpenIntelligenceState(owner, false)
+}
+
+func OpenIntelligenceState(owner *Store, initialize bool) (*IntelligenceStore, error) {
 	if owner == nil || owner.lock == nil {
 		return nil, errors.New("portal_store_owner_required")
 	}
 	s := newIntelligenceStore(owner)
-	if err := os.MkdirAll(filepath.Join(s.dir, "results"), 0700); err != nil {
+	if err := s.load(initialize); err != nil {
 		return nil, err
 	}
-	if err := s.load(); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.dir, "results"), 0700); err != nil {
 		return nil, err
 	}
 	if intelligenceViewerMigrationNeeded(s.state) {
@@ -170,6 +193,10 @@ func OpenIntelligenceStore(owner *Store) (*IntelligenceStore, error) {
 // a discarded copy so the check exercises the same code. The returned store
 // refuses every write.
 func CheckIntelligenceStore(owner *Store) (*IntelligenceStore, error) {
+	return CheckIntelligenceState(owner, false)
+}
+
+func CheckIntelligenceState(owner *Store, initialize bool) (*IntelligenceStore, error) {
 	if owner == nil {
 		return nil, errors.New("portal_store_owner_required")
 	}
@@ -179,7 +206,7 @@ func CheckIntelligenceStore(owner *Store) (*IntelligenceStore, error) {
 			return nil, err
 		}
 	}
-	if err := s.load(); err != nil {
+	if err := s.load(initialize); err != nil {
 		return nil, err
 	}
 	if intelligenceViewerMigrationNeeded(s.state) {
@@ -195,40 +222,82 @@ func CheckIntelligenceStore(owner *Store) (*IntelligenceStore, error) {
 
 func newIntelligenceStore(owner *Store) *IntelligenceStore {
 	dir := filepath.Join(filepath.Dir(owner.path), "intelligence")
-	return &IntelligenceStore{dir: dir, path: filepath.Join(dir, "state.json"), aead: owner.aead, writer: writeJSONAtomic}
+	return &IntelligenceStore{dir: dir, path: filepath.Join(dir, "state.json"), aead: owner.aead, writer: writeJSONAtomic, verifiedHTML: make(map[string]bool)}
 }
 
 // load is the read, decode and validate step shared by OpenIntelligenceStore
-// and CheckIntelligenceStore. A missing file yields the empty initial state.
-func (s *IntelligenceStore) load() error {
-	s.state = intelligenceState{Version: 1, AdminOnly: true, Plans: map[string]intelligencePlanRecord{}, Runs: map[string]intelligenceRunRecord{}, Requests: map[string]intelligenceRequest{}}
+// and CheckIntelligenceStore. Upgrades require the existing state file.
+func (s *IntelligenceStore) load(initialize bool) error {
+	dir, err := os.Lstat(s.dir)
+	if os.IsNotExist(err) && initialize {
+		s.state = intelligenceState{Version: 1, AdminOnly: true, Plans: map[string]intelligencePlanRecord{}, Runs: map[string]intelligenceRunRecord{}, Requests: map[string]intelligenceRequest{}}
+		return nil
+	}
+	if err != nil || !dir.IsDir() {
+		return errors.New("missing_intelligence_directory")
+	}
+	info, err := os.Lstat(s.path)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("missing_intelligence_state")
+	}
 	raw, err := os.ReadFile(s.path)
-	if err == nil {
-		if json.Unmarshal(raw, &s.state) != nil || s.state.Version != 1 || s.state.Plans == nil || s.state.Runs == nil || s.state.Requests == nil {
-			return errors.New("invalid_intelligence_store")
-		}
-		for id, p := range s.state.Plans {
-			if !intelligenceID.MatchString(id) || p.Plan.ID != id {
-				return errors.New("invalid_intelligence_plan")
-			}
-			if p.Secret != "" {
-				if _, err := s.decrypt(p); err != nil {
-					return errors.New("intelligence_key_mismatch")
-				}
-			}
-		}
-		for id, r := range s.state.Runs {
-			if !intelligenceID.MatchString(id) || r.Run.ID != id {
-				return errors.New("invalid_intelligence_run")
-			}
-		}
-	} else if !os.IsNotExist(err) {
+	if err != nil {
 		return err
 	}
-	if s.state.ViewerPolicy != nil && s.state.ViewerPolicy.Version != 1 {
+	// v1 already wrote the version and all three maps without omitempty.
+	// Decoding into a preinitialized state would turn a missing map into an
+	// empty ledger and could lose the paid-request deduplication records.
+	var decoded intelligenceState
+	if json.Unmarshal(raw, &decoded) != nil || !decoded.supportedVersion() || decoded.Plans == nil || decoded.Runs == nil || decoded.Requests == nil {
+		return errors.New("invalid_intelligence_store")
+	}
+	for id, p := range decoded.Plans {
+		if !intelligenceID.MatchString(id) || p.Plan.ID != id {
+			return errors.New("invalid_intelligence_plan")
+		}
+		if p.Secret != "" {
+			if _, err := s.decrypt(p); err != nil {
+				return errors.New("intelligence_key_mismatch")
+			}
+		}
+	}
+	for id, r := range decoded.Runs {
+		if !intelligenceID.MatchString(id) || r.Run.ID != id {
+			return errors.New("invalid_intelligence_run")
+		}
+	}
+	if decoded.ViewerPolicy != nil && decoded.ViewerPolicy.Version != 1 {
 		return errors.New("invalid_intelligence_viewer_policy")
 	}
+	s.state = decoded
 	return nil
+}
+
+func (st *intelligenceState) supportedVersion() bool {
+	return (st.Version == 1 && !st.ModelSelection) || (st.Version == intelligenceModelVersion && st.ModelSelection)
+}
+
+// The previous executable only accepts v1. Leave it usable through the
+// deployer's fallback window. Only a post-guard signal may cross this boundary.
+func (s *IntelligenceStore) ModelGuard() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state.Version != intelligenceModelVersion || s.failed != nil
+}
+
+func (s *IntelligenceService) EnableModelSelection() error {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+	if !s.Store.ModelGuard() {
+		return nil
+	}
+	return s.Store.change(func(st *intelligenceState) error {
+		if st.Version != 1 || st.ModelSelection {
+			return ErrConflict
+		}
+		st.Version, st.ModelSelection = intelligenceModelVersion, true
+		return nil
+	})
 }
 
 func intelligenceViewerMigrationNeeded(st intelligenceState) bool {
@@ -286,6 +355,11 @@ func (s *IntelligenceStore) change(fn func(*intelligenceState) error) error {
 	err := s.writer(s.path, next)
 	if err == nil || writeCommitted(err) {
 		s.state = next
+		for id := range s.verifiedHTML {
+			if _, ok := next.Runs[id]; !ok {
+				delete(s.verifiedHTML, id)
+			}
+		}
 	}
 	if err != nil {
 		s.failed = err
@@ -335,12 +409,24 @@ func (s *IntelligenceStore) result(id string) (IntelligenceResult, error) {
 	if !ok || !r.Run.HasResult {
 		return result, ErrNotFound
 	}
-	raw, err := os.ReadFile(filepath.Join(s.dir, "results", id+".json"))
-	if err != nil || len(raw) > 16<<20 || json.Unmarshal(raw, &result) != nil {
-		return result, ErrResponse
+	result, err := s.readStoredResult(id)
+	if err != nil {
+		return result, err
 	}
 	if !s.resultSafe(result) {
 		return IntelligenceResult{}, ErrUnsafeIntelligenceResult
+	}
+	return result, nil
+}
+
+func (s *IntelligenceStore) readStoredResult(id string) (IntelligenceResult, error) {
+	var result IntelligenceResult
+	if !intelligenceID.MatchString(id) {
+		return result, ErrNotFound
+	}
+	raw, err := os.ReadFile(filepath.Join(s.dir, "results", id+".json"))
+	if err != nil || len(raw) > 16<<20 || json.Unmarshal(raw, &result) != nil {
+		return IntelligenceResult{}, ErrResponse
 	}
 	return result, nil
 }

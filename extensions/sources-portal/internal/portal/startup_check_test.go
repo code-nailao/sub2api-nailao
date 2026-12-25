@@ -21,7 +21,7 @@ func TestCheckStoresValidateEncryptedStateAndRefuseWrites(t *testing.T) {
 	if _, err := NewService(owner, fixtureProvider(t, "USD", "1")).Save("", input(), 9); err != nil {
 		t.Fatal(err)
 	}
-	intelligence, err := OpenIntelligenceStore(owner)
+	intelligence, err := OpenIntelligenceState(owner, true)
 	if err != nil {
 		t.Fatal(err)
 	}

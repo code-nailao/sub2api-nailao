@@ -35,6 +35,15 @@
 }
 .intelligence-app .plan-heading .badge { flex: none; }
 .intelligence-app .model-line { min-height: 23px; }
+.intelligence-app .record-model { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--console-muted); }
+.intelligence-app .record-model select {
+  width: 11rem;
+  min-height: var(--su-control-height);
+  padding: 7px 10px;
+  border-radius: var(--su-control-radius);
+}
+.intelligence-app .settings-body { scrollbar-gutter: stable; }
+.intelligence-app .monitor-form .model-fields select { text-overflow: ellipsis; }
 .intelligence-app .history-bar[aria-disabled="true"] {
   cursor: default;
   transform: none;
@@ -68,4 +77,5 @@
   .intelligence-app .appearance-panel { max-width: calc(100vw - 32px); }
   .intelligence-app .dialog-footer > div { flex-wrap: wrap; }
   .intelligence-app .settings-body { min-height: 0; }
+  .intelligence-app .monitor-form .form-grid.model-fields { grid-template-columns: minmax(0, 1fr); }
 }

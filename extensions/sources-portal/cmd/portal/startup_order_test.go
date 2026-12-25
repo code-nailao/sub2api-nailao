@@ -65,6 +65,7 @@ func TestStartupCreatesMissingDataDirectoryOnlyAfterBinding(t *testing.T) {
 		t.Run(relative, func(t *testing.T) {
 			f := newCheckFixture(t)
 			f.env["PORTAL_DATA_DIR"] = filepath.Join(f.root, relative)
+			f.env["INTELLIGENCE_INITIALIZE_EMPTY"] = "1"
 			before := treeSnapshot(t, f.root)
 			if code, stdout, stderr := runCheck(f); code != 1 || stdout != "" || stderr != errDataDirMissing+"\n" {
 				t.Fatalf("check: code=%d stdout=%q stderr=%q", code, stdout, stderr)
