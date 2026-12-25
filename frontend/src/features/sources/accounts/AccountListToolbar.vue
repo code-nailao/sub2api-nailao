@@ -229,7 +229,7 @@ import type { AccountList } from './useAccountList'
 
 const { list } = defineProps<{ list: AccountList }>()
 const emit = defineEmits<{
-  change: []
+  change: [immediate: boolean]
   tool: [kind: AccountTool]
   menuChange: [open: boolean]
 }>()
@@ -251,17 +251,19 @@ function updateSearch(search: string) {
 }
 
 function updateFilters(filters: Record<string, unknown>) {
+  const previousGroup = params.group
   for (const key of ['platform', 'type', 'status', 'group', 'privacy_mode'] as const) {
     if (key in filters) params[key] = String(filters[key] ?? '')
   }
+  if (params.group !== previousGroup) applyFilters(true)
 }
 
-function applyFilters() {
+function applyFilters(immediate = false) {
   const { search, platform, type, status, group, privacy_mode } = params
   const next = JSON.stringify([search, platform, type, status, group, privacy_mode])
   if (lastFilters === next) return
   lastFilters = next
-  emit('change')
+  emit('change', immediate)
 }
 
 const { open: showAutoRefreshDropdown, root: autoRefreshDropdownRef, style: autoRefreshMenuStyle } = useToolbarMenu(224)

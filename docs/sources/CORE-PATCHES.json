@@ -2669,8 +2669,8 @@
         "sources_support",
         "team_collaboration"
       ],
-      "sha256": "3052344898f44c517473be233fec46f492d17efb1f4d6dcfdaa4c50c69dcdba5",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list. Registers the account quality, bank and schedule endpoints under existing admin authentication. Registers authenticated group visibility endpoints for probe and metric settings. Mounts authenticated console and administrator team actions with the existing session, verification and cache services. Registers operations inside the authenticated and audited administrator route group."
+      "sha256": "b091f867c8b810a8242bf9174590f14d747507dc913d057b2c895dd5936709d7",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list. Registers the account quality, bank and schedule endpoints under existing admin authentication. Registers authenticated group visibility endpoints for probe and metric settings. Mounts authenticated console and administrator team actions with the existing session, verification and cache services. Registers operations inside the authenticated and audited administrator route group. Registers the metrics-only account read behind the existing admin middleware."
     },
     {
       "path": "backend/internal/server/routes/gateway.go",
@@ -7521,8 +7521,8 @@
         "admin_list_toolbar",
         "sources_ui_v2"
       ],
-      "sha256": "de9247da5bb93d46589ccec1380791a93ce0b9b5a162af3689cce272366e20f8",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff. Keeps the auto-refresh panel within the viewport and supports keyboard dismissal and visible checks in both account toolbar menus. Compose the Sources account manager and preserve page width while account dialogs lock scrolling. Opens bulk probe configuration with a copy of the selected account IDs. Gates selected-account probe configuration on an exclusively OpenAI selection."
+      "sha256": "f8401cba1d5161a8a7062b7ba128c483bf891a701e9b346a3000aa8ec02d0be6",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Deep links from the balance overview open this list with the account name already filtered. The deep link tolerates a missing router so unit tests can mount the view without one. Reloads native account balance summaries after an acknowledged wallet configuration write. Registers a visible-by-default load-factor column immediately before priority, with existing column preferences and a field-only native update callback owned by the page across virtual cell remounts. Does not change scheduling or concurrency rules. Owns both priority and load-factor saves, waits for confirmed quick edits and the same-account client queue before fetching edit details, and locks the quick controls during dialog handoff. Keeps the auto-refresh panel within the viewport and supports keyboard dismissal and visible checks in both account toolbar menus. Compose the Sources account manager and preserve page width while account dialogs lock scrolling. Opens bulk probe configuration with a copy of the selected account IDs. Gates selected-account probe configuration on an exclusively OpenAI selection. Forward immediate group selection while preserving text debounce."
     },
     {
       "path": "frontend/src/views/admin/ChannelMonitorView.vue",
@@ -8655,8 +8655,8 @@
     },
     {
       "path": "backend/internal/server/middleware/audit_log.go",
-      "sha256": "4cf4f22d216c5cf0dcd47eec5e05d5a9d73d52d8327dfdbcff57bfabfad6db99",
-      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Omit private billing and ticket message payloads from the request audit stream. Excludes private quiz bodies, account lists and probe forms from the admin audit payload. Omits private team inputs and query data from audit payloads while preserving action metadata.",
+      "sha256": "6004f08645cc27ba6e26e69d1d56a0bd7084f0af02219717cbb6ef1de1e0fb65",
+      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Omit private billing and ticket message payloads from the request audit stream. Excludes private quiz bodies, account lists and probe forms from the admin audit payload. Omits private team inputs and query data from audit payloads while preserving action metadata. Omits the metrics-only request body from admin audit records.",
       "features": [
         "account_quality_probes",
         "account_wallet_refresh",
@@ -8666,8 +8666,8 @@
     },
     {
       "path": "backend/internal/server/middleware/audit_log_test.go",
-      "sha256": "330495b7aa199fba6b405b53d8a48a9ca30c04394354221d035efb143875f1eb",
-      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Verify the privacy boundary on personal and administrative console routes. Checks audit redaction for probe routes without excluding unrelated account endpoints.",
+      "sha256": "ea40de8c81c38a5068cbaa62907138f2bd69eb850d6fd56f085d406b0c78990e",
+      "reason": "Supports encrypted dedicated Sub wallet query credentials and verifies credential isolation, persistence, and explicit validation. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Verify the privacy boundary on personal and administrative console routes. Checks audit redaction for probe routes without excluding unrelated account endpoints. Checks audit payload suppression for the metrics-only account read.",
       "features": [
         "account_quality_probes",
         "account_wallet_refresh",
@@ -12209,8 +12209,8 @@
         "sources_ui_v2",
         "upstream_0231_quota"
       ],
-      "sha256": "9dba67e68a431fc5ba5354d0f68104db431f9a1d6230985744761b544d3c2512",
-      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Displays compact probe history, passive metrics and routing hold or manual-stop information on account rows. Suppresses excluded metrics and unused badges while retaining active, paused and isolated management controls. Passes the native account scheduling flag through to probe status rendering."
+      "sha256": "0fb166fa4562b28836e3d8a61e714ebff745e4f0bb0b8d1a1f230b5e315b2bb2",
+      "reason": "Render the virtualized account list with existing cells, swipe selection and inline edits. Restore focus to the same edit trigger after asynchronous loading without committing inline drafts. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Displays compact probe history, passive metrics and routing hold or manual-stop information on account rows. Suppresses excluded metrics and unused badges while retaining active, paused and isolated management controls. Passes the native account scheduling flag through to probe status rendering. Reserve space for probe, routing and metrics cells and render independent loading and retry states. Keep the stopped label and a single retry action when the probe column is hidden."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountListToolbar.vue",
@@ -12218,8 +12218,8 @@
         "account_quality_probes",
         "sources_ui_v2"
       ],
-      "sha256": "14de36c91c7a36fc8e9b525dd65d678f44e301c784c07958439f43168fb1610f",
-      "reason": "Coordinate filter events, refresh controls, column visibility and viewport-aware account tools. Provides shortcuts to the same global probe settings and question library from account management. Adds the administrator group exclusion editor and reloads quality rows after saving."
+      "sha256": "33187ff1b812defd2f853b9dadf97ff146be2f4595f1476a132a62a313723e21",
+      "reason": "Coordinate filter events, refresh controls, column visibility and viewport-aware account tools. Provides shortcuts to the same global probe settings and question library from account management. Adds the administrator group exclusion editor and reloads quality rows after saving. Dispatch group selection immediately without duplicating the subsequent change event."
     },
     {
       "path": "frontend/src/features/sources/accounts/AccountPlatformCell.vue",
@@ -12287,8 +12287,8 @@
         "sources_ui_v2",
         "upstream_0231_quota"
       ],
-      "sha256": "18df4c1552649495ca0adf7d8119b3350b43195600ca298cacc004c163fbd93f",
-      "reason": "Reset pagination as soon as account filters are committed, reject stale page changes until matching results arrive, and preserve polling, compliance prompts and read error handling. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Refreshes visible account signals alongside the existing manual and automatic list refresh. Refreshes probe summaries after successfully updating individual or selected account routing flags."
+      "sha256": "f0788c116dec17e245d574cf3859bbd5d48b2d41f355f086ff90b7d9dfbd33c1",
+      "reason": "Reset pagination as soon as account filters are committed, reject stale page changes until matching results arrive, and preserve polling, compliance prompts and read error handling. Makes quota reads independent of redemption and exposes revocation only for matching credentials, without changing the signed-in administrator or local wallet columns. Refreshes visible account signals alongside the existing manual and automatic list refresh. Refreshes probe summaries after successfully updating individual or selected account routing flags. Invalidate pending reads on filter and access changes and avoid duplicate quality reads during refresh. Detect polling changes to routing before replacing list rows."
     },
     {
       "path": "frontend/src/features/sources/accounts/useAccountRates.ts",
@@ -12898,8 +12898,8 @@
         "sources_ui_v2",
         "account_quality_probes"
       ],
-      "sha256": "290364e52847f73a3c6cc686c6fe845f039ea0e1b4d2f4d36818dab3bd4b09f4",
-      "reason": "Exercise account selection during delayed batches and failed reads, next-request IDs, IME commits, immediate refresh, pagination recovery, menu focus and dialog stability. Verify on-demand editors, cancellation, selection and focus with the asynchronous account dialog host. Covers single and partial bulk routing stops, stale responses and accessible batch edit controls."
+      "sha256": "1a3be3d938393373a32b78d49544c1bbd5b8be6848aabb1c55af2d4746850020",
+      "reason": "Exercise account selection during delayed batches and failed reads, next-request IDs, IME commits, immediate refresh, pagination recovery, menu focus and dialog stability. Verify on-demand editors, cancellation, selection and focus with the asynchronous account dialog host. Covers single and partial bulk routing stops, stale responses and accessible batch edit controls. Cover immediate filters, same-ID races, revoked access and manual and conditional refresh counts. Check scheduling transitions, stale isolation replies, stopped-row retries and single-mount polling counts."
     },
     {
       "path": "frontend/src/views/admin/__tests__/AuditLogView.spec.ts",
@@ -18452,16 +18452,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "fc6be0cf8c421d1b02f7aa030893d8552e0d9b1e6b65969b87d99a5cfb2a9cde",
-      "reason": "Handles no-store, full-admin requests for account metrics, library edits, runs, review, defaults and previewed plans with bounded request decoding."
+      "sha256": "d0e2ab5904e0d10f43c6d9e42d4e76f1ee49505354cc821d5fa77b259032fd78",
+      "reason": "Handles no-store, full-admin requests for account metrics, library edits, runs, review, defaults and previewed plans with bounded request decoding. Accepts only account IDs on the standalone metrics read."
     },
     {
       "path": "backend/internal/handler/admin/sources_account_quality_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "86db8e821fa046b1c5f9f7e36a08909176269f555689dccc98b9adf63fb017f4",
-      "reason": "Verifies restricted access and rejects run requests carrying question or answer fields."
+      "sha256": "ce5c4e5fc7b52e83888cee974caa8549a760000b2e16379d8cd0db5c5a121d70",
+      "reason": "Verifies restricted access and rejects run requests carrying question or answer fields. Checks metrics-only JSON, limits, restricted access and the response field allowlist. Supply the operations dependencies in the isolated metrics HTTP fixture. Assert the metrics object type before checking its timestamp and throughput."
     },
     {
       "path": "backend/internal/handler/admin/sources_account_quality_visibility.go",
@@ -18575,8 +18575,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "1057b72c1bd9fd0d794ab244b63cdd093ca91c6ea8c920cc3604f1621a738282",
-      "reason": "Exercises elapsed-time weighting, sample limits, stream exclusions and exact error correlation on isolated PostgreSQL."
+      "sha256": "8c561018407de86f61813f5ff4f0bbf6dc11b8a7c42ef7da8d1ebec969e81903",
+      "reason": "Exercises elapsed-time weighting, sample limits, stream exclusions and exact error correlation on isolated PostgreSQL. Checks cold metrics and shared cache behavior under a database lock."
     },
     {
       "path": "backend/internal/service/sources_account_metrics_test.go",
@@ -18770,16 +18770,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "6431216f67c078d7831eee86b039f66c771f0bc43eabb6432867ab10bbb7baf7",
-      "reason": "Returns visibility-aware status summaries and bounded metrics, with per-account caching and a stale-data ceiling. Exposes only the timeout diagnostic in recent probe summaries. Preserves HTTP 408 and 504 in the timeout allowlist."
+      "sha256": "a56ee464f12f2689277fa07551d0c2a9f73da81c7e04a5d4798d8e4369bff71c",
+      "reason": "Returns visibility-aware status summaries and bounded metrics, with per-account caching and a stale-data ceiling. Exposes only the timeout diagnostic in recent probe summaries. Preserves HTTP 408 and 504 in the timeout allowlist. Rechecks current account and group eligibility before a metrics-only read without querying probe history or plans."
     },
     {
       "path": "backend/internal/service/sources_account_quality_batch_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "707be617cbb80b4cfd0437d13ed0fa2d0652aa8eb70af4a930c98edc0f2090bf",
-      "reason": "Exercises overlapping reads, cancellation, capacity, stale age limits and partial metric failures."
+      "sha256": "95b606afba7ed4fcd10a717006749cc8eecf44dbaf277e0ec6f0333de3e7c726",
+      "reason": "Exercises overlapping reads, cancellation, capacity, stale age limits and partial metric failures. Checks full-page chunking, visibility errors and canceled metric reads."
     },
     {
       "path": "backend/internal/service/sources_account_quality_postgres_test.go",
@@ -18802,8 +18802,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "7bfe1271f2b548a8f6812e0739a45e58d5685c3976b9c702cb9646b21b02ca96",
-      "reason": "Tests atomic visibility revisions, enrollment checks, disabled groups and multi-group semantics on PostgreSQL."
+      "sha256": "3a21210765484233d848390d7e048d1afea82195b837a21cdf516941fe8cb781",
+      "reason": "Tests atomic visibility revisions, enrollment checks, disabled groups and multi-group semantics on PostgreSQL. Verifies warm-cache filtering after membership, deletion and platform changes without probe tables."
     },
     {
       "path": "backend/internal/service/sources_key_group_signals.go",
@@ -19050,16 +19050,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "c9388d3510902b8f31a258b7ba44256e14455e1a8eb1c810f48c2d49ecefeeab",
-      "reason": "Checks excluded row rendering without losing active protection, review or error controls."
+      "sha256": "30d3659eb6ba8ca76c771ced79d10b9d690a9314299ad5c344bff469c12a2e03",
+      "reason": "Checks excluded row rendering without losing active protection, review or error controls. Check hidden metrics and probe actions with reserved cell space and separate read state."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/accountQualityList.spec.ts",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "c6d8feab10e9471eb9f78ac4aa566bba4e05d039585ae86ce54339f756abed17",
-      "reason": "Checks cache refresh behavior, late response cancellation, measurement timestamps and individual diagnostic states. Covers neutral stopped badges without losing history or highest-priority alerts. Checks that isolation and charge review preserve timeout labels."
+      "sha256": "6c81523d82d7bbb0a34a1d838cb3bfe177ab424574adfa1d9027a217dd5ce82a",
+      "reason": "Checks cache refresh behavior, late response cancellation, measurement timestamps and individual diagnostic states. Covers neutral stopped badges without losing history or highest-priority alerts. Checks that isolation and charge review preserve timeout labels. Verify independent summary and metric reads, incremental blocks, cancellation, stale reading expiry, omitted rows, hidden columns and isolated retries."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/probeBank.spec.ts",
@@ -19082,8 +19082,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "35b32ba825b57800d140350059970a4eaab72f7e1da97ac70f1177891725f1de",
-      "reason": "Defines grouped batch requests, preview receipts, per-row metric status and the manual probe deadline. Types the optional timeout marker in list summaries. Allows upstream HTTP timeout codes in recent outcomes."
+      "sha256": "101343837256c8f22a108e96355c424f0e7e275c2a1f77fe556ef87cd8cf7cbe",
+      "reason": "Defines grouped batch requests, preview receipts, per-row metric status and the manual probe deadline. Types the optional timeout marker in list summaries. Allows upstream HTTP timeout codes in recent outcomes. Provide the metrics-only batch request and typed per-row sampling and visibility fields."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probeBank.ts",
@@ -19154,8 +19154,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "6dc803773092feafdb6fbdbd0f15d4b4e69954432cc223fb1d10bfd6019f0a20",
-      "reason": "Retains fresh overlapping readings while canceling obsolete page loads and keeping stale timestamps intact. Invalidates the affected scheduled flag on confirmed routing changes before reloading probe summaries."
+      "sha256": "3d719d1157ad01158cf6444b179473463a15e1e060b9945125afc515a7fbbd8e",
+      "reason": "Load summaries and metrics independently, publish each block, reject obsolete results and preserve committed routing stops. Cancel obsolete summaries on routing changes without interrupting pending metrics."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/useVisibilityDialog.ts",
@@ -20827,6 +20827,30 @@
       ],
       "sha256": "27aeab5a03fd8b231e0af4cbe1c5050f906ed62a337dcaa36fb1facc63c72cd0",
       "reason": "Tests notification rules, observation and delivery records. Check refresh continuity and late results after switching notification tabs. Check delayed skeletons, cancellation, tab reuse, expiry and filter isolation."
+    },
+    {
+      "path": "backend/internal/server/routes/custom_admin_key_access_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "15c70a3913e677f31710de4390d3207ae98a8dc633044c2fb3cb97df885914fe",
+      "reason": "Verifies that scoped keys cannot read the metrics-only account endpoint."
+    },
+    {
+      "path": "frontend/src/composables/useTableLoader.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "1736c073828d5fdc117cd66098aea1cf1d8d250f163d398c7cfb8fd00055d311",
+      "reason": "Allow account filters to abort an active list request immediately and ignore late completions during debounce."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/quality/__tests__/qualityBatchApi.spec.ts",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "e3f481d9e7eed11145d9f0fe6ee926436d2b756b7f000c1dfdbd8b6ec0101be2",
+      "reason": "Check that summary requests omit metric work and metric requests contain only account IDs."
     }
   ],
   "scope": [

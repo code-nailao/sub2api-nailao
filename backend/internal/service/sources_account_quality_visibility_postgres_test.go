@@ -5,6 +5,7 @@ package service
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/lib/pq"
@@ -74,6 +75,42 @@ func TestAccountQualityVisibilityPostgres(t *testing.T) {
 		4: {ProbeHidden: true},
 		7: {MetricsHidden: true},
 	}, hidden)
+
+	t.Run("metrics recheck every membership before using warm entries without probe tables", func(t *testing.T) {
+		now := time.Now().UTC()
+		svc := &AccountQualityService{db: db}
+		cache := &svc.metricCache
+		cache.entries = make(map[int64]qualityMetricsEntry)
+		for _, id := range append(all, 11, 12, 13) {
+			cache.entries[id] = qualityMetricsEntry{snapshot: &qualityMetricSnapshot{AsOf: now}, status: "ok", nextRead: now.Add(qualityMetricFresh)}
+		}
+		_, err := db.ExecContext(ctx, `INSERT INTO accounts(name,platform,type) VALUES ('other','anthropic','apikey');
+            INSERT INTO accounts(name,platform,type) SELECT 'warm','openai','apikey' FROM generate_series(1,3)`)
+		require.NoError(t, err)
+		batch, err := svc.MetricsBatch(ctx, append(all, 6, 10, 999, 11, 12, 13))
+		require.NoError(t, err)
+		require.Len(t, batch.Rows, 11)
+		require.False(t, batch.MetricsUnavailable)
+		for _, id := range []int64{1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13} {
+			row, ok := batch.Rows[id]
+			require.True(t, ok)
+			require.Equal(t, hidden[id].MetricsHidden, row.MetricsHidden)
+			if row.MetricsHidden {
+				require.Nil(t, row.Metrics)
+				require.Empty(t, row.MetricsStatus)
+			} else {
+				require.NotNil(t, row.Metrics)
+				require.Equal(t, "ok", row.MetricsStatus)
+			}
+		}
+		_, err = db.ExecContext(ctx, `INSERT INTO account_groups(account_id,group_id) VALUES(11,1);
+              UPDATE accounts SET deleted_at=now() WHERE id=12;
+              UPDATE accounts SET platform='anthropic' WHERE id=13`)
+		require.NoError(t, err)
+		next, err := svc.MetricsBatch(ctx, []int64{11, 12, 13})
+		require.NoError(t, err)
+		require.Equal(t, map[int64]accountMetricsRow{11: {MetricsHidden: true}}, next.Rows)
+	})
 
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)

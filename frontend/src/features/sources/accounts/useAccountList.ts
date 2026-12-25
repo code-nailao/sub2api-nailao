@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -62,7 +62,8 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
   })
   const { items: accounts, params, loading, pagination } = table
   const columns = useAccountColumns(() => accounts.value.some(account => account.platform === 'openai'))
-  const quality = useQualityBatch(accounts, columns.isColumnVisible, () => authStore.user?.id)
+  const viewer = computed(() => authStore.isAdmin ? authStore.user?.id : undefined)
+  const pageReady = ref(false)
   const selection = useTableSelection<AccountListItem>({ rows: accounts, getId: account => account.id })
   const balances = useAccountBalances(accounts, () => authStore.user?.id)
   const usage = useAccountUsage(accounts, columns.isColumnVisible)
@@ -74,10 +75,12 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
   )
   const rates = useAccountRates(table, paused, async () => { await load(false) }, patchAccountInList)
 
+  const accessRevoked = ref(false)
+  let listRevision = 0
   let revision = 0
   let disposed = false
   let autoRefreshETag: string | null = null
-  const isPaused = () => paused.value || loading.value || filterPending.value
+  const isPaused = () => accessRevoked.value || paused.value || loading.value || filterPending.value
   const refresh = useAccountAutoRefresh(isPaused, refreshAccountsIncrementally)
 
   // A poll may already be in flight when an edit opens or a different page is requested.
@@ -92,7 +95,27 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     invalidatePoll()
   })
 
+  watch(viewer, id => {
+    accessRevoked.value = !id
+    cancelFilter()
+    invalidatePoll()
+    listRevision++
+    table.cancel()
+    pageReady.value = false
+    accounts.value = []
+    selection.clear()
+    pagination.total = pagination.pages = 0
+    if (id) void reload()
+  }, { flush: 'sync' })
+
+  const quality = useQualityBatch(
+    computed(() => pageReady.value ? accounts.value : []), columns.isColumnVisible, () => viewer.value
+  )
+
   async function load(refreshTodayStats = true) {
+    if (disposed || accessRevoked.value) return false
+    const request = ++listRevision
+    pageReady.value = false
     cancelFilter()
     invalidatePoll()
     rates.resetCache()
@@ -101,6 +124,13 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     try {
       await table.load()
     } catch (error) {
+      if (request !== listRevision || disposed) return false
+      if (awaitingFilteredPage) {
+        accounts.value = []
+        pagination.total = pagination.pages = 0
+      } else {
+        pageReady.value = true
+      }
       // The API client already requested the compliance dialog for this exact response.
       const failure = error as { status?: number, code?: string } | null
       if (failure?.status !== 423 || failure.code !== 'ADMIN_COMPLIANCE_ACK_REQUIRED') {
@@ -108,11 +138,12 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
       }
       return false
     }
-    if (disposed || loading.value || filterPending.value) return false
+    if (disposed || request !== listRevision || loading.value || filterPending.value) return false
+    pageReady.value = true
     awaitingFilteredPage = false
     rates.upstreamBillingNow.value = Date.now()
     if (refreshTodayStats) await usage.refreshTodayStatsBatch()
-    return true
+    return !disposed && request === listRevision
   }
 
   function reload() {
@@ -120,12 +151,17 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     return load()
   }
 
-  function debouncedReload() {
+  function applyFilters(immediate: boolean) {
+    // Invalidate at input time, before the text debounce can admit an old response.
+    listRevision++
+    table.cancel()
+    pageReady.value = false
     pagination.page = 1
     awaitingFilteredPage = true
     saveAccountFilterValues(params)
     invalidatePoll()
-    deferFilter()
+    if (immediate) void load()
+    else deferFilter()
   }
 
   // The shared paging callbacks start a load without returning its promise.
@@ -192,7 +228,12 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
 
   function handleAccountUpdated(account: Account) {
     invalidatePoll()
+    if (loading.value) {
+      void load()
+      return
+    }
     patchAccountInList(account)
+    if (accounts.value.some(row => row.id === account.id)) void quality.reload()
     refresh.enterAutoRefreshSilentWindow()
   }
 
@@ -206,6 +247,10 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
   const updateSchedulableInList = (accountIds: number[], schedulable: boolean) => {
     if (accountIds.length === 0) return
     invalidatePoll()
+    if (loading.value) {
+      void load()
+      return
+    }
     const idSet = new Set(accountIds)
     accounts.value = accounts.value.map((account) => (idSet.has(account.id) ? { ...account, schedulable } : account))
     quality.refreshAfterScheduling(idSet, schedulable)
@@ -224,14 +269,20 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
       pagination.pages = result.data.pages || 0
       const current = accounts.value
       const byId = new Map(current.map(row => [row.id, row]))
+      const routingChanges: number[] = []
       const merged = result.data.items.map(row => {
         const old = byId.get(row.id)
+        if (old && row.platform === 'openai' && old.schedulable !== row.schedulable) {
+          routingChanges.push(row.id)
+        }
         return old && !shouldReplaceAutoRefreshRow(old, row) ? old : row
       })
+      quality.invalidateRouting(routingChanges)
       if (merged.length !== current.length || merged.some((row, index) => row !== current[index])) {
         accounts.value = merged
       }
       hasPendingListSync.value = false
+      pageReady.value = true
     }
     rates.upstreamBillingNow.value = Date.now()
     void quality.refresh()
@@ -243,7 +294,6 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
     if (!loaded || disposed) return
     usage.usageManualRefreshToken.value++
     void balances.load()
-    void quality.refresh()
   }
 
   async function syncPendingListChanges() {
@@ -259,7 +309,7 @@ export function useAccountList(paused: Readonly<Ref<boolean>>) {
 
   return {
     accounts, groups, params, pagination, loading, columns, selection, balances, usage, rates, refresh, quality,
-    hasPendingListSync, filterPending, load, reload, debouncedReload, handlePageChange, handlePageSizeChange,
+    hasPendingListSync, filterPending, load, reload, applyFilters, handlePageChange, handlePageSizeChange,
     handleSort, toggleColumn, handleManualRefresh, syncPendingListChanges, handleAccountUpdated, handleAccountError,
     updateSchedulableInList
   }

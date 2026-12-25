@@ -66,6 +66,21 @@ func (h *AccountHandler) QualityBatch(c *gin.Context) {
 	qualityResponse(c, out, err)
 }
 
+func (h *AccountHandler) QualityMetricsBatch(c *gin.Context) {
+	q := h.quality(c)
+	if q == nil {
+		return
+	}
+	var in struct {
+		IDs []int64 `json:"account_ids"`
+	}
+	if !qualityJSON(c, &in, 8192) {
+		return
+	}
+	out, err := q.MetricsBatch(c.Request.Context(), in.IDs)
+	qualityResponse(c, out, err)
+}
+
 func (h *AccountHandler) ProbeDefaults(c *gin.Context) {
 	q := h.quality(c)
 	if q == nil {

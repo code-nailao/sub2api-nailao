@@ -27,7 +27,10 @@ const api = vi.hoisted(() => ({
   getUpstreamBillingProbeSettings: vi.fn(async () => ({ enabled: true }))
 }))
 const showError = vi.hoisted(() => vi.fn())
-const auth = vi.hoisted(() => ({ isSimpleMode: false, user: undefined as { id: number } | undefined }))
+const auth = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return reactive({ isAdmin: true, isSimpleMode: false, user: undefined as { id: number } | undefined })
+})
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
@@ -104,6 +107,7 @@ async function submitPriority() {
 
 beforeEach(() => {
   auth.isSimpleMode = false
+  auth.isAdmin = true
   auth.user = undefined
   localStorage.clear()
   vi.clearAllMocks()
@@ -138,14 +142,199 @@ describe('AccountsView scheduled probes after a routing update', () => {
   const badge = (id: number) => row(id).get('[data-test="account-quality-probe"]')
   const routingSwitch = (id: number) => row(id).get('[role="switch"]')
 
-  beforeEach(async () => {
+  beforeEach(() => {
     auth.user = { id: 1 }
     api.list.mockResolvedValue(page([first, third]))
+    vi.spyOn(qualityAPI, 'metricsBatch').mockResolvedValue(snapshot(scheduled))
     vi.spyOn(qualityAPI, 'batch').mockResolvedValue(snapshot(scheduled))
+  })
+
+  function selectGroup(value: string) {
+    const group = wrapper.getComponent(AccountTableFilters).findAllComponents(Select)[4]
+    group.vm.$emit('update:modelValue', value)
+    group.vm.$emit('change', value)
+  }
+
+  it('drops summaries and metrics if the same viewer loses administrative access', async () => {
     wrapper = await mountView()
+    const late = deferred<QualityBatch>()
+    vi.mocked(qualityAPI.batch).mockReturnValueOnce(late.promise)
+    vi.mocked(qualityAPI.metricsBatch).mockReturnValueOnce(late.promise)
+    selectGroup('1')
+    await flushPromises()
+    auth.isAdmin = false
+    expect(vi.mocked(qualityAPI.batch).mock.calls[1][2].aborted).toBe(true)
+    expect(vi.mocked(qualityAPI.metricsBatch).mock.calls[1][1].aborted).toBe(true)
+    late.resolve(snapshot({ ...scheduled, isolated: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-row-id="1"]').exists()).toBe(false)
+    expect(qualityAPI.batch).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels a stale list during text debounce, before its replacement starts', async () => {
+    wrapper = await mountView()
+    vi.useFakeTimers()
+    const old = deferred<ReturnType<typeof page>>()
+    api.list.mockReturnValueOnce(old.promise)
+    selectGroup('1')
+    const signal = api.list.mock.calls.at(-1)![3].signal
+    await searchInput().setValue('Sample')
+    expect(signal.aborted).toBe(true)
+    old.resolve(page([second]))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(second.name)
+    expect(api.list).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(api.list).toHaveBeenCalledTimes(3)
+  })
+
+  it('rejects late A and B responses on A → B → A even with identical account IDs', async () => {
+    wrapper = await mountView()
+    const old = deferred<QualityBatch>()
+    const other = deferred<QualityBatch>()
+    const current = deferred<QualityBatch>()
+    const read = vi.mocked(qualityAPI.batch)
+    const metrics = vi.mocked(qualityAPI.metricsBatch)
+    read.mockReturnValueOnce(old.promise).mockReturnValueOnce(other.promise).mockReturnValueOnce(current.promise)
+    metrics.mockReturnValueOnce(old.promise).mockReturnValueOnce(other.promise).mockReturnValueOnce(current.promise)
+    for (const group of ['1', 'ungrouped', '1']) {
+      selectGroup(group)
+      await flushPromises()
+      expect(wrapper.find('[data-test="account-quality-probe"]').exists()).toBe(false)
+    }
+    expect(read).toHaveBeenCalledTimes(4)
+    expect(metrics).toHaveBeenCalledTimes(4)
+    expect(read.mock.calls[1][2].aborted).toBe(true)
+    expect(metrics.mock.calls[2][1].aborted).toBe(true)
+    current.resolve(snapshot(scheduled))
+    await flushPromises()
+    other.resolve(snapshot({ ...scheduled, isolated: true }))
+    old.resolve(snapshot({ ...scheduled, isolated: true }))
+    await flushPromises()
+    expect(badge(1).text()).toBe(copy.passed)
+    expect(row(1).text()).not.toContain(copy.reserve)
+  })
+
+  it('requests each channel once on manual refresh even if the page changes', async () => {
+    wrapper = await mountView()
+    api.list.mockResolvedValueOnce(page([third]))
+    await wrapper.get('button[aria-label="' + zh.common.refresh + '"]').trigger('click')
+    await flushPromises()
+    expect(qualityAPI.batch).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.batch).toHaveBeenLastCalledWith([3], false, expect.any(AbortSignal))
+  })
+
+  function enablePolling() {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+  }
+
+  it.each([true, false])('rejects late isolation after polling changes schedulable to %s', async schedulable => {
+    enablePolling()
+    const previous = deferred<QualityBatch>()
+    const current = deferred<QualityBatch>()
+    const metrics = deferred<QualityBatch>()
+    const read = vi.mocked(qualityAPI.batch)
+    read.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise)
+    vi.mocked(qualityAPI.metricsBatch).mockReturnValueOnce(metrics.promise)
+    api.list.mockResolvedValueOnce(page([{ ...first, schedulable: !schedulable }]))
+    api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([{ ...first, schedulable }]) })
+    wrapper = await mountView()
+    await vi.advanceTimersByTimeAsync(6900)
+    expect(routingSwitch(1).attributes('aria-checked')).toBe(String(schedulable))
+    current.resolve(snapshot(schedulable ? scheduled : stopped))
+    await flushPromises()
+    // A transport may still complete after abort.
+    previous.resolve(snapshot({ ...stopped, isolated: true }))
+    await flushPromises()
+    expect(row(1).text()).not.toContain(copy.reserve)
+    expect(badge(1).text()).toBe(schedulable ? copy.passed : copy.scheduledOff)
+    expect(read.mock.calls[0][2].aborted).toBe(true)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
+    expect(vi.mocked(qualityAPI.metricsBatch).mock.calls[0][1].aborted).toBe(false)
+    metrics.resolve(snapshot(scheduled))
+  })
+
+  it('removes the previous isolation before the replacement summary completes', async () => {
+    enablePolling()
+    const replacement = deferred<QualityBatch>()
+    vi.mocked(qualityAPI.batch).mockResolvedValueOnce(snapshot({ ...stopped, isolated: true }))
+      .mockReturnValueOnce(replacement.promise)
+    api.list.mockResolvedValueOnce(page([{ ...first, schedulable: false }, third]))
+    api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([first, third]) })
+    wrapper = await mountView()
+    expect(badge(1).text()).toBe(copy.isolated)
+    await vi.advanceTimersByTimeAsync(6900)
+    expect(row(1).text()).not.toContain(copy.reserve)
+    expect(row(1).find('[data-test="account-quality-probe"]').exists()).toBe(false)
+    expect(badge(3).text()).toBe(copy.passed)
+    replacement.resolve(snapshot(scheduled))
+    await flushPromises()
+    expect(badge(1).text()).toBe(copy.passed)
+  })
+
+  it('shares one replacement read when both routing and page membership change', async () => {
+    enablePolling()
+    api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([{ ...first, schedulable: false }]) })
+    wrapper = await mountView()
+    await vi.advanceTimersByTimeAsync(6900)
+    expect(qualityAPI.batch).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.batch).toHaveBeenLastCalledWith([1], false, expect.any(AbortSignal))
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledTimes(2)
+  })
+
+  it('coalesces pending reads for unchanged routing and a subsequent 304', async () => {
+    enablePolling()
+    const pending = deferred<QualityBatch>()
+    vi.mocked(qualityAPI.batch).mockReturnValueOnce(pending.promise)
+    vi.mocked(qualityAPI.metricsBatch).mockReturnValueOnce(pending.promise)
+    api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([first, third]) })
+    wrapper = await mountView()
+    await vi.advanceTimersByTimeAsync(12000)
+    expect(api.listWithEtag).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.batch).toHaveBeenCalledOnce()
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
+    pending.resolve(snapshot(scheduled))
+    await flushPromises()
+    expect(badge(1).text()).toBe(copy.passed)
+  })
+
+  it.each([true, false])('keeps exactly one retry on a stopped row with probe hidden=%s', async hidden => {
+    if (hidden) localStorage.setItem('account-hidden-columns', JSON.stringify(['quality_probe']))
+    api.list.mockResolvedValueOnce(page([{ ...first, schedulable: false }]))
+    vi.mocked(qualityAPI.batch).mockRejectedValueOnce(new Error('summary failed'))
+    wrapper = await mountView()
+    const retries = () => row(1).findAll('button').filter(button => button.text() === copy.retry)
+    expect(row(1).text()).toContain(copy.stopped)
+    expect(retries()).toHaveLength(1)
+    await retries()[0].trigger('click')
+    await flushPromises()
+    expect(qualityAPI.batch).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
+    expect(row(1).text()).toContain(copy.stopped)
+    expect(retries()).toHaveLength(0)
+    expect(api.setSchedulable).not.toHaveBeenCalled()
+  })
+
+  it('reads both channels once per changed page and once per 304', async () => {
+    enablePolling()
+    api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([third]), etag: 'new' })
+    wrapper = await mountView()
+    expect(qualityAPI.batch).toHaveBeenCalledOnce()
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(12000)
+    expect(api.listWithEtag).toHaveBeenCalledTimes(2)
+    expect(qualityAPI.batch).toHaveBeenCalledTimes(3)
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledTimes(3)
+    expect(qualityAPI.batch).toHaveBeenLastCalledWith([3], false, expect.any(AbortSignal))
   })
 
   it('shows a single stop immediately and prevents an earlier snapshot from reviving the schedule on re-enable', async () => {
+    wrapper = await mountView()
     const read = vi.mocked(qualityAPI.batch)
     const afterStop = deferred<QualityBatch>()
     const afterEnable = deferred<QualityBatch>()
@@ -177,6 +366,7 @@ describe('AccountsView scheduled probes after a routing update', () => {
   })
 
   it('shows a batch stop only on successful rows, then reads the retained isolation from the server', async () => {
+    wrapper = await mountView()
     const read = vi.mocked(qualityAPI.batch)
     const afterStop = deferred<QualityBatch>()
     read.mockReturnValueOnce(afterStop.promise)
@@ -551,7 +741,9 @@ describe('AccountsView list and dialog boundaries', () => {
     await flushPromises()
     filters[4].vm.$emit('update:modelValue', 'ungrouped')
     filters[4].vm.$emit('change', 'ungrouped')
+    expect(api.list).toHaveBeenCalledTimes(5)
     await vi.advanceTimersByTimeAsync(301)
+    expect(api.list).toHaveBeenCalledTimes(5)
     expect(api.list).toHaveBeenLastCalledWith(1, 50, expect.objectContaining({
       privacy_mode: '__unset__', group: 'ungrouped', status: 'active'
     }), expect.anything())
@@ -652,7 +844,8 @@ describe('AccountsView list and dialog boundaries', () => {
     await searchInput().setValue('Sample B')
     await vi.advanceTimersByTimeAsync(301)
     expect(showError).toHaveBeenCalledWith('Filter read failed')
-    expect(checkbox(1).element.checked).toBe(false)
+    expect(wrapper.text()).not.toContain(first.name)
+    expect(bar().props('selectedIds')).toEqual([])
     api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([second], 21) })
     await vi.advanceTimersByTimeAsync(6000)
     expect(checkbox(2).element.checked).toBe(false)

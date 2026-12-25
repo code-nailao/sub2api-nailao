@@ -56,11 +56,12 @@ export function useTableLoader<T, P extends Record<string, any>>(options: TableL
         { signal: currentController.signal }
       )
 
+      if (currentController.signal.aborted) return
       items.value = response.items || []
       pagination.total = response.total || 0
       pagination.pages = response.pages || 0
     } catch (error) {
-      if (!isAbortError(error)) {
+      if (!currentController.signal.aborted && !isAbortError(error)) {
         console.error('Table load error:', error)
         throw error
       }
@@ -92,9 +93,12 @@ export function useTableLoader<T, P extends Record<string, any>>(options: TableL
     load()
   }
 
-  onUnmounted(() => {
+  function cancel() {
     abortController?.abort()
-  })
+    abortController = null
+    loading.value = false
+  }
+  onUnmounted(cancel)
 
   return {
     items,
@@ -102,6 +106,7 @@ export function useTableLoader<T, P extends Record<string, any>>(options: TableL
     params,
     pagination,
     load,
+    cancel,
     reload,
     debouncedReload,
     handlePageChange,

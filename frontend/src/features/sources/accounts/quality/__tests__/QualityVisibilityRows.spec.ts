@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import { nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef } from 'vue'
 import zh from '@/i18n/locales/zh/admin/accounts'
 import AccountListTable from '../../AccountListTable.vue'
 import type { AccountList } from '../../useAccountList'
@@ -24,9 +24,15 @@ const hidden = { ...empty, probe_hidden: true, metrics_hidden: true }
 
 function render(summary?: QualityVisibilityRow) {
   const row = { id: 1, platform: 'openai', name: 'Fixture', type: 'oauth', schedulable: true }
+  const rows = shallowRef<Record<number, QualityVisibilityRow>>(summary ? { 1: summary } : {})
+  const metricsUnavailable = ref(false)
+  const reload = vi.fn()
   const quality = {
-    rows: shallowRef<Record<number, QualityVisibilityRow>>(summary ? { 1: summary } : {}),
-    loading: ref(!summary), failed: ref(false), metricsUnavailable: ref(false), asOf: ref(''), reload: vi.fn()
+    rows, errors: ref(new Set()), metrics: {
+      rows: computed(() => rows.value[1] ? { 1: { ...rows.value[1], unavailable: metricsUnavailable.value } } : {}),
+      loading: ref(false), failed: ref(false), refresh: reload
+    },
+    loading: ref(!summary), failed: ref(false), metricsUnavailable, reload
   }
   const visible = ref(true)
   const list = {
@@ -58,16 +64,16 @@ describe('account quality row visibility', () => {
   it('leaves excluded metrics empty, including before the first snapshot and during errors or refreshes', async () => {
     const { view, quality } = render()
     const metrics = view.get('#metrics')
-    expect(metrics.element.childElementCount).toBe(0)
+    expect(metrics.element.firstElementChild?.childElementCount).toBe(0)
     quality.rows.value = { 1: hidden }
     await nextTick()
     expect(view.find(badge).exists()).toBe(false)
-    expect(metrics.element.childElementCount).toBe(0)
+    expect(metrics.element.firstElementChild?.childElementCount).toBe(0)
     quality.loading.value = false
     quality.failed.value = true
     quality.metricsUnavailable.value = true
     await nextTick()
-    expect(metrics.element.childElementCount).toBe(0)
+    expect(metrics.element.firstElementChild?.childElementCount).toBe(0)
     expect(view.find('button').exists()).toBe(false)
   })
 

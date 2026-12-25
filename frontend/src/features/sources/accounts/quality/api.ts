@@ -150,6 +150,18 @@ export interface QualitySummary {
   next_run_at: string | null
 }
 
+export interface MetricsRow {
+  metrics_hidden?: boolean
+  metrics_status?: MetricStatus
+  metrics: (AccountQualityMetrics & { as_of?: string; stale?: boolean }) | null
+}
+
+export interface MetricsBatch {
+  rows: Record<number, MetricsRow>
+  as_of: string
+  metrics_unavailable: boolean
+}
+
 export interface QualityBatch {
   rows: Record<number, QualitySummary>
   as_of: string
@@ -182,6 +194,12 @@ export const qualityAPI = {
   async batch(ids: number[], includeMetrics: boolean, signal: AbortSignal) {
     const { data } = await apiClient.post<QualityBatch>(base + '/quality-batch', {
       account_ids: ids, include_metrics: includeMetrics
+    }, { signal })
+    return data
+  },
+  async metricsBatch(ids: number[], signal: AbortSignal) {
+    const { data } = await apiClient.post<MetricsBatch>(base + '/quality-metrics-batch', {
+      account_ids: ids
     }, { signal })
     return data
   },

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { effectScope, ref, shallowRef } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -10,14 +10,18 @@ import { formatDateTimeToMinute } from '@/utils/format'
 import { qualityAPI, type AccountQualityMetrics, type ProbePoint, type QualityBatch, type QualitySummary } from '../api'
 import { useQualityBatch } from '../useQualityBatch'
 
-vi.mock('../api', () => ({ qualityAPI: { batch: vi.fn() } }))
+vi.mock('../api', () => ({ qualityAPI: { batch: vi.fn(), metricsBatch: vi.fn() } }))
 
 const batch = vi.mocked(qualityAPI.batch)
+const metricBatch = vi.mocked(qualityAPI.metricsBatch)
 const asOf = '2099-01-01T12:00:00Z'
 const earlier = '2099-01-01T11:59:45Z'
 const copy = zh.accounts.quality
 
 enableAutoUnmount(afterEach)
+beforeEach(() => {
+  metricBatch.mockReset().mockImplementation(async ids => result(Object.fromEntries(ids.map(id => [id, summary()]))))
+})
 afterEach(() => { batch.mockReset() })
 
 function summary(overrides: Partial<QualitySummary> = {}): QualitySummary {
@@ -64,7 +68,7 @@ describe('useQualityBatch', () => {
     expect(batch).not.toHaveBeenCalled()
 
     accounts.value = [account(12), account(3, 'other'), account(2), account(12)]
-    expect(batch).toHaveBeenCalledWith([2, 12], true, expect.any(AbortSignal))
+    expect(batch).toHaveBeenCalledWith([2, 12], false, expect.any(AbortSignal))
     accounts.value = [account(2), account(12)]
     void state.refresh()
     expect(batch).toHaveBeenCalledTimes(1)
@@ -93,33 +97,31 @@ describe('useQualityBatch', () => {
 
     columns.value = ['name']
     expect(state.rows.value).toEqual({})
-    expect(state.asOf.value).toBe('')
+    expect(state.metrics.rows.value).toEqual({})
     expect(batch).toHaveBeenCalledTimes(1)
   })
 
   it('fetches metrics only when visible and cancels when all three consumers are hidden', async () => {
     batch.mockResolvedValueOnce(result({ 1: summary() }))
-    const metrics = pendingBatch()
     const { columns, state } = setup([account(1)], ['name'])
     await state.reload()
     expect(batch).not.toHaveBeenCalled()
-
     columns.value = ['quality_probe']
     await flushPromises()
     expect(batch).toHaveBeenCalledWith([1], false, expect.any(AbortSignal))
-    expect(state.rows.value[1]).toBeDefined()
+    expect(metricBatch).not.toHaveBeenCalled()
+    let finish!: (response: QualityBatch) => void
+    metricBatch.mockReturnValueOnce(new Promise<QualityBatch>(resolve => { finish = resolve }))
     columns.value = ['quality_metrics']
-    expect(batch).toHaveBeenLastCalledWith([1], true, expect.any(AbortSignal))
+    expect(metricBatch).toHaveBeenCalledWith([1], expect.any(AbortSignal))
     columns.value = ['name']
-    expect(batch.mock.calls[1][2].aborted).toBe(true)
-    expect(state.loading.value).toBe(false)
-    metrics.resolve(result({ 1: summary() }, { metrics_unavailable: true }))
+    expect(metricBatch.mock.calls[0][1].aborted).toBe(true)
+    finish(result({ 1: summary() }, { metrics_unavailable: true }))
     await flushPromises()
     await state.refresh()
     expect(state.rows.value).toEqual({})
-    expect(state.asOf.value).toBe('')
-    expect(state.metricsUnavailable.value).toBe(false)
-    expect(batch).toHaveBeenCalledTimes(2)
+    expect(state.metrics.rows.value).toEqual({})
+    expect(batch).toHaveBeenCalledOnce()
   })
 
   it('clears the previous viewer synchronously and rejects stale results even for the same IDs', async () => {
@@ -129,21 +131,19 @@ describe('useQualityBatch', () => {
     const { viewer, state } = setup()
     await flushPromises()
     expect(state.rows.value[1].isolated).toBe(true)
-    expect(state.metricsUnavailable.value).toBe(true)
+    expect(state.metrics.rows.value[1].unavailable).toBe(false)
     void state.refresh()
     viewer.value = 2
     expect(batch.mock.calls[1][2].aborted).toBe(true)
     expect(state.rows.value).toEqual({})
-    expect(state.asOf.value).toBe('')
-    expect(state.metricsUnavailable.value).toBe(false)
+    expect(state.metrics.rows.value).toEqual({})
 
     current.resolve(result({ 1: summary({ scheduled: true }) }))
     await flushPromises()
     old.resolve(result({ 1: summary({ isolated: true }) }, { as_of: earlier, metrics_unavailable: true }))
     await flushPromises()
     expect(state.rows.value).toEqual({ 1: summary({ scheduled: true }) })
-    expect(state.asOf.value).toBe(asOf)
-    expect(state.metricsUnavailable.value).toBe(false)
+    expect(state.metrics.rows.value[1].asOf).toBe(asOf)
   })
 
   it('does not query or publish data after sign out', async () => {
@@ -160,12 +160,13 @@ describe('useQualityBatch', () => {
     expect(state.failed.value).toBe(false)
   })
 
-  it('compares actual times across mixed fractional precision', async () => {
-    batch.mockResolvedValueOnce(result({}, { as_of: asOf.replace('Z', '.800Z') }))
-      .mockResolvedValueOnce(result({}))
+  it('keeps the sampling time and availability of each block independent', async () => {
+    metricBatch.mockResolvedValueOnce(result({ 1: summary() }, { as_of: earlier, metrics_unavailable: true }))
+      .mockResolvedValueOnce(result({ 101: summary() }))
     const { state } = setup(Array.from({ length: 101 }, (_, i) => account(i + 1)))
     await flushPromises()
-    expect(state.asOf.value).toBe(asOf)
+    expect(state.metrics.rows.value[1]).toMatchObject({ asOf: earlier, unavailable: true })
+    expect(state.metrics.rows.value[101]).toMatchObject({ asOf, unavailable: false })
   })
 
   it('clears the retry state when the viewer changes', async () => {
@@ -188,7 +189,7 @@ describe('useQualityBatch', () => {
     const { accounts, state } = setup()
     accounts.value = [account(2)]
     expect(batch.mock.calls[0][2].aborted).toBe(true)
-    expect(batch).toHaveBeenLastCalledWith([2], true, expect.any(AbortSignal))
+    expect(batch).toHaveBeenLastCalledWith([2], false, expect.any(AbortSignal))
     first.reject(new Error('stale page'))
     await flushPromises()
     expect(state.failed.value).toBe(false)
@@ -199,45 +200,79 @@ describe('useQualityBatch', () => {
     expect(state.loading.value).toBe(false)
   })
 
-  it('serializes slices of at most 100, publishing a single snapshot with the oldest timestamp', async () => {
-    const ids = Array.from({ length: 201 }, (_, i) => i + 1)
-    const first = pendingBatch()
-    const middle = pendingBatch()
+  it('publishes each 100-row slice before the slow tail, preserving successes on error', async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => i + 1)
+    const head = result(Object.fromEntries(ids.slice(0, 100).map(id => [id, summary({ isolated: true })])))
+    batch.mockResolvedValueOnce(head)
     const last = pendingBatch()
     const { state } = setup(ids.map(id => account(id)))
-    expect(batch).toHaveBeenCalledTimes(1)
-    first.resolve(result({ 1: summary({ isolated: true }) }))
     await flushPromises()
-    expect(batch).toHaveBeenCalledTimes(2)
-    middle.resolve(result({ 101: summary() }, { as_of: earlier, metrics_unavailable: true }))
-    await flushPromises()
-    expect(batch.mock.calls.map(([slice]) => slice)).toEqual([ids.slice(0, 100), ids.slice(100, 200), [201]])
-    expect(state.rows.value).toEqual({})
+    expect(batch.mock.calls.map(([slice]) => slice)).toEqual([ids.slice(0, 100), [101]])
+    expect(state.rows.value[1].isolated).toBe(true)
+    expect(state.rows.value[101]).toBeUndefined()
     expect(state.loading.value).toBe(true)
-
-    last.resolve(result({ 201: summary({ scheduled: true }) }))
+    last.reject(new Error('slow tail failed'))
     await flushPromises()
-    expect(state.rows.value).toEqual({ 1: summary({ isolated: true }), 101: summary(), 201: summary({ scheduled: true }) })
-    expect(state.asOf.value).toBe(earlier)
-    expect(state.metricsUnavailable.value).toBe(true)
+    expect(state.errors.value).toEqual(new Set([101]))
+    expect(state.rows.value).toEqual(head.rows)
+    batch.mockResolvedValueOnce(head).mockResolvedValueOnce(result({ 101: summary() }))
+    await state.retrySummary()
     expect(state.failed.value).toBe(false)
-    expect(state.loading.value).toBe(false)
+    expect(state.rows.value[101]).toBeDefined()
+    expect(metricBatch).toHaveBeenCalledTimes(2)
   })
 
-  it('discards an incomplete page on error and recovers on retry', async () => {
-    batch.mockResolvedValueOnce(result({ 1: summary() })).mockRejectedValueOnce(new Error('slice failed'))
-    const { state } = setup(Array.from({ length: 101 }, (_, i) => account(i + 1)))
+  it('prioritizes the displayed rows over lower IDs in the next block', async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => 101 - i)
+    batch.mockResolvedValueOnce(result({ 101: summary({ isolated: true }) }))
+    const tail = pendingBatch()
+    const { state } = setup(ids.map(id => account(id)))
     await flushPromises()
-    expect(state.failed.value).toBe(true)
-    expect(state.loading.value).toBe(false)
-    expect(state.rows.value).toEqual({})
-    expect(state.asOf.value).toBe('')
+    expect(batch.mock.calls[0][0]).toContain(101)
+    expect(batch.mock.calls[1][0]).toEqual([1])
+    expect(state.rows.value[101].isolated).toBe(true)
+    tail.resolve(result({ 1: summary() }))
+    await flushPromises()
+  })
 
-    batch.mockResolvedValueOnce(result({ 1: summary() })).mockResolvedValueOnce(result({ 101: summary() }))
-    await state.reload()
-    expect(state.rows.value).toEqual({ 1: summary(), 101: summary() })
-    expect(state.failed.value).toBe(false)
+  it.each([3, 100, 101])('shows summaries for %i rows without waiting six seconds for metrics', async count => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    batch.mockImplementation(async ids => result(Object.fromEntries(ids.map(id => [id, summary({ isolated: true })]))))
+    metricBatch.mockImplementationOnce(async ids => {
+      await new Promise(resolve => setTimeout(resolve, 6000))
+      return result(Object.fromEntries(ids.map(id => [id, summary({ isolated: false, scheduled: true })])))
+    })
+    const { state } = setup(Array.from({ length: count }, (_, i) => account(i + 1)))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(Object.keys(state.rows.value)).toHaveLength(count)
     expect(state.loading.value).toBe(false)
+    expect(state.metrics.loading.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(5999)
+    expect(state.metrics.rows.value).toEqual({})
+    await vi.advanceTimersByTimeAsync(1)
+    expect(Object.keys(state.metrics.rows.value)).toHaveLength(count)
+    expect(state.rows.value[1]).toMatchObject({ isolated: true, scheduled: false })
+    expect(state.metrics.rows.value[1]).not.toHaveProperty('isolated')
+    expect(batch).toHaveBeenCalledTimes(Math.ceil(count / 100))
+    expect(metricBatch).toHaveBeenCalledTimes(Math.ceil(count / 100))
+  })
+
+  it('clears a failed isolation read and retries each channel independently', async () => {
+    batch.mockResolvedValueOnce(result({ 1: summary({ isolated: true }) }))
+    metricBatch.mockRejectedValueOnce(new Error('metrics failed'))
+    const { state } = setup()
+    await flushPromises()
+    expect(state.rows.value[1].isolated).toBe(true)
+    expect(state.metrics.failed.value).toBe(true)
+    await state.metrics.refresh()
+    expect(batch).toHaveBeenCalledOnce()
+    batch.mockRejectedValueOnce(new Error('summary failed'))
+    await state.retrySummary()
+    expect(state.rows.value).toEqual({})
+    expect(state.failed.value).toBe(true)
+    expect(state.metrics.rows.value[1]).toBeDefined()
+    expect(metricBatch).toHaveBeenCalledTimes(2)
   })
 
   it('forces a new read on reload and replaces rather than appends to the last snapshot', async () => {
@@ -254,8 +289,7 @@ describe('useQualityBatch', () => {
     stale.resolve(previous)
     await flushPromises()
     expect(state.rows.value).toEqual({ 2: summary({ scheduled: true }) })
-    expect(state.metricsUnavailable.value).toBe(false)
-    expect(state.asOf.value).toBe(asOf)
+    expect(state.metrics.rows.value[1].asOf).toBe(asOf)
   })
 
   it('aborts on disposal and cannot restart through a late callback', async () => {
@@ -470,14 +504,14 @@ describe('AccountQualityCell', () => {
     expect(view.find('button').exists()).toBe(false)
   })
 
-  it('reuses only same-viewer fresh overlapping rows until the new page arrives', async () => {
+  it('never carries isolation across pages even with fresh metrics', async () => {
     const reading = { ...metrics, as_of: new Date().toISOString() }
     batch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }), 2: summary({ metrics: reading }) }))
     const refresh = pendingBatch()
     const { accounts, viewer, state } = setup([account(1), account(2)])
     await flushPromises()
     accounts.value = [account(2), account(3)]
-    expect(Object.keys(state.rows.value)).toEqual(['2'])
+    expect(state.rows.value).toEqual({})
     expect(state.loading.value).toBe(true)
     refresh.resolve(result({ 2: summary({ metrics: reading }), 3: summary() }))
     await flushPromises()
@@ -488,19 +522,36 @@ describe('AccountQualityCell', () => {
     await flushPromises()
   })
 
+  it.each(['missing', 'hidden', 'forbidden'])('drops old readings on a %s response', async reason => {
+    const reading = { ...metrics, as_of: earlier }
+    batch.mockResolvedValueOnce(result({ 1: summary() }))
+    metricBatch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }) }))
+    const { state } = setup()
+    await flushPromises()
+    expect(state.metrics.rows.value[1].metrics).toEqual(reading)
+    if (reason === 'missing') metricBatch.mockResolvedValueOnce(result({}))
+    else if (reason === 'hidden') metricBatch.mockResolvedValueOnce({
+      rows: { 1: { metrics_hidden: true, metrics: null } }, as_of: asOf, metrics_unavailable: false
+    })
+    else metricBatch.mockRejectedValueOnce({ status: 403 })
+    await state.metrics.refresh()
+    expect(state.metrics.rows.value[1]?.metrics).toBeFalsy()
+    expect(state.rows.value[1]).toBeDefined()
+  })
+
   it('does not display a retained transport failure as a fresh reading forever', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     vi.setSystemTime(Date.parse(earlier) + 89_000)
     const reading = { ...metrics, as_of: earlier }
-    batch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }) }))
+    metricBatch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }) }))
     const { state } = setup()
     await flushPromises()
-    batch.mockRejectedValueOnce(new Error('read failed'))
+    metricBatch.mockRejectedValueOnce(new Error('read failed'))
     await state.refresh()
-    expect(state.rows.value[1].metrics?.stale).toBe(true)
-    const view = mountMetrics(state.rows.value[1].metrics)
-    await view.setProps({ unavailable: state.failed.value })
+    expect(state.metrics.rows.value[1].metrics?.stale).toBe(true)
+    const view = mountMetrics(state.metrics.rows.value[1].metrics)
+    await view.setProps({ unavailable: state.metrics.failed.value })
     expectReadings(view, readings)
     expect(view.get('time').attributes('datetime')).toBe(earlier)
     await vi.advanceTimersByTimeAsync(1000)
