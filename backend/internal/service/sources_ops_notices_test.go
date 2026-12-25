@@ -292,3 +292,42 @@ func TestNoticeQuotaSampleDoesNotInferZeroAtReset(t *testing.T) {
 	value, _ = noticeQuotaSample(a, noticeQuota7d, now)
 	require.Empty(t, value)
 }
+
+func TestNoticeEpisodeSamplePrecision(t *testing.T) {
+	base := time.Unix(1700000000, 0).UTC()
+	for _, metric := range []string{noticeWallet, noticeQuota5h, noticeQuota7d} {
+		t.Run(metric, func(t *testing.T) {
+			rule := NoticeRule{ID: 1, Threshold: "5", Metric: metric, Cooldown: 5, NotifyRecovery: true}
+			healthy := "4"
+			if metric == noticeWallet {
+				healthy = "6"
+			}
+			route := noticeRoute{rule: rule, failureRule: rule, observation: noticeObservation{
+				metric: metric, value: healthy, failedAt: base, sampledAt: base.Add(100 * time.Nanosecond),
+			}}
+			state, event, _ := advanceNoticeEpisode(noticeEpisode{}, route, base.Add(time.Microsecond))
+			require.Equal(t, "failure", event)
+			route.observation.failedAt = base.Add(5 * time.Minute)
+			state, event, _ = advanceNoticeEpisode(state, route, route.observation.failedAt)
+			require.Empty(t, event)
+			route.observation.failedAt = route.observation.failedAt.Add(time.Microsecond)
+			state, event, _ = advanceNoticeEpisode(state, route, route.observation.failedAt)
+			require.Equal(t, "failure", event)
+			first := base.Add(6 * time.Minute)
+			for _, offset := range []time.Duration{100 * time.Nanosecond, 100 * time.Nanosecond, 800 * time.Nanosecond} {
+				route.observation.sampledAt = first.Add(offset)
+				state, event, _ = advanceNoticeEpisode(state, route, first.Add(time.Second))
+				require.Empty(t, event)
+				require.Equal(t, 1, state.healthy)
+				require.True(t, state.sampleAt.Equal(first))
+			}
+			route.observation.sampledAt = first.Add(time.Microsecond)
+			state, event, _ = advanceNoticeEpisode(state, route, first.Add(time.Second))
+			require.Equal(t, "recovery", event)
+			require.False(t, state.active)
+		})
+	}
+	require.False(t, noticeFresh(base.Add(time.Nanosecond), base))
+	require.True(t, noticeFresh(base, base.Add(noticeSampleAge)))
+	require.False(t, noticeFresh(base, base.Add(noticeSampleAge+time.Nanosecond)))
+}

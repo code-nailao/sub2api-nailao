@@ -208,6 +208,12 @@ func TestSourcesNoticePostgresExplicitQueueAndAudit(t *testing.T) {
 }
 
 func TestSourcesNoticePostgresWalletLifecycle(t *testing.T) {
+	for _, offset := range []time.Duration{100 * time.Nanosecond, 800 * time.Nanosecond} {
+		t.Run(offset.String(), func(t *testing.T) { noticeWalletLifecycle(t, offset) })
+	}
+}
+
+func noticeWalletLifecycle(t *testing.T, offset time.Duration) {
 	s := noticePostgres(t)
 	ctx := t.Context()
 	dest := "https://fixture.example/wallet-test"
@@ -243,7 +249,7 @@ func TestSourcesNoticePostgresWalletLifecycle(t *testing.T) {
 	}}
 	snapshots := &noticeFixtureSnapshots{}
 	s.noticeWalletRegistry, s.noticeWalletSnapshots = registry, snapshots
-	now := time.Now().Add(time.Second).UTC()
+	now := time.Now().Add(time.Second).UTC().Truncate(time.Microsecond).Add(offset)
 	// Keep a copy of the observed instant. The test clock advances independently.
 	snapshot := func(amount, unit string, at time.Time) {
 		snapshots.latest = []AccountWalletSnapshot{{AccountID: a.ID, Identity: AccountWalletIdentity(&a),
@@ -302,6 +308,14 @@ func TestSourcesNoticePostgresWalletLifecycle(t *testing.T) {
 	noticeFixtureExec(t, s.db, `INSERT INTO ops_error_logs(account_id,error_phase,error_type,error_owner,status_code,
 		upstream_status_code,upstream_error_message,created_at) VALUES (2,'upstream','fixture','provider',502,402,$1,$2),
 		(1,'upstream','fixture','client',502,402,$1,$2)`, "insufficient balance; fixture payload must remain private", now)
+	// A rounded-up database timestamp must not count as a present failure.
+	var persisted time.Time
+	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT max(created_at) FROM ops_error_logs").Scan(&persisted))
+	if persisted.After(now) {
+		tick()
+		require.Len(t, delivered, 3)
+		now = persisted
+	}
 	tick()
 	require.Len(t, delivered, 4)
 	require.Equal(t, "failure", delivered[3].Event)
@@ -320,4 +334,37 @@ func TestSourcesNoticePostgresWalletLifecycle(t *testing.T) {
 	raw, err := json.Marshal(records)
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "fixture payload")
+}
+
+func TestSourcesNoticePostgresFailureRecheckPrecision(t *testing.T) {
+	s := noticePostgres(t)
+	ctx := t.Context()
+	dest := "https://fixture.example/recheck"
+	channel, err := s.SaveNoticeChannel(ctx, 0, 1, NoticeChannelInput{
+		Name: "fixture-recheck", Kind: "webhook", Destination: &dest, Enabled: true,
+	})
+	require.NoError(t, err)
+	tx, err := s.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	route := noticeRoute{
+		key:     noticeRouteKey{subject: "fixture", metric: noticeWallet, unit: "TEST", channelID: channel.ID},
+		channel: channel, failureRule: NoticeRule{ID: 1, Revision: 1, Threshold: "5"},
+		observation: noticeObservation{metric: noticeWallet, value: "8"},
+	}
+	state := noticeEpisode{active: true, episode: uuid.NewString(), fingerprint: route.fingerprint()}
+	require.NoError(t, saveNoticeEpisode(ctx, tx, route, state, at, at))
+	record := NoticeRecord{SubjectKey: route.key.subject, ChannelID: channel.ID, Metric: noticeWallet,
+		Unit: "TEST", RuleID: 1, Event: "failure", ObservedAt: &at}
+	for _, delta := range []time.Duration{100 * time.Nanosecond, 800 * time.Nanosecond, time.Microsecond} {
+		route.observation.sampledAt = at.Add(delta)
+		reason, err := noticeStillCurrent(ctx, tx, route, record, 1, state.episode, at.Add(time.Second))
+		require.NoError(t, err)
+		if delta < time.Microsecond {
+			require.Empty(t, reason)
+		} else {
+			require.Equal(t, "signal_changed", reason)
+		}
+	}
 }

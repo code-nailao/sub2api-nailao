@@ -248,8 +248,11 @@ func (r noticeRoute) fingerprint() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// JSON observations can carry nanoseconds, while the episode and delivery
+// timestamps persist only microseconds. Compare identities at that precision,
+// but always check freshness against the original timestamp.
 func laterNoticeTime(t time.Time, old *time.Time) bool {
-	return !t.IsZero() && (old == nil || t.After(*old))
+	return !t.IsZero() && (old == nil || t.Truncate(time.Microsecond).After(old.Truncate(time.Microsecond)))
 }
 
 func advanceNoticeEpisode(previous noticeEpisode, route noticeRoute, now time.Time) (noticeEpisode, string, bool) {
@@ -268,7 +271,7 @@ func advanceNoticeEpisode(previous noticeEpisode, route noticeRoute, now time.Ti
 		laterNoticeTime(obs.failedAt, state.failureAt)
 	if newFailure {
 		state.failureAt = &obs.failedAt
-		if !obs.sampledAt.After(obs.failedAt) && laterNoticeTime(obs.failedAt, state.sampleAt) {
+		if !laterNoticeTime(obs.sampledAt, &obs.failedAt) && laterNoticeTime(obs.failedAt, state.sampleAt) {
 			state.healthy = 0
 			canSend := !state.active || state.failureNotifiedAt != nil &&
 				now.Sub(*state.failureNotifiedAt) >= time.Duration(route.failureRule.Cooldown)*time.Minute
@@ -282,17 +285,18 @@ func advanceNoticeEpisode(previous noticeEpisode, route noticeRoute, now time.Ti
 		}
 	}
 	if !noticeFresh(obs.sampledAt, now) || !laterNoticeTime(obs.sampledAt, state.sampleAt) ||
-		state.failureAt != nil && !obs.sampledAt.After(*state.failureAt) {
+		!laterNoticeTime(obs.sampledAt, state.failureAt) {
 		if !noticeFresh(obs.sampledAt, now) && state.healthy > 0 {
 			state.healthy = 0
 			return state, "", true
 		}
 		return state, "", newFailure
 	}
-	if state.sampleAt != nil && obs.sampledAt.Sub(*state.sampleAt) > noticeSampleAge {
+	sample := obs.sampledAt.Truncate(time.Microsecond)
+	if state.sampleAt != nil && sample.Sub(*state.sampleAt) > noticeSampleAge {
 		state.healthy = 0
 	}
-	state.sampleAt = &obs.sampledAt
+	state.sampleAt = &sample
 	if obs.breached(route.rule) {
 		state.healthy = 0
 		if !state.active {
@@ -549,7 +553,7 @@ func noticeStillCurrent(ctx context.Context, tx *sql.Tx, route noticeRoute, r No
 	obs := route.observation
 	if r.Event == "failure" {
 		if r.ObservedAt == nil || !noticeFresh(*r.ObservedAt, now) ||
-			obs.sampledAt.After(*r.ObservedAt) && !obs.breached(rule) {
+			laterNoticeTime(obs.sampledAt, r.ObservedAt) && !obs.breached(rule) {
 			return "signal_changed", nil
 		}
 	} else if !noticeFresh(obs.sampledAt, now) || obs.breached(rule) == (r.Event == "recovery") {

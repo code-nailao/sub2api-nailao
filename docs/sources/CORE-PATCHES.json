@@ -20417,8 +20417,8 @@
       "features": [
         "account_operations"
       ],
-      "sha256": "6653658ab4e6bdd5073929bfd47d9688dfae748b9db0ceb28974535144ebe172",
-      "reason": "Tests notification rules, observation and delivery records."
+      "sha256": "f05b1eb36153d4e8075ef57365a9af932b26b97994dc65c724be54a5f0edce46",
+      "reason": "Tests notification rules, observation and delivery records. Exercises submicrosecond wallet snapshots, persisted failure times and delivery rechecks."
     },
     {
       "path": "backend/internal/service/sources_ops_notices_records.go",
@@ -20433,16 +20433,16 @@
       "features": [
         "account_operations"
       ],
-      "sha256": "57d7c121c43cf8f444576473394e63a7f68cfcb07b18a8aefc4468196251d1c5",
-      "reason": "Tests notification rules, observation and delivery records."
+      "sha256": "96745a400f1388bc2ee68102bb31406eb822905ef65328f364e8fa6f1d8cc8bd",
+      "reason": "Tests notification rules, observation and delivery records. Covers wallet and quota sample identity, cooldown and freshness boundaries."
     },
     {
       "path": "backend/internal/service/sources_ops_notices_worker.go",
       "features": [
         "account_operations"
       ],
-      "sha256": "ee9343c9b4676e4999ef7c41aef35b35609df33e885f67a1c367274f6b931c96",
-      "reason": "Implements notification rules, observation and delivery records."
+      "sha256": "34d259a6e5f248dbd167abe89dbff82d57fe9b32a389f046778b5a697e1b9dc0",
+      "reason": "Implements notification rules, observation and delivery records. Compares sample identity and failure rechecks at PostgreSQL microsecond precision while preserving raw freshness checks."
     },
     {
       "path": "backend/internal/service/sources_ops_scheduling.go",
