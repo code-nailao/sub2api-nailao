@@ -35,6 +35,9 @@ type probeTextStream struct {
 	paddingDelta   bool
 	restarted      bool
 	detail         string // allowlisted diagnostic only, never the raw event or error message
+	content        probeContentMessage
+	frameNumber    int
+	conflictStage  string
 }
 
 // Some text relays pad frames or answers with a BOM, zero-width space or
@@ -50,6 +53,11 @@ func trimProbeAnswer(text string) string {
 func (s *probeTextStream) invalid(detail string) string {
 	s.detail = detail
 	return "invalid_response"
+}
+
+func (s *probeTextStream) conflict(stage string) string {
+	s.conflictStage = stage
+	return s.invalid("output_conflict")
 }
 
 func (s *probeTextStream) truncated() string {
@@ -112,6 +120,7 @@ func (s *probeTextStream) read(ctx context.Context, body io.Reader) string {
 		if !ok {
 			continue
 		}
+		s.frameNumber++
 		done, code := s.consume(frame)
 		if done || code != "" {
 			return code
@@ -183,7 +192,10 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 		return false, s.invalid("response_id_conflict")
 	}
 	if !s.checkMessageBoundary(kind, v) {
-		return false, s.invalid("output_conflict")
+		return false, s.conflict("message_boundary")
+	}
+	if handled, done, code := s.scopedContent(kind, v); handled {
+		return done, code
 	}
 	return s.consumeResponses(kind, v)
 }
@@ -329,6 +341,7 @@ func (s *probeTextStream) acceptResponseIdentity(kind string, v gjson.Result) bo
 			s.text.Len() > 0 && trimProbeAnswer(s.text.String()) == "" {
 			s.id = ""
 			s.text.Reset()
+			s.content = probeContentMessage{}
 			s.restarted = true
 		}
 		s.placeholder = !s.restarted && empty && s.id == ""
@@ -372,7 +385,7 @@ func (s *probeTextStream) acceptID(value gjson.Result) bool {
 func (s *probeTextStream) add(text string, snapshot bool) string {
 	if !s.chat && !snapshot && s.textDone && trimProbeAnswer(text) != "" {
 		// Don't append a second item or a late delta to a complete answer.
-		return s.invalid("output_conflict")
+		return s.conflict("late_delta")
 	}
 	if snapshot {
 		// Padding-only deltas can precede a full answer; a done snapshot,
@@ -382,7 +395,7 @@ func (s *probeTextStream) add(text string, snapshot bool) string {
 		s.textDone = true
 		if alreadyDone || current != "" {
 			if current != trimProbeAnswer(text) {
-				return s.invalid("output_conflict")
+				return s.conflict("text_snapshot")
 			}
 			return ""
 		}
@@ -393,12 +406,18 @@ func (s *probeTextStream) add(text string, snapshot bool) string {
 	}
 	_, _ = s.text.WriteString(text)
 	if s.first == nil {
-		if answer, ready := s.visibleText(false); ready && probeHasVisibleText(answer) {
-			ms := time.Since(s.started).Milliseconds()
-			s.first = &ms
+		if answer, ready := s.visibleText(false); ready {
+			s.markProbeFirstText(answer)
 		}
 	}
 	return ""
+}
+
+func (s *probeTextStream) markProbeFirstText(text string) {
+	if s.first == nil && probeHasVisibleText(text) {
+		ms := time.Since(s.started).Milliseconds()
+		s.first = &ms
+	}
 }
 
 func probeHasVisibleText(text string) bool {
@@ -611,7 +630,7 @@ func (s *probeTextStream) completeResponses(response gjson.Result) string {
 		if output.Get("#").Int() == 0 && s.textDone {
 			if summary := response.Get("output_text"); summary.Exists() &&
 				(summary.Type != gjson.String || trimProbeAnswer(summary.Str) != trimProbeAnswer(s.text.String())) {
-				return s.invalid("output_conflict")
+				return s.conflict("terminal_summary")
 			}
 			return ""
 		}
@@ -630,7 +649,7 @@ func (s *probeTextStream) completeResponses(response gjson.Result) string {
 			return code
 		}
 		if summary := response.Get("output_text"); summary.Exists() && (summary.Type != gjson.String || trimProbeAnswer(summary.Str) != trimProbeAnswer(text.String())) {
-			return s.invalid("output_conflict")
+			return s.conflict("terminal_summary")
 		}
 		return ""
 	}

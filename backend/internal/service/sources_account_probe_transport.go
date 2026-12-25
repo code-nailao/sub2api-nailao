@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
@@ -201,6 +202,9 @@ func (obs *AccountProbeObservation) readProbeResponse(ctx context.Context, start
 	obs.ErrorCode = stream.read(ctx, resp.Body)
 	obs.FirstTokenMS = stream.first
 	obs.detail = stream.detail
+	if stream.conflictStage != "" {
+		slog.DebugContext(ctx, "account probe output conflict", "stage", stream.conflictStage, "frame", stream.frameNumber)
+	}
 	if obs.ErrorCode != "" {
 		return
 	}

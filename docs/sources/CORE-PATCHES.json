@@ -5032,6 +5032,22 @@
       "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds the admin-configurable model_plaza_cn_note setting (system settings → Model Plaza) and returns it as cn_note on the public plaza payload, so the note under domestic-model sections is edited by admins only and merely displayed to visitors. Adds the admin-configurable model_plaza_cn_note and model_plaza_cn_prefixes settings (system settings → Model Plaza), returned as cn_note / cn_prefixes on the public plaza payload, so the domestic-model note and the prefixes that decide CN collection membership are edited by admins only and merely displayed to visitors. Adds the recommended-group fields to the system and public settings views. Exposes the billing navigation order on both settings views. Adds the numeric console radius to the internal and public settings models. Separates the public theme and user menu settings from administrator-only navigation preferences. Adds the neutral field to both settings view models. Carry the effective recommendation switch in the internal administrative settings view. Read, validate and round-trip the administrator-only daily ticket allowance while preserving omitted values. Represent support modes in both settings views."
     },
     {
+      "path": "backend/internal/service/sources_account_probe_content.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f5698ad3e8338900fc74f9c1af8f4ad5e8264881f71d6b52606da2fd11224251",
+      "reason": "Tracks indexed text blocks of one Responses assistant message, verifies scoped deltas and snapshots against complete message and response snapshots, and aggregates text in order. Confirms preceding commentary separately and checks exact repeats of earlier closed part snapshots. Verifies exact replay of the original numbered text and part snapshots without moving the sequence backwards."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_content_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "a1fda081880335a9a0a3cc66bdf2d1db8700f5c85a355c159b903d6c026752b0",
+      "reason": "Covers valid indexed text blocks, independent padding, queued silence, idempotent snapshots, text timing and conflicting or incomplete stream evidence with synthetic SSE. Covers an authorized placeholder restart, separately confirmed commentary, and replayed snapshots from earlier parts. Verifies exact replay of the original numbered text and part snapshots without moving the sequence backwards."
+    },
+    {
       "path": "backend/internal/service/sources_anthropic_cache_ttl.go",
       "features": [
         "key_anthropic_cache_ttl"
@@ -19028,16 +19044,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "f6932135cf78ba18d774e1077385e85d21565c798336921d96dfc8cfecde8334",
-      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors."
+      "sha256": "bac20e60cfb3297007a5b4cadec38a80293f396ff0f3f7e0ed508d5c5d4ebb08",
+      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors. Emits a fixed conflict stage and bounded frame number in debug diagnostics without upstream content or identifiers."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "0f4b8073f53efe8e3375b9baddcb0c4d4ae40fc90afb3b15a7700ca67f32d621",
-      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker."
+      "sha256": "0fffeb1b9d8d3fcbfc2da3f410f9ef3232e2829dce65e7e160ce4c299e72bb91",
+      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker. Selects scoped Responses content validation when multiple text blocks are present and keeps existing single-block, queued and independent padding checks. Resets scoped state only when the existing placeholder identity exception accepts a replacement response."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
