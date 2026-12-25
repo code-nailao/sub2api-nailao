@@ -604,6 +604,16 @@ export interface GroupLocaleText {
 export type GroupI18n = Record<string, GroupLocaleText>
 
 // 用户侧接口返回的 name / description 已由后端按请求语言（Accept-Language）选好
+export interface DeepSeekToolPricing {
+  platform: 'deepseek'
+  models: [string]
+  billing_mode: 'tool'
+  tool_unit: 'per_1k_requests' | 'per_1k_pages' | 'per_hour' | 'per_10k_chars'
+  tool_price: number
+}
+
+export type GroupModelPricing = import('@/api/admin/channels').ChannelModelPricing | DeepSeekToolPricing
+
 export interface DeepSeekToolsConfig {
   enabled: boolean; auto_inject: boolean; account_id?: number | null; fetch_price_per_1k: number | null
   /** Standalone tools: null means the group does not offer the tool; 0 is free. */
@@ -694,7 +704,7 @@ export interface AdminGroup extends Group {
   openai_service_tier_policy?: string | null
   force_openai_ultrafast: boolean
   free_openai_fast: boolean
-  model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
+  model_pricing: GroupModelPricing[]
   // 分组利润控制（openai/anthropic/gemini/grok/antigravity 分组可启用；margin/buffer 为小数存储）。
   // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
   profit_control_enabled: boolean
@@ -896,7 +906,7 @@ export interface CreateGroupRequest {
   openai_service_tier_policy?: string | null
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
-  model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
+  model_pricing?: GroupModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
   image_count_billing?: boolean
@@ -973,7 +983,7 @@ export interface UpdateGroupRequest {
   openai_service_tier_policy?: string | null
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
-  model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
+  model_pricing?: GroupModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
   image_count_billing?: boolean
@@ -1930,6 +1940,8 @@ export type ImageSizeBreakdown = Record<string, number>
 // Normal usage retains its historical tier-pricing fields.
 export interface UsageBillingSnapshot {
   deepseek_tools?: {
+    rate_multiplier?: number; actual_cost?: number
+    search_price_per_1k?: number; fetch_price_per_1k?: number
     search_count: number; fetch_count: number; search_price_per_call: number; fetch_price_per_call: number; standalone?: boolean
     ocr_pages?: number; ocr_price_per_1k_pages?: number; asr_seconds?: number; asr_price_per_hour?: number; tts_characters?: number; tts_price_per_10k_chars?: number
   }

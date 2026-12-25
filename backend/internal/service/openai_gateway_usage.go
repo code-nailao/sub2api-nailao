@@ -23,6 +23,7 @@ import (
 // OpenAIRecordUsageInput input for recording usage
 type OpenAIRecordUsageInput struct {
 	deepSeekCheckpoint bool
+	deepSeekToolQuote  *DeepSeekToolUsage
 	Result             *OpenAIForwardResult
 	APIKey             *APIKey
 	User               *User
@@ -321,7 +322,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if s.cfg != nil {
 		multiplier = s.cfg.Default.RateMultiplier
 	}
-	if apiKey.GroupID != nil && apiKey.Group != nil {
+	if state := result.deepSeekBilling; state != nil && state.baseRate != nil {
+		multiplier = *state.baseRate
+	} else if apiKey.GroupID != nil && apiKey.Group != nil {
 		multiplier = groupRateForRequest(ctx, user.ID, *apiKey.GroupID, apiKey.Group, s.ResolveUserGroupRateMultiplier)
 	}
 	// token 倍率叠加高峰因子；独立生图倍率和图片按次倍率不受影响。
@@ -329,12 +332,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// 变价）；未装配 PricingAt 的路径回退记录时刻，保持既有行为。不并入上面的
 	// Resolve，以免污染 user:group 倍率缓存。
 	baseMultiplier := multiplier
-	if state := result.deepSeekBilling; state != nil {
-		if state.baseRate == nil {
-			state.baseRate = &baseMultiplier
-		} else {
-			baseMultiplier = *state.baseRate
-		}
+	if state := result.deepSeekBilling; state != nil && state.baseRate == nil {
+		state.baseRate = &baseMultiplier
 	}
 	pricingAt := openAIUsagePricingAt(input)
 	multiplier, imageMultiplier := computePeakAwareMultipliers(apiKey, baseMultiplier, pricingAt)
@@ -622,9 +621,13 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 	if result.DeepSeekTools != nil {
 		toolSnapshot := *result.DeepSeekTools
+		if toolSnapshot.RateMultiplier != nil {
+			actual := toolSnapshot.Cost()
+			toolSnapshot.ActualCost = &actual
+		}
 		usageLog.BillingSnapshot = &UsageBillingSnapshot{Version: 1, ChargeKind: "deepseek_tools", DeepSeekTools: &toolSnapshot}
 		if toolSnapshot.Standalone {
-			usageLog.RateMultiplier = 1
+			usageLog.RateMultiplier = toolSnapshot.rate()
 		}
 	}
 	usageLog.AccountRateMultiplier = &accountRateMultiplier
@@ -695,7 +698,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 					procurement += state.accountCosts[i]
 					continue
 				}
-				base := math.Max(0, cost.TotalCost-result.DeepSeekTools.Cost())
+				base := math.Max(0, cost.TotalCost-result.DeepSeekTools.BaseCost())
 				if state != nil && i < len(state.modelCosts) {
 					base = state.modelCosts[i].TotalCost
 				}
@@ -882,7 +885,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 				combined.LongContextBillingApplied = combined.LongContextBillingApplied || cost.LongContextBillingApplied
 			}
 		}
-		combined.TotalCost += result.DeepSeekTools.Cost()
+		combined.TotalCost += result.DeepSeekTools.BaseCost()
 		combined.ActualCost += result.DeepSeekTools.Cost()
 		return combined, nil
 	}

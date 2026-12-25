@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it, vi } from 'vitest'
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick } from 'vue'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import en from '@/i18n/locales/en/dashboard'
 import zh from '@/i18n/locales/zh/dashboard'
@@ -13,7 +13,8 @@ import PlazaResults from '../../../../../../extensions/sources-ui/model-plaza/Pl
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: null }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: false }) }))
+const auth = vi.hoisted(() => ({ isAuthenticated: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 
 const toolGroup: ModelPlazaGroup = {
   id: 10, name: 'Tool-only group', description: '', platform: 'deepseek', subscription_type: 'standard',
@@ -32,6 +33,19 @@ function i18n(locale = 'zh') {
 }
 
 describe('PlazaToolPricing', () => {
+  it('displays the server price without multiplying it again', () => {
+    const rows = buildPlazaToolRows([{ ...toolGroup, tool_pricing: [
+      { tool: 'search', price: 3, base_price: 6, rate_multiplier: 0.5, unit: 'per_1k_requests', currency: 'CNY' }
+    ] }])
+    for (const locale of ['zh', 'en']) {
+      const wrapper = mount(PlazaToolPricing, { props: { rows, translate: i18n(locale).global.t } })
+      expect(wrapper.text()).toContain('¥3.00')
+      expect(wrapper.text()).toContain('¥6.00 × 0.5')
+      expect(wrapper.text()).not.toContain('modelPlaza.tools.')
+      wrapper.unmount()
+    }
+  })
+
   it('renders final currency, unit, free prices and quantity rules in both languages', () => {
     for (const locale of ['zh', 'en']) {
       const { t } = i18n(locale).global
@@ -39,10 +53,13 @@ describe('PlazaToolPricing', () => {
       expect(wrapper.text()).toContain('¥0.987')
       expect(wrapper.text()).toContain('¥0.00')
       expect(wrapper.text()).toContain(locale === 'zh' ? '/ 小时' : '/ hour')
-      expect(wrapper.text()).toContain(locale === 'zh' ? '不叠加任何倍率' : 'without any multipliers')
+      expect(wrapper.text()).not.toMatch(/旧固定|旧版|历史|1:1|legacy|without any multipliers/i)
       expect(wrapper.text()).toContain(locale === 'zh' ? '汉字计 2' : 'Han character as two')
-      expect(wrapper.text()).toContain(locale === 'zh' ? '不是模型名' : 'not models')
-      expect(wrapper.findAll('header p')).toHaveLength(2)
+      expect(wrapper.findAll('header dt').map(item => item.text())).toEqual(
+        locale === 'zh' ? ['调用方式', '计费说明'] : ['How to call a tool', 'Billing']
+      )
+      expect(wrapper.findAll('header dd')).toHaveLength(2)
+      expect(wrapper.get('header').text()).not.toMatch(/工具 ID|Tool ID/i)
       expect(wrapper.text()).not.toContain('modelPlaza.tools.')
       wrapper.unmount()
     }
@@ -59,7 +76,8 @@ describe('PlazaToolPricing', () => {
       ]
     }
     const wrapper = mount(PlazaToolPricing, { attachTo: document.body, props: { rows: buildPlazaToolRows([group]) } })
-    expect(wrapper.text()).toContain('不是模型名')
+    expect(wrapper.get('thead th').text()).toContain('工具 ID')
+    expect(wrapper.get('thead summary').attributes('aria-label')).toBe('工具 ID 说明')
     expect(wrapper.findAll('button[aria-expanded=false]')).toHaveLength(5)
     expect(wrapper.findAll('pre').some(example => example.isVisible())).toBe(false)
 
@@ -85,6 +103,82 @@ describe('PlazaToolPricing', () => {
       for (const field of fields) expect(curl).toContain(field)
     }
     wrapper.unmount()
+  })
+
+  it('keeps one accessible ID hint in the table header and changes language while open', async () => {
+    const messages = i18n()
+    const wrapper = mount(PlazaToolPricing, {
+      attachTo: document.body, props: { rows: buildPlazaToolRows([toolGroup]), translate: messages.global.t }
+    })
+    try {
+      const details = wrapper.get('thead details')
+      const trigger = details.get('summary')
+      const hint = details.get('p')
+      expect(trigger.attributes('aria-describedby')).toBe(hint.attributes('id'))
+      expect(trigger.attributes('title')).toBeUndefined()
+      expect(trigger.text()).toBe('?')
+      expect(hint.text()).toBe('工具 ID 用于标识工具，请勿把它填入模型名字段。')
+      expect(wrapper.findAll('thead summary')).toHaveLength(1)
+      expect(details.attributes('open')).toBeUndefined()
+      const pointer = (kind: string, pointerType: string) =>
+        details.element.dispatchEvent(Object.assign(new Event(kind), { pointerType }))
+      pointer('pointerenter', 'touch')
+      expect(details.attributes('open')).toBeUndefined()
+      await trigger.trigger('click')
+      expect(details.attributes('open')).toBeDefined()
+      await details.trigger('toggle')
+      messages.global.locale.value = 'en'
+      await nextTick()
+      expect(trigger.attributes('aria-label')).toBe('About tool IDs')
+      expect(hint.text()).toContain('Do not enter it in the model name field.')
+      expect(wrapper.get('header').text()).toContain('Direct calls incur only tool charges.')
+      expect(wrapper.get('header').text()).toContain('model charges also apply.')
+      await trigger.trigger('keydown', { key: 'Escape' })
+      expect(details.attributes('open')).toBeUndefined()
+      expect(document.activeElement).toBe(trigger.element)
+      pointer('pointerenter', 'mouse')
+      expect(details.attributes('open')).toBeDefined()
+      await trigger.trigger('click')
+      expect(details.attributes('open')).toBeDefined()
+      await details.trigger('toggle')
+      document.body.click()
+      expect(details.attributes('open')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps the hint within a narrow viewport and restores focus on keyboard dismissal', async () => {
+    const wrapper = mount(PlazaToolPricing, {
+      attachTo: document.body, props: { rows: buildPlazaToolRows([toolGroup]) }
+    })
+    const trigger = wrapper.get('thead summary')
+    const panel = wrapper.get<HTMLElement>('thead .menu-panel').element
+    const menu = wrapper.get('thead details')
+    vi.stubGlobal('innerWidth', 320)
+    vi.stubGlobal('innerHeight', 480)
+    try {
+      panel.style.position = 'fixed'
+      Object.defineProperty(panel, 'offsetWidth', { value: 288 })
+      Object.defineProperty(panel, 'scrollHeight', { value: 80 })
+      vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(264, 428, 44, 44))
+      const summary = trigger.element as HTMLElement
+      summary.focus()
+      // A native summary maps keyboard activation to a click with detail 0.
+      summary.click()
+      await menu.trigger('toggle')
+      expect(panel.style.left).toBe('20px')
+      expect(panel.style.bottom).toBe('58px')
+      expect(panel.style.position).toBe('fixed')
+      expect(panel.style.visibility).toBe('visible')
+      await trigger.trigger('keydown', { key: 'Escape' })
+      expect(menu.attributes('open')).toBeUndefined()
+      expect(document.activeElement).toBe(trigger.element)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      wrapper.unmount()
+    }
   })
 
   it('selects an offering group without making a request or changing its price', async () => {
@@ -118,6 +212,28 @@ function mountContent(groups: ModelPlazaGroup[]) {
 }
 
 describe('tool-only model plaza', () => {
+  it.each([false, true])('shows one customer guide with and without personal pricing (signed in: %s)', signedIn => {
+    auth.isAuthenticated = signedIn
+    const group: ModelPlazaGroup = { ...toolGroup, id: 20, tool_pricing: [
+      { tool: 'search', price: signedIn ? 3 : 12, base_price: 6, rate_multiplier: signedIn ? 0.5 : 2, unit: 'per_1k_requests', currency: 'CNY' }
+    ] }
+    const wrapper = mountContent([toolGroup, group])
+    try {
+      const table = wrapper.getComponent(PlazaToolPricing)
+      expect(table.findAll('header dt').map(item => item.text())).toEqual(['调用方式', '计费说明'])
+      expect(table.findAll('header dd').map(item => item.text())).toEqual([
+        '使用对应分组的 API Key 请求下方接口。',
+        '表中价格已包含适用倍率，按实际用量计费。直接调用仅收取工具费用，在模型对话中使用时另计模型费用。'
+      ])
+      expect(table.text()).toContain(signedIn ? '¥3.00' : '¥12.00')
+      expect(table.text()).not.toMatch(/旧固定|历史|旧版|兼容/)
+      expect(table.findAll('summary')).toHaveLength(1)
+    } finally {
+      auth.isAuthenticated = false
+      wrapper.unmount()
+    }
+  })
+
   it('keeps the tools-only platform selectable and follows all filters', async () => {
     const wrapper = mountContent([toolGroup])
     const toolbar = wrapper.findComponent(ToolbarStub)

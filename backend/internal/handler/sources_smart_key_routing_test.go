@@ -52,10 +52,16 @@ func TestSmartKeyEndpointIdentity(t *testing.T) {
 }
 
 type smartPickerFixture struct {
-	key   *service.APIKey
-	seen  service.SmartRouteRequest
-	count int
-	calls int
+	key        *service.APIKey
+	primary    *service.APIKey
+	primaryErr error
+	seen       service.SmartRouteRequest
+	count      int
+	calls      int
+}
+
+func (f *smartPickerFixture) SmartToolPrimary(context.Context, *service.APIKey) (*service.APIKey, error) {
+	return f.primary, f.primaryErr
 }
 
 func (f *smartPickerFixture) SmartRouteGroups(context.Context, *service.APIKey) ([]*service.Group, error) {
@@ -165,6 +171,49 @@ func TestSmartKeyHealthUsesRealOutcome(t *testing.T) {
 			success, observed := smartHTTPOutcome(c)
 			require.Equal(t, tc.observed, observed)
 			require.Equal(t, tc.success, success)
+		})
+	}
+}
+
+func TestSmartKeyStandaloneToolRefreshesOnlyPrimary(t *testing.T) {
+	for _, operation := range []string{"search", "fetch", "ocr", "asr", "tts"} {
+		t.Run(operation, func(t *testing.T) {
+			id := int64(11)
+			old := &service.Group{ID: id, Hydrated: true, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, Platform: service.PlatformDeepseek, RateMultiplier: 2, DeepSeekTools: service.DeepSeekToolsConfig{Enabled: true}}
+			key := &service.APIKey{UserID: 7, User: &service.User{ID: 7, Status: service.StatusActive}, GroupID: &id, Group: old, RouteGroupIDs: []int64{id, 12}}
+			fresh := *old
+			fresh.ID = 12
+			fresh.RateMultiplier = .5
+			fresh.DeepSeekTools.Enabled = false
+			require.NoError(t, fresh.FreezeSmartRouteRate(7, .375))
+			source := &smartPickerFixture{key: key, primary: &service.APIKey{GroupID: &fresh.ID, Group: &fresh}}
+			p := smartKeyPicker{keys: source, routes: source}
+			path := "/v1/tools/" + operation
+			for _, available := range []bool{true, false} {
+				if !available {
+					source.primary, source.primaryErr = nil, service.ErrGroupNotAllowed
+				}
+				router := gin.New()
+				router.POST(path, func(c *gin.Context) {
+					routed, done, err := p.pick(c, key, nil)
+					require.Nil(t, done)
+					if available {
+						require.NoError(t, err)
+						require.Same(t, &fresh, routed.Group)
+						require.Equal(t, fresh.ID, *routed.GroupID)
+						require.False(t, routed.Group.DeepSeekTools.Enabled)
+						require.Equal(t, 2., key.Group.RateMultiplier)
+					} else {
+						require.ErrorIs(t, err, service.ErrGroupNotAllowed)
+						require.Nil(t, routed)
+					}
+					body, err := io.ReadAll(c.Request.Body)
+					require.NoError(t, err)
+					require.Equal(t, "untouched", string(body))
+				})
+				router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", path, strings.NewReader("untouched")))
+				require.Zero(t, source.calls, "model-less tools cannot select a backup")
+			}
 		})
 	}
 }

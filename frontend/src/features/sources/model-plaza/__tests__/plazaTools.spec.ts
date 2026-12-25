@@ -22,6 +22,13 @@ function group(overrides: Partial<ModelPlazaGroup> = {}): ModelPlazaGroup {
 
 const asr: PlazaToolPricing = { tool: 'asr', price: 0.987, unit: 'per_hour', currency: 'CNY' }
 
+it('distinguishes a tiny positive quote from a free tool', () => {
+  expect(formatPlazaToolPrice(4e-9)).toBe('< ¥0.00000001')
+  expect(formatPlazaToolPrice(0)).toBe('¥0.00')
+  expect(formatPlazaToolPrice(1e-8)).toBe('¥0.00000001')
+  expect(formatPlazaToolPrice(0.376875)).toBe('¥0.376875')
+})
+
 describe('fixed tool pricing', () => {
   it('does not apply group, personal, peak or media multipliers', () => {
     const rows = buildPlazaToolRows([group({ tool_pricing: [asr] })])

@@ -375,6 +375,28 @@ describe('admin UsageTable tooltip', () => {
     }
   })
 
+  it('shows confirmed tool totals in the quote currency and preserves sub-micro precision', async () => {
+    const row = {
+      ...baseImageRow, billing_mode: 'per_request', image_count: 0, rate_multiplier: 2,
+      total_cost: 0.00000001, actual_cost: 0.00000002,
+      billing_snapshot: { version: 1, charge_kind: 'deepseek_tools', deepseek_tools: {
+        standalone: true, rate_multiplier: 2, actual_cost: 0.00000002,
+        search_count: 1, fetch_count: 0, search_price_per_call: 0.00000001, fetch_price_per_call: 0
+      } }
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
+    })
+    expect(wrapper.text()).toContain('¥0.00000002')
+    const triggers = wrapper.findAll('.group.relative')
+    await triggers[triggers.length - 1].trigger('mouseenter')
+    await nextTick()
+    expect(wrapper.get('.fixed').text()).toContain('¥0.00000001')
+    expect(wrapper.get('.fixed').text()).toContain('¥0.00000002')
+    wrapper.unmount()
+  })
+
   it('shows service tier and billing breakdown in cost tooltip', async () => {
     const row = {
       request_id: 'req-admin-1',

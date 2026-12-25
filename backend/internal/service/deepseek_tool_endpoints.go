@@ -54,6 +54,15 @@ func DeepSeekToolGroupPrice(group *Group, operation string) *float64 {
 	if group == nil {
 		return nil
 	}
+	if group.Platform == PlatformDeepseek && hasToolPricing(group) {
+		for _, entry := range group.ModelPricing {
+			if entry.BillingMode == deepSeekToolBillingMode && len(entry.Models) == 1 &&
+				DeepSeekToolOperationForModelLabel(entry.Models[0]) == operation && deepSeekToolUnit(operation) == entry.ToolUnit {
+				return entry.ToolPrice
+			}
+		}
+		return nil // Never resurrect a cleared optional tool from a legacy column.
+	}
 	cfg := group.DeepSeekTools
 	switch operation {
 	case DeepSeekToolSearch:
@@ -90,36 +99,59 @@ func setDeepSeekToolUnits(u *DeepSeekToolUsage, operation string, units int) {
 // to the Search/Fetch snapshot. Other tools' prices are left out, so a
 // Search/Fetch receipt is unchanged.
 func deepSeekStandaloneSnapshot(key *APIKey, account *Account, operation string) (*DeepSeekToolUsage, error) {
-	u, err := deepSeekToolSnapshot(key, account)
+	u, err := deepSeekToolSnapshot(key, nil)
 	if err != nil {
 		return nil, err
 	}
 	price := DeepSeekToolGroupPrice(key.Group, operation)
-	if price == nil {
+	if price == nil || !validDeepSeekPrice(*price) {
 		return nil, fmt.Errorf("DeepSeek %s is not offered for this group", operation)
 	}
 	switch operation {
 	case DeepSeekToolOCR:
-		u.OCRPricePer1KPages, u.SupplierOCRPricePer1KPages = *price, deepSeekSupplierCost(account, "deepseek_ocr_cost_per_1k_pages")
+		u.OCRPricePer1KPages = *price
 	case DeepSeekToolASR:
-		u.ASRPricePerHour, u.SupplierASRPricePerHour = *price, deepSeekSupplierCost(account, "deepseek_asr_cost_per_hour")
+		u.ASRPricePerHour = *price
 	case DeepSeekToolTTS:
-		u.TTSPricePer10KChars, u.SupplierTTSPricePer10KChars = *price, deepSeekSupplierCost(account, "deepseek_tts_cost_per_10k_chars")
+		u.TTSPricePer10KChars = *price
+	}
+	if account != nil {
+		u.setSupplier(account, operation)
 	}
 	u.Standalone = true
 	return u, nil
 }
 
-// DeepSeekToolEstimate is the amount reserved before the call: the request's
-// estimated units at the group's fixed price, without any rate multiplier.
+// DeepSeekToolEstimate quotes the default group rate. Admission uses the same
+// calculation with the request's frozen override, including an explicit zero.
 func DeepSeekToolEstimate(group *Group, req *DeepSeekToolRequest) (float64, bool) {
-	price := DeepSeekToolGroupPrice(group, req.Operation)
-	if price == nil {
+	var rate *float64
+	if group != nil && hasToolPricing(group) {
+		rate = &group.RateMultiplier
+	}
+	return deepSeekToolEstimate(group, req, rate)
+}
+
+func deepSeekToolEstimate(group *Group, req *DeepSeekToolRequest, rate *float64) (float64, bool) {
+	if req == nil {
 		return 0, false
 	}
-	u := &DeepSeekToolUsage{SearchPrice: *price / 1000, FetchPrice: *price / 1000, OCRPricePer1KPages: *price, ASRPricePerHour: *price, TTSPricePer10KChars: *price}
-	setDeepSeekToolUnits(u, req.Operation, req.EstimateUnits)
-	return u.Cost(), true
+	u, err := deepSeekStandaloneSnapshot(&APIKey{Group: group}, nil, req.Operation)
+	if err != nil {
+		return 0, false
+	}
+	u.RateMultiplier = rate
+	return u.estimate(req)
+}
+
+// Work on a value copy: an estimate is never evidence of billable units.
+func (u DeepSeekToolUsage) estimate(req *DeepSeekToolRequest) (float64, bool) {
+	if req.EstimateUnits < 0 {
+		return 0, false
+	}
+	setDeepSeekToolUnits(&u, req.Operation, req.EstimateUnits)
+	amount := u.Cost()
+	return amount, validDeepSeekPrice(amount)
 }
 
 // deepSeekToolRejection is an HTTP error answer from the supplier, or a
@@ -139,7 +171,8 @@ func (e *deepSeekToolRejection) Error() string {
 // failover reports a refusal that says the supplier did not do the work on this
 // account (credentials, balance, rate limit, availability, or an upstream
 // without this tool: one account setting enables all five), so another tool
-// account may be tried. Timeouts (408/502/504) leave the outcome unknown.
+// account may be tried. Fetch 404s are handled separately, never as account
+// rejections. Timeouts (408/502/504) leave the outcome unknown.
 func (e *deepSeekToolRejection) failover() bool {
 	switch e.status {
 	case 0, http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed,
@@ -219,14 +252,21 @@ func WriteDeepSeekToolError(w http.ResponseWriter, status int, typ, message, req
 //
 // The estimate is reserved first and released exactly once when this returns,
 // after settlement. Only units confirmed by a successful supplier answer are
-// charged, at the group's fixed price. The returned error is a billing
+// charged, at the rate frozen before the first attempt. The returned error is a billing
 // admission failure, returned before anything is written, for the caller to map.
 func (s *OpenAIGatewayService) ServeDeepSeekTool(ctx context.Context, w http.ResponseWriter, key *APIKey, req *DeepSeekToolRequest, meta OpenAIRecordUsageInput) error {
 	if err := s.checkDeepSeekToolsEnabled(key); err != nil {
 		WriteDeepSeekToolError(w, http.StatusServiceUnavailable, "deepseek_tool_error", err.Error(), "", false)
 		return nil
 	}
-	estimate, offered := DeepSeekToolEstimate(key.Group, req)
+	quote, err := deepSeekStandaloneSnapshot(key, nil, req.Operation)
+	if err != nil {
+		WriteDeepSeekToolError(w, http.StatusForbidden, "deepseek_tool_error", err.Error(), "", false)
+		return nil
+	}
+	quote.RateMultiplier = s.deepSeekToolRate(ctx, key)
+	meta.deepSeekToolQuote = quote
+	estimate, offered := quote.estimate(req)
 	if !offered {
 		WriteDeepSeekToolError(w, http.StatusForbidden, "deepseek_tool_error", "DeepSeek "+req.Operation+" is not offered for this group", "", false)
 		return nil
@@ -289,12 +329,11 @@ func (s *OpenAIGatewayService) attemptDeepSeekToolOnNextAccount(ctx context.Cont
 // (done=false): then nothing was written and nothing is charged.
 func (s *OpenAIGatewayService) attemptDeepSeekTool(ctx context.Context, w http.ResponseWriter, key *APIKey, req *DeepSeekToolRequest, meta OpenAIRecordUsageInput, account *Account) (*deepSeekToolRejection, bool) {
 	started := time.Now()
-	usage, err := deepSeekStandaloneSnapshot(key, account, req.Operation)
-	if err != nil {
-		WriteDeepSeekToolError(w, http.StatusServiceUnavailable, "deepseek_tool_error", err.Error(), "", false)
-		return nil, true
-	}
-	result := &OpenAIForwardResult{RequestID: "deepseek-tools:" + uuid.NewString(), Model: "deepseek-tools-" + req.Operation, DeepSeekTools: usage}
+	// The customer quote belongs to the request. A retry can change only
+	// the supplier and its procurement terms.
+	usage := *meta.deepSeekToolQuote
+	usage.setSupplier(account, req.Operation)
+	result := &OpenAIForwardResult{RequestID: "deepseek-tools:" + uuid.NewString(), Model: "deepseek-tools-" + req.Operation, DeepSeekTools: &usage}
 	input := meta
 	input.Result, input.APIKey, input.User, input.Account = result, key, key.User, account
 	input.UpstreamEndpoint = "/v1/tools/" + req.Operation
@@ -307,13 +346,18 @@ func (s *OpenAIGatewayService) attemptDeepSeekTool(ctx context.Context, w http.R
 		window = deepSeekRequestTimeout
 	}
 	deadline := time.Now().Add(window + time.Minute)
-	if err = s.beginDeepSeekToolUsageUntil(ctx, &input, deadline); err != nil {
+	if err := s.beginDeepSeekToolUsageUntil(ctx, &input, deadline); err != nil {
 		WriteDeepSeekToolError(w, http.StatusServiceUnavailable, "deepseek_tool_error", "tool billing journal unavailable", "", false)
 		return nil, true
 	}
 	w.Header().Set("X-Sources-Request-Id", result.RequestID)
 	reply, err := s.relayDeepSeekTool(ctx, w, account, req)
 	if err != nil {
+		var fetchFailure *deepSeekFetch404
+		if errors.As(err, &fetchFailure) {
+			WriteDeepSeekToolError(w, fetchFailure.Status, fetchFailure.Type, fetchFailure.Message, "", true)
+			return nil, true
+		}
 		var rejection *deepSeekToolRejection
 		if errors.As(err, &rejection) {
 			if rejection.failover() {
@@ -335,7 +379,7 @@ func (s *OpenAIGatewayService) attemptDeepSeekTool(ctx context.Context, w http.R
 	if req.MaxUnits > 0 {
 		units = min(units, req.MaxUnits)
 	}
-	setDeepSeekToolUnits(usage, req.Operation, units)
+	setDeepSeekToolUnits(&usage, req.Operation, units)
 	result.Duration = time.Since(started)
 	// Settle before returning a buffered result. A disconnect cannot cancel
 	// accounting for an already completed supplier operation.
@@ -420,6 +464,9 @@ func (s *OpenAIGatewayService) relayDeepSeekTool(ctx context.Context, w http.Res
 		return nil, errDeepSeekToolOutcomeUnknown
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if req.Operation == DeepSeekToolFetch && resp.StatusCode == http.StatusNotFound {
+		return nil, readDeepSeekFetch404(upstreamCtx, resp.Body)
+	}
 	if resp.StatusCode != http.StatusOK {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, deepSeekToolErrorLimit))
 		return nil, &deepSeekToolRejection{status: resp.StatusCode, message: sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage(data))}

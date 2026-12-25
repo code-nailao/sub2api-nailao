@@ -739,6 +739,11 @@ func validateChannelConfig(pricing []ChannelModelPricing, mapping map[string]map
 // validatePricingEntries 校验定价条目（冲突检测 + 区间校验 + 计费模式校验），
 // 同时用于主渠道定价和 account_stats_pricing_rules 的内部定价。
 func validatePricingEntries(pricing []ChannelModelPricing) error {
+	for _, entry := range pricing {
+		if isToolPricingEntry(entry) {
+			return infraerrors.BadRequest("INVALID_TOOL_PRICE", "metered tools require DeepSeek group pricing")
+		}
+	}
 	if err := validateNoConflictingModels(pricing); err != nil {
 		return err
 	}

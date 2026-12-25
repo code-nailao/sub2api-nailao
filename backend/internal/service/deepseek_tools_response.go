@@ -7,7 +7,16 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-func deepSeekToolEvent(call deepSeekOwnedCall, data []byte, success bool) map[string]any {
+func deepSeekToolEvent(call deepSeekOwnedCall, data []byte, success bool, fetchFailure *deepSeekFetch404) map[string]any {
+	if fetchFailure != nil {
+		// Both the public open_page action and Messages input normally echo
+		// the URL. Build a fresh failed event without either copy.
+		return map[string]any{
+			"type": "web_search_call", "id": "ws_" + call.ID, "status": "failed",
+			"action": map[string]any{"type": "open_page"}, "error": fetchFailure,
+			"sources_operation": DeepSeekToolFetch, "sources_input": map[string]any{},
+		}
+	}
 	var args map[string]any
 	_ = json.Unmarshal(call.Arguments, &args)
 	var payload any
@@ -30,7 +39,11 @@ func deepSeekToolEvent(call deepSeekOwnedCall, data []byte, success bool) map[st
 }
 
 func deepSeekPublicEvent(e map[string]any) map[string]any {
-	return map[string]any{"type": e["type"], "id": e["id"], "status": e["status"], "action": e["action"]}
+	event := map[string]any{"type": e["type"], "id": e["id"], "status": e["status"], "action": e["action"]}
+	if failure, ok := e["error"].(*deepSeekFetch404); ok {
+		event["error"] = failure
+	}
+	return event
 }
 
 func finishDeepSeekHostedResponse(protocol string, body []byte, result *OpenAIForwardResult, events []map[string]any) ([]byte, error) {
@@ -71,7 +84,13 @@ func finishDeepSeekHostedResponse(protocol string, body []byte, result *OpenAIFo
 			content = append(content, map[string]any{"type": "server_tool_use", "id": id, "name": "web_" + op, "input": e["sources_input"]})
 			payload, _ := e["sources_result"].(map[string]any)
 			var toolContent any
-			if e["status"] != "completed" {
+			if failure, ok := e["error"].(*deepSeekFetch404); ok {
+				code := "unavailable"
+				if failure.targetFailed() {
+					code = "url_not_accessible"
+				}
+				toolContent = map[string]any{"type": "web_fetch_tool_result_error", "error_code": code, "error": failure}
+			} else if e["status"] != "completed" {
 				toolContent = map[string]any{"type": "web_" + op + "_tool_result_error", "error_code": "unavailable"}
 			} else if op == "search" {
 				rows := []any{}
