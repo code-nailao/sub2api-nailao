@@ -105,6 +105,12 @@ func (c *UsageBillingLaneCombiner) Apply(ctx context.Context, cmd *UsageBillingC
 	if cmd == nil {
 		return c.repo.Apply(ctx, cmd)
 	}
+	if marker := PersonalSpendID(ctx, cmd.UserID); marker != "" {
+		copy := *cmd
+		copy.PersonalSpendID = marker
+		copy.PersonalDispatchSeq = PersonalDispatchSequence(ctx)
+		cmd = &copy
+	}
 	// These commands use private transactional effects that ApplyBatch does not
 	// implement. Delegate before normalization: the rejection repository must
 	// inspect raw amounts before quantization could erase a negative value.
@@ -130,7 +136,7 @@ func (c *UsageBillingLaneCombiner) Apply(ctx context.Context, cmd *UsageBillingC
 // HasPrivateUsageBillingEffects identifies commands whose private
 // effects must remain in the original transaction rather than the native batch.
 func HasPrivateUsageBillingEffects(cmd *UsageBillingCommand) bool {
-	return cmd != nil && (cmd.UpstreamRejectionReservationID != "" ||
+	return cmd != nil && (cmd.TeamHold != nil || cmd.TeamUsage != nil || cmd.UpstreamRejectionReservationID != "" ||
 		cmd.DeepSeekToolFingerprint != "" || cmd.ToolAccountID != 0 ||
 		cmd.ToolAccountQuotaCost != 0 || cmd.ToolAccountDailyQuota || cmd.ToolAccountWeeklyQuota)
 }

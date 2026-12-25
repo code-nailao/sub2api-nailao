@@ -24,6 +24,12 @@ func resolveUpstreamResponseReadLimit(cfg *config.Config) int64 {
 }
 
 func readUpstreamResponseBodyLimited(reader io.Reader, maxBytes int64) ([]byte, error) {
+	return readUpstreamResponseWithPartial(reader, maxBytes, nil)
+}
+
+// On an interrupted read the caller can inspect complete SSE frames for
+// metering. Never forward the partial body as a successful response.
+func readUpstreamResponseWithPartial(reader io.Reader, maxBytes int64, partial func([]byte)) ([]byte, error) {
 	if reader == nil {
 		return nil, errors.New("response body is nil")
 	}
@@ -32,6 +38,9 @@ func readUpstreamResponseBodyLimited(reader io.Reader, maxBytes int64) ([]byte, 
 	}
 
 	body, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
+	if partial != nil && (err != nil || int64(len(body)) > maxBytes) {
+		partial(body[:min(int64(len(body)), maxBytes)])
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +56,12 @@ type TooLargeWriter func(c *gin.Context)
 // ReadUpstreamResponseBody 读取上游非流式响应体。
 // 超限时自动记录 ops error 并调用 onTooLarge 向客户端写错误。
 func ReadUpstreamResponseBody(reader io.Reader, cfg *config.Config, c *gin.Context, onTooLarge TooLargeWriter) ([]byte, error) {
+	return readUpstreamResponseBody(reader, cfg, c, onTooLarge, nil)
+}
+
+func readUpstreamResponseBody(reader io.Reader, cfg *config.Config, c *gin.Context, onTooLarge TooLargeWriter, partial func([]byte)) ([]byte, error) {
 	maxBytes := resolveUpstreamResponseReadLimit(cfg)
-	body, err := readUpstreamResponseBodyLimited(reader, maxBytes)
+	body, err := readUpstreamResponseWithPartial(reader, maxBytes, partial)
 	if err != nil {
 		if errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
 			setOpsUpstreamError(c, http.StatusBadGateway, "upstream response too large", "")

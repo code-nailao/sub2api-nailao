@@ -108,12 +108,13 @@ export function userSections<T extends Link>(
     return slot === 'vouchers' ? slot : `/${slot}`
   })
   const defaults = groupLinks(items, {
-    workspace: ['/dashboard', '/keys', '/usage', '/settings/mcp', '/model-plaza', '/monitor', 'intelligence'],
+    workspace: ['/dashboard', '/teams', '/keys', '/usage', '/settings/mcp', '/model-plaza', '/monitor', 'intelligence'],
     tools: ['studio', 'canvas'],
     billing: [...billing, '/subscriptions'],
     personal: ['welfare', '/affiliate', '/profile', '/tickets'],
   }, 'more', item => destinations.get(pathKey(item)) ?? pathKey(item))
-  return applyOrder(defaults, withNewLinks(order, 'billing', '/orders', ['/invoices']), includeEmpty)
+  const ranked = withNewLinks(order, 'workspace', '/dashboard', ['/teams'])
+  return applyOrder(defaults, withNewLinks(ranked, 'billing', '/orders', ['/invoices']), includeEmpty)
 }
 
 // Keep older fully ranked menus useful without moving explicitly placed links.
@@ -133,7 +134,7 @@ export function formatHeaderMoney(value: number) {
 }
 
 const adminOrder = {
-  adminCore: ['/admin/dashboard', '/admin/users', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/keys', '/model-plaza', '/monitor', '/admin/channels/monitor', '/settings/mcp', '/admin/settings'],
+  adminCore: ['/admin/dashboard', '/admin/users', '/admin/teams', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/keys', '/model-plaza', '/monitor', '/admin/channels/monitor', '/settings/mcp', '/admin/settings'],
   adminResources: ['/admin/upstream-balances', '/admin/channels', '/admin/ops', '/admin/connections', '/admin/image-tasks', '/admin/proxies'],
   adminBusiness: ['/admin/orders', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates'],
   adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/announcements', '/admin/plugins'],
@@ -179,6 +180,7 @@ export function adminSections<T extends Link & { children?: Link[] }>(visible: T
     const first = take(children, strings(order?.children?.[pathKey(item)]))
     return { ...item, children: [...first, ...children.values()] }
   })
-  const ranked = withNewLinks(order, 'adminResources', '/admin/ops', ['/admin/connections'])
+  const core = withNewLinks(order, 'adminCore', '/admin/users', ['/admin/teams'])
+  const ranked = withNewLinks(core, 'adminResources', '/admin/ops', ['/admin/connections'])
   return applyOrder(groupLinks(items, adminOrder, 'adminMore', pathKey), ranked, includeEmpty)
 }

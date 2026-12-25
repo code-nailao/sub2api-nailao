@@ -90,7 +90,7 @@ func parseQuery(raw string, now time.Time) (query, bool) {
 	switch q.kind {
 	case "all", "":
 		q.kind = ""
-	case "payment", "admin_credit", "redeem", "bonus", "deduction", "refund", "affiliate", "invoice_fee", "invoice_refund", "usage":
+	case "payment", "admin_credit", "redeem", "bonus", "deduction", "refund", "affiliate", "invoice_fee", "invoice_refund", "usage", "team_deposit", "team_withdraw":
 	default:
 		return q, false
 	}

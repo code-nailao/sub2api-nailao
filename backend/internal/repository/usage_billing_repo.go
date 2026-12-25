@@ -27,6 +27,9 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 		return nil, errors.New("usage billing repository db is nil")
 	}
 
+	if cmd.TeamHold != nil || cmd.TeamUsage != nil {
+		return r.applyTeamBill(ctx, cmd)
+	}
 	if cmd.UpstreamRejectionReservationID != "" {
 		// Validate raw amounts before quantization can turn a tiny negative into
 		// zero. The legacy ordinary path is intentionally unchanged.
@@ -73,6 +76,15 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 
 	result := &service.UsageBillingApplyResult{Applied: true}
 	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
+		// A rollback also restores the hold. Once paid usage was observed,
+		// even a known database failure must not make funds withdrawable.
+		return nil, err
+	}
+	marker := cmd.PersonalSpendID
+	if marker == "" {
+		marker = service.PersonalSpendID(ctx, cmd.UserID)
+	}
+	if err := recordPersonalCharge(ctx, tx, cmd, marker); err != nil {
 		return nil, err
 	}
 
@@ -199,7 +211,11 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
-	if cmd.BalanceCost > 0 {
+	if cmd.TeamHold != nil {
+		if err := settleTeamBill(ctx, tx, cmd, result); err != nil {
+			return err
+		}
+	} else if cmd.BalanceCost > 0 {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err
@@ -209,7 +225,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	}
 
 	// Key 已不存在时跳过其自身的额度/限速计数，其余结算项不受影响。
-	if cmd.APIKeyQuotaCost > 0 {
+	if cmd.TeamHold == nil && cmd.APIKeyQuotaCost > 0 {
 		exhausted, err := incrementUsageBillingAPIKeyQuota(ctx, tx, cmd.APIKeyID, cmd.APIKeyQuotaCost)
 		if err != nil && !errors.Is(err, service.ErrAPIKeyNotFound) {
 			return err

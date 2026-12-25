@@ -100,6 +100,15 @@
             </div>
           </template>
           <template v-else>
+            <UsageLookupBar
+              :model-value="draft"
+              :clearable="Boolean(draft || applied || error)"
+              :invalid="Boolean(error || rangeInvalid)"
+              :message="error ? lookupText(error) : rangeInvalid ? lookupText('prefixRange') : ''"
+              @update:model-value="requestFilter.edit"
+              @search="submitSearch"
+              @clear="clearSearch"
+            />
             <div>
               <label for="usage-key" class="input-label">{{ t('usage.apiKeyFilter') }}</label>
               <Select id="usage-key" :aria-label="t('usage.apiKeyFilter')" :placeholder="t('usage.allApiKeys')"
@@ -176,12 +185,15 @@
                 </button>
               </div>
             </div>
-            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" :aria-busy="exporting" class="btn btn-primary col-span-full">
+            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting || rangeInvalid || loading || !!listError" :aria-busy="exporting" class="btn btn-primary col-span-full">
               <Icon name="download" size="sm" aria-hidden="true" />
               {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
             </button>
           </div>
         </div>
+        <p v-if="activeTab === 'usage' && applied && !rangeInvalid" role="status" class="mt-3 break-all text-xs text-muted">
+          {{ lookupText('filtered', { id: applied }) }}
+        </p>
       </div>
 
       <div v-if="errorViewEnabled" class="tabs w-fit max-w-full rounded-[var(--su-panel-radius)] [&>.tab]:rounded-[var(--su-control-radius)]" role="group" :aria-label="t('usage.title')">
@@ -194,7 +206,12 @@
       </div>
 
       <template v-if="activeTab === 'usage'">
+        <div v-if="listError" role="alert" class="card p-4 text-sm text-error">{{ listError }}</div>
+        <div v-else-if="applied && !rangeInvalid && !loading && !usageLogs.length" role="status" class="card p-6 text-center text-sm text-muted">
+          {{ lookupText('noPersonalMatch') }}
+        </div>
         <UsageTable
+          v-else-if="!rangeInvalid"
           :data="usageLogs"
           :loading="loading"
           :columns="visibleColumns"
@@ -237,6 +254,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
+import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
+import { isBroadRequestSearch } from '@/features/sources/usage-lookup/query'
 import { validBillingRange } from '@/features/sources/billing/api'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -374,6 +395,10 @@ function initialRange(date?: string) {
 const defaultRange = initialRange(props.billingDate)
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
+const { t: lookupText } = useUsageLookupText()
+const requestFilter = useRequestFilter(startDate, endDate)
+const { draft, applied, error, rangeInvalid } = requestFilter
+const listError = ref('')
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
 
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
@@ -465,12 +490,37 @@ const buildUsageListParams = (page: number, pageSize: number): UsageQueryParams 
   page,
   page_size: pageSize,
   ...normalizedFilters.value,
+  ...requestFilter.params.value,
   sort_by: sortState.sort_by,
   sort_order: sortState.sort_order,
 })
 
+function submitSearch(value: string) {
+  if (!requestFilter.submit(value)) return
+  applied.value = draft.value
+  reloadDetails()
+}
+
+function clearSearch() {
+  const changed = Boolean(applied.value)
+  requestFilter.reset()
+  if (changed) reloadDetails()
+}
+
+function reloadDetails() {
+  pagination.page = 1
+  pagination.total = 0
+  usageLogs.value = []
+  void loadLogs()
+}
+
 const loadLogs = async () => {
   abortController?.abort()
+  listError.value = ''
+  if (rangeInvalid.value) {
+    loading.value = false
+    return
+  }
   const controller = new AbortController()
   abortController = controller
   loading.value = true
@@ -484,7 +534,10 @@ const loadLogs = async () => {
     }
   } catch (error: any) {
     if (!controller.signal.aborted && error?.name !== 'AbortError' && error?.code !== 'ERR_CANCELED') {
-      appStore.showError(t('usage.failedToLoad'))
+      usageLogs.value = []
+      pagination.total = 0
+      listError.value = isBroadRequestSearch(error) ? lookupText('tooBroad') : t('usage.failedToLoad')
+      appStore.showError(listError.value)
     }
   } finally {
     if (abortController === controller) loading.value = false
@@ -569,8 +622,7 @@ const refreshModelOptions = (models: ModelStat[]) => {
 
 const applyFilters = () => {
   usageStats.value = null
-  pagination.page = 1
-  void loadLogs()
+  reloadDetails()
   void loadStats()
   void loadModelStats()
   void loadChartData()
@@ -594,6 +646,7 @@ const resetFilters = () => {
     filters.value.start_date = range.start
     filters.value.end_date = range.end
   } else {
+    requestFilter.reset()
     filters.value = {
       start_date: range.start,
       end_date: range.end,
@@ -689,6 +742,7 @@ const queryExportPage = async (params: UsageQueryParams) => {
 }
 
 const exportToCSV = async () => {
+  if (rangeInvalid.value || listError.value || exporting.value) return
   if (pagination.total === 0) {
     appStore.showWarning(t('usage.noDataToExport'))
     return
@@ -707,7 +761,9 @@ const exportToCSV = async () => {
       appStore.showWarning(t('usage.noDataToExport'))
       return
     }
+    const includeRequestId = exportParams.request_id || exportParams.request_prefix
     const headers = [
+      ...(includeRequestId ? ['Request ID'] : []),
       'Time',
       'API Key Name',
       'Model',
@@ -727,6 +783,7 @@ const exportToCSV = async () => {
       'Duration (ms)',
     ]
     const rows = allLogs.map((log) => [
+      ...(includeRequestId ? [log.request_id || ''] : []),
       log.created_at,
       log.api_key?.name || '',
       log.model,
@@ -788,9 +845,10 @@ const allColumns = computed<Column[]>(() => [
 
 const hiddenColumns = reactive<Set<string>>(new Set())
 const toggleableColumns = computed(() => allColumns.value.filter((col) => !ALWAYS_VISIBLE.includes(col.key)))
-const visibleColumns = computed(() =>
-  allColumns.value.filter((col) => ALWAYS_VISIBLE.includes(col.key) || !hiddenColumns.has(col.key))
-)
+const visibleColumns = computed(() => [
+  ...(applied.value ? [{ key: 'request_id', label: lookupText('inputLabel'), sortable: false }] : []),
+  ...allColumns.value.filter((col) => ALWAYS_VISIBLE.includes(col.key) || !hiddenColumns.has(col.key))
+])
 const isColumnVisible = (key: string) => !hiddenColumns.has(key)
 const toggleColumn = (key: string) => {
   if (hiddenColumns.has(key)) hiddenColumns.delete(key)
@@ -984,9 +1042,9 @@ watch(endpointDistributionSource, () => {
   gap: .75rem 1rem;
 }
 .usage-filters .console-toolbar { grid-column: 1 / -1; }
-/* Five filter columns fit here. Leave three tracks for the longest action labels. */
+/* Keep actions at the end of the last filter row when space allows. */
 @container (min-width: 59rem) {
-  .usage-filters .console-toolbar { grid-column: span 3 / -1; }
+  .usage-filters .console-toolbar { grid-column: span 2 / -1; }
   .error-filters { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
   .error-filters .console-toolbar { grid-column: auto; }
 }

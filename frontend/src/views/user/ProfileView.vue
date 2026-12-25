@@ -85,8 +85,11 @@ onMounted(async () => {
     console.error('Failed to refresh profile:', error)
   })
 
-  const settingsLoad = appStore.fetchPublicSettings()
-    .then((settings) => {
+  // The admin process can change Passkey while serving still injects cached HTML.
+  const settingsLoad = appStore.fetchPublicSettings(true)
+    .then((fresh) => {
+      passkeyEnabled.value = fresh?.passkey_enabled === true
+      const settings = fresh ?? appStore.cachedPublicSettings
       if (!settings) {
         return
       }
@@ -104,7 +107,6 @@ onMounted(async () => {
         : undefined
       oidcOAuthEnabled.value = settings.oidc_oauth_enabled ?? false
       oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
-      passkeyEnabled.value = settings.passkey_enabled === true
     })
     .catch((error) => {
       console.error('Failed to load settings:', error)

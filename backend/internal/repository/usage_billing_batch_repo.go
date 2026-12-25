@@ -90,6 +90,13 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
 		return nil, err
 	}
+	for i, cmd := range cmds {
+		if applied[i] {
+			if err := recordPersonalCharge(ctx, tx, cmd, cmd.PersonalSpendID); err != nil {
+				return nil, err
+			}
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err

@@ -122,6 +122,16 @@ func videoReadInflightEstimate(model string, body []byte) service.InflightEstima
 
 func inflightNoop() {}
 
+// Policy errors can carry a billable token count and run outside the normal
+// usage worker. Acquire before starting the goroutine, not inside it.
+func acquirePolicyBilling(ctx context.Context, billable bool) func() {
+	if !billable {
+		return inflightNoop
+	}
+	service.AcquireTeamUsage(ctx)
+	return service.AcquirePersonalSpend(ctx)
+}
+
 // reserveInflightBalance 在 CheckBillingEligibility 之后为余额模式请求登记在途预留。
 //
 // 成功时把预留句柄挂到 c.Request 的 context 上：之后通过 submit*UsageRecordTask 提交的
@@ -158,7 +168,18 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
-	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || !billing.InflightReservationEnabled() {
+	if apiKey.IsTeamKey() {
+		if subscription != nil || estimator == nil || req.Kind != service.InflightEstimateToken {
+			return ctx, inflightNoop, service.ErrBillingServiceUnavailable
+		}
+		estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
+		if !priced || estimate <= 0 {
+			return ctx, inflightNoop, service.ErrInsufficientBalance
+		}
+		return apiKey.ReserveTeamRequest(ctx, estimate)
+	}
+	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil ||
+		(!billing.InflightReservationEnabled() && !service.PersonalEstimateRequired(ctx)) {
 		return ctx, inflightNoop, nil
 	}
 	if apiKey.Group != nil && apiKey.Group.IsSubscriptionType() && subscription != nil {
