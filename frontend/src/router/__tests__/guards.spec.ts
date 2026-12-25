@@ -53,6 +53,18 @@ vi.mock('@/api/auth', () => ({
 }))
 
 describe('路由滚动位置', () => {
+  it('账号通知内部切换保留位置，历史坐标优先，离开通知仍回顶', async () => {
+    const { default: router } = await import('@/router')
+    const scroll = router.options.scrollBehavior!
+    const records = router.resolve('/admin/account-ops/records')
+    for (const suffix of ['', '/channels', '/rules']) {
+      const tab = router.resolve('/admin/account-ops' + suffix)
+      expect(scroll(tab, records, null)).toBe(false)
+      expect(scroll(records, tab, { left: 0, top: 32 })).toEqual({ left: 0, top: 32, behavior: 'instant' })
+    }
+    expect(scroll(router.resolve('/admin/ops-automation'), records, null)).toEqual({ top: 0, behavior: 'instant' })
+  })
+
   it('开票设置切换页签保留滚动位置，跨页面与历史导航仍按原规则处理', async () => {
     const { default: router } = await import('@/router')
     const scroll = router.options.scrollBehavior!

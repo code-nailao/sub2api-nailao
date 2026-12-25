@@ -138,6 +138,7 @@ func normalizeGrokAccountTestMode(mode string) string {
 
 // AccountTestService handles account testing operations
 type AccountTestService struct {
+	operations                *AccountOperationsService
 	quality                   *AccountQualityService
 	capabilityChecks          accountCapabilityChecks
 	accountRepo               AccountRepository

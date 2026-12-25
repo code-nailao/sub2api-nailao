@@ -423,6 +423,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
     { path: '/admin/upstream-balances', label: t('nav.upstreamBalances'), icon: { render: () => h(Icon, { name: 'dollar' }) } },
+    { path: '/admin/upstream-monitor', label: t('nav.accountOperations'), icon: { render: () => h(Icon, { name: 'monitor' }) } },
     { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },

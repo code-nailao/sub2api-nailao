@@ -101,6 +101,11 @@ func (s *ScheduledTestRunnerService) Start() {
 				logger.LegacyPrintf("service.scheduled_test_runner", "Account probe schedule unavailable")
 			}
 		}
+		if ops := s.accountTestSvc.AccountOperations(); ops != nil {
+			if _, err := c.AddFunc("* * * * *", func() { ops.tickOperations(s.stopCtx) }); err != nil {
+				logger.LegacyPrintf("service.scheduled_test_runner", "Account operations schedule unavailable")
+			}
+		}
 		s.cron = c
 		s.cron.Start()
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] started (tick=every minute)")

@@ -286,6 +286,10 @@ func ProvideAccountTestService(
 	settingService *SettingService,
 	pluginManager *PluginManager,
 	db *sql.DB,
+	mail *EmailService,
+	encryptor SecretEncryptor,
+	admin AdminService,
+	users UserRepository, registry WalletRegistryRepository, snapshots AccountWalletSnapshotRepository,
 ) *AccountTestService {
 	service := NewAccountTestService(
 		accountRepo,
@@ -306,6 +310,17 @@ func ProvideAccountTestService(
 		openAIGatewayService.probeGuard = guard
 	}
 	service.quality = newAccountQualityService(db, service, guard.invalidate)
+	service.operations = &AccountOperationsService{
+		db: db, accounts: accountRepo, settings: settingService, email: mail,
+		encryptor: encryptor, quality: service.quality,
+		noticeUsers: users, noticeWalletRegistry: registry, noticeWalletSnapshots: snapshots,
+	}
+	if impl, ok := admin.(*adminServiceImpl); ok {
+		impl.operations = service.operations
+	}
+	if openAIGatewayService != nil {
+		openAIGatewayService.operations.Store(service.operations)
+	}
 	return service
 }
 

@@ -135,7 +135,7 @@ export function formatHeaderMoney(value: number) {
 
 const adminOrder = {
   adminCore: ['/admin/dashboard', '/admin/users', '/admin/teams', '/admin/groups', '/admin/accounts', '/admin/usage', '/admin/tickets', '/keys', '/model-plaza', '/monitor', '/admin/channels/monitor', '/settings/mcp', '/admin/settings'],
-  adminResources: ['/admin/upstream-balances', '/admin/channels', '/admin/ops', '/admin/connections', '/admin/image-tasks', '/admin/proxies'],
+  adminResources: ['/admin/upstream-balances', '/admin/upstream-monitor', '/admin/channels', '/admin/ops', '/admin/connections', '/admin/image-tasks', '/admin/proxies'],
   adminBusiness: ['/admin/orders', '/admin/redeem', '/admin/promo-codes', '/admin/subscriptions', '/admin/affiliates'],
   adminSystem: ['/admin/security-audit', '/admin/audit-logs', '/admin/announcements', '/admin/plugins'],
 }
@@ -143,6 +143,7 @@ const adminOrder = {
 // Group only the links left after permission filtering and the existing order editor.
 // A moved link keeps its position and never creates another navigable parent.
 const subheadings: Record<string, string> = {
+  '/admin/upstream-monitor': 'nav.moduleGroups.accounts',
   '/admin/upstream-balances': 'nav.moduleGroups.accounts',
   '/admin/channels': 'nav.moduleGroups.channels',
   '/admin/ops': 'nav.moduleGroups.diagnostics',

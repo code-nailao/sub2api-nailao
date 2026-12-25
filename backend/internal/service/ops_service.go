@@ -192,6 +192,7 @@ func (s *OpsService) RefreshRuntimeSettings(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	defer s.refreshAccountAutomationRuntime(ctx)
 	s.runtimeSettingsMu.Lock()
 	defer s.runtimeSettingsMu.Unlock()
 

@@ -52,6 +52,7 @@ func RegisterAdminRoutes(
 
 		// 账号管理
 		registerAccountRoutes(admin, h, stepUpAuth)
+		registerAccountOperations(admin, h, gin.HandlerFunc(stepUpAuth))
 
 		// 公告管理
 		registerAnnouncementRoutes(admin, h)

@@ -609,6 +609,93 @@ export const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/upstream-monitor',
+    name: 'AdminUpstreamMonitor',
+    component: () => import('@/features/sources/operations/sites/UpstreamMonitorView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      accountOperations: true,
+      title: 'Assets and sites',
+      titleKey: 'nav.sitesOperations'
+    }
+  },
+  {
+    path: '/admin/account-ops',
+    name: 'AdminAccountOps',
+    component: () => import('@/features/sources/operations/notices/AccountOpsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      accountOperations: true,
+      title: 'Account notifications',
+      titleKey: 'nav.noticesOperations'
+    }
+  },
+  {
+    path: '/admin/account-ops/channels',
+    name: 'AdminAccountOpsChannels',
+    component: () => import('@/features/sources/operations/notices/AccountOpsView.vue'),
+    props: { section: 'channels' },
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      accountOperations: true,
+      title: 'Account notifications',
+      titleKey: 'nav.noticesOperations'
+    }
+  },
+  {
+    path: '/admin/account-ops/rules',
+    name: 'AdminAccountOpsRules',
+    component: () => import('@/features/sources/operations/notices/AccountOpsView.vue'),
+    props: { section: 'rules' },
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      accountOperations: true,
+      title: 'Account notifications',
+      titleKey: 'nav.noticesOperations'
+    }
+  },
+  {
+    path: '/admin/account-ops/records',
+    name: 'AdminAccountOpsRecords',
+    component: () => import('@/features/sources/operations/notices/AccountOpsView.vue'),
+    props: { section: 'records' },
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      accountOperations: true,
+      title: 'Account notifications',
+      titleKey: 'nav.noticesOperations'
+    }
+  },
+  {
+    path: '/admin/ops-automation',
+    name: 'AdminOpsAutomation',
+    component: () => import('@/features/sources/operations/automation/OpsAutomationView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      accountOperations: true,
+      title: 'Account automation',
+      titleKey: 'nav.automationOperations'
+    }
+  },
+  {
+    path: '/admin/credential-guard',
+    name: 'AdminCredentialGuard',
+    component: () => import('@/features/sources/operations/health/CredentialGuardView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      accountOperations: true,
+      title: 'Credential health',
+      titleKey: 'nav.healthOperations'
+    }
+  },
+  {
     path: '/admin/upstream-balances',
     name: 'AdminUpstreamBalances',
     component: () => import('@/features/sources/balances/UpstreamBalancesView.vue'),

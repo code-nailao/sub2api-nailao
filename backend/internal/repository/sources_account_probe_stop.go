@@ -7,7 +7,6 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	dbaccount "github.com/Wei-Shaw/sub2api/ent/account"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/lib/pq"
 )
 
 // An explicit scheduling stop and its paid probe plan must commit together.
@@ -42,18 +41,6 @@ func (r *accountRepository) writeSchedulingFlag(ctx context.Context, id int64, e
 	return nil
 }
 
-// Called after the account write, while its row is still locked. A plan
-// revision fences a previously selected due job and a late guard decision.
-// A routing hold must survive the stop. Never touch outstanding receipts,
-// history, manual drafts or the separate upstream billing probe.
 func stopAccountProbePlans(ctx context.Context, exec sqlExecutor, ids []int64) error {
-	_, err := exec.ExecContext(ctx, `UPDATE sources_account_probe_plans p
-		SET enabled=false, next_run_at=NULL, revision=p.revision+1, guard_enabled=p.isolated,
-			paused_reason=CASE WHEN p.isolated THEN 'account_unavailable' ELSE '' END,
-			wrong_streak=0, correct_streak=0, streak_model='', streak_bank_revision=0
-		FROM accounts a
-		WHERE a.id=p.account_id AND a.id=ANY($1) AND a.deleted_at IS NULL
-			AND a.platform=$2 AND NOT a.schedulable AND p.enabled AND p.paused_reason=''`,
-		pq.Array(ids), service.PlatformOpenAI)
-	return err
+	return service.StopAccountProbePlans(ctx, exec, ids)
 }
