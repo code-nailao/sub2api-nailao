@@ -92,10 +92,10 @@ watch(dialogs.active, (dialog, previous) => {
   }
 }, { flush: 'sync' })
 
-function applyFilters() {
+function applyFilters(immediate: boolean) {
   dialogs.cancelPending()
   bulk.clearSelection()
-  list.debouncedReload()
+  list.applyFilters(immediate)
 }
 
 watch(() => [pagination.page, pagination.page_size, list.params.sort_by, list.params.sort_order],

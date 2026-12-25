@@ -69,16 +69,18 @@
           >
             {{ accountDisplayEmail(row) }}
           </span>
-          <AccountProbeCell
-            v-if="row.platform === 'openai' && list.columns.isColumnVisible('quality_probe') && showProbe(qualityRows[row.id])"
-            :name="row.name"
-            :summary="qualityRows[row.id]"
-            :schedulable="row.schedulable"
-            :loading="quality.loading.value"
-            :unavailable="quality.failed.value && !qualityRows[row.id]"
-            @retry="quality.reload"
-            @open="dialogs.open({ kind: 'probe', account: row })"
-          />
+          <div v-if="row.platform === 'openai' && list.columns.isColumnVisible('quality_probe')" class="min-h-[1.625rem] min-w-40">
+            <AccountProbeCell
+              v-if="showProbe(qualityRows[row.id])"
+              :name="row.name"
+              :summary="qualityRows[row.id]"
+              :schedulable="row.schedulable"
+              :loading="busy || quality.loading.value"
+              :unavailable="quality.errors.value.has(row.id)"
+              @retry="quality.retrySummary"
+              @open="dialogs.open({ kind: 'probe', account: row })"
+            />
+          </div>
         </div>
       </template>
       <template #cell-notes="{ value }">
@@ -92,22 +94,23 @@
         <div class="flex items-center gap-1">
           {{ column.label }} <span class="text-[11px] font-normal text-gray-500">24h</span>
           <HelpTooltip :content="t('admin.accounts.quality.window')" width-class="w-64" />
-          <button v-if="quality.failed.value && !quality.loading.value && !Object.keys(qualityRows).length" type="button" class="text-xs text-muted hover:text-primary"
-            @click.stop="quality.reload">{{ t('admin.accounts.quality.retry') }}</button>
+          <button v-if="metrics.failed.value && !metrics.loading.value" type="button" class="text-xs text-muted hover:text-primary"
+            @click.stop="metrics.refresh">{{ t('admin.accounts.quality.retry') }}</button>
         </div>
       </template>
       <template #cell-quality_metrics="{ row }">
         <span v-if="row.platform !== 'openai'" class="text-gray-400">—</span>
-        <!-- Until the first snapshot arrives we cannot tell which cells must remain empty. -->
-        <AccountQualityCell
-          v-else-if="qualityRows[row.id] && !qualityRows[row.id]?.metrics_hidden"
-          :metrics="qualityRows[row.id]?.metrics"
-          :status="qualityRows[row.id]?.metrics_status"
-          :loading="quality.loading.value"
-          :as-of="quality.asOf.value"
-          :unavailable="quality.failed.value || quality.metricsUnavailable.value"
-          @retry="quality.reload"
-        />
+        <div v-else class="min-h-20 w-[8.5rem] max-w-full" :aria-busy="metrics.loading.value && !metricRows[row.id]">
+          <AccountQualityCell
+            v-if="metricRows[row.id] && !metricRows[row.id].metrics_hidden && !qualityRows[row.id]?.metrics_hidden"
+            :metrics="metricRows[row.id].metrics"
+            :status="metricRows[row.id].metrics_status"
+            :loading="metrics.loading.value"
+            :as-of="metricRows[row.id].asOf"
+            :unavailable="metricRows[row.id].unavailable"
+            @retry="metrics.refresh"
+          />
+        </div>
       </template>
       <template #cell-capacity="{ row }">
         <AccountCapacityCell :account="row" />
@@ -127,11 +130,11 @@
         </div>
       </template>
       <template #cell-schedulable="{ row }">
-        <div class="flex flex-col items-start gap-1.5 max-sm:items-end">
+        <div class="flex min-h-16 min-w-24 flex-col items-start gap-1.5 max-sm:items-end">
           <button role="switch" :aria-checked="row.schedulable" @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
             <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
           </button>
-          <span v-if="!row.schedulable" class="text-[11px] text-muted">{{ t('admin.accounts.quality.stopped') }}</span>
+          <span v-if="!row.schedulable" class="text-[11px] leading-4 text-muted">{{ t('admin.accounts.quality.stopped') }}</span>
           <button
             v-else-if="row.platform === 'openai' && quality.rows.value[row.id]?.isolated"
             type="button"
@@ -145,6 +148,10 @@
               ? t('admin.accounts.quality.paused')
               : t('admin.accounts.quality.recovering', { n: quality.rows.value[row.id].correct_streak }) }}</span>
           </button>
+          <button
+            v-if="quality.errors.value.has(row.id) && !list.columns.isColumnVisible('quality_probe')"
+            type="button" class="text-xs text-muted" @click.stop="quality.retrySummary"
+          >{{ t('admin.accounts.quality.retry') }}</button>
         </div>
       </template>
       <template #cell-today_stats="{ row }">
@@ -377,6 +384,8 @@ const {
   handleAccountUpdated, handleAccountError
 } = list
 const { cols } = list.columns
+const metrics = quality.metrics
+const metricRows = metrics.rows
 const qualityRows = computed<Record<number, QualityVisibilityRow | undefined>>(() => quality.rows.value)
 
 function showProbe(row?: QualityVisibilityRow): boolean {

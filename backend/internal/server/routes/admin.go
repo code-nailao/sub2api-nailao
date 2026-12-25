@@ -373,6 +373,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 	{
 		accounts.GET("", h.Admin.Account.List)
 		accounts.POST("/quality-batch", h.Admin.Account.QualityBatch)
+		accounts.POST("/quality-metrics-batch", h.Admin.Account.QualityMetricsBatch)
 		accounts.GET("/quality-visibility", h.Admin.Account.QualityVisibility)
 		accounts.PUT("/quality-visibility", h.Admin.Account.QualityVisibility)
 		accounts.GET("/probe-defaults", h.Admin.Account.ProbeDefaults)

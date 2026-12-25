@@ -165,3 +165,48 @@ func TestAccountQualityMetricCacheBoundedChunks(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
+
+func TestAccountQualityMetricsBatchBoundaryAndCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+		svc := &AccountQualityService{db: db}
+		ids := make([]int64, 100)
+		rows := sqlmock.NewRows([]string{"id", "hidden"})
+		for i := range ids {
+			ids[i] = int64(i + 1)
+			rows.AddRow(ids[i], false)
+		}
+		mock.ExpectQuery(accountMetricsVisibilitySQL).WillReturnRows(rows)
+		for start := 0; start < len(ids); start += 10 {
+			expectQualityQuery(mock).WillReturnRows(qualityQueryRows(ids[start : start+10]...))
+			mock.ExpectCommit()
+		}
+		batch, err := svc.MetricsBatch(t.Context(), ids)
+		require.NoError(t, err)
+		require.Len(t, batch.Rows, 100)
+		require.False(t, batch.MetricsUnavailable)
+		require.Equal(t, "ok", batch.Rows[100].MetricsStatus)
+		mock.ExpectQuery(accountMetricsVisibilitySQL).WillReturnError(errors.New("visibility unavailable"))
+		batch, err = svc.MetricsBatch(t.Context(), ids)
+		require.Error(t, err)
+		require.Nil(t, batch)
+		mock.ExpectQuery(accountMetricsVisibilitySQL).WillReturnRows(sqlmock.NewRows([]string{"id", "hidden"}).AddRow(101, false))
+		expectQualityIDs(mock, "{101}").WillDelayFor(time.Minute).WillReturnRows(qualityQueryRows(101))
+		mock.ExpectRollback()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			_, err := svc.MetricsBatch(ctx, []int64{101})
+			done <- err
+		}()
+		synctest.Wait()
+		cancel()
+		require.ErrorIs(t, <-done, context.Canceled)
+		synctest.Wait()
+		require.Empty(t, svc.metricCache.pending)
+		require.Zero(t, svc.metricCache.active)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}

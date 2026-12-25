@@ -234,16 +234,23 @@ func (m *qualityMetricCache) trim() {
 	}
 }
 
-// The account list reads only status and timing summaries. In particular,
-// never include the question, expected answer, output or provider credentials.
-func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeMetrics bool) (*AccountQualityBatch, error) {
+func validateQualityIDs(ids []int64) error {
 	if len(ids) < 1 || len(ids) > accountQualityPageLimit {
-		return nil, errProbeInvalid
+		return errProbeInvalid
 	}
 	for _, id := range ids {
 		if id <= 0 {
-			return nil, errProbeInvalid
+			return errProbeInvalid
 		}
+	}
+	return nil
+}
+
+// The account list reads only status and timing summaries. In particular,
+// never include the question, expected answer, output or provider credentials.
+func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeMetrics bool) (*AccountQualityBatch, error) {
+	if err := validateQualityIDs(ids); err != nil {
+		return nil, err
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -296,15 +303,25 @@ func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeM
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	if !includeMetrics || len(visible) == 0 {
+	if !includeMetrics {
 		return result, nil
+	}
+	if err := s.populateMetrics(ctx, result, visible); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *AccountQualityService) populateMetrics(ctx context.Context, result *AccountQualityBatch, visible []int64) error {
+	if len(visible) == 0 {
+		return nil
 	}
 	values, err := s.metricCache.get(ctx, s.db, visible)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	result.applyMetrics(values, time.Now().UTC())
-	return result, nil
+	return nil
 }
 
 func (b *AccountQualityBatch) applyMetrics(values map[int64]qualityMetricsEntry, now time.Time) {
@@ -332,4 +349,68 @@ func (b *AccountQualityBatch) applyMetrics(values map[int64]qualityMetricsEntry,
 			b.AsOf = reading.AsOf
 		}
 	}
+}
+
+// Keep the wire format independent of probe fields, including future additions.
+type accountMetricsRow struct {
+	MetricsHidden bool                   `json:"metrics_hidden,omitempty"`
+	Metrics       *qualityMetricSnapshot `json:"metrics"`
+	MetricsStatus string                 `json:"metrics_status,omitempty"`
+}
+
+type AccountMetricsBatch struct {
+	Rows               map[int64]accountMetricsRow `json:"rows"`
+	AsOf               time.Time                   `json:"as_of"`
+	MetricsUnavailable bool                        `json:"metrics_unavailable"`
+}
+
+// Recheck eligibility in one snapshot before any cache lookup. As in
+// ReadAccountQualityExclusions, no active memberships means visible.
+const accountMetricsVisibilitySQL = `SELECT a.id,
+    CASE WHEN cardinality(p.metrics_excluded_group_ids) = 0 THEN false
+    ELSE COALESCE((
+        SELECT bool_and(ag.group_id=ANY(p.metrics_excluded_group_ids))
+        FROM account_groups ag
+        JOIN groups g ON g.id=ag.group_id AND g.platform='openai' AND g.status='active' AND g.deleted_at IS NULL
+        WHERE ag.account_id=a.id
+    ), false) END
+    FROM accounts a CROSS JOIN sources_account_quality_visibility p
+    WHERE p.singleton AND a.id=ANY($1) AND a.platform='openai' AND a.deleted_at IS NULL
+    ORDER BY a.id`
+
+func (s *AccountQualityService) MetricsBatch(ctx context.Context, ids []int64) (*AccountMetricsBatch, error) {
+	if err := validateQualityIDs(ids); err != nil {
+		return nil, err
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	rows, err := s.db.QueryContext(readCtx, accountMetricsVisibilitySQL, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	batch := &AccountQualityBatch{Rows: make(map[int64]*accountQualityRow, len(ids)), AsOf: time.Now().UTC()}
+	visible := make([]int64, 0, len(ids))
+	for rows.Next() {
+		var id int64
+		var row accountQualityRow
+		if err := rows.Scan(&id, &row.MetricsHidden); err != nil {
+			return nil, err
+		}
+		batch.Rows[id] = &row
+		if !row.MetricsHidden {
+			visible = append(visible, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.populateMetrics(ctx, batch, visible); err != nil {
+		return nil, err
+	}
+	result := &AccountMetricsBatch{Rows: make(map[int64]accountMetricsRow, len(batch.Rows)), AsOf: batch.AsOf, MetricsUnavailable: batch.MetricsUnavailable}
+	for id, row := range batch.Rows {
+		result.Rows[id] = accountMetricsRow{MetricsHidden: row.MetricsHidden, Metrics: row.Metrics, MetricsStatus: row.MetricsStatus}
+	}
+	return result, nil
 }

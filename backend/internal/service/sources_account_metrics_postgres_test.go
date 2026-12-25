@@ -296,6 +296,11 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 		require.Equal(t, new(20.0), first.Rows[16].Metrics.AvgTPS)
 		require.NotNil(t, first.Rows[18].Metrics)
 		require.Nil(t, first.Rows[18].Metrics.AvgTPS)
+		cold := &AccountQualityService{db: db}
+		reading, err := cold.MetricsBatch(t.Context(), []int64{16})
+		require.NoError(t, err)
+		require.False(t, reading.MetricsUnavailable)
+		require.Equal(t, first.Rows[16].Metrics.AccountQualityMetrics, reading.Rows[16].Metrics.AccountQualityMetrics)
 
 		tx, err := db.BeginTx(t.Context(), nil)
 		require.NoError(t, err)
@@ -316,6 +321,15 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 		require.Nil(t, next.Rows[17].Metrics)
 		require.Equal(t, "timeout", next.Rows[17].MetricsStatus)
 		require.Equal(t, "passed", next.Rows[17].Recent[0].Status)
+
+		// Both endpoints share the successful reading and the timeout cooldown.
+		metrics, err := svc.MetricsBatch(t.Context(), []int64{16, 17})
+		require.NoError(t, err)
+		require.True(t, metrics.MetricsUnavailable)
+		require.Equal(t, first.Rows[16].Metrics, metrics.Rows[16].Metrics)
+		require.Equal(t, first.AsOf, metrics.AsOf)
+		require.Equal(t, "timeout", metrics.Rows[17].MetricsStatus)
+		require.Nil(t, metrics.Rows[17].Metrics)
 	})
 
 	t.Run("cancel a blocked query without returning empty metrics", func(t *testing.T) {
