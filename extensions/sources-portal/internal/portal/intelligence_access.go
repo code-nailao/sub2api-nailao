@@ -83,6 +83,11 @@ func intelligenceDisplayName(value string, keys []string) string {
 // Explicit projection: adding private fields to stored records never widens this API.
 func intelligenceRunView(r IntelligenceRun, keys []string, admin bool) map[string]any {
 	view := map[string]any{"id": r.ID, "plan_id": r.PlanID, "name": intelligenceDisplayName(r.Name, keys), "benchmark": r.Benchmark, "model": r.Model, "reasoning_effort": r.Effort, "status": r.Status, "phase": r.Phase, "verdict": r.Verdict, "started_at": r.StartedAt, "has_result": r.HasResult, "has_html": r.HasHTML, "trigger": r.Trigger}
+	// Preserve historical bytes. A drawing from any other model cannot
+	// carry the legacy model's definitive assessment, even on old snapshots.
+	if intelligenceDrawing(r.Benchmark) && r.Model != intelligenceLegacyModel && r.Status == "succeeded" && r.HasHTML && r.HasResult && (r.Verdict == "normal" || r.Verdict == "degraded") {
+		view["verdict"] = "reference"
+	}
 	if r.FinishedAt != nil {
 		view["finished_at"] = r.FinishedAt
 	}
@@ -99,16 +104,40 @@ func intelligenceRunView(r IntelligenceRun, keys []string, admin bool) map[strin
 		view["error_code"] = "test_failed"
 		if admin {
 			switch r.ErrorCode {
-			case "key_expired", "key_disabled", "key_unavailable", "key_total_limit", "key_period_limit", "key_unreadable", "test_service_busy":
+			case "key_expired", "key_disabled", "key_unavailable", "key_total_limit", "key_period_limit", "key_unreadable", "test_service_busy", "unsupported_model", "model_unavailable", "test_access_denied", "model_mismatch":
 				view["error_code"] = r.ErrorCode
 			}
 		}
 	}
 	return view
 }
+func (st *intelligenceState) legacyReadable(admin bool) bool {
+	for id, row := range st.Plans {
+		if intelligencePlanReadable(*st, id, admin) && (row.Plan.Model != intelligenceLegacyModel || (admin && row.Plan.limitsBlocked())) {
+			return false
+		}
+	}
+	for _, row := range st.Runs {
+		if intelligencePlanReadable(*st, row.Run.PlanID, admin) && (row.Run.Model != intelligenceLegacyModel || row.Run.Verdict == "reference") {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *IntelligenceStore) viewerSnapshot(admin bool) (string, []map[string]any, []map[string]any, error) {
+	return s.snapshotForClient(admin, true)
+}
+
+func (s *IntelligenceStore) snapshotForClient(admin, aware bool) (string, []map[string]any, []map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !admin && intelligenceViewerAccess(s.state) != "authenticated" {
+		return "", nil, nil, errViewerDenied
+	}
+	if !aware && !s.state.legacyReadable(admin) {
+		return "", nil, nil, errModelRefresh
+	}
 	keys, err := s.secretsLocked()
 	if err != nil {
 		return "", nil, nil, err
@@ -119,7 +148,20 @@ func (s *IntelligenceStore) viewerSnapshot(admin bool) (string, []map[string]any
 		if !intelligencePlanReadable(s.state, p.ID, admin) {
 			continue
 		}
-		plans = append(plans, map[string]any{"visibility": intelligencePlanVisibility(p), "id": p.ID, "name": intelligenceDisplayName(p.Name, keys), "model": p.Model, "reasoning_effort": p.Effort, "enabled": p.Enabled, "candy_interval_seconds": p.CandySeconds, "pelican_interval_seconds": p.PelicanSeconds, "next_candy_at": p.NextCandy, "next_pelican_at": p.NextPelican, "creative_every_five": p.CreativeEveryFive, "next_drawing_benchmark": intelligenceNextDrawing(p)})
+		// This view reports whether the plan can run. Only settings exposes
+		// the configured switch and the private reason for a limit hold.
+		enabled := p.Enabled && !p.limitsBlocked()
+		view := map[string]any{
+			"visibility": intelligencePlanVisibility(p), "id": p.ID, "name": intelligenceDisplayName(p.Name, keys),
+			"model": p.Model, "reasoning_effort": p.Effort, "enabled": enabled,
+			"candy_interval_seconds": p.CandySeconds, "pelican_interval_seconds": p.PelicanSeconds,
+			"creative_every_five": p.CreativeEveryFive,
+		}
+		if enabled {
+			view["next_candy_at"], view["next_pelican_at"] = p.NextCandy, p.NextPelican
+			view["next_drawing_benchmark"] = intelligenceNextDrawing(p)
+		}
+		plans = append(plans, view)
 	}
 	stored := make([]IntelligenceRun, 0, len(s.state.Runs))
 	for _, r := range s.state.Runs {
@@ -135,6 +177,22 @@ func (s *IntelligenceStore) viewerSnapshot(admin bool) (string, []map[string]any
 	})
 	runs := make([]map[string]any, 0, len(stored))
 	for _, r := range stored {
+		// Older writers marked whitespace-only drawings as HTML but kept
+		// their verdict unknown. Verify these ambiguous immutable results once.
+		if intelligenceDrawing(r.Benchmark) && r.Status == "succeeded" && r.HasHTML && r.Verdict == "unknown" {
+			hasHTML, checked := s.verifiedHTML[r.ID]
+			if !checked {
+				body, err := s.readStoredResult(r.ID)
+				hasHTML = err == nil && r.HasResult && strings.TrimSpace(body.HTML) != ""
+				if err == nil {
+					s.verifiedHTML[r.ID] = hasHTML
+				}
+			}
+			r.HasHTML = hasHTML
+			if r.HasHTML && r.Model != intelligenceLegacyModel {
+				r.Verdict = "reference"
+			}
+		}
 		runs = append(runs, intelligenceRunView(r, keys, admin))
 	}
 	return intelligenceViewerAccess(s.state), plans, runs, nil
@@ -160,6 +218,14 @@ func (s *IntelligenceStore) resultView(id string, admin bool) (map[string]any, I
 	keys, err := s.secretsLocked()
 	if err != nil {
 		return nil, IntelligenceResult{}, err
+	}
+	if intelligenceDrawing(row.Run.Benchmark) && row.Run.Status == "succeeded" {
+		if strings.TrimSpace(result.HTML) == "" {
+			result.HTML = ""
+			row.Run.HasHTML, row.Run.Verdict = false, "unknown"
+		} else if row.Run.HasHTML && row.Run.Model != intelligenceLegacyModel {
+			row.Run.Verdict = "reference"
+		}
 	}
 	return intelligenceRunView(row.Run, keys, admin), result, nil
 }

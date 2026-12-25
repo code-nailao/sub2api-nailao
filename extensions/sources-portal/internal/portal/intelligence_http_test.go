@@ -21,13 +21,23 @@ type intelligenceNativeFixture struct {
 	updates    int
 	loseCreate bool
 	lastCreate map[string]any
+	lastUpdate map[string]float64
 	groups     []StudioGroup
 }
 
 func intelligenceAPIFixture(t *testing.T) (*Server, *intelligenceNativeFixture) {
 	t.Helper()
+	s, native := guardedIntelligenceFixture(t)
+	if err := s.Intelligence.EnableModelSelection(); err != nil {
+		t.Fatal(err)
+	}
+	return s, native
+}
+
+func guardedIntelligenceFixture(t *testing.T) (*Server, *intelligenceNativeFixture) {
+	t.Helper()
 	s := testServer(t, "admin")
-	store, err := OpenIntelligenceStore(s.Service.Store)
+	store, err := OpenIntelligenceState(s.Service.Store, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,10 +99,20 @@ func intelligenceAPIFixture(t *testing.T) (*Server, *intelligenceNativeFixture) 
 			if r.Method == "PUT" {
 				var in map[string]float64
 				_ = json.NewDecoder(r.Body).Decode(&in)
-				if len(in) != 2 {
-					t.Fatal("limit update must not reset usage or extend expiry")
+				if len(in) == 0 {
+					t.Fatal("empty key update")
 				}
-				key.Quota, key.DailyLimit = in["quota"], in["rate_limit_1d"]
+				for name, value := range in {
+					switch name {
+					case "quota":
+						key.Quota = value
+					case "rate_limit_1d":
+						key.DailyLimit = value
+					default:
+						t.Fatal("limit update must not reset usage or extend expiry")
+					}
+				}
+				native.lastUpdate = in
 				native.keys[id] = key
 				native.updates++
 			}

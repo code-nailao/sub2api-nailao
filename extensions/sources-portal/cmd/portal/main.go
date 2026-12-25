@@ -75,13 +75,13 @@ func (e startupError) Error() string { return string(e) }
 type stateOpeners struct {
 	check             bool
 	store             func(string, []byte) (*portal.Store, error)
-	intelligenceStore func(*portal.Store) (*portal.IntelligenceStore, error)
+	intelligenceStore func(*portal.Store, bool) (*portal.IntelligenceStore, error)
 	intelligence      func(*portal.IntelligenceStore, string, string, string) (*portal.IntelligenceService, error)
 }
 
 var (
-	startState = stateOpeners{store: portal.OpenStore, intelligenceStore: portal.OpenIntelligenceStore, intelligence: portal.NewIntelligenceServiceWithAPIOrigins}
-	checkState = stateOpeners{check: true, store: portal.CheckStore, intelligenceStore: portal.CheckIntelligenceStore, intelligence: portal.CheckIntelligenceService}
+	startState = stateOpeners{store: portal.OpenStore, intelligenceStore: portal.OpenIntelligenceState, intelligence: portal.NewIntelligenceServiceWithAPIOrigins}
+	checkState = stateOpeners{check: true, store: portal.CheckStore, intelligenceStore: portal.CheckIntelligenceState, intelligence: portal.CheckIntelligenceService}
 )
 
 type portalSetup struct {
@@ -158,6 +158,35 @@ func serve(getenv func(string) string, logger *log.Logger) int {
 			<-controlDone
 		}()
 	}
+	// The deployment tool can still automatically restore the old container
+	// after switch. A local operator signals only the confirmed new process.
+	release := make(chan os.Signal, 1)
+	signal.Notify(release, syscall.SIGUSR1)
+	releaseCtx, stopRelease := context.WithCancel(ctx)
+	releaseDone := make(chan struct{})
+	go func() {
+		defer close(releaseDone)
+		for {
+			select {
+			case <-releaseCtx.Done():
+				return
+			case <-release:
+				if releaseCtx.Err() != nil {
+					return
+				}
+				if err := setup.svc.Intelligence.EnableModelSelection(); err != nil {
+					logger.Print("intelligence model activation failed, check storage before retrying")
+				} else {
+					logger.Print("intelligence model selection enabled")
+				}
+			}
+		}
+	}()
+	defer func() {
+		signal.Stop(release)
+		stopRelease()
+		<-releaseDone
+	}()
 	logger.Print("Sources portal started; no main database connection")
 	if err := runPortal(ctx, httpServer, setup.listener, setup.svc.Run, logger, setup.svc.Intelligence.RoundActive); err != nil {
 		logger.Print(errServer)
@@ -369,7 +398,7 @@ func prepare(getenv func(string) string, open stateOpeners) (setup *portalSetup,
 		}()
 	}
 	svc.Store = store
-	intelligenceStore, err := open.intelligenceStore(store)
+	intelligenceStore, err := open.intelligenceStore(store, getenv("INTELLIGENCE_INITIALIZE_EMPTY") == "1")
 	if err != nil {
 		return fail(errIntelligenceStore)
 	}

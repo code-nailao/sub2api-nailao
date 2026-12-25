@@ -38,6 +38,9 @@ func (s *IntelligenceService) deletePlan(id string, revision, actor int64) (inte
 		if p.Plan.Revision != revision {
 			return ErrConflict
 		}
+		if p.Plan.LimitsNeedReview {
+			return errLimitsReview
+		}
 		if p.Plan.KeyID == 0 && p.Attempted {
 			return ErrIntelligencePending
 		}

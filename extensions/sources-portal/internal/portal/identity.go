@@ -103,7 +103,20 @@ func (s *Server) mainAPI(r *http.Request, method, path string, body any, idempot
 	if res.StatusCode == 401 || res.StatusCode == 403 {
 		return ErrCredential
 	}
-	if res.StatusCode == 404 {
+	if res.StatusCode == http.StatusNotFound {
+		// Main intentionally returns a generic 404 for a key owned by
+		// someone else. Only its structured not-found reason confirms loss.
+		if _, ok := target.(*intelligenceNativeKey); ok && method == http.MethodGet && mainKeyPath.MatchString(path) {
+			var failure struct {
+				Code   int    `json:"code"`
+				Reason string `json:"reason"`
+			}
+			raw, err := io.ReadAll(io.LimitReader(res.Body, 4097))
+			if err == nil && len(raw) <= 4096 && json.Unmarshal(raw, &failure) == nil &&
+				failure.Code == http.StatusNotFound && failure.Reason == "API_KEY_NOT_FOUND" {
+				return errNativeKeyMissing
+			}
+		}
 		return ErrNotFound
 	}
 	if res.StatusCode == 409 {

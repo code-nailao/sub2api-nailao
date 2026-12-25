@@ -136,7 +136,7 @@ f.onload=send;addEventListener('message',e=>{if(e.source===f.contentWindow&&e.or
 
 func TestIntelligenceResultNeverExposesPrivateRemoteID(t *testing.T) {
 	s := intelligenceBrowserFixture(t)
-	out := request(s, "GET", "/api/intelligence-tests/snapshot", "", "fixture-admin", "")
+	out := request(s, "GET", "/api/intelligence-tests/snapshot?model_aware=1", "", "fixture-admin", "")
 	if out.Code != 200 || strings.Contains(out.Body.String(), "private-fixture-id") || strings.Contains(out.Body.String(), "sk-fixture") {
 		t.Fatal("browser snapshot leaked server-side credentials")
 	}

@@ -22,12 +22,14 @@ type intelligenceSubmission struct {
 }
 
 type intelligenceRemoteResult struct {
-	ID        string    `json:"id"`
-	Benchmark string    `json:"benchmark"`
-	Status    string    `json:"status"`
-	Phase     string    `json:"phase"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Candy     struct {
+	failureCode string
+	Model       string    `json:"model"`
+	ID          string    `json:"id"`
+	Benchmark   string    `json:"benchmark"`
+	Status      string    `json:"status"`
+	Phase       string    `json:"phase"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Candy       struct {
 		Status       string `json:"status"`
 		Answer       string `json:"answer"`
 		DurationMS   *int64 `json:"duration_ms"`
@@ -42,7 +44,40 @@ type intelligenceRemoteResult struct {
 	} `json:"result"`
 	Assessment struct {
 		Quality string `json:"quality"`
+		Label   string `json:"label"`
 	} `json:"assessment"`
+}
+
+func (out intelligenceRemoteResult) mismatch(run IntelligenceRun) string {
+	if out.Model != "" && out.Model != run.Model {
+		return "model_mismatch"
+	}
+	if out.Benchmark != "" && out.Benchmark != run.Benchmark {
+		return "response_uncertain"
+	}
+	return ""
+}
+
+// Only surface a short local diagnostic. Never trust free text, expose remote
+// messages or infer that a native key should be disabled from these codes.
+func intelligenceFailureCode(raw []byte) string {
+	var body struct {
+		Code  string `json:"code"`
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) == nil {
+		for _, code := range []string{body.Code, body.Error.Code} {
+			switch code {
+			case "invalid_model", "unsupported_model", "model_not_found", "model_unavailable":
+				return "model_unavailable"
+			case "model_access_denied", "model_not_allowed", "permission_denied":
+				return "test_access_denied"
+			}
+		}
+	}
+	return "test_failed"
 }
 
 type intelligenceRemoteError struct {
@@ -124,9 +159,11 @@ func (p *intelligenceHTTPProvider) do(req *http.Request, submitting bool) (intel
 		return out, &intelligenceRemoteError{Code: "response_uncertain"}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		code := "test_failed"
+		code := intelligenceFailureCode(raw)
 		if response.StatusCode == 404 && !submitting {
 			code = "task_unavailable"
+		} else if response.StatusCode == 401 || response.StatusCode == 403 {
+			code = "test_access_denied"
 		} else if response.StatusCode == 429 || response.StatusCode == 503 {
 			code = "test_service_busy"
 		}
@@ -136,14 +173,17 @@ func (p *intelligenceHTTPProvider) do(req *http.Request, submitting bool) (intel
 		}
 		// 5xx and redirects may occur after acceptance. Never call a rejected or
 		// indeterminate submission again automatically.
-		definitive := response.StatusCode >= 400 && response.StatusCode < 500
+		// A timeout can arrive after the receiver has read the entire POST.
+		definitive := response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusRequestTimeout
 		return out, &intelligenceRemoteError{Code: code, Definitive: definitive, RetryAfter: delay}
 	}
 	if json.Unmarshal(raw, &out) != nil || !intelligenceRemoteID.MatchString(out.ID) || len(out.Result.HTML) > 2<<20 || len(out.Candy.Answer) > 512<<10 {
 		return out, &intelligenceRemoteError{Code: "response_uncertain"}
 	}
 	switch out.Status {
-	case "queued", "running", "succeeded", "failed", "cancelled":
+	case "failed":
+		out.failureCode = intelligenceFailureCode(raw)
+	case "queued", "running", "succeeded", "cancelled":
 	default:
 		return out, &intelligenceRemoteError{Code: "response_uncertain"}
 	}

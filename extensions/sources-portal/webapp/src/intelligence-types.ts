@@ -11,10 +11,12 @@ export interface MonitorPlan {
   pelican_interval_seconds: number
   creative_every_five?: boolean
   next_drawing_benchmark?: 'pelican' | 'creative'
-  next_candy_at: string
-  next_pelican_at: string
+  next_candy_at?: string
+  next_pelican_at?: string
 }
 export interface AdminMonitorPlan extends MonitorPlan {
+  limits_need_review?: boolean
+  limits_resume_required?: boolean
   group_id: number
   key_status: string
   revision: number
@@ -45,6 +47,7 @@ export interface MonitorRun {
   trigger: string
 }
 export interface MonitorData {
+  model_guard: boolean
   plans: MonitorPlan[]
   runs: MonitorRun[]
   viewer_access: 'admin' | 'authenticated'
@@ -53,6 +56,9 @@ export interface MonitorData {
   server_time: string
 }
 export interface MonitorSettings {
+  model_guard: boolean
+  models: string[]
+  default_model: string
   revision: number
   viewer_access: 'admin' | 'authenticated'
   admin_only: boolean

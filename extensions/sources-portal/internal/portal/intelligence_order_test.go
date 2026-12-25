@@ -47,7 +47,7 @@ func orderBody(revision int64, ids []string) string {
 
 func responsePlanIDs(t *testing.T, s *Server, path, token string) []string {
 	t.Helper()
-	r := request(s, "GET", path, "", token, "")
+	r := request(s, "GET", path+"?model_aware=1", "", token, "")
 	var out struct {
 		Plans []struct{ ID string }
 	}

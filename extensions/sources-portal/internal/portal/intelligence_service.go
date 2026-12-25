@@ -86,27 +86,78 @@ func intelligenceRequestHash(plan, benchmark, request string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Lookup is read-only even during handoff or a storage failure. Never turn a
+// missing, expired or pruned receipt into a new paid submission.
+func (s *IntelligenceService) lookupManual(planID, benchmark, requestID, model string) (IntelligenceRun, error) {
+	var zero IntelligenceRun
+	if !intelligenceID.MatchString(planID) || (benchmark != "candy" && !intelligenceDrawing(benchmark)) {
+		return zero, ErrIntelligenceInvalid
+	}
+	hash := intelligenceRequestHash(planID, benchmark, requestID)
+	s.Store.mu.Lock()
+	defer s.Store.mu.Unlock()
+	st := &s.Store.state
+	if _, ok := st.Plans[planID]; !ok {
+		return zero, ErrNotFound
+	}
+	prior, ok := st.Requests[hash]
+	if !ok || !prior.At.Add(7*24*time.Hour).After(s.now()) {
+		return zero, ErrNotFound
+	}
+	row, ok := st.Runs[prior.RunID]
+	if !ok {
+		return zero, ErrNotFound
+	}
+	run := row.Run
+	if row.RequestHash != hash || run.ID != prior.RunID || run.PlanID != planID || run.Trigger != "manual" || run.Benchmark != benchmark || (model != "" && run.Model != model) {
+		return zero, ErrConflict
+	}
+	return run, nil
+}
+
 func (s *IntelligenceService) Enqueue(planID, benchmark, requestID string, manual bool) (IntelligenceRun, error) {
+	return s.enqueue(planID, benchmark, requestID, manual, "")
+}
+
+func (s *IntelligenceService) enqueue(planID, benchmark, requestID string, manual bool, expectedModel string) (IntelligenceRun, error) {
 	var result IntelligenceRun
 	if !intelligenceID.MatchString(planID) || (benchmark != "candy" && !intelligenceDrawing(benchmark)) || len(requestID) < 8 || len(requestID) > 160 {
 		return result, ErrIntelligenceInvalid
 	}
 	now := s.now()
 	hash := intelligenceRequestHash(planID, benchmark, requestID)
+	replayed := errors.New("existing_intelligence_request")
 	err := s.Store.change(func(st *intelligenceState) error {
 		if prior, ok := st.Requests[hash]; ok {
 			if r, ok := st.Runs[prior.RunID]; ok {
+				if manual && (r.Run.Trigger != "manual" || r.Run.Benchmark != benchmark || r.Run.PlanID != planID || r.RequestHash != hash) {
+					return ErrConflict
+				}
 				result = r.Run
-				return nil
+				return replayed
 			}
 			// A retained tombstone must not cause a paid replay after history pruning.
 			return ErrConflict
+		}
+		if st.Version != intelligenceModelVersion {
+			return errModelGuard
 		}
 		p, ok := st.Plans[planID]
 		if !ok {
 			return ErrNotFound
 		}
-		if p.Plan.KeyStatus != "active" || p.Secret == "" || intelligenceKeyExpired(p.Plan.ExpiresAt, now) || (!manual && !p.Plan.Enabled) {
+		// Check only after replay lookup. A lost acknowledgement still belongs
+		// to the original run even if the plan has since changed.
+		if expectedModel != "" && expectedModel != p.Plan.Model {
+			return ErrConflict
+		}
+		if !intelligenceModelAllowed(p.Plan.Model) {
+			return errIntelligenceModel
+		}
+		if p.Plan.LimitsNeedReview {
+			return errLimitsReview
+		}
+		if p.Plan.LimitsResumeRequired || p.Plan.KeyStatus != "active" || p.Secret == "" || intelligenceKeyExpired(p.Plan.ExpiresAt, now) || (!manual && !p.Plan.Enabled) {
 			return ErrCredential
 		}
 		seconds := p.Plan.CandySeconds
@@ -148,12 +199,21 @@ func (s *IntelligenceService) Enqueue(planID, benchmark, requestID string, manua
 		}
 		return nil
 	})
+	if err == replayed {
+		return result, nil
+	}
 	return result, err
 }
 
 func (s *IntelligenceService) schedule() {
+	if s.Store.ModelGuard() {
+		return
+	}
 	now := s.now()
 	for id, p := range s.Store.snapshot().Plans {
+		if p.Plan.limitsBlocked() {
+			continue
+		}
 		if p.Plan.KeyStatus == "active" && intelligenceKeyExpired(p.Plan.ExpiresAt, now) {
 			_ = s.Store.change(func(st *intelligenceState) error {
 				row, exists := st.Plans[id]
@@ -167,7 +227,7 @@ func (s *IntelligenceService) schedule() {
 			})
 			continue
 		}
-		if !p.Plan.Enabled || p.Plan.KeyStatus != "active" {
+		if !p.Plan.Enabled || p.Plan.KeyStatus != "active" || !intelligenceModelAllowed(p.Plan.Model) {
 			continue
 		}
 		for _, kind := range []struct {
@@ -208,6 +268,9 @@ func (s *IntelligenceService) RoundActive() bool {
 func (s *IntelligenceService) tick() {
 	s.tickMu.Lock()
 	defer s.tickMu.Unlock()
+	if s.Store.ModelGuard() {
+		return
+	}
 	s.tickActive.Store(true)
 	defer s.tickActive.Store(false)
 	s.schedule()
@@ -218,7 +281,7 @@ func (s *IntelligenceService) tick() {
 		if r.Run.Status == "running" || r.Run.Status == "submitting" || r.Run.Status == "unknown" && r.Deadline.After(s.now()) {
 			active++
 		}
-		if r.Run.Status == "running" && !r.NextPoll.After(s.now()) || r.Run.Status == "queued" {
+		if r.Run.Status == "running" && !r.NextPoll.After(s.now()) || r.Run.Status == "queued" && !state.Plans[r.Run.PlanID].Plan.limitsBlocked() {
 			rows = append(rows, r)
 		}
 	}
@@ -254,10 +317,22 @@ func (s *IntelligenceService) submit(ctx context.Context, id string) {
 	err := s.Store.change(func(st *intelligenceState) error {
 		var ok bool
 		run, ok = st.Runs[id]
+		if st.Version != intelligenceModelVersion {
+			return errModelGuard
+		}
 		if !ok || run.Run.Status != "queued" {
 			return ErrConflict
 		}
+		if !intelligenceModelAllowed(run.Run.Model) || (run.Run.Benchmark != "candy" && !intelligenceDrawing(run.Run.Benchmark)) {
+			now := s.now()
+			run.Run.Status, run.Run.Phase, run.Run.ErrorCode, run.Run.FinishedAt = "failed", "complete", "unsupported_model", &now
+			st.Runs[id] = run
+			return nil
+		}
 		plan, ok = st.Plans[run.Run.PlanID]
+		if plan.Plan.limitsBlocked() {
+			return errLimitsReview
+		}
 		if !ok || plan.Secret == "" || plan.Plan.KeyStatus != "active" || intelligenceKeyExpired(plan.Plan.ExpiresAt, s.now()) || (!plan.Plan.Enabled && run.Run.Trigger != "manual") {
 			now := s.now()
 			run.Run.Status, run.Run.Phase, run.Run.ErrorCode, run.Run.FinishedAt = "failed", "complete", "test_paused", &now
@@ -293,23 +368,33 @@ func (s *IntelligenceService) submit(ctx context.Context, id string) {
 		}
 		return
 	}
-	if !intelligenceRemoteID.MatchString(out.ID) || out.Benchmark != "" && out.Benchmark != run.Run.Benchmark {
+	if !intelligenceRemoteID.MatchString(out.ID) {
 		s.fail(id, "unknown", "response_uncertain")
 		return
 	}
+	mismatch := out.mismatch(run.Run)
 	err = s.Store.change(func(st *intelligenceState) error {
 		r := st.Runs[id]
 		if r.Run.Status != "submitting" {
 			return ErrConflict
 		}
-		r.RemoteID, r.Run.Status, r.NextPoll = out.ID, "running", s.now().Add(5*time.Second)
+		r.RemoteID = out.ID
+		if mismatch != "" {
+			// Preserve the validated ID privately, never poll or credit a
+			// response associated with a different model or benchmark.
+			now := s.now()
+			r.Run.Status, r.Run.Phase, r.Run.ErrorCode, r.Run.FinishedAt = "unknown", "complete", mismatch, &now
+			st.Runs[id] = r
+			return nil
+		}
+		r.Run.Status, r.NextPoll = "running", s.now().Add(5*time.Second)
 		if !out.ExpiresAt.IsZero() && out.ExpiresAt.Before(r.Deadline) {
 			r.Deadline = out.ExpiresAt
 		}
 		st.Runs[id] = r
 		return nil
 	})
-	if err == nil {
+	if err == nil && mismatch == "" {
 		s.consume(ctx, id, out)
 	}
 }
@@ -337,8 +422,12 @@ func (s *IntelligenceService) poll(ctx context.Context, r intelligenceRunRecord)
 		})
 		return
 	}
-	if out.ID != r.RemoteID || out.Benchmark != "" && out.Benchmark != r.Run.Benchmark {
+	if out.ID != r.RemoteID {
 		s.fail(r.Run.ID, "unknown", "response_uncertain")
+		return
+	}
+	if code := out.mismatch(r.Run); code != "" {
+		s.fail(r.Run.ID, "unknown", code)
 		return
 	}
 	s.consume(ctx, r.Run.ID, out)
@@ -367,7 +456,7 @@ func (s *IntelligenceService) consume(ctx context.Context, id string, out intell
 		return
 	}
 	if out.Status == "failed" {
-		s.failProvider(ctx, id, "test_failed")
+		s.failProvider(ctx, id, out.failureCode)
 		return
 	}
 	if out.Status == "cancelled" {
@@ -392,12 +481,14 @@ func (s *IntelligenceService) consume(ctx context.Context, id string, out intell
 		}
 		duration, input, output = out.Candy.DurationMS, out.Candy.InputTokens, out.Candy.OutputTokens
 	} else {
-		result.HTML = out.Result.HTML
-		if strings.TrimSpace(result.HTML) != "" {
-			switch out.Assessment.Quality {
-			case "normal":
+		if strings.TrimSpace(out.Result.HTML) != "" {
+			result.HTML = out.Result.HTML
+			switch {
+			case r.Run.Model != intelligenceLegacyModel || strings.Contains(out.Assessment.Label, "仅供参考"):
+				verdict = "reference"
+			case out.Assessment.Quality == "normal":
 				verdict = "normal"
-			case "degraded", "suspicious":
+			case out.Assessment.Quality == "degraded" || out.Assessment.Quality == "suspicious":
 				verdict = "degraded"
 			}
 		}
@@ -432,6 +523,9 @@ func (s *IntelligenceService) consume(ctx context.Context, id string, out intell
 }
 
 func (s *IntelligenceService) failProvider(ctx context.Context, id, code string) {
+	if code == "" {
+		code = "test_failed"
+	}
 	st := s.Store.snapshot()
 	run, ok := st.Runs[id]
 	plan := st.Plans[run.Run.PlanID]
