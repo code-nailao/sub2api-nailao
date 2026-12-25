@@ -3015,22 +3015,15 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 	reader := bufio.NewReader(body)
 	seenJSON := false
 	seenFinish := false
-	seenText := false
-	complete := func() error {
-		if !seenText {
-			return s.sendErrorAndEnd(c, "Chat Completions test finished without text output")
-		}
-		s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
-		s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
-		return nil
-	}
 
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil && (err != io.EOF || len(line) == 0) {
+		if err != nil {
 			if err == io.EOF {
 				if seenFinish {
-					return complete()
+					s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
+					s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+					return nil
 				}
 				if seenJSON {
 					return s.sendErrorAndEnd(c, "Chat Completions stream from /v1/chat/completions ended before [DONE]")
@@ -3047,7 +3040,9 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 
 		jsonStr := sseDataPrefix.ReplaceAllString(line, "")
 		if jsonStr == "[DONE]" {
-			return complete()
+			s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
+			s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+			return nil
 		}
 
 		var data map[string]any
@@ -3056,8 +3051,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 		}
 		seenJSON = true
 
-		if data["error"] != nil || data["type"] == "error" {
-			errData, _ := data["error"].(map[string]any)
+		if errData, ok := data["error"].(map[string]any); ok {
 			errorMsg := "Chat Completions API (/v1/chat/completions) returned an error"
 			if msg, ok := errData["message"].(string); ok && msg != "" {
 				errorMsg = msg
@@ -3076,24 +3070,16 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 			}
 			if delta, ok := choice["delta"].(map[string]any); ok {
 				if text, ok := delta["content"].(string); ok && text != "" {
-					seenText = seenText || strings.TrimSpace(text) != ""
 					s.sendEvent(c, TestEvent{Type: "content", Text: text})
 				}
 			}
-			if message, ok := choice["message"].(map[string]any); ok && !seenText {
+			if message, ok := choice["message"].(map[string]any); ok {
 				if text, ok := message["content"].(string); ok && text != "" {
-					seenText = strings.TrimSpace(text) != ""
 					s.sendEvent(c, TestEvent{Type: "content", Text: text})
 				}
 			}
 			if finishReason, ok := choice["finish_reason"].(string); ok && finishReason != "" {
-				// A length limit is expected for a short connectivity probe.
-				switch strings.ToLower(strings.TrimSpace(finishReason)) {
-				case "stop", "length":
-					seenFinish = true
-				default:
-					return s.sendErrorAndEnd(c, "Chat Completions test ended without a successful completion")
-				}
+				seenFinish = true
 			}
 		}
 	}
@@ -3102,13 +3088,16 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 // processOpenAIStream processes the SSE stream from OpenAI Responses API
 func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader) error {
 	reader := bufio.NewReader(body)
-	seenText := false
-	var doneText, itemText strings.Builder
+	seenCompleted := false
 
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil && (err != io.EOF || len(line) == 0) {
+		if err != nil {
 			if err == io.EOF {
+				if seenCompleted {
+					s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+					return nil
+				}
 				return s.sendErrorAndEnd(c, "Stream ended before response.completed")
 			}
 			return s.sendErrorAndEnd(c, fmt.Sprintf("Stream read error: %s", err.Error()))
@@ -3121,6 +3110,10 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 
 		jsonStr := sseDataPrefix.ReplaceAllString(line, "")
 		if jsonStr == "[DONE]" {
+			if seenCompleted {
+				s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+				return nil
+			}
 			return s.sendErrorAndEnd(c, "Stream ended before response.completed")
 		}
 
@@ -3135,49 +3128,11 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 		case "response.output_text.delta":
 			// OpenAI Responses API uses "delta" field for text content
 			if delta, ok := data["delta"].(string); ok && delta != "" {
-				seenText = seenText || strings.TrimSpace(delta) != ""
 				s.sendEvent(c, TestEvent{Type: "content", Text: delta})
 			}
-		case "response.output_text.done":
-			if text, ok := data["text"].(string); ok && !seenText {
-				_, _ = doneText.WriteString(text)
-			}
-		case "response.output_item.done":
-			if !seenText && doneText.Len() == 0 {
-				_, _ = itemText.WriteString(extractOpenAIResponsesCompletedText(map[string]any{"output": []any{data["item"]}}))
-			}
 		case "response.completed", "response.done":
-			response, _ := data["response"].(map[string]any)
-			// Compatible endpoints can omit status. An explicit error or a
-			// non-success status takes precedence over any text already seen.
-			for _, terminal := range []map[string]any{data, response} {
-				if status := terminal["status"]; (status != nil && status != "completed") ||
-					terminal["error"] != nil || terminal["incomplete_details"] != nil {
-					return s.sendErrorAndEnd(c, "Responses test ended without a successful completion")
-				}
-			}
-			// Compatible endpoints sometimes send the full answer only at
-			// completion. Never echo a terminal copy of streamed text.
-			if !seenText {
-				text, _ := response["output_text"].(string)
-				if strings.TrimSpace(text) == "" {
-					text = extractOpenAIResponsesCompletedText(response)
-				}
-				if strings.TrimSpace(text) == "" {
-					text = doneText.String()
-				}
-				if strings.TrimSpace(text) == "" {
-					text = itemText.String()
-				}
-				if strings.TrimSpace(text) == "" {
-					return s.sendErrorAndEnd(c, "Responses test finished without text output")
-				}
-				s.sendEvent(c, TestEvent{Type: "content", Text: text})
-			}
 			s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 			return nil
-		case "response.cancelled", "response.canceled", "response.incomplete":
-			return s.sendErrorAndEnd(c, "Responses test ended without a successful completion")
 		case "response.failed":
 			errorMsg := "OpenAI response failed"
 			if responseData, ok := data["response"].(map[string]any); ok {

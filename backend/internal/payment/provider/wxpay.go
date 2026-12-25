@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -472,9 +471,6 @@ func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment
 	rs := refunddomestic.RefundsApiService{Client: c}
 	cur := wxpayCurrency
 	outRefundNo := wxpayRefundID(req.OrderID, req.Amount)
-	if req.AttemptID != "" {
-		outRefundNo = req.AttemptID
-	}
 	res, _, err := rs.Create(ctx, refunddomestic.CreateRequest{
 		OutTradeNo:  core.String(req.OrderID),
 		OutRefundNo: core.String(outRefundNo),
@@ -483,20 +479,6 @@ func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment
 	})
 	if err != nil {
 		return nil, fmt.Errorf("wxpay refund: %w", err)
-	}
-	if res == nil {
-		return nil, fmt.Errorf("refund acknowledgement missing")
-	}
-	if req.AttemptID != "" {
-		receipt := wxpayRefundReceipt(res, payment.RefundQueryRequest{AttemptID: req.AttemptID, TradeNo: req.TradeNo, OrderID: req.OrderID,
-			RefundID: outRefundNo, Amount: req.Amount, Currency: req.Currency, RequestedAt: req.RequestedAt})
-		if receipt.RefundID == "" {
-			return nil, fmt.Errorf("unverified refund acknowledgement")
-		}
-		if receipt.Status != payment.ProviderStatusSuccess {
-			receipt.Status = payment.ProviderStatusPending
-		}
-		return receipt, nil
 	}
 	st := payment.ProviderStatusPending
 	if res.Status != nil && *res.Status == refunddomestic.STATUS_SUCCESS {
@@ -511,7 +493,10 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 		return nil, err
 	}
 	outRefundNo := strings.TrimSpace(req.RefundID)
-	if outRefundNo == "" || req.AttemptID != "" && req.AttemptID != outRefundNo {
+	if outRefundNo == "" {
+		outRefundNo = wxpayRefundID(req.OrderID, req.Amount)
+	}
+	if outRefundNo == "" {
 		return nil, fmt.Errorf("wxpay query refund: missing refund id")
 	}
 	rs := refunddomestic.RefundsApiService{Client: c}
@@ -521,35 +506,18 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 	if err != nil {
 		return nil, fmt.Errorf("wxpay query refund: %w", err)
 	}
-	return wxpayRefundReceipt(res, req), nil
-}
-
-func wxpayRefundReceipt(res *refunddomestic.Refund, req payment.RefundQueryRequest) *payment.RefundResponse {
-	pending := &payment.RefundResponse{Status: payment.ProviderStatusPending}
-	outRefundNo := strings.TrimSpace(req.RefundID)
-	amount, err := payment.YuanToFen(req.Amount)
-	if outRefundNo == "" || req.OrderID == "" || req.TradeNo == "" || err != nil || amount <= 0 || res == nil || res.OutRefundNo == nil || *res.OutRefundNo != outRefundNo || res.RefundId == nil || *res.RefundId == "" ||
-		res.OutTradeNo == nil || *res.OutTradeNo != req.OrderID || res.TransactionId == nil || *res.TransactionId != req.TradeNo ||
-		res.Amount == nil || res.Amount.Refund == nil || *res.Amount.Refund != amount || res.Amount.Currency == nil || *res.Amount.Currency != wxpayCurrency || req.Currency != wxpayCurrency ||
-		req.AttemptID != "" && (outRefundNo != req.AttemptID || req.RequestedAt.IsZero() || res.CreateTime == nil ||
-			res.CreateTime.Unix() < req.RequestedAt.Unix() || res.CreateTime.Unix() > time.Now().Unix()+60) {
-		return pending
-	}
-	pending.RefundID = outRefundNo
-	if res.Status != nil {
+	status := payment.ProviderStatusPending
+	if res != nil && res.Status != nil {
 		switch *res.Status {
 		case refunddomestic.STATUS_SUCCESS:
-			if res.SuccessTime == nil || (res.CreateTime != nil && res.SuccessTime.Before(*res.CreateTime)) || res.SuccessTime.Unix() > time.Now().Unix()+60 {
-				return pending
-			}
-			pending.Status = payment.ProviderStatusSuccess
-		case refunddomestic.STATUS_CLOSED:
-			if res.SuccessTime == nil {
-				pending.Status = payment.ProviderStatusFailed
-			}
+			status = payment.ProviderStatusSuccess
+		case refunddomestic.STATUS_CLOSED, refunddomestic.STATUS_ABNORMAL:
+			status = payment.ProviderStatusFailed
+		default:
+			status = payment.ProviderStatusPending
 		}
 	}
-	return pending
+	return &payment.RefundResponse{RefundID: outRefundNo, Status: status}, nil
 }
 
 func wxpayRefundID(orderID, amount string) string {

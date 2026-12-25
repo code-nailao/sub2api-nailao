@@ -33,7 +33,6 @@ func RegisterAdminRoutes(
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	registerConsoleSupport(h, admin, true)
-	registerTeams(admin, h.Teams, true, gin.HandlerFunc(stepUpAuth), panelRateLimiter)
 	{
 		// Media engine reconciliation is isolated from normal gateway/account administration.
 		admin.GET("/sources/image-tasks", h.AsyncImage.SourcesMediaEngineReview)

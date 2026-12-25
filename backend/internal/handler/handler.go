@@ -55,7 +55,6 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
-	Teams             *SourcesTeamsHandler
 	Billing           *sourcesbilling.Handler
 	Diagnostics       *sourcesdiagnostics.Handler
 	Rebates           *sourcesrebates.Handler

@@ -7,7 +7,6 @@ import type { PublicSettings } from '@/types'
 import { applyDocumentTitle } from '../documentTitle'
 import { installNavigationGuards } from '../guards'
 import { routes } from '../records'
-import { takeInvitation } from '@/features/sources/teams/invite'
 
 const auth = {
   checkAuth: vi.fn(),
@@ -90,42 +89,8 @@ afterEach(() => {
 })
 
 describe('控制台业务导航', () => {
-  it('邀请链接只保留内存中的一次性预览，不把邀请码带入登录跳转', async () => {
-    const { router } = createTestRouter()
-    auth.isAuthenticated = false
-    const code = crypto.randomUUID()
-    await router.push('/teams#invite=' + code)
-    expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.redirect).toBe('/teams')
-    expect(router.currentRoute.value.fullPath).not.toContain(code)
-    expect(takeInvitation()).toBe(code)
-    expect(takeInvitation()).toBe('')
-  })
-
-  it('简易模式只为站管保留管理路由', async () => {
-    const { router } = createTestRouter()
-    auth.isSimpleMode = true
-    try {
-      await router.push('/teams/7')
-      expect(router.currentRoute.value.path).toBe('/dashboard')
-      await router.push('/admin/teams/7')
-      expect(router.currentRoute.value.path).toBe('/dashboard')
-      auth.isAdmin = true
-      await router.push('/admin/teams/7')
-      expect(router.currentRoute.value.path).toBe('/admin/teams/7')
-      await router.push('/teams')
-      expect(router.currentRoute.value.path).toBe('/admin/dashboard')
-    } finally {
-      auth.isSimpleMode = false
-    }
-  })
-
   it.each([
     ['/billing', 'BalanceHistory'],
-    ['/teams', 'Teams'],
-    ['/teams/7', 'Teams'],
-    ['/admin/teams', 'AdminTeams'],
-    ['/admin/teams/7', 'AdminTeams'],
     ['/admin/connections', 'AdminConnections'],
     ['/tickets', 'Tickets'],
     ['/tickets/new', 'NewTicket'],

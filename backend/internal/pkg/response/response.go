@@ -23,12 +23,11 @@ type Response struct {
 
 // PaginatedData 分页数据格式（匹配前端期望）
 type PaginatedData struct {
-	Items             any   `json:"items"`
-	Total             int64 `json:"total"`
-	Page              int   `json:"page"`
-	PageSize          int   `json:"page_size"`
-	Pages             int   `json:"pages"`
-	TotalIsLowerBound bool  `json:"total_is_lower_bound,omitempty"`
+	Items    any   `json:"items"`
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+	Pages    int   `json:"pages"`
 }
 
 // Success 返回成功响应
@@ -124,23 +123,18 @@ func InternalError(c *gin.Context, message string) {
 
 // Paginated 返回分页数据
 func Paginated(c *gin.Context, items any, total int64, page, pageSize int) {
-	Success(c, NewPaginatedData(items, total, page, pageSize))
-}
-
-// NewPaginatedData builds the standard pagination fields for list responses.
-func NewPaginatedData(items any, total int64, page, pageSize int) PaginatedData {
 	pages := int(math.Ceil(float64(total) / float64(pageSize)))
 	if pages < 1 {
 		pages = 1
 	}
 
-	return PaginatedData{
+	Success(c, PaginatedData{
 		Items:    items,
 		Total:    total,
 		Page:     page,
 		PageSize: pageSize,
 		Pages:    pages,
-	}
+	})
 }
 
 // PaginationResult 分页结果（与pagination.PaginationResult兼容）

@@ -965,35 +965,7 @@ func (m *PluginManager) RoundTripOpenAIOAuth(ctx context.Context, request *http.
 	if !route.runtime.beginRequest() {
 		return nil, true, errors.New("OpenAI OAuth 插件正在停止")
 	}
-	if err := BeginPersonalDispatch(ctx); err != nil {
-		route.runtime.finishRequest()
-		return nil, true, err
-	}
-	if err := BeginTeamUpstream(ctx); err != nil {
-		route.runtime.finishRequest()
-		return nil, true, err
-	}
-	teamObserver := TraceTeamResponse(ctx)
 	response, err := route.runtime.roundTrip(ctx, request, proxyURL, account)
-	finishInspection := StartProtectedResponseInspection(ctx, response)
-	defer finishInspection()
-	if HasPersonalSpend(ctx) {
-		var transport *PluginTransportError
-		if err == nil && response != nil {
-			ObservePersonalDispatch(ctx, VerifiedRejectionStatus(response))
-		} else if response == nil && errors.As(err, &transport) && transport != nil && !transport.RequestSent {
-			observePersonalAttempt(ctx, "unsent", 0)
-		} else {
-			ObservePersonalDispatch(ctx, 0)
-		}
-	}
-	if IsTeamRequest(ctx) {
-		if err == nil && response != nil {
-			teamObserver(VerifiedRejectionStatus(response), response.Header.Get("X-Request-ID"))
-		} else {
-			teamObserver(0, "")
-		}
-	}
 	if err != nil {
 		route.runtime.finishRequest()
 		if route.runtime.client.Exited() {

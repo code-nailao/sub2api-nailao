@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -16,15 +17,17 @@ import (
 )
 
 type probeTextStream struct {
-	started    time.Time
-	chat       bool
-	stopped    bool
-	id         string
-	first      *int64
-	text       strings.Builder
-	runes      int
-	commentary bool
-	textDone   bool // a final visible text/item snapshot was received
+	queue       probeQueueStage
+	queueMarked bool
+	started     time.Time
+	chat        bool
+	stopped     bool
+	id          string
+	first       *int64
+	text        strings.Builder
+	runes       int
+	commentary  bool
+	textDone    bool // a final visible text/item snapshot was received
 	// Only an initial, empty in-progress stream with a padding delta can
 	// precede the real response. This exception never follows actual output.
 	placeholder    bool
@@ -171,6 +174,11 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 		}
 		return false, s.consumeChat(v)
 	}
+	if handled, valid := s.queueEvent(kind, v); !valid {
+		return false, s.invalid("unexpected_payload")
+	} else if handled {
+		return false, ""
+	}
 	if !s.acceptResponseIdentity(kind, v) {
 		return false, s.invalid("response_id_conflict")
 	}
@@ -178,6 +186,134 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 		return false, s.invalid("output_conflict")
 	}
 	return s.consumeResponses(kind, v)
+}
+
+type probeQueueStage uint8
+
+const (
+	probeQueueInitial probeQueueStage = iota
+	probeQueueCreated
+	probeQueueWaiting
+	probeQueueMarked
+	probeQueueStopped
+	probeQueueActive
+	probeQueueDisabled
+)
+
+func probeOnlyKeys(v gjson.Result, keys ...string) bool {
+	if !v.IsObject() {
+		return false
+	}
+	ok := true
+	v.ForEach(func(k, _ gjson.Result) bool {
+		ok = slices.Contains(keys, k.Str)
+		return ok
+	})
+	return ok
+}
+
+func probeQueuedLifecycle(v gjson.Result, seq string) bool {
+	r := v.Get("response")
+	return probeOnlyKeys(v, "type", "sequence_number", "response") && v.Get("type").Str != "" && v.Get("sequence_number").Raw == seq &&
+		probeOnlyKeys(r, "id", "object", "created_at", "model", "status", "output") &&
+		(!r.Get("id").Exists() || r.Get("id").Raw == `""`) &&
+		(!r.Get("object").Exists() || r.Get("object").Str == "response") &&
+		(!r.Get("model").Exists() || r.Get("model").Type == gjson.String) &&
+		(!r.Get("created_at").Exists() || r.Get("created_at").Type == gjson.Number) &&
+		r.Get("status").Str == "queued" && r.Get("output").IsArray() && r.Get("output.#").Int() == 0
+}
+
+// Track only an uninterrupted prefix. Before the first marker, a mismatch
+// permanently disables this exception but leaves ordinary parsing unchanged.
+func (s *probeTextStream) queueEvent(kind string, v gjson.Result) (handled, valid bool) {
+	switch s.queue {
+	case probeQueueDisabled:
+		return false, true
+	case probeQueueActive:
+		switch kind {
+		case "response.created", "response.queued", "response.audio.delta", "response.audio.done":
+			return false, false
+		case "response.completed", "response.done":
+			return false, probeOnlyKeys(v, "type", "sequence_number", "response", "response_id", "safety_buffering", "status") &&
+				probeQueueTerminal(v.Get("response"), s.id)
+		}
+		return false, true
+	case probeQueueInitial, probeQueueMarked, probeQueueStopped:
+		if kind == "response.created" && probeQueuedLifecycle(v, "0") {
+			s.queue = probeQueueCreated
+			return false, true
+		}
+		if s.queue == probeQueueMarked && kind == "response.audio.done" && v.Get("type").Str == kind &&
+			probeOnlyKeys(v, "type", "sequence_number") && (!v.Get("sequence_number").Exists() || v.Get("sequence_number").Raw == "3") {
+			s.queue = probeQueueStopped
+			return true, true
+		}
+		if (s.queue == probeQueueMarked || s.queue == probeQueueStopped) && kind == "response.created" && v.Get("type").Str == kind && v.Get("sequence_number").Raw == "0" &&
+			probeOnlyKeys(v, "type", "sequence_number", "response", "safety_buffering") {
+			r := v.Get("response")
+			if strings.TrimSpace(r.Get("id").Str) != "" && r.Get("status").Str == "in_progress" &&
+				r.Get("output").IsArray() && r.Get("output.#").Int() == 0 && r.Get("output_text").Type == gjson.Null &&
+				(!r.Get("text").Exists() || r.Get("text").IsObject()) && probeAssistantText(r) &&
+				!r.Get("content").Exists() && !r.Get("delta").Exists() {
+				s.queue = probeQueueActive
+				return false, true
+			}
+		}
+	case probeQueueCreated:
+		if kind == "response.queued" && probeQueuedLifecycle(v, "1") {
+			s.queue = probeQueueWaiting
+			return false, true
+		}
+	case probeQueueWaiting:
+		// Preserve ordinary done handling while allowing another empty queue.
+		if !s.queueMarked && kind == "response.audio.done" && v.Get("type").Str == kind && v.Get("sequence_number").Raw == "2" &&
+			probeOnlyKeys(v, "type", "sequence_number") {
+			s.queue = probeQueueInitial
+			return false, true
+		}
+		// Canonical Base64 for exactly twelve zero bytes.
+		if kind == "response.audio.delta" && v.Get("type").Str == kind && v.Get("sequence_number").Raw == "2" &&
+			v.Get("delta").Raw == `"AAAAAAAAAAAAAAAA"` && probeOnlyKeys(v, "type", "sequence_number", "delta") {
+			s.queueMarked = true
+			s.queue = probeQueueMarked
+			return true, true
+		}
+	}
+	s.queue = probeQueueDisabled
+	return false, !s.queueMarked
+}
+
+// Require one complete answer. completeResponses still compares the actual
+// text with all accumulated deltas, done events and the optional summary.
+func probeQueueTerminal(r gjson.Result, id string) bool {
+	if id == "" || r.Get("id").Str != id || r.Get("status").Str != "completed" || !r.Get("output").IsArray() ||
+		r.Get("output.#").Int() > 64 || !probeAssistantText(r) {
+		return false
+	}
+	found := false
+	for _, item := range r.Get("output").Array() {
+		if !probeAssistantText(item) {
+			return false
+		}
+		if item.Get("type").Str == "reasoning" {
+			continue
+		}
+		if found || item.Get("type").Str != "message" || item.Get("role").Str != "assistant" ||
+			item.Get("status").Str != "completed" || (item.Get("phase").Exists() && item.Get("phase").Str != "final_answer") {
+			return false
+		}
+		text, code := probeMessageText(item)
+		if code != "" || !probeHasVisibleText(text) {
+			return false
+		}
+		for _, block := range item.Get("content").Array() {
+			if !probeAssistantText(block) {
+				return false
+			}
+		}
+		found = true
+	}
+	return found
 }
 
 // A few relays send a synthetic in-progress message and a blank delta while

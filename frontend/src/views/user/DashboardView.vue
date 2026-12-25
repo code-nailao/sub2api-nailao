@@ -22,7 +22,6 @@
         />
       </div>
 
-      <TeamSummary v-if="!authStore.isSimpleMode" />
       <UserDashboardCharts
         v-model:start-date="startDate"
         v-model:end-date="endDate"
@@ -75,7 +74,6 @@ import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboard
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
 import DashboardActivity from '@/features/sources/console/dashboard/DashboardActivity.vue'
-import TeamSummary from '@/features/sources/teams/TeamSummary.vue'
 import DashboardLoadError from '@/features/sources/console/dashboard/DashboardLoadError.vue'
 import PlatformBreakdown from '@/features/sources/console/dashboard/PlatformBreakdown.vue'
 import { overviewSnapshots, useDashboardSection } from '@/features/sources/console/dashboard/useDashboardSection'

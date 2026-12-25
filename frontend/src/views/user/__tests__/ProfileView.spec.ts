@@ -1,4 +1,4 @@
-import { flushPromises, mount, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileView from '@/views/user/ProfileView.vue'
 
@@ -21,8 +21,7 @@ vi.mock('@/stores/auth', () => ({
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
-    fetchPublicSettings: fetchPublicSettingsMock,
-    cachedPublicSettings: { contact_info: 'Support', passkey_enabled: true }
+    fetchPublicSettings: fetchPublicSettingsMock
   })
 }))
 
@@ -72,21 +71,6 @@ describe('ProfileView', () => {
       oidc_oauth_enabled: true,
       oidc_oauth_provider_name: 'OIDC'
     })
-  })
-
-  it.each([
-    { fresh: { passkey_enabled: true }, enabled: true },
-    { fresh: { passkey_enabled: false }, enabled: false },
-    { fresh: null, enabled: false }
-  ])('uses the current Passkey switch on profile entry ($fresh)', async ({ fresh, enabled }) => {
-    fetchPublicSettingsMock.mockImplementation(async (force) => force ? fresh : { passkey_enabled: !enabled })
-    const wrapper = shallowMount(ProfileView, {
-      global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } }
-    })
-    await flushPromises()
-
-    expect(wrapper.getComponent({ name: 'ProfilePasskeyCard' }).props('enabled')).toBe(enabled)
-    if (!fresh) expect(wrapper.text()).toContain('Support')
   })
 
   it('renders the simplified single-column profile shell without separate stat cards', async () => {

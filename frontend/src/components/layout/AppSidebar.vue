@@ -172,7 +172,6 @@ import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import { settingsReaderKey } from '@/features/sources/console/settingsRead'
 import { useSupportModes } from '@/features/sources/console/supportModes'
-import { useTeams } from '@/features/sources/teams/state'
 import ConsoleSearch from '@/features/sources/console/ConsoleSearch.vue'
 import SidebarBalance from '@/features/sources/console/SidebarBalance.vue'
 import AdminSidebarMetrics from '@/features/sources/console/AdminSidebarMetrics.vue'
@@ -236,7 +235,6 @@ const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
-const teamDirectory = useTeams(authStore)
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 
@@ -273,7 +271,6 @@ function navIcon(name: string) {
 }
 
 const DashboardIcon = consoleIcon('grid')
-const TeamIcon = navIcon('i-lucide-users-round')
 const KeyIcon = consoleIcon('key')
 const ChartIcon = consoleIcon('chart')
 const GiftIcon = consoleIcon('gift')
@@ -361,7 +358,6 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon })
   }
   items.push(
-    { path: '/teams', label: t('nav.teams'), icon: TeamIcon, hideInSimpleMode: true, featureFlag: () => teamDirectory.enabled },
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
     ...channelNavItems(),
@@ -406,7 +402,6 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/ops', label: t('nav.ops'), icon: { render: () => h(Icon, { name: 'bolt' }) }, featureFlag: flagOpsMonitoring },
     { path: '/admin/image-tasks', label: t('nav.imageTaskReview'), icon: BatchImageIcon },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
-    { path: '/admin/teams', label: t('nav.adminTeams'), icon: TeamIcon },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
     {
       path: '/admin/channels',

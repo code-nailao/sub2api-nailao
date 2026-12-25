@@ -689,11 +689,11 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 				}
+				message := cls.Message
 				if !cls.ModelNotFound {
-					cls.Message = "No available Gemini accounts: " + err.Error()
+					message = "No available Gemini accounts: " + err.Error()
 				}
-				cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
-				googleError(c, cls.Status, cls.Message)
+				googleError(c, cls.Status, message)
 				return
 			}
 			action := fs.HandleSelectionExhausted(c.Request.Context())

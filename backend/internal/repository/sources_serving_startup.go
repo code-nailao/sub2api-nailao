@@ -24,7 +24,7 @@ func verifySourcesMigrations(ctx context.Context, db *sql.DB, files fs.FS) error
 	return verifySourcesMigrationLedger(files, applied)
 }
 
-func readSourcesMigrationLedger(ctx context.Context, db migrationConnection) (map[string]string, error) {
+func readSourcesMigrationLedger(ctx context.Context, db *sql.DB) (map[string]string, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return nil, err

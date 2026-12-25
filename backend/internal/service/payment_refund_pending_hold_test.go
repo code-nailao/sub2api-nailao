@@ -28,8 +28,8 @@ func (p *pendingRefundProviderTestDouble) Refund(context.Context, payment.Refund
 	return &payment.RefundResponse{RefundID: "rf_hold", Status: payment.ProviderStatusPending}, nil
 }
 
-func (p *pendingRefundProviderTestDouble) QueryRefund(_ context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
-	return &payment.RefundResponse{RefundID: req.RefundID, Status: p.queryStatus}, nil
+func (p *pendingRefundProviderTestDouble) QueryRefund(context.Context, payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	return &payment.RefundResponse{RefundID: "rf_hold", Status: p.queryStatus}, nil
 }
 
 // refundHoldWallet 模拟用户余额：DeductAvailableBalance 只能扣到当前余额。

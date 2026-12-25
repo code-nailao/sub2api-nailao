@@ -3,8 +3,7 @@ import type { PaginatedResponse } from '@/types'
 
 export const billingTypes = [
   'payment', 'admin_credit', 'redeem', 'bonus', 'affiliate',
-  'usage', 'deduction', 'refund', 'invoice_fee', 'invoice_refund',
-  'team_deposit', 'team_withdraw'
+  'usage', 'deduction', 'refund', 'invoice_fee', 'invoice_refund'
 ] as const
 export type BillingType = typeof billingTypes[number]
 export type Direction = 'all' | 'income' | 'expense'
