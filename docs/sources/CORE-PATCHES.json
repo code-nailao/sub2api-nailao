@@ -5036,16 +5036,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "4b873f9a0785540b2c2f628b153924911eb1ba128a0208a05e93636c12e2a738",
-      "reason": "Tracks indexed text blocks of one Responses assistant message, verifies scoped deltas and snapshots against complete message and response snapshots, and aggregates text in order."
+      "sha256": "3bfeeeaaba2d7e117a6ad5a99e5536676ca10a413a6f84c634ef2bee8b67891d",
+      "reason": "Tracks indexed text blocks of one Responses assistant message, verifies scoped deltas and snapshots against complete message and response snapshots, and aggregates text in order. Confirms preceding commentary separately and checks exact repeats of earlier closed part snapshots."
     },
     {
       "path": "backend/internal/service/sources_account_probe_content_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "cc459aef5e6161b78c5356cf42394a045517487d8b8ffff5aeca93d5b71b393c",
-      "reason": "Covers valid indexed text blocks, independent padding, queued silence, idempotent snapshots, text timing and conflicting or incomplete stream evidence with synthetic SSE."
+      "sha256": "124b9781fcf0f71efbc4086dd05bc9fe240b9f34f70e35ba94c51927f458eae2",
+      "reason": "Covers valid indexed text blocks, independent padding, queued silence, idempotent snapshots, text timing and conflicting or incomplete stream evidence with synthetic SSE. Covers an authorized placeholder restart, separately confirmed commentary, and replayed snapshots from earlier parts."
     },
     {
       "path": "backend/internal/service/sources_anthropic_cache_ttl.go",
@@ -19052,8 +19052,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "51f69a4605ec5e3b06f8cd5f103ff8bf74b730a12657b7544533a3bfb8b8b929",
-      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker. Selects scoped Responses content validation when multiple text blocks are present and keeps existing single-block, queued and independent padding checks."
+      "sha256": "0fffeb1b9d8d3fcbfc2da3f410f9ef3232e2829dce65e7e160ce4c299e72bb91",
+      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker. Selects scoped Responses content validation when multiple text blocks are present and keeps existing single-block, queued and independent padding checks. Resets scoped state only when the existing placeholder identity exception accepts a replacement response."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",

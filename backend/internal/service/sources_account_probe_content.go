@@ -34,6 +34,7 @@ type probeContentMessage struct {
 	blocked      bool
 	itemDone     bool
 	reasoning    [probeMaxTextParts]probeReasoningSlot
+	commentary   *probeContentMessage
 }
 
 func probeIndex(value gjson.Result) (int, bool) {
@@ -84,12 +85,10 @@ func probeMultiPartSnapshot(kind string, v gjson.Result) bool {
 // opts into strict validation and can never fall back to a flat snapshot.
 func (s *probeTextStream) scopedContent(kind string, v gjson.Result) (handled, done bool, code string) {
 	p := &s.content
-	if !p.active && probeIsContentFrame(kind, v) && (s.commentary || v.Get("phase").Str == "commentary") {
-		return false, false, ""
-	}
 	if !p.active {
 		part := v.Get("content_index")
-		if (probeIsContentFrame(kind, v) && part.Exists() && part.Raw != "0") || probeMultiPartSnapshot(kind, v) {
+		if (probeIsContentFrame(kind, v) && !s.commentary && v.Get("phase").Str != "commentary" &&
+			part.Exists() && part.Raw != "0") || probeMultiPartSnapshot(kind, v) {
 			p.active = true
 			if p.blocked || p.itemID == "" {
 				return true, false, s.conflict("content_identity")
@@ -134,15 +133,8 @@ func (p *probeContentMessage) observe(kind string, v gjson.Result, s *probeTextS
 		}
 		p.responseID = v.Get("response.id").Str
 	}
-	if p.itemID != "" {
-		if value := v.Get("sequence_number"); value.Exists() {
-			seq, err := strconv.Atoi(value.Raw)
-			if err != nil || seq < p.sequence || (seq == p.sequence &&
-				(kind != p.sequenceKind || v.Get("content_index").Int() != p.sequencePart || !probeIsContentSnapshot(kind))) {
-				return "content_order"
-			}
-			p.sequence, p.sequenceKind, p.sequencePart = seq, kind, v.Get("content_index").Int()
-		}
+	if p.itemID != "" && !p.observeSequence(kind, v) {
+		return "content_order"
 	}
 	if openAIStreamEventIsMetadata(kind) {
 		if !probeEmptyLifecycle(v) || !probeEmptyLifecycle(v.Get("response")) {
@@ -160,6 +152,9 @@ func (p *probeContentMessage) observe(kind string, v gjson.Result, s *probeTextS
 		if item.Get("type").Str == "reasoning" {
 			return p.observeReasoningItem(kind, item, index)
 		}
+		if item.Get("phase").Str == "commentary" {
+			return p.observeCommentary(kind, v, s.id, index)
+		}
 		if kind == "response.output_item.added" {
 			phase := item.Get("phase")
 			if p.itemID != "" || p.responseID == "" || p.responseID != s.id ||
@@ -172,14 +167,13 @@ func (p *probeContentMessage) observe(kind string, v gjson.Result, s *probeTextS
 					return "content_identity"
 				}
 			}
+			if c := p.commentary; c != nil && (!c.itemDone || c.outputIndex >= index || c.itemID == item.Get("id").Str) {
+				return "content_identity"
+			}
 			p.itemID, p.outputIndex, p.phase = item.Get("id").Str, index, phase.Str
 			p.sequence = -1
-			if value := v.Get("sequence_number"); value.Exists() {
-				seq, err := strconv.Atoi(value.Raw)
-				if err != nil || seq < 0 {
-					return "content_order"
-				}
-				p.sequence, p.sequenceKind, p.sequencePart = seq, kind, v.Get("content_index").Int()
+			if !p.observeSequence(kind, v) {
+				return "content_order"
 			}
 			return ""
 		}
@@ -196,6 +190,14 @@ func (p *probeContentMessage) observe(kind string, v gjson.Result, s *probeTextS
 		return ""
 	default:
 		if probeIsContentFrame(kind, v) {
+			if p.itemID == "" && (s.commentary || v.Get("phase").Str == "commentary") {
+				c := p.commentary
+				if c == nil || !c.observeSequence(kind, v) {
+					return "content_identity"
+				}
+				_, stage := c.observePart(kind, v)
+				return stage
+			}
 			text, stage := p.observePart(kind, v)
 			if stage == "" && p.active {
 				s.markProbeFirstText(text)
@@ -209,9 +211,58 @@ func (p *probeContentMessage) observe(kind string, v gjson.Result, s *probeTextS
 	return ""
 }
 
+func (p *probeContentMessage) observeSequence(kind string, v gjson.Result) bool {
+	if value := v.Get("sequence_number"); value.Exists() {
+		seq, err := strconv.Atoi(value.Raw)
+		part := v.Get("content_index").Int()
+		if err != nil || seq < 0 || seq < p.sequence || (seq == p.sequence &&
+			(kind != p.sequenceKind || part != p.sequencePart || !probeIsContentSnapshot(kind))) {
+			return false
+		}
+		p.sequence, p.sequenceKind, p.sequencePart = seq, kind, part
+	}
+	return true
+}
+
+// A preceding commentary has its own identity and snapshots. It can be
+// confirmed by item.done without separate part.done frames and never supplies
+// text or timing to the final answer.
+func (p *probeContentMessage) observeCommentary(kind string, v gjson.Result, responseID string, index int) string {
+	item := v.Get("item")
+	c := p.commentary
+	if p.itemID != "" || p.responseID == "" || p.responseID != responseID {
+		return "content_identity"
+	}
+	if kind == "response.output_item.added" {
+		id := item.Get("id").Str
+		if c != nil || id == "" || !probeMessageStart(item) || !probeAssistantText(item) {
+			return "content_identity"
+		}
+		for i, slot := range p.reasoning {
+			if slot.id != "" && (i == index || slot.id == id) {
+				return "content_identity"
+			}
+		}
+		c = &probeContentMessage{itemID: id, phase: "commentary", outputIndex: index, sequence: -1}
+		p.commentary = c
+		if !c.observeSequence(kind, v) {
+			return "content_order"
+		}
+		return ""
+	}
+	if c == nil || index != c.outputIndex || !c.observeSequence(kind, v) || !c.matchesItem(item) {
+		return "content_item_done"
+	}
+	c.itemDone = true
+	return ""
+}
+
 func (p *probeContentMessage) observeReasoningItem(kind string, item gjson.Result, index int) string {
 	id := item.Get("id").Str
 	slot := &p.reasoning[index]
+	if c := p.commentary; c != nil && (index == c.outputIndex || id == c.itemID) {
+		return "content_identity"
+	}
 	if p.itemID != "" || id == "" || !probeAssistantText(item) ||
 		slot.done || (slot.id != "" && (slot.id != id || kind == "response.output_item.added")) {
 		return "content_identity"
@@ -230,6 +281,26 @@ func (p *probeContentMessage) observePart(kind string, v gjson.Result) (string, 
 	}
 	if index == len(p.parts) && (index == 0 || p.parts[index-1].closed()) {
 		p.parts = append(p.parts, &probeContentPart{})
+	}
+	if index < len(p.parts)-1 {
+		part := p.parts[index]
+		var text gjson.Result
+		switch {
+		case kind == "response.output_text.done" && part.textDone:
+			text = v.Get("text")
+		case kind == "response.content_part.done" && part.partDone:
+			block := v.Get("part")
+			if block.Get("type").Str != "output_text" || !probeAssistantText(block) {
+				return "", "content_snapshot"
+			}
+			text = block.Get("text")
+		default:
+			return "", "content_order"
+		}
+		if text.Type != gjson.String || text.Str != part.text.String() {
+			return "", "content_snapshot"
+		}
+		return "", ""
 	}
 	if index != len(p.parts)-1 {
 		return "", "content_order"
@@ -284,7 +355,7 @@ func (p *probeContentMessage) appendText(part *probeContentPart, text string) (s
 	if p.runes > probeMaxOutputRunes {
 		return "", "response_too_large"
 	}
-	part.text.WriteString(text)
+	_, _ = part.text.WriteString(text)
 	return text, ""
 }
 
@@ -299,7 +370,7 @@ func (p *probeContentMessage) matchesItem(item gjson.Result) bool {
 	}
 	for i, block := range content.Array() {
 		part := p.parts[i]
-		if !part.closed() || block.Get("type").Str != "output_text" || !probeAssistantText(block) ||
+		if (!part.closed() && (p.phase != "commentary" || !part.delta)) || block.Get("type").Str != "output_text" || !probeAssistantText(block) ||
 			block.Get("text").Type != gjson.String || block.Get("text").Str != part.text.String() {
 			return false
 		}
@@ -317,6 +388,13 @@ func (p *probeContentMessage) complete(response gjson.Result, s *probeTextStream
 	seen := map[string]bool{p.itemID: true}
 	for i, item := range items[:p.outputIndex] {
 		id := item.Get("id").Str
+		if c := p.commentary; c != nil && i == c.outputIndex {
+			if !c.itemDone || seen[id] || !c.matchesItem(item) {
+				return "content_terminal"
+			}
+			seen[id] = true
+			continue
+		}
 		if item.Get("type").Str != "reasoning" || id == "" || seen[id] || !probeAssistantText(item) ||
 			(p.reasoning[i].id != "" && p.reasoning[i].id != id) {
 			return "content_terminal"
@@ -328,13 +406,13 @@ func (p *probeContentMessage) complete(response gjson.Result, s *probeTextStream
 	}
 	var answer strings.Builder
 	for _, part := range p.parts {
-		answer.WriteString(part.text.String())
+		_, _ = answer.WriteString(part.text.String())
 	}
 	if summary := response.Get("output_text"); summary.Exists() &&
 		(summary.Type != gjson.String || trimProbeAnswer(summary.Str) != trimProbeAnswer(answer.String())) {
 		return "content_summary"
 	}
 	s.text.Reset()
-	s.text.WriteString(answer.String())
+	_, _ = s.text.WriteString(answer.String())
 	return ""
 }

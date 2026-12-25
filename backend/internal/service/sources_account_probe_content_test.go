@@ -105,6 +105,35 @@ func TestProbeResponsesContentBoundaries(t *testing.T) {
 	repeatedDone := fragment("output_text.done", answerID, 0, 1, "42")
 	repeatedDone["sequence_number"] = 8
 	absentBlockEvidence := append(multi()[:6], multi()[10:]...)
+	restart := func() []probeFixtureObject {
+		placeholder := start()
+		placeholder["response"] = probeFixtureObject{"id": "resp_placeholder", "status": "in_progress", "output": []any{}}
+		return append([]probeFixtureObject{placeholder, {"type": "response.output_text.delta", "delta": " "}}, multi()...)
+	}
+	withCommentary := func() []probeFixtureObject {
+		frames := multi()
+		comment := item("msg_commentary", "completed", "commentary", "fixture commentary")
+		for _, frame := range frames[1:11] {
+			frame["output_index"] = 1
+		}
+		answer := item(answerID, "completed", phase, "", "42")
+		frames[11] = terminal("42", comment, answer)
+		prefix := []probeFixtureObject{frames[0],
+			itemEvent("added", 0, item("msg_commentary", "in_progress", "commentary")),
+			fragment("output_text.delta", "msg_commentary", 0, 0, "fixture commentary"),
+			itemEvent("done", 0, comment),
+		}
+		return append(prefix, frames[1:]...)
+	}
+	badCommentDone := withCommentary()
+	badCommentDone[3]["item"] = item("msg_commentary", "completed", "commentary", "different")
+	badCommentTerminal := withCommentary()
+	badCommentTerminal[14] = terminal("42", item("msg_commentary", "completed", "commentary", "different"), item(answerID, "completed", phase, "", "42"))
+	lateOldSnapshot := func(text string) []probeFixtureObject {
+		return insert(10, fragment("content_part.done", answerID, 0, 0, text))
+	}
+	staleSequence := fragment("content_part.done", answerID, 0, 0, "")
+	staleSequence["sequence_number"] = 5
 	for _, tc := range []struct {
 		name       string
 		frames     []probeFixtureObject
@@ -113,6 +142,13 @@ func TestProbeResponsesContentBoundaries(t *testing.T) {
 		wantOutput string
 		timing     bool
 	}{
+		{"approved placeholder restart then multiple parts", restart(), -1, "", "42", true},
+		{"completed commentary then multiple parts", withCommentary(), -1, "", "42", true},
+		{"commentary item snapshot conflict", badCommentDone, 9, "content_identity", "", false},
+		{"commentary terminal snapshot conflict", badCommentTerminal, 14, "content_terminal", "", true},
+		{"identical old part snapshot", lateOldSnapshot(""), -1, "", "42", true},
+		{"conflicting old part snapshot", lateOldSnapshot("different"), 10, "content_snapshot", "", true},
+		{"stale sequence on old part snapshot", insert(10, staleSequence), 10, "content_order", "", true},
 		{"empty part then indexed answer", multi(), -1, "", "42", true},
 		{"queued marker then indexed answer", multi(), -1, "", "42", true},
 		{"exact duplicate text done and sequence", insert(9, repeatedDone), -1, "", "42", true},
@@ -163,7 +199,7 @@ func TestProbeResponsesContentBoundaries(t *testing.T) {
 				}
 			}
 			for i, frame := range tc.frames {
-				if _, exists := frame["response_id"]; !exists && i != 0 {
+				if _, exists := frame["response_id"]; !exists && frame["type"] != "response.created" && !(tc.name == "approved placeholder restart then multiple parts" && i == 1) {
 					frame["response_id"] = "resp_synthetic"
 				}
 				if _, exists := frame["sequence_number"]; !exists {

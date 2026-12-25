@@ -341,6 +341,7 @@ func (s *probeTextStream) acceptResponseIdentity(kind string, v gjson.Result) bo
 			s.text.Len() > 0 && trimProbeAnswer(s.text.String()) == "" {
 			s.id = ""
 			s.text.Reset()
+			s.content = probeContentMessage{}
 			s.restarted = true
 		}
 		s.placeholder = !s.restarted && empty && s.id == ""
