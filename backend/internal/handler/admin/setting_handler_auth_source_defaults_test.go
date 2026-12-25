@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -46,6 +47,23 @@ func (s *settingHandlerRepoStub) GetMultiple(ctx context.Context, keys []string)
 		}
 	}
 	return out, nil
+}
+
+func (r *settingHandlerRepoStub) CommitLoginSettings(ctx context.Context, updates map[string]string, guard, enabled bool) ([]string, error) {
+	if current, ok := r.values[service.SettingKeyOIDCConnectEnabled]; ok {
+		enabled = current == "true"
+	}
+	if guard && !enabled {
+		return nil, service.ErrOIDCSettingsChanged
+	}
+	var changed []string
+	for key, value := range updates {
+		if prior, ok := r.values[key]; !ok || value != prior {
+			changed = append(changed, key)
+		}
+	}
+	slices.Sort(changed)
+	return changed, r.SetMultiple(ctx, updates)
 }
 
 func (s *settingHandlerRepoStub) SetMultiple(ctx context.Context, settings map[string]string) error {
@@ -411,8 +429,8 @@ func TestSettingHandler_UpdateSettings_DoesNotSolidifyImplicitOIDCSecurityDefaul
 	handler.UpdateSettings(c)
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "false", repo.values[service.SettingKeyOIDCConnectUsePKCE])
-	require.Equal(t, "false", repo.values[service.SettingKeyOIDCConnectValidateIDToken])
+	require.NotContains(t, repo.values, service.SettingKeyOIDCConnectUsePKCE)
+	require.NotContains(t, repo.values, service.SettingKeyOIDCConnectValidateIDToken)
 }
 
 func TestSettingHandler_UpdateSettings_RejectsInvalidPaymentVisibleMethodSource(t *testing.T) {

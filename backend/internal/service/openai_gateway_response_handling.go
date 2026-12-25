@@ -60,6 +60,7 @@ func (s *OpenAIGatewayService) handleStreamingResponse(ctx context.Context, resp
 }
 
 func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel, reasoningEffort string) (result *openaiStreamingResult, resultErr error) {
+	toolLimit := toolLimitObservationFrom(ctx)
 	rejectionObserver := newUpstreamRejectionSSEObserver(account, resp.StatusCode)
 	defer func() {
 		rejectionObserver.Finish()
@@ -651,6 +652,13 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
+				dataBytes = failure
+				eventType = "response.failed"
+				data = string(dataBytes)
+				line = "data: " + data
+
+			}
 			if forwardsKeepaliveDirect(eventType) {
 				bufferKeepaliveLine(line)
 				return
@@ -727,8 +735,15 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 						UpstreamOutTok: usage.OutputTokens,
 					})
 				}
+				if toolLimit != nil {
+
+					stopOpenAIUnknownUpstreamSubmission(c, nil)
+				}
 				outputStarted := openAIStreamClientOutputStarted(c, clientOutputStarted)
-				if !outputStarted && !cyberHit && rejectionObserver.Evidence() == nil {
+				if !outputStarted && toolLimit != nil && !cyberHit && rejectionObserver.Evidence() == nil {
+					s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, toolLimit.failureKind(), dataBytes, failedMessage)
+				}
+				if toolLimit == nil && !outputStarted && !cyberHit && rejectionObserver.Evidence() == nil {
 					if compactErr := newOpenAICompactFallbackSignal(c, dataBytes, failedMessage); compactErr != nil {
 						sawFailedEvent = true
 						streamEarlyErr = compactErr
@@ -752,7 +767,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 						}
 					}
 				}
-				if !outputStarted {
+				if toolLimit == nil && !outputStarted {
 					shouldFailover := false
 					if !cyberHit && rejectionObserver.Evidence() == nil && !responsesAudioStreamRejection(ctx, dataBytes) {
 						if eventType == "error" {
@@ -2001,8 +2016,12 @@ func openAICacheWriteTTLBreakdown(details gjson.Result, aggregate int) (int, int
 }
 
 func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, mappedModel string) (result *openaiNonStreamingResult, resultErr error) {
-	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	o := toolLimitObservationFrom(ctx)
+	body, err := readUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError, o.observePartial)
 	if err != nil {
+		if o != nil && openAIUsageHasTokens(&o.usage) {
+			return &openaiNonStreamingResult{usage: &o.usage, OpenAIUsage: &o.usage}, err
+		}
 		return nil, err
 	}
 	rejection := observeUpstreamRejectionBody(account, resp.StatusCode, body)
@@ -2026,6 +2045,11 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 		observer = beginUpstreamResponseModelObservation(c)
 	}
 	observeBufferedResponses(ctx, observer, body)
+	if rejection == nil {
+		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, false); failure != nil {
+			return &openaiNonStreamingResult{usage: meter, OpenAIUsage: meter}, failure
+		}
+	}
 
 	// bodyLooksLikeSSE is a line-level heuristic: real SSE framing requires
 	// "data:"/"event:" field names at the very start of a physical line. A

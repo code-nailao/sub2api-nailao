@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 
 	"github.com/gin-gonic/gin"
 )
@@ -106,7 +108,7 @@ func (h *UsageHandler) userUsageLogs(c *gin.Context, records []service.UsageLog)
 
 func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) (*userUsageFilters, bool) {
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
-	if !ok {
+	if !ok || subject.UserID <= 0 {
 		response.Unauthorized(c, "User not authenticated")
 		return nil, false
 	}
@@ -275,6 +277,11 @@ func (h *UsageHandler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || !parsed.Filters.SetPersonalRequestFilter(query) {
+		response.BadRequest(c, "Invalid request ID filter or prefix date range")
+		return
+	}
 
 	params := pagination.PaginationParams{
 		Page:      page,
@@ -289,6 +296,11 @@ func (h *UsageHandler) List(c *gin.Context) {
 		return
 	}
 
+	if parsed.Filters.PersonalRequestID != "" || parsed.Filters.RequestPrefix != "" {
+		for i := range records {
+			records[i].RequestID = timing.SafeID(records[i].RequestID)
+		}
+	}
 	response.Paginated(c, h.userUsageLogs(c, records), result.Total, page, pageSize)
 }
 

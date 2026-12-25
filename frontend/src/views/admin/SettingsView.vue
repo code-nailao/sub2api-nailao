@@ -81,10 +81,13 @@
         </div>
 
         <div v-show="activeTab !== 'backup'" class="settings-save-dock">
+          <p v-if="refreshRequired" role="alert" class="max-w-sm text-sm text-warning">
+            {{ localText("设置已保存，但暂时无法读取最新值。请保留其他草稿后刷新页面核对，无需重复提交。", "Settings were saved, but the latest values are unavailable. Keep other drafts and reload to verify. Do not resubmit.") }}
+          </p>
           <UButton
             type="submit"
             class="px-4"
-            :disabled="saving || !activePanel?.save"
+            :disabled="refreshRequired || saving || !activePanel?.save"
           >
             <span v-if="saving" class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
             {{ saving ? t("admin.settings.saving") : t("admin.settings.saveSettings") }}
@@ -112,7 +115,7 @@ import SettingsLoadError from "./settings/SettingsLoadError.vue";
 import { createSettingsPage, useSettingsText, type SettingsPanel } from "./settings/useSettingsPage";
 
 const { t, localText } = useSettingsText();
-const { snapshot, loading, savingTab, loadSettings, savePanel, settingsStepUp } = createSettingsPage();
+const { snapshot, loading, savingTab, refreshRequired, loadSettings, savePanel, settingsStepUp } = createSettingsPage();
 const panel = shallowRef<SettingsPanel>();
 const saving = computed(() => !!savingTab.value);
 const loaders = {

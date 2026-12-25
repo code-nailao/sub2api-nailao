@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "https://github.com/Wei-Shaw/sub2api",
-  "version": "v0.2.31",
-  "commit": "eb78a3370021d777dba47b3c5774e8165c49eea3",
-  "image": "ghcr.io/wei-shaw/sub2api@sha256:6a5f47f40c4906fca1819ce612a7fc4cd8a81cdc11721e0ebc14008d52aefba6",
+  "version": "v0.2.32",
+  "commit": "998890b2d8841464191cea06a297b27d39adb2f6",
+  "image": "ghcr.io/wei-shaw/sub2api@sha256:abc40071117fc63695d76b5224d9ba01f118b2437be66223096187606cc9af33",
   "platform": "linux/amd64",
   "migration_count": 307
 }

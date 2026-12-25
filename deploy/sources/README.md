@@ -15,11 +15,33 @@
 
 ## 发布前确认组件与版本
 
+发版负责人先核对私有交接清单里的配置变更。涉及首次启用 Passkey 时，按[开关与来源核对](#passkey-启用与回退检查)确认管理端版本，再决定本轮是否可加载 WebAuthn 配置。
+
 开发完成、本机验收、合并、发布镜像和部署是不同状态。先按依赖顺序合并功能 PR，再从最新 `main` 准备版本号与 CHANGELOG 的发版 PR；合并后确认该提交的 CI，通过后才创建与 VERSION 一致的 tag。构建与发布流程见[发布与部署](../../docs/sources/DEPLOY.md#构建)。本机检查不能代替发布流程要求的同提交 CI。
 
 `release-images.json` 中的 Main 和 Portal 是**两个独立镜像**。核对清单的版本、源码提交及各组件 digest，分别用 `images.main` 和 `images.portal` 的仓库与摘要部署，不能共用一个 digest。默认发布范围包含二者，少数历史版本的范围由 `.github/release-tools/component-scopes.json` 固定；有 Portal 改动的版本必须包含 Portal 镜像。
 
 涉及 Main 设置字段和 Portal 页面一起变化时，先运行下文的 Main 发布，确认 `status` 与接口正常，再运行 [Portal 发布](#portal)并确认 `portal-status`。`deploy.py main` 不会更新 Portal 首页或内容编辑器。两次发布共用发布锁，顺序执行，不并发启动；其中一项失败时分别记录实际运行版本与恢复结果，不能把整组标成已上线。
+
+### Passkey 启用与回退检查
+
+1. 首次启用前保留已验证的密码登录、二步验证和账号恢复路径。若已在使用 Passkey，先核对原设置和存量凭据依赖的 RP ID，不套用首次启用流程。
+   - **先确认管理后台和前端都包含修复。** 旧版或版本不明时保持两角色 WebAuthn 禁用，先按正常流程发布修复版。等切流和守护成功，确认管理路由已指向修复版。暂停中的候选 serving 无法代替这一步。重新打开管理页，避免旧标签页提交未编辑的 OIDC 设置。
+   - 只向已修复的后台经管理员鉴权 `PUT /api/v1/admin/settings`，单独提交 `{"passkey_enabled":false}`。确认请求和业务均成功，比较保存前后的 OIDC PKCE、ID Token 校验、密码、TOTP、会话绑定和敏感操作验证，任何异常都停止投放。不要回填未指定的 OIDC 设置。部署未配置时，读到的关闭状态不能证明已保存。**部署配置有效且数据库没有开关记录时，原版默认开启。**
+   - 若设置回包携带 `settings_committed=true` 和 `settings_refresh_required=true`，写入已经提交，`changed_keys` 只列实际变动键。通过管理 GET 核对当前值，不重发 PUT。若回读仍不可用或没有明确提交回执，暂停后续投放。OIDC 编辑返回 `409 OIDC_SETTINGS_CHANGED` 时本次未写入，先核对另一管理员的修改，保留草稿。
+   - 仅在以上步骤完成、旧槽已完成退役且通过复用预检后进入获准的配置轮换。若本次只能轮换一次，先发布修复并预存关闭，将配置投放延后。不要原地重启接流或并行拉起后台。
+2. 在 `env_files.serving` 和 `env_files.background` 对应的受控配置中同步下面的字段，替换全部占位符。RP ID 用主站登录页的纯域名，来源只填写经核准的浏览器 HTTPS origin，包含非默认端口，不含路径、尾斜杠、查询或通配符。不把反代上游、其他子站或候选预览入口加入来源。两个角色共享原数据库、Redis 和鉴权配置。
+
+   ```dotenv
+   WEBAUTHN_ENABLED=YOUR_ENABLE_FLAG
+   WEBAUTHN_RP_ID=YOUR_MAIN_DOMAIN
+   WEBAUTHN_RP_ORIGINS=YOUR_MAIN_HTTPS_ORIGIN
+   WEBAUTHN_RP_DISPLAY_NAME=YOUR_SITE_NAME
+   ```
+
+3. 启用标志取布尔真值。通过正常 Main 发布流程校验两个角色并在新进程启动时加载配置，保持后台文件锁和旧实例排空。切换后从「系统设置 → 安全与认证」核对依赖方配置和开关，再确认 `GET /api/v1/settings/public` 的 `passkey_enabled` 仍为假。两边不一致时停止启用。
+4. 在已授权的窗口仅开启「Passkey 登录」，无需重启。复核公开设置、登录页和重新进入的个人资料页。用专用测试账号验证当前密码确认、注册、登出后免密登录、撤销、撤销后拒绝和密码回退。密码登录继续执行原有二步验证。Passkey 登录要求认证器完成用户验证，原版不会再单独弹出 TOTP。保留验证码、限流、会话和敏感操作的原有保护。
+5. 单项回退只在修复版后台关闭同一开关。复核公开设置、注册和登录的开始及完成请求均被拒、密码与原有二步验证正常，且第一步记录的其他登录策略未变。已登录用户的凭据列表、改名、密码确认后删除仍受原权限控制。保留凭据和既有会话，不删除开关记录。若还需撤回部署配置，在后续受控轮换中只恢复两份配置原有的 WebAuthn 字段。
 
 ## Main 接流策略与路由同步
 

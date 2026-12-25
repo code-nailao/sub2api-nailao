@@ -1458,20 +1458,32 @@ func normalizeModelNameForPricing(model string) string {
 	return normalizeAntigravityClaudeTierAlias(normalizeGeminiThinkingTierAlias(model))
 }
 
-// normalizeAntigravityClaudeTierAlias maps Antigravity's Claude 5.5 thinking-tier
+// normalizeAntigravityClaudeTierAlias maps Antigravity's Claude thinking-tier
 // model IDs (claude-opus-5-5-high, claude-sonnet-5-5-low, ...) to the public base
 // model. Like the Gemini tiers, the suffix selects reasoning depth rather than a
 // separate token rate; without this the IDs fall into substring family matching
 // and are billed as claude-opus-5 / claude-sonnet-4-5.
 func normalizeAntigravityClaudeTierAlias(model string) string {
-	for _, baseModel := range []string{"claude-opus-5-5", "claude-sonnet-5-5"} {
+	// Preserve exact provider/tier prices in buildModelLookupCandidates, then
+	// resolve a provider-qualified tier just like its unqualified counterpart.
+	id := lastSegment(model)
+	if strings.HasPrefix(id, "claude-opus-5.6-") || strings.HasPrefix(id, "claude-sonnet-5.6-") {
+		id = strings.Replace(id, "5.6-", "5-6-", 1)
+	}
+	for _, baseModel := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5-6", "claude-sonnet-5-6"} {
 		for _, tier := range []string{"-high", "-low", "-medium"} {
-			if model == baseModel+tier {
+			if id == baseModel+tier {
 				return baseModel
 			}
 		}
 	}
 	return model
+}
+
+// Resolve a 5.6 price after exact catalog matching. A resource path or
+// a region in a billing ID does not grant support for that delivery route.
+func claude56PricingID(model string) string {
+	return claude.Claude56ModelID(strings.TrimPrefix(lastSegment(model), "in.anthropic."))
 }
 
 // isAntigravityThinkingTierAlias reports whether model is an Antigravity
@@ -1552,6 +1564,17 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 			return pricing
 		}
 		return claude52FallbackPricing
+	}
+	// 5.6 has the same published rates as 5.5. Never inherit custom 5.5
+	// prices or let a stale catalog match the more expensive Opus 5 family.
+	if id := claude56PricingID(model); id != "" {
+		if pricing, ok := s.pricingData[id]; ok {
+			return pricing
+		}
+		if id == "claude-opus-5-6" {
+			return claudeOpus55FallbackPricing
+		}
+		return claudeSonnet55FallbackPricing
 	}
 	if claude.IsOpus55(model) {
 		if pricing, ok := s.pricingData["claude-opus-5-5"]; ok {
@@ -1669,11 +1692,19 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 		lookups = matched.match
 	}
 	for _, pattern := range lookups {
+		if matched.name == "opus-5" && pattern == "claude-opus-5" {
+			// A substring search here can pick an unrelated 5.x card from an
+			// extended catalog. Prefer the exact 5 card, then known old profiles,
+			// before continuing to the existing 4.8 fallback.
+			for _, id := range []string{"claude-opus-5", "claude-opus-5-v1", "global.anthropic.claude-opus-5-v1", "us.anthropic.claude-opus-5-v1"} {
+				if pricing := s.pricingData[id]; pricing != nil {
+					return pricing
+				}
+			}
+			continue
+		}
 		for key, pricing := range s.pricingData {
 			keyLower := strings.ToLower(key)
-			if matched.name == "opus-5" && claude.IsOpus55(keyLower) {
-				continue
-			}
 			if strings.Contains(keyLower, pattern) {
 				logger.LegacyPrintf("service.pricing", "[Pricing] Fuzzy matched %s -> %s", model, key)
 				return pricing

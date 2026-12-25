@@ -381,38 +381,6 @@ func oidcValidateIDTokenCompatibilityDefault(base config.OIDCConnectConfig) bool
 	return true
 }
 
-func oidcCompatibilityWriteDefault(base config.OIDCConnectConfig, configured bool, raw string, explicit bool, explicitValue bool) bool {
-	if configured {
-		return strings.TrimSpace(raw) == "true"
-	}
-	if explicit {
-		return explicitValue
-	}
-	return false
-}
-
-func (s *SettingService) OIDCSecurityWriteDefaults(ctx context.Context) (bool, bool, error) {
-	rawSettings, err := s.settingRepo.GetMultiple(ctx, []string{
-		SettingKeyOIDCConnectUsePKCE,
-		SettingKeyOIDCConnectValidateIDToken,
-	})
-	if err != nil {
-		return false, false, fmt.Errorf("get oidc security write defaults: %w", err)
-	}
-
-	base := config.OIDCConnectConfig{}
-	if s != nil && s.cfg != nil {
-		base = s.cfg.OIDC
-	}
-
-	rawUsePKCE, hasUsePKCE := rawSettings[SettingKeyOIDCConnectUsePKCE]
-	rawValidateIDToken, hasValidateIDToken := rawSettings[SettingKeyOIDCConnectValidateIDToken]
-
-	return oidcCompatibilityWriteDefault(base, hasUsePKCE, rawUsePKCE, base.UsePKCEExplicit, base.UsePKCE),
-		oidcCompatibilityWriteDefault(base, hasValidateIDToken, rawValidateIDToken, base.ValidateIDTokenExplicit, base.ValidateIDToken),
-		nil
-}
-
 func (s *SettingService) GetEmailOAuthProviderConfig(ctx context.Context, provider string) (config.EmailOAuthProviderConfig, error) {
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if provider != "github" && provider != "google" {

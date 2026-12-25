@@ -3,10 +3,13 @@ package repository
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
@@ -55,4 +58,30 @@ func TestSourcesPendingMigrationsListsOnlyUnrecordedNonEmptyFiles(t *testing.T) 
 	require.NoError(t, err)
 	require.Empty(t, none)
 	require.NotNil(t, none, "an empty result prints nothing but is still a valid list")
+}
+
+func TestSourcesDeploymentMigrationBudget(t *testing.T) {
+	require.Equal(t, 120*time.Second, deploymentMigrationBudget(nil))
+	require.Equal(t, 120*time.Second, deploymentMigrationBudget([]string{"other.sql", "x" + usageRequestPrefixMigration}))
+	require.Equal(t, 720*time.Second, deploymentMigrationBudget([]string{"other.sql", usageRequestPrefixMigration}))
+	ctx := t.Context()
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	conn, err := db.Conn(ctx)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	require.ErrorContains(t, execUsagePrefixCreate(ctx, conn, "CREATE INDEX CONCURRENTLY other ON usage_logs(created_at)"), "unexpected")
+	mock.ExpectQuery("SHOW statement_timeout").WillReturnRows(sqlmock.NewRows([]string{"statement_timeout"}).AddRow("19s"))
+	mock.ExpectExec("SET statement_timeout = '600s'").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("CREATE INDEX CONCURRENTLY").WillReturnError(context.DeadlineExceeded)
+	failure := errors.New("reset failed")
+	mock.ExpectExec("SELECT pg_catalog.set_config").WithArgs("19s").WillReturnError(failure)
+	mock.ExpectClose()
+	err = execUsagePrefixCreate(ctx, conn, `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_usage_logs_request_prefix
+    ON usage_logs (request_id COLLATE "C", created_at)`)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorIs(t, err, failure)
+	require.ErrorIs(t, conn.PingContext(ctx), sql.ErrConnDone)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
