@@ -39,6 +39,10 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ## 分组说明
 
+### 账号运营
+
+[账号运营](ACCOUNT-OPERATIONS.md) 复用管理员路由、钱包总览和后台任务。账号创建、探针声明、正常用量写入与候选分层各有独立挂接点。迁移 311 至 314 和 316 增加模块数据和共享暂停归属。
+
 ### 账号指标与模型探针
 
 - `account_quality_probes` 仅在管理端提供只读业务指标、合成题库与按账号检测。调度侧读取独立隔离快照，保持原账号状态、准入和最后可用候选。查看[判定、批量和回退边界](ACCOUNT-PROBES.md)。

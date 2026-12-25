@@ -10,6 +10,7 @@
 
 ## 本目录
 
+- [ACCOUNT-OPERATIONS.md](ACCOUNT-OPERATIONS.md) 说明站点、通知、自动化和巡检的访问范围与验证方法。
 - [ARCHITECTURE.md](ARCHITECTURE.md)：扩展架构的决策顺序、能力归属和升级门禁。
 - [CORE-PATCHES.md](CORE-PATCHES.md)：原版核心文件补丁的分组说明；机器清单为 [CORE-PATCHES.json](CORE-PATCHES.json)。
 - [DEEPSEEK-TOOLS.md](DEEPSEEK-TOOLS.md)：对话内联网、独立工具接口与下游接入。

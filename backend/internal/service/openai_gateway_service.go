@@ -223,6 +223,10 @@ func (s *OpenAICodexUsageSnapshot) Normalize() *NormalizedCodexLimits {
 
 // OpenAIUsage represents OpenAI API response usage
 type OpenAIUsage struct {
+	// automationCompleted is evidence from an upstream parser for account
+	// operations. It has no effect on forwarding, billing or failover.
+	automationCompleted bool
+
 	InputTokens                 int `json:"input_tokens"`
 	ImageInputTokens            int `json:"image_input_tokens,omitempty"`
 	ImageCacheReadTokens        int `json:"image_cache_read_tokens,omitempty"`
@@ -535,6 +539,7 @@ type OpenAIGatewayService struct {
 	openaiWSStateStore             OpenAIWSStateStore
 	openaiScheduler                OpenAIAccountScheduler
 	probeGuard                     *accountProbeRoutingGuard
+	operations                     atomic.Pointer[AccountOperationsService]
 	openaiWSPassthroughDialer      openAIWSClientDialer
 	openaiWSSessionPreemptions     openAIWSSessionPreemptRegistry
 	openaiAccountStats             *openAIAccountRuntimeStats

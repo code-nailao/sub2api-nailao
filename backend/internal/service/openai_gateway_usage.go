@@ -771,6 +771,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		return billingErr
 	}
 	writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
+	if operations := s.operations.Load(); operations != nil {
+		// Completion sampling is best effort and must never change a billing outcome.
+		_ = operations.RecordAutomationCompletion(ctx, input, usageLog, result.Usage.automationCompleted)
+	}
+
 	if result.UpstreamRejectionReservationID != "" {
 		s.invalidateUpstreamRejectionCaches(ctx, apiKey, input.APIKeyService)
 	}

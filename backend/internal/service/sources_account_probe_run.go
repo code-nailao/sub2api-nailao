@@ -242,6 +242,11 @@ func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []in
 	if plan != nil {
 		claim.planRevision = plan.Revision
 	}
+	if !a.Schedulable && s.operations != nil && s.operations() != nil {
+		if err = StampAutomationProbeClaim(ctx, tx, a, claim.run.ID, claim.planRevision); err != nil {
+			return nil, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}

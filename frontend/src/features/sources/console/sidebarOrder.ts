@@ -48,6 +48,7 @@ const adminEntries: SidebarEntry[] = [
     { path: '/admin/channels/monitor', label: 'nav.channelMonitor', flag: 'channelMonitor' },
   ] },
   { path: '/admin/upstream-balances', label: 'nav.upstreamBalances' },
+  { path: '/admin/upstream-monitor', label: 'nav.accountOperations' },
   { path: '/admin/image-tasks', label: 'nav.imageTaskReview' },
   { path: '/admin/proxies', label: 'nav.proxies' },
   { path: '/admin/orders', label: 'nav.orderManagement', flag: 'adminPayment', children: [

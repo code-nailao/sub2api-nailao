@@ -42,13 +42,17 @@ type AccountQualityService struct {
 	accounts    AccountRepository
 	observe     func(context.Context, *Account, string, string) AccountProbeObservation
 	invalidate  func()
+	operations  func() *AccountOperationsService
 	slots       chan struct{}
 	metricCache qualityMetricCache
 	ticking     atomic.Bool
 }
 
 func newAccountQualityService(db *sql.DB, test *AccountTestService, invalidate func()) *AccountQualityService {
-	return &AccountQualityService{db: db, accounts: test.accountRepo, observe: test.ObserveOpenAIAccount, invalidate: invalidate, slots: make(chan struct{}, 4)}
+	return &AccountQualityService{
+		db: db, accounts: test.accountRepo, observe: test.ObserveOpenAIAccount,
+		invalidate: invalidate, operations: test.AccountOperations, slots: make(chan struct{}, 4),
+	}
 }
 
 func (s *AccountTestService) AccountQuality() *AccountQualityService {

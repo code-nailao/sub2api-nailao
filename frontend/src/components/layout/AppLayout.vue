@@ -31,6 +31,7 @@
 
       <!-- Main Content -->
       <main :class="mainClass">
+        <OperationsTabs v-if="$route?.meta?.accountOperations" />
         <slot />
       </main>
     </div>
@@ -50,6 +51,7 @@ import { useConsoleCorners } from '@/features/sources/console/useConsoleCorners'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
+import OperationsTabs from '@/features/sources/operations/OperationsTabs.vue'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 

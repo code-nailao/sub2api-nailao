@@ -18,7 +18,7 @@ func TestAccountQualityVisibilityHTTP(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 	h := &AccountHandler{accountTestService: service.ProvideAccountTestService(
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, db,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, db, nil, nil, nil, nil, nil, nil,
 	)}
 	const path = "/api/v1/admin/accounts/quality-visibility"
 	request := func(method, body string, full bool, want int) string {

@@ -575,6 +575,11 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 }
 
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
+	if s.operations != nil && s.operations.db != nil {
+		if err := s.operations.ApplyAutomationTemplate(ctx, input); err != nil {
+			return nil, err
+		}
+	}
 	if err := ValidateSupportsNonStreamingExtra(input.Extra); err != nil {
 		return nil, err
 	}
@@ -648,6 +653,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
 		return nil, err
 	}
+	var persist func(context.Context) error
 	if input.RequestSpeedTiersByGroup != nil {
 		mappings, err := NormalizeAccountRequestSpeedMappings(ctx, s.groupRepo, account.Platform, account.Type, groupIDs, input.RequestSpeedTiersByGroup)
 		if err != nil {
@@ -660,18 +666,22 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		if creator == nil {
 			return nil, ErrAccountRequestSpeedUnavailable
 		}
-		if err := creator.CreateWithAccountGroups(ctx, account, accountGroupsWithRequestSpeed(groupIDs, mappings)); err != nil {
-			return nil, err
+		persist = func(ctx context.Context) error {
+			return creator.CreateWithAccountGroups(ctx, account, accountGroupsWithRequestSpeed(groupIDs, mappings))
 		}
 	} else {
-		if err := s.accountRepo.Create(ctx, account); err != nil {
-			return nil, err
-		}
-		if len(groupIDs) > 0 {
-			if err := s.accountRepo.BindGroups(ctx, account.ID, groupIDs); err != nil {
-				return nil, err
+		persist = func(ctx context.Context) error {
+			if err := s.accountRepo.Create(ctx, account); err != nil {
+				return err
 			}
+			if len(groupIDs) > 0 {
+				return s.accountRepo.BindGroups(ctx, account.ID, groupIDs)
+			}
+			return nil
 		}
+	}
+	if err := s.persistAccountWithAutomationAdmission(ctx, account, groupIDs, persist); err != nil {
+		return nil, err
 	}
 
 	AfterAccountCommit(ctx, func(_ context.Context) {
