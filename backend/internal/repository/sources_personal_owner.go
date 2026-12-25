@@ -106,9 +106,18 @@ func recordPersonalCharge(ctx context.Context, tx *sql.Tx, cmd *service.UsageBil
 	if marker == "" || (cmd.BalanceCost <= 0 && cmd.InputTokens <= 0 && cmd.OutputTokens <= 0 && cmd.CacheReadTokens <= 0 && cmd.CacheCreationTokens <= 0) {
 		return nil
 	}
+	return linkPersonalCharge(ctx, tx, cmd, marker, nil)
+}
+
+// A journal receipt supplies the exact dispatch even after its owner exited.
+// Recheck the response and protocol acknowledgement in the debit transaction.
+func linkPersonalCharge(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, marker string, tool *service.DeepSeekToolUsage) error {
 	seq := cmd.PersonalDispatchSeq
 	if cmd.PersonalSpendID == "" {
 		seq = service.PersonalDispatchSequence(ctx)
+	}
+	if tool != nil && (seq <= 0 || marker == "" || cmd.PersonalSpendID != marker) {
+		return service.ErrUsageBillingRequestConflict
 	}
 	if seq > 0 {
 		// A bill from an earlier completed turn is valid, but must never
@@ -116,8 +125,10 @@ func recordPersonalCharge(ctx context.Context, tx *sql.Tx, cmd *service.UsageBil
 		res, err := tx.ExecContext(ctx, `UPDATE sources_personal_dispatches SET
 			billing_request_id=$4,billing_fingerprint=$5,updated_at=clock_timestamp()
 			WHERE user_id=$1 AND request_id=$2 AND seq=$3 AND outcome IN ('received','next','rejected')
-			AND (billing_request_id IS NULL OR (billing_request_id=$4 AND billing_fingerprint=$5))`,
-			cmd.UserID, marker, seq, cmd.RequestID, cmd.RequestFingerprint)
+			AND (NOT $6::boolean OR ((outcome='next' OR ($7::boolean AND outcome='received')) AND status_code BETWEEN 200 AND 299))
+			AND ((billing_request_id IS NULL AND (NOT $6::boolean OR billing_fingerprint IS NULL))
+			  OR (billing_request_id=$4 AND billing_fingerprint=$5))`,
+			cmd.UserID, marker, seq, cmd.RequestID, cmd.RequestFingerprint, tool != nil, tool != nil && tool.Standalone)
 		if err != nil {
 			return err
 		}
@@ -127,8 +138,11 @@ func recordPersonalCharge(ctx context.Context, tx *sql.Tx, cmd *service.UsageBil
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE sources_personal_spends SET phase='charged',api_key_id=$3,
 	billing_request_id=$4,billing_fingerprint=$5,updated_at=clock_timestamp()
-	WHERE user_id=$1 AND request_id=$2 AND (api_key_id IS NULL OR api_key_id=$3)
-	AND dispatch_seq=$6 AND phase IN ('admitted','sent','charged')`, cmd.UserID, marker, cmd.APIKeyID, cmd.RequestID, cmd.RequestFingerprint, seq)
+	WHERE user_id=$1 AND request_id=$2 AND dispatch_seq=$6
+	AND ((NOT $7::boolean AND (api_key_id IS NULL OR api_key_id=$3) AND phase IN ('admitted','sent','charged'))
+	  OR ($7::boolean AND api_key_id=$3 AND owner_lock IS NOT NULL AND phase IN ('sent','unknown','charged')
+	    AND (billing_fingerprint IS NULL OR (billing_request_id=$4 AND billing_fingerprint=$5))))`,
+		cmd.UserID, marker, cmd.APIKeyID, cmd.RequestID, cmd.RequestFingerprint, seq, tool != nil)
 	if err != nil {
 		return err
 	}

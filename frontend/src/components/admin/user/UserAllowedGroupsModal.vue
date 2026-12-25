@@ -12,6 +12,7 @@
         </div>
       </div>
 
+      <p class="input-hint">{{ t('admin.groups.ratePrecision') }}</p>
       <!-- 加载状态 -->
       <div v-if="loading" class="flex justify-center py-12">
         <svg class="h-10 w-10 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
@@ -80,10 +81,11 @@
                   <label class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('admin.users.customRate') }}</label>
                   <input
                     type="number"
-                    step="0.001"
-                    min="0.001"
+                    step="0.0001"
+                    :min="isExistingZero(config) ? 0 : 0.0001"
+                    max="999999.9999"
                     :value="config.customRate ?? ''"
-                    @input="updateCustomRate(config.groupId, ($event.target as HTMLInputElement).value)"
+                    @input="updateCustomRate(config, $event)"
                     :placeholder="String(config.defaultRate)"
                     class="hide-spinner w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
                   />
@@ -160,10 +162,11 @@
                   <label class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('admin.users.customRate') }}</label>
                   <input
                     type="number"
-                    step="0.001"
-                    min="0.001"
+                    step="0.0001"
+                    :min="isExistingZero(config) ? 0 : 0.0001"
+                    max="999999.9999"
                     :value="config.customRate ?? ''"
-                    @input="updateCustomRate(config.groupId, ($event.target as HTMLInputElement).value)"
+                    @input="updateCustomRate(config, $event)"
                     :placeholder="String(config.defaultRate)"
                     class="hide-spinner w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
                   />
@@ -205,6 +208,7 @@ import { ref, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
+import { readGroupRate, validGroupRate } from '@/features/sources/groups/groupRate'
 import type { AdminUser, Group, GroupPlatform } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -308,20 +312,20 @@ const toggleRestrictPublicGroups = () => {
   }
 }
 
-const updateCustomRate = (groupId: number, value: string) => {
-  const config = groupConfigs.value.find((c) => c.groupId === groupId)
-  if (config) {
-    if (value === '' || value === null || value === undefined) {
-      config.customRate = null
-    } else {
-      const numValue = parseFloat(value)
-      config.customRate = isNaN(numValue) ? null : numValue
-    }
-  }
+const isExistingZero = (entry: GroupRateConfig) =>
+  entry.customRate === 0 && originalGroupRates.value[entry.groupId] === 0
+
+const updateCustomRate = (entry: GroupRateConfig, event: Event) => {
+  const field = event.target as HTMLInputElement
+  entry.customRate = readGroupRate(field)
 }
 
 const handleSave = async () => {
   if (!props.user || !loaded.value) return
+  if (groupConfigs.value.some(c => c.customRate != null && !isExistingZero(c) && !validGroupRate(c.customRate))) {
+    appStore.showError(t('admin.groups.ratePrecision'))
+    return
+  }
   submitting.value = true
 
   try {
@@ -336,6 +340,7 @@ const handleSave = async () => {
     // - 原本有专属倍率但现在被清空: 设置为 null（表示删除）
     const groupRates: Record<number, number | null> = {}
     for (const c of groupConfigs.value) {
+      if (isExistingZero(c)) continue
       const hadOriginalRate = originalGroupRates.value[c.groupId] !== undefined
 
       if (c.customRate !== null) {

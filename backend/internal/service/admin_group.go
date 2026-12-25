@@ -424,8 +424,8 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		normalizeCreateGroupInputForSimpleMode(input)
 	}
-	if input.RateMultiplier <= 0 {
-		return nil, errors.New("rate_multiplier must be > 0")
+	if err := ValidateGroupRate(input.RateMultiplier); err != nil {
+		return nil, err
 	}
 	i18n, err := normalizeGroupI18n(input.I18n)
 	if err != nil {
@@ -489,7 +489,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if input.DeepSeekTools != nil {
 		deepSeekTools = *input.DeepSeekTools
 	}
-	if err := ValidateDeepSeekToolsConfig(platform, subscriptionType, deepSeekTools, searchPricePer1k); err != nil {
+	if err := validateGroupTools(&Group{
+		Platform: platform, SubscriptionType: subscriptionType, RateMultiplier: input.RateMultiplier,
+		DeepSeekTools: deepSeekTools, SearchPricePer1k: searchPricePer1k, ModelPricing: modelPricing,
+	}); err != nil {
 		return nil, err
 	}
 	audioRealtimePricePerMin := normalizePrice(input.AudioRealtimePricePerMin)
@@ -838,6 +841,11 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		normalizeUpdateGroupInputForSimpleMode(input)
 	}
 
+	if input.RateMultiplier != nil {
+		if err := ValidateGroupRate(*input.RateMultiplier); err != nil {
+			return nil, err
+		}
+	}
 	// 渠道缓存里存了 groupID → platform 的映射，改了平台要让它失效（见函数末尾）
 	previousPlatform := group.Platform
 
@@ -858,9 +866,6 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		group.Platform = input.Platform
 	}
 	if input.RateMultiplier != nil {
-		if *input.RateMultiplier <= 0 {
-			return nil, errors.New("rate_multiplier must be > 0")
-		}
 		group.RateMultiplier = *input.RateMultiplier
 	}
 	if input.IsExclusive != nil {
@@ -1023,7 +1028,7 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.DeepSeekTools != nil {
 		group.DeepSeekTools = *input.DeepSeekTools
 	}
-	if err := ValidateDeepSeekToolsConfig(group.Platform, group.SubscriptionType, group.DeepSeekTools, group.SearchPricePer1k); err != nil {
+	if err := validateGroupTools(group); err != nil {
 		return nil, err
 	}
 	if input.AudioRealtimePricePerMin != nil {
@@ -1277,6 +1282,9 @@ func normalizeGroupModelPricing(platform string, pricing []ChannelModelPricing) 
 				"group model pricing does not support time pricing",
 			)
 		}
+		// Group pricing never persists empty schedules. Validation separately
+		// checks ordinary rows after extracting tool entries.
+		out[i].TimePricing = nil
 		if strings.TrimSpace(out[i].Platform) == "" {
 			out[i].Platform = platform
 		}
@@ -1287,7 +1295,11 @@ func normalizeGroupModelPricing(platform string, pricing []ChannelModelPricing) 
 			return nil, infraerrors.New(http.StatusBadRequest, "GROUP_MODEL_PRICING_MODELS_REQUIRED", "group model pricing entry requires at least one model")
 		}
 	}
-	if err := validatePricingEntries(out); err != nil {
+	models, err := validateDeepSeekToolEntries(platform, out)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePricingEntries(models); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1377,28 +1389,25 @@ func (s *adminServiceImpl) GetGroupRateMultipliers(ctx context.Context, groupID 
 }
 
 func (s *adminServiceImpl) ClearGroupRateMultipliers(ctx context.Context, groupID int64) error {
-	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationMultiplier); err != nil {
-		return err
-	}
-	if s.userGroupRateRepo == nil {
-		return nil
-	}
-	return s.userGroupRateRepo.DeleteByGroupID(ctx, groupID)
+	// A full replacement with no entries clears rates but retains RPM limits.
+	return s.BatchSetGroupRateMultipliers(ctx, groupID, nil)
 }
 
 func (s *adminServiceImpl) BatchSetGroupRateMultipliers(ctx context.Context, groupID int64, entries []GroupRateMultiplierInput) error {
 	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationMultiplier); err != nil {
 		return err
 	}
+	if err := ValidateGroupRateEntries(entries); err != nil {
+		return err
+	}
 	if s.userGroupRateRepo == nil {
 		return nil
 	}
-	for _, e := range entries {
-		if e.RateMultiplier <= 0 {
-			return fmt.Errorf("rate_multiplier must be > 0 (user_id=%d)", e.UserID)
-		}
+	if err := s.userGroupRateRepo.SyncGroupRateMultipliers(ctx, groupID, entries); err != nil {
+		return err
 	}
-	return s.userGroupRateRepo.SyncGroupRateMultipliers(ctx, groupID, entries)
+	s.invalidateRateOverrides(ctx, 0, groupID)
+	return nil
 }
 
 func (s *adminServiceImpl) ClearGroupRPMOverrides(ctx context.Context, groupID int64) error {

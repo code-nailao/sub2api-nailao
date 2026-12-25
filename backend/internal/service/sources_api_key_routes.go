@@ -109,6 +109,68 @@ func (s *APIKeyService) bindAPIKeyGroups(ctx context.Context, key *APIKey, user 
 	return nil
 }
 
+type smartToolPrimaryReader interface {
+	// A nil result means the authenticated binding or grant no longer matches.
+	GetSmartToolPrimary(context.Context, *APIKey, string) (*Group, error)
+}
+
+// SmartToolPrimary freezes a model-less tool on the current primary only.
+// Rechecking the old candidates cannot distinguish a rebind from a price edit.
+func (s *APIKeyService) SmartToolPrimary(ctx context.Context, key *APIKey) (*APIKey, error) {
+	if s == nil || !key.IsSmartRouting() || key.ID <= 0 || key.Key == "" || !validRouteOwner(key.UserID, key.User) {
+		return nil, ErrGroupNotAllowed
+	}
+	if owner, ok := ctx.Value(ctxkey.UserID).(int64); ok && owner != key.UserID {
+		return nil, ErrGroupNotAllowed
+	}
+	reader, ok := s.groupRepo.(smartToolPrimaryReader)
+	if !ok {
+		return nil, ErrGroupNotAllowed
+	}
+	digest := s.authCacheKey(key.Key)
+	current := key
+	for attempt := range 2 {
+		if attempt == 1 {
+			// Bypass both cache layers and any older in-flight lookup once.
+			s.invalidateLocalAuthCache(digest)
+			entry, err := s.loadAuthCacheEntry(ctx, key.Key)
+			if err != nil {
+				return nil, err
+			}
+			fresh, used, err := s.applyAuthCacheEntry(key.Key, entry)
+			// Middleware already checked the original identity and IP rules.
+			if err != nil || !used || fresh == nil || fresh.ID != key.ID || fresh.UserID != key.UserID ||
+				!validRouteOwner(key.UserID, fresh.User) || fresh.User.Role != key.User.Role ||
+				!slices.Equal(fresh.IPWhitelist, key.IPWhitelist) || !slices.Equal(fresh.IPBlacklist, key.IPBlacklist) {
+				return nil, ErrGroupNotAllowed
+			}
+			current = fresh
+		}
+		if !current.IsActive() || current.IsExpired() || current.IsQuotaExhausted() || current.GroupID == nil {
+			return nil, ErrGroupNotAllowed
+		}
+		group, err := reader.GetSmartToolPrimary(ctx, current, digest)
+		if err != nil {
+			return nil, fmt.Errorf("verify smart tool primary: %w", err)
+		}
+		if group == nil || group.ID != *current.GroupID || !current.User.CanBindGroup(group.ID, group.IsExclusive) {
+			continue
+		}
+		price := group.smartRoutePrice
+		if !IsGroupContextValid(group) || !group.IsActive() || group.SubscriptionType != SubscriptionTypeStandard ||
+			price == nil || price.userID != current.UserID || price.groupID != group.ID {
+			return nil, ErrGroupNotAllowed
+		}
+		if current.IsSmartRouting() {
+			return current.ForSmartRoute(group)
+		}
+		// A fresh read may have confirmed a change to a single group.
+		current.Group = group
+		return current, nil
+	}
+	return nil, ErrGroupNotAllowed
+}
+
 // SmartRouteGroups filters the configured order against the authenticated owner
 // and current group policies. No account selection or upstream requests occur here.
 func (s *APIKeyService) SmartRouteGroups(ctx context.Context, key *APIKey) ([]*Group, error) {

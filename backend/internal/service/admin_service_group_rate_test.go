@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"testing"
 
@@ -133,13 +134,15 @@ func TestAdminService_GetGroupRateMultipliers(t *testing.T) {
 }
 
 func TestAdminService_ClearGroupRateMultipliers(t *testing.T) {
-	t.Run("deletes by group ID", func(t *testing.T) {
+	t.Run("clears rates without deleting independent RPM overrides", func(t *testing.T) {
 		repo := &userGroupRateRepoStubForGroupRate{}
 		svc := &adminServiceImpl{userGroupRateRepo: repo}
 
 		err := svc.ClearGroupRateMultipliers(context.Background(), 42)
 		require.NoError(t, err)
-		require.Equal(t, []int64{42}, repo.deletedGroupIDs)
+		require.Equal(t, int64(42), repo.syncedGroupID)
+		require.Empty(t, repo.syncedEntries)
+		require.Empty(t, repo.deletedGroupIDs)
 	})
 
 	t.Run("returns nil when repo is nil", func(t *testing.T) {
@@ -151,7 +154,7 @@ func TestAdminService_ClearGroupRateMultipliers(t *testing.T) {
 
 	t.Run("propagates repo error", func(t *testing.T) {
 		repo := &userGroupRateRepoStubForGroupRate{
-			deleteByGroupErr: errors.New("delete failed"),
+			syncGroupErr: errors.New("delete failed"),
 		}
 		svc := &adminServiceImpl{userGroupRateRepo: repo}
 
@@ -222,4 +225,46 @@ func TestAdminService_BatchSetGroupRPMOverrides(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
 		require.Zero(t, repo.rpmSyncedGroupID)
 	})
+}
+
+func TestGroupRatePrecision(t *testing.T) {
+	for _, v := range []float64{.0001, .0003, .3333, .375, 1, 999999.9999} {
+		require.NoError(t, ValidateGroupRate(v))
+	}
+	for _, v := range []float64{-.1, 0, .00001, .000049, .00005, 1.00001, .33335, 999999.99991, 1000000, math.NaN(), math.Inf(1), math.Nextafter(1, 2)} {
+		require.Equal(t, http.StatusBadRequest, infraerrors.Code(ValidateGroupRate(v)))
+		groups := &groupRepoStubForAdmin{getByID: &Group{ID: 7, Name: "unchanged", RateMultiplier: .375}}
+		rates := &userGroupRateRepoStubForGroupRate{}
+		invalidator := &authCacheInvalidatorStub{}
+		svc := &adminServiceImpl{groupRepo: groups, userGroupRateRepo: rates, authCacheInvalidator: invalidator}
+		_, err := svc.CreateGroup(t.Context(), &CreateGroupInput{Name: "rejected", RateMultiplier: v})
+		require.Equal(t, 400, infraerrors.Code(err))
+		_, err = svc.UpdateGroup(t.Context(), 7, &UpdateGroupInput{Name: "changed", RateMultiplier: &v})
+		require.Equal(t, 400, infraerrors.Code(err))
+		require.Equal(t, "unchanged", groups.getByID.Name)
+		require.Nil(t, groups.updated)
+		require.Nil(t, groups.created)
+		require.Empty(t, invalidator.groupIDs)
+		err = svc.BatchSetGroupRateMultipliers(t.Context(), 7, []GroupRateMultiplierInput{{UserID: 1, RateMultiplier: .375}, {UserID: 2, RateMultiplier: v}})
+		require.Equal(t, 400, infraerrors.Code(err))
+		require.Empty(t, rates.syncedEntries)
+		_, err = svc.UpdateUser(t.Context(), 1, &UpdateUserInput{GroupRates: map[int64]*float64{7: nil, 8: &v}})
+		require.Equal(t, 400, infraerrors.Code(err))
+	}
+}
+
+func TestGroupRatePrecisionRejectsFailedSync(t *testing.T) {
+	repo := &failedRateSyncRepo{}
+	svc := &adminServiceImpl{userRepo: &rateUserRepo{}, userGroupRateRepo: repo}
+	value := .3333
+	before := repo.key("11:9", 11, 9)
+	_, err := svc.UpdateUser(t.Context(), 11, &UpdateUserInput{GroupRates: map[int64]*float64{9: &value}})
+	require.ErrorContains(t, err, "fixture write failure")
+	require.Equal(t, before, repo.key("11:9", 11, 9))
+}
+
+type failedRateSyncRepo struct{ rateEditRepo }
+
+func (*failedRateSyncRepo) SyncUserGroupRates(context.Context, int64, map[int64]*float64) error {
+	return errors.New("fixture write failure")
 }

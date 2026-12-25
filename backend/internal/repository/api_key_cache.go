@@ -106,7 +106,7 @@ func (c *apiKeyCache) SetAuthCache(ctx context.Context, key string, entry *servi
 }
 
 func (c *apiKeyCache) DeleteAuthCache(ctx context.Context, key string) error {
-	return c.rdb.Del(ctx, apiKeyAuthCacheKey(key)).Err()
+	return c.invalidateAuthCache(ctx, key)
 }
 
 // PublishAuthCacheInvalidation publishes a cache invalidation message to all instances

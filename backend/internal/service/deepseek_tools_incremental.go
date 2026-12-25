@@ -72,8 +72,18 @@ func (s *deepSeekIncremental) emit(e apicompat.ResponsesStreamEvent) error {
 				var parsed struct {
 					Content []json.RawMessage `json:"content"`
 				}
-				_ = json.Unmarshal(raw, &parsed)
+				if err := json.Unmarshal(raw, &parsed); err != nil {
+					return err
+				}
 				blocks = parsed.Content
+				if tool["error"] != nil {
+					// The bridge allocates the two block indices only for a
+					// completed item. Use its framing with our error blocks
+					// while keeping the original item failed.
+					frameItem := *e.Item
+					frameItem.Status = "completed"
+					e.Item = &frameItem
+				}
 			}
 		}
 		for _, event := range apicompat.ResponsesEventToAnthropicEvents(&e, s.messages) {
@@ -100,7 +110,9 @@ func (s *deepSeekIncremental) emit(e apicompat.ResponsesStreamEvent) error {
 		}
 		frames = append(frames, frame)
 	}
-	if e.Response != nil && (e.Type == "response.completed" || e.Type == "response.incomplete") && s.protocol != "chat" {
+	terminal := e.Response != nil && (e.Type == "response.completed" || e.Type == "response.incomplete")
+	failedFetch := s.protocol == "responses" && e.Item != nil && s.toolEvents[e.Item.ID]["error"] != nil
+	if (terminal && s.protocol != "chat") || failedFetch {
 		for i, frame := range frames {
 			split := strings.Index(frame, "data: ")
 			if split < 0 {
@@ -112,15 +124,30 @@ func (s *deepSeekIncremental) emit(e apicompat.ResponsesStreamEvent) error {
 			}
 			target := value
 			if s.protocol == "responses" {
+				// ResponsesOutput has no per-item error field. Restore only
+				// the gateway-owned error on individual and terminal items.
+				if failedFetch {
+					value["item"] = deepSeekPublicEvent(s.toolEvents[e.Item.ID])
+				}
 				if response, ok := value["response"].(map[string]any); ok {
 					target = response
+					output, _ := response["output"].([]any)
+					for j, v := range output {
+						item, _ := v.(map[string]any)
+						id, _ := item["id"].(string)
+						if tool := s.toolEvents[id]; tool["error"] != nil {
+							output[j] = deepSeekPublicEvent(tool)
+						}
+					}
 				}
 			}
 			if usage, ok := target["usage"].(map[string]any); ok {
 				usage["server_tool_use"] = map[string]int{"tool_search": s.result.DeepSeekTools.SearchCount, "tool_fetch": s.result.DeepSeekTools.FetchCount}
-				raw, _ := json.Marshal(value)
-				frames[i] = frame[:split] + "data: " + string(raw) + "\n\n"
+			} else if s.protocol != "responses" {
+				continue
 			}
+			raw, _ := json.Marshal(value)
+			frames[i] = frame[:split] + "data: " + string(raw) + "\n\n"
 		}
 	}
 	if len(frames) == 0 {

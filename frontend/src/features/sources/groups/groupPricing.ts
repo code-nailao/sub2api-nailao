@@ -1,4 +1,6 @@
-import type { AdminGroup, GroupPlatform } from '@/types'
+import type { AdminGroup, GroupPlatform, GroupModelPricing } from '@/types'
+import { validGroupRate } from './groupRate'
+import { groupTools, readToolPrices, toolPricingEntries } from './deepSeekPricing'
 import { defaultDeepSeekTools } from '@/utils/deepseekTools'
 import { isValidRejectionAmount } from '@/utils/upstreamRejection'
 import { createVideoModelPricesForm, serializeVideoModelPrices } from '@/views/admin/groupsVideoModelPricing'
@@ -48,9 +50,9 @@ export const emptyGroupPricing = (): PricingFormEntry => ({
 })
 
 const groupPricingFromAPI = (
-  pricing: ChannelModelPricing[] | undefined,
+  pricing: GroupModelPricing[] | undefined,
 ): PricingFormEntry[] =>
-  (pricing || []).map((entry) => ({
+  (pricing || []).filter((entry): entry is ChannelModelPricing => entry.billing_mode !== 'tool').map((entry) => ({
     models: [...(entry.models || [])],
     billing_mode: entry.billing_mode || 'token',
     input_price: perTokenToMTok(entry.input_price),
@@ -108,6 +110,7 @@ const groupPricingToAPI = (
 export function createGroupPricing(group?: AdminGroup) {
   return {
     rate_multiplier: group?.rate_multiplier ?? 1,
+    existingZeroRate: group?.rate_multiplier === 0,
     subscription_type: group?.subscription_type || 'standard',
     daily_limit_usd: group?.daily_limit_usd ?? null,
     weekly_limit_usd: group?.weekly_limit_usd ?? null,
@@ -121,6 +124,7 @@ export function createGroupPricing(group?: AdminGroup) {
     profit_safety_buffer_percent: profitDecimalToPercent(group?.profit_safety_buffer),
     long_context_pricing_enabled: group?.long_context_pricing_enabled ?? true,
     model_pricing: groupPricingFromAPI(group?.model_pricing),
+    toolPrices: readToolPrices(group),
     allow_image_generation: group?.allow_image_generation ?? false,
     allow_batch_image_generation: group?.allow_batch_image_generation ?? false,
     image_count_billing: group?.image_count_billing ?? false,
@@ -167,6 +171,9 @@ export function resetDisabledBatchImagePricing(form: GroupPricing, platform: Gro
 }
 
 export function validateGroupPricing(form: GroupPricing, platform: GroupPlatform, t: PricingTranslate) {
+  if (!validGroupRate(form.rate_multiplier) && !(form.existingZeroRate && form.rate_multiplier === 0)) {
+    return { message: t('admin.groups.ratePrecision') }
+  }
   const profitError = validateProfitControlFormState({ platform, ...form })
   if (profitError) return { message: t(`admin.groups.profitControl.${profitError}`) }
   if (form.upstream_rejection_billing_enabled && (platform !== 'grok' || form.subscription_type !== 'standard')) {
@@ -174,6 +181,19 @@ export function validateGroupPricing(form: GroupPricing, platform: GroupPlatform
   }
   if (!isValidRejectionAmount(form.upstream_rejection_price, form.upstream_rejection_billing_enabled)) {
     return { message: t('upstreamRejection.invalidPrice'), field: 'rejection-price' }
+  }
+  if (platform === 'deepseek' && form.subscription_type === 'standard') {
+    const { prices } = form.toolPrices
+    if (form.deepseek_tools.enabled && (prices.search == null || prices.fetch == null)) {
+      return { message: t('deepseekTools.requiredPrices') }
+    }
+    if (groupTools.some(tool => {
+      const value = prices[tool]
+      return value != null && (!Number.isFinite(value) || value < 0 || !Number.isFinite(value * form.rate_multiplier))
+    })) return { message: t('deepseekTools.invalidPrice') }
+    if (form.model_pricing.some(entry => entry.models.some(model => /^deepseek-tools-(search|fetch|ocr|asr|tts)$/i.test(model.trim())))) {
+      return { message: t('deepseekTools.reservedTool') }
+    }
   }
   for (const entry of form.model_pricing) {
     const error = validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t)
@@ -201,10 +221,19 @@ export function groupPricingPayload(pricing: GroupPricing, platform: GroupPlatfo
   const form = { ...pricing }
   resetDisabledBatchImagePricing(form, platform)
   const {
-    profit_min_margin_percent, profit_safety_buffer_percent, video_model_prices,
+    profit_min_margin_percent, profit_safety_buffer_percent, video_model_prices, toolPrices, existingZeroRate,
     ...fields
   } = form
   const videoPrices = serializeVideoModelPrices(video_model_prices)
+  const metered = platform === 'deepseek' && form.subscription_type === 'standard' && !toolPrices.legacy
+  const modelPricing: GroupModelPricing[] = groupPricingToAPI(form.model_pricing, platform, t)
+  if (metered) {
+    modelPricing.push(...toolPricingEntries(toolPrices))
+    // The old search column needs the API's clear sentinel on migration.
+    form.search_price_per_1k = null
+    fields.deepseek_tools = { ...defaultDeepSeekTools(), enabled: form.deepseek_tools.enabled,
+      auto_inject: form.deepseek_tools.auto_inject, account_id: form.deepseek_tools.account_id }
+  }
   // A cleared numeric input is ''. On update null leaves an existing price untouched,
   // so the API needs -1 to clear it. An explicit zero remains free in both modes.
   const price = (value: number | '' | null) =>
@@ -212,10 +241,12 @@ export function groupPricingPayload(pricing: GroupPricing, platform: GroupPlatfo
 
   return {
     ...fields,
+    // Omission preserves a historical zero without submitting a new free rate.
+    rate_multiplier: editing && existingZeroRate && form.rate_multiplier === 0 ? undefined : form.rate_multiplier,
     daily_limit_usd: optionalLimit(form.daily_limit_usd),
     weekly_limit_usd: optionalLimit(form.weekly_limit_usd),
     monthly_limit_usd: optionalLimit(form.monthly_limit_usd),
-    model_pricing: groupPricingToAPI(form.model_pricing, platform, t),
+    model_pricing: modelPricing,
     profit_control_enabled: isProfitControlPlatform(platform) && form.profit_control_enabled,
     profit_min_margin: profitPercentToDecimal(profit_min_margin_percent),
     profit_safety_buffer: profitPercentToDecimal(profit_safety_buffer_percent),

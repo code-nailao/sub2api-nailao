@@ -440,7 +440,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	if p.shouldUpdateAccountQuota() {
 		cmd.AccountQuotaCost = p.Cost.TotalCost * p.AccountRateMultiplier
 		if p.DeepSeekTools != nil {
-			cmd.AccountQuotaCost = math.Max(0, p.Cost.TotalCost-p.DeepSeekTools.Cost()) * p.AccountRateMultiplier
+			cmd.AccountQuotaCost = math.Max(0, p.Cost.TotalCost-p.DeepSeekTools.BaseCost()) * p.AccountRateMultiplier
 		}
 		cmd.AccountQuotaHasDailyLimit = p.Account.GetQuotaDailyLimit() > 0
 		cmd.AccountQuotaHasWeeklyLimit = p.Account.GetQuotaWeeklyLimit() > 0
@@ -451,6 +451,12 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		if u.usesMediaTools() {
 			// Search/Fetch-only fingerprints stay byte-identical.
 			cmd.DeepSeekToolFingerprint += fmt.Sprintf(":%d:%d:%d:%0.8f:%0.8f:%0.8f:%0.8f:%0.8f:%0.8f", u.OCRPages, u.ASRSeconds, u.TTSCharacters, u.OCRPricePer1KPages, u.ASRPricePerHour, u.TTSPricePer10KChars, u.SupplierOCRPricePer1KPages, u.SupplierASRPricePerHour, u.SupplierTTSPricePer10KChars)
+		}
+		if u.RateMultiplier != nil {
+			cmd.DeepSeekToolFingerprint += fmt.Sprintf(":rate=%g", *u.RateMultiplier)
+			if u.SearchPricePer1K != nil && u.FetchPricePer1K != nil {
+				cmd.DeepSeekToolFingerprint += fmt.Sprintf(":per1k=%g:%g", *u.SearchPricePer1K, *u.FetchPricePer1K)
+			}
 		}
 		if u.SupplierHasQuota {
 			if u.SupplierAccountID == cmd.AccountID {

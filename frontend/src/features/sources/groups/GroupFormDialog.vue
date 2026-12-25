@@ -55,15 +55,18 @@
             t("admin.groups.form.rateMultiplier")
           }}</label>
           <input
-            v-model.number="form.pricing.rate_multiplier"
+            :value="form.pricing.rate_multiplier"
+            @input="form.pricing.rate_multiplier = readGroupRate($event.target as HTMLInputElement) ?? Number.NaN"
             type="number"
-            step="0.001"
-            min="0.001"
+            step="0.0001"
+            :min="form.pricing.existingZeroRate && form.pricing.rate_multiplier === 0 ? 0 : 0.0001"
+            max="999999.9999"
             required
             class="input"
             data-tour="group-form-multiplier"
           />
           <p v-if="!editing" class="input-hint">{{ t("admin.groups.rateMultiplierHint") }}</p>
+          <p class="input-hint">{{ t('admin.groups.ratePrecision') }}</p>
         </div>
         <div>
           <label class="input-label">{{ t("admin.groups.form.rpmLimit") }}</label>
@@ -251,6 +254,7 @@ import GroupServicePolicyFields from './GroupServicePolicyFields.vue'
 import GroupMessagesDispatchFields from './GroupMessagesDispatchFields.vue'
 import GroupAccountPolicyFields from './GroupAccountPolicyFields.vue'
 import GroupModelRoutingFields from './GroupModelRoutingFields.vue'
+import { readGroupRate } from './groupRate'
 import { defaultWebSearchPrice, previewPrice } from './groupPricing'
 import { useGroupEditor } from './useGroupEditor'
 

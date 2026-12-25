@@ -15,7 +15,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 33 // v33: image_price_8k alongside ordered route groups
+const apiKeyAuthSnapshotVersion = 35 // v35: group revision for metered and legacy tool prices
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -24,6 +24,7 @@ type apiKeyAuthCacheConfig struct {
 	negativeTTL   time.Duration
 	jitterPercent int
 	singleflight  bool
+	revisions     *authCacheRevisions
 }
 
 func newAPIKeyAuthCacheConfig(cfg *config.Config) apiKeyAuthCacheConfig {
@@ -77,6 +78,7 @@ func (c apiKeyAuthCacheConfig) jitterTTL(ttl time.Duration) time.Duration {
 
 func (s *APIKeyService) initAuthCache(cfg *config.Config) {
 	s.authCfg = newAPIKeyAuthCacheConfig(cfg)
+	s.authCfg.revisions = new(authCacheRevisions)
 	if s.authCfg.negativeEnabled() {
 		negativeSize := defaultNegativeAuthCacheSize
 		if s.authCfg.l1Size > 0 && s.authCfg.l1Size < negativeSize {
@@ -106,7 +108,7 @@ func (s *APIKeyService) initAuthCache(cfg *config.Config) {
 // StartAuthCacheInvalidationSubscriber starts the Pub/Sub subscriber for L1 cache invalidation.
 // This should be called after the service is fully initialized.
 func (s *APIKeyService) StartAuthCacheInvalidationSubscriber(ctx context.Context) {
-	if s.cache == nil || (s.authCacheL1 == nil && s.authNegativeCacheL1 == nil) {
+	if s.cache == nil || (s.authCacheL1 == nil && s.authNegativeCacheL1 == nil && rateVersions(s.userGroupRateRepo) == nil) {
 		return
 	}
 	s.authInvalidationStart.Do(func() {
@@ -121,6 +123,9 @@ func (s *APIKeyService) StartAuthCacheInvalidationSubscriber(ctx context.Context
 			backoff := time.Second
 			for {
 				err := s.cache.SubscribeAuthCacheInvalidation(subscriberCtx, func(cacheKey string) {
+					if s.receiveRateInvalidation(cacheKey) {
+						return
+					}
 					s.invalidateLocalAuthCache(cacheKey)
 				})
 				wasConnected := s.authInvalidationConnected.Swap(false)
@@ -151,18 +156,6 @@ func (s *APIKeyService) StartAuthCacheInvalidationSubscriber(ctx context.Context
 			}
 		}()
 	})
-}
-
-func (s *APIKeyService) invalidateLocalAuthCache(cacheKey string) {
-	if s == nil {
-		return
-	}
-	if s.authCacheL1 != nil {
-		s.authCacheL1.Del(cacheKey)
-	}
-	if s.authNegativeCacheL1 != nil {
-		s.authNegativeCacheL1.Del(cacheKey)
-	}
 }
 
 type AuthCacheInvalidationSubscriberHealth struct {
@@ -197,88 +190,11 @@ func (s *APIKeyService) authCacheKey(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *APIKeyService) getAuthCacheEntry(ctx context.Context, cacheKey string) (*APIKeyAuthCacheEntry, bool) {
-	if s.authCacheL1 != nil {
-		if val, ok := s.authCacheL1.Get(cacheKey); ok {
-			if entry, ok := val.(*APIKeyAuthCacheEntry); ok {
-				return entry, true
-			}
-		}
-	}
-	if s.authNegativeCacheL1 != nil {
-		if val, ok := s.authNegativeCacheL1.Get(cacheKey); ok {
-			if entry, ok := val.(*APIKeyAuthCacheEntry); ok && entry.NotFound {
-				return entry, true
-			}
-		}
-	}
-	if s.cache == nil || !s.authCfg.l2Enabled() {
-		return nil, false
-	}
-	entry, err := s.cache.GetAuthCache(ctx, cacheKey)
-	if err != nil {
-		return nil, false
-	}
-	s.setAuthCacheL1(cacheKey, entry)
-	return entry, true
-}
-
-func (s *APIKeyService) setAuthCacheL1(cacheKey string, entry *APIKeyAuthCacheEntry) {
-	if entry == nil {
-		return
-	}
-	if entry.NotFound {
-		if s.authNegativeCacheL1 != nil && s.authCfg.negativeTTL > 0 {
-			_ = s.authNegativeCacheL1.SetWithTTL(cacheKey, entry, 1, s.authCfg.jitterTTL(s.authCfg.negativeTTL))
-		}
-		return
-	}
-	if s.authCacheL1 == nil {
-		return
-	}
-	ttl := s.authCfg.l1TTL
-	ttl = s.authCfg.jitterTTL(ttl)
-	_ = s.authCacheL1.SetWithTTL(cacheKey, entry, 1, ttl)
-}
-
-func (s *APIKeyService) setAuthCacheEntry(ctx context.Context, cacheKey string, entry *APIKeyAuthCacheEntry, ttl time.Duration) {
-	if entry == nil {
-		return
-	}
-	s.setAuthCacheL1(cacheKey, entry)
-	if s.cache == nil || !s.authCfg.l2Enabled() {
-		return
-	}
-	_ = s.cache.SetAuthCache(ctx, cacheKey, entry, s.authCfg.jitterTTL(ttl))
-}
-
-func (s *APIKeyService) deleteAuthCache(ctx context.Context, cacheKey string) {
-	if s.authCacheL1 != nil {
-		s.authCacheL1.Del(cacheKey)
-	}
-	if s.authNegativeCacheL1 != nil {
-		s.authNegativeCacheL1.Del(cacheKey)
-	}
-	if s.cache == nil {
-		return
-	}
-	_ = s.cache.DeleteAuthCache(ctx, cacheKey)
-	// Publish invalidation message to other instances
-	_ = s.cache.PublishAuthCacheInvalidation(ctx, cacheKey)
-}
-
-func (s *APIKeyService) loadAuthCacheEntry(ctx context.Context, key, cacheKey string) (*APIKeyAuthCacheEntry, error) {
+func (s *APIKeyService) loadAuthCacheEntry(ctx context.Context, key string) (*APIKeyAuthCacheEntry, error) {
 	apiKey, err := s.lookupAPIKeyForAuth(ctx, key)
 	if err != nil {
 		if errors.Is(err, ErrAPIKeyNotFound) {
-			entry := &APIKeyAuthCacheEntry{NotFound: true}
-			if s.authCfg.negativeEnabled() {
-				// Invalid keys are attacker-controlled and high-cardinality. Keep their
-				// negative entries in the bounded process-local cache; do not amplify
-				// random-key scans into Redis writes on every instance.
-				s.setAuthCacheL1(cacheKey, entry)
-			}
-			return entry, nil
+			return &APIKeyAuthCacheEntry{NotFound: true}, nil
 		}
 		return nil, fmt.Errorf("get api key: %w", err)
 	}
@@ -287,9 +203,7 @@ func (s *APIKeyService) loadAuthCacheEntry(ctx context.Context, key, cacheKey st
 	if snapshot == nil {
 		return nil, fmt.Errorf("get api key: %w", ErrAPIKeyNotFound)
 	}
-	entry := &APIKeyAuthCacheEntry{Snapshot: snapshot}
-	s.setAuthCacheEntry(ctx, cacheKey, entry, s.authCfg.l2TTL)
-	return entry, nil
+	return &APIKeyAuthCacheEntry{Snapshot: snapshot}, nil
 }
 
 func (s *APIKeyService) lookupAPIKeyForAuth(ctx context.Context, key string) (*APIKey, error) {
@@ -390,6 +304,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 	if apiKey.Group != nil {
 		snapshot.Group = &APIKeyAuthGroupSnapshot{
 			ID:                              apiKey.Group.ID,
+			UpdatedAt:                       apiKey.Group.UpdatedAt,
 			Name:                            apiKey.Group.Name,
 			Platform:                        apiKey.Group.Platform,
 			IsExclusive:                     apiKey.Group.IsExclusive,
@@ -507,6 +422,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 	if snapshot.Group != nil {
 		apiKey.Group = &Group{
 			ID:                              snapshot.Group.ID,
+			UpdatedAt:                       snapshot.Group.UpdatedAt,
 			Name:                            snapshot.Group.Name,
 			Platform:                        snapshot.Group.Platform,
 			IsExclusive:                     snapshot.Group.IsExclusive,

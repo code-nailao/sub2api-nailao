@@ -15,6 +15,7 @@
         </span>
       </div>
 
+      <p :class="hasInvalidRate ? 'text-xs text-red-600' : 'input-hint'" aria-live="polite">{{ t('admin.groups.ratePrecision') }}</p>
       <!-- 操作区 -->
       <div class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
         <!-- 添加用户 -->
@@ -51,10 +52,12 @@
           </div>
           <div class="w-24">
             <input
-              v-model.number="newRate"
+              :value="newRate"
+              @input="newRate = readGroupRate($event.target as HTMLInputElement)"
               type="number"
-              step="0.001"
-              min="0"
+              step="0.0001"
+              min="0.0001"
+              max="999999.9999"
               autocomplete="off"
               class="hide-spinner input w-full"
               placeholder="1.0"
@@ -63,7 +66,7 @@
           <button
             type="button"
             class="btn btn-primary shrink-0"
-            :disabled="!selectedUser || newRate == null || newRate <= 0"
+            :disabled="!selectedUser || !validGroupRate(newRate)"
             @click="handleAddLocal"
           >
             {{ t('common.add') }}
@@ -76,10 +79,12 @@
           <div class="flex items-center gap-1.5">
             <span class="text-xs text-gray-400">×</span>
             <input
-              v-model.number="batchFactor"
+              :value="batchFactor"
+              @input="batchFactor = readGroupRate($event.target as HTMLInputElement)"
               type="number"
-              step="0.1"
-              min="0"
+              step="0.0001"
+              min="0.0001"
+              max="999999.9999"
               autocomplete="off"
               class="hide-spinner w-20 rounded border border-gray-200 bg-white px-2 py-1 text-center text-sm transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
               placeholder="0.5"
@@ -87,7 +92,7 @@
             <button
               type="button"
               class="btn btn-primary btn-sm shrink-0 px-2.5 py-1 text-xs"
-              :disabled="!batchFactor || batchFactor <= 0"
+              :disabled="!validGroupRate(batchFactor)"
               @click="applyBatchFactor"
             >
               {{ t('admin.groups.applyMultiplier') }}
@@ -165,13 +170,14 @@
                     <td class="whitespace-nowrap px-3 py-2">
                       <input
                         type="number"
-                        step="0.001"
-                        min="0.001"
+                        step="0.0001"
+                        :min="isExistingZero(entry) ? 0 : 0.0001"
+                        max="999999.9999"
                         autocomplete="off"
                         :value="entry.rate_multiplier ?? ''"
                         :placeholder="String(props.group?.rate_multiplier ?? 1)"
                         class="hide-spinner w-20 rounded border border-gray-200 bg-white px-2 py-1 text-center text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
-                        @change="updateLocalRate(entry.user_id, ($event.target as HTMLInputElement).value)"
+                        @input="updateLocalRate(entry, $event)"
                       />
                     </td>
                     <td v-if="showFinalRate" class="whitespace-nowrap px-3 py-2 font-medium text-primary-600 dark:text-primary-400">
@@ -222,7 +228,7 @@
             {{ t('common.close') }}
           </button>
           <button
-            v-if="isDirty"
+            v-if="isDirty && !hasInvalidRate"
             type="button"
             class="btn btn-primary btn-sm px-4 py-1.5"
             :disabled="saving"
@@ -250,6 +256,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformLabel } from '@/utils/platformColors'
+import { multiplyGroupRate, readGroupRate, validGroupRate } from '@/features/sources/groups/groupRate'
 
 interface LocalEntry extends GroupRateMultiplierEntry {}
 
@@ -300,7 +307,7 @@ const showFinalRate = computed(() => {
 const computeFinalRate = (rate: number | null | undefined) => {
   const base = rate ?? props.group?.rate_multiplier ?? 1
   if (!batchFactor.value) return base
-  return parseFloat((base * batchFactor.value).toFixed(6))
+  return base === 0 ? 0 : multiplyGroupRate(base, batchFactor.value) ?? '—'
 }
 
 // 检测是否有未保存的修改
@@ -394,7 +401,7 @@ const selectUser = (user: AdminUser) => {
 
 // 本地添加（或覆盖已有用户）
 const handleAddLocal = () => {
-  if (!selectedUser.value || newRate.value == null || newRate.value <= 0) return
+  if (!selectedUser.value || !validGroupRate(newRate.value)) return
   const user = selectedUser.value
   const idx = localEntries.value.findIndex(e => e.user_id === user.id)
   const entry: LocalEntry = {
@@ -418,17 +425,20 @@ const handleAddLocal = () => {
 }
 
 // 本地修改倍率
-const updateLocalRate = (userId: number, value: string) => {
-  const entry = localEntries.value.find(e => e.user_id === userId)
-  if (!entry) return
-  if (value.trim() === '') {
-    entry.rate_multiplier = null
-    return
-  }
-  const num = parseFloat(value)
-  if (!Number.isFinite(num) || num <= 0) return
-  entry.rate_multiplier = num
+const originalZeroUsers = computed(() => new Set(serverEntries.value
+  .filter(entry => entry.rate_multiplier === 0).map(entry => entry.user_id)))
+const isExistingZero = (entry: LocalEntry) =>
+  entry.rate_multiplier === 0 && originalZeroUsers.value.has(entry.user_id)
+
+const updateLocalRate = (entry: LocalEntry, event: Event) => {
+  const field = event.target as HTMLInputElement
+  entry.rate_multiplier = readGroupRate(field)
 }
+
+const invalidEntry = (entry: LocalEntry) =>
+  entry.rate_multiplier != null && !isExistingZero(entry) && !validGroupRate(entry.rate_multiplier)
+
+const hasInvalidRate = computed(() => localEntries.value.some(invalidEntry))
 
 // 本地删除
 const removeLocal = (userId: number) => {
@@ -438,12 +448,18 @@ const removeLocal = (userId: number) => {
 
 // 批量乘数应用到本地
 const applyBatchFactor = () => {
-  if (!batchFactor.value || batchFactor.value <= 0) return
-  for (const entry of localEntries.value) {
-    if (entry.rate_multiplier != null) {
-      entry.rate_multiplier = parseFloat((entry.rate_multiplier * batchFactor.value).toFixed(6))
-    }
+  const factor = batchFactor.value
+  if (!validGroupRate(factor)) return
+  const adjusted = localEntries.value.map(entry => {
+    if (entry.rate_multiplier == null || isExistingZero(entry)) return entry
+    const rate = multiplyGroupRate(entry.rate_multiplier, factor)
+    return rate == null ? null : { ...entry, rate_multiplier: rate }
+  })
+  if (adjusted.some(entry => entry == null)) {
+    appStore.showError(t('admin.groups.ratePrecision'))
+    return
   }
+  localEntries.value = adjusted.filter(entry => entry != null)
   batchFactor.value = null
 }
 
@@ -462,14 +478,17 @@ const handleCancel = () => {
 // 保存：一次性提交所有数据（只提交 rate_multiplier；rpm_override 由独立弹窗管理）
 const handleSave = async () => {
   if (!props.group) return
+  if (hasInvalidRate.value) {
+    appStore.showError(t('admin.groups.ratePrecision'))
+    return
+  }
   saving.value = true
   try {
     const entries = localEntries.value
       .filter(e => e.rate_multiplier != null)
-      .map(e => ({
-        user_id: e.user_id,
-        rate_multiplier: e.rate_multiplier as number
-      }))
+      .map(e => isExistingZero(e)
+        ? { user_id: e.user_id, keep_existing: true as const }
+        : { user_id: e.user_id, rate_multiplier: e.rate_multiplier as number })
     await adminAPI.groups.batchSetGroupRateMultipliers(props.group.id, entries)
     appStore.showSuccess(t('admin.groups.rateSaved'))
     emit('success')

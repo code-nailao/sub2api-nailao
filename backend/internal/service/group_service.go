@@ -114,6 +114,9 @@ func (s *GroupService) Create(ctx context.Context, req CreateGroupRequest) (*Gro
 	if req.ImageCountBilling {
 		return nil, fmt.Errorf("image_count_billing is only supported for composite or openai groups with image generation enabled")
 	}
+	if err := ValidateGroupRate(req.RateMultiplier); err != nil {
+		return nil, err
+	}
 	imageRateMultiplier := 1.0
 	if req.ImageRateMultiplier != nil {
 		if *req.ImageRateMultiplier < 0 {
@@ -188,6 +191,11 @@ func (s *GroupService) Update(ctx context.Context, id int64, req UpdateGroupRequ
 		return nil, fmt.Errorf("get group: %w", err)
 	}
 
+	if req.RateMultiplier != nil {
+		if err := ValidateGroupRate(*req.RateMultiplier); err != nil {
+			return nil, err
+		}
+	}
 	// 更新字段
 	if req.Name != nil && *req.Name != group.Name {
 		// 检查新名称是否已存在
