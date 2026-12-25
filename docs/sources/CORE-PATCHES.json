@@ -5557,8 +5557,8 @@
       "features": [
         "deepseek_group_tool_pricing"
       ],
-      "reason": "Checks inherited rates across concurrent requests, existing zero overrides, edits and removals across gateway caches.",
-      "sha256": "f53d0fd6b4ac3fa44b81b4dfdae0b87c91c95a2559bbce201eede6e0e8b7ade4"
+      "reason": "Checks inherited rates across concurrent requests, existing zero overrides, edits and removals across gateway caches. Uses independent local rate values so the test also compiles without unit-only helpers.",
+      "sha256": "ba0e2dc02da03d2ac6d620da66d60edcf9df33fd7553fa0ebd4725134af17490"
     },
     {
       "path": "backend/internal/service/user_platform_quota_flusher.go",

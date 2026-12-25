@@ -152,11 +152,13 @@ func TestUserGroupRateEditsInvalidateOverrides(t *testing.T) {
 		require.True(t, receiver.receiveRateInvalidation(publish.message))
 		publish.message = ""
 	}
-	local.rate = deepSeekPrice(0)
+	existingZero := 0.0
+	local.rate = &existingZero
 	peer.rate = local.rate
 	check(0)
 	require.Equal(t, 400, infraerrors.Code(admin.BatchSetGroupRateMultipliers(ctx, 9, []GroupRateMultiplierInput{{UserID: 11, RateMultiplier: 0}})))
-	_, err := admin.UpdateUser(ctx, 11, &UpdateUserInput{GroupRates: map[int64]*float64{9: deepSeekPrice(0)}})
+	requestedZero := 0.0
+	_, err := admin.UpdateUser(ctx, 11, &UpdateUserInput{GroupRates: map[int64]*float64{9: &requestedZero}})
 	require.Equal(t, 400, infraerrors.Code(err))
 	require.Empty(t, publish.message)
 	require.NoError(t, admin.BatchSetGroupRateMultipliers(ctx, 9, []GroupRateMultiplierInput{{UserID: 11, RateMultiplier: .375}}))
@@ -165,7 +167,8 @@ func TestUserGroupRateEditsInvalidateOverrides(t *testing.T) {
 	require.NoError(t, admin.ClearGroupRateMultipliers(ctx, 9))
 	broadcast()
 	check(2)
-	for _, rate := range []*float64{deepSeekPrice(.5), nil} {
+	half := 0.5
+	for _, rate := range []*float64{&half, nil} {
 		_, err := admin.UpdateUser(ctx, 11, &UpdateUserInput{GroupRates: map[int64]*float64{9: rate}})
 		require.NoError(t, err)
 		broadcast()
