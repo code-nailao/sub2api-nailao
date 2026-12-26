@@ -1288,7 +1288,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		// Record even HTTP errors / zero-token responses once before returning.
 		if err != nil && result != nil && result.DeepSeekTools != nil {
 			submitResponsesUsage(result)
-			h.writeDeepSeekContinuationError(c, result)
+			h.writeDeepSeekContinuationError(c, result, err)
 			return
 		}
 		if result != nil && result.UpstreamRejection != nil {
@@ -2064,7 +2064,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		// Record even HTTP errors / zero-token responses once before returning.
 		if err != nil && result != nil && result.DeepSeekTools != nil {
 			submitMessagesUsage(result)
-			h.writeDeepSeekContinuationError(c, result)
+			h.writeDeepSeekContinuationError(c, result, err)
 			return
 		}
 		if result != nil && result.UpstreamRejection != nil {
@@ -4985,7 +4985,7 @@ func (h *OpenAIGatewayHandler) handleStreamingAwareErrorWithCode(
 		// response.completed/failed/incomplete/cancelled 集合。
 		// 通用 `event: error` 帧不被识别为终止事件，会导致
 		// "stream closed before response.completed"。
-		if inboundIsResponses(c) {
+		if _, hosted := c.Get(responsesFailureIdentityKey); hosted || inboundIsResponses(c) {
 			if writeResponsesFailedSSE(c, errType, code, message) {
 				return
 			}

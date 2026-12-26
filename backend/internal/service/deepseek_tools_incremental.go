@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 )
@@ -32,13 +33,13 @@ type deepSeekIncremental struct {
 	chat       *apicompat.ResponsesEventToChatState
 	messages   *apicompat.ResponsesEventToAnthropicState
 	writeErr   error
-	bytes      int
+	cfg        *config.Config
 }
 
-func newDeepSeekIncremental(c *gin.Context, protocol string, owned map[string]string, h *deepSeekHeartbeat, result *OpenAIForwardResult, started time.Time) *deepSeekIncremental {
+func newDeepSeekIncremental(c *gin.Context, protocol string, owned map[string]string, h *deepSeekHeartbeat, result *OpenAIForwardResult, started time.Time, cfg *config.Config) *deepSeekIncremental {
 	chat := apicompat.NewResponsesEventToChatState()
 	chat.IncludeUsage = false
-	return &deepSeekIncremental{c: c, protocol: protocol, owned: owned, heartbeat: h, result: result, started: started, toolEvents: map[string]map[string]any{}, chat: chat, messages: apicompat.NewResponsesEventToAnthropicState()}
+	return &deepSeekIncremental{c: c, protocol: protocol, owned: owned, heartbeat: h, result: result, started: started, toolEvents: map[string]map[string]any{}, chat: chat, messages: apicompat.NewResponsesEventToAnthropicState(), cfg: cfg}
 }
 
 func (s *deepSeekIncremental) emit(e apicompat.ResponsesStreamEvent) error {
@@ -190,60 +191,124 @@ func (s *deepSeekIncremental) create(r *apicompat.ResponsesResponse) error {
 // Only function calls are held until their complete identity and arguments are
 // known. Text and reasoning never wait for an internal turn's terminal.
 type deepSeekIncrementalTurn struct {
-	parent    *deepSeekIncremental
-	protocol  string
-	pending   []byte
-	bytes     int
-	chat      *apicompat.ChatCompletionsToResponsesStreamState
-	messages  *apicompat.AnthropicEventToResponsesState
-	terminal  *apicompat.ResponsesResponse
-	indices   map[int]int
-	functions map[int]bool
-	err       error
+	parent      *deepSeekIncremental
+	protocol    string
+	pending     []byte
+	lineStart   int
+	maxLineSize int
+	limits      *sseEventLimits
+	bytes       int
+	chat        *apicompat.ChatCompletionsToResponsesStreamState
+	messages    *apicompat.AnthropicEventToResponsesState
+	terminal    *apicompat.ResponsesResponse
+	indices     map[int]int
+	functions   map[int]bool
+	err         error
 }
 
 func (s *deepSeekIncremental) turn(protocol string) *deepSeekIncrementalTurn {
-	return &deepSeekIncrementalTurn{parent: s, protocol: protocol, chat: apicompat.NewChatCompletionsToResponsesStreamState(s.result.Model), messages: apicompat.NewAnthropicEventToResponsesState(), indices: map[int]int{}, functions: map[int]bool{}}
+	maxLineSize := defaultMaxLineSize
+	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
+		maxLineSize = s.cfg.Gateway.MaxLineSize
+	}
+	return &deepSeekIncrementalTurn{
+		parent: s, protocol: protocol, maxLineSize: maxLineSize,
+		limits:   newSSEEventLimits(s.cfg, maxLineSize),
+		chat:     apicompat.NewChatCompletionsToResponsesStreamState(s.result.Model),
+		messages: apicompat.NewAnthropicEventToResponsesState(),
+		indices:  map[int]int{}, functions: map[int]bool{},
+	}
 }
+
 func (w *deepSeekIncrementalTurn) write(p []byte) (int, error) {
 	if w.err != nil {
 		return 0, w.err
 	}
-	w.bytes += len(p)
-	w.parent.bytes += len(p)
-	if w.bytes > deepSeekToolResponseLimit || w.parent.bytes > deepSeekToolResponseLimit {
-		w.err = errors.New("DeepSeek streamed response exceeds buffer limit")
-		return 0, w.err
-	}
-	w.pending = append(w.pending, p...)
-	for {
-		i, n := bytes.Index(w.pending, []byte("\n\n")), 2
-		if cr := bytes.Index(w.pending, []byte("\r\n\r\n")); cr >= 0 && (i < 0 || cr < i) {
-			i, n = cr, 4
+	// Size and Written use total bytes received. Resource limits apply only
+	// to the current unfinished event, including a partially received line.
+	size := len(p)
+	w.bytes += size
+	for len(p) > 0 {
+		end := bytes.IndexByte(p, '\n')
+		complete := end >= 0
+		if complete {
+			end++
+		} else {
+			end = len(p)
 		}
-		if i < 0 {
-			break
-		}
-		frame := append([]byte(nil), w.pending[:i]...)
-		w.pending = w.pending[i+n:]
-		if err := w.frame(frame); err != nil {
+		if err := w.appendLine(p[:end], complete); err != nil {
 			w.err = err
-			return 0, err
+			w.pending = nil
+			w.lineStart = 0
+			return size - len(p), err
 		}
+		p = p[end:]
 	}
-	return len(p), nil
+	return size, nil
 }
-func (w *deepSeekIncrementalTurn) frame(frame []byte) error {
-	var data []string
-	for _, line := range strings.Split(string(frame), "\n") {
-		if strings.HasPrefix(line, "data:") {
-			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
-		}
+
+// Only scan the newly received bytes for newlines. Earlier complete lines
+// belong to the same event and lineStart marks the beginning of its last line.
+func (w *deepSeekIncrementalTurn) appendLine(part []byte, complete bool) error {
+	partial := w.pending[w.lineStart:]
+	if len(part) > w.maxLineSize-len(partial) {
+		return w.limits.exceeded()
 	}
-	if len(data) == 0 {
+	lineSize := len(partial) + len(part)
+	// A blank LF/CRLF separator is excluded from the event budget, including
+	// a CR split across writes when the event has reached its byte/line limit.
+	separator := lineSize <= 2 &&
+		len(bytes.TrimRight(partial, "\r\n")) == 0 &&
+		len(bytes.TrimRight(part, "\r\n")) == 0
+	if separator && complete {
+		if err := w.limits.observe(nil, lineSize); err != nil {
+			return err
+		}
+		return w.endFrame()
+	}
+	if !separator && (int64(lineSize) > w.limits.maxBytes-w.limits.bytes || w.limits.lines >= w.limits.maxLines) {
+		return w.limits.exceeded()
+	}
+	w.pending = append(w.pending, part...)
+	if !complete {
 		return nil
 	}
-	raw := []byte(strings.Join(data, "\n"))
+	if err := w.limits.observe(w.pending[w.lineStart:], lineSize); err != nil {
+		return err
+	}
+	if w.limits.lines == 0 {
+		return w.endFrame()
+	}
+	w.lineStart = len(w.pending)
+	return nil
+}
+
+func (w *deepSeekIncrementalTurn) endFrame() error {
+	frame := w.pending[:w.lineStart]
+	// Release the completed event's storage before receiving the next one.
+	// In particular, a small pending fragment must not pin a large Write.
+	w.pending = nil
+	w.lineStart = 0
+	if len(frame) == 0 {
+		return nil
+	}
+	return w.frame(frame)
+}
+func (w *deepSeekIncrementalTurn) frame(frame []byte) error {
+	// The parser owns this complete event. Compact data lines in place so
+	// large terminal snapshots do not require another copy of the frame.
+	raw := frame[:0]
+	for line := range bytes.SplitSeq(frame, []byte("\n")) {
+		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			if len(raw) > 0 {
+				raw = append(raw, '\n')
+			}
+			raw = append(raw, bytes.TrimSpace(data)...)
+		}
+	}
+	if len(raw) == 0 {
+		return nil
+	}
 	if bytes.Equal(raw, []byte("[DONE]")) {
 		if w.protocol == "chat" {
 			if w.chat.FinishReason == "" {
@@ -253,11 +318,13 @@ func (w *deepSeekIncrementalTurn) frame(frame []byte) error {
 		}
 		return nil
 	}
-	var envelope map[string]json.RawMessage
+	var envelope struct {
+		Error json.RawMessage `json:"error"`
+	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return fmt.Errorf("invalid DeepSeek SSE: %w", err)
 	}
-	if _, ok := envelope["error"]; ok {
+	if envelope.Error != nil {
 		return errors.New("DeepSeek stream returned an error")
 	}
 	switch w.protocol {

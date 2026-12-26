@@ -24,8 +24,59 @@ func (h *OpenAIGatewayHandler) setDeepSeekUsageMetadata(c *gin.Context, key *ser
 	})
 }
 
-func (h *OpenAIGatewayHandler) writeDeepSeekContinuationError(c *gin.Context, result *service.OpenAIForwardResult) {
+const hostedEventLimitKey = "sources.hosted.event_limit"
+
+// The original adapter owns the error envelope. The local event guard is
+// independent of errors from earlier upstream attempts on this request.
+func applyHostedEventLimit(c *gin.Context, entry *service.OpsInsertErrorLogInput) {
+	if !c.GetBool(hostedEventLimitKey) {
+		return
+	}
+	entry.ErrorType, entry.ErrorPhase = "server_error", "internal"
+	entry.ErrorSource, entry.ErrorOwner = "gateway", "platform"
+	entry.StatusCode, entry.IsBusinessLimited = http.StatusInternalServerError, false
+	entry.UpstreamStatusCode, entry.UpstreamErrorMessage, entry.UpstreamErrorDetail = nil, nil, nil
+}
+
+func (h *OpenAIGatewayHandler) writeDeepSeekContinuationError(c *gin.Context, result *service.OpenAIForwardResult, err error) {
+	if result.ClientDisconnect || failoverClientGone(c) {
+		return
+	}
 	if c.Writer.Written() {
+		var failure *service.DeepSeekStreamFailure
+		if !errors.As(err, &failure) || service.IsResponseCommitted(c) {
+			return
+		}
+		service.MarkResponseCommitted(c)
+		if failure.Protocol == "responses" {
+			c.Set(responsesFailureIdentityKey, responsesFailureIdentity{result.RequestID, failure.Sequence})
+		}
+		if client := failure.Client; client != nil {
+			h.handleStreamingAwareErrorWithCode(c, client.Status, client.Type, client.Code, client.Message, true, true)
+			return
+		}
+		if failure.Upstream != nil {
+			if failure.Protocol == "messages" {
+				h.handleAnthropicFailoverExhausted(c, failure.Upstream, true)
+				status, typ, msg := h.mapUpstreamError(failure.Upstream.StatusCode)
+				service.MarkOpsStreamFailure(c, typ, "", msg, status)
+			} else {
+				h.handleFailoverExhausted(c, failure.Upstream, true)
+			}
+			return
+		}
+		status, typ, message := h.mapUpstreamError(0)
+		code := ""
+		if failure.EventTooLarge {
+			status, typ, code, message = http.StatusInternalServerError, "server_error", service.OpenAIResponseTooLargeCode, "Response event exceeds the gateway limit"
+			c.Set(hostedEventLimitKey, true)
+		}
+		if failure.Protocol == "messages" {
+			service.MarkOpsStreamFailure(c, typ, code, message, status)
+			h.anthropicStreamingAwareError(c, status, typ, message, true)
+		} else {
+			h.handleStreamingAwareErrorWithCode(c, status, typ, code, message, true, true)
+		}
 		return
 	}
 	// OpenAI SDKs retry 409 as well as 5xx. Use a non-retryable status and
