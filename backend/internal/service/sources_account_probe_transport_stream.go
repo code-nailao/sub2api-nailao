@@ -183,6 +183,14 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 		}
 		return false, s.consumeChat(v)
 	}
+	// A type-only client heartbeat carries no response state. Consume it
+	// before tracking queue prefixes, response IDs or content sequences.
+	if kind == "codex.client.keepalive" {
+		if v.Get("type").Str != kind || !probeOnlyKeys(v, "type") {
+			return false, s.invalid("unexpected_payload")
+		}
+		return false, ""
+	}
 	if handled, valid := s.queueEvent(kind, v); !valid {
 		return false, s.invalid("unexpected_payload")
 	} else if handled {

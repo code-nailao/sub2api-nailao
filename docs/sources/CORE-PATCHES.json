@@ -18956,8 +18956,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "9447d93ca3a17d03419782cd13a6f95ef79c4e11fa82c93ce381b2fee9637ce9",
-      "reason": "Tests stream boundaries, reasoning conflicts, lifecycle snapshots, explicit failures and first-visible timing. Checks the timeout budget, cancellation precedence and isolation threshold. Checks HTTP 408 and 504 isolation alongside other HTTP counterexamples."
+      "sha256": "f233a72bd8b2db0d6fcdbdee1df309cfc81f8e7d04100f85181d630a1f438cf7",
+      "reason": "Tests stream boundaries, reasoning conflicts, lifecycle snapshots, explicit failures and first-visible timing. Checks the timeout budget, cancellation precedence and isolation threshold. Checks HTTP 408 and 504 isolation alongside other HTTP counterexamples. Checks that client heartbeats never mask errors, identity changes, missing completion or unexpected payloads."
     },
     {
       "path": "backend/internal/service/sources_account_probe_defaults.go",
@@ -19054,16 +19054,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "0fffeb1b9d8d3fcbfc2da3f410f9ef3232e2829dce65e7e160ce4c299e72bb91",
-      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker. Selects scoped Responses content validation when multiple text blocks are present and keeps existing single-block, queued and independent padding checks. Resets scoped state only when the existing placeholder identity exception accepts a replacement response."
+      "sha256": "8521441d1a09769e885c60e579fc71e23a06970e33704c3602dd32093a6496e5",
+      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker. Selects scoped Responses content validation when multiple text blocks are present and keeps existing single-block, queued and independent padding checks. Resets scoped state only when the existing placeholder identity exception accepts a replacement response. Accepts only type-only client heartbeats before tracking Responses state."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "0c99355a361c47181d5ac0469ea4c0416796bb541ddca690ecc8221a7c425e31",
-      "reason": "Exercises queued silence, repeated queues, malformed markers, identity conflicts, snapshot consistency and first-visible-token timing."
+      "sha256": "3c5090f2a61772be1bf8b40db052d48f8682fa6c1c97b5b585d3df04c4946550",
+      "reason": "Exercises queued silence, repeated queues, malformed markers, identity conflicts, snapshot consistency and first-visible-token timing. Covers pure client heartbeats before and during queued and ordinary text responses."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_test.go",

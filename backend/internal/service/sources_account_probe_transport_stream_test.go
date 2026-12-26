@@ -19,11 +19,14 @@ func probeSSE(data string) string { return "data: " + data + "\n\n" }
 
 func TestObserveOpenAIAccountCompletedText(t *testing.T) {
 	final := probeSSE(`{"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","summary":[{"text":"hidden"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}}`)
+	keepalive := probeSSE(`{"type":"codex.client.keepalive"}`)
 	comment := probeSSE(`{"type":"response.output_item.added","item":{"type":"message","role":"assistant","phase":"commentary"}}`) +
 		probeSSE(`{"type":"response.output_text.delta","delta":"not the answer"}`) +
 		probeSSE(`{"type":"response.output_item.added","item":{"type":"message","role":"assistant","phase":"final_answer"}}`)
 	for _, tc := range []struct{ name, format, wire, answer string }{
 		{"snapshot only", "responses", final, "OK"},
+		{"client keepalive before response", "responses", keepalive + probeTextDelta + final, "OK"},
+		{"client keepalive around output", "codex", keepalive + probeTextDelta + keepalive + final, "OK"},
 		{"lifecycle metadata between delta and final", "responses",
 			probeSSE(`{"type":"response.created","response":{"id":"r","status":"in_progress"}}`) +
 				probeSSE(`{"type":"keepalive"}`) + probeTextDelta +
@@ -163,7 +166,9 @@ func TestProbeQueuedMarker(t *testing.T) {
 	delta := probeSSE(`{"type":"response.output_text.delta","delta":"42"}`)
 	done := probeSSE(`{"type":"response.output_text.done","text":"42"}`)
 	final := probeSSE(`{"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"reasoning"},{"type":"message","status":"completed","phase":"final_answer","role":"assistant","content":[{"type":"output_text","text":"42"}]}]}}`)
+	keepalive := probeSSE(`{"type":"codex.client.keepalive"}`)
 	prefix := created + queued + marker
+	prefixWithKeepalives := keepalive + created + keepalive + queued + keepalive + marker + keepalive
 	full := prefix + start + delta + done + final
 	repeat := created + queued + probeSSE(`{"type":"response.audio.done","sequence_number":2}`)
 	lifecycle := prefix + start +
@@ -180,6 +185,8 @@ func TestProbeQueuedMarker(t *testing.T) {
 
 	for _, tc := range []struct{ name, wire, status string }{
 		{"lifecycle", lifecycle, "passed"},
+		{"client keepalive during queue", prefixWithKeepalives + start + delta + done + final, "passed"},
+		{"client keepalive with terminal id conflict", prefixWithKeepalives + start + delta + done + strings.Replace(final, `"r"`, `"s"`, 1), "error"},
 		{"done before second queue", repeat + lifecycle, "passed"},
 		{"done without silence", repeat + start + delta + done + final, "passed"},
 		{"late audio after queue", prefix + start + delta + marker + final, "error"},
@@ -226,12 +233,12 @@ func TestProbeQueuedMarker(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		s := probeTextStream{started: time.Now()}
-		for _, frame := range []string{created, queued, marker, start, delta, done, final} {
+		for _, frame := range []string{keepalive, created, keepalive, queued, keepalive, marker, keepalive, start, delta, done, final} {
 			time.Sleep(time.Second)
 			_, code := s.consume(openAICompatSSEFrame{Data: strings.TrimPrefix(frame, "data: ")})
 			require.Empty(t, code)
 		}
 		require.NotNil(t, s.first)
-		require.Equal(t, int64(5000), *s.first)
+		require.Equal(t, int64(9000), *s.first)
 	})
 }
